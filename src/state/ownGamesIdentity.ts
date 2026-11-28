@@ -44,13 +44,17 @@ export const EMPTY_OWN_GAMES_IDENTITY: OwnGamesIdentity = {
 
 /**
  * Normalizes a player or account name for matching: trims surrounding whitespace, applies
- * locale-independent Unicode compatibility normalization and case folding, and excludes empty,
- * `"?"`, and the database `"Unknown"` placeholder.
+ * locale-independent Unicode compatibility normalization and case folding, reads the database
+ * form "Last, First" as "First Last" so both spellings of one player match, collapses runs of
+ * whitespace, and excludes empty, `"?"`, and the database `"Unknown"` placeholder.
  */
 export function normalizeOwnName(value: string | null | undefined): string | null {
     if (typeof value !== "string") return null;
-    const folded = value.trim().normalize("NFKC").toLowerCase();
-    return EXCLUDED_PLAYER_NAMES.has(folded) ? null : folded;
+    const folded = value.normalize("NFKC").toLowerCase();
+    const parts = folded.split(",");
+    const ordered = parts.length === 2 ? `${parts[1]} ${parts[0]}` : folded;
+    const normalized = ordered.trim().split(/\s+/).join(" ");
+    return EXCLUDED_PLAYER_NAMES.has(normalized) ? null : normalized;
 }
 
 /** Stable deduplication key for a marked game source, trimmed consistently with storage. */

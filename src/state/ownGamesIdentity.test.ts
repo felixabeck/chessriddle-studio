@@ -89,6 +89,32 @@ describe("normalizeOwnName and matching", () => {
         expect(normalizeOwnName("Ａｌｉｃｅ")).toBe("alice");
     });
 
+    test('reads the database form "Last, First" and "First Last" as the same player', () => {
+        expect(normalizeOwnName("Beck, Felix")).toBe("felix beck");
+        expect(normalizeOwnName("Felix Beck")).toBe("felix beck");
+        expect(normalizeOwnName("  BECK ,Felix  ")).toBe("felix beck");
+        expect(normalizeOwnName("Felix   Beck")).toBe("felix beck");
+        expect(normalizeOwnName("van der Berg, Anna Maria")).toBe("anna maria van der berg");
+        // One part only, or more than one comma: nothing is reordered.
+        expect(normalizeOwnName("Beck,")).toBe("beck");
+        expect(normalizeOwnName("Beck, Felix, Dr.")).toBe("beck, felix, dr.");
+        expect(normalizeOwnName(" , ")).toBeNull();
+        expect(normalizeOwnName("Unknown, ")).toBeNull();
+
+        // The name typed on the Coach page matches the games of a database either way round.
+        const typed = effectiveOwnNames(["Felix Beck"], []);
+        expect(matchUserSide("Beck, Felix", "Linseisen, Stefan", typed)).toBe("white");
+        expect(matchUserSide("Linseisen, Stefan", "Beck, Felix", typed)).toBe("black");
+        const stored = effectiveOwnNames(["Beck, Felix"], []);
+        expect(matchUserSide("Felix Beck", "Stefan Linseisen", stored)).toBe("white");
+        expect(matchUserSide("Beck, Franz", "Linseisen, Stefan", typed)).toBeNull();
+
+        // Both spellings are one entry in the list of own names.
+        const once = addOwnName(EMPTY_OWN_GAMES_IDENTITY, "Felix Beck");
+        expect(addOwnName(once, "Beck, Felix")).toBe(once);
+        expect(removeOwnName(once, "Beck, Felix").names).toEqual([]);
+    });
+
     test.each(["", "   ", "?", " ? ", "Unknown", "UNKNOWN", "unknown", "  Unknown  "])(
         "excludes placeholder name %j",
         (placeholder) => {
