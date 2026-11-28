@@ -15841,3 +15841,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** No second implementation of the rules or the engine path. Cost: reviews stop while the window is closed, and a pass re-lists the window. Reversal path: a native queue with ported rules.
 * **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9b6a6775078619ba9c73fe2b6ee3c21db7cafc5a999c9fbad74e2e7860a8778f","input_sha256":"807a9d19a61143775ce0fc2e04cef354a8ab5568c505b4c9ae9be8a47dba169c","kind":"mutation-receipt","operation":"6128f15d5a0241ffacfa7cca0ef5be6f4431cf500770b274bc7094fdcccabce9","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-15"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-16 — Is background review on by default, and how heavy is it?
+
+* **Question:** Background review uses CPU nobody explicitly asked for. On by default, and with what limits?
+* **Governs:** -
+* **Chosen:** D5: on by default, one engine thread, hash at most 128 MiB, 500 ms per position, one game at a time, stopped the moment the user starts a report, with a visible state, a quiet mark on the Coach link and an off-switch on the Coach page and in Settings.
+* **Rejected:** Off by default (Felix: no switch needed, everything installed and working; the agent announced on-by-default with status and off-switch, MANDATE 9, not contradicted).
+* **Reason:** MANDATE 3 and 9. Reversal path: flip the default in `src/state/backgroundReviewSettings.ts`.
+* **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8, 9), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9ac8ad47cbc8881c4c099869e524ed97078d155b7ba959dd383dbb941bdf99ca","input_sha256":"dbd2441bc44f58a02758764b0ad5be1410844eeebe351c1a92fdc94f8b1cd85b","kind":"mutation-receipt","operation":"9401ae04e69daab6a45e9f4428d1af9e43451d6df596408317e335bb0fbebea8","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-16"],"target":"decisions-ledger","v":1} -->
