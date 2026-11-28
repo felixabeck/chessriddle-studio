@@ -29948,12 +29948,14 @@ Fixed in 6b246eb9e: 25 path-authority tests cover the read-only default-root ope
 
 ### A queued content-validation scan can start between releasing the held gateway permits and cancellation, so a database test fails on macOS CI
 
-* **ID:** f-20261127-06 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261127-06 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 45936168045
 * **Failure scenario:** `rust-macos-test` in Test run 45936168045 on master `dd3dfea0e` (a records-only commit; the same test passed on `c5a3633db` one run earlier) failed `db::content_validation_tests::content_validation_metadata_returns_during_active_scan_and_only_one_of_many_scans_takes_gateway` at `src-tauri/src/db/content_validation_tests.rs:1214` with `left: 2, right: 1` for `pause.0.started`. After the test releases its three held `BLOCKING_GATEWAY` permits (`release.send(true)`), one of the six queued scans can take a freed permit and start before the loop that calls `seal_and_request_cancellation()` reaches its registry, so two scans have started instead of one.
 * **Fix:** make the test cancel (seal) all seven registries before releasing the held permits, or otherwise order release after cancellation, so a queued scan cannot start in the window; the assertion stays as strict as it is.
 * **Spotted outside diff:** found while triaging the scoresheet photo build's CI run; the test and the scan code are untouched by that build.
+* **Handled (2026-11-28, drain):** The filed mechanism was wrong in one detail. Queued scans wait on `SCAN_SLOT` (a one-permit semaphore in `src-tauri/src/db/content_validation.rs`), not on `BLOCKING_GATEWAY`, and the active scan holds that slot. So releasing the three held gateway permits cannot start a queued scan. The real window was inside the cancellation loop: it sealed case 0 (the active scan) first, which ended that scan and freed `SCAN_SLOT` while cases 1–6 were still uncancelled, so the next queued scan reached the paused checkpoint. A probe that slept 300 ms after each seal failed deterministically with `started == 7`, and passed with the fix. The fix seals the queued scans' registries first and the active one last. The assertion is as strict as before. Proof: the probe above; the `content_validation` suite (25 tests) passed 3/3 locally without the probe. Commit: 4ae484d36.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"4306f7feaa999ff707dd54957764ab486d687db7cdb2b2c1b3bac79070ddf0d4","header_sha256":"774726fc52753d5ed503dc265f2dae72bc590b25ba07268cecfc77c593c54002","header_status":"handled","input_sha256":"fb648f6f12152ce57d63d605e4c0972873dff57d1984cdd9082f55715b85d413","kind":"mutation-receipt","operation":"c868aeff8dcb0473d77291c60f691c7de305243f9976943712ed4464f4bee5c7","options":{"section":null},"request_id_sha256":null,"results":["f-20261127-06"],"target":"f-20261127-06","v":1} -->
 
 ---
 
