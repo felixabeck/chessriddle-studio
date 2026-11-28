@@ -1293,11 +1293,9 @@ fn database_command_checkpoint(label: &'static str, handle: &DatabaseHandle) {
     let checkpoint = DATABASE_COMMAND_CHECKPOINTS.lock().unwrap().remove(&key);
     if let Some(checkpoint) = checkpoint {
         let _ = checkpoint.entered.send(());
-        let _ = checkpoint
-            .release
-            .lock()
-            .unwrap()
-            .recv_timeout(std::time::Duration::from_secs(5));
+        // Released by the test, or by its sender dropping when the test unwinds; a timer
+        // here could let the worker go before a loaded runner reaches the test's own waits.
+        let _ = checkpoint.release.lock().unwrap().recv();
     }
 }
 
@@ -13663,7 +13661,6 @@ mod setup_policy_tests {
         use std::{sync::mpsc, time::Duration};
 
         const LOCK_OBSERVATION_WAIT: Duration = Duration::from_millis(200);
-        const COMPLETION_BOUND: Duration = Duration::from_secs(10);
         #[derive(QueryableByName)]
         struct JournalMode {
             #[diesel(sql_type = Text)]
@@ -13692,7 +13689,7 @@ mod setup_policy_tests {
                 done.send(ConnectionOptions.on_acquire(&mut second))
                     .unwrap();
             });
-            start_signal.recv_timeout(COMPLETION_BOUND).unwrap();
+            start_signal.recv_timeout(TEST_STALL_BOUND).unwrap();
             std::thread::sleep(LOCK_OBSERVATION_WAIT);
             let early = result.try_recv();
             // Release before asserting so the counterproof cannot strand the worker.
@@ -13701,7 +13698,7 @@ mod setup_policy_tests {
                 matches!(early, Err(mpsc::TryRecvError::Empty)),
                 "on_acquire returned while the read lock was held: {early:?}"
             );
-            result.recv_timeout(COMPLETION_BOUND).unwrap().unwrap();
+            result.recv_timeout(TEST_STALL_BOUND).unwrap().unwrap();
         });
         assert_eq!(
             sql_query("PRAGMA journal_mode")
@@ -16031,7 +16028,7 @@ mod deletion_tests {
 mod index_cancellation_tests {
     use super::*;
     use crate::infra::cancellable_lock::observe_lock_wait;
-    use std::{sync::atomic::Ordering, time::Duration};
+    use std::sync::atomic::Ordering;
 
     #[derive(Debug, PartialEq, Eq, QueryableByName)]
     pub(super) struct IndexDefinition {
