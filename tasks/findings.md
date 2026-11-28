@@ -30780,3 +30780,19 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Fix:** find the unstable region from the diff images, then wait for that region's final state (or mask it if it is inherently time-dependent) before the screenshot.
 * **Proof:** the spec passes repeatedly in the e2e container (`node scripts/run-e2e-container.mjs -- --repeat-each=10 e2e/coach-page.spec.ts`) across all coach-page projects.
 * **Found by:** Claude Code (Opus 5.5), push-skill docs push, 2026-11-28
+
+---
+
+## 2026-11-28 — filed through the inbox spool
+
+### The Coach page 320 px screenshot differed by 6 % on one CI run while the same code passed before and after
+
+* **ID:** f-20261128-18 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** dd63789c-c2c1-4855-82e9-3f859178801a
+
+* **Impact class:** tooling
+* **CI run:** 46183566255
+* **Where:** `e2e/coach-page.spec.ts:190`, `toHaveScreenshot("coach-page.png")` in project `coach-page-320`.
+* **Failure scenario:** job `e2e` of Test run 46183566255 on master `b8c995af5` failed with "13170 pixels (ratio 0.06 of all image pixels) are different" after Playwright had captured a stable screenshot; 627 other tests passed. That push changed only Rust test code (f-20261127-09). The same test passed on the parent `7c296434a` (run 46182241342) and on the descendant `85d537959` (run 46184796633), which contains `b8c995af5`. So the rendered page depends on something other than the code: time, data ordering or an asynchronous load that settles differently between runs.
+* **Fix:** download the run's `test-failed-1.png`, diff and actual attachments and name the region that moved. Then make that input deterministic in the spec or fixture (fixed clock, ordered rows, waiting for the settled state) and keep the snapshot assertion.
+* **Proof:** `gh run download 46183566255` artefacts for the coach-page-320 failure; `node scripts/run-e2e-container.mjs e2e/coach-page.spec.ts --repeat-each=10` green after the fix.
