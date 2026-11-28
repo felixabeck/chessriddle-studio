@@ -9,6 +9,7 @@ import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { catalogueI18n } from "@/tests/catalogues";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
+import { getWinChance } from "@/utils/score";
 import EvalChart from "./EvalChart";
 import { TreeStateContext } from "./TreeStateContext";
 
@@ -24,7 +25,10 @@ vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 
 // Mantine AreaChart spreads resolved areaProps into both the filled Area and the dots Area
 // for each series. The dots layer is rendered because withDots defaults to true.
-// The tooltip is rendered as recharts would while the first point is hovered.
+// The tooltip is rendered as recharts would while the point at `chartMock.tooltipIndex` is
+// hovered, including recharts' default of dropping null entries unless `filterNull` is false.
+// A point whose series value is null gets no coordinate, as recharts gives a gap.
+const chartMock = vi.hoisted(() => ({ tooltipIndex: 0 }));
 vi.mock("@mantine/charts", () => ({
   AreaChart: ({
     data,
@@ -44,8 +48,20 @@ vi.mock("@mantine/charts", () => ({
       }
       onMouseLeave={() => areaChartProps?.onMouseLeave?.()}
     >
-      <div data-tooltip>
-        {tooltipProps.content({ active: true, payload: [{ payload: data[0] }] })}
+      <div data-tooltip data-filter-null={String(tooltipProps.filterNull)}>
+        {tooltipProps.content({
+          active: true,
+          payload: series
+            .map((entry: any) => ({
+              payload: data[chartMock.tooltipIndex],
+              value: data[chartMock.tooltipIndex]?.[entry.name],
+            }))
+            .filter(
+              (entry: any) =>
+                tooltipProps.filterNull === false ||
+                (entry.value !== null && entry.value !== "none"),
+            ),
+        })}
       </div>
       {referenceLines.map((line: any, index: number) => (
         <div
@@ -67,12 +83,25 @@ vi.mock("@mantine/charts", () => ({
                 data-layer={layer}
                 data-animation-active={String(resolved?.isAnimationActive)}
               >
-                {data.map((point: any, index: number) => (
-                  <svg key={point.name} data-point={point.name} data-y-value={point.yValue}>
-                    {resolved?.dot &&
-                      cloneElement(resolved.dot, { payload: point, cx: index * 10, cy: 10 })}
-                  </svg>
-                ))}
+                {data.map((point: any, index: number) => {
+                  const value = point[series.name];
+                  const isGap = value === null || value === "none";
+                  return (
+                    <svg
+                      key={point.name}
+                      data-point={point.name}
+                      data-y-value={point.yValue}
+                      data-value={value === null ? "null" : String(value)}
+                    >
+                      {resolved?.dot &&
+                        cloneElement(resolved.dot, {
+                          payload: point,
+                          cx: index * 10,
+                          cy: isGap ? undefined : 10,
+                        })}
+                    </svg>
+                  );
+                })}
               </div>
             );
           })}
@@ -132,6 +161,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  chartMock.tooltipIndex = 0;
   i18nMock.language = "en-US";
   i18nMock.t = (key: string) => key;
   await act(async () => root.unmount());
@@ -427,4 +457,148 @@ test("highlightedMovePath highlights an unannotated move in CP and WDL modes and
   });
   expect(onHoverMove).toHaveBeenCalledTimes(4);
   expect(onHoverMove).toHaveBeenLastCalledWith(null);
+});
+
+const cpScore = (value: number): Score => ({ value: { type: "cp", value }, wdl: null });
+
+/** Replaces the scores of the root and the first two moves (1. e4, 1... e5). */
+function setScores(
+  rootScore: Score | null,
+  e4: Partial<{ score: Score | null; engineScore: Score }>,
+  e5: Partial<{ score: Score | null; engineScore: Score }>,
+) {
+  store.setState((state) => {
+    const first = state.root.children[0];
+    const second = first.children[0];
+    return {
+      root: {
+        ...state.root,
+        score: rootScore,
+        children: [{ ...first, ...e4, children: [{ ...second, ...e5 }] }],
+      },
+    };
+  });
+}
+
+function seriesNames() {
+  return [...host.querySelectorAll("[data-series]")].map((area) =>
+    area.getAttribute("data-series"),
+  );
+}
+
+function seriesValues(name: string) {
+  return [...host.querySelectorAll(`[data-series="${name}"] [data-layer="area"] [data-point]`)].map(
+    (point) => point.getAttribute("data-value"),
+  );
+}
+
+test("a game without engine WDL shows derived winning chances without a draw band or warning", async () => {
+  setScores(cpScore(15), { score: cpScore(100) }, { score: cpScore(-500) });
+  await renderChart();
+  await act(async () => atoms.set(reportTypeAtom, "WDL"));
+  expect(host.querySelector("[data-chart-type]")?.getAttribute("data-chart-type")).toBe("percent");
+  expect(seriesNames()).toEqual(["White", "Black"]);
+  const white = seriesValues("White").map(Number);
+  const black = seriesValues("Black").map(Number);
+  expect(white[0]).toBeCloseTo(59.1, 1);
+  expect(white[1]).toBeCloseTo(13.69, 1);
+  expect(black[0]).toBeCloseTo(100 - white[0], 10);
+  expect(black[1]).toBeCloseTo(100 - white[1], 10);
+  expect(host.textContent).not.toContain("EnableWDL");
+  expect(host.querySelector("[data-tooltip]")?.getAttribute("data-filter-null")).toBe("false");
+});
+
+test("full engine WDL keeps three bands even when an unscored move has no numbers", async () => {
+  const wdlScore: Score = { value: { type: "cp", value: 30 }, wdl: [500, 300, 200] };
+  setScores(wdlScore, { score: wdlScore }, { score: null });
+  await renderChart();
+  await act(async () => atoms.set(reportTypeAtom, "WDL"));
+  expect(seriesNames()).toEqual(["White", "Draw", "Black"]);
+  expect(seriesValues("Draw")).toEqual(["300", "0"]);
+});
+
+test("partial engine WDL and a live score without WDL both switch the whole chart to derived", async () => {
+  const wdlScore: Score = { value: { type: "cp", value: 30 }, wdl: [500, 300, 200] };
+  setScores(wdlScore, { score: wdlScore }, { score: cpScore(40) });
+  await renderChart();
+  await act(async () => atoms.set(reportTypeAtom, "WDL"));
+  expect(seriesNames()).toEqual(["White", "Black"]);
+  // The move that carries WDL is converted from its evaluation too, not from its WDL numbers.
+  expect(Number(seriesValues("White")[0])).toBeCloseTo(getWinChance(30), 10);
+
+  // A live engine score without WDL shadows a saved score that has it.
+  setScores(wdlScore, { score: wdlScore, engineScore: cpScore(0) }, { score: wdlScore });
+  await renderChart();
+  expect(seriesNames()).toEqual(["White", "Black"]);
+  expect(seriesValues("White")[0]).toBe("50");
+  expect(Number(seriesValues("White")[1])).toBeCloseTo(getWinChance(30), 10);
+});
+
+test("an unanalysed game is derived: open positions are gaps, a checkmate is decided", async () => {
+  store.getState().makeMove({ payload: "f3" });
+  setScores(null, { score: null, engineScore: undefined }, { score: null, engineScore: undefined });
+  // Replace the last move with a real checkmate (fool's mate, White to move) and no score.
+  store.setState((state) => {
+    const first = state.root.children[0];
+    const second = first.children[0];
+    const third = second.children[0];
+    return {
+      root: {
+        ...state.root,
+        children: [
+          {
+            ...first,
+            children: [
+              {
+                ...second,
+                children: [
+                  {
+                    ...third,
+                    score: null,
+                    fen: "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3",
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+  });
+  await renderChart();
+  await act(async () => atoms.set(reportTypeAtom, "WDL"));
+  expect(seriesNames()).toEqual(["White", "Black"]);
+  expect(seriesValues("White")).toEqual(["null", "null", "0"]);
+  expect(seriesValues("Black")).toEqual(["null", "null", "100"]);
+  // The annotated gap move draws no dot.
+  expect(host.querySelectorAll('[data-point="1. e4!"] circle')).toHaveLength(0);
+
+  // A gap's tooltip still renders and says the move is not analysed.
+  expect(tooltipLines()).toEqual(["1. e4!", "Board.Analysis.NotAnalysed"]);
+  chartMock.tooltipIndex = 2;
+  // A new prop makes the chart render again with the moved tooltip.
+  await renderChart({ highlightedMovePath: [0, 0] });
+  // The label follows the substituted FEN's side to move, hence "2...".
+  expect(tooltipLines()).toEqual([
+    "2... f3",
+    "Board.Analysis.WDL.White",
+    "Board.Analysis.WDL.Black",
+  ]);
+});
+
+test("the derived tooltip shows White's and Black's locale-formatted winning chances", async () => {
+  const translator = await catalogueI18n("de-DE");
+  i18nMock.language = "de-DE";
+  i18nMock.t = (key, options) => translator.t(key, options);
+  setScores(cpScore(15), { score: cpScore(100) }, { score: cpScore(-500) });
+  await renderChart();
+  await act(async () => atoms.set(reportTypeAtom, "WDL"));
+  const percent = (value: number) =>
+    new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 1 }).format(value);
+  const white = getWinChance(100);
+  expect(tooltipLines()).toEqual([
+    "1. e4!",
+    `Weiß: ${percent(white / 100)}`,
+    `Schwarz: ${percent((100 - white) / 100)}`,
+  ]);
 });

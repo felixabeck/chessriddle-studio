@@ -63,6 +63,27 @@ export function getWinChance(centipawns: number) {
     return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * centipawns)) - 1);
 }
 
+/**
+ * White's winning chances (0–100) for a position: from `score` when there is one, otherwise from a
+ * finished position (checkmate decides it, stalemate and insufficient material are 50). `null`
+ * when the position is neither scored nor finished. Callers choose which score counts: Game Review
+ * passes the saved score, the report chart the displayed one.
+ */
+export function whiteWinChance(score: Score | null, fen: string): number | null {
+    if (score !== null) {
+        return getWinChance(normalizeScore(score.value, "white"));
+    }
+    const [pos] = positionFromFen(fen);
+    if (!pos) return null;
+    if (pos.isCheckmate()) {
+        return pos.turn === "black" ? 100 : 0;
+    }
+    if (pos.isStalemate() || pos.isInsufficientMaterial()) {
+        return 50;
+    }
+    return null;
+}
+
 export function normalizeScore(score: ScoreValue, color: Color): number {
     let cp = score.value;
     if (color === "black") {

@@ -13,6 +13,7 @@ import {
     judgeReport,
     normalizeScore,
     positionAssessment,
+    whiteWinChance,
 } from "../score";
 
 test("should format a positive cp score correctly", () => {
@@ -48,6 +49,48 @@ test("should calculate the win chance correctly", () => {
     expect(getWinChance(0)).toBe(50);
     expect(getWinChance(100)).toBeCloseTo(59.1);
     expect(getWinChance(-500)).toBeCloseTo(13.69);
+});
+
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+test("whiteWinChance converts every score kind from White's view and ignores the position", () => {
+    expect(whiteWinChance({ value: { type: "cp", value: 100 }, wdl: null }, START_FEN)).toBeCloseTo(
+        59.1,
+    );
+    expect(
+        whiteWinChance({ value: { type: "cp", value: -100 }, wdl: null }, START_FEN),
+    ).toBeCloseTo(40.9);
+    // Beyond the ±1000 ceiling the chance stops growing.
+    expect(whiteWinChance({ value: { type: "cp", value: 5000 }, wdl: null }, START_FEN)).toBe(
+        getWinChance(1000),
+    );
+    expect(whiteWinChance({ value: { type: "mate", value: 3 }, wdl: null }, START_FEN)).toBe(
+        getWinChance(1000),
+    );
+    expect(whiteWinChance({ value: { type: "mate", value: -3 }, wdl: null }, START_FEN)).toBe(
+        getWinChance(-1000),
+    );
+    expect(whiteWinChance({ value: { type: "dtz", value: 12 }, wdl: null }, START_FEN)).toBe(
+        getWinChance(1000),
+    );
+    expect(whiteWinChance({ value: { type: "dtz", value: -5 }, wdl: null }, START_FEN)).toBe(
+        getWinChance(-1000),
+    );
+    expect(whiteWinChance({ value: { type: "dtz", value: 0 }, wdl: null }, START_FEN)).toBe(50);
+});
+
+test("whiteWinChance falls back to finished positions and is null for an unscored open one", () => {
+    // White to move and checkmated (fool's mate), Black to move and checkmated (scholar's mate).
+    expect(
+        whiteWinChance(null, "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3"),
+    ).toBe(0);
+    expect(
+        whiteWinChance(null, "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4"),
+    ).toBe(100);
+    expect(whiteWinChance(null, "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")).toBe(50);
+    expect(whiteWinChance(null, "8/8/8/4k3/8/8/8/4K3 w - - 0 1")).toBe(50);
+    expect(whiteWinChance(null, START_FEN)).toBeNull();
+    expect(whiteWinChance(null, "not a fen")).toBeNull();
 });
 
 test("should calculate the accuracy correctly", () => {

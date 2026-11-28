@@ -124,6 +124,18 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "dark" },
         },
         {
+            // The desktop app renders in WebKitGTK; the Win chance chart's gap and band stacking
+            // are asserted on the SVG geometry here, no screenshots (the snapshots are Chromium's).
+            name: "game-report-webkit",
+            testMatch: /game-report\.spec\.ts/,
+            grep: /Win chance chart works without engine WDL numbers/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1440, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "game-end",
             testMatch: /game-end\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },

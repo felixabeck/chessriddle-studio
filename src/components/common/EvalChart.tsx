@@ -1,5 +1,5 @@
 import { AreaChart, type ChartReferenceLineProps } from "@mantine/charts";
-import { Alert, Box, LoadingOverlay, Paper, SegmentedControl, Stack, Text } from "@mantine/core";
+import { Box, LoadingOverlay, Paper, SegmentedControl, Stack, Text } from "@mantine/core";
 import equal from "fast-deep-equal";
 import { useAtom } from "jotai";
 import { useCallback, useContext, useMemo, useRef } from "react";
@@ -24,7 +24,7 @@ import type { AnnotationHue } from "@/styles/theme";
 import { positionFromFen } from "@/utils/chessops";
 import { skipWhile, takeWhile } from "@/utils/misc";
 import { getGamePhases } from "@/utils/phase";
-import { formatScore } from "@/utils/score";
+import { formatScore, whiteWinChance } from "@/utils/score";
 import {
   displayedScore,
   type ListNode,
@@ -51,13 +51,24 @@ type DataPoint = {
   movePath: number[];
   color: AnnotationHue | "gray";
   annotation?: string;
-  White: number;
-  Draw: number;
-  Black: number;
+  /** Win chance chart values; `null` is a gap (not analysed, not finished). */
+  White: number | null;
+  Draw: number | null;
+  Black: number | null;
 };
+
+/**
+ * Where the Win chance chart takes its values from. `engine`: every analysed move carries the
+ * engine's win/draw/loss numbers, shown as three bands. `derived`: anything less, so every move's
+ * winning chances come from its evaluation, without a draw band. One source per chart keeps the
+ * draw band from appearing and vanishing between moves.
+ */
+type WinChanceSource = "engine" | "derived";
 
 /** Engine WDL values are per mille. */
 const WDL_SCALE = 1000;
+/** Derived win chances are percentages. */
+const WIN_CHANCE_SCALE = 100;
 const WDL_FRACTION_DIGITS = 1;
 
 function getYValue(node: TreeNode): number | undefined {
@@ -116,19 +127,25 @@ function EvalChart({ isAnalysing, highlightedMovePath = null, onHoverMove }: Eva
     return [...takeWhile(withoutRoot, (node: ListNode) => node.node.move !== undefined)];
   }, [root, store]);
 
+  const winChanceSource = useMemo<WinChanceSource>(() => {
+    const scores = nodes.map(({ node }) => displayedScore(node)).filter((score) => score !== null);
+    return scores.length > 0 && scores.every((score) => score.wdl) ? "engine" : "derived";
+  }, [nodes]);
+
   const data = useMemo<DataPoint[]>(() => {
     // Percent shaping is locale-dependent (fr-FR writes "45 %", de-DE "45,3 %").
     const percent = new Intl.NumberFormat(i18n.language, {
       style: "percent",
       maximumFractionDigits: WDL_FRACTION_DIGITS,
     });
-    const formatPercent = (value: number) => percent.format(value / WDL_SCALE);
+    const formatPercent = (value: number, scale: number) => percent.format(value / scale);
     return nodes.map((currentNode) => {
       const node = currentNode.node;
       const annotations = nagGlyphs(node.nags);
       const [pos] = positionFromFen(node.fen);
       const score = displayedScore(node);
       const wdl = score?.wdl;
+      const winChance = winChanceSource === "derived" ? whiteWinChance(score, node.fen) : null;
       const terminalText = () => {
         if (node.children.length === 0 && pos) {
           if (pos.isCheckmate()) return t("Common.Checkmate");
@@ -136,28 +153,50 @@ function EvalChart({ isAnalysing, highlightedMovePath = null, onHoverMove }: Eva
         }
         return t("Board.Analysis.NotAnalysed");
       };
+      const winChanceValues = () => {
+        if (winChanceSource === "engine") {
+          return {
+            wdlLines: wdl
+              ? [
+                  t("Board.Analysis.WDL.White", { percent: formatPercent(wdl[0], WDL_SCALE) }),
+                  t("Board.Analysis.WDL.Draw", { percent: formatPercent(wdl[1], WDL_SCALE) }),
+                  t("Board.Analysis.WDL.Black", { percent: formatPercent(wdl[2], WDL_SCALE) }),
+                ]
+              : [terminalText()],
+            White: wdl ? wdl[0] : 0,
+            Draw: wdl ? wdl[1] : 0,
+            Black: wdl ? wdl[2] : 0,
+          };
+        }
+        if (winChance === null) {
+          return { wdlLines: [terminalText()], White: null, Draw: null, Black: null };
+        }
+        const black = WIN_CHANCE_SCALE - winChance;
+        return {
+          wdlLines: [
+            t("Board.Analysis.WDL.White", {
+              percent: formatPercent(winChance, WIN_CHANCE_SCALE),
+            }),
+            t("Board.Analysis.WDL.Black", { percent: formatPercent(black, WIN_CHANCE_SCALE) }),
+          ],
+          White: winChance,
+          Draw: null,
+          Black: black,
+        };
+      };
       return {
         name: `${Math.ceil(node.halfMoves / 2)}.${pos?.turn === "black" ? "" : ".."} ${node.san}${formatNagGlyphs(annotations)}`,
         cpText: score
           ? `${t("Board.Analysis.Advantage")}: ${formatScore(score.value)}`
           : terminalText(),
-        wdlLines: wdl
-          ? [
-              t("Board.Analysis.WDL.White", { percent: formatPercent(wdl[0]) }),
-              t("Board.Analysis.WDL.Draw", { percent: formatPercent(wdl[1]) }),
-              t("Board.Analysis.WDL.Black", { percent: formatPercent(wdl[2]) }),
-            ]
-          : [terminalText()],
         yValue: getYValue(node) ?? "none",
         movePath: currentNode.position,
         color: ANNOTATION_INFO[annotations[0]]?.color || "gray",
         annotation: annotations[0],
-        White: wdl ? wdl[0] : 0,
-        Draw: wdl ? wdl[1] : 0,
-        Black: wdl ? wdl[2] : 0,
+        ...winChanceValues(),
       };
     });
-  }, [nodes, t, i18n.language]);
+  }, [nodes, winChanceSource, t, i18n.language]);
 
   const reportHoveredMove = useCallback(
     (nextPath: number[] | null) => {
@@ -256,10 +295,6 @@ function EvalChart({ isAnalysing, highlightedMovePath = null, onHoverMove }: Eva
   const colouroffset = gradientOffset(data);
 
   const [chartType, setChartType] = useAtom(reportTypeAtom);
-
-  const isWDLDisabled = useMemo(() => {
-    return !data.some((point) => point.White !== 0 || point.Black !== 0 || point.Draw !== 0);
-  }, [data]);
 
   const areaProps = useMemo(
     () => ({
@@ -363,47 +398,51 @@ function EvalChart({ isAnalysing, highlightedMovePath = null, onHoverMove }: Eva
             }}
           />
         )}
-        {chartType === "WDL" &&
-          (isWDLDisabled ? (
-            <Alert variant="outline" title={t("Board.Analysis.EnableWDLTitle")} mt="sm">
-              {t("Board.Analysis.EnableWDL")}
-            </Alert>
-          ) : (
-            <AreaChart
-              h={150}
-              curveType="monotone"
-              data={data}
-              dataKey={"name"}
-              series={[
-                { name: "White", color: "var(--cf-eval-bar-light)" },
-                { name: "Draw", color: "var(--cf-chart-4)" },
-                { name: "Black", color: "var(--cf-eval-bar-dark)" },
-              ]}
-              connectNulls={false}
-              withXAxis={false}
-              withYAxis={false}
-              type="percent"
-              fillOpacity={0.8}
-              activeDotProps={{ r: 3, strokeWidth: 1 }}
-              dotProps={{ r: 0 }}
-              referenceLines={sharedReferenceLines}
-              areaProps={(series) =>
-                series.name === "White" ? areaProps : { isAnimationActive: false }
-              }
-              areaChartProps={{
-                onClick: onChartClick,
-                onMouseMove: onChartMouseMove,
-                onMouseLeave: onChartMouseLeave,
-                style: { cursor: "pointer" },
-              }}
-              gridAxis="none"
-              tooltipProps={{
-                content: ({ payload, active }) => (
-                  <CustomTooltip active={active} payload={payload} type="wdl" />
-                ),
-              }}
-            />
-          ))}
+        {chartType === "WDL" && (
+          <AreaChart
+            h={150}
+            curveType="monotone"
+            data={data}
+            dataKey={"name"}
+            series={
+              winChanceSource === "engine"
+                ? [
+                    { name: "White", color: "var(--cf-eval-bar-light)" },
+                    { name: "Draw", color: "var(--cf-chart-4)" },
+                    { name: "Black", color: "var(--cf-eval-bar-dark)" },
+                  ]
+                : [
+                    { name: "White", color: "var(--cf-eval-bar-light)" },
+                    { name: "Black", color: "var(--cf-eval-bar-dark)" },
+                  ]
+            }
+            connectNulls={false}
+            withXAxis={false}
+            withYAxis={false}
+            type="percent"
+            fillOpacity={0.8}
+            activeDotProps={{ r: 3, strokeWidth: 1 }}
+            dotProps={{ r: 0 }}
+            referenceLines={sharedReferenceLines}
+            areaProps={(series) =>
+              series.name === "White" ? areaProps : { isAnimationActive: false }
+            }
+            areaChartProps={{
+              onClick: onChartClick,
+              onMouseMove: onChartMouseMove,
+              onMouseLeave: onChartMouseLeave,
+              style: { cursor: "pointer" },
+            }}
+            gridAxis="none"
+            tooltipProps={{
+              // A gap's values are null; recharts would otherwise drop its tooltip entirely.
+              filterNull: false,
+              content: ({ payload, active }) => (
+                <CustomTooltip active={active} payload={payload} type="wdl" />
+              ),
+            }}
+          />
+        )}
       </Box>
     </Stack>
   );
@@ -444,6 +483,8 @@ function CustomDot(props: {
 }) {
   const { cx, cy, payload, highlightedName } = props;
   if (!payload) return null;
+  // Recharts hands a gap point an undefined coordinate; a circle there would sit at the edge.
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
   const isHighlighted = highlightedName !== undefined && payload.name === highlightedName;
   const hasBasicMark = payload.annotation && isBasicAnnotation(payload.annotation);
   if (!hasBasicMark && !isHighlighted) return null;

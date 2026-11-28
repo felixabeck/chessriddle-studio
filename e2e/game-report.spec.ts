@@ -463,3 +463,77 @@ test("game report: a stored review is offered on open and fills the Report tab w
     await assertReportHasNoHorizontalOverflow(panel);
     await assertAccessible();
 });
+
+/** The stored review with 2...Nc6 never evaluated, so the Win chance chart has a gap there. */
+function storedAnalysisWithGap() {
+    const document = JSON.parse(STORED_ANALYSIS_DOCUMENT);
+    document.derived.evaluations[4] = { score: null, depth: null };
+    document.derived.missingEvaluations = 1;
+    return JSON.stringify(document);
+}
+
+test("game report: the Win chance chart works without engine WDL numbers and leaves a gap for an unevaluated move", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    const projectName = testInfo.project.name;
+    const panel = await openReportTab(page, mockScenario, {
+        engine: false,
+        storedAnalysisJson: storedAnalysisWithGap(),
+    });
+    await panel
+        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
+        .click();
+    await expect(panel.getByTestId("report-provenance")).toBeVisible();
+
+    await panel.getByText("Win chance", { exact: true }).click();
+    await expect(panel.getByRole("radio", { name: "Win chance" })).toBeChecked();
+    await expect(panel.getByText("Enable WDL")).toHaveCount(0);
+    await expect(panel.getByText(/UCI_ShowWDL/)).toHaveCount(0);
+
+    const chart = panel.locator(".recharts-wrapper").first();
+    await expect(chart).toBeVisible();
+    // White and Black only: without engine numbers there is no draw band.
+    // Mantine draws each series twice; the filled layer is the one painted with a gradient.
+    const bands = chart.locator('path.recharts-area-area[fill^="url("]');
+    await expect(bands).toHaveCount(2);
+    const shapes = await bands.evaluateAll((paths) =>
+        paths.map((path) => {
+            const box = (path as SVGGraphicsElement).getBBox();
+            return {
+                fill: path.getAttribute("fill") ?? "",
+                d: path.getAttribute("d") ?? "",
+                top: box.y,
+                bottom: box.y + box.height,
+            };
+        }),
+    );
+    for (const { d } of shapes) {
+        // One subpath before the unevaluated move and one after it.
+        expect(d.match(/M/g)?.length, `area path ${d}`).toBe(2);
+        expect(d).not.toContain("NaN");
+    }
+    // White's band is painted in the light eval-bar colour from the bottom, Black's dark one
+    // from the top (both reach the top edge at the final mate, where White's chance is 100 %).
+    const [white, black] = shapes;
+    expect(white.fill).toContain("evalbarlight");
+    expect(black.fill).toContain("evalbardark");
+    expect(black.top).toBeLessThanOrEqual(white.top);
+    expect(white.bottom).toBeGreaterThan(black.bottom);
+
+    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
+        await expect(chart).toHaveScreenshot("report-win-chance-gap.png");
+    }
+    // The unevaluated move sits in the middle of the seven plotted moves; its tooltip still shows.
+    const box = (await chart.boundingBox())!;
+    await chart.hover({ position: { x: box.width / 2, y: box.height / 2 } });
+    await expect(panel.getByText("2... Nc6", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Not analysed", { exact: true })).toBeVisible();
+
+    if (projectName === "game-report-webkit") {
+        await testInfo.attach("win-chance-webkit", {
+            body: await chart.screenshot(),
+            contentType: "image/png",
+        });
+    }
+});

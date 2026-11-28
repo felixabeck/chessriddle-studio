@@ -6,7 +6,7 @@ import type { ReportPosition, Score, ScoreValue } from "@/bindings";
 import type { BasicAnnotation } from "./annotation";
 import { positionFromFen } from "./chessops";
 import { getSideTimeControlFields, type TimeControlField } from "./clock";
-import { getWinChance, judgeReport, normalizeScore } from "./score";
+import { getWinChance, judgeReport, normalizeScore, whiteWinChance } from "./score";
 import { type GameHeaders, type TreeNode, treeIteratorMainLine } from "./treeReducer";
 
 /**
@@ -399,21 +399,6 @@ export type GameSummary =
 
 type EvalBand = "white" | "black" | "balanced";
 
-function whiteWinChanceForNode(node: TreeNode): number | null {
-    if (node.score !== null) {
-        return getWinChance(normalizeScore(node.score.value, "white"));
-    }
-    const [pos] = positionFromFen(node.fen);
-    if (!pos) return null;
-    if (pos.isCheckmate()) {
-        return pos.turn === "black" ? 100 : 0;
-    }
-    if (pos.isStalemate() || pos.isInsufficientMaterial()) {
-        return 50;
-    }
-    return null;
-}
-
 function bandForWinChance(winChance: number): EvalBand {
     if (winChance >= WIN_CHANCE_AHEAD_THRESHOLD) return "white";
     if (winChance <= WIN_CHANCE_BEHIND_THRESHOLD) return "black";
@@ -441,7 +426,7 @@ export function summarizeGame(root: TreeNode): GameSummary | null {
 
     const bands: EvalBand[] = [];
     for (const { node } of mainline) {
-        const winChance = whiteWinChanceForNode(node);
+        const winChance = whiteWinChance(node.score, node.fen);
         if (winChance === null) return null;
         bands.push(bandForWinChance(winChance));
     }
