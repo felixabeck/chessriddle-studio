@@ -30739,7 +30739,7 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 
 ### Scheduled frontend mutation sweep red on master: four survivors in the scoresheet cell-block schema of tabStorage.ts
 
-* **ID:** f-20261128-15 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261128-15 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** e5eee374-f8d8-4556-824c-654ffbb1be75
 * **Impact class:** behaviour
 * **CI run:** 46135935870
@@ -30749,3 +30749,5 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Fix:** add boundary tests in `tabStorage.test.ts` for the three refinements (block ending at MAX_SCORESHEET_MOVE_NUMBER accepted, one past rejected; one block with page >= photo count among valid ones rejected; page MAX_SCORESHEET_PHOTOS - 1 accepted, MAX_SCORESHEET_PHOTOS rejected); prove with Stryker restricted to `tabStorage.ts:150-185`.
 * **Proof:** `gh run view 46135935870 --log-failed | grep -A4 Survived`.
 * **Spotted outside diff:** yes, by the f-20261127-04 drain session's `ci:remote:check` before push.
+* **Handled (2026-11-28, drain e5eee374, duplicate):** same CI run (46135935870) and the same four survivors as f-20261128-14, which was filed in parallel and closed by commit `b281d4218` (already on origin/master). That commit pins a block ending exactly at MAX_SCORESHEET_MOVE_NUMBER (kept) and one past it (dropped), and a layout with one page inside and one outside its photos (dropped alone). It also removes the per-block `.max(MAX_SCORESHEET_PHOTOS - 1)`, whose mutant was equivalent because the layout refine already bounds pages by the photo list. Its session applied each killable mutant by hand and saw the tests go red. Re-checked here: `vitest run src/state/store/tabStorage.test.ts` 197/197 green at 2a4ac4bdf. No new code. The next scheduled workspace-storage mutation run is the remote confirmation.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c695017438820d21572f72298d3d04e75b88b7fdf483a7c579b485d001a6734a","header_sha256":"1c1fa91b4e1b85c651c40e7659d1a6b8bbce889c4677125702e2f7fc646802fb","header_status":"handled","input_sha256":"947a06c1fcb5dec78a5bc2bd2881f7d69344ec874f5f89fd34082c0070093a0c","kind":"mutation-receipt","operation":"6c650224ff8c89e03c855a8a11dca619c5a7c60ab2dcfa2bebce4cf1f3e947ba","options":{"section":null},"request_id_sha256":null,"results":["f-20261128-15"],"target":"f-20261128-15","v":1} -->
