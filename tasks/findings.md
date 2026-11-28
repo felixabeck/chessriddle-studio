@@ -30824,3 +30824,16 @@ Fixed in 3f77d25c0 together with f-20261128-17 (same defect, same run 4618356625
 * **Proof:** the watchdog's refusal path exercised once with a deliberately short limit on a branch-free local or dispatched run (the step fails, the log is readable and names the running test), and a green `rust-macos-test` on master with the real limit.
 * **Related:** f-20261110-03, f-20261113-04, f-20261117-01 (same job, cache download abort).
 * **Found by:** Claude Code, push-skill CI wait for `85d537959`, 2026-11-28
+
+---
+
+## 2026-11-28 — filed through the inbox spool
+
+### Engine-image sweep test fails at random when 64 bare UUIDs never list after an atomic temporary
+
+* **ID:** f-20261128-16 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Spotted outside diff:** observed by build run coach-2a-notebook (phase 3 proof, 2026-11-28) while running the whole `cargo test --bins` suite; the diff does not touch `src-tauri/src/infra/path_authority/**`.
+* **Failure scenario:** `infra::path_authority::portable_tests::engine_image_cleanup_sweep_unsupported_atomic_lock_still_removes_bare_uuid` (`src-tauri/src/infra/path_authority/portable_tests.rs:984`) adds up to 64 random UUID leaves until `read_directory_entries_at` lists one after the first atomic temporary. Directory order depends on the file system's hash of the random names, so a run where all 64 random names list before the temporaries panics at `:1014` with "at least one bare-UUID orphan must be listed after an atomic temporary". Observed once in the full suite (4239 passed, 1 failed); the same test then passed 6 times in a row alone.
+* **Expected:** the test must be deterministic: build the "bare UUID after an atomic temporary" listing order without relying on random names and file-system order (for example a listing seam or an injected entry order), or prove the sweep on a constructed entry list.
+* **Open question:** none — a test-only change. A red native suite blocks phase proofs, the push gate's related-tests lane and CI's rust job.
