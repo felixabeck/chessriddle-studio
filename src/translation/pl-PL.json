@@ -160,6 +160,7 @@
     "Board.Analysis.Report.RepertoireFollowed": "Podążałeś za swoim repertuarem do ruchu {{move}}.",
     "Board.Analysis.Report.RepertoireIncomplete": "Nie udało się w pełni odczytać plików repertuaru.",
     "Board.Analysis.Report.RepertoireLeft": "Opuściłeś swój repertuar w ruchu {{move}}: zagrałeś {{played}}, w repertuarze masz {{repertoire}} ({{file}}).",
+    "Board.Analysis.Report.ShowStoredReview": "Pokaż analizę z {{date}}",
     "Board.Analysis.Report.Summary.BalancedAgainBlack": "Czarne miały przewagę po {{aheadMove}}, ale partia znów się wyrównała po {{balancedMove}}.",
     "Board.Analysis.Report.Summary.BalancedAgainWhite": "Białe miały przewagę po {{aheadMove}}, ale partia znów się wyrównała po {{balancedMove}}.",
     "Board.Analysis.Report.Summary.StayedBalanced": "Partia pozostała wyrównana przez cały czas.",

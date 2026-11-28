@@ -160,6 +160,7 @@
     "Board.Analysis.Report.RepertoireFollowed": "You followed your repertoire up to move {{move}}.",
     "Board.Analysis.Report.RepertoireIncomplete": "The repertoire files could not be read completely.",
     "Board.Analysis.Report.RepertoireLeft": "You left your repertoire at move {{move}}: you played {{played}}, your repertoire has {{repertoire}} ({{file}}).",
+    "Board.Analysis.Report.ShowStoredReview": "Show the review from {{date}}",
     "Board.Analysis.Report.Summary.BalancedAgainBlack": "Black was ahead after {{aheadMove}}, but the game was balanced again after {{balancedMove}}.",
     "Board.Analysis.Report.Summary.BalancedAgainWhite": "White was ahead after {{aheadMove}}, but the game was balanced again after {{balancedMove}}.",
     "Board.Analysis.Report.Summary.StayedBalanced": "The game stayed balanced throughout.",

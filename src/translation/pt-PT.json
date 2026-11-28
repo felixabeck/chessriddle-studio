@@ -160,6 +160,7 @@
     "Board.Analysis.Report.RepertoireFollowed": "Seguiu o seu repertório até ao lance {{move}}.",
     "Board.Analysis.Report.RepertoireIncomplete": "Não foi possível ler completamente os ficheiros de repertório.",
     "Board.Analysis.Report.RepertoireLeft": "Saiu do seu repertório no lance {{move}}: jogou {{played}}, o seu repertório tem {{repertoire}} ({{file}}).",
+    "Board.Analysis.Report.ShowStoredReview": "Mostrar a análise de {{date}}",
     "Board.Analysis.Report.Summary.BalancedAgainBlack": "As Pretas estiveram na frente após {{aheadMove}}, mas a partida voltou a equilibrar-se após {{balancedMove}}.",
     "Board.Analysis.Report.Summary.BalancedAgainWhite": "As Brancas estiveram na frente após {{aheadMove}}, mas a partida voltou a equilibrar-se após {{balancedMove}}.",
     "Board.Analysis.Report.Summary.StayedBalanced": "A partida manteve-se equilibrada do início ao fim.",

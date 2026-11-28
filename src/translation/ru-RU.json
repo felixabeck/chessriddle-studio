@@ -160,6 +160,7 @@
     "Board.Analysis.Report.RepertoireFollowed": "Вы следовали своему репертуару до хода {{move}}.",
     "Board.Analysis.Report.RepertoireIncomplete": "Файлы репертуара не удалось прочитать полностью.",
     "Board.Analysis.Report.RepertoireLeft": "Вы отклонились от своего репертуара на ходе {{move}}: сыграно {{played}}, в репертуаре есть {{repertoire}} ({{file}}).",
+    "Board.Analysis.Report.ShowStoredReview": "Показать анализ от {{date}}",
     "Board.Analysis.Report.Summary.BalancedAgainBlack": "Чёрные вышли вперёд после {{aheadMove}}, но после {{balancedMove}} партия снова уравнялась.",
     "Board.Analysis.Report.Summary.BalancedAgainWhite": "Белые вышли вперёд после {{aheadMove}}, но после {{balancedMove}} партия снова уравнялась.",
     "Board.Analysis.Report.Summary.StayedBalanced": "Партия оставалась равной на всём протяжении.",

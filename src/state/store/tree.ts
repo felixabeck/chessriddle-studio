@@ -222,6 +222,14 @@ export interface TreeStoreState extends TreeState {
      */
     applyReport: (result: GameAnalysis, request: ReportRequest) => boolean;
 
+    /**
+     * Writes a stored review's derivation result onto the tree as one undoable edit, with move
+     * marks on, no engine lines, and no novelty (O10).
+     * Refused (returns false) while a report is running in the tab, or if the mainline no longer
+     * matches `request.fingerprint` or `derived`'s lengths.
+     */
+    applyStoredReview: (derived: DerivedReport, request: StoredReviewRequest) => boolean;
+
     setReportInProgress: (value: boolean) => void;
     setReportOperationId: (value: string | null) => void;
 
@@ -577,6 +585,7 @@ type TreeMarkupActions = Pick<
     | "setShapes"
     | "setEngineScore"
     | "applyReport"
+    | "applyStoredReview"
     | "setReportInProgress"
     | "setReportOperationId"
     | "clearShapes"
@@ -1208,6 +1217,25 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
             return applied;
         },
 
+        applyStoredReview: (derived, request) => {
+            let applied = false;
+            set(
+                produce((state: Draft<TreeStoreState>) => {
+                    if (state.report.inProgress) return;
+                    applied = applyDerivedReport(state, derived, {
+                        fingerprint: request.fingerprint,
+                        engine: request.engine,
+                        goMode: request.goMode,
+                        marks: true,
+                        lines: false,
+                        createdAt: request.createdAt,
+                    });
+                    if (applied) state.dirty = true;
+                }),
+            );
+            return applied;
+        },
+
         setReportInProgress: (value: boolean) => {
             set(
                 produce((state: Draft<TreeStoreState>) => {
@@ -1305,6 +1333,7 @@ const UNDOABLE_EDITS = [
     "setResult",
     "setShapes",
     "applyReport",
+    "applyStoredReview",
     "clearShapes",
     "clearReviewMark",
 ] as const;
@@ -1888,6 +1917,13 @@ function reportLineNodes(
     first.reportLine = true;
     return first;
 }
+
+export type StoredReviewRequest = {
+    fingerprint: string;
+    engine: string;
+    goMode: BoundedGoMode;
+    createdAt: number;
+};
 
 export type ApplyDerivedReportRequest = {
     fingerprint: string;

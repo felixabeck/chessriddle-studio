@@ -26,6 +26,7 @@ import {
     MAX_STORED_TIME_CONTROL_LENGTH,
     parseStoredAnalysisDocument,
     parseStoredGameSummaryDocument,
+    parseUsableStoredAnalysis,
     truncateUtf8CodePoints,
 } from "./reviewDocuments";
 
@@ -474,5 +475,35 @@ describe("reviewDocuments (O6)", () => {
         expect(summary.dateKey).toBe("20261120");
         expect(summary.timeClass).toBe("blitz");
         expect(parseStoredGameSummaryDocument(JSON.stringify(summary))).toEqual(summary);
+    });
+
+    test("storedAnalysisSchema rejects out-of-range analyzedAt timestamps and parseUsableStoredAnalysis checks rulesVersion and position count", () => {
+        const tree = buildTreeFromSan([{ san: "e4" }]);
+        const mainline = Array.from(treeIteratorMainLine(tree.root)).map((e) => e.node);
+        const derived = deriveReport(
+            mainline.map(() => cpPos(10)),
+            mainline,
+        );
+        const valid = buildStoredAnalysisDocument({
+            derived,
+            engine: "Stockfish 17",
+            goMode: { t: "Time", c: 500 },
+            analyzedAt: Date.UTC(2026, 10, 20),
+        });
+
+        expect(parseUsableStoredAnalysis(JSON.stringify(valid), 2)).toEqual(valid);
+        expect(parseUsableStoredAnalysis(JSON.stringify(valid), 3)).toBeNull();
+        expect(
+            parseUsableStoredAnalysis(
+                JSON.stringify({ ...valid, rulesVersion: valid.rulesVersion + 1 }),
+                2,
+            ),
+        ).toBeNull();
+        expect(
+            parseStoredAnalysisDocument(JSON.stringify({ ...valid, analyzedAt: 1e20 })),
+        ).toBeNull();
+        expect(
+            parseStoredAnalysisDocument(JSON.stringify({ ...valid, analyzedAt: -1e20 })),
+        ).toBeNull();
     });
 });

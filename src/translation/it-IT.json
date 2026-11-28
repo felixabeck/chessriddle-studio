@@ -160,6 +160,7 @@
     "Board.Analysis.Report.RepertoireFollowed": "Hai seguito il tuo repertorio fino alla mossa {{move}}.",
     "Board.Analysis.Report.RepertoireIncomplete": "Impossibile leggere completamente i file del repertorio.",
     "Board.Analysis.Report.RepertoireLeft": "Sei uscito dal tuo repertorio alla mossa {{move}}: hai giocato {{played}}, il tuo repertorio ha {{repertoire}} ({{file}}).",
+    "Board.Analysis.Report.ShowStoredReview": "Mostra l’analisi del {{date}}",
     "Board.Analysis.Report.Summary.BalancedAgainBlack": "Il Nero era in vantaggio dopo {{aheadMove}}, ma la partita è tornata in equilibrio dopo {{balancedMove}}.",
     "Board.Analysis.Report.Summary.BalancedAgainWhite": "Il Bianco era in vantaggio dopo {{aheadMove}}, ma la partita è tornata in equilibrio dopo {{balancedMove}}.",
     "Board.Analysis.Report.Summary.StayedBalanced": "La partita è rimasta equilibrata dall’inizio alla fine.",

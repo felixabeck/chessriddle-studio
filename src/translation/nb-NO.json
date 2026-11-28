@@ -160,6 +160,7 @@
     "Board.Analysis.Report.RepertoireFollowed": "Du fulgte repertoaret ditt frem til trekk {{move}}.",
     "Board.Analysis.Report.RepertoireIncomplete": "Repertoarfilene kunne ikke leses fullstendig.",
     "Board.Analysis.Report.RepertoireLeft": "Du forlot repertoaret ditt ved trekk {{move}}: du spilte {{played}}, repertoaret ditt har {{repertoire}} ({{file}}).",
+    "Board.Analysis.Report.ShowStoredReview": "Vis analysen fra {{date}}",
     "Board.Analysis.Report.Summary.BalancedAgainBlack": "Svart var i føringen etter {{aheadMove}}, men partiet jevnet seg ut igjen etter {{balancedMove}}.",
     "Board.Analysis.Report.Summary.BalancedAgainWhite": "Hvit var i føringen etter {{aheadMove}}, men partiet jevnet seg ut igjen etter {{balancedMove}}.",
     "Board.Analysis.Report.Summary.StayedBalanced": "Partiet holdt seg jevnt hele veien.",

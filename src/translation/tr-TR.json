@@ -160,6 +160,7 @@
     "Board.Analysis.Report.RepertoireFollowed": "{{move}}. hamleye kadar repertuvarınızı takip ettiniz.",
     "Board.Analysis.Report.RepertoireIncomplete": "Repertuvar dosyaları tam olarak okunamadı.",
     "Board.Analysis.Report.RepertoireLeft": "{{move}}. hamlede repertuvarınızdan ayrıldınız: {{played}} oynadınız, repertuvarınızda {{repertoire}} var ({{file}}).",
+    "Board.Analysis.Report.ShowStoredReview": "{{date}} tarihli analizi göster",
     "Board.Analysis.Report.Summary.BalancedAgainBlack": "Siyah {{aheadMove}} sonrasında öne geçti, ancak {{balancedMove}} sonrasında oyun yeniden dengelendi.",
     "Board.Analysis.Report.Summary.BalancedAgainWhite": "Beyaz {{aheadMove}} sonrasında öne geçti, ancak {{balancedMove}} sonrasında oyun yeniden dengelendi.",
     "Board.Analysis.Report.Summary.StayedBalanced": "Oyun baştan sona dengeli kaldı.",

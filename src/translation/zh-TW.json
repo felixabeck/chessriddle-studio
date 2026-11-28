@@ -160,6 +160,7 @@
     "Board.Analysis.Report.RepertoireFollowed": "你在第 {{move}} 回合前都遵循了自己的開局庫。",
     "Board.Analysis.Report.RepertoireIncomplete": "無法完整讀取開局庫檔案。",
     "Board.Analysis.Report.RepertoireLeft": "你在第 {{move}} 回合偏離了開局庫：你走了 {{played}}，你的開局庫中有 {{repertoire}}（{{file}}）。",
+    "Board.Analysis.Report.ShowStoredReview": "顯示 {{date}} 的覆盤",
     "Board.Analysis.Report.Summary.BalancedAgainBlack": "黑方在 {{aheadMove}} 後取得領先，但 {{balancedMove}} 後局面重回均勢。",
     "Board.Analysis.Report.Summary.BalancedAgainWhite": "白方在 {{aheadMove}} 後取得領先，但 {{balancedMove}} 後局面重回均勢。",
     "Board.Analysis.Report.Summary.StayedBalanced": "整盤棋始終保持均勢。",

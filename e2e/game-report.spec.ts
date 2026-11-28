@@ -80,10 +80,40 @@ async function assertReportHasNoHorizontalOverflow(panel: Locator) {
     ).toBeLessThanOrEqual(clientWidth);
 }
 
+/** Stored analysis document matching the 7-move game (8 mainline positions), for O10. */
+const STORED_ANALYSIS_DOCUMENT = JSON.stringify({
+    rulesVersion: 1,
+    engine: "Stockfish 17",
+    goMode: { t: "Time", c: 500 },
+    analyzedAt: Date.UTC(2026, 10, 20, 12, 0, 0),
+    derived: {
+        evaluations: [
+            { score: { value: { type: "cp", value: 20 }, wdl: null }, depth: 18 },
+            { score: { value: { type: "cp", value: 25 }, wdl: null }, depth: 18 },
+            { score: { value: { type: "cp", value: 30 }, wdl: null }, depth: 18 },
+            { score: { value: { type: "cp", value: -60 }, wdl: null }, depth: 18 },
+            { score: { value: { type: "cp", value: -40 }, wdl: null }, depth: 18 },
+            { score: { value: { type: "cp", value: -50 }, wdl: null }, depth: 18 },
+            { score: { value: { type: "mate", value: 1 }, wdl: null }, depth: 18 },
+            { score: null, depth: null },
+        ],
+        marks: [null, null, null, "?!", null, null, "??", null],
+        facts: [
+            { mainlineIndex: 3, kind: "decisive", betterLine: ["Nf3", "Nc6"] },
+            { mainlineIndex: 6, kind: "allowsMate", betterLine: ["g6", "Qf3"] },
+        ],
+        missingEvaluations: 0,
+    },
+});
+
 async function openReportTab(
     page: Page,
     mockScenario: (scenario: MockScenario) => Promise<void>,
-    { engine, analyzeDelay }: { engine: boolean; analyzeDelay?: number },
+    {
+        engine,
+        analyzeDelay,
+        storedAnalysisJson,
+    }: { engine: boolean; analyzeDelay?: number; storedAnalysisJson?: string },
 ) {
     if (test.info().project.name === "game-report-dim") {
         await page.addInitScript(() => {
@@ -103,6 +133,9 @@ async function openReportTab(
             },
             get_opening_from_fens: { result: "King's Pawn Game" },
             ...(analyzeDelay ? { analyze_game: { result: REPORT, delay: analyzeDelay } } : {}),
+            ...(storedAnalysisJson !== undefined
+                ? { review_cache_get_analysis: { result: storedAnalysisJson } }
+                : {}),
             write_game: { result: { stamp: "e".repeat(64), revision: "e2e-pgn-revision" } },
             lex_pgn: {
                 result: [
@@ -377,4 +410,56 @@ test("game report: the running label stays readable over the bar and its track",
             .soft(contrastRatio(color, [...layers, fillColor]), `${scheme}: label over the bar`)
             .toBeGreaterThanOrEqual(4.5);
     }
+});
+
+test("game report: a stored review is offered on open and fills the Report tab without running an engine", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const projectName = test.info().project.name;
+    const panel = await openReportTab(page, mockScenario, {
+        engine: false,
+        storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
+    });
+
+    const offerButton = panel.getByRole("button", {
+        name: "Show the review from Nov 20, 2026",
+        exact: true,
+    });
+    await expect(offerButton).toBeVisible();
+    await assertReportHasNoHorizontalOverflow(panel);
+    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
+        await expect(panel).toHaveScreenshot("report-stored-offer.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+    await assertAccessible();
+
+    await offerButton.click();
+
+    await expect(offerButton).toBeHidden();
+    await expect(panel.getByTestId("report-provenance")).toHaveText(
+        "Analyzed by Stockfish 17, 0.5 s per position, on Nov 20, 2026.",
+    );
+    await expect(panel.getByTestId("report-accuracy")).toHaveCount(2);
+    await expect(panel.getByTestId("report-summary")).toContainText("White took the lead after");
+    const moments = panel.getByTestId("report-key-moment");
+    await expect(moments).toHaveCount(2);
+    await expect(moments.nth(0)).toContainText("2. Qh5?!");
+    await expect(moments.nth(0)).toContainText("Better: Nf3");
+    await expect(moments.nth(1)).toContainText("3... Nf6??");
+    await expect(moments.nth(1)).toContainText("Allows mate");
+    await expect(moments.nth(1)).toContainText("Better: g6");
+
+    const invocations = await page.evaluate(() => window.__E2E_TAURI__.invocations());
+    const lookup = invocations.find(({ command }) => command === "review_cache_get_analysis");
+    expect(lookup?.args).toMatchObject({
+        analysisKey: expect.stringMatching(/^[0-9a-f]{64}$/),
+        rulesVersion: 1,
+    });
+    expect(invocations.filter(({ command }) => command === "analyze_game")).toHaveLength(0);
+
+    await assertReportHasNoHorizontalOverflow(panel);
+    await assertAccessible();
 });

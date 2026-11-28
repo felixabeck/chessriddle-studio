@@ -43,6 +43,7 @@ export const MAX_STORED_TIME_CONTROL_LENGTH = 128;
 export const MAX_STORED_ERROR_CODE_LENGTH = 128;
 export const MAX_STORED_SAN_LENGTH = 32;
 const MAX_ANALYSIS_POSITIONS = 4096;
+const MAX_DATE_TIMESTAMP_MS = 8_640_000_000_000_000;
 
 const utf8Encoder = new TextEncoder();
 
@@ -175,7 +176,7 @@ export const storedAnalysisSchema: z.ZodType<StoredAnalysisDocument, z.ZodTypeDe
         rulesVersion: z.number().int().min(1),
         engine: z.string().min(1).max(MAX_STORED_TEXT_LENGTH),
         goMode: boundedGoModeSchema,
-        analyzedAt: z.number().finite(),
+        analyzedAt: z.number().finite().min(-MAX_DATE_TIMESTAMP_MS).max(MAX_DATE_TIMESTAMP_MS),
         derived: derivedReportSchema,
     })
     .strict();
@@ -409,6 +410,22 @@ export function parseStoredAnalysisDocument(raw: string): StoredAnalysisDocument
     } catch {
         return null;
     }
+}
+
+/**
+ * Parses a stored analysis document and verifies it matches `rulesVersion` and the expected
+ * number of mainline positions (root + moves). Returns `null` when invalid or unusable.
+ */
+export function parseUsableStoredAnalysis(
+    raw: string,
+    expectedPositions: number,
+    rulesVersion: number = REVIEW_RULES_VERSION,
+): StoredAnalysisDocument | null {
+    const parsed = parseStoredAnalysisDocument(raw);
+    if (!parsed) return null;
+    if (parsed.rulesVersion !== rulesVersion) return null;
+    if (parsed.derived.evaluations.length !== expectedPositions) return null;
+    return parsed;
 }
 
 /**

@@ -160,6 +160,7 @@
     "Board.Analysis.Report.RepertoireFollowed": "Vous avez suivi votre répertoire jusqu’au coup {{move}}.",
     "Board.Analysis.Report.RepertoireIncomplete": "Les fichiers de répertoire n’ont pas pu être lus entièrement.",
     "Board.Analysis.Report.RepertoireLeft": "Vous avez quitté votre répertoire au coup {{move}} : vous avez joué {{played}}, votre répertoire contient {{repertoire}} ({{file}}).",
+    "Board.Analysis.Report.ShowStoredReview": "Afficher l’analyse du {{date}}",
     "Board.Analysis.Report.Summary.BalancedAgainBlack": "Les Noirs ont pris l’avantage après {{aheadMove}}, puis la partie s’est rééquilibrée après {{balancedMove}}.",
     "Board.Analysis.Report.Summary.BalancedAgainWhite": "Les Blancs ont pris l’avantage après {{aheadMove}}, puis la partie s’est rééquilibrée après {{balancedMove}}.",
     "Board.Analysis.Report.Summary.StayedBalanced": "La partie est restée équilibrée tout du long.",

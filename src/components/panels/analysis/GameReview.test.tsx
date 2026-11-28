@@ -93,6 +93,8 @@ vi.mock("@/platform/tauri", () => ({
     getOpeningFromFens: mocks.getOpeningFromFens,
     coachAvailable: mocks.coachAvailable,
     coachHasConnection: mocks.coachHasConnection,
+    reviewCacheGetAnalysis: vi.fn().mockResolvedValue(null),
+    reviewCacheReportInvalid: vi.fn().mockResolvedValue(null),
   },
 }));
 vi.mock("@/state/repertoireIndex", () => ({

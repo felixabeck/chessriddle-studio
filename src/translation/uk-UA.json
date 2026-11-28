@@ -160,6 +160,7 @@
     "Board.Analysis.Report.RepertoireFollowed": "Ви дотримувалися свого репертуару до ходу {{move}}.",
     "Board.Analysis.Report.RepertoireIncomplete": "Файли репертуару не вдалося прочитати повністю.",
     "Board.Analysis.Report.RepertoireLeft": "Ви відійшли від свого репертуару на ході {{move}}: зіграно {{played}}, у репертуарі є {{repertoire}} ({{file}}).",
+    "Board.Analysis.Report.ShowStoredReview": "Показати аналіз від {{date}}",
     "Board.Analysis.Report.Summary.BalancedAgainBlack": "Чорні вели перед після {{aheadMove}}, але після {{balancedMove}} гра знову вирівнялася.",
     "Board.Analysis.Report.Summary.BalancedAgainWhite": "Білі вели перед після {{aheadMove}}, але після {{balancedMove}} гра знову вирівнялася.",
     "Board.Analysis.Report.Summary.StayedBalanced": "Партія залишалася рівною протягом усієї гри.",

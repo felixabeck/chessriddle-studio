@@ -160,6 +160,7 @@
     "Board.Analysis.Report.RepertoireFollowed": "{{move}}수까지 레퍼토리를 따랐습니다.",
     "Board.Analysis.Report.RepertoireIncomplete": "레퍼토리 파일을 완전히 읽을 수 없었습니다.",
     "Board.Analysis.Report.RepertoireLeft": "{{move}}수에서 레퍼토리에서 벗어났습니다: {{played}}를 두셨고, 레퍼토리에는 {{repertoire}}({{file}})가 있습니다.",
+    "Board.Analysis.Report.ShowStoredReview": "{{date}} 분석 보기",
     "Board.Analysis.Report.Summary.BalancedAgainBlack": "흑이 {{aheadMove}} 이후 앞섰으나, {{balancedMove}} 이후 다시 균형을 이뤘습니다.",
     "Board.Analysis.Report.Summary.BalancedAgainWhite": "백이 {{aheadMove}} 이후 앞섰으나, {{balancedMove}} 이후 다시 균형을 이뤘습니다.",
     "Board.Analysis.Report.Summary.StayedBalanced": "대국 내내 균형이 유지되었습니다.",

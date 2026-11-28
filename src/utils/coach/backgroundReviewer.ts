@@ -71,7 +71,7 @@ import {
     MAX_REVIEW_MAINLINE_PLIES,
     MAX_STORED_GAME_TIME_BYTES,
     MIN_REVIEW_MAINLINE_PLIES,
-    parseStoredAnalysisDocument,
+    parseUsableStoredAnalysis,
 } from "./reviewDocuments";
 
 export const BACKGROUND_REVIEW_TAB = "background-review";
@@ -1274,12 +1274,12 @@ export class BackgroundReviewer {
             const cachedRaw = await this.native.getAnalysis(analysisKey, REVIEW_RULES_VERSION);
             if (!this.isTokenCurrent(token)) return { status: "stop" };
             if (cachedRaw !== null) {
-                const parsedDoc = parseStoredAnalysisDocument(cachedRaw);
-                if (
-                    parsedDoc &&
-                    parsedDoc.rulesVersion === REVIEW_RULES_VERSION &&
-                    parsedDoc.derived.evaluations.length === mainlineNodes.length
-                ) {
+                const parsedDoc = parseUsableStoredAnalysis(
+                    cachedRaw,
+                    mainlineNodes.length,
+                    REVIEW_RULES_VERSION,
+                );
+                if (parsedDoc) {
                     derived = parsedDoc.derived;
                 } else {
                     await this.native.reportInvalid("analysis", analysisKey, null);
