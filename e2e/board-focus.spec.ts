@@ -65,6 +65,8 @@ async function openFileGame(
     page: Page,
     mockScenario: (scenario: MockScenario) => Promise<void>,
 ): Promise<void> {
+    // These checks change the file tab (Flip Board) without writing it; the mock has no write_game.
+    await page.addInitScript(() => localStorage.setItem("auto-save", "false"));
     await mockScenario({
         commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], pgnFileCommands),
     });
@@ -75,6 +77,17 @@ async function openFileGame(
     await expect(board(page)).toBeVisible();
     await expect(page.getByRole("cell", { name: "e4, empty", exact: true })).toHaveCount(1);
 }
+
+// No check here writes the file tab. The mock has no write_game, and an unmocked call surfaces
+// only as a short-lived error notification, which the shared fixtures do not fail on.
+test.afterEach(async ({ page }) => {
+    const writes = await page.evaluate(
+        () =>
+            window.__E2E_TAURI__.invocations().filter(({ command }) => command === "write_game")
+                .length,
+    );
+    expect(writes).toBe(0);
+});
 
 async function click(locator: Locator) {
     await expect(locator).toBeVisible();
