@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import { parseUci } from "chessops";
 import { createNode, defaultTree, MAX_GAME_END_TERMINATION_LENGTH } from "@/utils/treeReducer";
+import { MAX_SCORESHEET_MOVE_NUMBER } from "@/utils/scoresheet";
 import { emptyPuzzleSession } from "@/state/puzzleSession";
 import { deserializeStorageValue, serializeStorageValue } from "./debouncedStorage";
 import {
@@ -3409,6 +3410,19 @@ test("a scoresheet review layout round-trips, and a malformed one is dropped alo
         layout: { photoIds: null, blocks: [{ ...block, page: 3 }] },
     });
 
+    // A block ending exactly on the last move number is kept.
+    const atLastMove = {
+        photoIds: [id1, id2],
+        blocks: [{ ...block, firstMove: MAX_SCORESHEET_MOVE_NUMBER - block.rows + 1 }],
+    };
+    const atLastMoveTree = treeWithPaths({});
+    atLastMoveTree.scoresheetReview = { stopped, layout: atLastMove };
+    storage.seed("scoresheet-layout-last-move", atLastMoveTree);
+    const readAtLastMove = storage.read("scoresheet-layout-last-move")!.state as ReturnType<
+        typeof defaultTree
+    >;
+    expect(readAtLastMove.scoresheetReview).toEqual({ stopped, layout: atLastMove });
+
     const malformedLayouts: unknown[] = [
         "bad",
         { photoIds: [id1], blocks: [] },
@@ -3416,13 +3430,26 @@ test("a scoresheet review layout round-trips, and a malformed one is dropped alo
         { photoIds: ["not-hex"], blocks: [block] },
         { photoIds: [id1, id1, id1, id1, id1], blocks: [block] },
         { photoIds: [id1], blocks: [block] }, // page 1 but one photo
+        {
+            photoIds: [id1],
+            blocks: [
+                { ...block, page: 0 },
+                { ...block, page: 1 },
+            ],
+        }, // one page in range, one past photos
         { photoIds: null, blocks: [{ ...block, page: 4 }] },
+        { photoIds: [id1, id2], blocks: [{ ...block, page: -1 }] },
+        { photoIds: [id1, id2], blocks: [{ ...block, page: 0.5 }] },
         { photoIds: [id1, id2], blocks: [{ ...block, topLeft: [1001, 100] }] },
         { photoIds: [id1, id2], blocks: [{ ...block, topLeft: [400.5, 100] }] },
         { photoIds: [id1, id2], blocks: [{ ...block, topLeft: [400] }] },
         { photoIds: [id1, id2], blocks: [{ ...block, rows: 0 }] },
         { photoIds: [id1, id2], blocks: [{ ...block, rows: 101 }] },
         { photoIds: [id1, id2], blocks: [{ ...block, firstMove: 0 }] },
+        {
+            photoIds: [id1, id2],
+            blocks: [{ ...block, firstMove: MAX_SCORESHEET_MOVE_NUMBER - block.rows + 2 }],
+        }, // ends one move past MAX_SCORESHEET_MOVE_NUMBER
         { photoIds: [id1, id2], blocks: [{ ...block, firstMove: 290 }] },
         { photoIds: [id1, id2], blocks: Array(17).fill(block) },
     ];

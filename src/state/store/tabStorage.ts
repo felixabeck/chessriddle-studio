@@ -150,11 +150,7 @@ const scoresheetLayoutCornerSchema = z.tuple([
 
 const scoresheetLayoutBlockSchema = z
     .object({
-        page: z
-            .number()
-            .int()
-            .min(0)
-            .max(MAX_SCORESHEET_PHOTOS - 1),
+        page: z.number().int().min(0),
         firstMove: z.number().int().min(1).max(MAX_SCORESHEET_MOVE_NUMBER),
         rows: z.number().int().min(1).max(MAX_SCORESHEET_LAYOUT_BLOCK_ROWS),
         topLeft: scoresheetLayoutCornerSchema,
