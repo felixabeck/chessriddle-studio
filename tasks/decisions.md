@@ -15801,3 +15801,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Feature growth ordered by Felix (2026-11-28, Coach platform MANDATE 4: "a dedicated coach page is definitely correct"), measured with the procedure of d-20261127-31. Reversal path: tighten `limits.total` in `bundle-budgets.json` against a future smaller production measurement.
 * **Decided by:** Claude Code autonomously under full auto, build run coach-1-own-games. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"69a93e5f70e5152c957e7d68480f7f2bf5aa1d82db81593708313cf51ca32226","input_sha256":"59196c164298f37b1f19825b4c5e0cee3cdc84a17ade8aa843e3d90f333fbb21","kind":"mutation-receipt","operation":"524f750c7d7c9695a18571a7d8b4620ffc347edaa855554929cc2561ce4db476","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-11"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-12 — Where do the Coach platform's stored game reviews live?
+
+* **Question:** Step 1 of the Coach platform stores the result of every background review. Where?
+* **Governs:** -
+* **Chosen:** D1 of plan `tasks/plans/2026-11-28-coach-1-own-games.md`: a rebuildable SQLite cache `reviews.db3` in a private application-owned root `coach` in application data, opened descriptor-bound through the path authority, owned by one `ReviewCache` in the application state.
+* **Rejected:** The visible library folder (internal state stays in application data, d-20261125-23, and the development and release builds must not share it); a JSON file per game.
+* **Reason:** It is a cache of computed results only; deleting it loses nothing the user wrote. Reversal path: delete the root and the module; nothing else refers to it.
+* **Decided by:** Agent (plan author, Fable session) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e8ebf1653540df8cb8d2befc180e5b635e866289b1f718eb63b8fb8781e51020","input_sha256":"3eea78a7bb541152ee4e0f8bd5fd5fbc000acc84439c2448367708f431ccc497","kind":"mutation-receipt","operation":"c374ec5182e8c4e3ffdc5bb831ecaa4eb64666e3a8ad3c13e28a2d883f8794b3","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-12"],"target":"decisions-ledger","v":1} -->
