@@ -15941,3 +15941,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Feature growth ordered by Felix (2026-11-28), measured with the procedure of d-20261127-31. Reversal path: tighten `limits.largestLazy` and `limits.total` in `bundle-budgets.json` against a future smaller production measurement.
 * **Decided by:** Claude Code, direct work under Felix's 2026-11-28 product decision; reviewed by the Antigravity lenses before the commit. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7307fd697c98a7aaa86c742a0498dc2ea27cb92a6a61537e1cc92fb79318f509","input_sha256":"0321035a8473a272cc92e9d11b62051c73b790974c4a6cc5b008481e3d575e77","kind":"mutation-receipt","operation":"9a3367f12d60bbc6a1016cf0673bd13cef4ff1e51053c1e46a61db4bafb5d07c","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-36"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-37 — Which measurement do the review-marks bundle ceilings record after review?
+
+* **Question:** d-20261128-36 recorded the candidate before the pre-commit review. The review moved the report dialog's three explanations from the shared option module into the dialog (one caller), which changes the measured bytes. Which numbers and ceilings stand?
+* **Governs:** -
+* **Chosen:** The ceilings of d-20261128-36 stand: largest lazy 630,000 B, total 2,730,000 B, Entry 660,000 B. The recorded measurement is the reviewed candidate: 655,973 B Entry, 620,163 B largest lazy (`src/routes/index.lazy.tsx`), 2,724,601 B total, against the same base `origin/master` `94319fc73` (655,485 B, 619,980 B, 2,717,270 B), same procedure and identical `package.json`, `pnpm-lock.yaml`, `vite.config.ts`. Deltas +488 B Entry, +183 B largest lazy, +7,331 B total; margins 4,027 B, 9,837 B and 5,399 B. Without the raise largest lazy would be exceeded by 163 B and total by 4,601 B.
+* **Rejected:** Leaving the pre-review numbers in `bundle-budgets.json` (they would describe a tree that was never committed).
+* **Reason:** `bundle-budgets.json` and `docs/bundle-budgets.md` record the measurement of the committed change. Reversal path: as d-20261128-36.
+* **Decided by:** Claude Code, direct work under Felix's 2026-11-28 product decision. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a47b3f4360f62ec5f01e1892e5c4eca1c48460976b368b0e7566c15f620e4deb","input_sha256":"3a1db19f53fd9aea175bb3cf7b11a7152ac78c2804396ce9e33c3a542e578cf8","kind":"mutation-receipt","operation":"78841aecefc610fa49085cc87748fb9674a50e9f91ea6dc27a1f5a556b4043fc","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-37"],"target":"decisions-ledger","v":1} -->
