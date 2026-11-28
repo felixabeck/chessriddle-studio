@@ -29981,7 +29981,7 @@ Already fixed on master before this pickup: `5bd2b095b` (test(e2e): give the mul
 
 ### The rust coverage job cannot build the scoresheet PDF crates: `hayro` 0.9 needs rustc 1.92, the coverage toolchain is rustc 1.89
 
-* **ID:** f-20261127-08 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261127-08 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** build · **Blocked:** none
 * **Filed from:** 3511b5d8-0463-430c-b57e-e3059e396b65
 
 * **Impact class:** tooling
@@ -29991,6 +29991,9 @@ Already fixed on master before this pickup: `5bd2b095b` (test(e2e): give the mul
 * **Failure scenario:** every push to master since the scoresheet PDF import has a red `rust` Test job, and `pnpm ci:remote:check` refuses every later code push until this is repaired.
 * **Open question:** bump the pinned coverage nightly to one whose rustc is at least 1.92 (touches the tool-version parity check and may move the backend coverage baselines, `docs/coverage.md`), or pin the hayro crates to versions whose MSRV the coverage toolchain meets (if any still provide the scoresheet PDF rendering)?
 * **Found by:** Claude Code (Opus 5.5), drain session 3511b5d8-0463-430c-b57e-e3059e396b65 (f-20261126-18 push), 2026-11-27, from `pnpm ci:remote:check` and the job log.
+* **Closed as duplicate (2026-11-28, drain 8fc38b81-2452-4387-9561-1ec1a8389cfc):** the same defect was filed and repaired as f-20261127-03. `e859a7273` moved `RUST_COVERAGE_TOOLCHAIN` to `nightly-2025-10-15` (rustc ≥ 1.92, builds hayro 0.9.0), and `d-20261127-04` settled the baseline change (only app-infrastructure functions moved). That answers this entry's open question: bump the nightly, keep hayro. Pinning older hayro was not an option, because 0.7 and 0.8 also declare rust-version 1.92.
+* **Proof:** `scripts/toolchain-versions.mjs:1` pins `nightly-2025-10-15`. CI Test run 46176220880 on `6fbe9b1d7`: job `rust` succeeded, along with every other rust job. No code change in this session.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"00dbd8b8adbbe47a3dfbfef28451e21037bb9bcb6a911135c5a79d2bc417f7f8","header_sha256":"7af17468ff0c83526277e3d927069e5bd6ba646b2654821c8978901116929d85","header_status":"handled","input_sha256":"1601c3b6886da496be45e0255a0f02cb0cc91908b3d17c9ea6eae9863ebc4056","kind":"mutation-receipt","operation":"bbc4ce02afa44ea7fe332efc7323a052f073e59a4033e307a22ceb1e6aca294d","options":{"section":null},"request_id_sha256":null,"results":["f-20261127-08"],"target":"f-20261127-08","v":1} -->
 
 ### A database delete test gives the background tail a fixed 2 seconds to drain and turned master CI red on the loaded macOS runner
 
