@@ -29997,7 +29997,7 @@ Already fixed on master before this pickup: `5bd2b095b` (test(e2e): give the mul
 
 ### A database delete test gives the background tail a fixed 2 seconds to drain and turned master CI red on the loaded macOS runner
 
-* **ID:** f-20261127-09 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261127-09 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 3511b5d8-0463-430c-b57e-e3059e396b65
 
 * **Impact class:** tooling
@@ -30006,6 +30006,9 @@ Already fixed on master before this pickup: `5bd2b095b` (test(e2e): give the mul
 * **Where:** `src-tauri/src/db/mod.rs` test `production_database_delete_error_tail_survives_command_caller_drop`: two `tokio::time::timeout(Duration::from_secs(2), …)` polling waits (deletion waiting, then `operations.outstanding_labels()` empty).
 * **Failure scenario:** job `rust-macos-test` of Test run 45946902032 on master `87cba9c4b` (that push changed only TypeScript and ledgers; the same Rust code passed on `89acfdcfc` one run earlier) failed with `called Result::unwrap() on an Err value: Elapsed(())` at `src/db/mod.rs:6323`, the 2 s wait for the operation tail to drain; 4084 other tests passed, the suite took 532 s. The waits assert eventual completion, not latency, so 2 s of wall clock on a loaded hosted runner is a timing assertion.
 * **Fix:** replace both 2 s liveness bounds in this test with a generous outer bound (30 s) used only to fail a genuine stall, as f-20261108-08 and f-20261109-06 did for the same class; keep every assertion.
+
+Handled 2026-11-28 in e8991efce. The two 2 s waits in the named test, plus the same eventual-progress waits in the sibling edit_db_info caller-drop test, the command-case matrix and index_cancellation_tests (1, 2 and 5 s), now go through one cfg(test) `TEST_STALL_BOUND` (30 s) and a `wait_until(what, ready)` helper that names the stalled wait. Lock-holder threads wait for an explicit release (`recv()`) instead of a timer, so they cannot release early. Every assertion is kept, and deliberate short observations (`LOCK_OBSERVATION_WAIT`, `get_timeout(ZERO)`) are untouched. Proof: `cargo test --bin chessriddle-studio db::` → 1024 passed. Review: review-correctness APPROVE; review-root-cause REVISE twice (sibling tests and index_cancellation_tests), then APPROVE. Rejected: a local constant in the one test, the third single-test fix of this class after f-20261108-08 and f-20261109-06. Left out: short bounds outside db/mod.rs (infra/operations.rs, db/search.rs, db/import.rs), which have no observed failure.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"473f79ba49d72e95dbeb4ddf166e4e7d7cfa259264b51ef33fe649eee71c184f","header_sha256":"5490fd1c462ba32511baecec527bab2ccd910b48b2b21d541018cb1af4cec4a2","header_status":"handled","input_sha256":"ecaeda19374179491fb76e59b6ae96dd283843c1a164a33a3f8d2337b6036789","kind":"mutation-receipt","operation":"f564ecde60ec55878d1a0172d1a8e96497d58bcb809e2c8e98eb28eb8a336ec7","options":{"section":null},"request_id_sha256":null,"results":["f-20261127-09"],"target":"f-20261127-09","v":1} -->
 
 ---
 
