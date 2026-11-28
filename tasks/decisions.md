@@ -15891,3 +15891,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** MANDATE 7 (Felix: "As you recommend." to process before results). Reversal path: add a results section; the summaries already hold the result.
 * **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 7, 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"3dc30094b4f15a1fe72630b421a6be1d8090c2a57d0a27cda7e692c3f4b7f508","input_sha256":"37a41eb94dd81be83759c14bc5bd348966c00971e90e47b5377d7a396db32e9f","kind":"mutation-receipt","operation":"2f19badd3f011efbe4d7a604e461a17571e72d1c1725e6fe48baad560fdcfc46","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-20"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-21 — What is the Coach page called and how is it reached?
+
+* **Question:** Name and entry point of the new page.
+* **Governs:** -
+* **Chosen:** D10: "Coach", a pinned link after Library in the header row and entries in both menus, because later steps add the notebook, the plan and the personal coach there.
+* **Rejected:** A Library sub-page.
+* **Reason:** MANDATE 4 ("a dedicated coach page is definitely correct"). Cost: every header snapshot moved once. Reversal path: remove the pinned link and keep the route.
+* **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 4, 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e6543641aefd3735738ff93926e8b47ea82deb3c722c615382c3710f4748e821","input_sha256":"b5138e1f9255ad55b2042c9758012f130b1dab08660daa3d3ac2195bfc1fa7ae","kind":"mutation-receipt","operation":"16fd581f313c7a5f580fbbc694ccd5133f162b40fe4230ee811779dacb772ee5","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-21"],"target":"decisions-ledger","v":1} -->
