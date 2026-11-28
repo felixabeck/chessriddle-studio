@@ -2,7 +2,7 @@ import { act, Profiler } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createStore, Provider, type PrimitiveAtom } from "jotai";
-import { enginesAtom, referenceDbAtom } from "@/state/atoms";
+import { activeUserReportsAtom, enginesAtom, referenceDbAtom } from "@/state/atoms";
 
 import ReportModal from "./ReportModal";
 import { getMainLine } from "@/utils/chess";
@@ -10,6 +10,7 @@ import {
   closeTreeStore,
   createTreeStore,
   invalidateReportOwner,
+  restoreReportOwner,
   type TreeStore,
 } from "@/state/store/tree";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -107,9 +108,13 @@ vi.mock("@/i18n", () => ({
 vi.mock("@/state/persistError", () => ({ reportPersistError: mocks.reportPersistError }));
 vi.mock("@/state/atoms", async () => {
   const { atom } = await import("jotai");
+  const { activeUserReportsAtom, reportSettingsAtom } =
+    await import("@/state/atoms/reportSettings");
   return {
+    activeUserReportsAtom,
     enginesAtom: atom<typeof mocks.engines | undefined>(mocks.engines),
     referenceDbAtom: atom(null),
+    reportSettingsAtom,
     // A move played in a test reaches the move sound.
     soundCollectionAtom: atom("standard"),
     soundVolumeAtom: atom(0),
@@ -1336,4 +1341,78 @@ test("a submit with an engine that is not installed says so instead of doing not
   });
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Board.Analysis.EngineRequired");
   expect(mocks.prepareAnalysis).not.toHaveBeenCalled();
+});
+
+test("activeUserReportsAtom increments on analysis start and decrements once on success, failure, and cancellation", async () => {
+  // 1. Success
+  const successRun = deferred<GameAnalysis>();
+  mocks.analyzeGame.mockReturnValueOnce(successRun.promise);
+  await renderReportModal();
+  expect(atomStore.get(activeUserReportsAtom)).toBe(0);
+
+  await act(async () => host.querySelector("button")!.click());
+  expect(atomStore.get(activeUserReportsAtom)).toBe(1);
+
+  await act(async () => successRun.resolve(completedAnalysis));
+  expect(atomStore.get(activeUserReportsAtom)).toBe(0);
+
+  // 2. Failure
+  const failedRun = deferred<GameAnalysis>();
+  mocks.analyzeGame.mockReturnValueOnce(failedRun.promise);
+  await act(async () => host.querySelector("button")!.click());
+  expect(atomStore.get(activeUserReportsAtom)).toBe(1);
+
+  await act(async () => failedRun.reject(new Error("engine crashed")));
+  expect(atomStore.get(activeUserReportsAtom)).toBe(0);
+
+  // 3. Cancellation (native cancel)
+  const cancelledRun = deferred<GameAnalysis>();
+  mocks.analyzeGame.mockReturnValueOnce(cancelledRun.promise);
+  await act(async () => host.querySelector("button")!.click());
+  expect(atomStore.get(activeUserReportsAtom)).toBe(1);
+
+  await act(async () =>
+    cancelledRun.reject({
+      tag: "backend-error",
+      category: "cancellation",
+      message: "Analysis cancelled",
+    }),
+  );
+  expect(atomStore.get(activeUserReportsAtom)).toBe(0);
+
+  // 4. Cancellation via mainline edit
+  const editedRun = deferred<GameAnalysis>();
+  mocks.analyzeGame.mockReturnValueOnce(editedRun.promise);
+  await act(async () => host.querySelector("button")!.click());
+  expect(atomStore.get(activeUserReportsAtom)).toBe(1);
+
+  await act(async () => tree.getState().appendMove({ payload: parseUci("e7e5")! }));
+  await act(async () => editedRun.reject({ tag: "cancelled", message: "Cancellation" }));
+  expect(atomStore.get(activeUserReportsAtom)).toBe(0);
+});
+
+test("activeUserReportsAtom decrements exactly once on tab close and survives an aborted close", async () => {
+  const running = deferred<GameAnalysis>();
+  mocks.analyzeGame.mockReturnValueOnce(running.promise);
+  // Non-zero baseline representing a second active report so a double-decrement cannot hide behind clamping at 0.
+  atomStore.set(activeUserReportsAtom, 1);
+  await renderReportModal();
+  expect(atomStore.get(activeUserReportsAtom)).toBe(1);
+
+  await act(async () => host.querySelector("button")!.click());
+  expect(atomStore.get(activeUserReportsAtom)).toBe(2);
+
+  // An aborted tab close (invalidate + restore) leaves the report active.
+  const abortedClose = invalidateReportOwner("tab-id");
+  restoreReportOwner("tab-id", abortedClose);
+  expect(atomStore.get(activeUserReportsAtom)).toBe(2);
+
+  // An actual tab close decrements immediately even before analyzeGame settles.
+  invalidateReportOwner("tab-id");
+  closeTreeStore("tab-id");
+  expect(atomStore.get(activeUserReportsAtom)).toBe(1);
+
+  // Late settlement after close must not decrement a second time.
+  await act(async () => running.resolve(completedAnalysis));
+  expect(atomStore.get(activeUserReportsAtom)).toBe(1);
 });

@@ -1,0 +1,316 @@
+import { produce } from "immer";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { ReportPosition } from "@/bindings";
+import { ANNOTATION_INFO } from "@/utils/annotation";
+import { getMainLine, reportRootFingerprint } from "@/utils/chess";
+import type { DerivedReport } from "@/utils/gameReview";
+import {
+    applyDerivedReport,
+    captureReportOwner,
+    closeTreeStore,
+    createTreeStore,
+    invalidateReportOwner,
+    onReportOwnerClosed,
+    restoreReportOwner,
+    waitForReportOwner,
+} from "./tree";
+
+const createdTabs: string[] = [];
+
+function makeStore(tab: string, moves: string[]) {
+    createdTabs.push(tab);
+    const store = createTreeStore(tab);
+    if (moves.length > 0) {
+        store.getState().makeMoves({ payload: moves, mainline: true });
+    }
+    return store;
+}
+
+function makeDerived(length: number): DerivedReport {
+    return {
+        evaluations: Array.from({ length }, (_, index) => ({
+            score: { value: { type: "cp", value: 20 - index * 10 }, wdl: null },
+            depth: 12,
+        })),
+        marks: Array.from({ length }, (_, index) => (index === 1 ? "??" : null)),
+        facts: length > 1 ? [{ mainlineIndex: 1, kind: "decisive", betterLine: ["d4"] }] : [],
+        missingEvaluations: 0,
+    };
+}
+
+function makeReportPosition(uciMoves: string[]): ReportPosition {
+    return {
+        best: [
+            {
+                nodes: 1n,
+                depth: 12,
+                score: { value: { type: "cp", value: 30 }, wdl: null },
+                uciMoves,
+                sanMoves: uciMoves,
+                multipv: 1,
+                nps: 1n,
+            },
+        ],
+        terminal: null,
+        isSacrifice: false,
+    };
+}
+
+afterEach(() => {
+    for (const tab of createdTabs.splice(0)) closeTreeStore(tab);
+    vi.restoreAllMocks();
+});
+
+describe("applyDerivedReport", () => {
+    test("refuses a mismatched fingerprint without mutating the tree or summary", () => {
+        const store = makeStore("derived-fingerprint", ["e4"]);
+        const state = store.getState();
+        const derived = makeDerived(2);
+
+        const next = produce(state, (draft) => {
+            const applied = applyDerivedReport(draft, derived, {
+                fingerprint: "wrong-fingerprint",
+                engine: "Stockfish",
+                goMode: { t: "Time", c: 500 },
+                marks: true,
+                lines: false,
+                createdAt: 100,
+            });
+            expect(applied).toBe(false);
+        });
+
+        expect(next.root.score).toBeNull();
+        expect(next.root.children[0].nags).toEqual([]);
+        expect(next.report.summary).toBeUndefined();
+    });
+
+    test("refuses when derived evaluations or marks length differs from mainline length", () => {
+        const store = makeStore("derived-lengths", ["e4"]);
+        const state = store.getState();
+        const fingerprint = reportRootFingerprint(state.root.fen, getMainLine(state.root));
+        const valid = makeDerived(2);
+
+        // Short evaluations
+        produce(state, (draft) => {
+            expect(
+                applyDerivedReport(
+                    draft,
+                    { ...valid, evaluations: valid.evaluations.slice(0, 1) },
+                    {
+                        fingerprint,
+                        engine: "Stockfish",
+                        goMode: { t: "Time", c: 500 },
+                        marks: true,
+                        lines: false,
+                        createdAt: 100,
+                    },
+                ),
+            ).toBe(false);
+            expect(draft.root.score).toBeNull();
+        });
+
+        // Short marks
+        produce(state, (draft) => {
+            expect(
+                applyDerivedReport(
+                    draft,
+                    { ...valid, marks: valid.marks.slice(0, 1) },
+                    {
+                        fingerprint,
+                        engine: "Stockfish",
+                        goMode: { t: "Time", c: 500 },
+                        marks: true,
+                        lines: false,
+                        createdAt: 100,
+                    },
+                ),
+            ).toBe(false);
+            expect(draft.root.score).toBeNull();
+        });
+    });
+
+    test("refuses when request.positions length differs from mainline length", () => {
+        const store = makeStore("derived-positions-len", ["e4"]);
+        const state = store.getState();
+        const fingerprint = reportRootFingerprint(state.root.fen, getMainLine(state.root));
+        const derived = makeDerived(2);
+
+        produce(state, (draft) => {
+            expect(
+                applyDerivedReport(draft, derived, {
+                    fingerprint,
+                    engine: "Stockfish",
+                    goMode: { t: "Time", c: 500 },
+                    marks: true,
+                    lines: true,
+                    createdAt: 100,
+                    positions: [makeReportPosition(["d2d4"])],
+                }),
+            ).toBe(false);
+            expect(draft.root.score).toBeNull();
+            expect(draft.report.summary).toBeUndefined();
+        });
+    });
+
+    test("defaults absent request.novelty to notRequested without stripping an existing novelty mark", () => {
+        const store = makeStore("derived-novelty-default", ["e4"]);
+        const fingerprint = reportRootFingerprint(
+            store.getState().root.fen,
+            getMainLine(store.getState().root),
+        );
+        const derived = makeDerived(2);
+        const noveltyNag = ANNOTATION_INFO.N.nag;
+
+        const next = produce(store.getState(), (draft) => {
+            draft.root.children[0].nags = [noveltyNag];
+            const applied = applyDerivedReport(draft, derived, {
+                fingerprint,
+                engine: "Stockfish",
+                goMode: { t: "Time", c: 500 },
+                marks: true,
+                lines: false,
+                createdAt: 200,
+            });
+            expect(applied).toBe(true);
+        });
+
+        // Novelty NAG preserved because novelty was notRequested; blunder NAG added.
+        expect(next.root.children[0].nags).toContain(noveltyNag);
+        expect(next.root.children[0].nags).toContain(ANNOTATION_INFO["??"].nag);
+        expect(next.report.summary).toMatchObject({
+            engine: "Stockfish",
+            novelty: "notRequested",
+            fingerprint,
+            createdAt: 200,
+        });
+    });
+
+    test("inserts no engine lines when lines is true but positions are omitted", () => {
+        const store = makeStore("derived-lines-without-positions", ["e4"]);
+        const state = store.getState();
+        const fingerprint = reportRootFingerprint(state.root.fen, getMainLine(state.root));
+        const derived = makeDerived(2);
+
+        const next = produce(state, (draft) => {
+            const applied = applyDerivedReport(draft, derived, {
+                fingerprint,
+                engine: "Stockfish",
+                goMode: { t: "Time", c: 500 },
+                marks: true,
+                lines: true,
+                createdAt: 300,
+            });
+            expect(applied).toBe(true);
+        });
+
+        expect(next.root.children).toHaveLength(1);
+        expect(next.root.score).toEqual(derived.evaluations[0].score);
+        expect(next.root.children[0].nags).toContain(ANNOTATION_INFO["??"].nag);
+        expect(next.report.summary?.facts).toEqual(derived.facts);
+    });
+});
+
+describe("onReportOwnerClosed and closeTreeStore listener dispatch", () => {
+    test("notifies the active owner's listener when closing without prior invalidation", () => {
+        const tab = "owner-direct-close";
+        const owner = captureReportOwner(tab);
+        const listener = vi.fn();
+        onReportOwnerClosed(tab, owner, listener);
+
+        expect(listener).not.toHaveBeenCalled();
+        closeTreeStore(tab);
+        expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    test("invokes the listener immediately when the owner is already closed or not current", () => {
+        const tab = "owner-already-closed";
+        const owner = captureReportOwner(tab);
+        closeTreeStore(tab);
+
+        const listener = vi.fn();
+        const unregister = onReportOwnerClosed(tab, owner, listener);
+        expect(listener).toHaveBeenCalledTimes(1);
+        // Unregistering is a safe no-op and closing again does not re-fire.
+        unregister();
+        closeTreeStore(tab);
+        expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    test("unregister removes the listener so closeTreeStore does not invoke it", () => {
+        const tab = "owner-unregister";
+        const owner = captureReportOwner(tab);
+        const listener = vi.fn();
+        const unregister = onReportOwnerClosed(tab, owner, listener);
+
+        unregister();
+        closeTreeStore(tab);
+        expect(listener).not.toHaveBeenCalled();
+    });
+
+    test("an aborted close restored via restoreReportOwner does not notify the listener", () => {
+        const tab = "owner-aborted-close";
+        const owner = captureReportOwner(tab);
+        const listener = vi.fn();
+        const unregister = onReportOwnerClosed(tab, owner, listener);
+
+        const invalidation = invalidateReportOwner(tab);
+        restoreReportOwner(tab, invalidation);
+        expect(listener).not.toHaveBeenCalled();
+
+        // Still active: a later real close notifies once.
+        closeTreeStore(tab);
+        expect(listener).toHaveBeenCalledTimes(1);
+        unregister();
+    });
+
+    test("registering after invalidateReportOwner waits for closeTreeStore instead of firing immediately", () => {
+        const tab = "owner-register-during-close";
+        const owner = captureReportOwner(tab);
+        invalidateReportOwner(tab);
+
+        const listener = vi.fn();
+        onReportOwnerClosed(tab, owner, listener);
+        expect(listener).not.toHaveBeenCalled();
+
+        closeTreeStore(tab);
+        expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    test("registering after invalidateReportOwner does not fire immediately or on restoreReportOwner", () => {
+        const tab = "owner-register-during-aborted-close";
+        const owner = captureReportOwner(tab);
+        const invalidation = invalidateReportOwner(tab);
+
+        const listener = vi.fn();
+        onReportOwnerClosed(tab, owner, listener);
+        expect(listener).not.toHaveBeenCalled();
+
+        restoreReportOwner(tab, invalidation);
+        expect(listener).not.toHaveBeenCalled();
+
+        closeTreeStore(tab);
+        expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    test("a throwing listener does not skip subsequent listeners or closing.decide(false)", async () => {
+        const tab = "owner-throwing-listener";
+        const owner = captureReportOwner(tab);
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+        const boom = new Error("listener boom");
+        const first = vi.fn(() => {
+            throw boom;
+        });
+        const second = vi.fn();
+        onReportOwnerClosed(tab, owner, first);
+        onReportOwnerClosed(tab, owner, second);
+
+        invalidateReportOwner(tab);
+        const waiting = waitForReportOwner(tab, owner);
+
+        expect(() => closeTreeStore(tab)).not.toThrow();
+        expect(first).toHaveBeenCalledTimes(1);
+        expect(second).toHaveBeenCalledTimes(1);
+        expect(consoleError).toHaveBeenCalledWith("Report owner close listener failed", boom);
+        await expect(waiting).resolves.toBe(false);
+    });
+});

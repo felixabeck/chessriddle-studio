@@ -7,6 +7,7 @@ import type {
     RepertoirePartialReason,
     RepertoireSnapshot,
 } from "@/state/repertoireIndex";
+import { effectiveOwnNames } from "@/state/ownGamesIdentity";
 import { createTreeStore } from "@/state/store/tree";
 import type { ChessComStats } from "@/utils/chess.com/api";
 import {
@@ -108,50 +109,74 @@ function makeChessComSession(username: string, alias?: string): Session {
 
 describe("resolveUserSide", () => {
     test("matches Lichess, Chess.com, or alias ignoring case and outer whitespace on either side", () => {
-        const sessions = [
-            makeLichessSession("LichessUser"),
-            makeChessComSession("ChessComUser", "  My Alias  "),
-        ];
+        const ownNames = effectiveOwnNames(
+            [],
+            [
+                makeLichessSession("LichessUser"),
+                makeChessComSession("ChessComUser", "  My Alias  "),
+            ],
+        );
 
         expect(
             resolveUserSide(
                 { white: "  lichessuser ", black: "Opponent", orientation: "black" },
-                sessions,
+                ownNames,
             ),
         ).toBe("white");
         expect(
             resolveUserSide(
                 { white: "Opponent", black: "CHESSCOMUSER", orientation: "white" },
-                sessions,
+                ownNames,
             ),
         ).toBe("black");
         expect(
             resolveUserSide(
                 { white: "Opponent", black: "my alias", orientation: "white" },
-                sessions,
+                ownNames,
             ),
         ).toBe("black");
     });
 
+    test("matches hand-entered names including Unicode case folding and excludes placeholders (D8)", () => {
+        const ownNames = effectiveOwnNames(["  Müller  ", "Jose\u0301", "?", "Unknown"], []);
+
+        expect(
+            resolveUserSide({ white: "Opponent", black: "MÜLLER", orientation: "white" }, ownNames),
+        ).toBe("black");
+        expect(
+            resolveUserSide({ white: "JOSÉ", black: "Opponent", orientation: "black" }, ownNames),
+        ).toBe("white");
+        // Placeholders never match and fall back to orientation
+        expect(
+            resolveUserSide(
+                { white: "Unknown", black: "Opponent", orientation: "black" },
+                ownNames,
+            ),
+        ).toBe("black");
+        expect(
+            resolveUserSide({ white: "?", black: "Opponent", orientation: "black" }, ownNames),
+        ).toBe("black");
+    });
+
     test("falls back to headers.orientation (White when absent) when both or neither match", () => {
-        const sessions = [makeLichessSession("Me", "SharedAlias")];
+        const ownNames = effectiveOwnNames([], [makeLichessSession("Me", "SharedAlias")]);
 
         // Both match (same player on both sides)
         expect(
-            resolveUserSide({ white: "me", black: "sharedalias", orientation: "black" }, sessions),
+            resolveUserSide({ white: "me", black: "sharedalias", orientation: "black" }, ownNames),
         ).toBe("black");
         expect(
             resolveUserSide(
                 { white: "me", black: "sharedalias", orientation: undefined },
-                sessions,
+                ownNames,
             ),
         ).toBe("white");
 
         // Neither matches
         expect(
-            resolveUserSide({ white: "Alice", black: "Bob", orientation: "black" }, sessions),
+            resolveUserSide({ white: "Alice", black: "Bob", orientation: "black" }, ownNames),
         ).toBe("black");
-        expect(resolveUserSide({ white: "?", black: "", orientation: undefined }, sessions)).toBe(
+        expect(resolveUserSide({ white: "?", black: "", orientation: undefined }, ownNames)).toBe(
             "white",
         );
     });

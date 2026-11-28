@@ -2,63 +2,37 @@ import { Alert, Button, Checkbox, Group, Select, Stack } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import { useAtom, useAtomValue, useStore as useJotaiStore } from "jotai";
-import { atomWithStorage } from "jotai/utils";
 import { memo, useContext, useEffect, useMemo, useRef } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { useStore } from "zustand";
-import type { GameAnalysis, GoMode } from "@/bindings";
+import type { GameAnalysis } from "@/bindings";
 import GoModeInput from "@/components/common/GoModeInput";
 import { normalizeError } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import AppModal from "../../common/AppModal";
-import { enginesAtom, referenceDbAtom } from "@/state/atoms";
+import {
+  activeUserReportsAtom,
+  enginesAtom,
+  referenceDbAtom,
+  reportSettingsAtom,
+} from "@/state/atoms";
 import { currentCollectionDatabase, useCollectionCurrency } from "@/state/linkedCollections";
-import { createZodStorage } from "@/state/utils";
+import { defaultReportSettings, isReportGoMode, pickReportEngine } from "@/state/reportSettings";
 import {
   captureReportOwner,
   isReportOwnerCurrent,
+  onReportOwnerClosed,
   type ReportRequest,
   waitForReportOwner,
 } from "@/state/store/tree";
 import { getMainLine, reportRootFingerprint } from "@/utils/chess";
-import { boundedGoModeSchema, type LocalEngine } from "@/utils/engines";
+import type { LocalEngine } from "@/utils/engines";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
-import { z } from "zod";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { reportEngineFailure } from "./engineFailure";
-
-type ReportGoMode = Extract<GoMode, { t: "Depth" | "Time" | "Nodes" }>;
-
-function isReportGoMode(mode: GoMode): mode is ReportGoMode {
-  return mode.t === "Depth" || mode.t === "Time" || mode.t === "Nodes";
-}
-
-type ReportSettings = {
-  novelty: boolean;
-  marks: boolean;
-  variations: boolean;
-  goMode: ReportGoMode;
-  engine: string;
-};
-
-const defaultReportSettings: ReportSettings = {
-  novelty: true,
-  marks: true,
-  variations: true,
-  goMode: { t: "Time", c: 500 },
-  engine: "",
-};
-
-const reportSettingsSchema: z.ZodType<ReportSettings, z.ZodTypeDef, unknown> = z.object({
-  novelty: z.boolean().catch(defaultReportSettings.novelty),
-  marks: z.boolean().catch(defaultReportSettings.marks),
-  variations: z.boolean().catch(defaultReportSettings.variations),
-  goMode: boundedGoModeSchema.catch(defaultReportSettings.goMode),
-  engine: z.string().catch(defaultReportSettings.engine),
-});
 
 /** One notice for a report that finished with gaps, or none. */
 function notifyReportGaps(
@@ -79,12 +53,6 @@ function notifyReportGaps(
     message: parts.join(" "),
   });
 }
-
-const reportSettingsAtom = atomWithStorage(
-  "report-settings",
-  defaultReportSettings,
-  createZodStorage(reportSettingsSchema, localStorage),
-);
 
 function ReportModal({
   tab,
@@ -163,9 +131,8 @@ function ReportModal({
     if (engines == null) return;
     const current = formRef.current.getValues().engine;
     if (localEngines.some((engine) => engine.id === current)) return;
-    const nextEngine = localEngines.some((engine) => engine.id === reportSettings.engine)
-      ? reportSettings.engine
-      : (localEngines[0]?.id ?? defaultReportSettings.engine);
+    const nextEngine =
+      pickReportEngine(reportSettings.engine, engines)?.id ?? defaultReportSettings.engine;
     if (current !== nextEngine) formRef.current.setFieldValue("engine", nextEngine);
   }, [engines, localEngines, reportSettings]);
 
@@ -271,6 +238,15 @@ function ReportModal({
       createdAt: Date.now(),
     };
 
+    let released = false;
+    const releaseActiveReport = () => {
+      if (released) return;
+      released = true;
+      atomStore.set(activeUserReportsAtom, (count) => Math.max(0, count - 1));
+    };
+    atomStore.set(activeUserReportsAtom, (count) => count + 1);
+    const unregisterTabClose = onReportOwnerClosed(tab, ownerEpoch, releaseActiveReport);
+
     try {
       const result = await tauri.analyzeGame(
         operationId,
@@ -311,6 +287,8 @@ function ReportModal({
       if (normalizeError(error).category === "cancelled") return;
       notifyUnlessCancelled(t("Common.Error"), reportEngineFailure(t, error));
     } finally {
+      unregisterTabClose();
+      releaseActiveReport();
       unsubscribe();
       if ((await waitForReportOwner(tab, ownerEpoch)) && operationCurrent()) {
         setInProgress(false);

@@ -6,7 +6,7 @@ import { makeSan, parseSan } from "chessops/san";
 import { type Draft, freeze, produce } from "immer";
 import { createStore, type StateCreator, type StoreApi } from "zustand";
 import { persist, type PersistStorage } from "zustand/middleware";
-import type { GameAnalysis, Outcome, Score } from "@/bindings";
+import type { GameAnalysis, Outcome, ReportPosition, Score } from "@/bindings";
 import i18n from "@/i18n";
 import { writeClipboardText } from "@/utils/clipboard";
 import { persistStorageWriteError } from "../storageWriteError";
@@ -29,11 +29,11 @@ export { validateMoveSequence, type MoveSequenceResult } from "@/utils/puzzles";
 import { isPrefix } from "@/utils/misc";
 import type { BoundedGoMode } from "@/utils/engines";
 import {
-    buildReviewFacts,
+    deriveReport,
+    type DerivedReport,
     MAX_GENERATED_ANALYSIS_VARIATION_PLIES,
     playUciLine,
 } from "@/utils/gameReview";
-import { judgeReport } from "@/utils/score";
 import { playSound } from "@/utils/sound";
 import { replacePgnCommentText } from "@/utils/pgnComment";
 import {
@@ -268,6 +268,7 @@ const reportOwners = new Map<string, object>();
 const treeStores = new Map<string, PersistedTreeStore>();
 const treeStoreCreatedListeners = new Set<(id: string, store: TreeStore) => void>();
 const closingReportOwners = new Map<string, ReportOwnerInvalidation>();
+const reportOwnerCloseListeners = new Map<object, Set<() => void>>();
 const reviewEndedListeners = new Set<(tabId: string) => void>();
 
 /** Registers a cleanup callback invoked when a tab's scoresheet review ends or its game is replaced. */
@@ -386,14 +387,57 @@ export async function waitForReportOwner(tab: string, owner: object): Promise<bo
     return restored && isReportOwnerCurrent(tab, owner);
 }
 
+/**
+ * Registers a cleanup callback for when `tab`'s report `owner` is permanently closed via
+ * `closeTreeStore`. Not invoked if a close is aborted and restored via `restoreReportOwner`.
+ */
+export function onReportOwnerClosed(tab: string, owner: object, listener: () => void): () => void {
+    const closing = closingReportOwners.get(tab);
+    if (!isReportOwnerCurrent(tab, owner) && (!closing || closing.previous !== owner)) {
+        listener();
+        return () => undefined;
+    }
+    let listeners = reportOwnerCloseListeners.get(owner);
+    if (!listeners) {
+        listeners = new Set();
+        reportOwnerCloseListeners.set(owner, listeners);
+    }
+    listeners.add(listener);
+    return () => {
+        const current = reportOwnerCloseListeners.get(owner);
+        if (!current) return;
+        current.delete(listener);
+        if (current.size === 0) reportOwnerCloseListeners.delete(owner);
+    };
+}
+
 export function closeTreeStore(tab: string): void {
     const closing = closingReportOwners.get(tab);
+    const activeOwner = reportOwners.get(tab);
     closingReportOwners.delete(tab);
     treeStores.delete(tab);
     reportOwners.delete(tab);
     removeFileFreshness(tab);
     notifyScoresheetReviewEnded(tab);
-    closing?.decide(false);
+    const ownersToNotify = new Set<object>();
+    if (activeOwner) ownersToNotify.add(activeOwner);
+    if (closing?.previous) ownersToNotify.add(closing.previous);
+    try {
+        for (const owner of ownersToNotify) {
+            const listeners = reportOwnerCloseListeners.get(owner);
+            if (!listeners) continue;
+            reportOwnerCloseListeners.delete(owner);
+            for (const listener of [...listeners]) {
+                try {
+                    listener();
+                } catch (error) {
+                    console.error("Report owner close listener failed", error);
+                }
+            }
+        }
+    } finally {
+        closing?.decide(false);
+    }
 }
 
 /** Rehydrates the existing cached store after storage refused its initial tree read. */
@@ -1845,37 +1889,49 @@ function reportLineNodes(
     return first;
 }
 
-function applyReport(state: TreeStoreState, result: GameAnalysis, request: ReportRequest): boolean {
-    if (state.report.operationId !== request.operationId) return false;
+export type ApplyDerivedReportRequest = {
+    fingerprint: string;
+    engine: string;
+    goMode: BoundedGoMode;
+    marks: boolean;
+    lines: boolean;
+    createdAt: number;
+    novelty?: GameAnalysis["novelty"];
+    positions?: readonly ReportPosition[];
+};
+
+/**
+ * Shared mutation core for applying a derived report to the tree store (O5).
+ * Validates fingerprint and mainline length, removes earlier report lines, writes scores, depths,
+ * optional move marks, optional novelty and engine lines, and records the report summary.
+ */
+export function applyDerivedReport(
+    state: TreeStoreState,
+    derived: DerivedReport,
+    request: ApplyDerivedReportRequest,
+): boolean {
     if (reportRootFingerprint(state.root.fen, getMainLine(state.root)) !== request.fingerprint)
         return false;
-    const { positions, novelty } = result;
     const mainline = Array.from(treeIteratorMainLine(state.root));
-    if (positions.length !== mainline.length) return false;
-    const marks = judgeReport(
-        positions,
-        mainline.map(({ node }) => node),
-    );
+    if (
+        derived.evaluations.length !== mainline.length ||
+        derived.marks.length !== mainline.length
+    ) {
+        return false;
+    }
+    if (request.positions && request.positions.length !== mainline.length) {
+        return false;
+    }
 
     // Index 0 is never removed, so the main line and its paths stay valid.
     removeReportLines(state, mainline);
 
-    let drawWritten = false;
     mainline.forEach(({ node }, index) => {
-        const position = positions[index];
-        if (position.best.length > 0) {
-            node.score = position.best[0].score;
-            node.depth = position.best[0].depth;
+        const evaluation = derived.evaluations[index];
+        node.score = evaluation.score;
+        node.depth = evaluation.depth;
+        if (evaluation.score !== null) {
             delete node.engineScore;
-        } else if (position.terminal === "draw" && !drawWritten) {
-            // Bare kings included: the renderer's chess library may still see legal moves there.
-            node.score = { value: { type: "cp", value: 0 }, wdl: null };
-            node.depth = null;
-            delete node.engineScore;
-            drawWritten = true;
-        } else {
-            node.score = null;
-            node.depth = null;
         }
     });
 
@@ -1886,11 +1942,12 @@ function applyReport(state: TreeStoreState, result: GameAnalysis, request: Repor
                 const glyph = nagGlyph(code);
                 return !glyph || !isBasicAnnotation(glyph);
             });
-            const mark = marks[index];
+            const mark = derived.marks[index];
             node.nags = mark ? [...kept, ANNOTATION_INFO[mark].nag] : kept;
         });
     }
 
+    const novelty = request.novelty ?? { kind: "notRequested" as const };
     if (novelty.kind === "found" || novelty.kind === "notFound") {
         const noveltyCode = ANNOTATION_INFO.N.nag;
         for (const { node } of mainline) {
@@ -1904,9 +1961,10 @@ function applyReport(state: TreeStoreState, result: GameAnalysis, request: Repor
         }
     }
 
-    if (request.lines) {
+    if (request.lines && request.positions) {
+        const { positions } = request;
         mainline.forEach((_, index) => {
-            const mark = marks[index];
+            const mark = derived.marks[index];
             if (index === 0 || (mark !== "?!" && mark !== "?" && mark !== "??")) return;
             const parent = mainline[index - 1].node;
             const line = positions[index - 1].best[0];
@@ -1922,22 +1980,31 @@ function applyReport(state: TreeStoreState, result: GameAnalysis, request: Repor
         });
     }
 
-    const facts = buildReviewFacts(
-        positions,
-        mainline.map(({ node }) => node),
-        marks,
-    );
-
     state.report.summary = {
         engine: request.engine,
         goMode: request.goMode,
         createdAt: request.createdAt,
-        missingEvaluations: positions.filter(
-            (position) => position.best.length === 0 && position.terminal === null,
-        ).length,
+        missingEvaluations: derived.missingEvaluations,
         novelty: novelty.kind,
         fingerprint: request.fingerprint,
-        ...(facts.length > 0 ? { facts } : {}),
+        ...(derived.facts.length > 0 ? { facts: derived.facts } : {}),
     };
     return true;
+}
+
+function applyReport(state: TreeStoreState, result: GameAnalysis, request: ReportRequest): boolean {
+    if (state.report.operationId !== request.operationId) return false;
+    if (reportRootFingerprint(state.root.fen, getMainLine(state.root)) !== request.fingerprint)
+        return false;
+    const mainline = Array.from(treeIteratorMainLine(state.root));
+    if (result.positions.length !== mainline.length) return false;
+    const derived = deriveReport(
+        result.positions,
+        mainline.map(({ node }) => node),
+    );
+    return applyDerivedReport(state, derived, {
+        ...request,
+        novelty: result.novelty,
+        positions: result.positions,
+    });
 }

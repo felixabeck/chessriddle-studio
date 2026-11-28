@@ -22,7 +22,6 @@ const mocks = vi.hoisted(() => ({
   referenceDbAtom: Symbol("referenceDbAtom"),
   reportModalOpenAtom: Symbol("reportModalOpenAtom"),
   reviewFocusAtom: Symbol("reviewFocusAtom"),
-  reportSettingsAtom: Symbol("reportSettingsAtom"),
   cancelAnalysis: vi.fn(),
   getProgress: vi.fn(),
   startProgress: vi.fn(),
@@ -113,14 +112,17 @@ vi.mock("@/state/atoms", async () => {
   const { atom } = await import("jotai");
   return {
     activeTabAtom: mocks.activeTabAtom,
+    activeUserReportsAtom: atom(0),
     reportModalOpenFamily: () => mocks.reportModalOpenAtom,
     matchesReviewFocus: () => false,
     reviewFocusFamily: () => mocks.reviewFocusAtom,
     coachExplainRequestFamily: () => atom(null),
     enginesAtom: mocks.enginesAtom,
     referenceDbAtom: atom(null),
+    reportSettingsAtom: atom(mocks.reportSettings),
     fileWorkspaceAtom: atom(null),
     sessionsAtom: atom([]),
+    effectiveOwnNamesAtom: atom(new Set<string>()),
   };
 });
 vi.mock("jotai", async (importOriginal) => {
@@ -141,10 +143,6 @@ vi.mock("jotai", async (importOriginal) => {
     },
   };
 });
-vi.mock("jotai/utils", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("jotai/utils")>()),
-  atomWithStorage: () => mocks.reportSettingsAtom,
-}));
 vi.mock("@/state/repertoireIndex", () => ({
   refreshRepertoireIndex: vi.fn().mockResolvedValue(undefined),
   readRepertoireIndex: vi.fn().mockReturnValue(null),
@@ -273,6 +271,7 @@ vi.mock("@mantine/core", () => ({
 }));
 vi.mock("@/components/common/iconCatalog", () => ({
   AiChatIcon: () => null,
+  emojiOf: () => "",
 }));
 vi.mock("lucide-react", () => ({
   ChevronLeft: () => null,

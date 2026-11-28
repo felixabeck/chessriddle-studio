@@ -1,6 +1,6 @@
 import { useAtomValue } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fileWorkspaceAtom, sessionsAtom } from "@/state/atoms";
+import { effectiveOwnNamesAtom, fileWorkspaceAtom } from "@/state/atoms";
 import {
     type RepertoireSnapshot,
     readRepertoireIndex,
@@ -35,9 +35,9 @@ export function useRepertoireNote({
     fingerprint: string;
 }): RepertoireComparison | null {
     const workspace = useAtomValue(fileWorkspaceAtom);
-    const sessions = useAtomValue(sessionsAtom);
+    const ownNames = useAtomValue(effectiveOwnNamesAtom);
     const workspaceKey = workspace ? fileWorkspaceKey(workspace) : null;
-    const userSide = useMemo(() => resolveUserSide(headers, sessions), [headers, sessions]);
+    const userSide = useMemo(() => resolveUserSide(headers, ownNames), [headers, ownNames]);
 
     const workspaceRef = useRef(workspace);
     workspaceRef.current = workspace;

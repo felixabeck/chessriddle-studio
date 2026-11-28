@@ -1,9 +1,9 @@
 import type { Color } from "chessops";
+import { matchUserSide } from "@/state/ownGamesIdentity";
 import type { RepertoirePartialReason, RepertoireSnapshot } from "@/state/repertoireIndex";
 import { ANNOTATION_INFO } from "./annotation";
 import type { ReviewFact } from "./gameReview";
 import { chapterOrientation } from "./opponentPreparation";
-import type { Session } from "./session";
 import { type GameHeaders, getBoardState, type TreeNode } from "./treeReducer";
 
 /** Maximum number of repertoire candidate moves named in a deviation sentence. */
@@ -46,44 +46,19 @@ export type RepertoireComparison =
     | { kind: "followed"; lastMove: RepertoireWalkMove }
     | { kind: "none" };
 
-function normalizeAccountName(value: string | undefined): string | null {
-    if (!value) return null;
-    const trimmed = value.trim().toLowerCase();
-    return trimmed.length > 0 ? trimmed : null;
-}
-
-function normalizeHeaderPlayerName(value: string | undefined): string | null {
-    const normalized = normalizeAccountName(value);
-    return normalized === null || normalized === "?" ? null : normalized;
-}
-
 /**
- * Resolves the user's side for a game: the side whose player name matches a Lichess username,
- * Chess.com username, or session alias (ignoring case and outer whitespace). When both sides or
- * neither match, falls back to `headers.orientation`, or White when absent (D7).
+ * Resolves the user's side for a game: the side whose player name matches `ownNames` (effective
+ * normalized own names from hand-entered names and connected accounts). When both sides or neither
+ * match, falls back to `headers.orientation`, or White when absent (D7, D8).
  */
 export function resolveUserSide(
     headers: Pick<GameHeaders, "white" | "black" | "orientation">,
-    sessions: readonly Session[],
+    ownNames: ReadonlySet<string>,
 ): Color {
-    const accountNames = new Set<string>();
-    for (const session of sessions) {
-        const lichess = normalizeAccountName(session.lichess?.username);
-        if (lichess) accountNames.add(lichess);
-        const chessCom = normalizeAccountName(session.chessCom?.username);
-        if (chessCom) accountNames.add(chessCom);
-        const alias = normalizeAccountName(session.alias);
-        if (alias) accountNames.add(alias);
-    }
-
-    const white = normalizeHeaderPlayerName(headers.white);
-    const black = normalizeHeaderPlayerName(headers.black);
-    const whiteMatches = white !== null && accountNames.has(white);
-    const blackMatches = black !== null && accountNames.has(black);
-
-    if (whiteMatches && !blackMatches) return "white";
-    if (blackMatches && !whiteMatches) return "black";
-    return chapterOrientation(headers.orientation);
+    return (
+        matchUserSide(headers.white, headers.black, ownNames) ??
+        chapterOrientation(headers.orientation)
+    );
 }
 
 /**

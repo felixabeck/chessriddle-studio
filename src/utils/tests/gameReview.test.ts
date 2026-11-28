@@ -8,13 +8,22 @@ import {
     buildReviewFacts,
     classifyMistake,
     computeMaterialSwing,
+    deriveReport,
     getMoveTimeUsage,
     isTimeTrouble,
+    MATERIAL_SWING_MAX_PLIES,
+    MATERIAL_SWING_THRESHOLD,
     MAX_GENERATED_ANALYSIS_VARIATION_PLIES,
     MAX_REVIEW_FACTS,
+    MISTAKE_KINDS,
+    REVIEW_RULES_VERSION,
     summarizeGame,
+    TIME_TROUBLE_BASE_FRACTION,
+    TIME_TROUBLE_MIN_SECONDS,
+    WIN_CHANCE_AHEAD_THRESHOLD,
+    WIN_CHANCE_BEHIND_THRESHOLD,
 } from "../gameReview";
-import { judgeReport } from "../score";
+import { judgeReport, REPORT_JUDGEMENT_THRESHOLDS } from "../score";
 import { createNode, defaultTree, type GameHeaders, type TreeNode } from "../treeReducer";
 
 type EngineScore = ReportPosition["best"][number]["score"]["value"];
@@ -744,5 +753,115 @@ test("getMoveTimeUsage attributes clocks by halfMoves on a Black-to-move start F
     expect(usage.moves.map((m) => [m.color, m.spent])).toEqual([
         ["black", 5],
         ["white", 5],
+    ]);
+});
+
+test("deriveReport computes evaluations, terminal draw rule, missing count, marks, and facts", () => {
+    const nodes = buildMainline(INITIAL_FEN, ["f2f3", "e7e5", "g2g4", "d8h4"]);
+    const positions: ReportPosition[] = [
+        // 0: evaluated root
+        reportPos(["e2e4"], cp(30)),
+        // 1: missing evaluation (no best, not terminal) -> score null, depth null, missing += 1
+        { best: [], terminal: null, isSacrifice: false },
+        // 2: evaluated position before blunder
+        reportPos(["d2d4", "d7d5"], cp(0)),
+        // 3: blunder allowing mate
+        reportPos(["d8h4"], mate(-1)),
+        // 4: terminal checkmate -> score null, depth null, not counted as missing
+        { best: [], terminal: "checkmate", isSacrifice: false },
+    ];
+
+    const derived = deriveReport(positions, nodes);
+    expect(derived.evaluations).toEqual([
+        { score: score(cp(30)), depth: 12 },
+        { score: null, depth: null },
+        { score: score(cp(0)), depth: 12 },
+        { score: score(mate(-1)), depth: 12 },
+        { score: null, depth: null },
+    ]);
+    expect(derived.missingEvaluations).toBe(1);
+    expect(derived.marks).toEqual([null, null, null, "??", null]);
+    expect(derived.facts).toEqual([
+        {
+            mainlineIndex: 3,
+            kind: "allowsMate",
+            betterLine: ["d4", "d5"],
+        },
+    ]);
+
+    // Terminal draw rule: only the first terminal draw position writes a 0 cp score, neither counts as missing.
+    const drawNodes = buildMainline(INITIAL_FEN, ["e2e4", "e7e5"]);
+    const drawPositions: ReportPosition[] = [
+        reportPos(["e2e4"], cp(20)),
+        { best: [], terminal: "draw", isSacrifice: false },
+        { best: [], terminal: "draw", isSacrifice: false },
+    ];
+    const drawDerived = deriveReport(drawPositions, drawNodes);
+    expect(drawDerived.evaluations).toEqual([
+        { score: score(cp(20)), depth: 12 },
+        { score: score(cp(0)), depth: null },
+        { score: null, depth: null },
+    ]);
+    expect(drawDerived.missingEvaluations).toBe(0);
+});
+
+test("REVIEW_RULES_VERSION pins every threshold, kind, and missing-evaluation rule affecting stored reviews", () => {
+    expect(REVIEW_RULES_VERSION).toBe(1);
+    expect(REPORT_JUDGEMENT_THRESHOLDS).toEqual({
+        cpCeiling: 1000,
+        blunderDrop: 20,
+        mistakeDrop: 10,
+        inaccuracyDrop: 5,
+        mateRuleInaccuracyCp: 999,
+        mateRuleMistakeCp: 700,
+        onlyMoveGap: 10,
+        punishesErrorGap: 5,
+        interestingSacrificeFloorCp: -200,
+    });
+    expect(MISTAKE_KINDS).toEqual([
+        "allowsMate",
+        "missesMate",
+        "losesMaterial",
+        "missesMaterial",
+        "missesWin",
+        "decisive",
+    ]);
+    expect({
+        WIN_CHANCE_AHEAD_THRESHOLD,
+        WIN_CHANCE_BEHIND_THRESHOLD,
+        MATERIAL_SWING_THRESHOLD,
+        MATERIAL_SWING_MAX_PLIES,
+        TIME_TROUBLE_MIN_SECONDS,
+        TIME_TROUBLE_BASE_FRACTION,
+        MAX_REVIEW_FACTS,
+        MAX_GENERATED_ANALYSIS_VARIATION_PLIES,
+    }).toEqual({
+        WIN_CHANCE_AHEAD_THRESHOLD: 75,
+        WIN_CHANCE_BEHIND_THRESHOLD: 25,
+        MATERIAL_SWING_THRESHOLD: 2,
+        MATERIAL_SWING_MAX_PLIES: 8,
+        TIME_TROUBLE_MIN_SECONDS: 30,
+        TIME_TROUBLE_BASE_FRACTION: 0.05,
+        MAX_REVIEW_FACTS: 256,
+        MAX_GENERATED_ANALYSIS_VARIATION_PLIES: 10,
+    });
+
+    // Pin missing-evaluation rule: only non-terminal positions without a line count as missing.
+    const nodes = buildMainline(INITIAL_FEN, ["e2e4", "e7e5", "g1f3"]);
+    const derived = deriveReport(
+        [
+            reportPos(["e2e4"], cp(15)),
+            { best: [], terminal: null, isSacrifice: false },
+            { best: [], terminal: "draw", isSacrifice: false },
+            { best: [], terminal: "checkmate", isSacrifice: false },
+        ],
+        nodes,
+    );
+    expect(derived.missingEvaluations).toBe(1);
+    expect(derived.evaluations.map((entry) => entry.score)).toEqual([
+        score(cp(15)),
+        null,
+        score(cp(0)),
+        null,
     ]);
 });

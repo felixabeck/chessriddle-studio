@@ -1,0 +1,301 @@
+import { createStore } from "jotai";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { ChessComStats } from "@/utils/chess.com/api";
+import type { LichessAccount } from "@/utils/lichess/api";
+import type { Session } from "@/utils/session";
+
+const mocks = vi.hoisted(() => ({
+    warn: vi.fn(),
+    reportPersistError: vi.fn(),
+}));
+
+vi.mock("@/platform/native", () => ({
+    error: vi.fn(),
+    warn: mocks.warn,
+    info: vi.fn(),
+    debug: vi.fn(),
+    trace: vi.fn(),
+}));
+vi.mock("@/state/persistError", () => ({
+    reportPersistError: mocks.reportPersistError,
+}));
+vi.mock("@/i18n", () => ({
+    default: {
+        t: (key: string, options?: { cause?: string }) =>
+            options?.cause === undefined ? key : `${key}: ${options.cause}`,
+    },
+}));
+
+import { effectiveOwnNamesAtom, ownGamesIdentityAtom, sessionsAtom } from "./atoms";
+import {
+    addOwnName,
+    EMPTY_OWN_GAMES_IDENTITY,
+    effectiveOwnNames,
+    isMarkedGameSource,
+    MAX_MARKED_SOURCES,
+    MAX_OWN_NAME_LENGTH,
+    MAX_OWN_NAMES,
+    type MarkedGameSource,
+    markGameSource,
+    matchUserSide,
+    normalizeOwnName,
+    OWN_GAMES_IDENTITY_STORAGE_KEY,
+    ownGamesIdentitySchema,
+    removeOwnName,
+    unmarkGameSource,
+} from "./ownGamesIdentity";
+
+function makeLichessSession(username: string, alias?: string): Session {
+    return {
+        updatedAt: 1,
+        alias,
+        lichess: { username, account: {} as LichessAccount },
+    };
+}
+
+function makeChessComSession(username: string, alias?: string): Session {
+    return {
+        updatedAt: 1,
+        alias,
+        chessCom: { username, stats: {} as ChessComStats },
+    };
+}
+
+beforeEach(() => {
+    localStorage.clear();
+    mocks.warn.mockClear();
+    mocks.reportPersistError.mockClear();
+    vi.restoreAllMocks();
+});
+
+describe("normalizeOwnName and matching", () => {
+    test("folds Unicode case and compatibility forms and trims surrounding whitespace", () => {
+        expect(normalizeOwnName("  Müller  ")).toBe("müller");
+        expect(normalizeOwnName("MÜLLER")).toBe("müller");
+        // Decomposed e + combining acute vs precomposed é
+        expect(normalizeOwnName("Jose\u0301")).toBe(normalizeOwnName("JOSÉ"));
+        // Cyrillic and Greek
+        expect(normalizeOwnName("  ИВАН  ")).toBe("иван");
+        expect(normalizeOwnName("ΑΛΕΞ")).toBe("αλεξ");
+        // Fullwidth compatibility characters
+        expect(normalizeOwnName("Ａｌｉｃｅ")).toBe("alice");
+    });
+
+    test.each(["", "   ", "?", " ? ", "Unknown", "UNKNOWN", "unknown", "  Unknown  "])(
+        "excludes placeholder name %j",
+        (placeholder) => {
+            expect(normalizeOwnName(placeholder)).toBeNull();
+        },
+    );
+
+    test("effectiveOwnNames combines stored names with Lichess, Chess.com, and alias names", () => {
+        const names = effectiveOwnNames(
+            ["  Müller  ", "?", "Unknown", ""],
+            [
+                makeLichessSession("LichessUser"),
+                makeChessComSession("ChessComUser", "  My Alias  "),
+            ],
+        );
+        expect(names).toEqual(new Set(["müller", "lichessuser", "chesscomuser", "my alias"]));
+    });
+
+    test("matchUserSide returns the side only when exactly one player matches", () => {
+        const ownNames = effectiveOwnNames(["Müller", "Jose\u0301"], [makeLichessSession("Иван")]);
+
+        expect(matchUserSide("MÜLLER", "Opponent", ownNames)).toBe("white");
+        expect(matchUserSide("Opponent", "JOSÉ", ownNames)).toBe("black");
+        expect(matchUserSide("  иван ", "Opponent", ownNames)).toBe("white");
+
+        // Both match -> null
+        expect(matchUserSide("müller", "иван", ownNames)).toBeNull();
+        // Neither matches -> null
+        expect(matchUserSide("Alice", "Bob", ownNames)).toBeNull();
+        // Placeholders never match even if forced into the set
+        const polluted = new Set(["", "?", "unknown", "alice"]);
+        expect(matchUserSide("Unknown", "Bob", polluted)).toBeNull();
+        expect(matchUserSide("?", "Bob", polluted)).toBeNull();
+        expect(matchUserSide("", "Bob", polluted)).toBeNull();
+    });
+});
+
+describe("ownGamesIdentity pure helpers and bounds", () => {
+    test("adds and removes own names while enforcing length, placeholder, duplicate, and count limits", () => {
+        let state = EMPTY_OWN_GAMES_IDENTITY;
+        state = addOwnName(state, "  Müller  ");
+        expect(state.names).toEqual(["Müller"]);
+
+        // Case/Unicode duplicate ignored
+        expect(addOwnName(state, "MÜLLER")).toBe(state);
+        // Placeholders and empty ignored
+        expect(addOwnName(state, "")).toBe(state);
+        expect(addOwnName(state, "   ")).toBe(state);
+        expect(addOwnName(state, "?")).toBe(state);
+        expect(addOwnName(state, "Unknown")).toBe(state);
+        // Over 128 chars ignored; exact 128 chars accepted
+        expect(addOwnName(state, "a".repeat(MAX_OWN_NAME_LENGTH + 1))).toBe(state);
+        const exactMax = "b".repeat(MAX_OWN_NAME_LENGTH);
+        state = addOwnName(state, exactMax);
+        expect(state.names).toContain(exactMax);
+
+        // Fill up to 16 names; 17th is ignored
+        for (let i = state.names.length; i < MAX_OWN_NAMES; i++) {
+            state = addOwnName(state, `Player ${i}`);
+        }
+        expect(state.names).toHaveLength(MAX_OWN_NAMES);
+        expect(addOwnName(state, "Overflow Player")).toBe(state);
+
+        // Remove by Unicode case-folded match
+        state = removeOwnName(state, "müller");
+        expect(state.names).not.toContain("Müller");
+        expect(state.names).toHaveLength(MAX_OWN_NAMES - 1);
+    });
+
+    test("marks and unmarks collection and database sources within the 64-source bound", () => {
+        let state = EMPTY_OWN_GAMES_IDENTITY;
+        const col: MarkedGameSource = { kind: "collection", id: "col-1" };
+        const db: MarkedGameSource = { kind: "database", fileName: "my-games.db3" };
+
+        state = markGameSource(state, col);
+        state = markGameSource(state, db);
+        expect(isMarkedGameSource(state, col)).toBe(true);
+        expect(isMarkedGameSource(state, db)).toBe(true);
+        // Untrimmed inputs match the stored trimmed entries consistently.
+        expect(isMarkedGameSource(state, { kind: "collection", id: "  col-1  " })).toBe(true);
+        expect(isMarkedGameSource(state, { kind: "database", fileName: "  my-games.db3  " })).toBe(
+            true,
+        );
+        // Duplicate ignored (including untrimmed form)
+        expect(markGameSource(state, col)).toBe(state);
+        expect(markGameSource(state, { kind: "collection", id: "  col-1  " })).toBe(state);
+        // Empty id / fileName ignored
+        expect(markGameSource(state, { kind: "collection", id: "   " })).toBe(state);
+        expect(markGameSource(state, { kind: "database", fileName: "" })).toBe(state);
+
+        // Cap at 64 sources
+        for (let i = state.sources.length; i < MAX_MARKED_SOURCES; i++) {
+            state = markGameSource(state, { kind: "database", fileName: `db-${i}.db3` });
+        }
+        expect(state.sources).toHaveLength(MAX_MARKED_SOURCES);
+        expect(markGameSource(state, { kind: "database", fileName: "overflow.db3" })).toBe(state);
+
+        // Unmark works with untrimmed input too
+        state = unmarkGameSource(state, { kind: "collection", id: " col-1 " });
+        expect(isMarkedGameSource(state, col)).toBe(false);
+        expect(state.sources).toHaveLength(MAX_MARKED_SOURCES - 1);
+    });
+});
+
+describe("ownGamesIdentitySchema and hydrated atom persistence", () => {
+    test("rejects non-object corrupt values so storage resets to empty", () => {
+        for (const raw of ["{broken", "null", "[]", "42", '"hello"']) {
+            localStorage.setItem(OWN_GAMES_IDENTITY_STORAGE_KEY, raw);
+            const store = createStore();
+            store.sub(ownGamesIdentityAtom, () => {});
+            expect(store.get(ownGamesIdentityAtom)).toEqual(EMPTY_OWN_GAMES_IDENTITY);
+            expect(JSON.parse(localStorage.getItem(OWN_GAMES_IDENTITY_STORAGE_KEY)!)).toEqual(
+                EMPTY_OWN_GAMES_IDENTITY,
+            );
+        }
+    });
+
+    test("repairs outdated shapes, invalid entries, duplicates, and over-limit arrays", () => {
+        const overLimitNames = [
+            "Alice",
+            "alice",
+            "?",
+            "Unknown",
+            "",
+            "x".repeat(MAX_OWN_NAME_LENGTH + 1),
+            42,
+            ...Array.from({ length: 20 }, (_, i) => `User ${i}`),
+        ];
+        const overLimitSources = [
+            { kind: "collection", id: "col-1" },
+            { kind: "collection", id: "col-1" },
+            { kind: "legacy", id: "old" },
+            { kind: "database", fileName: "" },
+            ...Array.from({ length: 70 }, (_, i) => ({
+                kind: "database",
+                fileName: `games-${i}.db3`,
+            })),
+        ];
+        localStorage.setItem(
+            OWN_GAMES_IDENTITY_STORAGE_KEY,
+            JSON.stringify({
+                version: 1,
+                legacyField: true,
+                names: overLimitNames,
+                sources: overLimitSources,
+            }),
+        );
+
+        const store = createStore();
+        store.sub(ownGamesIdentityAtom, () => {});
+        const value = store.get(ownGamesIdentityAtom);
+
+        expect(value.names).toHaveLength(MAX_OWN_NAMES);
+        expect(value.names[0]).toBe("Alice");
+        expect(value.names[1]).toBe("User 0");
+        expect(value.sources).toHaveLength(MAX_MARKED_SOURCES);
+        expect(value.sources[0]).toEqual({ kind: "collection", id: "col-1" });
+        expect(value.sources[1]).toEqual({ kind: "database", fileName: "games-0.db3" });
+
+        // Outdated extra fields are stripped and repaired in storage
+        const repaired = JSON.parse(localStorage.getItem(OWN_GAMES_IDENTITY_STORAGE_KEY)!);
+        expect(repaired).toEqual(value);
+        expect(repaired).not.toHaveProperty("version");
+        expect(repaired).not.toHaveProperty("legacyField");
+    });
+
+    test("outdated object without names/sources keys reads as empty", () => {
+        expect(ownGamesIdentitySchema.parse({ version: 0, players: ["Alice"] })).toEqual(
+            EMPTY_OWN_GAMES_IDENTITY,
+        );
+    });
+
+    test("updating ownGamesIdentityAtom persists changes and updates effectiveOwnNamesAtom", () => {
+        const store = createStore();
+        store.sub(ownGamesIdentityAtom, () => {});
+        store.set(sessionsAtom, [makeLichessSession("LichessMe")]);
+
+        store.set(ownGamesIdentityAtom, (current) =>
+            markGameSource(addOwnName(current, "Hand Name"), { kind: "collection", id: "c-42" }),
+        );
+
+        expect(store.get(ownGamesIdentityAtom)).toEqual({
+            names: ["Hand Name"],
+            sources: [{ kind: "collection", id: "c-42" }],
+        });
+        expect(store.get(effectiveOwnNamesAtom)).toEqual(new Set(["hand name", "lichessme"]));
+
+        store.set(ownGamesIdentityAtom, (current) =>
+            unmarkGameSource(removeOwnName(current, "hand name"), {
+                kind: "collection",
+                id: "c-42",
+            }),
+        );
+        expect(store.get(ownGamesIdentityAtom)).toEqual(EMPTY_OWN_GAMES_IDENTITY);
+    });
+
+    test("reports write failures through the existing preference-error notice", () => {
+        const quota = new DOMException("Storage quota exceeded", "QuotaExceededError");
+        const originalSetItem = Storage.prototype.setItem;
+        vi.spyOn(Storage.prototype, "setItem").mockImplementation(
+            function (this: Storage, key, value) {
+                if (key === OWN_GAMES_IDENTITY_STORAGE_KEY) throw quota;
+                return Reflect.apply(originalSetItem, this, [key, value]);
+            },
+        );
+
+        const store = createStore();
+        store.sub(ownGamesIdentityAtom, () => {});
+        store.set(ownGamesIdentityAtom, (current) => addOwnName(current, "Alice"));
+
+        expect(mocks.reportPersistError).toHaveBeenCalledWith(
+            expect.objectContaining({
+                message: "Common.PreferenceSaveFailed: Common.StorageQuotaExceeded",
+                cause: quota,
+            }),
+        );
+    });
+});

@@ -2,12 +2,19 @@ import { type Board, type Color, isNormal, type Move, makeUci, opposite, parseUc
 import { normalizeMove } from "chessops/chess";
 import { makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
-import type { ReportPosition, ScoreValue } from "@/bindings";
+import type { ReportPosition, Score, ScoreValue } from "@/bindings";
 import type { BasicAnnotation } from "./annotation";
 import { positionFromFen } from "./chessops";
 import { getSideTimeControlFields, type TimeControlField } from "./clock";
-import { getWinChance, normalizeScore } from "./score";
+import { getWinChance, judgeReport, normalizeScore } from "./score";
 import { type GameHeaders, type TreeNode, treeIteratorMainLine } from "./treeReducer";
+
+/**
+ * Version of the review derivation rules (`judgeReport`, `classifyMistake`, `buildReviewFacts`,
+ * `deriveReport`, and time-trouble thresholds). Raise whenever a threshold, kind, or rule that
+ * changes a stored review changes.
+ */
+export const REVIEW_RULES_VERSION = 1;
 
 /** Win-chance thresholds (0–100) for ahead / behind bands and mistake kinds (D3). */
 export const WIN_CHANCE_AHEAD_THRESHOLD = 75;
@@ -277,6 +284,65 @@ export function buildReviewFacts(
         facts.push({ mainlineIndex: i, kind, betterLine });
     }
     return facts;
+}
+
+export interface DerivedReportEvaluation {
+    score: Score | null;
+    depth: number | null;
+}
+
+/** Pure derivation result produced from a whole-game engine analysis and its mainline nodes (O5). */
+export interface DerivedReport {
+    evaluations: DerivedReportEvaluation[];
+    marks: (BasicAnnotation | null)[];
+    facts: ReviewFact[];
+    missingEvaluations: number;
+}
+
+/**
+ * Derives per-position scores and depths, move marks, review facts, and the missing-evaluation
+ * count from engine `positions` and the corresponding mainline `nodes` (root first).
+ */
+export function deriveReport(
+    positions: readonly ReportPosition[],
+    nodes: readonly Pick<TreeNode, "fen" | "move" | "halfMoves">[],
+): DerivedReport {
+    const length = Math.min(positions.length, nodes.length);
+    const marks = judgeReport(positions, nodes);
+    const evaluations: DerivedReportEvaluation[] = [];
+    let drawWritten = false;
+    let missingEvaluations = 0;
+
+    for (let index = 0; index < length; index++) {
+        const position = positions[index];
+        if (position.best.length > 0) {
+            evaluations.push({
+                score: position.best[0].score,
+                depth: position.best[0].depth,
+            });
+        } else if (position.terminal === "draw" && !drawWritten) {
+            // Bare kings included: the renderer's chess library may still see legal moves there.
+            evaluations.push({
+                score: { value: DRAW_SCORE, wdl: null },
+                depth: null,
+            });
+            drawWritten = true;
+        } else {
+            evaluations.push({ score: null, depth: null });
+            if (position.terminal === null) {
+                missingEvaluations += 1;
+            }
+        }
+    }
+
+    const facts = buildReviewFacts(positions, nodes, marks);
+
+    return {
+        evaluations,
+        marks,
+        facts,
+        missingEvaluations,
+    };
 }
 
 export interface SummaryMoveRef {

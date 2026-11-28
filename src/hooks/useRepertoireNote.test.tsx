@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FileWorkspaceHandle } from "@/bindings";
 import { useRepertoireNote } from "@/hooks/useRepertoireNote";
-import { fileWorkspaceAtom, sessionsAtom } from "@/state/atoms";
+import { fileWorkspaceAtom, ownGamesIdentityAtom, sessionsAtom } from "@/state/atoms";
+import { addOwnName, EMPTY_OWN_GAMES_IDENTITY } from "@/state/ownGamesIdentity";
 import type {
   IndexedRepertoireChapter,
   RepertoireChapterNode,
@@ -139,10 +140,12 @@ async function flushPromises() {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   atoms = createAtomStore();
+  atoms.set(ownGamesIdentityAtom, EMPTY_OWN_GAMES_IDENTITY);
   latest = null;
   mocks.refreshRepertoireIndex.mockReset();
   mocks.readRepertoireIndex.mockReset();
@@ -293,6 +296,12 @@ describe("useRepertoireNote", () => {
       atoms.set(sessionsAtom, []);
     });
     expect(latest).toEqual({ kind: "none" });
+
+    // A hand-entered own name also resolves the user's side (D8).
+    await act(async () => {
+      atoms.set(ownGamesIdentityAtom, (current) => addOwnName(current, "Alice"));
+    });
+    expect(latest).toMatchObject({ kind: "deviation", repertoireMoves: ["Nf3"] });
   });
 
   test.each<RepertoirePartialReason>(["listing-failed", "read-failed", "bound-reached"])(

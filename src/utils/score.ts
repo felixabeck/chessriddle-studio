@@ -114,6 +114,22 @@ const PUNISHES_ERROR_GAP = 5;
 /** The after-evaluation (mover's view) a sacrifice must stay above for `!?`. */
 const INTERESTING_SACRIFICE_FLOOR_CP = -200;
 
+/**
+ * Thresholds used by `judgeReport` and `normalizeScore` that influence stored reviews.
+ * Changing any of these requires raising `REVIEW_RULES_VERSION` in `src/utils/gameReview.ts`.
+ */
+export const REPORT_JUDGEMENT_THRESHOLDS = {
+    cpCeiling: CP_CEILING,
+    blunderDrop: BLUNDER_DROP,
+    mistakeDrop: MISTAKE_DROP,
+    inaccuracyDrop: INACCURACY_DROP,
+    mateRuleInaccuracyCp: MATE_RULE_INACCURACY_CP,
+    mateRuleMistakeCp: MATE_RULE_MISTAKE_CP,
+    onlyMoveGap: ONLY_MOVE_GAP,
+    punishesErrorGap: PUNISHES_ERROR_GAP,
+    interestingSacrificeFloorCp: INTERESTING_SACRIFICE_FLOOR_CP,
+} as const;
+
 const DRAW_SCORE: ScoreValue = { type: "cp", value: 0 };
 
 /** A White-relative score in the mover's view: positive is good for the mover. */
