@@ -21,7 +21,7 @@ import type {
 import { recordDatabaseWrite } from "./databaseWrites";
 import { normalizeError } from "./errors";
 import { ChessRiddleCommandError, LibrarySyncCommandError } from "./chessriddle";
-import { CoachCommandError } from "./coach";
+import { CoachCommandError, ReviewCacheCommandError } from "./coach";
 import { error as logError, getCurrentWindow } from "./native";
 import { capabilityKey } from "@/utils/pathCapabilities";
 
@@ -67,6 +67,12 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["scoresheetRead", CoachCommandError],
     ["scoresheetStorePhotos", CoachCommandError],
     ["scoresheetReadPhotos", CoachCommandError],
+    ["reviewCacheReconcileSource", ReviewCacheCommandError],
+    ["reviewCachePruneSources", ReviewCacheCommandError],
+    ["reviewCacheGetAnalysis", ReviewCacheCommandError],
+    ["reviewCachePutAnalysis", ReviewCacheCommandError],
+    ["reviewCachePutGameSummary", ReviewCacheCommandError],
+    ["reviewCacheReportInvalid", ReviewCacheCommandError],
 ]);
 
 type GameCounterFields = Pick<GameState, "session" | "revision">;

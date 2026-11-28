@@ -1096,7 +1096,7 @@ function aggregateAccuracy(
     return (harmonic + weighted) / 2;
 }
 
-function phaseForPly(ply: number, phases: GamePhases): GamePhase {
+export function phaseForPly(ply: number, phases: GamePhases): GamePhase {
     if (phases.endgamePly !== null && ply >= phases.endgamePly) return "endgame";
     if (phases.middlegamePly !== null && ply >= phases.middlegamePly) return "middlegame";
     return "opening";

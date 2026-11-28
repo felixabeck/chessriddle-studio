@@ -1,0 +1,56 @@
+/** Non-persisted visible state and control atoms for the background reviewer driver (O7). */
+import { atom } from "jotai";
+
+export type BackgroundReviewPhase =
+    | "off"
+    | "idle"
+    | "noEngine"
+    | "paused"
+    | "waitingForUserReport"
+    | "lookingForGames"
+    | "reviewing"
+    | "engineFailed"
+    | "storeUnavailable";
+
+export type BackgroundReviewSourceStatus =
+    | { kind: "ok"; unreadableRows: number; unmatchedGames: number }
+    | { kind: "failed"; code: string; unreadableRows: number }
+    | { kind: "missing" };
+
+export type BackgroundReviewCurrentGame = {
+    white: string;
+    black: string;
+    date: string | null;
+    completedInPass: number;
+    totalInPass: number;
+};
+
+export type BackgroundReviewState = {
+    phase: BackgroundReviewPhase;
+    reviewedCount: number;
+    failedCount: number;
+    currentGame: BackgroundReviewCurrentGame | null;
+    sources: Record<string, BackgroundReviewSourceStatus>;
+};
+
+export const INITIAL_BACKGROUND_REVIEW_STATE: BackgroundReviewState = {
+    phase: "idle",
+    reviewedCount: 0,
+    failedCount: 0,
+    currentGame: null,
+    sources: {},
+};
+
+/** Visible status of the background reviewer, read by the Coach page and header link mark. */
+export const backgroundReviewStateAtom = atom<BackgroundReviewState>(
+    INITIAL_BACKGROUND_REVIEW_STATE,
+);
+
+/** Session-only pause flag controlled from the Coach page. */
+export const backgroundReviewPausedAtom = atom(false);
+
+/** Monotonic trigger bumped to request an immediate pass (e.g. when the Coach page opens). */
+export const backgroundReviewTriggerAtom = atom(0);
+
+/** Monotonic signal bumped to clear `engineFailed` and resume background review. */
+export const backgroundReviewResumeAtom = atom(0);

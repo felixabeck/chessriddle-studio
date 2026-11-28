@@ -1,0 +1,1456 @@
+import { INITIAL_FEN, makeFen } from "chessops/fen";
+import { parseSan } from "chessops/san";
+import { createStore } from "jotai";
+import { describe, expect, test, vi } from "vitest";
+import type {
+    CollectionDescriptor,
+    DatabaseHandle,
+    EngineOption,
+    FileWorkspaceHandle,
+    GameAnalysis,
+    GameListQuery,
+    NormalizedGame,
+    PutGameSummaryInput,
+    ReconcileSourceResult,
+    ReportPosition,
+    ReviewCacheCounts,
+} from "@/bindings";
+import { ReviewCacheCommandError } from "@/platform/coach";
+import {
+    type BackgroundReviewState,
+    fileWorkspaceAtom,
+    INITIAL_BACKGROUND_REVIEW_STATE,
+} from "@/state/atoms";
+import type { BackgroundReviewSettings } from "@/state/backgroundReviewSettings";
+import type { OwnGamesIdentity } from "@/state/ownGamesIdentity";
+import type { RepertoireSnapshot } from "@/state/repertoireIndex";
+import { defaultReportSettings, type ReportSettings } from "@/state/reportSettings";
+import { positionFromFen } from "@/utils/chessops";
+import type { Engine, LocalEngine } from "@/utils/engines";
+import { deriveReport, REVIEW_RULES_VERSION } from "@/utils/gameReview";
+import type { Session } from "@/utils/session";
+import { createNode, defaultTree, treeIteratorMainLine, type TreeState } from "@/utils/treeReducer";
+import {
+    BACKGROUND_ANALYSIS_GO_MODE,
+    BACKGROUND_REVIEW_TAB,
+    BackgroundReviewer,
+    type BackgroundReviewerNative,
+    type BackgroundReviewerOptions,
+    type BackgroundReviewerStore,
+    type BackgroundReviewerTimers,
+    buildBackgroundEngineOptions,
+    createProductionBackgroundReviewerNative,
+    resolveActiveSources,
+} from "./backgroundReviewer";
+import {
+    buildStoredAnalysisDocument,
+    computeAnalysisKeyFromRoot,
+    MAX_STORED_GAME_TIME_BYTES,
+} from "./reviewDocuments";
+
+const prodMocks = vi.hoisted(() => ({
+    linkedCollectionsSupported: vi.fn(),
+    getDatabases: vi.fn(),
+    refreshRepertoireIndex: vi.fn(),
+    readRepertoireIndex: vi.fn(),
+    warn: vi.fn(),
+}));
+
+vi.mock("@/platform/native", () => ({
+    warn: prodMocks.warn,
+    error: vi.fn(),
+}));
+
+vi.mock("@/platform/tauri", () => ({
+    tauri: {
+        linkedCollectionsSupported: prodMocks.linkedCollectionsSupported,
+    },
+}));
+
+vi.mock("@/utils/db", () => ({
+    getDatabases: prodMocks.getDatabases,
+}));
+
+vi.mock("@/state/repertoireIndex", () => ({
+    refreshRepertoireIndex: prodMocks.refreshRepertoireIndex,
+    readRepertoireIndex: prodMocks.readRepertoireIndex,
+}));
+
+async function parseSimplePgn(pgn: string, initialFen = INITIAL_FEN): Promise<TreeState> {
+    const tree = defaultTree(initialFen);
+    const [pos] = positionFromFen(initialFen);
+    if (!pos) throw new Error(`Invalid FEN: ${initialFen}`);
+    const tokens = pgn
+        .replace(/\{[^}]*\}/g, " ")
+        .split(/\s+/)
+        .filter((t) => t && !/^\d+\.+$/.test(t) && !["1-0", "0-1", "1/2-1/2", "*"].includes(t));
+    let current = tree.root;
+    for (const san of tokens) {
+        const move = parseSan(pos, san);
+        if (!move) throw new Error(`Illegal SAN: ${san}`);
+        pos.play(move);
+        const child = createNode({
+            fen: makeFen(pos.toSetup()),
+            move,
+            san,
+            halfMoves: current.halfMoves + 1,
+        });
+        current.children.push(child);
+        current = child;
+    }
+    return tree;
+}
+
+const VALID_12_PLY_MOVES = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 1-0";
+const SHORT_4_PLY_MOVES = "1. e4 e5 2. Nf3 Nc6 1-0";
+
+function makeLongMoves(plies: number): string {
+    // Legal back-and-forth knight shuffle to exceed 400 plies.
+    const parts: string[] = [];
+    let moveNo = 1;
+    let count = 0;
+    const cycle = [
+        ["Nf3", "Nf6"],
+        ["Ng1", "Ng8"],
+    ];
+    let idx = 0;
+    while (count < plies) {
+        const [w, b] = cycle[idx % 2];
+        idx += 1;
+        if (count + 1 < plies) {
+            parts.push(`${moveNo}. ${w} ${b}`);
+            count += 2;
+        } else {
+            parts.push(`${moveNo}. ${w}`);
+            count += 1;
+        }
+        moveNo += 1;
+    }
+    return `${parts.join(" ")} *`;
+}
+
+function makeDbHandle(id: string): DatabaseHandle {
+    return { id: { id }, kind: "database" };
+}
+
+function makeEngine(
+    id = "eng-1",
+    settings: LocalEngine["settings"] = [
+        { type: "string", name: "Threads", value: "8" },
+        { type: "string", name: "Hash", value: "512" },
+        { type: "string", name: "Skill Level", value: "20" },
+    ],
+): LocalEngine {
+    return {
+        type: "local",
+        id,
+        name: `Stockfish ${id}`,
+        version: "17",
+        handle: { id: { id: `bin-${id}` }, kind: "engine" },
+        filename: `${id}.bin`,
+        loaded: true,
+        settings,
+    };
+}
+
+function makeGame(id: number, overrides: Partial<NormalizedGame> = {}): NormalizedGame {
+    return {
+        id,
+        fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        event: "Rated Blitz",
+        event_id: 1,
+        site: "https://lichess.org/game",
+        site_id: 1,
+        date: "2026.11.20",
+        time: "12:00:00",
+        round: "-",
+        white: "Felix",
+        white_id: 1,
+        black: "Opponent",
+        black_id: 2,
+        result: "1-0",
+        time_control: "300+0",
+        eco: "C84",
+        ply_count: 12,
+        moves: VALID_12_PLY_MOVES,
+        ...overrides,
+    };
+}
+
+function makeFakeAnalysis(plyCount: number): GameAnalysis {
+    const positions: ReportPosition[] = Array.from({ length: plyCount + 1 }, () => ({
+        best: [
+            {
+                nodes: 500n,
+                depth: 12,
+                score: { value: { type: "cp", value: 20 }, wdl: null },
+                uciMoves: ["e2e4"],
+                sanMoves: [],
+                multipv: 1,
+                nps: 500n,
+            },
+        ],
+        terminal: null,
+        isSacrifice: false,
+    }));
+    return { positions, novelty: { kind: "notRequested" } };
+}
+
+interface FakeSummaryRow {
+    input: PutGameSummaryInput;
+    unseenPasses: number;
+}
+
+class FakeHarness {
+    settings: BackgroundReviewSettings = { enabled: true, includeOlderGames: false };
+    paused = false;
+    activeUserReports = 0;
+    reportSettings: ReportSettings = { ...defaultReportSettings };
+    engines: Engine[] = [makeEngine("eng-1")];
+    identity: OwnGamesIdentity = {
+        names: ["Felix"],
+        sources: [{ kind: "database", fileName: "mine.db3" }],
+    };
+    state: BackgroundReviewState = { ...INITIAL_BACKGROUND_REVIEW_STATE };
+
+    readonly analyses = new Map<string, { rulesVersion: number; document: string }>();
+    readonly summaries = new Map<string, FakeSummaryRow>();
+    readonly events: string[] = [];
+
+    private storeListeners = new Set<() => void>();
+    private resumeListeners = new Set<() => void>();
+    private triggerListeners = new Set<() => void>();
+    private dbWriteListeners = new Set<() => void>();
+
+    gamesByDb = new Map<string, NormalizedGame[]>();
+    dbHandles = new Map<string, DatabaseHandle>([["mine.db3", makeDbHandle("db-mine")]]);
+
+    getGamesMock = vi.fn(async (database: DatabaseHandle, query: GameListQuery) => {
+        const dbKey = database.id.id;
+        const list = this.gamesByDb.get(dbKey) ?? [];
+        const page = query.options?.page ?? 1;
+        const pageSize = query.options?.pageSize ?? 100;
+        this.events.push(`getGames:${dbKey}:p${page}:s${pageSize}`);
+        const start = (page - 1) * pageSize;
+        return { data: list.slice(start, start + pageSize), count: null };
+    });
+
+    getDbGameMock = vi.fn(async (database: DatabaseHandle, gameId: number) => {
+        const dbKey = database.id.id;
+        this.events.push(`getDbGame:${dbKey}:${gameId}`);
+        const list = this.gamesByDb.get(dbKey) ?? [];
+        return list.find((g) => g.id === gameId) ?? null;
+    });
+
+    prepareAnalysisMock = vi.fn(async (tab: string) => {
+        this.events.push(`prepareAnalysis:${tab}`);
+        return `op-${this.prepareAnalysisMock.mock.calls.length}`;
+    });
+
+    analyzeGameMock = vi.fn(
+        async (
+            _id: string,
+            tab: string,
+            _engine: LocalEngine["handle"],
+            _engineId: string,
+            _goMode: unknown,
+            options: {
+                fen: string;
+                moves: string[];
+                annotateNovelties: boolean;
+                referenceDb: DatabaseHandle | null;
+            },
+            _uciOptions: EngineOption[],
+        ): Promise<GameAnalysis> => {
+            this.events.push(`analyzeGame:${tab}`);
+            return makeFakeAnalysis(options.moves.length);
+        },
+    );
+
+    cancelAnalysisMock = vi.fn(async (id: string) => {
+        this.events.push(`cancelAnalysis:${id}`);
+    });
+
+    reconcileSourceMock = vi.fn(
+        async (
+            sourceId: string,
+            rulesVersion: number,
+            seen: { contentId: string; rowNumber: number }[],
+            listingComplete: boolean,
+        ): Promise<ReconcileSourceResult> => {
+            this.events.push(`reconcile:${sourceId}:complete=${listingComplete}`);
+            const seenSet = new Set(seen.map((s) => s.contentId));
+            const pending: ReconcileSourceResult["pending"] = [];
+            for (const item of seen) {
+                const key = `${sourceId}::${item.contentId}`;
+                const existing = this.summaries.get(key);
+                if (!existing) {
+                    pending.push({ contentId: item.contentId, priorFailedAttempts: 0 });
+                } else {
+                    existing.input.rowNumberHint = item.rowNumber;
+                    if (listingComplete) existing.unseenPasses = 0;
+                    if (existing.input.rulesVersion !== rulesVersion) {
+                        pending.push({ contentId: item.contentId, priorFailedAttempts: 0 });
+                    } else if (
+                        existing.input.state === "failed" &&
+                        existing.input.failedAttempts < 2
+                    ) {
+                        pending.push({
+                            contentId: item.contentId,
+                            priorFailedAttempts: existing.input.failedAttempts,
+                        });
+                    }
+                }
+            }
+            if (listingComplete) {
+                for (const [key, row] of Array.from(this.summaries.entries())) {
+                    if (row.input.sourceId !== sourceId) continue;
+                    if (!seenSet.has(row.input.contentId)) {
+                        row.unseenPasses += 1;
+                        if (row.unseenPasses >= 2) {
+                            this.summaries.delete(key);
+                        }
+                    }
+                }
+            }
+            return { pending, counts: this.counts(rulesVersion) };
+        },
+    );
+
+    pruneSourcesMock = vi.fn(
+        async (activeSourceIds: string[], rulesVersion: number): Promise<ReviewCacheCounts> => {
+            const active = new Set(activeSourceIds);
+            for (const [key, row] of Array.from(this.summaries.entries())) {
+                if (!active.has(row.input.sourceId)) this.summaries.delete(key);
+            }
+            return this.counts(rulesVersion);
+        },
+    );
+
+    getAnalysisMock = vi.fn(async (key: string, rulesVersion: number): Promise<string | null> => {
+        const entry = this.analyses.get(key);
+        return entry && entry.rulesVersion === rulesVersion ? entry.document : null;
+    });
+
+    putAnalysisMock = vi.fn(async (key: string, rulesVersion: number, document: string) => {
+        this.events.push(`putAnalysis:${key.slice(0, 8)}`);
+        this.analyses.set(key, { rulesVersion, document });
+    });
+
+    putGameSummaryMock = vi.fn(async (input: PutGameSummaryInput): Promise<ReviewCacheCounts> => {
+        this.events.push(`putSummary:${input.state}:${input.contentId.slice(0, 8)}`);
+        this.summaries.set(`${input.sourceId}::${input.contentId}`, {
+            input: { ...input },
+            unseenPasses: 0,
+        });
+        return this.counts(input.rulesVersion);
+    });
+
+    reportInvalidMock = vi.fn(
+        async (kind: "analysis" | "gameSummary", key: string, sourceId: string | null) => {
+            this.events.push(`reportInvalid:${kind}`);
+            if (kind === "analysis") {
+                this.analyses.delete(key);
+            } else if (sourceId) {
+                this.summaries.delete(`${sourceId}::${key}`);
+            }
+        },
+    );
+
+    nowDate = new Date(2026, 10, 28); // 2026-11-28
+    readonly scheduledDelays: number[] = [];
+
+    listSourcesMock = vi.fn(async () => ({
+        collectionsSupported: false,
+        collections: [] as CollectionDescriptor[],
+        databases: Array.from(this.dbHandles.entries()).map(([filename, file]) => ({
+            filename,
+            file,
+            title: filename,
+            description: "",
+            player_count: 2,
+            event_count: 1,
+            game_count: (this.gamesByDb.get(file.id.id) ?? []).length,
+            storage_size: 1024n,
+            indexed: true,
+            type: "success" as const,
+        })) as unknown as Awaited<ReturnType<BackgroundReviewerNative["listSources"]>>["databases"],
+        unread: [] as { filename: string; error: string }[],
+    }));
+
+    parsePgnMock = vi.fn(
+        async (pgn: string, initialFen?: string, _options?: { signal?: AbortSignal }) =>
+            parseSimplePgn(pgn, initialFen),
+    );
+
+    getIdentityHook: (() => OwnGamesIdentity) | null = null;
+
+    counts(rulesVersion = REVIEW_RULES_VERSION): ReviewCacheCounts {
+        let reviewed = 0;
+        let failed = 0;
+        for (const row of this.summaries.values()) {
+            if (row.input.rulesVersion !== rulesVersion) continue;
+            if (row.input.state === "reviewed") reviewed += 1;
+            if (row.input.state === "failed") failed += 1;
+        }
+        return { reviewed, failed };
+    }
+
+    notifyStore(): void {
+        for (const l of this.storeListeners) l();
+    }
+
+    notifyResume(): void {
+        for (const l of this.resumeListeners) l();
+    }
+
+    createDriver(options: BackgroundReviewerOptions = {}): BackgroundReviewer {
+        const store: BackgroundReviewerStore = {
+            getSettings: () => this.settings,
+            getPaused: () => this.paused,
+            getActiveUserReports: () => this.activeUserReports,
+            getReportSettings: () => this.reportSettings,
+            getEngines: () => this.engines,
+            getIdentity: () => (this.getIdentityHook ? this.getIdentityHook() : this.identity),
+            getSessions: () => [],
+            getState: () => this.state,
+            setState: (next) => {
+                this.state = next;
+            },
+            subscribe: (l) => {
+                this.storeListeners.add(l);
+                return () => this.storeListeners.delete(l);
+            },
+            subscribeResume: (l) => {
+                this.resumeListeners.add(l);
+                return () => this.resumeListeners.delete(l);
+            },
+            subscribeTrigger: (l) => {
+                this.triggerListeners.add(l);
+                return () => this.triggerListeners.delete(l);
+            },
+        };
+
+        const native: BackgroundReviewerNative = {
+            listSources: () => this.listSourcesMock(),
+            getGames: (db, q) => this.getGamesMock(db, q),
+            getDbGame: (db, id) => this.getDbGameMock(db, id),
+            prepareAnalysis: (tab) => this.prepareAnalysisMock(tab),
+            analyzeGame: (id, tab, eng, engId, goMode, opts, uci) =>
+                this.analyzeGameMock(id, tab, eng, engId, goMode, opts, uci),
+            cancelAnalysis: (id) => this.cancelAnalysisMock(id),
+            reconcileSource: (sid, rv, seen, complete) =>
+                this.reconcileSourceMock(sid, rv, seen, complete),
+            pruneSources: (ids, rv) => this.pruneSourcesMock(ids, rv),
+            getAnalysis: (key, rv) => this.getAnalysisMock(key, rv),
+            putAnalysis: (key, rv, doc) => this.putAnalysisMock(key, rv, doc),
+            putGameSummary: (input) => this.putGameSummaryMock(input),
+            reportInvalid: (kind, key, sid) => this.reportInvalidMock(kind, key, sid),
+            readRepertoireSnapshot: async () => null,
+            subscribeDatabaseWrites: (l) => {
+                this.dbWriteListeners.add(l);
+                return () => this.dbWriteListeners.delete(l);
+            },
+            parsePgn: (pgn, initialFen, opts) => this.parsePgnMock(pgn, initialFen, opts),
+        };
+
+        const timers: BackgroundReviewerTimers = {
+            now: () => this.nowDate,
+            setTimeout: (fn, ms) => {
+                this.scheduledDelays.push(ms);
+                return globalThis.setTimeout(fn, ms);
+            },
+            clearTimeout: (id) => globalThis.clearTimeout(id),
+            yieldToUi: async () => {},
+        };
+
+        return new BackgroundReviewer(store, native, timers, {
+            startupDelayMs: 0,
+            afterEngineGameDelayMs: 0,
+            idlePollIntervalMs: 600_000,
+            listingPageSize: 10,
+            ...options,
+        });
+    }
+}
+
+describe("BackgroundReviewer (O7)", () => {
+    test("sends the exact analysis request (tab name, 500 ms, 1 thread, capped hash, no novelty)", async () => {
+        expect(
+            buildBackgroundEngineOptions([
+                { type: "string", name: "Threads", value: "16" },
+                { type: "string", name: "Hash", value: "512" },
+                { type: "string", name: "Contempt", value: "10" },
+            ]),
+        ).toEqual([
+            { type: "string", name: "Threads", value: "1" },
+            { type: "string", name: "Hash", value: "128" },
+            { type: "string", name: "Contempt", value: "10" },
+        ]);
+        expect(
+            buildBackgroundEngineOptions([{ type: "string", name: "Hash", value: "64" }]),
+        ).toEqual([
+            { type: "string", name: "Hash", value: "64" },
+            { type: "string", name: "Threads", value: "1" },
+        ]);
+
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+
+        expect(h.prepareAnalysisMock).toHaveBeenCalledWith(BACKGROUND_REVIEW_TAB);
+        expect(h.analyzeGameMock).toHaveBeenCalledTimes(1);
+        const [opId, tab, handle, engineId, goMode, options, uciOptions] =
+            h.analyzeGameMock.mock.calls[0];
+        expect(opId).toBe("op-1");
+        expect(tab).toBe("background-review");
+        expect(handle).toEqual(h.engines[0].type === "local" ? h.engines[0].handle : null);
+        expect(engineId).toBe("eng-1");
+        expect(goMode).toEqual(BACKGROUND_ANALYSIS_GO_MODE);
+        expect(options.annotateNovelties).toBe(false);
+        expect(options.referenceDb).toBeNull();
+        expect(uciOptions).toEqual([
+            { type: "string", name: "Threads", value: "1" },
+            { type: "string", name: "Hash", value: "128" },
+            { type: "string", name: "Skill Level", value: "20" },
+        ]);
+        expect(h.state.reviewedCount).toBe(1);
+        await driver.dispose();
+    });
+
+    test.each([
+        [
+            "setting off",
+            (h: FakeHarness) => {
+                h.settings = { ...h.settings, enabled: false };
+            },
+            "off",
+        ],
+        [
+            "paused",
+            (h: FakeHarness) => {
+                h.paused = true;
+            },
+            "paused",
+        ],
+        [
+            "user starts report",
+            (h: FakeHarness) => {
+                h.activeUserReports = 1;
+            },
+            "waitingForUserReport",
+        ],
+        [
+            "engine removed",
+            (h: FakeHarness) => {
+                h.engines = [];
+            },
+            "noEngine",
+        ],
+    ] as const)(
+        "stop reason (%s) cancels running analysis and drops late result without storing",
+        async (_label, triggerStop, expectedPhase) => {
+            const h = new FakeHarness();
+            h.gamesByDb.set("db-mine", [makeGame(1)]);
+
+            let resolveFirst!: (val: GameAnalysis) => void;
+            h.analyzeGameMock.mockImplementationOnce(
+                () =>
+                    new Promise<GameAnalysis>((resolve) => {
+                        resolveFirst = resolve;
+                    }),
+            );
+
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+
+            triggerStop(h);
+            h.notifyStore();
+
+            await vi.waitFor(() => expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1"));
+            resolveFirst(makeFakeAnalysis(12));
+            await driver.waitForIdle();
+
+            expect(h.putAnalysisMock).not.toHaveBeenCalled();
+            expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+            expect(h.state.phase).toBe(expectedPhase);
+            await driver.dispose();
+        },
+    );
+
+    test("stop reason (engine choice changed) cancels running analysis, drops late result, and restarts with new engine", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+
+        let resolveFirst!: (val: GameAnalysis) => void;
+        h.analyzeGameMock
+            .mockImplementationOnce(
+                () =>
+                    new Promise<GameAnalysis>((resolve) => {
+                        resolveFirst = resolve;
+                    }),
+            )
+            .mockImplementationOnce(async () => makeFakeAnalysis(12));
+
+        const driver = h.createDriver();
+        driver.start();
+        await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+
+        h.engines = [makeEngine("eng-1"), makeEngine("eng-2")];
+        h.reportSettings = { ...h.reportSettings, engine: "eng-2" };
+        h.notifyStore();
+
+        await vi.waitFor(() => expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1"));
+        resolveFirst(makeFakeAnalysis(12));
+        await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(2));
+        await driver.waitForIdle();
+
+        expect(h.analyzeGameMock.mock.calls[1][3]).toBe("eng-2");
+        await driver.dispose();
+    });
+
+    test("skips a loaded game whose content id changed since listing", async () => {
+        const h = new FakeHarness();
+        const listed = makeGame(1, { moves: VALID_12_PLY_MOVES });
+        h.gamesByDb.set("db-mine", [listed]);
+        h.getDbGameMock.mockResolvedValueOnce(
+            makeGame(1, { moves: "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3 h6 *" }),
+        );
+
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+        expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+        await driver.dispose();
+    });
+
+    test("games outside ply bounds (<10 or >400) are stored as skipped without analysis", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [
+            makeGame(1, { moves: SHORT_4_PLY_MOVES, ply_count: 4 }),
+            makeGame(2, { moves: makeLongMoves(402), ply_count: 402 }),
+        ]);
+
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+        expect(h.putGameSummaryMock).toHaveBeenCalledTimes(2);
+        const states = h.putGameSummaryMock.mock.calls.map(([arg]) => arg.state);
+        expect(states).toEqual(["skipped", "skipped"]);
+        await driver.dispose();
+    });
+
+    test("reuses an existing valid analysis without running engine, and reports invalid cached analysis", async () => {
+        const h = new FakeHarness();
+        const game = makeGame(1);
+        h.gamesByDb.set("db-mine", [game]);
+
+        const parsed = await parseSimplePgn(game.moves, game.fen);
+        const mainline = Array.from(treeIteratorMainLine(parsed.root)).map((e) => e.node);
+        const derived = deriveReport(makeFakeAnalysis(12).positions, mainline);
+        const key = await computeAnalysisKeyFromRoot(parsed.root);
+        const storedDoc = buildStoredAnalysisDocument({
+            derived,
+            engine: "CachedSF",
+            goMode: BACKGROUND_ANALYSIS_GO_MODE,
+        });
+        h.analyses.set(key, {
+            rulesVersion: REVIEW_RULES_VERSION,
+            document: JSON.stringify(storedDoc),
+        });
+
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+        expect(h.putGameSummaryMock).toHaveBeenCalledTimes(1);
+        expect(h.putGameSummaryMock.mock.calls[0][0].state).toBe("reviewed");
+        await driver.dispose();
+
+        // Now corrupt the cached analysis: driver reports invalid and runs the engine.
+        const h2 = new FakeHarness();
+        h2.gamesByDb.set("db-mine", [game]);
+        h2.analyses.set(key, { rulesVersion: REVIEW_RULES_VERSION, document: "{corrupt" });
+        const driver2 = h2.createDriver();
+        driver2.start();
+        await driver2.waitForIdle();
+
+        expect(h2.reportInvalidMock).toHaveBeenCalledWith("analysis", key, null);
+        expect(h2.analyzeGameMock).toHaveBeenCalledTimes(1);
+        expect(h2.putGameSummaryMock).toHaveBeenCalledTimes(1);
+        await driver2.dispose();
+    });
+
+    test("attempt counting: failed game offered once more, stopped at two; engine-retired and cancel are not attempts; 3 engine failures stop driver", async () => {
+        // 1. engine-retired and cancellation do not count as attempts.
+        const h1 = new FakeHarness();
+        h1.gamesByDb.set("db-mine", [makeGame(1)]);
+        h1.analyzeGameMock.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "engine-retired",
+            message: "retired",
+        });
+        const d1 = h1.createDriver();
+        d1.start();
+        await d1.waitForIdle();
+        expect(h1.putGameSummaryMock).not.toHaveBeenCalled();
+        expect(h1.state.phase).not.toBe("engineFailed");
+        await d1.dispose();
+
+        // 2. Three engine failures in a row stop the driver in engineFailed; failed attempts increment.
+        const h2 = new FakeHarness();
+        h2.gamesByDb.set("db-mine", [
+            makeGame(1, { date: "2026.11.20" }),
+            makeGame(2, { date: "2026.11.21" }),
+            makeGame(3, { date: "2026.11.22" }),
+            makeGame(4, { date: "2026.11.23" }),
+        ]);
+        h2.analyzeGameMock.mockRejectedValue({
+            tag: "backend-error",
+            category: "engine-failure",
+            message: "boom",
+        });
+        const d2 = h2.createDriver();
+        d2.start();
+        await d2.waitForIdle();
+
+        expect(h2.analyzeGameMock).toHaveBeenCalledTimes(3);
+        expect(h2.state.phase).toBe("engineFailed");
+        expect(h2.state.failedCount).toBe(3);
+
+        // Resume: games 1..3 have 1 attempt (offered again), fail a second time (attempts = 2).
+        h2.notifyResume();
+        await d2.waitForIdle();
+        expect(h2.state.phase).toBe("engineFailed");
+        const attemptsForGame1 = h2.putGameSummaryMock.mock.calls
+            .filter(([arg]) => arg.rowNumberHint === 1)
+            .map(([arg]) => arg.failedAttempts);
+        expect(attemptsForGame1).toEqual([1, 2]);
+
+        // Resume again: games 1..3 now have 2 attempts and are NOT offered; only game 4 is tried.
+        h2.analyzeGameMock.mockReset();
+        h2.analyzeGameMock.mockResolvedValue(makeFakeAnalysis(12));
+        h2.notifyResume();
+        await d2.waitForIdle();
+        expect(h2.analyzeGameMock).toHaveBeenCalledTimes(1);
+        expect(h2.state.reviewedCount).toBe(1);
+        await d2.dispose();
+    });
+
+    test("unavailable and storage stop driver; tooLarge and invalidInput fail one game only", async () => {
+        // tooLarge fails game 1 only, game 2 succeeds.
+        const h1 = new FakeHarness();
+        h1.gamesByDb.set("db-mine", [
+            makeGame(1, { date: "2026.11.21" }),
+            makeGame(2, { date: "2026.11.20" }),
+        ]);
+        h1.putAnalysisMock
+            .mockRejectedValueOnce(new ReviewCacheCommandError("tooLarge"))
+            .mockResolvedValue(undefined);
+        const d1 = h1.createDriver();
+        d1.start();
+        await d1.waitForIdle();
+        expect(h1.state.phase).toBe("idle");
+        expect(h1.state.failedCount).toBe(1);
+        expect(h1.state.reviewedCount).toBe(1);
+        await d1.dispose();
+
+        // unavailable stops driver in storeUnavailable.
+        const h2 = new FakeHarness();
+        h2.gamesByDb.set("db-mine", [makeGame(1)]);
+        h2.reconcileSourceMock.mockRejectedValueOnce(new ReviewCacheCommandError("unavailable"));
+        const d2 = h2.createDriver();
+        d2.start();
+        await d2.waitForIdle();
+        expect(h2.state.phase).toBe("storeUnavailable");
+        await d2.dispose();
+
+        // storage also stops driver in storeUnavailable.
+        const h3 = new FakeHarness();
+        h3.gamesByDb.set("db-mine", [makeGame(1)]);
+        h3.putAnalysisMock.mockRejectedValueOnce(new ReviewCacheCommandError("storage"));
+        const d3 = h3.createDriver();
+        d3.start();
+        await d3.waitForIdle();
+        expect(h3.state.phase).toBe("storeUnavailable");
+        await d3.dispose();
+    });
+
+    test("failing source leaves other sources running and changes no counts; no work between listing pages", async () => {
+        const h = new FakeHarness();
+        h.identity = {
+            names: ["Felix"],
+            sources: [
+                { kind: "database", fileName: "bad.db3" },
+                { kind: "database", fileName: "good.db3" },
+            ],
+        };
+        h.dbHandles.set("bad.db3", makeDbHandle("db-bad"));
+        h.dbHandles.set("good.db3", makeDbHandle("db-good"));
+        h.gamesByDb.set("db-good", [
+            makeGame(1, { date: "2026.11.21" }),
+            makeGame(2, { date: "2026.11.20" }),
+            makeGame(3, { date: "2026.11.19" }),
+        ]);
+
+        const origGetGames = h.getGamesMock.getMockImplementation()!;
+        h.getGamesMock.mockImplementation(async (db, q) => {
+            if (db.id.id === "db-bad") {
+                throw { tag: "backend-error", category: "io", message: "disk error" };
+            }
+            return origGetGames(db, q);
+        });
+
+        const driver = h.createDriver({ listingPageSize: 2 });
+        driver.start();
+        await driver.waitForIdle();
+
+        // bad.db3 failed without calling reconcileSource; good.db3 listed all pages before any work.
+        expect(h.state.sources["database:bad.db3"]?.kind).toBe("failed");
+        expect(h.state.sources["database:good.db3"]?.kind).toBe("ok");
+        expect(h.reconcileSourceMock).toHaveBeenCalledTimes(1);
+        expect(h.reconcileSourceMock.mock.calls[0][0]).toBe("database:good.db3");
+
+        const goodListingEnd = h.events.indexOf("reconcile:database:good.db3:complete=true");
+        const firstWorkEvent = h.events.findIndex((e) => e.startsWith("getDbGame:"));
+        expect(goodListingEnd).toBeGreaterThan(-1);
+        expect(firstWorkEvent).toBeGreaterThan(goodListingEnd);
+        await driver.dispose();
+    });
+
+    test("failed page reads row by row leaving bad row out; cancelled row-by-row or cancelled page ends without cleanup", async () => {
+        // 1. Page 1 fails; row 2 fails; rows 1 and 3 succeed -> unreadableRows = 1, listing succeeds.
+        const h1 = new FakeHarness();
+        const g1 = makeGame(1, { date: "2026.11.22" });
+        const g2 = makeGame(2, { date: "2026.11.21" });
+        const g3 = makeGame(3, { date: "2026.11.20" });
+        h1.gamesByDb.set("db-mine", [g1, g2, g3]);
+        h1.getGamesMock.mockImplementation(async (_db, q) => {
+            const pageSize = q.options?.pageSize;
+            const page = q.options?.page;
+            if (pageSize === 3 && page === 1) {
+                throw { tag: "backend-error", category: "io", message: "bad row" };
+            }
+            if (pageSize === 1) {
+                if (page === 1) return { data: [g1], count: null };
+                if (page === 2) {
+                    throw { tag: "backend-error", category: "io", message: "corrupt row 2" };
+                }
+                if (page === 3) return { data: [g3], count: null };
+                return { data: [], count: null };
+            }
+            return { data: [], count: null };
+        });
+
+        const d1 = h1.createDriver({ listingPageSize: 3 });
+        d1.start();
+        await d1.waitForIdle();
+        expect(h1.state.sources["database:mine.db3"]).toEqual({
+            kind: "ok",
+            unreadableRows: 1,
+            unmatchedGames: 0,
+        });
+        expect(h1.state.reviewedCount).toBe(2);
+        await d1.dispose();
+
+        // 2. Cancellation during row-by-row reading ends listing as cancelled without cleanup.
+        const h2 = new FakeHarness();
+        h2.gamesByDb.set("db-mine", [g1, g2, g3]);
+        h2.getGamesMock.mockImplementation(async (_db, q) => {
+            if (q.options?.pageSize === 3) {
+                throw { tag: "backend-error", category: "io", message: "page error" };
+            }
+            if (q.options?.pageSize === 1 && q.options?.page === 1) {
+                return { data: [g1], count: null };
+            }
+            throw { tag: "backend-error", category: "cancellation", message: "cancelled" };
+        });
+        const d2 = h2.createDriver({ listingPageSize: 3 });
+        d2.start();
+        await d2.waitForIdle();
+        expect(h2.reconcileSourceMock).not.toHaveBeenCalled();
+        expect(h2.state.sources["database:mine.db3"]).toBeUndefined();
+        await d2.dispose();
+
+        // 3. Cancelled page ends listing without cleanup or failure.
+        const h3 = new FakeHarness();
+        h3.getGamesMock.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "cancellation",
+            message: "cancelled",
+        });
+        const d3 = h3.createDriver({ listingPageSize: 3 });
+        d3.start();
+        await d3.waitForIdle();
+        expect(h3.reconcileSourceMock).not.toHaveBeenCalled();
+        await d3.dispose();
+    });
+
+    test("review window filters partial and unknown dates, and cleanup requires two complete listings", async () => {
+        const h = new FakeHarness();
+        const recent = makeGame(1, { date: "2026.10.??" });
+        const oldPartial = makeGame(2, { date: "2025.11.??" }); // 2025-11-01 < 2025-11-28
+        const unknown = makeGame(3, { date: "????.??.??" });
+        h.gamesByDb.set("db-mine", [recent, oldPartial, unknown]);
+
+        const driver = h.createDriver({ maxListingGames: 5000 });
+        driver.start();
+        await driver.waitForIdle();
+
+        // Only `recent` is within the 12-month window.
+        expect(h.state.reviewedCount).toBe(1);
+        expect(h.summaries.size).toBe(1);
+
+        // Remove `recent` from the source. First complete listing misses it -> unseen = 1 (kept).
+        h.gamesByDb.set("db-mine", [oldPartial, unknown]);
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(h.summaries.size).toBe(1);
+
+        // Put `recent` back before second miss -> unseen resets to 0 (kept).
+        h.gamesByDb.set("db-mine", [recent, oldPartial, unknown]);
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(h.summaries.size).toBe(1);
+
+        // Now remove `recent` for two complete listings in a row -> deleted on the second!
+        h.gamesByDb.set("db-mine", [oldPartial, unknown]);
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(h.summaries.size).toBe(1);
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(h.summaries.size).toBe(0);
+        await driver.dispose();
+
+        // Source over the listing limit: listingComplete is false, so unseen summaries are NEVER deleted.
+        const hLimit = new FakeHarness();
+        hLimit.gamesByDb.set("db-mine", [recent, oldPartial]);
+        const dLimit = hLimit.createDriver({ listingPageSize: 1, maxListingGames: 2 });
+        dLimit.start();
+        await dLimit.waitForIdle();
+        expect(hLimit.summaries.size).toBe(1);
+
+        // Replace the 2 games at the top so `recent` is pushed past maxListingGames (2).
+        hLimit.gamesByDb.set("db-mine", [
+            makeGame(10, { date: "2026.11.25", white: "OtherA", black: "OtherB" }),
+            makeGame(11, { date: "2026.11.24", white: "OtherA", black: "OtherB" }),
+        ]);
+        dLimit.requestPassNow();
+        await dLimit.waitForIdle();
+        dLimit.requestPassNow();
+        await dLimit.waitForIdle();
+        expect(hLimit.summaries.size).toBe(1);
+        await dLimit.dispose();
+    });
+
+    test("listing keeps fixed pageSize so OFFSET never drifts on unreadable page-1 row over limit and exact limit", async () => {
+        // 1. Source with 9 games, listingPageSize = 3, maxListingGames = 7, row 2 on page 1 unreadable.
+        //    Page 1 row-by-row yields 2 rows (1,3); page 2 yields 3 rows (4,5,6); remaining is 2 (< 3).
+        //    Page 3 must still request pageSize = 3 (OFFSET 6 -> rows 7,8,9, sliced to 7,8), NOT pageSize = 2 (OFFSET 4).
+        const h = new FakeHarness();
+        const games = Array.from({ length: 9 }, (_, i) =>
+            makeGame(i + 1, { date: `2026.11.${String(25 - i).padStart(2, "0")}` }),
+        );
+        h.gamesByDb.set("db-mine", games);
+        const pageSizesSeen: number[] = [];
+        h.getGamesMock.mockImplementation(async (_db, q) => {
+            const page = q.options?.page ?? 1;
+            const pageSize = q.options?.pageSize ?? 100;
+            if (pageSize > 1) pageSizesSeen.push(pageSize);
+            if (page === 1 && pageSize === 3) {
+                throw { tag: "backend-error", category: "io", message: "corrupt row 2" };
+            }
+            if (pageSize === 1) {
+                if (page === 2) {
+                    throw { tag: "backend-error", category: "io", message: "corrupt row 2" };
+                }
+                const row = games[page - 1];
+                return { data: row ? [row] : [], count: null };
+            }
+            const offset = (page - 1) * pageSize;
+            return { data: games.slice(offset, offset + pageSize), count: null };
+        });
+
+        const d = h.createDriver({ listingPageSize: 3, maxListingGames: 7 });
+        d.start();
+        await d.waitForIdle();
+
+        // Every full-page request used the exact fixed pageSize = 3 (never shrank to 2).
+        expect(pageSizesSeen).toEqual([3, 3, 3]);
+        expect(h.reconcileSourceMock).toHaveBeenCalledTimes(1);
+        const [, , seen, listingComplete] = h.reconcileSourceMock.mock.calls[0];
+        expect(seen.map((s) => s.rowNumber)).toEqual([1, 3, 4, 5, 6, 7, 8]);
+        expect(listingComplete).toBe(false);
+        await d.dispose();
+
+        // 2. Source of exact limit (6 games, pageSize = 3, maxListingGames = 6):
+        //    Page 2 returns 3 rows (full page) -> listingComplete must be false.
+        const hExact = new FakeHarness();
+        const sixGames = Array.from({ length: 6 }, (_, i) =>
+            makeGame(i + 1, { date: `2026.11.${String(25 - i).padStart(2, "0")}` }),
+        );
+        hExact.gamesByDb.set("db-mine", sixGames);
+        const dExact = hExact.createDriver({ listingPageSize: 3, maxListingGames: 6 });
+        dExact.start();
+        await dExact.waitForIdle();
+        expect(hExact.reconcileSourceMock).toHaveBeenCalledTimes(1);
+        expect(hExact.reconcileSourceMock.mock.calls[0][2]).toHaveLength(6);
+        expect(hExact.reconcileSourceMock.mock.calls[0][3]).toBe(false);
+        await dExact.dispose();
+    });
+
+    test("oversized untrusted header fields never abort a pass, and failed attempts still advance", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [
+            makeGame(1, {
+                date: "2026.11.22",
+                black: "O".repeat(650),
+                time_control: "300+0" + " ".repeat(200),
+                time: "12:34:56 (imported from club archive with long note)",
+            }),
+            makeGame(2, {
+                date: "2026.11.21",
+                time: "23:59:59 (another overly long time string for cache)",
+            }),
+        ]);
+        // Simulate a cache invalidInput rejection on game 1's reviewed write, while game 1's failed
+        // summary write succeeds (because gameTime is bounded <= 32 UTF-8 bytes!).
+        const origPutSummary = h.putGameSummaryMock.getMockImplementation()!;
+        let rejectedFirst = false;
+        h.putGameSummaryMock.mockImplementation(async (input) => {
+            if (
+                input.gameTime !== null &&
+                new TextEncoder().encode(input.gameTime).length > MAX_STORED_GAME_TIME_BYTES
+            ) {
+                throw new ReviewCacheCommandError("invalidInput");
+            }
+            if (!rejectedFirst && input.rowNumberHint === 1 && input.state === "reviewed") {
+                rejectedFirst = true;
+                throw new ReviewCacheCommandError("invalidInput");
+            }
+            return origPutSummary(input);
+        });
+
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+
+        expect(h.state.phase).toBe("idle");
+        expect(h.state.currentGame).toBeNull();
+        expect(h.state.failedCount).toBe(1);
+        expect(h.state.reviewedCount).toBe(1);
+
+        // Second pass retries game 1 and advances failedAttempts to 2 when it fails again.
+        rejectedFirst = false;
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        const attemptsForGame1 = h.putGameSummaryMock.mock.calls
+            .filter(([arg]) => arg.rowNumberHint === 1 && arg.state === "failed")
+            .map(([arg]) => arg.failedAttempts);
+        expect(attemptsForGame1).toEqual([1, 2]);
+        await driver.dispose();
+    });
+
+    test("unexpected error inside runPass is logged, resets to idle, schedules next pass, and stopActiveRun does not reject", async () => {
+        prodMocks.warn.mockClear();
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        let shouldThrow = true;
+        h.getIdentityHook = () => {
+            if (shouldThrow) {
+                shouldThrow = false;
+                throw new Error("boom-inside-runPass");
+            }
+            return h.identity;
+        };
+
+        const driver = h.createDriver({ idlePollIntervalMs: 600_000 });
+        driver.start();
+        await driver.waitForIdle();
+
+        expect(prodMocks.warn).toHaveBeenCalledWith(
+            expect.stringContaining("unexpected pass failure"),
+        );
+        expect(h.state.phase).toBe("idle");
+        expect(h.state.currentGame).toBeNull();
+        expect(h.scheduledDelays).toContain(600_000);
+        await expect(driver.dispose()).resolves.toBeUndefined();
+    });
+
+    test("unmarking the last source calls pruneSources([]) and resets counts", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        expect(h.state.reviewedCount).toBe(1);
+        expect(h.summaries.size).toBe(1);
+
+        // User unmarks the last source so 0 sources remain.
+        h.identity = { names: ["Felix"], sources: [] };
+        h.notifyStore();
+        await driver.waitForIdle();
+
+        expect(h.pruneSourcesMock).toHaveBeenLastCalledWith([], REVIEW_RULES_VERSION);
+        expect(h.summaries.size).toBe(0);
+        expect(h.state.reviewedCount).toBe(0);
+        expect(h.state.failedCount).toBe(0);
+        await driver.dispose();
+    });
+
+    test("linkedCollectionsSupported failure rejects listSources and never prunes cached summaries", async () => {
+        prodMocks.linkedCollectionsSupported.mockRejectedValueOnce(new Error("ipc failed"));
+        const atomStore = createStore();
+        const prodNative = createProductionBackgroundReviewerNative(atomStore);
+        await expect(prodNative.listSources()).rejects.toThrow("ipc failed");
+
+        // In the driver, a failing listSources never calls pruneSources and returns to idle.
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        expect(h.summaries.size).toBe(1);
+
+        const pruneCallsBefore = h.pruneSourcesMock.mock.calls.length;
+        h.listSourcesMock.mockRejectedValueOnce(new Error("linkedCollectionsSupported failed"));
+        driver.requestPassNow();
+        await driver.waitForIdle();
+
+        expect(h.pruneSourcesMock).toHaveBeenCalledTimes(pruneCallsBefore);
+        expect(h.summaries.size).toBe(1);
+        expect(h.state.phase).toBe("idle");
+        await driver.dispose();
+    });
+
+    test("backend EngineRetired and cancellation while token is current leave driver idle, schedule next pass, and record no attempt", async () => {
+        for (const category of ["engine-retired", "cancellation"] as const) {
+            const h = new FakeHarness();
+            h.gamesByDb.set("db-mine", [makeGame(1)]);
+            h.analyzeGameMock.mockRejectedValueOnce({
+                tag: "backend-error",
+                category,
+                message: category,
+            });
+            const driver = h.createDriver({ idlePollIntervalMs: 600_000 });
+            driver.start();
+            await driver.waitForIdle();
+            expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+            expect(h.state.phase).toBe("idle");
+            expect(h.state.currentGame).toBeNull();
+            expect(h.scheduledDelays).toContain(600_000);
+            await driver.dispose();
+        }
+    });
+
+    test("in-place engine upgrade (same id, new binary handle) cancels active run, restarts, and clears engineFailed", async () => {
+        // 1. In-flight run is cancelled and restarted with the new binary handle.
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+
+        let resolveFirst!: (val: GameAnalysis) => void;
+        h.analyzeGameMock
+            .mockImplementationOnce(
+                () =>
+                    new Promise<GameAnalysis>((resolve) => {
+                        resolveFirst = resolve;
+                    }),
+            )
+            .mockImplementationOnce(async () => makeFakeAnalysis(12));
+
+        const driver = h.createDriver();
+        driver.start();
+        await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+
+        const upgraded = makeEngine("eng-1");
+        upgraded.handle = { id: { id: "bin-eng-1-upgraded" }, kind: "engine" };
+        h.engines = [upgraded];
+        h.notifyStore();
+
+        await vi.waitFor(() => expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1"));
+        resolveFirst(makeFakeAnalysis(12));
+        await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(2));
+        await driver.waitForIdle();
+
+        expect(h.analyzeGameMock.mock.calls[1][2]).toEqual({
+            id: { id: "bin-eng-1-upgraded" },
+            kind: "engine",
+        });
+        await driver.dispose();
+
+        // 2. Entering engineFailed (3 failures), then upgrading eng-1 in place clears engineFailed and resumes.
+        const hFail = new FakeHarness();
+        hFail.gamesByDb.set("db-mine", [
+            makeGame(1, { date: "2026.11.20" }),
+            makeGame(2, { date: "2026.11.21" }),
+            makeGame(3, { date: "2026.11.22" }),
+            makeGame(4, { date: "2026.11.23" }),
+        ]);
+        hFail.analyzeGameMock.mockRejectedValue({
+            tag: "backend-error",
+            category: "engine-failure",
+            message: "broken binary",
+        });
+        const dFail = hFail.createDriver();
+        dFail.start();
+        await dFail.waitForIdle();
+        expect(hFail.state.phase).toBe("engineFailed");
+
+        // Upgrade eng-1 in place with a working binary handle (same id).
+        hFail.analyzeGameMock.mockReset();
+        hFail.analyzeGameMock.mockResolvedValue(makeFakeAnalysis(12));
+        const fixedEngine = makeEngine("eng-1");
+        fixedEngine.handle = { id: { id: "bin-eng-1-fixed" }, kind: "engine" };
+        hFail.engines = [fixedEngine];
+        hFail.notifyStore();
+        await dFail.waitForIdle();
+
+        expect(hFail.state.phase).toBe("idle");
+        expect(hFail.state.reviewedCount).toBe(4);
+        await dFail.dispose();
+    });
+
+    test("production native readRepertoireSnapshot hydrates via refreshRepertoireIndex before reading", async () => {
+        const workspace: FileWorkspaceHandle = {
+            id: { id: "files-ws-1" },
+            kind: "fileWorkspace",
+        };
+        const atomStore = createStore();
+        atomStore.set(fileWorkspaceAtom, workspace);
+
+        const hydrated: RepertoireSnapshot = {
+            files: [],
+            partial: false,
+            partialReason: null,
+        };
+        const callOrder: string[] = [];
+        prodMocks.refreshRepertoireIndex.mockImplementationOnce(async (ws: unknown) => {
+            callOrder.push("refresh");
+            expect(ws).toEqual(workspace);
+        });
+        prodMocks.readRepertoireIndex.mockImplementationOnce((ws: unknown) => {
+            callOrder.push("read");
+            expect(ws).toEqual(workspace);
+            return hydrated;
+        });
+
+        const prodNative = createProductionBackgroundReviewerNative(atomStore);
+        const snap = await prodNative.readRepertoireSnapshot();
+        expect(callOrder).toEqual(["refresh", "read"]);
+        expect(snap).toEqual(hydrated);
+    });
+
+    test("requestPassNow while a pass runs triggers an immediate follow-up pass", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        let resolveFirst!: (val: GameAnalysis) => void;
+        h.analyzeGameMock
+            .mockImplementationOnce(
+                () =>
+                    new Promise<GameAnalysis>((resolve) => {
+                        resolveFirst = resolve;
+                    }),
+            )
+            .mockImplementationOnce(async () => makeFakeAnalysis(12));
+
+        const driver = h.createDriver();
+        driver.start();
+        await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+
+        // Add game 2 and trigger while pass 1 is still reviewing game 1.
+        h.gamesByDb.set("db-mine", [makeGame(1), makeGame(2, { date: "2026.11.21" })]);
+        driver.requestPassNow();
+
+        resolveFirst(makeFakeAnalysis(12));
+        await driver.waitForIdle();
+
+        // Both games were reviewed without waiting for the 10-minute idle poll!
+        expect(h.state.reviewedCount).toBe(2);
+        expect(h.reconcileSourceMock).toHaveBeenCalledTimes(2);
+        await driver.dispose();
+    });
+
+    test("empty ownNames still lists and reconciles sources so unmatchedGames are counted", async () => {
+        const h = new FakeHarness();
+        h.identity = {
+            names: [],
+            sources: [{ kind: "database", fileName: "mine.db3" }],
+        };
+        h.gamesByDb.set("db-mine", [makeGame(1), makeGame(2), makeGame(3)]);
+
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+
+        expect(h.reconcileSourceMock).toHaveBeenCalledWith(
+            "database:mine.db3",
+            REVIEW_RULES_VERSION,
+            [],
+            true,
+        );
+        expect(h.state.sources["database:mine.db3"]).toEqual({
+            kind: "ok",
+            unreadableRows: 0,
+            unmatchedGames: 3,
+        });
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+        await driver.dispose();
+    });
+
+    test("parsePgn cancellation passes signal and stores no failed attempt", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        let receivedSignal: AbortSignal | undefined;
+        h.parsePgnMock.mockImplementationOnce(async (_pgn, _fen, options) => {
+            receivedSignal = options?.signal;
+            throw { tag: "backend-error", category: "cancellation", message: "cancelled" };
+        });
+
+        const driver = h.createDriver({ idlePollIntervalMs: 600_000 });
+        driver.start();
+        await driver.waitForIdle();
+
+        expect(receivedSignal).toBeInstanceOf(AbortSignal);
+        expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+        expect(h.state.phase).toBe("idle");
+        expect(h.state.currentGame).toBeNull();
+        expect(h.scheduledDelays).toContain(600_000);
+        await driver.dispose();
+    });
+
+    test("parse failure stores parseFailed, getDbGame I/O error fails source, and invalidInput fails one game only", async () => {
+        // 1. parsePgn failure stores parseFailed with attempts = 1.
+        const h1 = new FakeHarness();
+        h1.gamesByDb.set("db-mine", [makeGame(1, { moves: "1. INVALID_MOVE" })]);
+        const d1 = h1.createDriver();
+        d1.start();
+        await d1.waitForIdle();
+        expect(h1.state.failedCount).toBe(1);
+        expect(h1.putGameSummaryMock.mock.calls[0][0].state).toBe("failed");
+        expect(JSON.parse(h1.putGameSummaryMock.mock.calls[0][0].document).code).toBe(
+            "parseFailed",
+        );
+        await d1.dispose();
+
+        // 2. Non-cancellation getDbGame failure marks source as failed.
+        const h2 = new FakeHarness();
+        h2.gamesByDb.set("db-mine", [makeGame(1)]);
+        h2.getDbGameMock.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "io",
+            message: "read failed",
+        });
+        const d2 = h2.createDriver();
+        d2.start();
+        await d2.waitForIdle();
+        expect(h2.state.sources["database:mine.db3"]?.kind).toBe("failed");
+        await d2.dispose();
+
+        // 3. invalidInput on putAnalysis fails one game only and continues to the next.
+        const h3 = new FakeHarness();
+        h3.gamesByDb.set("db-mine", [
+            makeGame(1, { date: "2026.11.22" }),
+            makeGame(2, { date: "2026.11.21" }),
+        ]);
+        h3.putAnalysisMock
+            .mockRejectedValueOnce(new ReviewCacheCommandError("invalidInput"))
+            .mockResolvedValue(undefined);
+        const d3 = h3.createDriver();
+        d3.start();
+        await d3.waitForIdle();
+        expect(h3.state.phase).toBe("idle");
+        expect(h3.state.failedCount).toBe(1);
+        expect(h3.state.reviewedCount).toBe(1);
+        await d3.dispose();
+    });
+
+    test("resolveActiveSources covers account collections, retired/trashed filtering, findAccountDatabase fallback, hand-marked and missing sources", () => {
+        const dbA = makeDbHandle("db-a");
+        const dbB = makeDbHandle("db-b");
+        const dbLichess = makeDbHandle("db-lichess");
+
+        const makeCol = (
+            id: string,
+            status: CollectionDescriptor["status"],
+            hasAccount: boolean,
+            database: DatabaseHandle | null,
+        ): CollectionDescriptor =>
+            ({
+                id,
+                name: id,
+                status,
+                database,
+                account: hasAccount ? { provider: "lichess", account: "felix" } : null,
+            }) as unknown as CollectionDescriptor;
+
+        // 1. collectionsSupported = true: automatic ready account collection included, retired/trashed skipped,
+        //    hand-marked ready collection included, missing hand-marked collection & db reported missing.
+        const colResult = resolveActiveSources({
+            collectionsSupported: true,
+            collections: [
+                makeCol("acct-ready", "ready", true, dbA),
+                makeCol("acct-retired", "retired", true, dbA),
+                makeCol("acct-trashed", "trashed", true, dbA),
+                makeCol("marked-ready", "ready", false, dbB),
+            ],
+            databases: [],
+            unread: [],
+            sessions: [],
+            identity: {
+                names: ["Felix"],
+                sources: [
+                    { kind: "collection", id: "marked-ready" },
+                    { kind: "collection", id: "marked-missing" },
+                    { kind: "database", fileName: "gone.db3" },
+                ],
+            },
+        });
+        expect(colResult.resolved.map((s) => s.sourceId)).toEqual([
+            "collection:acct-ready",
+            "collection:marked-ready",
+        ]);
+        expect(colResult.missing).toEqual(["collection:marked-missing", "database:gone.db3"]);
+
+        // 2. collectionsSupported = false (Windows fallback): resolves standalone account database via findAccountDatabase.
+        const sessions: Session[] = [
+            {
+                lichess: { username: "Felix", account: {} as never },
+                updatedAt: 1,
+            },
+        ];
+        const winResult = resolveActiveSources({
+            collectionsSupported: false,
+            collections: [],
+            databases: [
+                {
+                    filename: "felix_lichess.db3",
+                    file: dbLichess,
+                    title: "Felix Lichess",
+                    description: "",
+                    player_count: 2,
+                    event_count: 1,
+                    game_count: 5,
+                    storage_size: 1024n,
+                    indexed: true,
+                    type: "success",
+                } as unknown as Awaited<
+                    ReturnType<BackgroundReviewerNative["listSources"]>
+                >["databases"][number],
+            ],
+            unread: [],
+            sessions,
+            identity: { names: [], sources: [] },
+        });
+        expect(winResult.resolved.map((s) => s.sourceId)).toEqual(["database:felix_lichess.db3"]);
+        expect(winResult.missing).toEqual([]);
+    });
+});

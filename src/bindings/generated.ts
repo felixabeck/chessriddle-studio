@@ -1886,6 +1886,54 @@ async takePendingGameLinks() : Promise<Result<GameLink[], ErrorPayload>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async reviewCacheReconcileSource(sourceId: string, rulesVersion: number, seen: SeenGameInput[], listingComplete: boolean) : Promise<Result<ReconcileSourceResult, ReviewCacheError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_reconcile_source", { sourceId, rulesVersion, seen, listingComplete }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async reviewCachePruneSources(activeSourceIds: string[], rulesVersion: number) : Promise<Result<ReviewCacheCounts, ReviewCacheError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_prune_sources", { activeSourceIds, rulesVersion }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async reviewCacheGetAnalysis(analysisKey: string, rulesVersion: number) : Promise<Result<string | null, ReviewCacheError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_get_analysis", { analysisKey, rulesVersion }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async reviewCachePutAnalysis(analysisKey: string, rulesVersion: number, document: string) : Promise<Result<null, ReviewCacheError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_put_analysis", { analysisKey, rulesVersion, document }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async reviewCachePutGameSummary(input: PutGameSummaryInput) : Promise<Result<ReviewCacheCounts, ReviewCacheError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_put_game_summary", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async reviewCacheReportInvalid(kind: InvalidDocumentKind, key: string, sourceId: string | null) : Promise<Result<null, ReviewCacheError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_report_invalid", { kind, key, sourceId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2362,6 +2410,7 @@ export type GameSignature = { white: string | null; black: string | null; event:
 export type GameSort = "id" | "date" | "newest" | "whiteElo" | "blackElo" | "plyCount" | "white" | "black" | "result" | "event" | "site" | "round"
 export type GameState = { gameId: string; session: bigint; revision: bigint; status: GameStatus; initialFen: string; moves: GameMove[]; currentFen: string; ply: number; turn: string; whiteTime: bigint | null; blackTime: bigint | null; whitePlayer: string; blackPlayer: string }
 export type GameStatus = "playing" | { finished: { result: GameResult } }
+export type GameSummaryState = "reviewed" | "skipped" | "failed"
 export type GoMode = { t: "PlayersTime"; c: PlayersTime } | { t: "Depth"; c: number } | { t: "Time"; c: number } | { t: "Nodes"; c: number } | { t: "Infinite" }
 /**
  * What the user needs to finish a Grok sign-in in the browser.
@@ -2375,6 +2424,7 @@ export type HistoryMessage = { role: HistoryRole; text: string }
 export type HistoryRole = "user" | "coach"
 export type InsertedDbGame = { id: number; stamp: string }
 export type InstalledEngineResult = { handle: EngineHandle; config: EngineConfig; filename: string }
+export type InvalidDocumentKind = "analysis" | "gameSummary"
 export type LatestRatingData = { time_control: string; date: string; time: string | null; game_id: number; player_elo: number }
 export type LexPgnGamesOutcome = { status: "games"; games: LexedPgnGame[] } | { status: "tooManyGames"; count: number }
 export type LexedPgnGame = { status: "ok"; tokens: Token[] } | { status: "failed"; message: string }
@@ -2468,6 +2518,7 @@ export type PathOwnerFamily = "engines" | "downloadDestination" | "fileWorkspace
  * Opaque renderer-safe identifier. It deliberately has no path parsing API.
  */
 export type PathRef = { id: string }
+export type PendingGame = { contentId: string; priorFailedAttempts: number }
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }
 export type Plan = "free" | "gold"
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }
@@ -2537,6 +2588,7 @@ export type ProgressItem = { id: string; generation: string; progress: number; f
 export type ProgressState = "running" | "succeeded" | "failed" | "cancelled"
 export type PublicChessComRequest = { kind: "account"; player: string } | { kind: "profile"; player: string } | { kind: "game"; game_type: string; game_id: string }
 export type PublicLichessRequest = { kind: "account"; username: string } | { kind: "cloud_eval"; fen: string; multi_pv: number } | { kind: "game"; game_id: string } | { kind: "tablebase"; fen: string } | { kind: "fide"; query: string }
+export type PutGameSummaryInput = { sourceId: string; contentId: string; state: GameSummaryState; rulesVersion: number; dateKey: string | null; gameTime: string | null; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null; rowNumberHint: number; failedAttempts: number; document: string }
 export type Puzzle = { id: number; fen: string; moves: string; rating: number; rating_deviation: number; popularity: number; nb_plays: number }
 export type PuzzleDatabaseInfo = { title: string; description: string; puzzleCount: number; storageSize: bigint; path: PathRef }
 export type PuzzleRootDescriptor = { root: PuzzleRootHandle; displayName: string }
@@ -2550,6 +2602,7 @@ export type PuzzleRootHandleKind = "puzzleRoot"
 export type QueryOptions<SortT> = { skipCount: boolean; page?: number | null; pageSize?: number | null; sort: SortT; direction: SortDirection }
 export type QueryResponse<T> = { data: T; count: number | null }
 export type RecentGame = { date: string; game_id: number }
+export type ReconcileSourceResult = { pending: PendingGame[]; counts: ReviewCacheCounts }
 export type RemoteHttpRejection = { status: number; authorizationSent: boolean }
 /**
  * One mainline position of a report: entry `i` of [`GameAnalysis::positions`] is the position
@@ -2562,6 +2615,33 @@ export type ReportPosition = { best: BestMoves[]; terminal: ReportTerminal | nul
  * library. Stalemate and insufficient material are both draws.
  */
 export type ReportTerminal = "checkmate" | "draw"
+export type ReviewCacheCounts = { reviewed: number; failed: number }
+/**
+ * Closed, path-free error vocabulary for review cache commands (O2).
+ */
+export type ReviewCacheError = 
+/**
+ * No app-data instance lock, or the cache closed for the rest of the run.
+ */
+"unavailable" | 
+/**
+ * An argument failed validation (bad key, content id, source id, date key, or enum value).
+ */
+"invalidInput" | 
+/**
+ * A JSON document or batch exceeded its size bound.
+ */
+"tooLarge" | 
+/**
+ * A run-time SQLite or filesystem failure occurred (details logged natively only).
+ */
+"storage" | 
+/**
+ * The operation was cancelled.
+ */
+"cancelled"
+export type ReviewTimeClass = "bullet" | "blitz" | "rapid" | "classical"
+export type ReviewUserSide = "white" | "black"
 export type RootFailure = "changed" | "missing" | "unusable" | "permission" | "too-large" | "interrupted-move"
 export type SampleOrder = "elo" | "date"
 export type Score = { value: ScoreValue; 
@@ -2606,6 +2686,7 @@ export type ScoresheetPhotoBatch = { photos: ScoresheetPhoto[]; skipped: number;
 export type ScoresheetPhotosDropped = { drop: string }
 export type ScoresheetReadInput = { connection: CoachConnectionHandle; model: string; effort?: string | null; photos: string[] }
 export type ScoresheetStop = { ply: number; tokens: string[]; clocks?: (number | null)[] | null }
+export type SeenGameInput = { contentId: string; rowNumber: number }
 export type Segment = { type: "text"; text: string } | 
 /**
  * A line that is legal from the turn position, in the library's SAN with its engine moves.

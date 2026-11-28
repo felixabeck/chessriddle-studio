@@ -1435,6 +1435,14 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
 
     const defaultCommands: Record<string, Response> = {
         close_splashscreen: { result: null },
+        review_cache_reconcile_source: {
+            result: { pending: [], counts: { reviewed: 0, failed: 0 } },
+        },
+        review_cache_prune_sources: { result: { reviewed: 0, failed: 0 } },
+        review_cache_get_analysis: { result: null },
+        review_cache_put_analysis: { result: null },
+        review_cache_put_game_summary: { result: { reviewed: 0, failed: 0 } },
+        review_cache_report_invalid: { result: null },
         revoke_legacy_lichess_token: { result: "revoked" },
         cancel_native_read: { result: null },
         reconcile_startup_path_owners: { result: null },

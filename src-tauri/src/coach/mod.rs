@@ -23,6 +23,7 @@ pub(crate) mod model_loop;
 pub(crate) mod models;
 pub(crate) mod prompt;
 pub(crate) mod responses;
+pub(crate) mod review_cache;
 pub(crate) mod scoresheet;
 pub(crate) mod scoresheet_pdf;
 pub(crate) mod scoresheet_photo;
@@ -49,6 +50,7 @@ use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::assistant::{AssistantTurnEvent, AssistantTurnInput, AssistantTurnUpdate};
+pub(crate) use self::review_cache::ReviewCache;
 pub(crate) use self::scoresheet::{ScoresheetGame, ScoresheetReadInput, MAX_SCORESHEET_READS};
 pub(crate) use self::scoresheet_photo::{
     clear_window_dropped_photos, handle_drop as handle_scoresheet_drop, DroppedPhotoSlots,

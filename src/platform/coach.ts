@@ -1,4 +1,4 @@
-import type { CoachError } from "@/bindings";
+import type { CoachError, ReviewCacheError } from "@/bindings";
 
 const coachErrors: Record<CoachError, true> = {
     unavailable: true,
@@ -57,4 +57,36 @@ export class CoachCommandError extends Error {
 /** The code of any failure of a Coach command, including one that never reached the native side. */
 export function coachErrorCode(cause: unknown): CoachError {
     return cause instanceof CoachCommandError ? cause.code : new CoachCommandError(cause).code;
+}
+
+const reviewCacheErrors: Record<ReviewCacheError, true> = {
+    unavailable: true,
+    invalidInput: true,
+    tooLarge: true,
+    storage: true,
+    cancelled: true,
+};
+
+export function isReviewCacheError(value: unknown): value is ReviewCacheError {
+    return typeof value === "string" && Object.hasOwn(reviewCacheErrors, value);
+}
+
+/** Only the review cache's closed native error vocabulary crosses this boundary (O2). */
+export class ReviewCacheCommandError extends Error {
+    readonly code: ReviewCacheError;
+
+    constructor(cause: unknown) {
+        const value = cause instanceof Error ? cause.message : cause;
+        const code = isReviewCacheError(value) ? value : "storage";
+        super(code);
+        this.name = "ReviewCacheCommandError";
+        this.code = code;
+    }
+}
+
+/** The code of any failure of a review cache command, including one that never reached the native side. */
+export function reviewCacheErrorCode(cause: unknown): ReviewCacheError {
+    return cause instanceof ReviewCacheCommandError
+        ? cause.code
+        : new ReviewCacheCommandError(cause).code;
 }

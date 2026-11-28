@@ -232,8 +232,9 @@ export const ANNOTATION_INFO: Record<Annotation, AnnotationInfo> = {
 };
 
 /** The six move-quality marks a game report derives and counts. */
-export type BasicAnnotation = "!" | "!!" | "?" | "??" | "!?" | "?!";
+export const BASIC_ANNOTATIONS = ["!", "!!", "?", "??", "!?", "?!"] as const;
+export type BasicAnnotation = (typeof BASIC_ANNOTATIONS)[number];
 
 export function isBasicAnnotation(annotation: string): annotation is BasicAnnotation {
-    return ["!", "!!", "?", "??", "!?", "?!"].includes(annotation);
+    return (BASIC_ANNOTATIONS as readonly string[]).includes(annotation);
 }

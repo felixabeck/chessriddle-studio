@@ -210,12 +210,20 @@ export function readStoredScoresheetReview(value: unknown): ScoresheetReview | u
     return parsed.success ? parsed.data : undefined;
 }
 
-const reviewFactSchema = z.object({
+export const reviewFactSchema = z.object({
     mainlineIndex: z.number().int().min(1).max(MAX_TREE_DEPTH),
     kind: z.enum(MISTAKE_KINDS).nullable(),
     betterLine: z
         .array(z.string().min(1).max(MAX_REVIEW_FACT_SAN_LENGTH))
         .max(MAX_GENERATED_ANALYSIS_VARIATION_PLIES),
+});
+
+export const scoreSchema = z.object({
+    value: z.discriminatedUnion("type", [
+        z.object({ type: z.literal("cp"), value: z.number().finite() }),
+        z.object({ type: z.literal("mate"), value: z.number().int() }),
+    ]),
+    wdl: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]).nullable(),
 });
 
 const reportSummarySchema = z
@@ -240,13 +248,6 @@ const reportSummarySchema = z
 function createPersistedTreeSchema() {
     const boundedText = z.string().max(PGN_TEXT_MAX);
     const pathSchema = z.array(z.number().int().nonnegative()).max(MAX_TREE_DEPTH);
-    const scoreSchema = z.object({
-        value: z.discriminatedUnion("type", [
-            z.object({ type: z.literal("cp"), value: z.number().finite() }),
-            z.object({ type: z.literal("mate"), value: z.number().int() }),
-        ]),
-        wdl: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]).nullable(),
-    });
     const roleSchema = z.enum(["pawn", "knight", "bishop", "rook", "queen", "king"]);
     const boardSquareSchema = z
         .number()

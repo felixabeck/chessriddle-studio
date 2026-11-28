@@ -630,6 +630,7 @@ pub struct AppState {
     pub(crate) chessriddle: Arc<std::sync::OnceLock<crate::chessriddle::AccountOwner>>,
     pub(crate) library_sync: Arc<std::sync::OnceLock<crate::library_sync::LibrarySyncOwner>>,
     pub(crate) coach: Arc<std::sync::OnceLock<crate::coach::Coach>>,
+    pub(crate) review_cache: Arc<crate::coach::ReviewCache>,
     game_manager: Arc<GameManager>,
     progress_state: progress::ProgressStore,
     pub(crate) operations: OperationRegistry,
@@ -678,6 +679,7 @@ impl AppState {
             chessriddle: Arc::new(std::sync::OnceLock::new()),
             library_sync: Arc::new(std::sync::OnceLock::new()),
             coach: Arc::new(std::sync::OnceLock::new()),
+            review_cache: Arc::new(crate::coach::ReviewCache::new()),
             game_manager: Arc::new(GameManager::default()),
             progress_state: Default::default(),
             operations,
@@ -1879,7 +1881,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             download_chess_com_games,
             get_public_chess_com_json,
             submit_feedback,
-            infra::game_link::take_pending_game_links
+            infra::game_link::take_pending_game_links,
+            coach::review_cache::review_cache_reconcile_source,
+            coach::review_cache::review_cache_prune_sources,
+            coach::review_cache::review_cache_get_analysis,
+            coach::review_cache::review_cache_put_analysis,
+            coach::review_cache::review_cache_put_game_summary,
+            coach::review_cache::review_cache_report_invalid
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -2048,6 +2056,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .coach
                 .set(coach)
                 .map_err(|_| "Coach was already initialized")?;
+            app.state::<AppState>()
+                .review_cache
+                .configure_for_app(app.handle(), app_data_locked)
+                .map_err(|_| "application data directory could not be acquired")?;
             app.state::<AppState>().pgn_repository.initialize_practice(
                 crate::infra::path_authority::ensure_app_owned_default_dir(
                     &app_data,
@@ -2285,6 +2297,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     // A sign-in that still waits for its browser ends here,
                                     // with its listener, before the process does.
                                     coach::shutdown_sign_ins(&state).await;
+                                    state.review_cache.shutdown().await;
                                     library_sync::shutdown(&state).await;
                                     state
                                         .folder_switch
@@ -6441,6 +6454,30 @@ mod blocking_offload_scans {
             (
                 "scoresheet_read_photos",
                 "reads validated 64-hex scoresheet photos from app-owned ScoresheetPhotos root only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "review_cache_reconcile_source",
+                "reconciles seen games in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "review_cache_prune_sources",
+                "prunes dropped sources in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "review_cache_get_analysis",
+                "reads stored analysis in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "review_cache_put_analysis",
+                "writes stored analysis in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "review_cache_put_game_summary",
+                "writes game summary in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "review_cache_report_invalid",
+                "deletes invalid document in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (

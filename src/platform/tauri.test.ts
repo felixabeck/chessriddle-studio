@@ -37,6 +37,12 @@ const mocks = vi.hoisted(() => ({
     scoresheetRead: vi.fn(),
     scoresheetStorePhotos: vi.fn(),
     scoresheetReadPhotos: vi.fn(),
+    reviewCacheReconcileSource: vi.fn(),
+    reviewCachePruneSources: vi.fn(),
+    reviewCacheGetAnalysis: vi.fn(),
+    reviewCachePutAnalysis: vi.fn(),
+    reviewCachePutGameSummary: vi.fn(),
+    reviewCacheReportInvalid: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -309,6 +315,66 @@ test.each([
 });
 
 test.each([
+    "reviewCacheReconcileSource",
+    "reviewCachePruneSources",
+    "reviewCacheGetAnalysis",
+    "reviewCachePutAnalysis",
+    "reviewCachePutGameSummary",
+    "reviewCacheReportInvalid",
+] as const)("%s surfaces only the review cache's closed error vocabulary", async (command) => {
+    const key = "a".repeat(64);
+    const invoke = () => {
+        switch (command) {
+            case "reviewCacheReconcileSource":
+                return tauri.reviewCacheReconcileSource("database:mine.db3", 1, [], true);
+            case "reviewCachePruneSources":
+                return tauri.reviewCachePruneSources([], 1);
+            case "reviewCacheGetAnalysis":
+                return tauri.reviewCacheGetAnalysis(key, 1);
+            case "reviewCachePutAnalysis":
+                return tauri.reviewCachePutAnalysis(key, 1, "{}");
+            case "reviewCachePutGameSummary":
+                return tauri.reviewCachePutGameSummary({
+                    sourceId: "database:mine.db3",
+                    contentId: key,
+                    state: "skipped",
+                    rulesVersion: 1,
+                    dateKey: null,
+                    gameTime: null,
+                    timeClass: null,
+                    userSide: "white",
+                    rowNumberHint: 1,
+                    failedAttempts: 0,
+                    document: "{}",
+                });
+            case "reviewCacheReportInvalid":
+                return tauri.reviewCacheReportInvalid("analysis", key, null);
+        }
+    };
+    mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
+    await expect(invoke()).resolves.toBe("reply");
+    for (const code of ["unavailable", "invalidInput", "tooLarge", "storage", "cancelled"]) {
+        mocks[command].mockResolvedValue({ status: "error", error: code });
+        await expect(invoke()).rejects.toMatchObject({ name: "ReviewCacheCommandError", code });
+    }
+    mocks[command].mockResolvedValue({
+        status: "error",
+        error: "SQLITE_IOERR: /tmp/coach/reviews.db3",
+    });
+    await expect(invoke()).rejects.toMatchObject({
+        name: "ReviewCacheCommandError",
+        code: "storage",
+        message: "storage",
+    });
+    mocks[command].mockRejectedValue(new Error("raw sqlite failure"));
+    await expect(invoke()).rejects.toMatchObject({
+        name: "ReviewCacheCommandError",
+        code: "storage",
+        message: "storage",
+    });
+});
+
+test.each([
     "librarySyncSnapshot",
     "librarySyncTurnOn",
     "librarySyncTurnOff",
@@ -439,6 +505,12 @@ vi.mock("@/bindings/generated", () => ({
         scoresheetRead: mocks.scoresheetRead,
         scoresheetStorePhotos: mocks.scoresheetStorePhotos,
         scoresheetReadPhotos: mocks.scoresheetReadPhotos,
+        reviewCacheReconcileSource: mocks.reviewCacheReconcileSource,
+        reviewCachePruneSources: mocks.reviewCachePruneSources,
+        reviewCacheGetAnalysis: mocks.reviewCacheGetAnalysis,
+        reviewCachePutAnalysis: mocks.reviewCachePutAnalysis,
+        reviewCachePutGameSummary: mocks.reviewCachePutGameSummary,
+        reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,
