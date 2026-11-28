@@ -234,6 +234,13 @@
   background: var(--cf-muted);
 }
 
+.changeDash {
+  width: 0.4375rem;
+  height: 0.0625rem;
+  border-radius: var(--cf-radius-full);
+  background: currentColor;
+}
+
 .change[data-valence="better"] > .changeIcon {
   color: var(--mantine-color-success-filled);
   background: color-mix(in srgb, var(--mantine-color-success-filled) 16%, transparent);

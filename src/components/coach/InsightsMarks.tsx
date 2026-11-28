@@ -1,5 +1,5 @@
 import { Text, VisuallyHidden } from "@mantine/core";
-import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { AccuracyTrend } from "@/utils/coach/insights";
@@ -13,7 +13,11 @@ type ChangeValence = "better" | "worse" | "neutral";
 /**
  * Change against the previous window: an arrow for the direction, the amount in text, and green
  * or red on the arrow for better or worse. A change that rounds to zero at the shown precision is
- * neutral. The spoken and hover text names direction and judgement in words.
+ * neutral and takes a dash. The spoken and hover text names direction and judgement in words.
+ *
+ * The dash is drawn in CSS. lucide's `Minus` is otherwise used only by the board route; importing
+ * it here moves it into a chunk both routes load, which put the board route 51 bytes over its
+ * transfer budget (measured 2026-11-28: 620,051 of 620,000 gzip bytes).
  */
 export function ChangeMark({
   delta,
@@ -37,7 +41,7 @@ export function ChangeMark({
         ? "better"
         : "worse";
 
-  const Icon = direction === "up" ? ArrowUpRight : direction === "down" ? ArrowDownRight : Minus;
+  const Arrow = direction === "up" ? ArrowUpRight : direction === "down" ? ArrowDownRight : null;
   const directionText =
     direction === "up"
       ? t("Coach.Insights.ChangeUp", { amount })
@@ -59,7 +63,7 @@ export function ChangeMark({
       title={spoken}
     >
       <span className={classes.changeIcon} aria-hidden="true">
-        <Icon size="0.8rem" strokeWidth={2.5} />
+        {Arrow ? <Arrow size="0.8rem" /> : <span className={classes.changeDash} />}
       </span>
       <span aria-hidden="true">{amount}</span>
       <VisuallyHidden>{spoken}</VisuallyHidden>
