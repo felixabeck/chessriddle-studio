@@ -30732,3 +30732,20 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Defect:** Test run 46140176479 on `aa572792b` failed e2e only in `board-arrange: drag Database below board and reload, move notation beside tabs, return by button` — "1748 pixels (ratio 0.01 of all image pixels) are different", screenshot stable across two captures. The same test passed on runs 46137791487 (`35659adec`) and 46139578453 (`35b0a08ae`). `35b0a08ae..aa572792b` touches only `e2e/workspace-tabs.spec.ts`, a `#[tokio::test]` in `src-tauri/src/fs.rs` and `tasks/findings.md`, none of which reach this spec, so the drag preview renders non-deterministically mid-drag (pointer position or preview transition at the moment of capture is the first suspect). Related: f-20261127-16 / f-20261127-18 re-recorded this same snapshot for a real 10936 px change; this diff is smaller and appears without a code change.
 * **Proof:** `gh api repos/felixabeck/chessriddle-studio/actions/jobs/140964160941/logs | grep -A40 'board-arrange'`; rerun the spec several times in the container (`node scripts/run-e2e-container.mjs --repeat-each=10 e2e/board-arrange.spec.ts:242`) to reproduce.
 * **CI run:** 46140176479
+
+---
+
+## 2026-11-28 — filed through the inbox spool
+
+### Scheduled frontend mutation sweep red on master: four survivors in the scoresheet cell-block schema of tabStorage.ts
+
+* **ID:** f-20261128-15 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** e5eee374-f8d8-4556-824c-654ffbb1be75
+* **Impact class:** behaviour
+* **CI run:** 46135935870
+* **First red:** scheduled Mutation run 46135935870 on `f3063f21e` (2026-11-28), job `frontend-mutation (workspace-storage)`. The previous workspace-storage red (run 45986600389) is owned by handled f-20261127-17 with different survivors; no completed workspace-storage success lies between them (45836897819 was cancelled), so this run's survivors are new code since then.
+* **Where:** `src/state/store/tabStorage.ts` lines 157, 165 and 180, the persisted scoresheet cell-block schema added with the scoresheet cell marker (`6970f9ecd`).
+* **Failure scenario:** "Final mutation score 99.75 under breaking threshold 100", 4 survivors: 165:24 `block.firstMove + block.rows - 1 <= MAX_SCORESHEET_MOVE_NUMBER` mutated to `<` and to `+ 1`; 180:9 `blocks.every((block) => block.page < (photoIds?.length ?? MAX_SCORESHEET_PHOTOS))` mutated to `some`; 157:18 `.max(MAX_SCORESHEET_PHOTOS - 1)` mutated to `+ 1`. No test pins the boundary of a block ending exactly on the last move number, a block page equal to the photo count beside a valid one, or the last valid page index, so a persisted session with an out-of-range block could hydrate (or a valid edge block be dropped) unnoticed. `pnpm ci:remote:check` refuses every code push while the job stays red.
+* **Fix:** add boundary tests in `tabStorage.test.ts` for the three refinements (block ending at MAX_SCORESHEET_MOVE_NUMBER accepted, one past rejected; one block with page >= photo count among valid ones rejected; page MAX_SCORESHEET_PHOTOS - 1 accepted, MAX_SCORESHEET_PHOTOS rejected); prove with Stryker restricted to `tabStorage.ts:150-185`.
+* **Proof:** `gh run view 46135935870 --log-failed | grep -A4 Survived`.
+* **Spotted outside diff:** yes, by the f-20261127-04 drain session's `ci:remote:check` before push.
