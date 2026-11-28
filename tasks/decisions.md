@@ -15861,3 +15861,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Recent games say most about current play. Reversal path: flip the default of the older-games setting.
 * **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"8114631e9945e2cd22d24432fbed5fbc53fa8472310834efecab25ac4a0db9d8","input_sha256":"e689737df4b6a555b9b8c66003603f2c6ef4f574639b6b9395640deeea328651","kind":"mutation-receipt","operation":"8d3cb26b4b85175ab8a871239b26636eb2b6d4b229649b76a8710d075830970a","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-17"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-18 — Does the background reviewer write its results into the user's games?
+
+* **Question:** Should a background review be applied to the game itself?
+* **Governs:** -
+* **Chosen:** D7: never from the background; a stored review is applied only when the user accepts "Show the review from <date>" in the Review panel, because applying replaces the game's own basic move marks.
+* **Rejected:** Writing marks or comments into PGN files or databases automatically.
+* **Reason:** The background must not change a user's game. Reversal path: none needed; an automatic apply would be a new product decision.
+* **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"dc0f1a6c6be4a9456062074aaa90a448823417cb39dfff2a5291d775640fabbb","input_sha256":"e699415b79eafa16b7b9d93f9be486e9d8f3d777514e3fdb0d181b61771b70fb","kind":"mutation-receipt","operation":"0307f10e65a2978404ba614f11e810ba56158b03c3d46601e3a4ac3b8aa879e3","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-18"],"target":"decisions-ledger","v":1} -->
