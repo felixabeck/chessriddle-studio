@@ -30599,13 +30599,16 @@ Re-recorded only `e2e/accounts-puzzles-engines.spec.ts-snapshots/home-summary-pl
 
 ### Default `pnpm verify:app` on master fails the Files game-opening checks GO8–GO12 and GO14
 
-* **ID:** f-20261128-07 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261128-07 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Failure scenario:** default `pnpm verify:app` against a release build of `origin/master` `2a79c94eb` (2026-11-28, tuxedo, base worktree) and against the player-card cleanup build on top of it: the database game-opening checks GO1–GO7 pass, then GO8 "the Files preview has a visible enabled Open game control" fails with `timed out waiting for game-opening pointer target, renderer state: {"selected":[],"controls":[{"disabled":false,"text":"Open game"}],"path":"/library"}`, and GO9, GO10, GO11, GO12 and GO14 fail the same way on the Library Files surface (GO13 and PO1–PO6 pass; 6 checks failed in both runs). The Files row is never selected, so the Open game button never gets a stable reachable coordinate.
 * **Open question:** verifier drift (the Library Files surface changed since f-20261110-02 and f-20260924-06 were handled) or a product regression in Files row selection in WebKitGTK? The identical failure set on base and candidate rules out the player-card cleanup.
 * **Spotted outside diff:** `scripts/verify-app.mjs` `verifyGameOpening` (GO8–GO14, `reachableStableCoordinates` "game-opening pointer target").
 
 Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (GO11, handled), f-20260924-06 (first Files-row click, handled).
+
+* **Entry revalidation (2026-11-28, drain 5d4ff965):** build → inline. The open question is answered: verifier drift, not a product regression. 89a464ebb (f-20261127-24, 2026-11-28 09:11) turned GameSelector rows from `role="option"`/`aria-selected` into a `role="list"` of list items whose row control is `role="button"` with `aria-current`. `verifyGameOpening` still queries `[role="option"]` (GO8 `fileRow`, GO9/GO11 selection waits, GO12 Enter target, GO14 Info list), so `reachableStableCoordinates` never finds a target and times out. No design question remains; the fix is a selector update in `scripts/verify-app.mjs`. Proof: `pnpm verify:app` GO8–GO14 green.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"171453c708dff8abde90049a2009750df547c9874793de8ac0bacfd51aa3a3fa","header_sha256":"bcae8ae9b5d12791841c99bc020928960211b9fa193202f05badc3da33161cfc","header_status":"open","input_sha256":"6caceb523b6b54ca0e86a9c817ee22b2801c45a3d770df0881ddb9fddcf57375","kind":"mutation-receipt","operation":"0e7de55677c9901d4ccc010e4bfec3f45b28c132802b4c4fdf53ef25ce269e16","options":{"headers":{"Entry":"inline"},"section":null},"request_id_sha256":null,"results":["f-20261128-07"],"target":"f-20261128-07","v":1} -->
 
 ---
 
