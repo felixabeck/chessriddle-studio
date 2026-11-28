@@ -1484,6 +1484,24 @@ pub(crate) fn schema_database_case(
 }
 
 #[cfg(test)]
+/// Bound for a test wait that asserts eventual progress, not latency. A passing run never
+/// reaches it; it only turns a genuine stall into a failure. Loaded hosted macOS runners
+/// overran the earlier 1-2 s bounds (f-20261127-09).
+const TEST_STALL_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
+
+#[cfg(test)]
+/// Yields until `ready` holds, panicking with `what` only after [`TEST_STALL_BOUND`].
+async fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
+    tokio::time::timeout(TEST_STALL_BOUND, async {
+        while !ready() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("stalled for {TEST_STALL_BOUND:?}: {what}"));
+}
+
+#[cfg(test)]
 fn blocking_database_case() -> (
     tempfile::TempDir,
     tauri::AppHandle<tauri::test::MockRuntime>,
@@ -6500,14 +6518,13 @@ mod tests {
             repository
                 .with_write_lock(&test_target(&database), || {
                     entered_tx.send(()).unwrap();
-                    let _ = release_rx.recv_timeout(std::time::Duration::from_secs(5));
+                    // Released by the test, or by its sender dropping when the test unwinds.
+                    let _ = release_rx.recv();
                     Ok(())
                 })
                 .unwrap();
         });
-        entered_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap();
+        entered_rx.recv_timeout(TEST_STALL_BOUND).unwrap();
 
         let command_app = app.clone();
         let command_handle = handle.clone();
@@ -6521,35 +6538,25 @@ mod tests {
             )
             .await
         });
-        tokio::time::timeout(std::time::Duration::from_secs(1), async {
-            while app
-                .state::<AppState>()
+        wait_until("edit_db_info registered its operation", || {
+            !app.state::<AppState>()
                 .operations
                 .outstanding_labels()
                 .unwrap()
                 .is_empty()
-            {
-                tokio::task::yield_now().await;
-            }
         })
-        .await
-        .unwrap();
+        .await;
         caller.abort();
         release_tx.send(()).unwrap();
         holder.join().unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while !app
-                .state::<AppState>()
+        wait_until("edit_db_info tail retired", || {
+            app.state::<AppState>()
                 .operations
                 .outstanding_labels()
                 .unwrap()
                 .is_empty()
-            {
-                tokio::task::yield_now().await;
-            }
         })
-        .await
-        .unwrap();
+        .await;
 
         let state = app.state::<AppState>();
         let info = get_db_info_blocking(
@@ -6589,37 +6596,27 @@ mod tests {
             let state = command_app.state::<AppState>();
             delete_database(handle, state).await
         });
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while !app
-                .state::<AppState>()
+        wait_until("delete_database waits for the held connection", || {
+            app.state::<AppState>()
                 .database_repository
                 .deletion_is_waiting(&database_target)
                 .unwrap()
-            {
-                tokio::task::yield_now().await;
-            }
         })
-        .await
-        .unwrap();
+        .await;
 
         caller.abort();
         let registry = dir.path().join("registry.json");
         std::fs::remove_file(&registry).unwrap();
         std::fs::create_dir(&registry).unwrap();
         drop(held_connection);
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while !app
-                .state::<AppState>()
+        wait_until("delete_database error tail retired", || {
+            app.state::<AppState>()
                 .operations
                 .outstanding_labels()
                 .unwrap()
                 .is_empty()
-            {
-                tokio::task::yield_now().await;
-            }
         })
-        .await
-        .unwrap();
+        .await;
 
         assert!(!database.exists(), "the primary database unlink completed");
         assert!(
@@ -6897,7 +6894,7 @@ mod tests {
             run_database_command_case(case, command_app, command_handle, inputs).await
         });
         entered
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv_timeout(TEST_STALL_BOUND)
             .unwrap_or_else(|_| panic!("{} worker did not enter its core", case.label()));
         assert!(app
             .state::<AppState>()
@@ -6908,19 +6905,14 @@ mod tests {
             .any(|label| label == case.label()));
         caller.abort();
         release.send(()).unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while !app
-                .state::<AppState>()
+        wait_until(&format!("{} retired", case.label()), || {
+            app.state::<AppState>()
                 .operations
                 .outstanding_labels()
                 .unwrap()
                 .is_empty()
-            {
-                tokio::task::yield_now().await;
-            }
         })
-        .await
-        .unwrap_or_else(|_| panic!("{} did not retire", case.label()));
+        .await;
 
         let state = app.state::<AppState>();
         if case.invalidates_cache() {
@@ -7076,23 +7068,18 @@ mod tests {
             run_database_command_case(case, command_app, missing_handle, inputs).await
         });
         entered
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv_timeout(TEST_STALL_BOUND)
             .unwrap_or_else(|_| panic!("{} error worker did not enter its core", case.label()));
         caller.abort();
         release.send(()).unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while !app
-                .state::<AppState>()
+        wait_until(&format!("{} error tail retired", case.label()), || {
+            app.state::<AppState>()
                 .operations
                 .outstanding_labels()
                 .unwrap()
                 .is_empty()
-            {
-                tokio::task::yield_now().await;
-            }
         })
-        .await
-        .unwrap_or_else(|_| panic!("{} error tail did not retire", case.label()));
+        .await;
 
         assert!(
             database.exists(),
@@ -7372,14 +7359,14 @@ mod tests {
             .await
         });
         entered
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv_timeout(TEST_STALL_BOUND)
             .expect("export worker did not enter its core");
         app.state::<AppState>()
             .operations
             .seal_and_request_cancellation()
             .unwrap();
         release.send(()).unwrap();
-        let result = tokio::time::timeout(std::time::Duration::from_secs(5), command)
+        let result = tokio::time::timeout(TEST_STALL_BOUND, command)
             .await
             .expect("cancelled export must finish")
             .unwrap();
@@ -13036,9 +13023,7 @@ mod tests {
                 &worker_token,
             )
         });
-        entered
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap();
+        entered.recv_timeout(TEST_STALL_BOUND).unwrap();
         token.cancel();
         release.send(()).unwrap();
         let result = worker.join().unwrap();
@@ -13237,14 +13222,14 @@ mod tests {
             .await
         });
         entered
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv_timeout(TEST_STALL_BOUND)
             .expect("convert_pgn worker did not enter its core");
         app.state::<AppState>()
             .operations
             .seal_and_request_cancellation()
             .unwrap();
         release.send(()).unwrap();
-        let result = tokio::time::timeout(std::time::Duration::from_secs(5), command)
+        let result = tokio::time::timeout(TEST_STALL_BOUND, command)
             .await
             .expect("cancelled import must finish")
             .unwrap();
@@ -16233,9 +16218,9 @@ mod index_cancellation_tests {
             );
             done_tx.send(result).unwrap();
         });
-        let waited = entered.recv_timeout(Duration::from_secs(5));
+        let waited = entered.recv_timeout(TEST_STALL_BOUND);
         token.cancel();
-        let result = done_rx.recv_timeout(Duration::from_secs(5));
+        let result = done_rx.recv_timeout(TEST_STALL_BOUND);
         drop(held);
         worker.join().unwrap();
         waited.expect("worker must enter the entry's index-lock wait");
@@ -16277,9 +16262,10 @@ mod index_cancellation_tests {
         let holder = std::thread::spawn(move || {
             let _held = holder_lock.lock();
             held_tx.send(()).unwrap();
-            release_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            // Released by the test, or by its sender dropping when the test unwinds.
+            let _ = release_rx.recv();
         });
-        held_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        held_rx.recv_timeout(TEST_STALL_BOUND).unwrap();
         let worker_app = app.clone();
         let worker_handle = handle.clone();
         let mut command = tokio::spawn(async move {
@@ -16289,9 +16275,9 @@ mod index_cancellation_tests {
                 delete_indexes(worker_handle, worker_app.state::<AppState>()).await
             }
         });
-        let waited = entered.recv_timeout(Duration::from_secs(5));
+        let waited = entered.recv_timeout(TEST_STALL_BOUND);
         state.operations.seal_and_request_cancellation().unwrap();
-        let result = tokio::time::timeout(Duration::from_secs(2), &mut command).await;
+        let result = tokio::time::timeout(TEST_STALL_BOUND, &mut command).await;
         release_tx.send(()).unwrap();
         holder.join().unwrap();
         if result.is_err() {
