@@ -30682,3 +30682,22 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Fix direction:** prove retries without wall-clock luck, e.g. an injectable connector that fails fast and counts attempts, or a deadline long enough relative to the per-attempt timeout that two attempts always fit.
 * **Proof:** the test passes repeatedly on the Windows runner (or under an injected slow connector locally) and still fails when the retry loop is removed.
 * **Found by:** Claude Code (Opus 5.5), repertoire-colour push, 2026-11-28
+
+---
+
+## 2026-11-28 — filed through the inbox spool
+
+### Scheduled frontend mutation sweep red on master: four survivors in the stored scoresheet-layout schema
+
+* **ID:** f-20261128-14 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** build-coach-1-own-games (Claude Code session de34775a-af8a-48d8-83aa-63f2aef7848b)
+* **Impact class:** behaviour
+* **CI run:** 46135935870
+* **First red:** scheduled Mutation run 46135935870 on `f3063f21e` (2026-11-28), job `frontend-mutation (workspace-storage)`. The previous workspace-storage red, run 45986600389, had other survivors and is owned by handled f-20261127-17; these four survivors come from `6970f9ecd` (scoresheet cell marker, 2026-11-28), which added `scoresheetLayoutBlockSchema` and `scoresheetLayoutSchema`.
+* **Failure scenario:** `frontend-mutation (workspace-storage)`: "Final mutation score 99.75 under breaking threshold 100", 1616 killed, 12 timeout, 4 survived, all in `src/state/store/tabStorage.ts`: 165:24 `firstMove + rows - 1 <= MAX_SCORESHEET_MOVE_NUMBER` mutated to `<` and to `+ 1`; 180:9 `blocks.every(...)` mutated to `blocks.some(...)`; 157:18 `.max(MAX_SCORESHEET_PHOTOS - 1)` mutated to `+ 1`. `pnpm ci:remote:check` refuses every code push while the job stays red.
+* **Spotted outside diff:** yes, by `pnpm ci:remote:check` while pushing the Coach step-1 build (2026-11-28); that build only shifts lines in this file.
+* **Where:** `src/state/store/tabStorage.ts` `scoresheetLayoutBlockSchema` and `scoresheetLayoutSchema`.
+* **Defect:** the stored-layout tests pin no block that ends exactly at the last move number and no layout with one in-range and one out-of-range page, and the per-block page bound `max(MAX_SCORESHEET_PHOTOS - 1)` is redundant with the layout refine (a photo list holds at most MAX_SCORESHEET_PHOTOS ids), so its mutant is equivalent.
+* **Fix:** add the two boundary reads to `tabStorage.test.ts` and drop the redundant per-block page maximum, leaving the layout refine as the one page bound.
+* **Proof:** the new tests fail under each surviving mutant applied by hand; related Vitest green.
+* **Found by:** Claude Code, coach-1-own-games build, 2026-11-28
