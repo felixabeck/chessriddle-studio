@@ -1487,7 +1487,7 @@ pub(crate) fn schema_database_case(
 /// overran the earlier 1-2 s bounds (f-20261127-09).
 const TEST_STALL_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 /// Yields until `ready` holds, panicking with `what` only after [`TEST_STALL_BOUND`].
 async fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
     tokio::time::timeout(TEST_STALL_BOUND, async {
