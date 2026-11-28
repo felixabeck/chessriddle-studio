@@ -30619,7 +30619,7 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 
 ### notation-follow-scroll held-arrow test times out on hosted WebKit: 60 Playwright key presses, one round trip each
 
-* **ID:** f-20261128-08 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261128-08 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** beb0293d-d7d6-4374-a200-e2fbfd09a3ea
 * **Impact class:** tooling
 * **CI run:** 46132619700
@@ -30631,6 +30631,8 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Fix direction:** dispatch the 60 keydown/keyup pairs inside one page evaluation, where the app's hotkeys listen, yielding one capped frame between keys so the follow-scroll animation is still interrupted the way a held key does it. Then keep the existing one-frame visibility check.
 * **Proof:** container e2e `notation-follow-scroll` and `notation-follow-scroll-webkit` for this test with `--repeat-each` under extra CPU load, and the test still fails when the snap-on-interrupt behaviour in `GameNotation.tsx` is disabled, or the inability to show that is stated.
 * **Found by:** Claude Code (Opus 5.5), drain session beb0293d-d7d6-4374-a200-e2fbfd09a3ea, after pushing f-20261127-02, 2026-11-28.
+* **Closed 2026-11-29 (drain a7d3893c):** already fixed by `f3063f21e` (test(e2e): send the held arrow key inside the page and check every step), pushed to `origin/master` on 2026-11-28 without closing this entry. The 60 keys are dispatched in one `page.evaluate` with one capped frame between them, and visibility is read inside that evaluation after every key. Its recorded proof: 20/20 in Chromium and WebKit at load ~29 (WebKit 6.6-12.2 s), and the per-key read catches a disabled interrupt snap 6 of 6 times. Master `Test` runs on `913f884a5`, `ad68a0cef`, `0324869a9` and `f6a978993` were green after it. Nothing changed in this run.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e95729ca6891cc79423fef5a65a933dcdf622bd84813db2dd3fe7b4412c4cf84","header_sha256":"7eabf2485e83011034e65e6cefe589ddc6cc9063c98fa7581d1c884879ef3601","header_status":"handled","input_sha256":"ac68584317a8ee0bdadbed360f6daca18fb15df36f3f333ce228452f78cf52aa","kind":"mutation-receipt","operation":"87b7b42c12e09c732851e3e33a982c07a7ca31a31004d89698fcd82755fd3135","options":{"section":null},"request_id_sha256":null,"results":["f-20261128-08"],"target":"f-20261128-08","v":1} -->
 
 ---
 
