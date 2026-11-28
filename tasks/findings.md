@@ -30843,3 +30843,18 @@ Fixed in 3f77d25c0 together with f-20261128-17 (same defect, same run 4618356625
 * **Failure scenario:** `infra::path_authority::portable_tests::engine_image_cleanup_sweep_unsupported_atomic_lock_still_removes_bare_uuid` (`src-tauri/src/infra/path_authority/portable_tests.rs:984`) adds up to 64 random UUID leaves until `read_directory_entries_at` lists one after the first atomic temporary. Directory order depends on the file system's hash of the random names, so a run where all 64 random names list before the temporaries panics at `:1014` with "at least one bare-UUID orphan must be listed after an atomic temporary". Observed once in the full suite (4239 passed, 1 failed); the same test then passed 6 times in a row alone.
 * **Expected:** the test must be deterministic: build the "bare UUID after an atomic temporary" listing order without relying on random names and file-system order (for example a listing seam or an injected entry order), or prove the sweep on a constructed entry list.
 * **Open question:** none — a test-only change. A red native suite blocks phase proofs, the push gate's related-tests lane and CI's rust job.
+
+---
+
+## 2026-11-28 — filed through the inbox spool
+
+### engine-gap e2e test "terminal failure after partial lines and explicit Retry" failed once on CI and passed on the runs before and after
+
+* **ID:** f-20261128-20 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Impact class:** tooling
+* **Found by:** push CI wait for 4f5217d04 (direct work, review-marks setting)
+* **Where:** `e2e/engine-gap.spec.ts:1114` (assertion at line 1223), project `engine-gap`.
+* **Defect:** Test run 46194059624 on `4f5217d04` failed e2e in exactly one test, `engine-gap: terminal failure after partial lines and explicit Retry`: after `page.clock.runFor(500)` the text "Terminal diagnostics" is gone as expected, but `getByText("No logs available yet", { exact: true })` is not found within 8 s. The other 650 tests of that job passed, and the seven other jobs of the run were green. The same test passed on run 46193407230 (`a88bd3cec`, the commit directly before the pushed range) and on run 46195922241 (`ad68a0cef`, a descendant with all of `4f5217d04`). `a88bd3cec..4f5217d04` changes the report dialog, the Report panel's stored-review click, the tree store's report marks, Settings and catalogues, and `4f5217d04..ad68a0cef` changes neither `e2e/engine-gap.spec.ts` nor `src/components/engines/` nor `src/components/panels/analysis/`, so the outcome differs between runs of the same engine-log code: the logs view after the Retry does not reliably reach its empty state within the test's fake-clock step. A push that hits it gets a red `Test` run and must not install that commit. Related by area and kind, not by cause: f-20261128-13 (board-arrange screenshot, CI-only intermittent).
+* **Proof:** `gh api repos/felixabeck/chessriddle-studio/actions/jobs/141131149982/logs | grep -B4 -A24 'engine-gap.spec.ts:1223'`; to reproduce, repeat the test in the container (`node scripts/run-e2e-container.mjs --repeat-each=20 e2e/engine-gap.spec.ts:1114`).
+* **CI run:** 46194059624
