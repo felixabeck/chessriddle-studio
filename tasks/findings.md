@@ -30687,6 +30687,8 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Fix direction:** prove retries without wall-clock luck, e.g. an injectable connector that fails fast and counts attempts, or a deadline long enough relative to the per-attempt timeout that two attempts always fit.
 * **Proof:** the test passes repeatedly on the Windows runner (or under an injected slow connector locally) and still fails when the retry loop is removed.
 * **Found by:** Claude Code (Opus 5.5), repertoire-colour push, 2026-11-28
+* **Recurred 2026-11-28:** Test run 46168073854 on `2924919d4` (docs/ledger-only push of f-20261127-04), job `rust-windows-test`, same panic at `src\infra\game_link_handoff.rs:796` (`attempts.load(Ordering::SeqCst) > 1`); every other job of that run green. **CI run:** 46168073854
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"a5c26d71f530bd2d435152b8b388905623a6bed6afc5ce2292879df0791e1b60","input_sha256":"d9dd45d4565554117bc631b930694e32781a91529013e6e0bd4ed2cd8cb536af","kind":"mutation-receipt","operation":"072007684393afa4672776a8f6f13c67476dc2cc0e7d44baf6cbbf8bbe8fa8ae","options":{"section":null},"request_id_sha256":null,"results":["f-20261128-12"],"target":"f-20261128-12","v":1} -->
 
 ---
 
