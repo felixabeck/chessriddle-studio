@@ -29963,7 +29963,7 @@ Fixed in 6b246eb9e: 25 path-authority tests cover the read-only default-root ope
 
 ### The saved-layouts e2e test runs out of its 45 s budget on the CI runner and turns the Test workflow red
 
-* **ID:** f-20261127-07 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261127-07 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 04e8f621-d458-405a-a102-f7eee9b6e626
 
 * **Impact class:** tooling
@@ -29971,6 +29971,9 @@ Fixed in 6b246eb9e: 25 path-authority tests cover the read-only default-root ope
 * **Failure scenario:** `e2e/saved-layouts.spec.ts:52` ("per-kind presets, kind isolation, save/replace, menus, shortcuts, rename, delete, and Reset") runs every layout flow in one test under the default 45 000 ms timeout. Its CI durations were 43.4 s (ca435e7d9), 35.7 s (d4bab9a49), then 53.8 s and 52.8 s: both red runs hit "Test timeout of 45000ms exceeded" at the last step, `preserveStorageForReload` (`page.reload: net::ERR_ABORTED`, spec line 302). Every other Test job is green, and 573 other e2e tests pass.
 * **Open question:** none; give this one multi-flow test an explicit budget (`test.setTimeout`, precedent `e2e/chessriddle-training.spec.ts:1486`).
 * **Repair owner:** 04e8f621-d458-405a-a102-f7eee9b6e626 on tuxedo-felix, 2026-11-26T23:31:35Z
+
+Already fixed on master before this pickup: `5bd2b095b` (test(e2e): give the multi-flow saved-layouts test a 120 s budget) adds `test.setTimeout(120_000)` to `e2e/saved-layouts.spec.ts:58` with the precedent named in this entry. Pickup re-check 2026-11-28: the line is present on origin/master, and the last Test runs on master (46171263659, 46172355034, 46173328314) are green; the one red run in between (46168073854) failed only `rust-windows-test`, not e2e. No code change in this session.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"934c22f6e90ce99c9a676ff2c19b143bc3c11c9a74adf516ce63d826bc0aac14","header_sha256":"097d4d553c5e48de304704e94003553dd6b00640af93415d19d82fd0e16e307a","header_status":"handled","input_sha256":"40dbe5e24064e8eeed14631bb156be2ff22c7ef241b4ef7555571c4df8b391e8","kind":"mutation-receipt","operation":"4a1e78889743a868f09015923998fd68fcfd51caa71060106127dac9c4e910fb","options":{"section":null},"request_id_sha256":null,"results":["f-20261127-07"],"target":"f-20261127-07","v":1} -->
 
 ---
 
