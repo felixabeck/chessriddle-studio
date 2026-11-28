@@ -15831,3 +15831,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The analysis depends on nothing but the mainline. Reversal path: change the key derivation and raise the cache schema version; old rows are dropped as a cache.
 * **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7ba44cc18914e6a6828beeaa27a0cc4e7c127ae96516850eec794baf0310146e","input_sha256":"c12abae95b45f9146845d4438a9f81f6fe9781cb3ec37d91f35175093b88a080","kind":"mutation-receipt","operation":"6f91f109e5f9ddd4fb455f78d368f6f74455207ab94b3418b5219dac6c3cd676","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-14"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-15 — Who drives the background review of the user's games?
+
+* **Question:** Should a native queue or the renderer drive the background reviews?
+* **Governs:** -
+* **Chosen:** D4: one renderer-side driver in the single window, built on the existing game queries and `analyze_game`, with the review rules kept in one place.
+* **Rejected:** A native queue and index (would need the review rules ported and a second engine path).
+* **Reason:** No second implementation of the rules or the engine path. Cost: reviews stop while the window is closed, and a pass re-lists the window. Reversal path: a native queue with ported rules.
+* **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9b6a6775078619ba9c73fe2b6ee3c21db7cafc5a999c9fbad74e2e7860a8778f","input_sha256":"807a9d19a61143775ce0fc2e04cef354a8ab5568c505b4c9ae9be8a47dba169c","kind":"mutation-receipt","operation":"6128f15d5a0241ffacfa7cca0ef5be6f4431cf500770b274bc7094fdcccabce9","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-15"],"target":"decisions-ledger","v":1} -->
