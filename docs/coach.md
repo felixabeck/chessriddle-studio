@@ -14,6 +14,9 @@ The Coach is a chat about the position on the analysis board. The user asks a qu
 | Assistant state and turns | `src/state/coachAvailability.ts`, `src/state/assistant.ts`, `src/state/assistantTurns.ts` |
 | Native scoresheet photo intake and reading | `src-tauri/src/coach/scoresheet_photo.rs`, `src-tauri/src/coach/scoresheet.rs` |
 | Scoresheet import pane, review panel, tree builder, photo store | `src/components/tabs/ImportPhotoPane.tsx`, `src/components/panels/scoresheet/`, `src/utils/scoresheet.ts`, `src/state/scoresheetPhotos.ts` |
+| Own-game review cache | `src-tauri/src/coach/review_cache.rs`, `src/platform/coach.ts` |
+| Background game reviewer, document builders, insights | `src/utils/coach/`, `src/state/ownGamesIdentity.ts`, `src/state/backgroundReviewSettings.ts` |
+| Coach page and background review host | `src/routes/coach*.tsx`, `src/components/coach/` |
 
 ## The switch
 
@@ -126,6 +129,21 @@ Not sent: other files, file names or paths, games, engines, databases, or other 
 - Commands (all listed in `CLOSED_ERROR_COMMANDS`): `scoresheet_pick_photos`, `scoresheet_paste_photo`, `scoresheet_take_dropped_photos`, `scoresheet_read`.
 - Registered event (`collect_events!`): `ScoresheetPhotosDropped`.
 - Error codes added to `src-tauri/src/coach/error.rs`: `photoUnreadable`, `clipboardEmpty`, `imagesUnsupported` (including HTTP `400`/`404`/`422` refusals naming images/vision/modalities on requests with images and a `no_image` model reply), and `scoresheetUnreadable` (`not_a_scoresheet` or no legal move read).
+
+## Own games, background review, and the review cache
+
+Step 1 of the Coach platform identifies the user's own games, reviews them in the background with the user's own local engine, shows cross-game insights and the newest 50 reviewed games on `/coach`, and offers stored reviews when opening a matching game in the Review panel. It contains no AI and nothing of this step leaves the machine: no provider requests, no telemetry, and no new network traffic occur.
+
+**What is stored where:**
+
+- **Review cache (`src-tauri/src/coach/review_cache.rs`)**: stored in the private application-owned `coach` root inside application data (`AppOwnedDefaultRoot::Coach` in `src-tauri/src/infra/path_authority/mod.rs`, `0o700` on Unix) in one SQLite database, `reviews.db3`. Opens are descriptor-bound through `AuthorizedDir` and `BoundDatabase` (never by path name), owned by `ReviewCache` in `AppState`, require the application-data instance lock, and run cancellably on `BLOCKING_GATEWAY`.
+- **Cache contents and bounds**: `reviews.db3` holds only computed review documents (`StoredAnalysisDocument` keyed by the SHA-256 of `reportRootFingerprint`, bounded at `20,000` rows of at most `64 KiB` each; and `StoredGameSummaryDocument` — whose reviewed variant is `ReviewedGameSummaryDocument` — keyed by source id and content SHA-256, bounded at `50,000` rows of at most `4 KiB` each, least-recently-written evicted first). It is a pure cache: deleting `reviews.db3` loses nothing the user wrote, and any unopenable, corrupt, or wrong-version file is removed together with its SQLite side files (`-wal`, `-shm`, `-journal`) and recreated.
+- **User preferences (`documentPreferences.atomWithStorage`)**: hand-entered own player names (up to `16` names of at most `128` characters) and marked game sources (up to `64` sources) live in `own-games-identity` (`ownGamesIdentityAtom`); background-review switches (`enabled`, default `true`; `includeOlderGames`, default `false`) live in `background-review-settings` (`backgroundReviewSettingsAtom`); shared report settings live in `report-settings` (`reportSettingsAtom`).
+
+**Local-only execution and non-destructive behaviour:**
+
+- The background reviewer (`src/utils/coach/backgroundReviewer.ts`, mounted via `src/components/coach/BackgroundReviewHost.tsx`) runs `analyze_game` locally with the user's chosen local engine (`500 ms` per position, `Threads = 1`, `Hash <= 128 MiB`, no novelty lookup) under reservation tab `background-review` after a `20 s` startup delay (or immediately when `/coach` opens). It stops immediately when the user starts a manual report, pauses, switches the setting off, changes/removes the engine, or when the cache becomes unavailable.
+- Background review never writes into any user PGN file or database. A stored review is applied only when the user explicitly clicks "Show the review from …" in `ReportPanel`, which replaces only the open tab's basic move marks through the shared report mutation core (`applyStoredReview`, with normal undo and unsaved-changes behaviour).
 
 ## Checking the real providers
 

@@ -1,0 +1,28 @@
+---
+id: coach
+title: Coach: le tue partite e statistiche
+summary: Analizza automaticamente le tue partite in background con il tuo motore locale, consulta le statistiche aggregate e apri le analisi salvate senza ricalcolarle.
+source: 615127ed3e529d0f
+---
+
+Apri [[page:coach]] ({{label:SideBar.Coach}}) dal collegamento fissato nell'intestazione o dal menu dell'applicazione per analizzare le tue partite e osservare l'andamento tra una partita e l'altra. Tutto funziona localmente con il tuo motore scacchistico e resta su questo computer: nulla viene inviato a provider AI o server online.
+
+In {{label:Coach.YourGames.Title}}, Studio unisce gli account Lichess, Chess.com o alias collegati in [[page:accounts]] con i nomi giocatore aggiunti tramite {{label:Coach.YourGames.AddName}}. Le raccolte e i database collegati agli account vengono inclusi automaticamente; qualsiasi altra raccolta o database nella libreria può essere attivato o disattivato come fonte. Una partita viene considerata tua quando esattamente uno dei due giocatori corrisponde a uno dei tuoi nomi, e in presenza di partite non abbinate viene proposto di aggiungere un altro nome.
+
+In {{label:Coach.Status.Title}}, l'analisi in background è attiva per impostazione predefinita ed elabora una partita alla volta mentre Studio è aperto:
+- Scegli un motore locale in [[page:engines]] ({{label:SideBar.Engines}}) se non ne hai ancora installato uno.
+- L'analisi in background si mette automaticamente in pausa mentre esegui un report manuale della partita. Puoi anche usare {{label:Coach.Status.Pause}} e {{label:Coach.Status.Resume}} in qualsiasi momento.
+- Disattiva la revisione automatica con [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), qui oppure in [[settings-category:analysis]].
+- Per impostazione predefinita Studio esamina le partite degli ultimi 12 mesi, partendo dalle più recenti. Attiva [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) per includere anche le partite più vecchie.
+
+In {{label:Coach.Insights.Title}}, filtra per finestra (ultime 30 partite, ultime 100 partite o ultimi 12 mesi), cadenza di tempo e colore per vedere:
+- Precisione complessiva e precisione per fase di gioco (apertura, mediogioco, finale).
+- Errori per partita per tipo e per fase.
+- Frequenza delle partite con dati dell'orologio, delle partite giocate in ristrettezza di tempo e degli errori commessi in ristrettezza di tempo.
+- Quante volte hai lasciato per primo il tuo repertorio e i punti di deviazione più frequenti.
+
+Servono almeno 5 partite analizzate corrispondenti per visualizzare i numeri, e il confronto con la finestra precedente appare quando entrambe le finestre contengono abbastanza partite. Punteggi Elo, percentuali di vittoria e risultati delle partite non vengono mostrati in questa sezione.
+
+In {{label:Coach.Games.Title}}, Studio elenca fino a 50 delle tue partite analizzate più recenti. Fai clic su una riga per aprire la partita sulla scacchiera di analisi con la scheda {{label:Board.Analysis.Report}} in primo piano.
+
+Quando apri una partita le cui mosse corrispondono a un'analisi salvata, {{label:Board.Analysis.Report}} mostra il pulsante «Mostra l’analisi del …» accanto a {{label:Board.Analysis.GenerateReport}} per aprire subito il report senza rieseguire il motore. Applicare un'analisi salvata sostituisce i simboli di valutazione base delle mosse esattamente come un report generato al momento e può essere annullato.

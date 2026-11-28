@@ -1,0 +1,28 @@
+---
+id: coach
+title: Trener: Twoje partie i wnioski
+summary: Automatycznie analizuj własne partie w tle za pomocą lokalnego silnika, śledź przekrojowe wnioski i otwieraj zapisane analizy bez ponownego liczenia.
+source: 615127ed3e529d0f
+---
+
+Otwórz [[page:coach]] ({{label:SideBar.Coach}}) z przypiętego odnośnika w nagłówku lub z menu aplikacji, aby przeglądać własne partie i śledzić powtarzające się wzorce. Wszystko działa lokalnie na Twoim silniku szachowym i pozostaje na tym komputerze — nic nie jest wysyłane do dostawców AI ani na serwery online.
+
+W sekcji {{label:Coach.YourGames.Title}} Studio łączy Twoje połączone konta Lichess, Chess.com lub aliasy ze strony [[page:accounts]] z nazwami gracza dodanymi przyciskiem {{label:Coach.YourGames.AddName}}. Kolekcje i bazy danych konta są uwzględniane automatycznie; każdą inną kolekcję lub bazę z biblioteki można włączyć lub wyłączyć jako źródło partii. Partia liczy się jako Twoja, gdy dokładnie jeden z graczy pasuje do jednej z Twoich nazw, a partie bez dopasowania wyświetlają podpowiedź zachęcającą do dodania nazwy.
+
+W sekcji {{label:Coach.Status.Title}} analiza w tle jest domyślnie włączona i sprawdza po jednej partii naraz, gdy Studio jest otwarte:
+- Wybierz lokalny silnik szachowy w [[page:engines]] ({{label:SideBar.Engines}}), jeśli żaden nie jest jeszcze zainstalowany.
+- Analiza w tle zatrzymuje się automatycznie na czas tworzenia ręcznego raportu partii. Możesz też w każdej chwili użyć przycisków {{label:Coach.Status.Pause}} i {{label:Coach.Status.Resume}}.
+- Automatyczne sprawdzanie możesz wyłączyć przełącznikiem [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}) tutaj lub w [[settings-category:analysis]].
+- Domyślnie Studio analizuje partie z ostatnich 12 miesięcy, zaczynając od najnowszych. Włącz [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}), aby uwzględnić także starsze partie.
+
+W sekcji {{label:Coach.Insights.Title}} możesz filtrować według zakresu (ostatnie 30 partii, ostatnie 100 partii lub ostatnie 12 miesięcy), tempa gry i koloru, aby zobaczyć:
+- Ogólną dokładność oraz dokładność według fazy partii (debiut, gra środkowa, końcówka).
+- Średnią liczbę błędów na partię według rodzaju i fazy.
+- Udział partii z czasami zegara, partii z niedoczasem oraz błędów popełnionych w niedoczasie.
+- Jak często to Ty jako pierwszy odchodziłeś od swojego repertuaru oraz najczęstsze miejsca odejścia.
+
+Liczby pojawiają się po przeanalizowaniu co najmniej 5 pasujących partii, a zmiany względem poprzedniego okresu są widoczne, gdy oba okresy mają wystarczającą liczbę partii. Rankingi, odsetki zwycięstw ani wyniki partii nie są tu wyświetlane.
+
+W sekcji {{label:Coach.Games.Title}} Studio pokazuje do 50 najnowszych przeanalizowanych partii. Kliknij dowolny wiersz, aby otworzyć partię na szachownicy analizy z kartą {{label:Board.Analysis.Report}} na wierzchu.
+
+Gdy otwierasz partię, której posunięcia pasują do zapisanej analizy, {{label:Board.Analysis.Report}} wyświetla przycisk „Pokaż analizę z …” obok {{label:Board.Analysis.GenerateReport}}, pozwalając od razu obejrzeć analizę bez ponownego uruchamiania silnika. Zastosowanie zapisanej analizy zastępuje podstawowe oznaczenia posunięć w partii tak samo jak nowy raport i można je cofnąć.

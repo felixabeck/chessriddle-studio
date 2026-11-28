@@ -4,6 +4,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### New
+
+- Coach page: Studio now finds your own games (from connected accounts, player names you add, and switched-on databases or collections), reviews them in the background with your local engine (on by default with a visible status, pause/resume, an off-switch, and a twelve-month window), shows cross-game insights without ratings or results, and offers stored reviews when you open a reviewed game without running the engine again; everything stays on this computer.
+
 ### Improved
 
 - Opponent preparation: the Moves and Uncovered move columns show move numbers ("1. e4 c6 2. d4 d5", "3... g6"), counted from where each chapter starts, with piece letters or symbols as set for the notation. A gap at the starting position is labelled "Start position" instead of a chapter that happens to contain it.

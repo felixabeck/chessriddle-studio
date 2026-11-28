@@ -10,7 +10,7 @@ before trusting any line here, and correct the line rather than writing a third 
 
 ## 1. Backend state
 
-`AppState` — `src-tauri/src/main.rs:381`, registered at `main.rs:1366` via `.manage(AppState { … })`.
+`AppState` — `src-tauri/src/main.rs:618`, registered via `.manage(AppState { … })`.
 It holds no bare collections; each concern is behind a type that owns its own cleanup:
 
 | Field | Type | Owns |
@@ -22,16 +22,18 @@ It holds no bare collections; each concern is behind a type that owns its own cl
 | `engine_supervisor` | `EngineSupervisor` | UCI child processes and their lifetimes |
 | `auth` | `Arc<AuthLifecycle>` | OAuth flow state |
 | `credentials` | `Arc<CredentialManager>` | tokens, in the OS keyring — never in the renderer |
+| `coach` | `Arc<std::sync::OnceLock<coach::Coach>>` | AI Coach runtime state |
+| `review_cache` | `Arc<coach::ReviewCache>` | rebuildable SQLite cache (`coach/reviews.db3`) for own-game reviews |
 | `game_manager` | `Arc<GameManager>` | active games |
 | `progress_state` | `progress::ProgressStore` | background-task progress |
-| `puzzle_cache` | `Arc<Mutex<PuzzleCache>>` | puzzle sets |
+| `puzzle_cache` | `Arc<tokio::sync::Mutex<PuzzleCache>>` | puzzle sets |
 | `http_transport` | `Arc<dyn infra::net::DownloadTransport>` | outbound HTTP, swappable in tests |
 | `download_registry` | `Arc<fs::DownloadRegistry>` | in-flight downloads |
 
-`sound::SoundServerPort` and `sound::SoundShutdownTx` are managed separately (`main.rs:1328-1353`),
+`sound::SoundServerPort` and `sound::SoundShutdownTx` are managed separately (`main.rs`),
 because the local sound server (Linux) may fail to bind and the app must still start.
 
-Modules: `chess` (engine analysis commands), `engine/{process,types,uci}` (UCI supervision),
+Modules: `chess` (engine analysis commands), `coach` (AI turns, Assistant, scoresheet reading, and `review_cache` for own-game reviews), `engine/{process,types,uci}` (UCI supervision),
 `db/{mod,search,repository,ops,encoding,search_index,models,schema,migrations}`, `game` (active game
 lifecycle), `pgn` + `lexer` (parsing and the offset index), `opening`, `puzzle`, `fs`, `oauth`,
 `credentials`, `lichess`, `chesscom`, `progress`, `sound`, `file_workspace`, and `infra/*`
@@ -40,8 +42,8 @@ lifecycle), `pgn` + `lexer` (parsing and the offset index), `opening`, `puzzle`,
 ## 2. The renderer boundary
 
 Commands are `#[tauri::command] #[specta::specta]` functions, collected in
-`tauri_specta::collect_commands!` at `src-tauri/src/main.rs:1119`; events in `collect_events!` at
-`main.rs:1234`. Running the debug binary with `--export-bindings-only` (what
+`tauri_specta::collect_commands!` at `src-tauri/src/main.rs:1661-1892`; events in `collect_events!` at
+`main.rs:1893-1908`. Running the debug binary with `--export-bindings-only` (what
 `pnpm bindings:generate` does) rewrites `src/bindings/generated.ts`; compiling alone does not.
 The export is behind `#[cfg(debug_assertions)]`, so a release build exports nothing at all.
 
@@ -60,6 +62,7 @@ Where the bindings are consumed:
 | Active game | `src/components/boards/BoardGame.tsx` | `startGame`, `makeGameMove`, `takeBackGameMove`, `abortGame`, `resignGame`, `getGameState`, `getGameEngineLogs`; `gameMoveEvent`, `clockUpdateEvent`, `gameOverEvent` |
 | Databases / PGN | `src/components/databases/{DatabasesPage,AddDatabase}.tsx` | `clearGames`, `convertPgn`, `exportToPgn`, `deleteDatabase`, `mergePlayers`, `createIndexes`, `deleteIndexes` |
 | Analysis | `src/components/boards/EvalListener.tsx`, `src/components/panels/analysis/ReportPanel.tsx`, `src/components/engines/EngineSettings.tsx` | `getEngineConfig`, `cancelAnalysis`; `bestMovesPayload` |
+| Review cache & background review | `src/utils/coach/backgroundReviewer.ts`, `src/components/coach/CoachPage.tsx`, `src/components/panels/analysis/ReportPanel.tsx` | `reviewCacheReconcileSource`, `reviewCachePruneSources`, `reviewCacheGetAnalysis`, `reviewCachePutAnalysis`, `reviewCachePutGameSummary`, `reviewCacheReportInvalid`, `reviewCacheQueryReviewedWindow` (closed error codes via `src/platform/coach.ts`) |
 | Progress | `src/hooks/useProgress.ts`, `src/components/home/AccountCard.tsx` | `progressEvent` |
 
 ## 3. Engine connection and the UCI protocol
@@ -142,6 +145,30 @@ SQLite via Diesel, `src-tauri/src/db/{models,schema}.rs`.
   `CastlingMode`; `db/encoding.rs` owns that symmetry.
 - `ply_count`, `pawn_home` support the search predicates in `db/search.rs` and the memory-mapped
   index in `db/search_index.rs`.
+
+### Own-game review cache and background reviewer
+
+`src-tauri/src/coach/review_cache.rs` owns a rebuildable SQLite cache (`reviews.db3`) inside the
+private application-owned `coach` root (`AppOwnedDefaultRoot::Coach`, `0o700` on Unix). All opens
+are descriptor-bound through `AuthorizedDir` and `BoundDatabase`; the cache opens lazily through
+`AppState.review_cache` only when the application-data instance lock is held, runs cancellable
+statements on `BLOCKING_GATEWAY`, bounds storage (`20,000` analyses up to `64 KiB`, `50,000` game
+summaries up to `4 KiB`, LRU eviction by last write), removes and recreates corrupt or wrong-version
+databases with their side files, closes for the run after three consecutive storage failures, and
+exposes a closed error enum (`unavailable`, `invalidInput`, `tooLarge`, `storage`, `cancelled`).
+
+The background reviewer is renderer-driven (`src/components/coach/BackgroundReviewHost.tsx` mounted
+once in `src/routes/__root.tsx`, dynamically loading `src/utils/coach/backgroundReviewer.ts` after
+`20 s` or immediately when `/coach` opens). It resolves active sources (`src/utils/coach/gameSources.ts`)
+and own names (`src/state/ownGamesIdentity.ts`), walks sources newest-first via `get_games` (up to
+`5,000` rows per pass, falling back row by row on a failing page), reconciles content SHA-256 ids
+with the cache, skips games outside `10..=400` plies, reuses stored analyses keyed by the Review
+panel's `reportRootFingerprint` SHA-256, and otherwise runs `analyze_game` under `prepare_analysis`
+with tab name `"background-review"` (`500 ms` per move, `Threads = 1`, `Hash <= 128 MiB`, no novelty
+lookup). Every run carries a cancellation token and aborts immediately when paused, switched off,
+when the user starts a manual report (`activeUserReportsAtom`), when the engine changes or retires,
+or when the cache becomes unavailable. Stored reviews never modify PGNs or databases and are
+applied on open tabs only on user request via `applyStoredReview` in `ReportPanel.tsx`.
 
 ## 5. Streaming to the renderer
 

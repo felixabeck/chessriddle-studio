@@ -1,0 +1,27 @@
+---
+id: coach
+title: Coach: your games and insights
+summary: Automatically review your own games in the background with your local engine, track cross-game insights, and view stored reviews without re-analyzing.
+---
+
+Open [[page:coach]] ({{label:SideBar.Coach}}) from the pinned header link or the application menu to review your own games and track patterns across them. Everything here runs locally with your own chess engine and stays on this computer—nothing is sent to any AI provider or online server.
+
+Under {{label:Coach.YourGames.Title}}, Studio combines your connected Lichess, Chess.com, or alias accounts from [[page:accounts]] with any player names you enter with {{label:Coach.YourGames.AddName}}. Account collections and account databases are included automatically; any other collection or database in your library can be switched on or off as a game source. A game counts as yours when exactly one player matches one of your names, and unmatched games trigger a prompt to add another name.
+
+Under {{label:Coach.Status.Title}}, background review is on by default and runs one game at a time while Studio is open:
+- Choose a local chess engine on [[page:engines]] ({{label:SideBar.Engines}}) if none is installed yet.
+- Background review pauses automatically whenever you run a manual game report. You can also use {{label:Coach.Status.Pause}} and {{label:Coach.Status.Resume}} at any time.
+- Turn automatic review off with [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), here or under [[settings-category:analysis]].
+- By default, Studio reviews games from the last 12 months, newest first. Turn on [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) to include older games too.
+
+Under {{label:Coach.Insights.Title}}, filter by window (last 30 games, last 100 games, or last 12 months), time control, and color to see:
+- Overall accuracy and accuracy by game phase (opening, middlegame, endgame).
+- Mistakes per game by kind and by phase.
+- How often games have clock data, reach time trouble, and have mistakes in time trouble.
+- How often you left your repertoire first and your most frequent departure points.
+
+At least 5 matching reviewed games are needed before numbers appear, and changes against the preceding window appear once both windows have enough games. Ratings, win rates, and game results are not shown in Insights.
+
+Under {{label:Coach.Games.Title}}, Studio lists up to 50 of your newest reviewed games. Click any row to open that game on the analysis board with {{label:Board.Analysis.Report}} in front.
+
+Whenever you open a game whose moves match a stored review, {{label:Board.Analysis.Report}} offers a "Show the review from …" button beside {{label:Board.Analysis.GenerateReport}} so you can view the review immediately without running the engine again. Applying a stored review replaces the game's basic move marks just like a newly generated report, and can be undone.

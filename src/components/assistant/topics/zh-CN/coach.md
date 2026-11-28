@@ -1,0 +1,28 @@
+---
+id: coach
+title: 教练：你的对局与洞察
+summary: 使用本地引擎在后台自动复盘自己的对局，查看跨对局统计洞察，并在不重新分析的情况下直接打开已保存的复盘。
+source: 615127ed3e529d0f
+---
+
+通过顶部固定链接或应用菜单打开 [[page:coach]] ({{label:SideBar.Coach}})，即可复盘自己的对局并追踪多局之间的规律。所有分析都在本地使用你自己的国际象棋引擎运行，并全部保留在这台电脑上——不会向任何 AI 服务商或在线服务器发送数据。
+
+在 {{label:Coach.YourGames.Title}} 下，Studio 会把你在 [[page:accounts]] 中已连接的 Lichess、Chess.com 或别名账号，与你通过 {{label:Coach.YourGames.AddName}} 添加的棋手名称结合起来。账号合集和账号数据库会自动包含在内；资料库中的其他合集或数据库也可以作为对局来源手动开关。当对局双方中恰好只有一方匹配你的名称时，该对局即视为你的对局；如果存在未匹配的对局，页面会提示你补充名称。
+
+在 {{label:Coach.Status.Title}} 下，后台复盘默认开启，会在 Studio 打开期间逐局分析对局：
+- 如果尚未安装引擎，请前往 [[page:engines]] ({{label:SideBar.Engines}}) 选择本地国际象棋引擎。
+- 当你手动运行对局报告时，后台复盘会自动暂停。你也可以随时使用 {{label:Coach.Status.Pause}} 和 {{label:Coach.Status.Resume}}。
+- 可在这里或 [[settings-category:analysis]] 中通过 [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}) 关闭自动复盘。
+- 默认情况下，Studio 会从最新对局开始复盘最近 12 个月内的对局。开启 [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) 可一并包含更早的对局。
+
+在 {{label:Coach.Insights.Title}} 下，可按统计窗口（最近 30 局、最近 100 局或最近 12 个月）、时限类型和执棋颜色筛选，查看：
+- 总体准确率以及各阶段准确率（开局、中局、残局）。
+- 按失误类型和按阶段统计的局均失误数。
+- 带有时钟数据的对局占比、进入时间紧张的对局占比以及时间紧张期间犯下的失误占比。
+- 你率先脱离自己开局库的次数以及最常偏离的着法位置。
+
+至少需要 5 局匹配的已复盘对局才会显示具体数字；当当前窗口与上一窗口都有足够对局时，还会显示对比变化。洞察中不会显示等级分、胜率或对局胜负结果。
+
+在 {{label:Coach.Games.Title}} 下，Studio 会列出最多 50 局最新复盘的对局。点击任意一行即可在分析棋盘上打开该对局，并直接切到 {{label:Board.Analysis.Report}} 标签页。
+
+当你打开一局着法与已保存复盘匹配的对局时，{{label:Board.Analysis.Report}} 会在 {{label:Board.Analysis.GenerateReport}} 旁提供“显示 … 的复盘”按钮，无需重新运行引擎即可立即查看结果。应用已保存的复盘会像新生成的报告一样替换对局原有的基础着法标记，并且支持撤销。

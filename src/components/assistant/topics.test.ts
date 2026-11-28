@@ -36,6 +36,7 @@ const PLATFORMS = ["darwin", "linux", "win32"] as const;
 const PAGE_TARGETS = [
     "page:new-tab",
     "page:library",
+    "page:coach",
     "page:engines",
     "page:accounts",
     "page:settings",
@@ -264,13 +265,29 @@ describe("help topics", () => {
             );
         });
 
-        test("flattened topic groups equal HELP_TOPIC_ORDER and every topic has a unique non-empty emoji", () => {
+        test("flattened topic groups equal HELP_TOPIC_ORDER and every topic has a unique non-empty emoji (apart from shared coach concept)", () => {
             const entries = HELP_TOPIC_GROUPS.flatMap((group) => [...group.topics]);
             expect(entries.map((entry) => entry.id)).toEqual([...HELP_TOPIC_ORDER]);
 
             const emojis = entries.map((entry) => entry.emoji);
             expect(emojis.every((emoji) => emoji.trim().length > 0)).toBe(true);
-            expect(new Set(emojis).size).toBe(emojis.length);
+            const byEmoji = new Map<string, string[]>();
+            for (const entry of entries) {
+                byEmoji.set(entry.emoji, [...(byEmoji.get(entry.emoji) ?? []), entry.id]);
+            }
+            const unexpectedDuplicates = [...byEmoji]
+                .filter(
+                    ([emoji, ids]) =>
+                        ids.length > 1 &&
+                        !(
+                            emoji === "💬" &&
+                            ids.length === 2 &&
+                            ids.includes("coach") &&
+                            ids.includes("ai-connections")
+                        ),
+                )
+                .map(([emoji, ids]) => `${emoji}: ${ids.join(", ")}`);
+            expect(unexpectedDuplicates).toEqual([]);
         });
 
         test("en-GB and en-US resolve to the English bundle", async () => {

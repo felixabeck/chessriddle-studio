@@ -33,6 +33,7 @@ const GUIDE_TOPIC_CONCEPTS: Record<string, EmojiId> = {
     "play-against-engine": "play",
     repertoires: "repertoire",
     puzzles: "puzzles",
+    coach: "coach",
     "online-accounts": "onlineAccounts",
     "chessriddle-account": "account",
     "ai-connections": "coach",

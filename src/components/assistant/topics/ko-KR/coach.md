@@ -1,0 +1,28 @@
+---
+id: coach
+title: 코치: 내 대국과 인사이트
+summary: 로컬 엔진으로 내 대국을 백그라운드에서 자동 분석하고, 여러 대국의 추세를 확인하며, 저장된 분석을 다시 계산하지 않고 바로 불러옵니다.
+source: 615127ed3e529d0f
+---
+
+상단 고정 링크나 앱 메뉴에서 [[page:coach]] ({{label:SideBar.Coach}})를 열어 내 대국을 분석하고 여러 대국에 걸친 패턴을 확인하세요. 모든 작업은 로컬 체스 엔진으로 이 컴퓨터에서만 실행되며, AI 공급자나 온라인 서버로 아무것도 전송되지 않습니다.
+
+{{label:Coach.YourGames.Title}}에서 Studio는 [[page:accounts]]에 연결된 Lichess, Chess.com 또는 별칭 계정을 {{label:Coach.YourGames.AddName}}로 추가한 플레이어 이름과 함께 사용합니다. 계정 컬렉션과 계정 데이터베이스는 자동으로 포함되며, 라이브러리의 다른 컬렉션이나 데이터베이스는 대국 소스로 켜거나 끌 수 있습니다. 두 플레이어 중 정확히 한 명만 내 이름과 일치할 때 내 대국으로 간주되며, 일치하지 않는 대국이 있으면 이름을 추가하라는 안내가 표시됩니다.
+
+{{label:Coach.Status.Title}}에서는 백그라운드 분석이 기본으로 켜져 있으며 Studio가 열려 있는 동안 한 번에 한 대국씩 분석합니다.
+- 아직 설치된 엔진이 없다면 [[page:engines]] ({{label:SideBar.Engines}})에서 로컬 체스 엔진을 선택하세요.
+- 수동 대국 리포트를 실행하는 동안에는 백그라운드 분석이 자동으로 일시 중지됩니다. 언제든 {{label:Coach.Status.Pause}} 및 {{label:Coach.Status.Resume}} 버튼으로 직접 제어할 수도 있습니다.
+- 자동 분석은 여기 또는 [[settings-category:analysis]]의 [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}})에서 끌 수 있습니다.
+- 기본적으로 Studio는 최근 12개월 이내의 대국을 최신순으로 분석합니다. 더 오래된 대국도 포함하려면 [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}})를 켜세요.
+
+{{label:Coach.Insights.Title}}에서는 기간(최근 30국, 최근 100국 또는 최근 12개월), 시간 제한, 색으로 필터링해 다음을 확인할 수 있습니다.
+- 전체 정확도와 국면 단계별(오프닝, 미들게임, 엔드게임) 정확도.
+- 종류별 및 단계별 대국당 실수 수.
+- 시계 기록이 있는 대국 비율, 시간 압박에 걸린 대국 비율, 시간 압박 중 발생한 실수 비율.
+- 레퍼토리를 먼저 벗어난 대국 수와 가장 자주 벗어난 지점.
+
+수치가 표시되려면 조건에 맞는 분석 완료 대국이 최소 5국 필요하며, 두 기간 모두 충분한 대국이 있을 때 직전 기간과의 변화량이 표시됩니다. 레이팅, 승률, 대국 결과는 인사이트에 표시되지 않습니다.
+
+{{label:Coach.Games.Title}}에는 가장 최근에 분석된 대국 최대 50국이 표시됩니다. 행을 클릭하면 {{label:Board.Analysis.Report}} 탭이 열린 상태로 분석 보드에서 대국이 열립니다.
+
+저장된 분석과 수순이 일치하는 대국을 열면 {{label:Board.Analysis.Report}}의 {{label:Board.Analysis.GenerateReport}} 옆에 «… 분석 보기» 버튼이 나타나 엔진을 다시 실행하지 않고도 바로 결과를 볼 수 있습니다. 저장된 분석을 적용하면 새로 생성한 리포트와 마찬가지로 대국의 기본 수 평가 기호가 교체되며 실행 취소할 수 있습니다.

@@ -1,0 +1,28 @@
+---
+id: coach
+title: 教練：你的對局與洞察
+summary: 使用本地引擎在背景自動覆盤自己的對局，掌握跨對局統計洞察，並在不重新分析的情況下直接開啟已儲存的覆盤。
+source: 615127ed3e529d0f
+---
+
+從頂部固定連結或應用程式選單開啟 [[page:coach]] ({{label:SideBar.Coach}})，即可覆盤自己的對局並追蹤多局之間的規律。這裡的一切都在本地使用你自己的西洋棋引擎執行，並全數保留在這台電腦上——不會向任何 AI 服務商或線上伺服器傳送任何資料。
+
+在 {{label:Coach.YourGames.Title}} 下，Studio 會把你在 [[page:accounts]] 中已連結的 Lichess、Chess.com 或別名帳號，與你透過 {{label:Coach.YourGames.AddName}} 新增的棋手名稱結合起來。帳號合集與帳號資料庫會自動納入；資料庫或合集中的其他項目也可以作為對局來源手動開關。當對局雙方恰好只有一方符合你的名稱時，該對局即視為你的對局；若有未匹配到的對局，畫面會提示你補上名稱。
+
+在 {{label:Coach.Status.Title}} 下，背景覆盤預設開啟，會在 Studio 開啟期間逐局分析對局：
+- 若尚未安裝引擎，請前往 [[page:engines]] ({{label:SideBar.Engines}}) 選擇本地西洋棋引擎。
+- 當你手動執行對局報告時，背景覆盤會自動暫停。你也可以隨時使用 {{label:Coach.Status.Pause}} 與 {{label:Coach.Status.Resume}}。
+- 可在這裡或 [[settings-category:analysis]] 中透過 [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}) 關閉自動覆盤。
+- 預設情況下，Studio 會從最新對局開始覆盤最近 12 個月內的對局。開啟 [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) 即可一併包含更早的對局。
+
+在 {{label:Coach.Insights.Title}} 下，可依區間（最近 30 局、最近 100 局或最近 12 個月）、時限類型與執棋顏色篩選，檢視：
+- 整體準確率與各階段準確率（開局、中局、殘局）。
+- 依失誤類型與依階段統計的每局失誤數。
+- 帶有時鐘資料的對局比例、進入時間緊迫的對局比例，以及在時間緊迫下犯錯的比例。
+- 你率先離開自己開局庫的次數與最常偏離的著法位置。
+
+至少需要 5 局符合條件的已覆盤對局才會顯示數字；當目前區間與前一個區間都有足夠對局時，還會顯示變化幅度。洞察中不會顯示等級分、勝率或對局勝負結果。
+
+在 {{label:Coach.Games.Title}} 下，Studio 會列出最多 50 局最新覆盤的對局。點擊任一列即可在分析棋盤上開啟該對局，並將 {{label:Board.Analysis.Report}} 分頁帶到前景。
+
+當你開啟一局著法與已儲存覆盤相符的對局時，{{label:Board.Analysis.Report}} 會在 {{label:Board.Analysis.GenerateReport}} 旁提供「顯示 … 的覆盤」按鈕，不必重新執行引擎就能立即檢視覆盤。套用已儲存的覆盤會像新產生的報告一樣替換對局原本的基礎著法標記，而且可以復原。

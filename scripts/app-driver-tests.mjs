@@ -12,12 +12,16 @@ import { crc32, inflateSync } from "node:zlib";
 import {
   ASSERTION_SESSION_OPEN_PHRASE,
   BOARD_TAB_STOP_SELECTOR,
+  COACH_REVIEW_PLAYER_NAME,
   EXCLUSIVE_FLOW_FLAGS,
   STARTUP_RECONCILIATION_LATENCY_PHRASE,
   assertExclusiveFlowModes,
   assertPrivateSecretServiceIsolation,
+  assertStoredReviewWithoutNewAnalysis,
+  buildCoachReviewSeedGames,
   createScoresheetTestPng,
   createSinceOpenLogReader,
+  evaluateCoachReviewPollState,
   evaluateWorkspaceRestoreSnapshot,
   generatePrivateDbusConfig,
   hasSecretServiceSearchItemsMatch,
@@ -177,14 +181,15 @@ test("prerequisites report wl-copy with its wl-clipboard install hint when missi
   );
 });
 
-test("verify-app single-flow modes including --scoresheet-paste and --external-link are mutually exclusive", () => {
+test("verify-app single-flow modes including --coach-review, --scoresheet-paste and --external-link are mutually exclusive", () => {
   assert.equal(assertExclusiveFlowModes(["node", "scripts/verify-app.mjs"]), null);
   for (const flag of EXCLUSIVE_FLOW_FLAGS) {
     assert.equal(assertExclusiveFlowModes(["node", "scripts/verify-app.mjs", flag]), flag);
   }
+  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--coach-review"));
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--scoresheet-paste"));
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--external-link"));
-  for (const targetFlag of ["--scoresheet-paste", "--external-link"]) {
+  for (const targetFlag of ["--coach-review", "--scoresheet-paste", "--external-link"]) {
     const escaped = targetFlag.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const pattern = new RegExp(`${escaped}.*mutually exclusive`, "u");
     for (const other of EXCLUSIVE_FLOW_FLAGS.filter((flag) => flag !== targetFlag)) {
@@ -1391,5 +1396,158 @@ test("workspace restore helpers extract mainline moves, resolve paths and detect
     evaluateWorkspaceRestoreSnapshot({ ...validSnapshot, currentMoveText: "d4" }, expected)
       .currentMove.ok,
     false,
+  );
+});
+
+test("coach-review seed games provide at least 6 recent legal own games within 10-400 plies", async () => {
+  const { Chess } = await import("chessops");
+  const { parseSan } = await import("chessops/san");
+  const now = new Date("2026-11-28T12:00:00.000Z");
+  const games = buildCoachReviewSeedGames(now);
+  assert.ok(games.length >= 6);
+
+  for (const game of games) {
+    const userSideCount =
+      (game.white === COACH_REVIEW_PLAYER_NAME ? 1 : 0) +
+      (game.black === COACH_REVIEW_PLAYER_NAME ? 1 : 0);
+    assert.equal(userSideCount, 1);
+    assert.match(game.date, /^2026\.11\.\d{2}$/u);
+
+    const movetext = game.pgn
+      .split("\n\n")[1]
+      .replace(/\s+(?:1-0|0-1|1\/2-1\/2|\*)\s*$/u, "")
+      .replace(/\d+\.+\s*/gu, "")
+      .trim()
+      .split(/\s+/u);
+    assert.ok(movetext.length >= 10 && movetext.length <= 400, `ply count=${movetext.length}`);
+
+    const position = Chess.default();
+    for (const san of movetext) {
+      const move = parseSan(position, san);
+      assert.ok(move, `illegal move ${san} in coach-review fixture`);
+      position.play(move);
+    }
+  }
+});
+
+test("assertStoredReviewWithoutNewAnalysis accepts matching pre-click timestamp and rejects in-progress or fresh timestamps", () => {
+  assert.doesNotThrow(() =>
+    assertStoredReviewWithoutNewAnalysis({
+      treeReport: { inProgress: false, operationId: null, summary: { createdAt: 1000 } },
+      storedAnalyzedAt: 1000,
+      beforeClickAt: 2000,
+    }),
+  );
+  assert.throws(
+    () =>
+      assertStoredReviewWithoutNewAnalysis({
+        treeReport: { inProgress: true, operationId: "op-1", summary: { createdAt: 1000 } },
+        storedAnalyzedAt: 1000,
+        beforeClickAt: 2000,
+      }),
+    /in progress/u,
+  );
+  assert.throws(
+    () =>
+      assertStoredReviewWithoutNewAnalysis({
+        treeReport: { inProgress: false, operationId: "op-1", summary: { createdAt: 1000 } },
+        storedAnalyzedAt: 1000,
+        beforeClickAt: 2000,
+      }),
+    /operationId/u,
+  );
+  assert.throws(
+    () =>
+      assertStoredReviewWithoutNewAnalysis({
+        treeReport: { inProgress: false, operationId: null, summary: { createdAt: 2500 } },
+        storedAnalyzedAt: 1000,
+        beforeClickAt: 2000,
+      }),
+    /does not match pre-click stored analyzedAt/u,
+  );
+  assert.throws(
+    () =>
+      assertStoredReviewWithoutNewAnalysis({
+        treeReport: { inProgress: false, operationId: null, summary: { createdAt: 3000 } },
+        storedAnalyzedAt: 3000,
+        beforeClickAt: 2000,
+      }),
+    /not earlier than click/u,
+  );
+});
+
+test("evaluateCoachReviewPollState fails fast on idle with non-zero failed count and terminal statuses", () => {
+  assert.equal(
+    evaluateCoachReviewPollState(
+      {
+        rowCount: 0,
+        hasMetrics: false,
+        statusText: "Up to date. Waiting for new games.",
+        cacheUnavailableText: "",
+        reviewedCountText: "0 games reviewed",
+        failedCountText: "0 could not be reviewed",
+      },
+      6,
+    ),
+    false,
+  );
+  assert.equal(
+    evaluateCoachReviewPollState(
+      {
+        rowCount: 6,
+        hasMetrics: true,
+        statusText: "Up to date. Waiting for new games.",
+        cacheUnavailableText: "",
+        reviewedCountText: "6 games reviewed",
+        failedCountText: "0 could not be reviewed",
+      },
+      6,
+    ),
+    true,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachReviewPollState(
+        {
+          rowCount: 4,
+          hasMetrics: false,
+          statusText: "Up to date. Waiting for new games.",
+          cacheUnavailableText: "",
+          reviewedCountText: "4 games reviewed",
+          failedCountText: "2 could not be reviewed",
+        },
+        6,
+      ),
+    /Up to date\. Waiting for new games\..*4 games reviewed; 2 could not be reviewed/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachReviewPollState(
+        {
+          rowCount: 0,
+          hasMetrics: false,
+          statusText: "Stopped after repeated engine errors.",
+          cacheUnavailableText: "",
+          reviewedCountText: "0 games reviewed",
+          failedCountText: "3 could not be reviewed",
+        },
+        6,
+      ),
+    /Stopped after repeated engine errors\..*0 games reviewed; 3 could not be reviewed/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachReviewPollState(
+        {
+          rowCount: 0,
+          hasMetrics: false,
+          statusText: "Idle",
+          cacheUnavailableText: "The review store is unavailable right now.",
+          reviewedCountText: "0 games reviewed",
+          failedCountText: "0 could not be reviewed",
+        },
+        6,
+      ),
+    /Coach cache unavailable/u,
   );
 });

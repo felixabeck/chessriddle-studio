@@ -270,11 +270,14 @@ const progressContractOnly = process.argv.includes("--progress-contract");
 const fallbackEngineInstallOnly = process.argv.includes("--fallback-engine-install");
 // Installs the catalog engine like --fallback-engine-install, then runs a real game report.
 const gameReportOnly = process.argv.includes("--game-report");
+// Installs the catalog engine, seeds own games, waits for background review, and opens a stored review.
+const coachReviewOnly = process.argv.includes("--coach-review");
 const scoresheetPasteOnly = process.argv.includes("--scoresheet-paste");
 const timedRunOnly = process.argv.includes("--timed-run");
 const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
 
 export const EXCLUSIVE_FLOW_FLAGS = [
+  "--coach-review",
   "--external-link",
   "--fallback-engine-install",
   "--game-report",
@@ -3200,43 +3203,71 @@ async function chooseApplicationMenuItem(session, names) {
   await clickAt(session, point.x, point.y);
 }
 
-async function goToSettings(session) {
+async function waitForRoute(session, label, predicateExpression) {
+  let lastError = null;
+  try {
+    return await waitFor(label, () =>
+      session.execute(predicateExpression).catch((error) => {
+        lastError = error instanceof Error ? error.message : String(error);
+        return false;
+      }),
+    );
+  } catch (error) {
+    if (lastError) {
+      throw new Error(`${error.message} (last error: ${lastError})`, { cause: error });
+    }
+    throw error;
+  }
+}
+
+async function goToRoute(session, { prefix, label, navigate }) {
   const here = await session.execute("return location.pathname");
-  if (here === "/settings" || here.startsWith("/settings/")) return;
-  await chooseApplicationMenuItem(session, ["Settings", "Einstellungen"]);
-  await waitFor("Settings route", () =>
-    session
-      .execute(
-        "return location.pathname === '/settings' || location.pathname.startsWith('/settings/')",
-      )
-      .catch(() => false),
+  if (here === prefix || here.startsWith(`${prefix}/`)) return;
+  await navigate();
+  await waitForRoute(
+    session,
+    label,
+    `return location.pathname === ${JSON.stringify(prefix)} || location.pathname.startsWith(${JSON.stringify(`${prefix}/`)})`,
   );
+}
+
+async function goToSettings(session) {
+  await goToRoute(session, {
+    prefix: "/settings",
+    label: "Settings route",
+    navigate: () => chooseApplicationMenuItem(session, ["Settings", "Einstellungen"]),
+  });
 }
 
 async function goToEngines(session) {
-  const here = await session.execute("return location.pathname");
-  if (here === "/engines" || here.startsWith("/engines/")) return;
-  await chooseApplicationMenuItem(session, ["Engines"]);
-  await waitFor("Engines route", () =>
-    session
-      .execute(
-        "return location.pathname === '/engines' || location.pathname.startsWith('/engines/')",
-      )
-      .catch(() => false),
-  );
+  await goToRoute(session, {
+    prefix: "/engines",
+    label: "Engines route",
+    navigate: () => chooseApplicationMenuItem(session, ["Engines"]),
+  });
 }
 
 export async function goToAccounts(session) {
-  const here = await session.execute("return location.pathname");
-  if (here === "/accounts" || here.startsWith("/accounts/")) return;
-  await chooseApplicationMenuItem(session, ["Accounts", "Konten"]);
-  await waitFor("Accounts route", () =>
-    session
-      .execute(
-        "return location.pathname === '/accounts' || location.pathname.startsWith('/accounts/')",
-      )
-      .catch(() => false),
-  );
+  await goToRoute(session, {
+    prefix: "/accounts",
+    label: "Accounts route",
+    navigate: () => chooseApplicationMenuItem(session, ["Accounts", "Konten"]),
+  });
+}
+
+async function goToCoach(session) {
+  await goToRoute(session, {
+    prefix: "/coach",
+    label: "Coach route",
+    navigate: async () => {
+      const link = await reachableStableCoordinates(
+        session,
+        "pinned Coach link",
+        `document.querySelector('nav a[href="/coach"]')`,
+      );
+      await clickAt(session, link.x, link.y);
+    },
+  });
 }
 
 async function goToBoards(session) {
@@ -8237,6 +8268,76 @@ async function clickBoardMove(session, uci, ply) {
   });
 }
 
+async function verifyReportPanelAssertions(
+  session,
+  {
+    timeoutMs,
+    everyMs = 500,
+    started = true,
+    notStartedMessage = "report did not start",
+    provenanceLabel = null,
+    accuracyLabel = null,
+    momentsLabel = null,
+    matchMoments = (rows) => rows.length > 0,
+    momentsError = "expected at least one key moment",
+  },
+) {
+  let provenance = null;
+  const checkProvenance = async () => {
+    if (!started) throw new Error(notStartedMessage);
+    provenance = await waitFor(
+      "the report provenance line",
+      () =>
+        session.execute(
+          `return document.querySelector('[data-testid="report-provenance"]')?.textContent ?? false`,
+        ),
+      { timeoutMs, everyMs },
+    );
+    if (!/^Analyzed by Stockfish.*, 0\.5 s per position, on /.test(provenance)) {
+      throw new Error(`unexpected provenance: ${provenance}`);
+    }
+    console.log(`  .. provenance: ${provenance}`);
+  };
+  const finished = provenanceLabel ? await assertion(provenanceLabel, checkProvenance) : true;
+  if (!provenanceLabel) await checkProvenance();
+
+  let cards = null;
+  const checkAccuracy = async () => {
+    if (!finished) throw new Error(`${provenanceLabel} did not finish`);
+    cards = await session.execute(
+      `return [...document.querySelectorAll('[data-testid="report-accuracy"]')].map(card => card.innerText.replace(/\\s+/g, ' '))`,
+    );
+    if (cards.length !== 2 || !cards.every((card) => /\d+\.\d%/.test(card))) {
+      throw new Error(`accuracy cards: ${JSON.stringify(cards)}`);
+    }
+    console.log(`  .. accuracy: ${JSON.stringify(cards)}`);
+  };
+  if (accuracyLabel) {
+    await assertion(accuracyLabel, checkAccuracy);
+  } else {
+    await checkAccuracy();
+  }
+
+  let moments = null;
+  const checkMoments = async () => {
+    if (!finished) throw new Error(`${provenanceLabel} did not finish`);
+    moments = await session.execute(
+      `return [...document.querySelectorAll('[data-testid="report-key-moment"]')].map(row => row.innerText.replace(/\\s+/g, ' '))`,
+    );
+    if (!matchMoments(moments)) {
+      throw new Error(`${momentsError}: ${JSON.stringify(moments)}`);
+    }
+    console.log(`  .. key moments: ${JSON.stringify(moments)}`);
+  };
+  if (momentsLabel) {
+    await assertion(momentsLabel, checkMoments);
+  } else {
+    await checkMoments();
+  }
+
+  return { finished, provenance, cards, moments };
+}
+
 // GR checks run after FE1-FE8 installed Stockfish through the real catalog download. Each check
 // names the one it depends on, so a failure reports where the flow stopped.
 async function verifyGameReport(session) {
@@ -8286,37 +8387,16 @@ async function verifyGameReport(session) {
       await clickAt(session, analyze.x, analyze.y);
     },
   );
-  const finished = await assertion("GR3 the finished report shows its provenance", async () => {
-    if (!started) throw new Error("GR2 report did not start");
-    const provenance = await waitFor(
-      "the report provenance line",
-      () =>
-        session.execute(
-          `return document.querySelector('[data-testid="report-provenance"]')?.textContent ?? false`,
-        ),
-      { timeoutMs: GAME_REPORT_TIMEOUT_MS, everyMs: 500 },
-    );
-    if (!/^Analyzed by Stockfish.*, 0\.5 s per position, on /.test(provenance))
-      throw new Error(`unexpected provenance: ${provenance}`);
-    console.log(`  .. provenance: ${provenance}`);
-  });
-  await assertion("GR4 both sides get an accuracy card", async () => {
-    if (!finished) throw new Error("GR3 report did not finish");
-    const cards = await session.execute(
-      `return [...document.querySelectorAll('[data-testid="report-accuracy"]')].map(card => card.innerText.replace(/\\s+/g, ' '))`,
-    );
-    if (cards.length !== 2 || !cards.every((card) => /\d+\.\d%/.test(card)))
-      throw new Error(`accuracy cards: ${JSON.stringify(cards)}`);
-    console.log(`  .. accuracy: ${JSON.stringify(cards)}`);
-  });
-  await assertion("GR5 the report marks 3...Nf6 a blunder in the key moments", async () => {
-    if (!finished) throw new Error("GR3 report did not finish");
-    const moments = await session.execute(
-      `return [...document.querySelectorAll('[data-testid="report-key-moment"]')].map(row => row.innerText.replace(/\\s+/g, ' '))`,
-    );
-    if (!moments.some((row) => row.includes("Nf6??")))
-      throw new Error(`key moments: ${JSON.stringify(moments)}`);
-    console.log(`  .. key moments: ${JSON.stringify(moments)}`);
+  const { finished } = await verifyReportPanelAssertions(session, {
+    timeoutMs: GAME_REPORT_TIMEOUT_MS,
+    everyMs: 500,
+    started,
+    notStartedMessage: "GR2 report did not start",
+    provenanceLabel: "GR3 the finished report shows its provenance",
+    accuracyLabel: "GR4 both sides get an accuracy card",
+    momentsLabel: "GR5 the report marks 3...Nf6 a blunder in the key moments",
+    matchMoments: (rows) => rows.some((row) => row.includes("Nf6??")),
+    momentsError: "key moments missing Nf6??",
   });
   if (screenshotPath) {
     await assertion("GR6 game report screenshot is written", async () => {
@@ -8352,6 +8432,385 @@ async function verifyGameReport(session) {
       console.log(`  .. game report key moments screenshot: ${momentsPath}`);
     });
   }
+}
+
+export const COACH_REVIEW_PLAYER_NAME = "Coach Verify Player";
+const COACH_REVIEW_DATABASE_TITLE = "Coach Verify Games";
+const COACH_REVIEW_TIMEOUT_MS = 240_000;
+const STORED_REVIEW_APPLY_TIMEOUT_MS = 15_000;
+const COACH_REVIEW_RULES_VERSION = 1;
+const TERMINAL_COACH_REVIEW_STATUSES = new Set([
+  "Stopped after repeated engine errors.",
+  "Review store is unavailable.",
+  "Background review could not start.",
+  "No local engine installed.",
+  "Background review is turned off.",
+]);
+
+const COACH_REVIEW_SEED_LINES = [
+  {
+    userIsWhite: true,
+    opponent: "Verify Opponent 1",
+    result: "1-0",
+    moves:
+      "1. e4 e5 2. Nf3 Nc6 3. Bc4 a6 4. Nc3 Bc5 5. d3 d6 6. Bg5 f6 7. Bh4 g5 8. Nxg5 fxg5 9. Qh5+ Kd7 10. Bxg5 Qf8",
+  },
+  {
+    userIsWhite: false,
+    opponent: "Verify Opponent 2",
+    result: "1-0",
+    moves: "1. e4 e5 2. Nf3 f6 3. Nxe5 fxe5 4. Qh5+ g6 5. Qxe5+ Qe7 6. Qxh8 Qxe4+ 7. Be2",
+  },
+  {
+    userIsWhite: true,
+    opponent: "Verify Opponent 3",
+    result: "1-0",
+    moves: "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Nbd7 5. cxd5 exd5 6. Nxd5 Nxd5 7. Bxd8",
+  },
+  {
+    userIsWhite: false,
+    opponent: "Verify Opponent 4",
+    result: "1-0",
+    moves:
+      "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Bg5 e6 7. Qd2 Qb6 8. O-O-O Qxb2+ 9. Kxb2",
+  },
+  {
+    userIsWhite: true,
+    opponent: "Verify Opponent 5",
+    result: "1-0",
+    moves:
+      "1. c4 e5 2. Nc3 Nf6 3. Nf3 Nc6 4. g3 Bc5 5. Bg2 O-O 6. O-O d6 7. d3 Bg4 8. h3 Bxf3 9. Bxf3 Nd4 10. Bxb7",
+  },
+  {
+    userIsWhite: false,
+    opponent: "Verify Opponent 6",
+    result: "0-1",
+    moves:
+      "1. d4 Nf6 2. c4 g6 3. Nc3 Bg7 4. e4 d6 5. Nf3 O-O 6. Be2 e5 7. O-O Nc6 8. d5 Ne7 9. Ne1 Nd7 10. Be3 f5",
+  },
+];
+
+function formatPgnDateDaysAgo(now, daysAgo) {
+  const date = new Date(now.getTime() - daysAgo * 86_400_000);
+  const year = String(date.getUTCFullYear());
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${year}.${month}.${day}`;
+}
+
+export function buildCoachReviewSeedGames(now = new Date()) {
+  return COACH_REVIEW_SEED_LINES.map((spec, index) => {
+    const white = spec.userIsWhite ? COACH_REVIEW_PLAYER_NAME : spec.opponent;
+    const black = spec.userIsWhite ? spec.opponent : COACH_REVIEW_PLAYER_NAME;
+    const date = formatPgnDateDaysAgo(now, index + 1);
+    const pgn = [
+      `[Event "Coach Verify ${index + 1}"]`,
+      `[Site "Local"]`,
+      `[Date "${date}"]`,
+      `[White "${white}"]`,
+      `[Black "${black}"]`,
+      `[Result "${spec.result}"]`,
+      `[TimeControl "600+5"]`,
+      "",
+      `${spec.moves} ${spec.result}`,
+      "",
+    ].join("\n");
+    return { white, black, opponent: spec.opponent, date, result: spec.result, pgn };
+  });
+}
+
+export function assertStoredReviewWithoutNewAnalysis({
+  treeReport,
+  storedAnalyzedAt,
+  beforeClickAt,
+}) {
+  if (!Number.isFinite(storedAnalyzedAt) || storedAnalyzedAt > beforeClickAt) {
+    throw new Error(
+      `stored analysis timestamp ${storedAnalyzedAt} is not earlier than click ${beforeClickAt}`,
+    );
+  }
+  if (!treeReport || typeof treeReport !== "object") {
+    throw new Error("missing tree.report state after accepting stored review");
+  }
+  if (treeReport.inProgress !== false) {
+    throw new Error(`Review panel entered or remained in progress: ${JSON.stringify(treeReport)}`);
+  }
+  if ((treeReport.operationId ?? null) !== null) {
+    throw new Error(`unexpected report operationId after stored review: ${treeReport.operationId}`);
+  }
+  if (treeReport.summary?.createdAt !== storedAnalyzedAt) {
+    throw new Error(
+      `report summary createdAt ${treeReport.summary?.createdAt} does not match pre-click stored analyzedAt ${storedAnalyzedAt}`,
+    );
+  }
+}
+
+export function evaluateCoachReviewPollState(state, expectedReviewedCount) {
+  const counts = `${state.reviewedCountText || "no reviewed count"}; ${state.failedCountText || "no failed count"}`;
+  if (state.cacheUnavailableText) {
+    throw new Error(
+      `Coach cache unavailable during background review: ${state.cacheUnavailableText} (status: ${state.statusText}; ${counts})`,
+    );
+  }
+  if (TERMINAL_COACH_REVIEW_STATUSES.has(state.statusText)) {
+    throw new Error(`Background review reached terminal status "${state.statusText}" (${counts})`);
+  }
+  const failedMatch = /^(\d+)\s+could not be reviewed\b/i.exec(state.failedCountText ?? "");
+  const failedCount = failedMatch ? Number(failedMatch[1]) : 0;
+  if (
+    state.statusText === "Up to date. Waiting for new games." &&
+    failedCount > 0 &&
+    state.rowCount < expectedReviewedCount
+  ) {
+    throw new Error(
+      `Background review finished idle before all ${expectedReviewedCount} seeded games were reviewed (status: "${state.statusText}"; rows: ${state.rowCount}; ${counts})`,
+    );
+  }
+  return (
+    state.rowCount >= expectedReviewedCount &&
+    state.hasMetrics &&
+    state.statusText === "Up to date. Waiting for new games."
+  );
+}
+
+// CR checks run after FE1-FE8 installed Stockfish through the real catalog download.
+async function verifyCoachReview(session) {
+  await session.call("POST", "/window/rect", { width: 1400, height: 1000 });
+  const seedGames = buildCoachReviewSeedGames();
+  const seedPgn = seedGames.map((game) => game.pgn).join("\n");
+  const invoke = (command, args) => invokeIpc(session, "__verifyCoachIPC", command, args);
+
+  const seeded = await assertion(
+    "CR1 seed database of 6 recent own games (10-400 plies) is created",
+    async () => {
+      const fileWorkspace = await invoke("get_default_file_workspace", {});
+      const seedFile = await createWorkspacePgnFixture(
+        invoke,
+        fileWorkspace.handle,
+        "coach-verify-seed",
+        seedPgn,
+      );
+      const dbWorkspace = await invoke("get_database_workspace", {});
+      const database = await invoke("create_workspace_database", {
+        root: dbWorkspace.root,
+        filename: "coach-verify.db3",
+      });
+      await invoke("convert_pgn", {
+        progressId: `coach-verify:${randomUUID()}`,
+        files: [seedFile.handle],
+        database,
+        title: COACH_REVIEW_DATABASE_TITLE,
+        description: "Coach review real-application fixture",
+        ticket: null,
+      });
+      const listed = await invoke("get_games", {
+        file: database,
+        query: {
+          options: { page: 1, pageSize: 25, sort: "id", direction: "asc", skipCount: false },
+        },
+        ticket: null,
+      });
+      if (listed.count !== seedGames.length) {
+        throw new Error(`expected ${seedGames.length} seeded games, got ${listed.count}`);
+      }
+    },
+  );
+
+  const configured = await assertion(
+    "CR2 Coach page opens and accepts own player name and marked database source",
+    async () => {
+      if (!seeded) throw new Error("CR1 database was not seeded");
+      await goToCoach(session);
+      await waitFor("Coach page root", () =>
+        session.execute("return !!document.querySelector('[data-testid=\"coach-page\"]')"),
+      );
+      await waitFor("seeded database source row on Coach page", () =>
+        session.execute(
+          `return [...document.querySelectorAll('[data-testid="coach-source-row"]')].some(row => row.textContent.includes(${JSON.stringify(COACH_REVIEW_DATABASE_TITLE)}))`,
+        ),
+      );
+      const nameInput = await session.call("POST", "/element", {
+        using: "css selector",
+        value: 'input[aria-label="Player name"]',
+      });
+      const nameInputId = encodeURIComponent(nameInput["element-6066-11e4-a52e-4f735466cecf"]);
+      await session.call("POST", `/element/${nameInputId}/clear`, {});
+      await session.call("POST", `/element/${nameInputId}/value`, {
+        text: COACH_REVIEW_PLAYER_NAME,
+      });
+      await clickButton(session, "Add name");
+      await waitFor("added player name chip on Coach page", () =>
+        session.execute(
+          `return document.querySelector('[data-testid="coach-page"]')?.innerText.includes(${JSON.stringify(COACH_REVIEW_PLAYER_NAME)}) ?? false`,
+        ),
+      );
+
+      const sourceSwitch = await reachableStableCoordinates(
+        session,
+        "Coach Verify Games source switch",
+        `document.querySelector('input[aria-label="Include ${COACH_REVIEW_DATABASE_TITLE}"]')?.closest('.mantine-Switch-root')`,
+      );
+      await clickAt(session, sourceSwitch.x, sourceSwitch.y);
+      await waitFor("Coach Verify Games source switch enabled", () =>
+        session.execute(
+          `return document.querySelector('input[aria-label="Include ${COACH_REVIEW_DATABASE_TITLE}"]')?.checked === true`,
+        ),
+      );
+    },
+  );
+
+  const reviewed = await assertion(
+    "CR3 background reviewer reviews the seeded games and populates summary rows and insights",
+    async () => {
+      if (!configured) throw new Error("CR2 Coach page was not configured");
+      await waitFor(
+        "background reviewer finishes reviewing seeded games and insights appear",
+        async () => {
+          const state = await session.execute(`
+            const rows = document.querySelectorAll('[data-testid="coach-reviewed-game-row"]');
+            const metrics = document.querySelector('[data-testid="coach-insights-metrics"]');
+            const statusText = document.querySelector('[data-testid="coach-review-status-text"]')?.textContent?.trim() ?? '';
+            const cacheUnavailableText = document.querySelector('[data-testid="coach-cache-unavailable"]')?.textContent?.trim() ?? '';
+            const texts = [...document.querySelectorAll('[data-testid="coach-page"] p, [data-testid="coach-page"] span')]
+              .map(el => el.textContent?.trim() ?? '');
+            const reviewedCountText = texts.find(text => /\bgames? reviewed$/i.test(text)) ?? '';
+            const failedCountText = texts.find(text => /could not be reviewed/i.test(text)) ?? '';
+            return {
+              rowCount: rows.length,
+              hasMetrics: !!metrics,
+              statusText,
+              cacheUnavailableText,
+              reviewedCountText,
+              failedCountText,
+            };
+          `);
+          return evaluateCoachReviewPollState(state, seedGames.length);
+        },
+        { timeoutMs: COACH_REVIEW_TIMEOUT_MS, everyMs: 1_000 },
+      );
+
+      const pageCheck = await session.execute(`
+        const rows = [...document.querySelectorAll('[data-testid="coach-reviewed-game-row"]')].map(row => row.innerText.replace(/\\s+/g, ' '));
+        const metricsText = document.querySelector('[data-testid="coach-insights-metrics"]')?.innerText.replace(/\\s+/g, ' ') ?? '';
+        const notEnough = !!document.querySelector('[data-testid="coach-insights-not-enough"]');
+        return { rows, metricsText, notEnough };
+      `);
+      if (pageCheck.notEnough) {
+        throw new Error(
+          `insights card still shows not-enough-games after ${seedGames.length} reviewed games`,
+        );
+      }
+      if (
+        !pageCheck.rows.some(
+          (row) =>
+            row.includes(COACH_REVIEW_PLAYER_NAME) &&
+            row.includes("Verify Opponent") &&
+            /\d+\.\d%/.test(row),
+        )
+      ) {
+        throw new Error(`unexpected reviewed game rows: ${JSON.stringify(pageCheck.rows)}`);
+      }
+      const expectedWindowText = `Based on ${seedGames.length} reviewed games`;
+      if (
+        !pageCheck.metricsText.includes(expectedWindowText) ||
+        !/\d+\.\d%/.test(pageCheck.metricsText)
+      ) {
+        throw new Error(`unexpected insights metrics text: ${pageCheck.metricsText}`);
+      }
+      console.log(`  .. reviewed games: ${pageCheck.rows.length}`);
+      console.log(`  .. insights: ${pageCheck.metricsText}`);
+    },
+  );
+
+  if (screenshotPath) {
+    await assertion("CR4 Coach page screenshot is written", async () => {
+      if (!reviewed) throw new Error("CR3 background review did not finish");
+      await writeFile(screenshotPath, Buffer.from(await session.screenshot(), "base64"));
+      console.log(`  .. coach page screenshot: ${screenshotPath}`);
+    });
+  }
+
+  await assertion(
+    "CR5 opening a reviewed game and accepting the stored review fills provenance, accuracy and key moments without starting a new analysis",
+    async () => {
+      if (!reviewed) throw new Error("CR3 background review did not finish");
+      const windowResult = await invoke("review_cache_query_reviewed_window", {
+        query: {
+          rulesVersion: COACH_REVIEW_RULES_VERSION,
+          mode: { kind: "count", count: 1 },
+          timeClass: null,
+          userSide: null,
+        },
+      });
+      const newestSummary = windowResult?.rows?.[0]?.document
+        ? JSON.parse(windowResult.rows[0].document)
+        : null;
+      if (!newestSummary?.analysisKey) {
+        throw new Error(
+          `missing newest reviewed summary in cache: ${JSON.stringify(windowResult)}`,
+        );
+      }
+      const rawAnalysis = await invoke("review_cache_get_analysis", {
+        analysisKey: newestSummary.analysisKey,
+        rulesVersion: COACH_REVIEW_RULES_VERSION,
+      });
+      const storedAnalysis = typeof rawAnalysis === "string" ? JSON.parse(rawAnalysis) : null;
+      if (!Number.isFinite(storedAnalysis?.analyzedAt)) {
+        throw new Error(`missing stored analysis timestamp: ${String(rawAnalysis)}`);
+      }
+      const beforeClickAt = Date.now();
+
+      const firstRow = await reachableStableCoordinates(
+        session,
+        "first reviewed game row",
+        `document.querySelector('[data-testid="coach-reviewed-game-row"]')`,
+      );
+      await clickAt(session, firstRow.x, firstRow.y);
+
+      await waitForRoute(
+        session,
+        "board route after opening reviewed game",
+        "return location.pathname === '/'",
+      );
+      const offerButton = await reachableStableCoordinates(
+        session,
+        "Show the review from offer button",
+        `document.querySelector('[data-testid="report-show-stored-review"]')`,
+      );
+      const preAcceptSnapshot = await readActiveTabTree(session);
+      if (preAcceptSnapshot.tree?.report?.inProgress === true) {
+        throw new Error("Review panel entered in-progress state before accepting stored review");
+      }
+      await clickAt(session, offerButton.x, offerButton.y);
+
+      await verifyReportPanelAssertions(session, {
+        timeoutMs: STORED_REVIEW_APPLY_TIMEOUT_MS,
+        everyMs: 200,
+        matchMoments: (rows) => rows.length > 0,
+        momentsError: "expected at least one key moment from stored review",
+      });
+
+      const appliedSnapshot = await waitFor(
+        "stored review persisted on active tab tree without in-progress analysis",
+        async () => {
+          const snapshot = await readActiveTabTree(session);
+          if (snapshot.tree?.report?.inProgress === true) {
+            throw new Error("Review panel unexpectedly started in-progress analysis");
+          }
+          return snapshot.tree?.report?.summary ? snapshot : false;
+        },
+        { timeoutMs: STORED_REVIEW_APPLY_TIMEOUT_MS, everyMs: 200 },
+      );
+      assertStoredReviewWithoutNewAnalysis({
+        treeReport: appliedSnapshot.tree?.report,
+        storedAnalyzedAt: storedAnalysis.analyzedAt,
+        beforeClickAt,
+      });
+      console.log(
+        `  .. stored review createdAt matched pre-click analyzedAt (${storedAnalysis.analyzedAt} <= ${beforeClickAt})`,
+      );
+    },
+  );
 }
 
 const TIMED_RUN_TIMEOUT_MS = 60_000;
@@ -10072,11 +10531,14 @@ async function main() {
       } finally {
         await progressSession.quit();
       }
-    } else if (fallbackEngineInstallOnly || gameReportOnly) {
+    } else if (fallbackEngineInstallOnly || gameReportOnly || coachReviewOnly) {
       const fallbackSession = await Session.open(APP_BINARY);
       try {
-        await verifyFallbackEngineInstall(fallbackSession, { screenshot: !gameReportOnly });
+        await verifyFallbackEngineInstall(fallbackSession, {
+          screenshot: fallbackEngineInstallOnly,
+        });
         if (gameReportOnly) await verifyGameReport(fallbackSession);
+        if (coachReviewOnly) await verifyCoachReview(fallbackSession);
       } finally {
         await fallbackSession.quit();
       }

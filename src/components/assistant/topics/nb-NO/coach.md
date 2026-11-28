@@ -1,0 +1,28 @@
+---
+id: coach
+title: Trener: dine partier og innsikt
+summary: Analyser egne partier automatisk i bakgrunnen med din lokale motor, følg mønstre på tvers av partier, og vis lagrede analyser uten å kjøre motoren på nytt.
+source: 615127ed3e529d0f
+---
+
+Åpne [[page:coach]] ({{label:SideBar.Coach}}) fra den festede lenken øverst eller fra programmenyen for å gå gjennom egne partier og se mønstre over tid. Alt kjøres lokalt med din egen sjakkmotor og blir værende på denne datamaskinen — ingenting sendes til noen KI-leverandør eller nettjeneste.
+
+Under {{label:Coach.YourGames.Title}} kombinerer Studio dine tilkoblede Lichess-, Chess.com- eller alias-kontoer fra [[page:accounts]] med spillernavn du legger inn med {{label:Coach.YourGames.AddName}}. Kontosamlinger og kontodatabaser tas med automatisk; andre samlinger eller databaser i biblioteket kan slås av og på som partikilder. Et parti regnes som ditt når nøyaktig én spiller samsvarer med et av navnene dine, og partier uten treff gir et varsel om å legge til et navn.
+
+Under {{label:Coach.Status.Title}} er bakgrunnsanalyse på som standard og går gjennom ett parti om gangen mens Studio er åpent:
+- Velg en lokal sjakkmotor på [[page:engines]] ({{label:SideBar.Engines}}) hvis ingen er installert ennå.
+- Bakgrunnsanalysen pauser automatisk mens du kjører en manuell partirapport. Du kan også bruke {{label:Coach.Status.Pause}} og {{label:Coach.Status.Resume}} når som helst.
+- Slå av automatisk analyse med [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), her eller under [[settings-category:analysis]].
+- Som standard analyserer Studio partier fra de siste 12 månedene, nyeste først. Slå på [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) for også å ta med eldre partier.
+
+Under {{label:Coach.Insights.Title}} kan du filtrere etter vindu (siste 30 partier, siste 100 partier eller siste 12 måneder), betenkningstid og farge for å se:
+- Samlet nøyaktighet og nøyaktighet per partifase (åpning, midtspill, sluttspill).
+- Feil per parti etter type og etter fase.
+- Hvor ofte partier har klokketider, kommer i tidsnød og har feil begått i tidsnød.
+- Hvor ofte du forlot repertoaret ditt først og de vanligste avvikspunktene.
+
+Det kreves minst 5 samsvarende analyserte partier før tall vises, og endringer sammenlignet med forrige vindu vises når begge vinduer har nok partier. Rating, vinnerrater og partiresultater vises ikke i Innsikt.
+
+Under {{label:Coach.Games.Title}} lister Studio opp inntil 50 av de nyeste analyserte partiene dine. Klikk på en rad for å åpne partiet på analysebrettet med fanen {{label:Board.Analysis.Report}} fremme.
+
+Når du åpner et parti der trekkene samsvarer med en lagret analyse, tilbyr {{label:Board.Analysis.Report}} knappen «Vis analysen fra …» ved siden av {{label:Board.Analysis.GenerateReport}}, slik at du kan se gjennomgangen umiddelbart uten å kjøre motoren igjen. Å ta i bruk en lagret analyse erstatter partiets enkle trekkmarkeringer på samme måte som en ny rapport, og kan angres.

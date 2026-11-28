@@ -1,0 +1,28 @@
+---
+id: coach
+title: Treinador: as suas partidas e tendências
+summary: Analise automaticamente as suas próprias partidas em segundo plano com o motor local, acompanhe indicadores entre partidas e abra análises guardadas sem voltar a analisar.
+source: 615127ed3e529d0f
+---
+
+Abra [[page:coach]] ({{label:SideBar.Coach}}) a partir da ligação fixada no cabeçalho ou do menu da aplicação para rever as suas próprias partidas e identificar padrões ao longo do tempo. Tudo funciona localmente com o seu próprio motor de xadrez e permanece neste computador — nada é enviado para fornecedores de IA nem para servidores online.
+
+Em {{label:Coach.YourGames.Title}}, o Studio combina as suas contas ligadas do Lichess, Chess.com ou pseudónimos em [[page:accounts]] com os nomes de jogador adicionados através de {{label:Coach.YourGames.AddName}}. As coleções e bases de dados das contas são incluídas automaticamente; qualquer outra coleção ou base de dados da biblioteca pode ser ativada ou desativada como fonte. Uma partida conta como sua quando exatamente um dos jogadores corresponde a um dos seus nomes, e as partidas sem correspondência mostram um aviso para adicionar outro nome.
+
+Em {{label:Coach.Status.Title}}, a análise em segundo plano está ativa por predefinição e analisa uma partida de cada vez enquanto o Studio estiver aberto:
+- Escolha um motor local em [[page:engines]] ({{label:SideBar.Engines}}) se ainda não tiver nenhum instalado.
+- A análise em segundo plano faz pausa automaticamente enquanto executa um relatório manual. Também pode usar {{label:Coach.Status.Pause}} e {{label:Coach.Status.Resume}} em qualquer altura.
+- Desative a análise automática com [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), aqui ou em [[settings-category:analysis]].
+- Por predefinição, o Studio analisa partidas dos últimos 12 meses, das mais recentes para as mais antigas. Ative [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) para incluir também partidas mais antigas.
+
+Em {{label:Coach.Insights.Title}}, filtre por janela (últimas 30 partidas, últimas 100 partidas ou últimos 12 meses), controlo de tempo e cor para ver:
+- Precisão global e precisão por fase da partida (abertura, meio-jogo e final).
+- Erros por partida por tipo e por fase.
+- Com que frequência as partidas têm tempos de relógio, entram em apuro de tempo e têm erros cometidos em apuro de tempo.
+- Com que frequência saiu primeiro do seu repertório e os pontos de desvio mais frequentes.
+
+São necessárias pelo menos 5 partidas analisadas correspondentes para apresentar números, e as alterações face à janela anterior aparecem quando ambas têm partidas suficientes. Classificações, taxas de vitória e resultados das partidas não são mostrados nas tendências.
+
+Em {{label:Coach.Games.Title}}, o Studio lista até 50 das suas partidas analisadas mais recentes. Clique numa linha para abrir a partida no tabuleiro de análise com o separador {{label:Board.Analysis.Report}} em primeiro plano.
+
+Sempre que abre uma partida cujos lances correspondem a uma análise guardada, {{label:Board.Analysis.Report}} oferece o botão «Mostrar a análise de …» junto a {{label:Board.Analysis.GenerateReport}} para ver a revisão de imediato sem voltar a executar o motor. Aplicar uma análise guardada substitui as marcas básicas de lances da partida tal como um novo relatório e pode ser anulado.

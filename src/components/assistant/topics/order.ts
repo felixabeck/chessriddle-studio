@@ -28,6 +28,7 @@ export const HELP_TOPIC_GROUPS = [
             { id: "play-against-engine", emoji: "🤺" },
             { id: "repertoires", emoji: "📖" },
             { id: "puzzles", emoji: "🧩" },
+            { id: "coach", emoji: "💬" },
         ],
     },
     {
