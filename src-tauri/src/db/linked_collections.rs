@@ -33,9 +33,6 @@ const MAX_REGISTRY_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const MAX_ACCOUNT_NAME_BYTES: usize = 64;
 const MAX_SELECTED_GAMES: usize = 1000;
 const MAX_PLAYER_NAME_BYTES: usize = 1024;
-const BACKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-const BACKUP_PAGE_STEP: i32 = 128;
-const BACKUP_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
 const MIGRATION_SOURCE_OWNER_RETRY: std::time::Duration = std::time::Duration::from_millis(25);
 const SOURCE_REBUILD_ATTEMPTS: usize = 3;
 
@@ -1460,7 +1457,7 @@ impl CollectionService {
         }
         // Copy through SQLite's online backup API. A raw copy of the database leaf would lose WAL.
         if !intent.archive_ready {
-            snapshot_database(source_target, &archive, cancellation)?;
+            super::bound_sqlite::backup_bound_database(source_target, &archive, cancellation)?;
         }
         migrations::validate_content(
             &mut *self.repository.connection(&archive, Some(cancellation))?,
@@ -3273,96 +3270,6 @@ fn rename_player_tags(bytes: &[u8], from: &str, to: &str) -> Result<Vec<u8>, Err
     Ok(result)
 }
 
-fn snapshot_database(
-    source: &DatabaseFileTarget,
-    destination: &DatabaseFileTarget,
-    cancellation: &CancellationToken,
-) -> Result<(), Error> {
-    use super::bound_sqlite::{BoundDatabase, SqliteMode};
-    let source_binding = BoundDatabase::acquire(source)?;
-    let destination_binding = BoundDatabase::acquire(destination)?;
-    let source_lifetime = source_binding.connection_lifetime()?;
-    let destination_lifetime = destination_binding.connection_lifetime()?;
-    let source_db = source_lifetime.wrap(
-        rusqlite::Connection::open_with_flags(
-            source_binding.uri(SqliteMode::ReadOnly)?,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|error| {
-            log::warn!("database archive open failed: {error}");
-            Error::Conflict("database archive could not be opened".into())
-        })?,
-    );
-    let destination_db = destination_lifetime.wrap(
-        rusqlite::Connection::open_with_flags(
-            destination_binding.uri(SqliteMode::ReadWrite)?,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|error| {
-            log::warn!("database archive open failed: {error}");
-            Error::Conflict("database archive could not be opened".into())
-        })?,
-    );
-    destination_db
-        .execute_batch("PRAGMA synchronous=FULL")
-        .map_err(|_| {
-            Error::Conflict("database snapshot durability could not be established".into())
-        })?;
-    let main = c"main";
-    // Both connections and their descriptor bindings outlive the backup handle. Every exit calls
-    // finish, including cancellation and a bounded busy timeout.
-    let backup = unsafe {
-        rusqlite::ffi::sqlite3_backup_init(
-            destination_db.handle(),
-            main.as_ptr(),
-            source_db.handle(),
-            main.as_ptr(),
-        )
-    };
-    if backup.is_null() {
-        return Err(Error::Conflict(
-            "database snapshot could not be started".into(),
-        ));
-    }
-    let deadline = std::time::Instant::now() + BACKUP_TIMEOUT;
-    let result = loop {
-        if cancellation.is_cancelled() {
-            break Err(Error::Cancellation);
-        }
-        let status = unsafe { rusqlite::ffi::sqlite3_backup_step(backup, BACKUP_PAGE_STEP) };
-        match status {
-            rusqlite::ffi::SQLITE_DONE => break Ok(()),
-            rusqlite::ffi::SQLITE_OK => {}
-            rusqlite::ffi::SQLITE_BUSY | rusqlite::ffi::SQLITE_LOCKED
-                if std::time::Instant::now() < deadline =>
-            {
-                std::thread::sleep(BACKUP_RETRY_INTERVAL)
-            }
-            _ => {
-                break Err(Error::Conflict(
-                    "database snapshot could not be completed".into(),
-                ))
-            }
-        }
-    };
-    let finished = unsafe { rusqlite::ffi::sqlite3_backup_finish(backup) };
-    result?;
-    if finished != rusqlite::ffi::SQLITE_OK {
-        return Err(Error::Conflict(
-            "database snapshot could not be completed".into(),
-        ));
-    }
-    destination_db
-        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
-        .map_err(|_| Error::Conflict("database snapshot could not be flushed".into()))?;
-    drop(destination_db);
-    drop(source_db);
-    drop(destination_binding);
-    drop(source_binding);
-    destination.parent().sync_all()?;
-    Ok(())
-}
-
 #[derive(QueryableByName)]
 struct MetadataRow {
     #[diesel(sql_type = Text)]
@@ -4283,7 +4190,7 @@ impl CollectionService {
                     self.save(&mut guard, registry)?;
                 }
                 drop(guard);
-                snapshot_database(&archive, &target, token)?;
+                super::bound_sqlite::backup_bound_database(&archive, &target, token)?;
                 migrations::validate_content(
                     &mut *self.repository.connection(&target, Some(token))?,
                 )?;

@@ -456,6 +456,7 @@ test("Coach Notebook section shows populated principles with focus and groups, a
                     counts: { principles: 3, lessons: 2, notes: 1 },
                     focusCount: 1,
                     groups: ["Calculation", "Endgame"],
+                    latestBackupDate: "2026-11-28",
                 },
             },
         },
@@ -581,6 +582,7 @@ test("Coach Notebook lessons tab renders board preview with move-numbered line a
                     counts: { principles: 3, lessons: 2, notes: 1 },
                     focusCount: 1,
                     groups: ["Endgame", "Middlegame"],
+                    latestBackupDate: "2026-11-28",
                 },
             },
         },
@@ -640,6 +642,7 @@ test("Analysis board More menu opens Save position to notebook dialog prefilled 
                     counts: { principles: 0, lessons: 1, notes: 0 },
                     focusCount: 0,
                     groups: ["Opening", "Endgame"],
+                    latestBackupDate: null,
                 },
             },
             notebook_create_entry: {
@@ -698,4 +701,103 @@ test("Analysis board More menu opens Save position to notebook dialog prefilled 
     await openLink.click();
     await expect(page).toHaveURL(/\/coach\?section=notebook&kind=lesson$/);
     await expect(page.getByTestId("notebook-tab-lesson")).toHaveAttribute("aria-selected", "true");
+});
+
+test("Coach Notebook menu shows Export as Markdown and the latest backup date", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "coach-page",
+        "Notebook menu snapshot is pinned in the desktop light project",
+    );
+
+    await mockScenario({
+        commands: {
+            notebook_list_entries: {
+                result: {
+                    entries: [],
+                    total: 0,
+                    counts: { principles: 0, lessons: 0, notes: 0 },
+                    focusCount: 0,
+                    groups: [],
+                    latestBackupDate: "2026-11-28",
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach?section=notebook");
+    await expect(page.getByTestId("notebook-menu-trigger")).toBeVisible();
+    await assertAccessible();
+
+    await page.getByTestId("notebook-menu-trigger").click();
+    const dropdown = page.getByTestId("notebook-menu-dropdown");
+    await expect(dropdown).toBeVisible();
+    await expect(page.getByTestId("notebook-menu-export")).toHaveText("Export as Markdown…");
+    await expect(page.getByTestId("notebook-menu-backup-date")).toContainText("Latest backup:");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+
+    await expect(page).toHaveScreenshot("coach-notebook-menu.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});
+
+test("Coach Notebook damaged state offers backup restore and start empty", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    await mockScenario({
+        commands: {
+            notebook_list_entries: {
+                error: "damaged",
+            },
+            notebook_damaged_status: {
+                result: {
+                    restorableBackupDate: "2026-11-27",
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach?section=notebook");
+
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    await expect(page.getByTestId("notebook-store-damaged")).toBeVisible();
+    await expect(page.getByTestId("notebook-recover-restore")).toContainText(
+        "Restore the backup from",
+    );
+    await expect(page.getByTestId("notebook-recover-empty")).toHaveText("Start an empty notebook");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-notebook-damaged.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
 });

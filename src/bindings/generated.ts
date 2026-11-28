@@ -1990,6 +1990,38 @@ async notebookDeleteEntry(id: string) : Promise<Result<null, NotebookError>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async notebookExportMarkdown() : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_export_markdown") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookDamagedStatus() : Promise<Result<NotebookDamagedStatus, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_damaged_status") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookRestoreBackup() : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_restore_backup") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookStartEmpty() : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_start_empty") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2543,6 +2575,10 @@ export type ModelList = { models: ModelInfo[];
  */
 truncated: boolean }
 export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos?: string | null; stamp?: string | null; linked?: LinkedGameLocator | null; id: number; fen: string; event: string; event_id: number; site: string; site_id: number; date?: string | null; time?: string | null; round?: string | null; white: string; white_id: number; white_elo?: number | null; black: string; black_id: number; black_elo?: number | null; result: Outcome; time_control?: string | null; eco?: string | null; ply_count?: number | null; moves: string }
+/**
+ * Recovery options inspected when the notebook store is in the `Damaged` state (N5).
+ */
+export type NotebookDamagedStatus = { restorableBackupDate: string | null }
 export type NotebookEntry = { id: string; kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; archived: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; createdAt: number; updatedAt: number }
 export type NotebookEntryKind = "principle" | "lesson" | "note"
 /**
@@ -2591,7 +2627,7 @@ export type NotebookError =
 "cancelled"
 export type NotebookKindCounts = { principles: number; lessons: number; notes: number }
 export type NotebookListQuery = { kind: NotebookEntryKind; includeArchived: boolean; search: string | null; limit: number; offset: number }
-export type NotebookListResult = { entries: NotebookEntry[]; total: number; counts: NotebookKindCounts; focusCount: number; groups: string[] }
+export type NotebookListResult = { entries: NotebookEntry[]; total: number; counts: NotebookKindCounts; focusCount: number; groups: string[]; latestBackupDate: string | null }
 /**
  * The novelty phase's outcome. `position` is the 0-based index into
  * [`GameAnalysis::positions`] of the first position absent from the reference database, never 0.

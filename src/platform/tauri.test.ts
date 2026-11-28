@@ -50,6 +50,10 @@ const mocks = vi.hoisted(() => ({
     notebookSetEntryArchived: vi.fn(),
     notebookSetPrincipleFocus: vi.fn(),
     notebookDeleteEntry: vi.fn(),
+    notebookExportMarkdown: vi.fn(),
+    notebookDamagedStatus: vi.fn(),
+    notebookRestoreBackup: vi.fn(),
+    notebookStartEmpty: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -396,6 +400,10 @@ test.each([
     "notebookSetEntryArchived",
     "notebookSetPrincipleFocus",
     "notebookDeleteEntry",
+    "notebookExportMarkdown",
+    "notebookDamagedStatus",
+    "notebookRestoreBackup",
+    "notebookStartEmpty",
 ] as const)("%s surfaces only the notebook's closed error vocabulary", async (command) => {
     const invoke = () => {
         switch (command) {
@@ -437,6 +445,14 @@ test.each([
                 return tauri.notebookSetPrincipleFocus("entry-1", true);
             case "notebookDeleteEntry":
                 return tauri.notebookDeleteEntry("entry-1");
+            case "notebookExportMarkdown":
+                return tauri.notebookExportMarkdown();
+            case "notebookDamagedStatus":
+                return tauri.notebookDamagedStatus();
+            case "notebookRestoreBackup":
+                return tauri.notebookRestoreBackup();
+            case "notebookStartEmpty":
+                return tauri.notebookStartEmpty();
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -617,6 +633,10 @@ vi.mock("@/bindings/generated", () => ({
         notebookSetEntryArchived: mocks.notebookSetEntryArchived,
         notebookSetPrincipleFocus: mocks.notebookSetPrincipleFocus,
         notebookDeleteEntry: mocks.notebookDeleteEntry,
+        notebookExportMarkdown: mocks.notebookExportMarkdown,
+        notebookDamagedStatus: mocks.notebookDamagedStatus,
+        notebookRestoreBackup: mocks.notebookRestoreBackup,
+        notebookStartEmpty: mocks.notebookStartEmpty,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,

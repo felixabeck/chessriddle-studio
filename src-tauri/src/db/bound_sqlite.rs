@@ -2844,6 +2844,110 @@ mod windows_vfs {
     }
 }
 
+const BACKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+const BACKUP_PAGE_STEP: i32 = 128;
+const BACKUP_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// Copies an already-open SQLite connection into `destination` via SQLite's online backup API
+/// with cancellation and durability sync.
+pub(crate) fn backup_connection_to_target(
+    source_db: &rusqlite::Connection,
+    destination: &DatabaseFileTarget,
+    cancellation: &tokio_util::sync::CancellationToken,
+) -> Result<(), Error> {
+    let destination_binding = BoundDatabase::acquire(destination)?;
+    let destination_lifetime = destination_binding.connection_lifetime()?;
+    let destination_db = destination_lifetime.wrap(
+        rusqlite::Connection::open_with_flags(
+            destination_binding.uri(SqliteMode::ReadWrite)?,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        )
+        .map_err(|error| {
+            log::warn!("database backup destination open failed: {error}");
+            Error::Conflict("database backup destination could not be opened".into())
+        })?,
+    );
+    destination_db
+        .execute_batch("PRAGMA synchronous=FULL")
+        .map_err(|_| {
+            Error::Conflict("database backup durability could not be established".into())
+        })?;
+    let main = c"main";
+    // Both connections and their descriptor bindings outlive the backup handle. Every exit calls
+    // finish, including cancellation and a bounded busy timeout.
+    let backup = unsafe {
+        ffi::sqlite3_backup_init(
+            destination_db.handle(),
+            main.as_ptr(),
+            source_db.handle(),
+            main.as_ptr(),
+        )
+    };
+    if backup.is_null() {
+        return Err(Error::Conflict(
+            "database backup could not be started".into(),
+        ));
+    }
+    let deadline = std::time::Instant::now() + BACKUP_TIMEOUT;
+    let result = loop {
+        if cancellation.is_cancelled() {
+            break Err(Error::Cancellation);
+        }
+        let status = unsafe { ffi::sqlite3_backup_step(backup, BACKUP_PAGE_STEP) };
+        match status {
+            ffi::SQLITE_DONE => break Ok(()),
+            ffi::SQLITE_OK => {}
+            ffi::SQLITE_BUSY | ffi::SQLITE_LOCKED if std::time::Instant::now() < deadline => {
+                std::thread::sleep(BACKUP_RETRY_INTERVAL)
+            }
+            _ => {
+                break Err(Error::Conflict(
+                    "database backup could not be completed".into(),
+                ))
+            }
+        }
+    };
+    let finished = unsafe { ffi::sqlite3_backup_finish(backup) };
+    result?;
+    if finished != ffi::SQLITE_OK {
+        return Err(Error::Conflict(
+            "database backup could not be completed".into(),
+        ));
+    }
+    destination_db
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .map_err(|_| Error::Conflict("database backup could not be flushed".into()))?;
+    drop(destination_db);
+    drop(destination_binding);
+    destination.parent().sync_all()?;
+    Ok(())
+}
+
+/// Copies a descriptor-bound SQLite database from `source` to `destination` via SQLite's online
+/// backup API with cancellation and durability sync.
+pub(crate) fn backup_bound_database(
+    source: &DatabaseFileTarget,
+    destination: &DatabaseFileTarget,
+    cancellation: &tokio_util::sync::CancellationToken,
+) -> Result<(), Error> {
+    let source_binding = BoundDatabase::acquire(source)?;
+    let source_lifetime = source_binding.connection_lifetime()?;
+    let source_db = source_lifetime.wrap(
+        rusqlite::Connection::open_with_flags(
+            source_binding.uri(SqliteMode::ReadOnly)?,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        )
+        .map_err(|error| {
+            log::warn!("database backup source open failed: {error}");
+            Error::Conflict("database backup source could not be opened".into())
+        })?,
+    );
+    let result = backup_connection_to_target(&source_db, destination, cancellation);
+    drop(source_db);
+    drop(source_binding);
+    result
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(unix)]

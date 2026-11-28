@@ -155,7 +155,7 @@ fn issue_pgn_export_destination_blocking(
     authority.with_mut(|authority| authority.create_pgn_export_destination(&path, display_name))?
 }
 
-async fn save_native_export(
+pub(crate) async fn save_native_export(
     app: &tauri::AppHandle,
     operations: &OperationRegistry,
     label: &'static str,
@@ -191,7 +191,7 @@ async fn save_native_export(
     .await
 }
 
-fn save_native_export_blocking(
+pub(crate) fn save_native_export_blocking(
     path: PathBuf,
     extension: String,
     bytes: Vec<u8>,

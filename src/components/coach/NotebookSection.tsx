@@ -5,6 +5,7 @@ import {
   Card,
   Group,
   Loader,
+  Menu,
   Stack,
   Switch,
   Tabs,
@@ -14,7 +15,7 @@ import {
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useAtom, useSetAtom, useStore as useJotaiStore } from "jotai";
-import { AlertCircle, Plus, Search, X } from "lucide-react";
+import { AlertCircle, Ellipsis, FileOutput, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -69,6 +70,22 @@ function formatNotebookSearchError(
   }
 }
 
+function formatBackupDate(isoDate: string, locale: string | undefined): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return isoDate;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  try {
+    return new Intl.DateTimeFormat(locale || undefined, {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(year, month - 1, day)));
+  } catch {
+    return isoDate;
+  }
+}
+
 export function NotebookSection({
   activeKind: kind,
   onKindChange: setKind,
@@ -78,7 +95,7 @@ export function NotebookSection({
   onKindChange: (next: NotebookEntryKind) => void;
   onNavigateToBoard?: () => void | Promise<unknown>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [showArchived, setShowArchived] = useAtom(coachNotebookShowArchivedAtom);
   const setTabs = useSetAtom(tabsAtom);
   const jotaiStore = useJotaiStore();
@@ -93,10 +110,15 @@ export function NotebookSection({
   });
   const [focusCount, setFocusCount] = useState(0);
   const [groups, setGroups] = useState<string[]>([]);
+  const [latestBackupDate, setLatestBackupDate] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [storeFatal, setStoreFatal] = useState<StoreFatalState | null>(null);
   const [listError, setListError] = useState<NotebookError | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [restorableBackupDate, setRestorableBackupDate] = useState<string | null>(null);
+  const [backupCheckFailed, setBackupCheckFailed] = useState(false);
+  const [recoveringAction, setRecoveringAction] = useState<"restore" | "empty" | null>(null);
 
   const [pendingEntryId, setPendingEntryId] = useState<string | null>(null);
   const [dialogState, setDialogState] = useState<
@@ -108,12 +130,14 @@ export function NotebookSection({
   const [deleting, setDeleting] = useState(false);
 
   const requestTokenRef = useRef(0);
+  const damagedStatusTokenRef = useRef(0);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       requestTokenRef.current += 1;
+      damagedStatusTokenRef.current += 1;
     };
   }, []);
 
@@ -164,6 +188,7 @@ export function NotebookSection({
         setCounts(result.counts);
         setFocusCount(result.focusCount);
         setGroups(result.groups);
+        setLatestBackupDate(result.latestBackupDate ?? null);
       } catch (error) {
         if (!mountedRef.current || requestTokenRef.current !== token) return;
         const code = notebookErrorCode(error);
@@ -187,6 +212,115 @@ export function NotebookSection({
   useEffect(() => {
     void fetchPage(0, false);
   }, [fetchPage, reloadNonce]);
+
+  const refreshDamagedStatus = useCallback(() => {
+    const token = ++damagedStatusTokenRef.current;
+    void tauri
+      .notebookDamagedStatus()
+      .then((status) => {
+        if (!mountedRef.current || damagedStatusTokenRef.current !== token) return;
+        setRestorableBackupDate(status.restorableBackupDate ?? null);
+        setBackupCheckFailed(false);
+      })
+      .catch((error) => {
+        if (!mountedRef.current || damagedStatusTokenRef.current !== token) return;
+        const code = notebookErrorCode(error);
+        if (code === "cancelled") return;
+        if (code === "unavailable" || code === "tooNew") {
+          setStoreFatal(code);
+          setRestorableBackupDate(null);
+          setBackupCheckFailed(false);
+          return;
+        }
+        setRestorableBackupDate(null);
+        setBackupCheckFailed(true);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (storeFatal !== "damaged") {
+      damagedStatusTokenRef.current += 1;
+      setRestorableBackupDate(null);
+      setBackupCheckFailed(false);
+      return;
+    }
+    refreshDamagedStatus();
+    return () => {
+      damagedStatusTokenRef.current += 1;
+    };
+  }, [refreshDamagedStatus, storeFatal]);
+
+  const handleExport = useCallback(async () => {
+    setExporting(true);
+    try {
+      await tauri.notebookExportMarkdown();
+      if (!mountedRef.current) return;
+      notifications.show({
+        color: "success",
+        message: t("Coach.Notebook.Export.Succeeded"),
+      });
+    } catch (error) {
+      if (!mountedRef.current) return;
+      const code = notebookErrorCode(error);
+      if (code === "cancelled") return;
+      if (isStoreFatalError(code)) {
+        setStoreFatal(code);
+      }
+      notifications.show({
+        color: "danger",
+        message: formatNotebookErrorMessage(t, code),
+      });
+    } finally {
+      if (mountedRef.current) {
+        setExporting(false);
+      }
+    }
+  }, [t]);
+
+  const handleRecover = useCallback(
+    async (action: "restore" | "empty") => {
+      setRecoveringAction(action);
+      try {
+        if (action === "restore") {
+          await tauri.notebookRestoreBackup();
+        } else {
+          await tauri.notebookStartEmpty();
+        }
+        if (!mountedRef.current) return;
+        setStoreFatal(null);
+        setRestorableBackupDate(null);
+        setBackupCheckFailed(false);
+        setReloadNonce((n) => n + 1);
+      } catch (error) {
+        if (!mountedRef.current) return;
+        const code = notebookErrorCode(error);
+        if (code === "cancelled") return;
+        if (code === "unavailable" || code === "tooNew") {
+          setStoreFatal(code);
+          setRestorableBackupDate(null);
+          setBackupCheckFailed(false);
+          return;
+        }
+        if (action === "restore" && code === "notFound") {
+          refreshDamagedStatus();
+          notifications.show({
+            color: "danger",
+            message: t("Coach.Notebook.Recovery.NoUsableBackup"),
+          });
+          return;
+        }
+        notifications.show({
+          color: "danger",
+          message: t("Coach.Notebook.Recovery.Failed"),
+        });
+      } finally {
+        if (mountedRef.current) {
+          setRecoveringAction(null);
+        }
+      }
+    },
+    [refreshDamagedStatus, t],
+  );
 
   const handleCardActionError = useCallback(
     (error: unknown) => {
@@ -302,15 +436,71 @@ export function NotebookSection({
           : "notebook-store-unavailable";
 
     return (
-      <Alert
-        color={storeFatal === "unavailable" ? "warning" : "danger"}
-        variant="light"
-        icon={<AlertCircle size="1rem" />}
-        title={t(titleKey)}
+      <Card
+        withBorder
+        radius="lg"
+        padding="lg"
+        className={classes.card}
+        role="alert"
         data-testid={testId}
       >
-        <Text size="sm">{t(bodyKey)}</Text>
-      </Alert>
+        <Stack gap="sm">
+          <Group gap="xs" wrap="nowrap">
+            <AlertCircle
+              size="1.125rem"
+              strokeWidth={2}
+              color={
+                storeFatal === "unavailable"
+                  ? "var(--mantine-color-warning-6)"
+                  : "var(--mantine-color-danger-6)"
+              }
+              aria-hidden
+            />
+            <Title order={2} size="h4">
+              {t(titleKey)}
+            </Title>
+          </Group>
+          <Text size="sm">{t(bodyKey)}</Text>
+          {storeFatal === "damaged" && (
+            <>
+              <Text size="xs" c="dimmed">
+                {t("Coach.Notebook.Recovery.KeptCopyHint")}
+              </Text>
+              {backupCheckFailed && (
+                <Text size="xs" c="dimmed" data-testid="notebook-backup-check-failed">
+                  {t("Coach.Notebook.Recovery.BackupCheckFailed")}
+                </Text>
+              )}
+              <Group gap="sm" wrap="wrap">
+                {restorableBackupDate && (
+                  <Button
+                    size="sm"
+                    variant="filled"
+                    loading={recoveringAction === "restore"}
+                    disabled={recoveringAction !== null}
+                    onClick={() => void handleRecover("restore")}
+                    data-testid="notebook-recover-restore"
+                  >
+                    {t("Coach.Notebook.Recovery.RestoreBackup", {
+                      date: formatBackupDate(restorableBackupDate, i18n?.language),
+                    })}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant={restorableBackupDate ? "default" : "filled"}
+                  loading={recoveringAction === "empty"}
+                  disabled={recoveringAction !== null}
+                  onClick={() => void handleRecover("empty")}
+                  data-testid="notebook-recover-empty"
+                >
+                  {t("Coach.Notebook.Recovery.StartEmpty")}
+                </Button>
+              </Group>
+            </>
+          )}
+        </Stack>
+      </Card>
     );
   }
 
@@ -440,6 +630,37 @@ export function NotebookSection({
                 >
                   {t("Coach.Notebook.Action.New")}
                 </Button>
+                <Menu position="bottom-end" withinPortal>
+                  <Menu.Target>
+                    <IconAction
+                      variant="default"
+                      size="lg"
+                      label={t("Coach.Notebook.Menu.Label")}
+                      disabled={exporting}
+                      data-testid="notebook-menu-trigger"
+                    >
+                      <Ellipsis size="1rem" strokeWidth={2} aria-hidden />
+                    </IconAction>
+                  </Menu.Target>
+                  <Menu.Dropdown data-testid="notebook-menu-dropdown">
+                    <Menu.Item
+                      leftSection={<FileOutput size="0.875rem" strokeWidth={2} aria-hidden />}
+                      disabled={exporting}
+                      onClick={() => void handleExport()}
+                      data-testid="notebook-menu-export"
+                    >
+                      {t("Coach.Notebook.Menu.Export")}
+                    </Menu.Item>
+                    <Menu.Divider />
+                    <Menu.Label data-testid="notebook-menu-backup-date">
+                      {latestBackupDate
+                        ? t("Coach.Notebook.Menu.LatestBackup", {
+                            date: formatBackupDate(latestBackupDate, i18n?.language),
+                          })
+                        : t("Coach.Notebook.Menu.NoBackupYet")}
+                    </Menu.Label>
+                  </Menu.Dropdown>
+                </Menu>
               </div>
             </div>
 

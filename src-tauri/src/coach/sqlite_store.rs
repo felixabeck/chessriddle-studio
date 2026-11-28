@@ -183,25 +183,29 @@ impl<T: Send + 'static> CoachSqliteStore<T> {
             .await;
     }
 
-    /// Runs a synchronous SQLite operation on [`BLOCKING_GATEWAY`] with lazy open,
-    /// shutdown cancellation, and consecutive-failure tracking.
-    pub(crate) async fn run<R, D, OpenFn, WorkFn>(
+    /// Runs a synchronous operation on [`BLOCKING_GATEWAY`] while holding the store's exclusive
+    /// lock so no SQLite statement can run concurrently (used for damaged-store inspection and
+    /// recovery).
+    pub(crate) async fn run_locked<R, D, F>(
         self: &Arc<Self>,
         operation_name: &'static str,
-        open: OpenFn,
-        work: WorkFn,
+        work: F,
     ) -> Result<R, StoreRunError<D>>
     where
         R: Send + 'static,
         D: Send + 'static,
-        OpenFn: FnOnce(&AppDataDir) -> OpenOutcome<T> + Send + 'static,
-        WorkFn: FnOnce(&mut T, &CancellationToken) -> Result<R, StoreOpError<D>> + Send + 'static,
+        F: FnOnce(&mut StoreInner<T>, &CancellationToken) -> Result<R, StoreRunError<D>>
+            + Send
+            + 'static,
     {
         let this = Arc::clone(self);
         let outcome = BLOCKING_GATEWAY
             .spawn_cancellable(self.shutdown.child_token(), move |cancel| {
-                let result = this.run_sync(cancel, operation_name, open, work);
-                Ok(result)
+                if cancel.is_cancelled() {
+                    return Ok(Err(StoreRunError::Cancelled));
+                }
+                let mut inner = this.lock_inner();
+                Ok(work(&mut inner, cancel))
             })
             .await;
 
@@ -218,103 +222,112 @@ impl<T: Send + 'static> CoachSqliteStore<T> {
         }
     }
 
-    fn run_sync<R, D, OpenFn, WorkFn>(
-        &self,
-        cancel: &CancellationToken,
+    /// Runs a synchronous SQLite operation on [`BLOCKING_GATEWAY`] with lazy open,
+    /// shutdown cancellation, and consecutive-failure tracking.
+    pub(crate) async fn run<R, D, OpenFn, WorkFn>(
+        self: &Arc<Self>,
         operation_name: &'static str,
         open: OpenFn,
         work: WorkFn,
     ) -> Result<R, StoreRunError<D>>
     where
-        OpenFn: FnOnce(&AppDataDir) -> OpenOutcome<T>,
-        WorkFn: FnOnce(&mut T, &CancellationToken) -> Result<R, StoreOpError<D>>,
+        R: Send + 'static,
+        D: Send + 'static,
+        OpenFn: FnOnce(&AppDataDir) -> OpenOutcome<T> + Send + 'static,
+        WorkFn: FnOnce(&mut T, &CancellationToken) -> Result<R, StoreOpError<D>> + Send + 'static,
     {
-        if cancel.is_cancelled() {
-            return Err(StoreRunError::Cancelled);
-        }
-        let mut inner = self.lock_inner();
-        if !inner.app_data_locked {
-            return Err(StoreRunError::Unavailable);
-        }
-        match inner.state {
-            StoreLifecycle::Ready => {}
-            StoreLifecycle::Unavailable => return Err(StoreRunError::Unavailable),
-            StoreLifecycle::Damaged => return Err(StoreRunError::Damaged),
-            StoreLifecycle::TooNew => return Err(StoreRunError::TooNew),
-        }
+        let log_label = self.log_label;
+        self.run_locked(operation_name, move |inner, cancel| {
+            run_sync_locked(log_label, inner, cancel, operation_name, open, work)
+        })
+        .await
+    }
+}
 
-        if inner.open.is_none() {
-            let open_outcome = match inner.app_data.as_ref() {
-                Some(app_data) => open(app_data),
-                None => OpenOutcome::Unavailable("app data directory not configured".into()),
-            };
-            match open_outcome {
-                OpenOutcome::Opened(opened) => {
-                    inner.open = Some(opened);
-                }
-                OpenOutcome::Unavailable(reason) => {
-                    log::warn!(
-                        "{}: closing store after open failure: {reason}",
-                        self.log_label
-                    );
-                    inner.state = StoreLifecycle::Unavailable;
-                    return Err(StoreRunError::Unavailable);
-                }
-                OpenOutcome::Damaged(reason) => {
-                    log::warn!("{}: store is damaged: {reason}", self.log_label);
-                    inner.state = StoreLifecycle::Damaged;
-                    return Err(StoreRunError::Damaged);
-                }
-                OpenOutcome::TooNew(reason) => {
-                    log::warn!("{}: store is too new: {reason}", self.log_label);
-                    inner.state = StoreLifecycle::TooNew;
-                    return Err(StoreRunError::TooNew);
-                }
-            }
-        }
+fn run_sync_locked<T, R, D, OpenFn, WorkFn>(
+    log_label: &'static str,
+    inner: &mut StoreInner<T>,
+    cancel: &CancellationToken,
+    operation_name: &'static str,
+    open: OpenFn,
+    work: WorkFn,
+) -> Result<R, StoreRunError<D>>
+where
+    OpenFn: FnOnce(&AppDataDir) -> OpenOutcome<T>,
+    WorkFn: FnOnce(&mut T, &CancellationToken) -> Result<R, StoreOpError<D>>,
+{
+    if !inner.app_data_locked {
+        return Err(StoreRunError::Unavailable);
+    }
+    match inner.state {
+        StoreLifecycle::Ready => {}
+        StoreLifecycle::Unavailable => return Err(StoreRunError::Unavailable),
+        StoreLifecycle::Damaged => return Err(StoreRunError::Damaged),
+        StoreLifecycle::TooNew => return Err(StoreRunError::TooNew),
+    }
 
-        let Some(open_state) = inner.open.as_mut() else {
-            inner.state = StoreLifecycle::Unavailable;
-            return Err(StoreRunError::Unavailable);
+    if inner.open.is_none() {
+        let open_outcome = match inner.app_data.as_ref() {
+            Some(app_data) => open(app_data),
+            None => OpenOutcome::Unavailable("app data directory not configured".into()),
         };
-
-        let result: Result<Result<R, D>, Error> =
-            sqlite_cancellation::with_sqlite_cancellation(cancel, || {
-                match work(open_state, cancel) {
-                    Ok(value) => Ok(Ok(value)),
-                    Err(StoreOpError::Domain(domain_err)) => Ok(Err(domain_err)),
-                    Err(StoreOpError::Cancelled) => Err(Error::Cancellation),
-                    Err(StoreOpError::Sqlite(err)) => Err(Error::Conflict(err.to_string())),
-                }
-            });
-
-        match result {
-            Ok(Ok(value)) => {
-                inner.consecutive_failures = 0;
-                Ok(value)
+        match open_outcome {
+            OpenOutcome::Opened(opened) => {
+                inner.open = Some(opened);
             }
-            Ok(Err(domain_err)) => Err(StoreRunError::Domain(domain_err)),
-            Err(Error::Cancellation) => Err(StoreRunError::Cancelled),
-            Err(error) => {
-                if cancel.is_cancelled() {
-                    return Err(StoreRunError::Cancelled);
-                }
+            OpenOutcome::Unavailable(reason) => {
+                log::warn!("{log_label}: closing store after open failure: {reason}");
+                inner.state = StoreLifecycle::Unavailable;
+                return Err(StoreRunError::Unavailable);
+            }
+            OpenOutcome::Damaged(reason) => {
+                log::warn!("{log_label}: store is damaged: {reason}");
+                inner.state = StoreLifecycle::Damaged;
+                return Err(StoreRunError::Damaged);
+            }
+            OpenOutcome::TooNew(reason) => {
+                log::warn!("{log_label}: store is too new: {reason}");
+                inner.state = StoreLifecycle::TooNew;
+                return Err(StoreRunError::TooNew);
+            }
+        }
+    }
+
+    let Some(open_state) = inner.open.as_mut() else {
+        inner.state = StoreLifecycle::Unavailable;
+        return Err(StoreRunError::Unavailable);
+    };
+
+    let result: Result<Result<R, D>, Error> =
+        sqlite_cancellation::with_sqlite_cancellation(cancel, || match work(open_state, cancel) {
+            Ok(value) => Ok(Ok(value)),
+            Err(StoreOpError::Domain(domain_err)) => Ok(Err(domain_err)),
+            Err(StoreOpError::Cancelled) => Err(Error::Cancellation),
+            Err(StoreOpError::Sqlite(err)) => Err(Error::Conflict(err.to_string())),
+        });
+
+    match result {
+        Ok(Ok(value)) => {
+            inner.consecutive_failures = 0;
+            Ok(value)
+        }
+        Ok(Err(domain_err)) => Err(StoreRunError::Domain(domain_err)),
+        Err(Error::Cancellation) => Err(StoreRunError::Cancelled),
+        Err(error) => {
+            if cancel.is_cancelled() {
+                return Err(StoreRunError::Cancelled);
+            }
+            log::warn!("{log_label}: statement failed ({operation_name}): {error}");
+            inner.consecutive_failures = inner.consecutive_failures.saturating_add(1);
+            if inner.consecutive_failures >= MAX_CONSECUTIVE_STORAGE_FAILURES {
                 log::warn!(
-                    "{}: statement failed ({operation_name}): {error}",
-                    self.log_label
+                    "{log_label}: closing store for the run after {} consecutive storage failures",
+                    inner.consecutive_failures
                 );
-                inner.consecutive_failures = inner.consecutive_failures.saturating_add(1);
-                if inner.consecutive_failures >= MAX_CONSECUTIVE_STORAGE_FAILURES {
-                    log::warn!(
-                        "{}: closing store for the run after {} consecutive storage failures",
-                        self.log_label,
-                        inner.consecutive_failures
-                    );
-                    inner.open = None;
-                    inner.state = StoreLifecycle::Unavailable;
-                }
-                Err(StoreRunError::Storage)
+                inner.open = None;
+                inner.state = StoreLifecycle::Unavailable;
             }
+            Err(StoreRunError::Storage)
         }
     }
 }
@@ -336,10 +349,11 @@ pub(crate) fn entry_exists(dir: &AuthorizedDir, file_name: &str) -> Result<bool,
     }
 }
 
-/// Opens a descriptor-bound SQLite read-write connection to `file_name` inside `dir`.
-pub(crate) fn open_bound_connection(
+/// Opens a descriptor-bound SQLite connection to `file_name` inside `dir` in `mode`.
+fn open_bound_connection(
     dir: &AuthorizedDir,
     file_name: &str,
+    mode: SqliteMode,
 ) -> Result<BoundConnection<Connection>, String> {
     let target = dir
         .database_target(OsStr::new(file_name))
@@ -350,28 +364,22 @@ pub(crate) fn open_bound_connection(
         .connection_lifetime()
         .map_err(|error| format!("connection lifetime failed: {error}"))?;
     let uri = binding
-        .uri(SqliteMode::ReadWrite)
+        .uri(mode)
         .map_err(|error| format!("bound database uri failed: {error}"))?;
-    let connection = Connection::open_with_flags(
-        uri,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI,
-    )
-    .map_err(|error| format!("sqlite open failed: {error}"))?;
+    let flags = match mode {
+        SqliteMode::ReadOnly => OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        SqliteMode::ReadWrite => OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI,
+    };
+    let connection = Connection::open_with_flags(uri, flags)
+        .map_err(|error| format!("sqlite open failed: {error}"))?;
     Ok(lifetime.wrap(connection))
 }
 
-/// Opens an existing SQLite file inside `dir`, checks `user_version`, runs
-/// `PRAGMA integrity_check(1)`, verifies all `required_tables` exist, and only then applies
-/// runtime pragmas so a damaged or too-new file is never written to.
-pub(crate) fn open_existing_and_validate(
-    dir: &AuthorizedDir,
-    file_name: &str,
+fn validate_schema_and_integrity(
+    connection: &Connection,
     expected_version: i32,
     required_tables: &[&str],
-) -> Result<BoundConnection<Connection>, OpenExistingError> {
-    let connection =
-        open_bound_connection(dir, file_name).map_err(OpenExistingError::OpenFailed)?;
-
+) -> Result<(), OpenExistingError> {
     let version: i32 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(|error| {
@@ -418,6 +426,37 @@ pub(crate) fn open_existing_and_validate(
         }
     }
 
+    Ok(())
+}
+
+/// Validates an existing SQLite file inside `dir` in read-only mode (version, integrity, required
+/// tables) and drops the connection immediately without writing to the file.
+pub(crate) fn validate_existing_readonly(
+    dir: &AuthorizedDir,
+    file_name: &str,
+    expected_version: i32,
+    required_tables: &[&str],
+) -> Result<(), OpenExistingError> {
+    let connection = open_bound_connection(dir, file_name, SqliteMode::ReadOnly)
+        .map_err(OpenExistingError::OpenFailed)?;
+    validate_schema_and_integrity(&connection, expected_version, required_tables)
+}
+
+/// Opens an existing SQLite file inside `dir`, checks `user_version`, runs
+/// `PRAGMA integrity_check(1)`, verifies all `required_tables` exist, and only then applies
+/// runtime pragmas so a damaged or too-new file is never written to by the app while still
+/// allowing SQLite hot-journal crash recovery on open.
+pub(crate) fn open_existing_and_validate(
+    dir: &AuthorizedDir,
+    file_name: &str,
+    expected_version: i32,
+    required_tables: &[&str],
+) -> Result<BoundConnection<Connection>, OpenExistingError> {
+    let connection = open_bound_connection(dir, file_name, SqliteMode::ReadWrite)
+        .map_err(OpenExistingError::OpenFailed)?;
+
+    validate_schema_and_integrity(&connection, expected_version, required_tables)?;
+
     connection
         .execute_batch(
             "PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; PRAGMA temp_store=FILE;",
@@ -443,7 +482,7 @@ pub(crate) fn create_fresh_database(
         .sync_all()
         .map_err(|error| format!("could not sync coach dir: {error}"))?;
 
-    let connection = open_bound_connection(dir, file_name)?;
+    let connection = open_bound_connection(dir, file_name, SqliteMode::ReadWrite)?;
     connection
         .execute_batch(schema_sql)
         .map_err(|error| format!("schema creation failed: {error}"))?;

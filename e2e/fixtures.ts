@@ -1452,6 +1452,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 counts: { principles: 0, lessons: 0, notes: 0 },
                 focusCount: 0,
                 groups: [],
+                latestBackupDate: null,
             },
         },
         notebook_create_entry: {
@@ -1523,6 +1524,10 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             },
         },
         notebook_delete_entry: { result: null },
+        notebook_export_markdown: { result: null },
+        notebook_damaged_status: { result: { restorableBackupDate: null } },
+        notebook_restore_backup: { result: null },
+        notebook_start_empty: { result: null },
         revoke_legacy_lichess_token: { result: "revoked" },
         cancel_native_read: { result: null },
         reconcile_startup_path_owners: { result: null },

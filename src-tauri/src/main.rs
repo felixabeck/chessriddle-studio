@@ -1896,7 +1896,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_update_entry,
             coach::notebook::notebook_set_entry_archived,
             coach::notebook::notebook_set_principle_focus,
-            coach::notebook::notebook_delete_entry
+            coach::notebook::notebook_delete_entry,
+            coach::notebook::notebook_export_markdown,
+            coach::notebook::notebook_damaged_status,
+            coach::notebook::notebook_restore_backup,
+            coach::notebook::notebook_start_empty
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -6520,6 +6524,22 @@ mod blocking_offload_scans {
             (
                 "notebook_delete_entry",
                 "deletes a notebook entry in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_export_markdown",
+                "exports notebook entries from app-owned Coach root (notebook.db3) via native save dialog; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_damaged_status",
+                "inspects restorable backups inside app-owned Coach root (backups/) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_restore_backup",
+                "restores a damaged notebook from app-owned Coach backups/ only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_start_empty",
+                "quarantines a damaged notebook and starts an empty one inside app-owned Coach root only; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (

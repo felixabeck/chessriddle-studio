@@ -23,6 +23,10 @@ const mocks = vi.hoisted(() => ({
   notebookSetEntryArchived: vi.fn(),
   notebookSetPrincipleFocus: vi.fn(),
   notebookDeleteEntry: vi.fn(),
+  notebookExportMarkdown: vi.fn(),
+  notebookDamagedStatus: vi.fn(),
+  notebookRestoreBackup: vi.fn(),
+  notebookStartEmpty: vi.fn(),
   createTab: vi.fn(),
 }));
 
@@ -44,6 +48,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, unknown>) =>
       params ? `${key}:${JSON.stringify(params)}` : key,
+    i18n: { language: "en-US" },
   }),
 }));
 
@@ -55,6 +60,10 @@ vi.mock("@/platform/tauri", () => ({
     notebookSetEntryArchived: mocks.notebookSetEntryArchived,
     notebookSetPrincipleFocus: mocks.notebookSetPrincipleFocus,
     notebookDeleteEntry: mocks.notebookDeleteEntry,
+    notebookExportMarkdown: mocks.notebookExportMarkdown,
+    notebookDamagedStatus: mocks.notebookDamagedStatus,
+    notebookRestoreBackup: mocks.notebookRestoreBackup,
+    notebookStartEmpty: mocks.notebookStartEmpty,
   },
 }));
 
@@ -102,6 +111,7 @@ function makeListResult(overrides: Partial<NotebookListResult> = {}): NotebookLi
     counts: { principles: 0, lessons: 0, notes: 0 },
     focusCount: 0,
     groups: [],
+    latestBackupDate: null,
     ...overrides,
   };
 }
@@ -157,6 +167,10 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   mocks.notebookListEntries.mockResolvedValue(makeListResult());
+  mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
+  mocks.notebookExportMarkdown.mockResolvedValue(undefined);
+  mocks.notebookRestoreBackup.mockResolvedValue(undefined);
+  mocks.notebookStartEmpty.mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -1098,5 +1112,329 @@ describe("NotebookSection states (N3, N7)", () => {
       orientation: "white",
       lineSan: ["Bd7", "a3", "Rc8"],
     });
+  });
+});
+
+describe("NotebookSection export, backup date, and recovery (N5, N7)", () => {
+  test("menu shows the newest backup date when available and NoBackupYet when none exists", async () => {
+    mocks.notebookListEntries.mockResolvedValueOnce(
+      makeListResult({ latestBackupDate: "2026-11-28" }),
+    );
+    await renderNotebook();
+
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-menu-trigger"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+
+    const backupLabel = document.querySelector('[data-testid="notebook-menu-backup-date"]');
+    expect(backupLabel?.textContent).toContain("Coach.Notebook.Menu.LatestBackup");
+    expect(backupLabel?.textContent).toContain("2026");
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+
+    mocks.notebookListEntries.mockResolvedValueOnce(makeListResult({ latestBackupDate: null }));
+    await renderNotebook();
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-menu-trigger"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+
+    const noBackupLabel = document.querySelector('[data-testid="notebook-menu-backup-date"]');
+    expect(noBackupLabel?.textContent).toBe("Coach.Notebook.Menu.NoBackupYet");
+  });
+
+  test("export is silent on cancelled, shows writeFailed notice on write failure, and store notice on read failure", async () => {
+    await renderNotebook();
+
+    // 1. Cancelled -> silent
+    mocks.notebookExportMarkdown.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-menu-trigger"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-menu-export"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notificationsShow).not.toHaveBeenCalled();
+
+    // 2. Write failure -> writeFailed notice
+    mocks.notebookExportMarkdown.mockRejectedValueOnce(new NotebookCommandError("writeFailed"));
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-menu-trigger"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-menu-export"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notificationsShow).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        color: "danger",
+        message: "Coach.Notebook.Error.WriteFailed",
+      }),
+    );
+
+    // 3. Read failure -> store's own notice (distinct from writeFailed)
+    mocks.notebookExportMarkdown.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-menu-trigger"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-menu-export"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notificationsShow).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        color: "danger",
+        message: "Coach.Notebook.Error.Storage",
+      }),
+    );
+  });
+
+  test("damaged state offers restore when a valid backup exists and reloads after restoring", async () => {
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    mocks.notebookDamagedStatus.mockResolvedValueOnce({ restorableBackupDate: "2026-11-27" });
+    await renderNotebook();
+
+    expect(host.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+    const restoreBtn = host.querySelector(
+      '[data-testid="notebook-recover-restore"]',
+    ) as HTMLButtonElement;
+    const emptyBtn = host.querySelector(
+      '[data-testid="notebook-recover-empty"]',
+    ) as HTMLButtonElement;
+    expect(restoreBtn).not.toBeNull();
+    expect(restoreBtn.textContent).toContain("Coach.Notebook.Recovery.RestoreBackup");
+    expect(emptyBtn).not.toBeNull();
+
+    // Next list after recovery succeeds with restored entry
+    mocks.notebookListEntries.mockResolvedValueOnce(
+      makeListResult({
+        entries: [makeEntry({ id: "restored-1", title: "Restored principle" })],
+        total: 1,
+        counts: { principles: 1, lessons: 0, notes: 0 },
+        latestBackupDate: "2026-11-27",
+      }),
+    );
+
+    await act(async () => {
+      restoreBtn.click();
+    });
+    await act(async () => {});
+
+    expect(mocks.notebookRestoreBackup).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[data-testid="notebook-store-damaged"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-entry-card-restored-1"]')).not.toBeNull();
+  });
+
+  test("damaged state without usable backup offers only Start empty, and failed recovery keeps damaged state with notice", async () => {
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    mocks.notebookDamagedStatus.mockResolvedValueOnce({ restorableBackupDate: null });
+    await renderNotebook();
+
+    expect(host.querySelector('[data-testid="notebook-recover-restore"]')).toBeNull();
+    const emptyBtn = host.querySelector(
+      '[data-testid="notebook-recover-empty"]',
+    ) as HTMLButtonElement;
+    expect(emptyBtn).not.toBeNull();
+
+    // Failed start_empty -> notice and stays in damaged state
+    mocks.notebookStartEmpty.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await act(async () => {
+      emptyBtn.click();
+    });
+    await act(async () => {});
+    expect(mocks.notificationsShow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        color: "danger",
+        message: "Coach.Notebook.Recovery.Failed",
+      }),
+    );
+    expect(host.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+
+    // Successful start_empty -> recovers to empty notebook
+    mocks.notebookStartEmpty.mockResolvedValueOnce(undefined);
+    mocks.notebookListEntries.mockResolvedValueOnce(makeListResult());
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-recover-empty"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-store-damaged"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-empty"]')).not.toBeNull();
+  });
+
+  test("tooNew state explains a newer Studio wrote the notebook and offers no recovery actions", async () => {
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("tooNew"));
+    await renderNotebook();
+
+    const alert = host.querySelector('[data-testid="notebook-store-too-new"]');
+    expect(alert).not.toBeNull();
+    expect(alert?.textContent).toContain("Coach.Notebook.StoreState.TooNewBody");
+    expect(host.querySelector('[data-testid="notebook-recover-restore"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-recover-empty"]')).toBeNull();
+    expect(mocks.notebookDamagedStatus).not.toHaveBeenCalled();
+  });
+
+  test("export shows success notice and moves to damaged/tooNew store state on fatal errors", async () => {
+    await renderNotebook();
+
+    // 1. Export succeeds -> success notice
+    mocks.notebookExportMarkdown.mockResolvedValueOnce(undefined);
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-menu-trigger"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-menu-export"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notificationsShow).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        color: "success",
+        message: "Coach.Notebook.Export.Succeeded",
+      }),
+    );
+
+    // 2. Export fails with damaged -> moves to damaged store state
+    mocks.notebookExportMarkdown.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-menu-trigger"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-menu-export"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+
+    // 3. Re-mount healthy, export fails with tooNew -> moves to tooNew store state
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await renderNotebook();
+    mocks.notebookExportMarkdown.mockRejectedValueOnce(new NotebookCommandError("tooNew"));
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-menu-trigger"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-menu-export"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-store-too-new"]')).not.toBeNull();
+  });
+
+  test("handleRecover handles notFound by refreshing status and moves to unavailable/tooNew on those errors", async () => {
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    mocks.notebookDamagedStatus.mockResolvedValueOnce({ restorableBackupDate: "2026-11-27" });
+    await renderNotebook();
+
+    // notFound from restore refreshes damaged status (now null) and shows NoUsableBackup notice
+    mocks.notebookRestoreBackup.mockRejectedValueOnce(new NotebookCommandError("notFound"));
+    mocks.notebookDamagedStatus.mockResolvedValueOnce({ restorableBackupDate: null });
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-recover-restore"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notificationsShow).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        color: "danger",
+        message: "Coach.Notebook.Recovery.NoUsableBackup",
+      }),
+    );
+    expect(host.querySelector('[data-testid="notebook-recover-restore"]')).toBeNull();
+
+    // unavailable from start_empty moves to unavailable store state
+    mocks.notebookStartEmpty.mockRejectedValueOnce(new NotebookCommandError("unavailable"));
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-recover-empty"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-store-unavailable"]')).not.toBeNull();
+  });
+
+  test("damagedStatus storage error shows quiet backup-check notice while Start empty stays available, and unavailable/tooNew transition state", async () => {
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    mocks.notebookDamagedStatus.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await renderNotebook();
+
+    expect(host.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-backup-check-failed"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-recover-restore"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-recover-empty"]')).not.toBeNull();
+
+    // damagedStatus returning tooNew transitions to tooNew
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    mocks.notebookDamagedStatus.mockRejectedValueOnce(new NotebookCommandError("tooNew"));
+    await renderNotebook();
+    expect(host.querySelector('[data-testid="notebook-store-too-new"]')).not.toBeNull();
+  });
+
+  test("stale damagedStatus response arriving after leaving damaged state is ignored", async () => {
+    let resolveFirstStatus!: (value: { restorableBackupDate: string | null }) => void;
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    mocks.notebookDamagedStatus.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveFirstStatus = resolve)),
+    );
+    await renderNotebook();
+
+    // Recover via start_empty while damagedStatus #1 is still in flight
+    mocks.notebookStartEmpty.mockResolvedValueOnce(undefined);
+    mocks.notebookListEntries.mockResolvedValueOnce(makeListResult());
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-recover-empty"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-empty"]')).not.toBeNull();
+
+    // Late resolution from stale damagedStatus #1 must not write a stale restorableBackupDate
+    await act(async () => {
+      resolveFirstStatus({ restorableBackupDate: "2026-11-27" });
+    });
+    await act(async () => {});
+
+    // Re-enter damaged while damagedStatus #2 is still pending: stale 2026-11-27 must NOT appear
+    mocks.notebookDamagedStatus.mockImplementationOnce(() => new Promise(() => {}));
+    mocks.notebookExportMarkdown.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-menu-trigger"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-menu-export"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-recover-restore"]')).toBeNull();
+
+    // Also verify a stale rejection (e.g. tooNew) arriving after leaving damaged is ignored
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    let rejectStaleStatus!: (reason?: unknown) => void;
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    mocks.notebookDamagedStatus.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (rejectStaleStatus = reject)),
+    );
+    await renderNotebook();
+
+    mocks.notebookStartEmpty.mockResolvedValueOnce(undefined);
+    mocks.notebookListEntries.mockResolvedValueOnce(makeListResult());
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-recover-empty"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-empty"]')).not.toBeNull();
+
+    await act(async () => {
+      rejectStaleStatus(new NotebookCommandError("tooNew"));
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-empty"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-store-too-new"]')).toBeNull();
   });
 });

@@ -254,6 +254,7 @@ beforeEach(() => {
     counts: { principles: 0, lessons: 0, notes: 0 },
     focusCount: 0,
     groups: [],
+    latestBackupDate: null,
   });
 });
 
