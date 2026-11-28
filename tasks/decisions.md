@@ -15971,3 +15971,85 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Feature growth ordered by Felix (2026-11-28, Coach platform MANDATE, lessons saved "straight from a board"), measured with the procedure of d-20261127-31. Reversal path: tighten `limits.largestLazy` and `limits.total` in `bundle-budgets.json` against a future smaller production measurement.
 * **Decided by:** Claude Code autonomously under full auto, build run coach-2a-notebook. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"84d8390096631e1ad0b6450d01a3a73ba60b3db5bfa93e6a3bfaedd24fd18e67","input_sha256":"a8b4228534566fda4aade0705261b904f3271753d376ff9d669c2e1e5b13c50d","kind":"mutation-receipt","operation":"5f9138bc3f17719525f23921a0ee3dab1f78d3300c37c0adea970f4d6a395cf5","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-25"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-26 — Where does the Coach notebook live?
+
+* **Question:** The Coach notebook (plan `tasks/plans/2026-11-28-coach-2a-notebook.md`, step 2a of the Coach platform) holds the user's own writing. Store it as plain files in the visible ChessFable folder, inside the review cache, or as its own file in application data?
+* **Governs:** -
+* **Chosen:** Its own SQLite file `notebook.db3` in the application-owned `coach` root in application data (beside the review cache `reviews.db3`, apart from it), with daily backups in `coach/backups/` and a Markdown export at any time.
+* **Rejected:** Inside the review cache (the cache may be thrown away and recreated; the notebook may not). Plain files in the visible Studio folder (Felix was told "plain files in your Studio folder"; application data follows `d-20261125-23`, keeps the development and release builds apart and stays under the instance lock; export and daily backups answer the wish behind that sentence).
+* **Reason:** Agent decision D1 of the reviewed plan, delegated by Felix ("decide everything that comes up on your own", 2026-11-28). Reversal path: move the file's root; the format stays.
+* **Decided by:** Claude Code autonomously under full auto, build run coach-2a-notebook (plan D1). · **Superseded-by:** -
+
+### d-20261128-27 — Does Studio repair a damaged notebook by itself?
+
+* **Question:** When `notebook.db3` cannot be opened or fails its integrity check, should Studio repair or recreate it automatically?
+* **Governs:** -
+* **Chosen:** No. The store enters *damaged*, leaves the file untouched and the page offers two actions: restore the newest backup that passes the checks, or start an empty notebook. Both move the damaged file aside as `notebook.damaged-<yyyymmdd-hhmmss>.db3`, which Studio never deletes.
+* **Rejected:** Automatic recreation (the review cache's policy; it would lose the user's writing); automatic restore of the newest backup (silently discards the writing since that backup).
+* **Reason:** Agent decision D2 of the reviewed plan. Reversal path: add an automatic step before the two actions; the damaged-copy naming stays.
+* **Decided by:** Claude Code autonomously under full auto, build run coach-2a-notebook (plan D2). · **Superseded-by:** -
+
+### d-20261128-28 — Which kinds of notebook entries ship in step 2a?
+
+* **Question:** Felix accepted structured entries with kinds (principle, lesson, game takeaway, plan item, session note, free note). Which kinds does step 2a build?
+* **Governs:** -
+* **Chosen:** Three: principle, lesson, note. Game notes and takeaways need the link to a game and arrive in step 2b; plan items and session notes in step 2c.
+* **Rejected:** All kinds at once (2b and 2c need the game link and the plan first).
+* **Reason:** Agent decision D3 of the reviewed plan. Reversal path: the kind column is free text in schema version 1; later kinds add values and UI without a migration.
+* **Decided by:** Claude Code autonomously under full auto, build run coach-2a-notebook (plan D3). · **Superseded-by:** -
+
+### d-20261128-29 — What is the body of a notebook entry?
+
+* **Question:** Rich text, Markdown, or plain text?
+* **Governs:** -
+* **Chosen:** Plain text with the light markup the Guide already renders (paragraphs, `- ` and `1. ` lists, bold, italic, inline code), rendered by the Guide's shared parser without its link targets; never interpreted as HTML.
+* **Rejected:** Rich text (a second editor and an HTML surface); full Markdown (a second renderer).
+* **Reason:** Agent decision D4 of the reviewed plan: one renderer, no HTML, exportable as written. Reversal path: widen the shared parser; stored text stays valid.
+* **Decided by:** Claude Code autonomously under full auto, build run coach-2a-notebook (plan D4). · **Superseded-by:** -
+
+### d-20261128-30 — How many principles can be in focus?
+
+* **Question:** Felix accepted "about three" principles in focus. Hard limit, soft hint, or both?
+* **Governs:** -
+* **Chosen:** At most five in focus (a sixth is refused with `focusLimit` and its own message); with more than three in focus a quiet hint recommends about three. Archiving a principle takes it out of focus.
+* **Rejected:** Exactly three as a hard limit (too rigid for "about three"); no limit (the focus loses its meaning).
+* **Reason:** Agent decision D5 of the reviewed plan. Reversal path: change `MAX_FOCUS_PRINCIPLES` and the hint threshold.
+* **Decided by:** Claude Code autonomously under full auto, build run coach-2a-notebook (plan D5). · **Superseded-by:** -
+
+### d-20261128-31 — How are notebook entries grouped?
+
+* **Question:** Tags, nested folders, or one level of groups?
+* **Governs:** -
+* **Chosen:** One level of grouping by a free label per entry, with the groups in use offered as suggestions; ungrouped entries first.
+* **Rejected:** Tags and nested folders (not part of this task; Felix's own document has one level of headings).
+* **Reason:** Agent decision D6 of the reviewed plan. Reversal path: the group column can become a tag list later.
+* **Decided by:** Claude Code autonomously under full auto, build run coach-2a-notebook (plan D6). · **Superseded-by:** -
+
+### d-20261128-32 — Does saving a lesson from a board change the game?
+
+* **Question:** "Save position to notebook…" on the analysis board: should it annotate the game or mark the tab unsaved?
+* **Governs:** -
+* **Chosen:** No. Saving stores the lesson only; nothing in the game changes and the tab is not marked unsaved.
+* **Rejected:** Writing a comment or marker into the game (a surprise edit to the user's game).
+* **Reason:** Agent decision D7 of the reviewed plan. Reversal path: add an optional game comment later.
+* **Decided by:** Claude Code autonomously under full auto, build run coach-2a-notebook (plan D7). · **Superseded-by:** -
+
+### d-20261128-33 — Does the notebook ship with content?
+
+* **Question:** Sample principles, lessons or groups in a new notebook?
+* **Governs:** -
+* **Chosen:** No. The notebook ships empty; the empty state explains the three kinds and offers the first entry.
+* **Rejected:** Built-in principles or groups (Felix: "I just want to offer the platform to do this").
+* **Reason:** Agent decision D8 of the reviewed plan, from the MANDATE. Reversal path: none needed; content can be added by import in step 5.
+* **Decided by:** Claude Code autonomously under full auto, build run coach-2a-notebook (plan D8). · **Superseded-by:** -
+
+### d-20261128-34 — How are notebook backups handled?
+
+* **Question:** Backup dialog, manual restore, or automatic backups?
+* **Governs:** -
+* **Chosen:** Automatic and without a dialog: the first validated write of a local day copies the notebook to `coach/backups/notebook-<yyyymmdd>.db3`, the newest seven are kept, the Notebook menu shows the newest date, and a damaged notebook offers the two recovery actions.
+* **Rejected:** Restoring over a healthy notebook and managing backup files by hand (unmandated, more failure paths).
+* **Reason:** Agent decision D9 of the reviewed plan. Reversal path: add a restore action for a healthy notebook later; the backup files and names stay.
+* **Decided by:** Claude Code autonomously under full auto, build run coach-2a-notebook (plan D9). · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":80,"effect_sha256":"631446016032afbcf98b8707a32069390053331a4a0c81b323baf9d745aa7c1c","input_sha256":"39b0585b190af40a468fd7b3b576bcc3c1a722e346d9531f523aa2fd29de5e47","kind":"mutation-receipt","operation":"a956932c4b18e74e282e4da7d05b49a7212bf24b19572be2ed3a895aec8d3997","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-26","d-20261128-27","d-20261128-28","d-20261128-29","d-20261128-30","d-20261128-31","d-20261128-32","d-20261128-33","d-20261128-34"],"target":"decisions-ledger","v":1} -->
