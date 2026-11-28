@@ -15881,3 +15881,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The Game Review and the Coach must never disagree on the user's side. Reversal path: pass only the session names to `resolveUserSide` again.
 * **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"33640013e2290e63b5131e0443d46ed2e7bd524c8b380a57db637eba6d8f3974","input_sha256":"db3c51304243c24ecdc06ed7dff8398149d8090c1a63f9682a46c48729afac6c","kind":"mutation-receipt","operation":"274edb5360bea6b4193425e69c5f02148645cdeb34732fad688f8ea01c822368","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-19"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-20 — Do the Coach insights show ratings or results?
+
+* **Question:** Should the Coach page show ratings, results or a win rate?
+* **Governs:** -
+* **Chosen:** D9: no; the page leads with what the user controls (accuracy, mistakes, time, repertoire). Results stay in the databases.
+* **Rejected:** A rating chart or win rate on the front page.
+* **Reason:** MANDATE 7 (Felix: "As you recommend." to process before results). Reversal path: add a results section; the summaries already hold the result.
+* **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 7, 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"3dc30094b4f15a1fe72630b421a6be1d8090c2a57d0a27cda7e692c3f4b7f508","input_sha256":"37a41eb94dd81be83759c14bc5bd348966c00971e90e47b5377d7a396db32e9f","kind":"mutation-receipt","operation":"2f19badd3f011efbe4d7a604e461a17571e72d1c1725e6fe48baad560fdcfc46","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-20"],"target":"decisions-ledger","v":1} -->
