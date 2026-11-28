@@ -1200,8 +1200,10 @@ async fn content_validation_metadata_returns_during_active_scan_and_only_one_of_
     for permit in held {
         permit.await.unwrap().unwrap();
     }
-    // Cancels active and queued scans, all on the registries used by the app.
-    for (_, app, _, _) in &cases {
+    // Cancels active and queued scans, all on the registries used by the app. The
+    // queued scans' registries are sealed first: sealing the active scan's registry
+    // ends it and frees SCAN_SLOT, and a queued scan still uncancelled would take it.
+    for (_, app, _, _) in cases.iter().skip(1).chain(cases.iter().take(1)) {
         app.state::<AppState>()
             .operations
             .seal_and_request_cancellation()
