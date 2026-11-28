@@ -318,6 +318,7 @@ function createPersistedTreeSchema() {
         diagram: z.literal(true).optional(),
         // A wrong-typed marker is dropped, never a reason to refuse the node or the tree.
         reportLine: z.literal(true).optional().catch(undefined),
+        reportMark: z.number().int().min(0).max(MAX_NAG).optional().catch(undefined),
         unsure: z.literal(true).optional().catch(undefined),
         reviewMark: z.literal(true).optional().catch(undefined),
     });

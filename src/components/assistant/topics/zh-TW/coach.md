@@ -2,7 +2,7 @@
 id: coach
 title: 教練：你的對局與洞察
 summary: 使用本地引擎在背景自動覆盤自己的對局，掌握跨對局統計洞察，並在不重新分析的情況下直接開啟已儲存的覆盤。
-source: 615127ed3e529d0f
+source: 895353619e48ecbb
 ---
 
 從頂部固定連結或應用程式選單開啟 [[page:coach]] ({{label:SideBar.Coach}})，即可覆盤自己的對局並追蹤多局之間的規律。這裡的一切都在本地使用你自己的西洋棋引擎執行，並全數保留在這台電腦上——不會向任何 AI 服務商或線上伺服器傳送任何資料。
@@ -25,4 +25,4 @@ source: 615127ed3e529d0f
 
 在 {{label:Coach.Games.Title}} 下，Studio 會列出最多 50 局最新覆盤的對局。點擊任一列即可在分析棋盤上開啟該對局，並將 {{label:Board.Analysis.Report}} 分頁帶到前景。
 
-當你開啟一局著法與已儲存覆盤相符的對局時，{{label:Board.Analysis.Report}} 會在 {{label:Board.Analysis.GenerateReport}} 旁提供「顯示 … 的覆盤」按鈕，不必重新執行引擎就能立即檢視覆盤。套用已儲存的覆盤會像新產生的報告一樣替換對局原本的基礎著法標記，而且可以復原。
+當你開啟一局著法與已儲存覆盤相符的對局時，{{label:Board.Analysis.Report}} 會在 {{label:Board.Analysis.GenerateReport}} 旁提供「顯示 … 的覆盤」按鈕，不必重新執行引擎就能立即檢視覆盤。套用已儲存的覆盤會像新產生的報告一樣，依你在 [[setting:review-marks]] 中的選擇寫入著法標記，而且可以復原。

@@ -91,6 +91,13 @@ export interface TreeNode {
      */
     reportLine?: true;
     /**
+     * NAG code of the move-quality mark a game report wrote on this move, so a later report can
+     * tell its own marks from the user's. Only valid while it is the move's one move-quality
+     * mark; a user edit of that mark removes it. Session and tab storage only: never written to
+     * PGN, so every mark of a saved and reopened game counts as the user's.
+     */
+    reportMark?: number;
+    /**
      * Move flagged for review during a scoresheet photo import. Session and tab storage only:
      * never written to PGN, and only active while `scoresheetReview` is present.
      */

@@ -2,7 +2,12 @@ import { act, Profiler } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createStore, Provider, type PrimitiveAtom } from "jotai";
-import { activeUserReportsAtom, enginesAtom, referenceDbAtom } from "@/state/atoms";
+import {
+  activeUserReportsAtom,
+  enginesAtom,
+  referenceDbAtom,
+  reportSettingsAtom,
+} from "@/state/atoms";
 
 import ReportModal from "./ReportModal";
 import { getMainLine } from "@/utils/chess";
@@ -161,11 +166,15 @@ vi.mock("@mantine/core", () => ({
     value,
     onChange,
     error,
+    label,
+    description,
   }: {
     data: (string | { value: string; label: string })[];
     value?: string;
     onChange?: (value: string) => void;
     error?: React.ReactNode;
+    label?: React.ReactNode;
+    description?: React.ReactNode;
   }) => {
     const options = data.map((option) =>
       typeof option === "string" ? { value: option, label: option } : option,
@@ -175,13 +184,18 @@ vi.mock("@mantine/core", () => ({
     }
     return (
       <>
-        <select value={value} onChange={(event) => onChange?.(event.currentTarget.value)}>
+        <select
+          value={value}
+          onChange={(event) => onChange?.(event.currentTarget.value)}
+          aria-label={typeof label === "string" ? label : undefined}
+        >
           {options.map((item) => (
             <option key={item.value} value={item.value}>
               {item.label}
             </option>
           ))}
         </select>
+        {description ? <span data-select-description>{description}</span> : null}
         {error ? <span role="alert">{error}</span> : null}
       </>
     );
@@ -430,6 +444,14 @@ test("switching report go mode resets Depth to 20 and Time to 500 without mutati
   expect(previousGoMode).toEqual({ t: "Time", c: 500 });
 });
 
+function marksSelect() {
+  return host.querySelector('select[aria-label="Board.Analysis.MarkMoves"]') as HTMLSelectElement;
+}
+
+function marksEffect() {
+  return marksSelect().parentElement!.querySelector("[data-select-description]")!.textContent;
+}
+
 function storeSettings(settings: Record<string, unknown>) {
   localStorage.setItem(
     "report-settings",
@@ -477,7 +499,7 @@ test("an unchanged linked reference publishes the analysis and the novelty after
       operationId: "report_tab-id_operation-uuid",
       engine: "Stockfish",
       goMode: { t: "Time", c: 500 },
-      marks: true,
+      marks: "unmarked",
       lines: true,
     }),
   );
@@ -997,7 +1019,7 @@ test("hydrates missing goMode with the default while preserving the selected eng
   );
   expect(JSON.parse(localStorage.getItem("report-settings")!)).toEqual({
     novelty: false,
-    marks: true,
+    marks: "unmarked",
     variations: true,
     goMode: { t: "Time", c: 500 },
     engine: "engine-id",
@@ -1265,16 +1287,13 @@ test("an old stored settings object with reversed and without marks loads and su
   );
   mocks.analyzeGame.mockResolvedValue(completedAnalysis);
   await renderReportModal();
-  expect(
-    (host.querySelector('input[aria-label="Board.Analysis.MarkMoves"]') as HTMLInputElement)
-      .checked,
-  ).toBe(true);
+  expect(marksSelect().value).toBe("unmarked");
   await act(async () => host.querySelector("button")!.click());
   expect(mocks.analyzeGame).toHaveBeenCalledOnce();
   expect(mocks.analyzeGame.mock.calls[0][5]).not.toHaveProperty("reversed");
   expect(analysisPublished).toHaveBeenCalledWith(
     completedAnalysis,
-    expect.objectContaining({ marks: true, goMode: { t: "Depth", c: 12 } }),
+    expect.objectContaining({ marks: "unmarked", goMode: { t: "Depth", c: 12 } }),
   );
   expect(JSON.parse(localStorage.getItem("report-settings")!)).not.toHaveProperty("reversed");
 });
@@ -1415,4 +1434,70 @@ test("activeUserReportsAtom decrements exactly once on tab close and survives an
   // Late settlement after close must not decrement a second time.
   await act(async () => running.resolve(completedAnalysis));
   expect(atomStore.get(activeUserReportsAtom)).toBe(1);
+});
+
+test.each([
+  { stored: true, mode: "unmarked" },
+  { stored: false, mode: "none" },
+  { stored: "all", mode: "all" },
+  { stored: "sometimes", mode: "unmarked" },
+] as const)(
+  "a stored marks value $stored shows as $mode, runs with it and is stored as it",
+  async ({ stored, mode }) => {
+    storeSettings({ marks: stored });
+    mocks.analyzeGame.mockResolvedValue(completedAnalysis);
+    await renderReportModal();
+    expect(marksSelect().value).toBe(mode);
+    expect(Array.from(marksSelect().options, (option) => option.value)).toEqual([
+      "unmarked",
+      "all",
+      "none",
+    ]);
+
+    await act(async () => host.querySelector("button")!.click());
+    expect(analysisPublished).toHaveBeenCalledWith(
+      completedAnalysis,
+      expect.objectContaining({ marks: mode }),
+    );
+    expect(JSON.parse(localStorage.getItem("report-settings")!).marks).toBe(mode);
+  },
+);
+
+test("choosing another marks option explains it, runs the report with it and stores it", async () => {
+  storeSettings({ marks: "unmarked" });
+  mocks.analyzeGame.mockResolvedValue(completedAnalysis);
+  await renderReportModal();
+  expect(marksEffect()).toBe("Board.Analysis.MarkMoves.Desc.Unmarked");
+
+  await act(async () => {
+    marksSelect().value = "none";
+    marksSelect().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(marksSelect().value).toBe("none");
+  expect(marksEffect()).toBe("Board.Analysis.MarkMoves.Desc.None");
+  // The dialog stores its choices when the report starts, like its other fields.
+  expect(JSON.parse(localStorage.getItem("report-settings")!).marks).toBe("unmarked");
+
+  await act(async () => {
+    marksSelect().value = "all";
+    marksSelect().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(marksEffect()).toBe("Board.Analysis.MarkMoves.Desc.All");
+  await act(async () => host.querySelector("button")!.click());
+  expect(analysisPublished).toHaveBeenCalledWith(
+    completedAnalysis,
+    expect.objectContaining({ marks: "all" }),
+  );
+  expect(JSON.parse(localStorage.getItem("report-settings")!).marks).toBe("all");
+  expect(atomStore.get(reportSettingsAtom).marks).toBe("all");
+});
+
+test("a marks choice made in Settings while the dialog is mounted shows in the dialog", async () => {
+  storeSettings({ marks: "unmarked" });
+  await renderReportModal();
+  expect(marksSelect().value).toBe("unmarked");
+  await act(async () => {
+    atomStore.set(reportSettingsAtom, (current) => ({ ...current, marks: "none" }));
+  });
+  expect(marksSelect().value).toBe("none");
 });

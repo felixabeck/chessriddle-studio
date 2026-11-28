@@ -95,7 +95,7 @@ function applyReport(store: ReturnType<typeof storeWithMoves>, createdAt = 1) {
         fingerprint: reportRootFingerprint(root.fen, getMainLine(root)),
         engine: "Stockfish",
         goMode: { t: "Depth", c: 12 },
-        marks: true,
+        marks: "all",
         lines: true,
         createdAt,
     });

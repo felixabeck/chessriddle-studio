@@ -2,7 +2,7 @@
 id: coach
 title: Treinador: as suas partidas e tendências
 summary: Analise automaticamente as suas próprias partidas em segundo plano com o motor local, acompanhe indicadores entre partidas e abra análises guardadas sem voltar a analisar.
-source: 615127ed3e529d0f
+source: 895353619e48ecbb
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) a partir da ligação fixada no cabeçalho ou do menu da aplicação para rever as suas próprias partidas e identificar padrões ao longo do tempo. Tudo funciona localmente com o seu próprio motor de xadrez e permanece neste computador — nada é enviado para fornecedores de IA nem para servidores online.
@@ -25,4 +25,4 @@ São necessárias pelo menos 5 partidas analisadas correspondentes para apresent
 
 Em {{label:Coach.Games.Title}}, o Studio lista até 50 das suas partidas analisadas mais recentes. Clique numa linha para abrir a partida no tabuleiro de análise com o separador {{label:Board.Analysis.Report}} em primeiro plano.
 
-Sempre que abre uma partida cujos lances correspondem a uma análise guardada, {{label:Board.Analysis.Report}} oferece o botão «Mostrar a análise de …» junto a {{label:Board.Analysis.GenerateReport}} para ver a revisão de imediato sem voltar a executar o motor. Aplicar uma análise guardada substitui as marcas básicas de lances da partida tal como um novo relatório e pode ser anulado.
+Sempre que abre uma partida cujos lances correspondem a uma análise guardada, {{label:Board.Analysis.Report}} oferece o botão «Mostrar a análise de …» junto a {{label:Board.Analysis.GenerateReport}} para ver a revisão de imediato sem voltar a executar o motor. Aplicar uma análise guardada escreve os sinais de lances de acordo com a sua escolha em [[setting:review-marks]], tal como um novo relatório, e pode ser anulado.

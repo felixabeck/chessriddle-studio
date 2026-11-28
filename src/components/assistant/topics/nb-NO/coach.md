@@ -2,7 +2,7 @@
 id: coach
 title: Trener: dine partier og innsikt
 summary: Analyser egne partier automatisk i bakgrunnen med din lokale motor, følg mønstre på tvers av partier, og vis lagrede analyser uten å kjøre motoren på nytt.
-source: 615127ed3e529d0f
+source: 895353619e48ecbb
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) fra den festede lenken øverst eller fra programmenyen for å gå gjennom egne partier og se mønstre over tid. Alt kjøres lokalt med din egen sjakkmotor og blir værende på denne datamaskinen — ingenting sendes til noen KI-leverandør eller nettjeneste.
@@ -25,4 +25,4 @@ Det kreves minst 5 samsvarende analyserte partier før tall vises, og endringer 
 
 Under {{label:Coach.Games.Title}} lister Studio opp inntil 50 av de nyeste analyserte partiene dine. Klikk på en rad for å åpne partiet på analysebrettet med fanen {{label:Board.Analysis.Report}} fremme.
 
-Når du åpner et parti der trekkene samsvarer med en lagret analyse, tilbyr {{label:Board.Analysis.Report}} knappen «Vis analysen fra …» ved siden av {{label:Board.Analysis.GenerateReport}}, slik at du kan se gjennomgangen umiddelbart uten å kjøre motoren igjen. Å ta i bruk en lagret analyse erstatter partiets enkle trekkmarkeringer på samme måte som en ny rapport, og kan angres.
+Når du åpner et parti der trekkene samsvarer med en lagret analyse, tilbyr {{label:Board.Analysis.Report}} knappen «Vis analysen fra …» ved siden av {{label:Board.Analysis.GenerateReport}}, slik at du kan se gjennomgangen umiddelbart uten å kjøre motoren igjen. Å ta i bruk en lagret analyse skriver trekktegn slik du har valgt i [[setting:review-marks]], på samme måte som en ny rapport, og kan angres.

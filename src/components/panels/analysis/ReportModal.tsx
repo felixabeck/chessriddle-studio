@@ -19,7 +19,13 @@ import {
   reportSettingsAtom,
 } from "@/state/atoms";
 import { currentCollectionDatabase, useCollectionCurrency } from "@/state/linkedCollections";
-import { defaultReportSettings, isReportGoMode, pickReportEngine } from "@/state/reportSettings";
+import {
+  defaultReportSettings,
+  isReportGoMode,
+  isReportMarksMode,
+  pickReportEngine,
+  type ReportMarksMode,
+} from "@/state/reportSettings";
 import {
   captureReportOwner,
   isReportOwnerCurrent,
@@ -32,7 +38,20 @@ import type { LocalEngine } from "@/utils/engines";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import { reviewMarksOptions } from "@/components/settings/reviewMarksOptions";
 import { reportEngineFailure } from "./engineFailure";
+
+/** What the chosen marks option does to the game, shown under the drop-down. */
+function reviewMarksEffect(t: (key: string) => string, mode: ReportMarksMode): string {
+  switch (mode) {
+    case "unmarked":
+      return t("Board.Analysis.MarkMoves.Desc.Unmarked");
+    case "all":
+      return t("Board.Analysis.MarkMoves.Desc.All");
+    case "none":
+      return t("Board.Analysis.MarkMoves.Desc.None");
+  }
+}
 
 /** One notice for a report that finished with gaps, or none. */
 function notifyReportGaps(
@@ -343,10 +362,17 @@ function ReportModal({
             }}
           />
 
-          <Checkbox
+          <Select
+            allowDeselect={false}
             label={t("Board.Analysis.MarkMoves")}
-            description={t("Board.Analysis.MarkMoves.Desc")}
-            {...form.getInputProps("marks", { type: "checkbox" })}
+            description={reviewMarksEffect(t, form.values.marks)}
+            // The effect follows the choice, so it reads below it.
+            inputWrapperOrder={["label", "input", "description", "error"]}
+            data={reviewMarksOptions(t)}
+            value={form.values.marks}
+            onChange={(next) => {
+              if (isReportMarksMode(next)) form.setFieldValue("marks", next);
+            }}
           />
 
           <Checkbox

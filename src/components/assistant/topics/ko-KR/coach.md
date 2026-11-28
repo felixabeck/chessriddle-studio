@@ -2,7 +2,7 @@
 id: coach
 title: 코치: 내 대국과 인사이트
 summary: 로컬 엔진으로 내 대국을 백그라운드에서 자동 분석하고, 여러 대국의 추세를 확인하며, 저장된 분석을 다시 계산하지 않고 바로 불러옵니다.
-source: 615127ed3e529d0f
+source: 895353619e48ecbb
 ---
 
 상단 고정 링크나 앱 메뉴에서 [[page:coach]] ({{label:SideBar.Coach}})를 열어 내 대국을 분석하고 여러 대국에 걸친 패턴을 확인하세요. 모든 작업은 로컬 체스 엔진으로 이 컴퓨터에서만 실행되며, AI 공급자나 온라인 서버로 아무것도 전송되지 않습니다.
@@ -25,4 +25,4 @@ source: 615127ed3e529d0f
 
 {{label:Coach.Games.Title}}에는 가장 최근에 분석된 대국 최대 50국이 표시됩니다. 행을 클릭하면 {{label:Board.Analysis.Report}} 탭이 열린 상태로 분석 보드에서 대국이 열립니다.
 
-저장된 분석과 수순이 일치하는 대국을 열면 {{label:Board.Analysis.Report}}의 {{label:Board.Analysis.GenerateReport}} 옆에 «… 분석 보기» 버튼이 나타나 엔진을 다시 실행하지 않고도 바로 결과를 볼 수 있습니다. 저장된 분석을 적용하면 새로 생성한 리포트와 마찬가지로 대국의 기본 수 평가 기호가 교체되며 실행 취소할 수 있습니다.
+저장된 분석과 수순이 일치하는 대국을 열면 {{label:Board.Analysis.Report}}의 {{label:Board.Analysis.GenerateReport}} 옆에 «… 분석 보기» 버튼이 나타나 엔진을 다시 실행하지 않고도 바로 결과를 볼 수 있습니다. 저장된 분석을 적용하면 새로 생성한 리포트와 마찬가지로 [[setting:review-marks]]에서 고른 대로 수 표시를 쓰며 실행 취소할 수 있습니다.

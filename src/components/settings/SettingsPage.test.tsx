@@ -14,6 +14,7 @@ import {
   fileWorkspaceAtom,
   fileWorkspaceDisplayNameAtom,
   materialDisplayAtom,
+  reportSettingsAtom,
   moveHighlightAtom,
   practiceGradingAtom,
   practiceNewPerSessionAtom,
@@ -337,6 +338,35 @@ test("the material display select offers Off and stores none", async () => {
   });
   expect(atoms.get(materialDisplayAtom)).toBe("none");
   expect(localStorage.getItem("material-display")).toBe(JSON.stringify("none"));
+});
+
+test("the review marks select offers the three choices and stores the choice with the report settings", async () => {
+  const others = {
+    novelty: false,
+    variations: false,
+    goMode: { t: "Depth", c: 16 },
+    engine: "engine-9",
+  };
+  // The on/off switch stored before the choice existed: on becomes the default choice.
+  localStorage.setItem("report-settings", JSON.stringify({ ...others, marks: true }));
+  const { atoms, host } = await renderSettingsPage();
+  const row = host.querySelector<HTMLElement>('[data-setting-id="review-marks"]')!;
+  expect(row.closest('[data-settings-section="gameReview"]')).not.toBeNull();
+  await pickSelectOption(row, "Settings.ReviewMarks", {
+    initial: "Settings.ReviewMarks.Unmarked",
+    options: [
+      "Settings.ReviewMarks.Unmarked",
+      "Settings.ReviewMarks.All",
+      "Settings.ReviewMarks.None",
+    ],
+    choice: "Settings.ReviewMarks.None",
+  });
+  // One stored value: the report dialog and "Show the review from …" read this same atom and key.
+  expect(atoms.get(reportSettingsAtom)).toEqual({ ...others, marks: "none" });
+  expect(JSON.parse(localStorage.getItem("report-settings")!)).toEqual({
+    ...others,
+    marks: "none",
+  });
 });
 
 test("the default panel select offers the four board panels and stores the choice", async () => {

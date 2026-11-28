@@ -2,7 +2,7 @@
 id: game-report
 title: 對局覆盤與報告
 summary: 使用本機引擎分析對局，檢視準確度、評估與用時圖表、開局與開局庫提示，以及棋盤上的關鍵時刻。
-source: d1a4339820f36de2
+source: 45fa4eb933c21f37
 ---
 
 對局報告會以本機西洋棋引擎分析主變中的每一步棋，並將結果整理成引導式的對局覆盤。
@@ -12,7 +12,7 @@ source: d1a4339820f36de2
 在 {{label:Board.Analysis.GenerateReport}} 對話方塊中：
 - 選擇一個本機 {{label:Common.Engine}}。若尚未安裝，請前往 [[page:engines]] 新增。
 - 設定每步棋的搜尋限制（深度、時間或節點數）。
-- 開啟 {{label:Board.Analysis.MarkMoves}}，以着法品質符號（`!!`、`!`、`!?`、`?!`、`?`、`??`）標記着法。
+- 在 {{label:Board.Analysis.MarkMoves}} 中選擇主線上的哪些着法獲得着法品質符號（`!!`、`!`、`!?`、`?!`、`?`、`??`）：{{label:Settings.ReviewMarks.Unmarked}} 保留你自己加上的標記，{{label:Settings.ReviewMarks.All}} 也會替換它們，{{label:Settings.ReviewMarks.None}} 不寫入任何標記。評估在任何情況下都會儲存。同一選項也在 [[setting:review-marks]] 中，並且在顯示已儲存的覆盤時同樣適用。着法品質列、圖表和 {{label:Board.Analysis.Report.KeyMoments}} 顯示對局中已有的標記；覆盤沒有寫入的標記不會出現在那裡。
 - 開啟 {{label:Board.Analysis.ShowVariations}}，將較佳着法的變着加入棋譜記號中。
 - 開啟 {{label:Board.Analysis.AnnotateNovelties}}，將離開參考資料庫的第一步棋標記為 `N`。此選項需在 [[page:library]] 中選取已就緒的參考資料庫。
 - 點擊 {{label:Board.Analysis.Analyze}} 開始分析。

@@ -1,7 +1,9 @@
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { getDefaultStore } from "jotai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { reportSettingsAtom } from "@/state/atoms";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { tabStorage } from "@/state/store/tabStorage";
 import {
@@ -59,6 +61,7 @@ const mocks = vi.hoisted(() => ({
   },
   reportSettings: {
     novelty: false,
+    marks: "unmarked" as "unmarked" | "all" | "none",
     variations: true,
     goMode: { t: "Time" as const, c: 500 },
     engine: "engine-id",
@@ -477,6 +480,7 @@ beforeEach(() => {
   mocks.language = "en-US";
   mocks.reviewCacheGetAnalysis.mockResolvedValue(null);
   mocks.reviewCacheReportInvalid.mockResolvedValue(null);
+  getDefaultStore().set(reportSettingsAtom, mocks.reportSettings);
   mocks.reportingMode = false;
   mocks.progressId = undefined;
   mocks.progress.finished = false;
@@ -1125,6 +1129,42 @@ test("O10: offers a stored review when the cache has one at the current rules ve
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
   expect(host.querySelector('[data-testid="report-provenance"]')).not.toBeNull();
 });
+
+test.each([
+  // The stored review calls 1.e4 a blunder (NAG 4); the user's own mark is `!` (NAG 1).
+  { marks: "unmarked", own: [1], free: [4] },
+  { marks: "all", own: [4], free: [4] },
+  { marks: "none", own: [1], free: [] },
+] as const)(
+  "O10: showing a stored review follows the stored marks choice $marks",
+  async ({ marks, own, free }) => {
+    getDefaultStore().set(reportSettingsAtom, { ...mocks.reportSettings, marks });
+    mocks.reviewCacheGetAnalysis.mockResolvedValue(makeStoredAnalysisJson(2));
+    const show = async () => {
+      await waitForAssertion(() => {
+        expect(host.querySelector('[data-testid="report-show-stored-review"]')).not.toBeNull();
+      });
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>('[data-testid="report-show-stored-review"]')!.click(),
+      );
+    };
+
+    await renderPanel();
+    await show();
+    expect(store.getState().root.children[0].nags).toEqual(free);
+    expect(store.getState().root.children[0].score?.value).toEqual({ type: "cp", value: -70 });
+
+    // The same game with the user's own mark on the move: undo the review, mark, show again.
+    await act(async () => {
+      store.getState().undo();
+      store.getState().goToMove([0]);
+      store.getState().setAnnotation("!");
+    });
+    await show();
+    expect(store.getState().root.children[0].nags).toEqual(own);
+    expect(store.getState().report.summary?.engine).toBe("Stockfish 17");
+  },
+);
 
 test("O10: no stored review shows no offer and logs nothing", async () => {
   mocks.reviewCacheGetAnalysis.mockResolvedValue(null);

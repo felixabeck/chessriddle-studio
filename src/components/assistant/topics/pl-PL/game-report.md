@@ -2,7 +2,7 @@
 id: game-report
 title: Przegląd partii i raport
 summary: Przeanalizuj partię lokalnym silnikiem, aby zobaczyć dokładność, wykresy oceny i czasu, informacje o debiucie i repertuarze oraz kluczowe momenty na szachownicy.
-source: d1a4339820f36de2
+source: 45fa4eb933c21f37
 ---
 
 Raport partii analizuje każdy ruch wariantu głównego lokalnym silnikiem szachowym i zamienia wyniki w przejrzysty przegląd partii.
@@ -12,7 +12,7 @@ Aby wygenerować raport, otwórz partię na szachownicy analizy, przełącz się
 W oknie {{label:Board.Analysis.GenerateReport}}:
 - Wybierz lokalny {{label:Common.Engine}}. Jeśli żaden nie jest zainstalowany, dodaj go w [[page:engines]].
 - Ustaw limit przeszukiwania na ruch (głębokość, czas lub węzły).
-- Włącz {{label:Board.Analysis.MarkMoves}}, aby oznaczyć ruchy symbolami jakości (`!!`, `!`, `!?`, `?!`, `?`, `??`).
+- W polu {{label:Board.Analysis.MarkMoves}} wybierz, które ruchy linii głównej otrzymują symbole jakości (`!!`, `!`, `!?`, `?!`, `?`, `??`): {{label:Settings.ReviewMarks.Unmarked}} zostawia twoje własne znaki, {{label:Settings.ReviewMarks.All}} zastępuje także je, a {{label:Settings.ReviewMarks.None}} nie zapisuje żadnych znaków. Oceny są zapisywane w każdym przypadku. Ten sam wybór znajduje się w [[setting:review-marks]] i obowiązuje także wtedy, gdy wyświetlasz zapisaną analizę. Wiersze jakości ruchów, wykres i {{label:Board.Analysis.Report.KeyMoments}} pokazują znaki, które są w partii; znak, którego przegląd nie zapisał, tam się nie pojawia.
 - Włącz {{label:Board.Analysis.ShowVariations}}, aby wstawić lepsze warianty do zapisu partii.
 - Włącz {{label:Board.Analysis.AnnotateNovelties}}, aby oznaczyć symbolem `N` pierwszy ruch opuszczający Twoją bazę referencyjną. Ta opcja wymaga gotowej bazy referencyjnej wybranej w [[page:library]].
 - Kliknij {{label:Board.Analysis.Analyze}}, aby rozpocząć.

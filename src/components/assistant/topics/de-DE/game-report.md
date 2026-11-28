@@ -2,7 +2,7 @@
 id: game-report
 title: Partieauswertung und Bericht
 summary: Eine Partie mit einer lokalen Engine analysieren, um Genauigkeit, Bewertungs- und Zeitdiagramme, Eröffnungs- und Repertoirehinweise sowie Schlüsselmomente auf dem Brett zu prüfen.
-source: d1a4339820f36de2
+source: 45fa4eb933c21f37
 ---
 
 Der Partiebericht analysiert jeden Zug der Hauptvariante mit einer lokalen Schach-Engine und fasst die Ergebnisse zu einer geführten Partieauswertung zusammen.
@@ -12,7 +12,7 @@ Um einen Bericht zu erstellen, öffne eine Partie auf dem Analysebrett, wechsle 
 Im Dialog {{label:Board.Analysis.GenerateReport}}:
 - Wähle eine lokale {{label:Common.Engine}}. Falls keine installiert ist, füge unter [[page:engines]] eine hinzu.
 - Lege das Suchlimit pro Zug fest (Tiefe, Zeit oder Knoten).
-- Aktiviere {{label:Board.Analysis.MarkMoves}}, um Züge mit Qualitätssymbolen (`!!`, `!`, `!?`, `?!`, `?`, `??`) zu versehen.
+- Wähle unter {{label:Board.Analysis.MarkMoves}}, welche Züge der Hauptvariante Qualitätssymbole (`!!`, `!`, `!?`, `?!`, `?`, `??`) erhalten: {{label:Settings.ReviewMarks.Unmarked}} lässt deine eigenen Zeichen stehen, {{label:Settings.ReviewMarks.All}} ersetzt auch sie, und {{label:Settings.ReviewMarks.None}} schreibt keine Zeichen. Die Bewertungen werden in jedem Fall gespeichert. Dieselbe Auswahl steht in [[setting:review-marks]] und gilt auch, wenn du eine gespeicherte Analyse anzeigst. Die Zugqualitätszeilen, das Diagramm und {{label:Board.Analysis.Report.KeyMoments}} zeigen die Zeichen, die in der Partie stehen; ein Zeichen, das die Analyse nicht geschrieben hat, erscheint dort nicht.
 - Aktiviere {{label:Board.Analysis.ShowVariations}}, um bessere Zugvarianten in die Notation einzufügen.
 - Aktiviere {{label:Board.Analysis.AnnotateNovelties}}, um den ersten Zug mit `N` zu markieren, der deine Referenzdatenbank verlässt. Diese Option erfordert eine bereite Referenzdatenbank, die in [[page:library]] ausgewählt ist.
 - Klicke zum Starten auf {{label:Board.Analysis.Analyze}}.

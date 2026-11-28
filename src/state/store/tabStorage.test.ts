@@ -3283,6 +3283,48 @@ test("a wrong-typed report-line marker is dropped without losing the node or the
     expect(read.root.children[0].reportLine).toBeUndefined();
 });
 
+test("the marker of a mark a report wrote survives a seed/read round trip", () => {
+    const tree = treeWith((state) => {
+        const move = createNode({
+            fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+            move: parseUci("d2d4")!,
+            san: "d4",
+            halfMoves: 1,
+        });
+        move.nags = [4];
+        move.reportMark = 4;
+        state.root.children.push(move);
+    });
+    storage.seed("report-mark", tree);
+    const read = storage.read("report-mark")?.state as typeof tree;
+    expect(read.root.children[0].nags).toEqual([4]);
+    expect(read.root.children[0].reportMark).toBe(4);
+});
+
+test.each(["??", true, -1, 256, 1.5, null])(
+    "a malformed report-mark marker %s is dropped without losing the move or its mark",
+    (marker) => {
+        const tree = structuredClone(defaultTree()) as unknown as {
+            root: Record<string, unknown> & { children: Record<string, unknown>[] };
+        };
+        const move = createNode({
+            fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+            move: parseUci("d2d4")!,
+            san: "d4",
+            halfMoves: 1,
+        }) as unknown as Record<string, unknown>;
+        move.nags = [4];
+        move.reportMark = marker;
+        tree.root.children.push(move);
+        sessionStorage.setItem("wrong-report-mark", JSON.stringify(tree));
+        const read = storage.read("wrong-report-mark")?.state as ReturnType<typeof defaultTree>;
+        expect(read.root.children).toHaveLength(1);
+        expect(read.root.children[0].nags).toEqual([4]);
+        // Without the marker the mark counts as the user's: a later report leaves it alone.
+        expect(read.root.children[0].reportMark).toBeUndefined();
+    },
+);
+
 test("report summary review facts survive a seed/read round trip", () => {
     const summaryWithFacts = {
         ...storedSummary,

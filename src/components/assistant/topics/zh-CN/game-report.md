@@ -2,7 +2,7 @@
 id: game-report
 title: 对局复盘与报告
 summary: 使用本地引擎分析对局，查看准确率、评估与用时图表、开局与开局库提示，以及棋盘上的关键时刻。
-source: d1a4339820f36de2
+source: 45fa4eb933c21f37
 ---
 
 对局报告会使用本地国际象棋引擎分析主变中的每一步棋，并将结果整理为引导式对局复盘。
@@ -12,7 +12,7 @@ source: d1a4339820f36de2
 在 {{label:Board.Analysis.GenerateReport}} 对话框中：
 - 选择一个本地 {{label:Common.Engine}}。如果尚未安装引擎，可在 [[page:engines]] 中添加。
 - 设置每步棋的搜索限制（深度、时间或节点数）。
-- 开启 {{label:Board.Analysis.MarkMoves}}，用着法质量符号（`!!`、`!`、`!?`、`?!`、`?`、`??`）标注着法。
+- 在 {{label:Board.Analysis.MarkMoves}} 中选择主线上的哪些着法获得着法质量符号（`!!`、`!`、`!?`、`?!`、`?`、`??`）：{{label:Settings.ReviewMarks.Unmarked}} 保留你自己添加的标记，{{label:Settings.ReviewMarks.All}} 也会替换它们，{{label:Settings.ReviewMarks.None}} 不写入任何标记。评估在任何情况下都会保存。同一选项也在 [[setting:review-marks]] 中，并且在显示已保存的复盘时同样适用。着法质量行、图表和 {{label:Board.Analysis.Report.KeyMoments}} 显示对局中已有的标记；复盘没有写入的标记不会出现在那里。
 - 开启 {{label:Board.Analysis.ShowVariations}}，在棋谱中插入更佳着法的变着。
 - 开启 {{label:Board.Analysis.AnnotateNovelties}}，用 `N` 标出离开参考数据库的第一步棋。此选项需要在 [[page:library]] 中选择已准备好的参考数据库。
 - 点击 {{label:Board.Analysis.Analyze}} 开始分析。

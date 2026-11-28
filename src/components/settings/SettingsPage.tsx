@@ -106,6 +106,7 @@ import { DrawingKeybinds } from "./DrawingKeybinds";
 import PercentagePreferenceSlider from "./PercentagePreferenceSlider";
 import PiecesSelect from "./PiecesSelect";
 import RepertoireMinGamesSetting from "./RepertoireMinGamesSetting";
+import ReviewMarksSetting from "./ReviewMarksSetting";
 import { WorkspaceDirectorySetting } from "./WorkspaceDirectorySetting";
 import shellClasses from "../common/SidebarTabsPage.module.css";
 import classes from "./SettingsPage.module.css";
@@ -372,6 +373,7 @@ export default function Page() {
         />
       ),
       "auto-save": () => <SettingsSwitch atom={autoSaveAtom} />,
+      "review-marks": () => <ReviewMarksSetting />,
       "background-review-enabled": () => <SettingsSwitch atom={backgroundReviewEnabledAtom} />,
       "background-review-include-older": () => (
         <SettingsSwitch atom={backgroundReviewIncludeOlderAtom} />

@@ -2,7 +2,7 @@
 id: coach
 title: 教练：你的对局与洞察
 summary: 使用本地引擎在后台自动复盘自己的对局，查看跨对局统计洞察，并在不重新分析的情况下直接打开已保存的复盘。
-source: 615127ed3e529d0f
+source: 895353619e48ecbb
 ---
 
 通过顶部固定链接或应用菜单打开 [[page:coach]] ({{label:SideBar.Coach}})，即可复盘自己的对局并追踪多局之间的规律。所有分析都在本地使用你自己的国际象棋引擎运行，并全部保留在这台电脑上——不会向任何 AI 服务商或在线服务器发送数据。
@@ -25,4 +25,4 @@ source: 615127ed3e529d0f
 
 在 {{label:Coach.Games.Title}} 下，Studio 会列出最多 50 局最新复盘的对局。点击任意一行即可在分析棋盘上打开该对局，并直接切到 {{label:Board.Analysis.Report}} 标签页。
 
-当你打开一局着法与已保存复盘匹配的对局时，{{label:Board.Analysis.Report}} 会在 {{label:Board.Analysis.GenerateReport}} 旁提供“显示 … 的复盘”按钮，无需重新运行引擎即可立即查看结果。应用已保存的复盘会像新生成的报告一样替换对局原有的基础着法标记，并且支持撤销。
+当你打开一局着法与已保存复盘匹配的对局时，{{label:Board.Analysis.Report}} 会在 {{label:Board.Analysis.GenerateReport}} 旁提供“显示 … 的复盘”按钮，无需重新运行引擎即可立即查看结果。应用已保存的复盘会像新生成的报告一样，按你在 [[setting:review-marks]] 中的选择写入着法标记，并且支持撤销。

@@ -19,6 +19,7 @@ import {
   coachExplainRequestFamily,
   matchesReviewFocus,
   reportModalOpenFamily,
+  reportSettingsAtom,
   reviewFocusFamily,
 } from "@/state/atoms";
 import { assistantAvailableAtom } from "@/state/coachAvailability";
@@ -291,12 +292,14 @@ function ReportPanel() {
       fingerprint: activeStoredOffer.fingerprint,
       engine: activeStoredOffer.document.engine,
       goMode: activeStoredOffer.document.goMode,
+      // The stored choice at the click, the same one the report dialog and Settings edit.
+      marks: atomStore.get(reportSettingsAtom).marks,
       createdAt: activeStoredOffer.document.analyzedAt,
     });
     if (!applied) {
       setStoredOffer(null);
     }
-  }, [activeStoredOffer, applyStoredReview, store]);
+  }, [activeStoredOffer, applyStoredReview, atomStore, store]);
 
   const momentItems = useMemo(
     () =>

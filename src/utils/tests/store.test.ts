@@ -586,7 +586,7 @@ function runReport(
             fingerprint: reportRootFingerprint(root.fen, getMainLine(root)),
             engine: "Stockfish 17",
             goMode: { t: "Time", c: 500 },
-            marks: true,
+            marks: "all",
             lines: true,
             createdAt: 1_700_000_000_000,
             ...request,
@@ -658,7 +658,7 @@ test("applyReport refuses a result of an older operation on the unchanged game",
             fingerprint: reportRootFingerprint(before.fen, getMainLine(before)),
             engine: "Stockfish 17",
             goMode: { t: "Time", c: 500 },
-            marks: true,
+            marks: "all",
             lines: true,
             createdAt: 1,
         },
@@ -791,9 +791,53 @@ test("a report without marks leaves every mark alone", () => {
     const tree = treeE4D5();
     tree.root.children[0].nags = [1, 220];
     store.getState().setState(tree);
-    runReport([at([0, "d2d4"]), at([-400, "d7d5"]), noLines], NOT_REQUESTED, { marks: false });
+    runReport([at([0, "d2d4"]), at([-400, "d7d5"]), noLines], NOT_REQUESTED, { marks: "none" });
     expect(store.getState().root.children[0].nags).toEqual([1, 220]);
     expect(store.getState().root.children[0].score?.value).toEqual({ type: "cp", value: -400 });
+});
+
+test.each([
+    { marks: "unmarked", own: [1, 220], free: [4] },
+    { marks: "all", own: [220, 4], free: [4] },
+    { marks: "none", own: [1, 220], free: [] },
+] as const)(
+    "a report with marks $marks writes $free on an unmarked blunder and leaves $own on a move the user marked",
+    ({ marks, own, free }) => {
+        const marked = treeE4D5();
+        marked.root.children[0].nags = [1, 220];
+        store.getState().setState(marked);
+        runReport([at([0, "d2d4"]), at([-400, "d7d5"]), noLines], NOT_REQUESTED, { marks });
+        expect(store.getState().root.children[0].nags).toEqual(own);
+        expect(store.getState().root.children[0].score?.value).toEqual({ type: "cp", value: -400 });
+
+        store.getState().setState(treeE4D5());
+        runReport([at([0, "d2d4"]), at([-400, "d7d5"]), noLines], NOT_REQUESTED, { marks });
+        expect(store.getState().root.children[0].nags).toEqual(free);
+    },
+);
+
+test("a re-run that marks only unmarked moves replaces the earlier report's mark, not the user's", () => {
+    const tree = treeE4D5();
+    tree.root.children[0].children[0].nags = [6];
+    store.getState().setState(tree);
+    runReport([at([0, "d2d4"]), at([-400, "d7d5"]), at([-300, "g1f3"])], NOT_REQUESTED, {
+        marks: "unmarked",
+    });
+    let root = store.getState().root;
+    expect(root.children[0].nags).toEqual([4]);
+    expect(root.children[0].children[0].nags).toEqual([6]);
+
+    // The second run finds 1.e4 fine and would call 1...d5 a blunder.
+    runReport([at([20, "e2e4"]), at([25, "d7d5"]), at([500, "g1f3"])], NOT_REQUESTED, {
+        marks: "unmarked",
+    });
+    root = store.getState().root;
+    expect(root.children[0].nags).toEqual([]);
+    expect(root.children[0].children[0].nags).toEqual([6]);
+
+    // One undo brings the first report back, mark included.
+    store.getState().undo();
+    expect(store.getState().root.children[0].nags).toEqual([4]);
 });
 
 test("a report judges a ply whose predecessor has no lines without inventing a score", () => {
@@ -886,7 +930,7 @@ test("applyReport records review facts even when marks and lines options are off
     best.best[0].uciMoves.push("d7d5");
     expect(
         runReport([best, at([-400, "e7e5"]), noLines], NOT_REQUESTED, {
-            marks: false,
+            marks: "none",
             lines: false,
         }),
     ).toBe(true);
@@ -915,7 +959,7 @@ test("applyReport caps persisted review facts at 256 in game order", () => {
         const bestUci = ply % 2 === 1 ? "e7e5" : "e2e4";
         positions.push(at([scoreAfter, bestUci]));
     }
-    expect(runReport(positions, NOT_REQUESTED, { marks: false, lines: false })).toBe(true);
+    expect(runReport(positions, NOT_REQUESTED, { marks: "none", lines: false })).toBe(true);
     const facts = store.getState().report.summary?.facts ?? [];
     expect(facts).toHaveLength(256);
     expect(facts[0].mainlineIndex).toBe(1);

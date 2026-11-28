@@ -130,6 +130,11 @@ test("board and analysis rows keep the specified group membership and order", ()
         "board-layout",
         "auto-save",
     ]);
+    expect(idsFor("analysis", "gameReview")).toEqual([
+        "review-marks",
+        "background-review-enabled",
+        "background-review-include-older",
+    ]);
     expect(
         settings.filter((setting) => setting.category === "general").map((setting) => setting.id),
     ).toEqual(["language", "theme", "font-size", "title-bar", "spell-check"]);

@@ -479,6 +479,24 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
         },
         // Analysis · Game review
         {
+            id: "review-marks",
+            category: "analysis",
+            group: "gameReview",
+            title: t("Settings.ReviewMarks"),
+            description: t("Settings.ReviewMarks.Desc"),
+            keywords: [
+                "review",
+                "report",
+                "marks",
+                "annotations",
+                "symbols",
+                "blunder",
+                "mistake",
+                "engine",
+            ],
+            shown: true,
+        },
+        {
             id: "background-review-enabled",
             category: "analysis",
             group: "gameReview",

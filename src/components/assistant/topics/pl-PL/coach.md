@@ -2,7 +2,7 @@
 id: coach
 title: Trener: Twoje partie i wnioski
 summary: Automatycznie analizuj własne partie w tle za pomocą lokalnego silnika, śledź przekrojowe wnioski i otwieraj zapisane analizy bez ponownego liczenia.
-source: 615127ed3e529d0f
+source: 895353619e48ecbb
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) z przypiętego odnośnika w nagłówku lub z menu aplikacji, aby przeglądać własne partie i śledzić powtarzające się wzorce. Wszystko działa lokalnie na Twoim silniku szachowym i pozostaje na tym komputerze — nic nie jest wysyłane do dostawców AI ani na serwery online.
@@ -25,4 +25,4 @@ Liczby pojawiają się po przeanalizowaniu co najmniej 5 pasujących partii, a z
 
 W sekcji {{label:Coach.Games.Title}} Studio pokazuje do 50 najnowszych przeanalizowanych partii. Kliknij dowolny wiersz, aby otworzyć partię na szachownicy analizy z kartą {{label:Board.Analysis.Report}} na wierzchu.
 
-Gdy otwierasz partię, której posunięcia pasują do zapisanej analizy, {{label:Board.Analysis.Report}} wyświetla przycisk „Pokaż analizę z …” obok {{label:Board.Analysis.GenerateReport}}, pozwalając od razu obejrzeć analizę bez ponownego uruchamiania silnika. Zastosowanie zapisanej analizy zastępuje podstawowe oznaczenia posunięć w partii tak samo jak nowy raport i można je cofnąć.
+Gdy otwierasz partię, której posunięcia pasują do zapisanej analizy, {{label:Board.Analysis.Report}} wyświetla przycisk „Pokaż analizę z …” obok {{label:Board.Analysis.GenerateReport}}, pozwalając od razu obejrzeć analizę bez ponownego uruchamiania silnika. Zastosowanie zapisanej analizy zapisuje znaki posunięć zgodnie z twoim wyborem w [[setting:review-marks]], tak samo jak nowy raport, i można je cofnąć.

@@ -1,5 +1,7 @@
 import type { Token } from "@/bindings";
 
+const SUFFIX_NAGS: Record<string, number> = { "!": 1, "?": 2, "!!": 3, "??": 4, "!?": 5, "?!": 6 };
+
 /** Lexes plain PGN headers and movetext for unit fixtures. */
 export function lex(pgn: string): Token[] {
     const tokens: Token[] = [];
@@ -20,7 +22,13 @@ export function lex(pgn: string): Token[] {
         else if (part === "(") tokens.push({ type: "ParenOpen" });
         else if (part === ")") tokens.push({ type: "ParenClose" });
         else if (part === "*") tokens.push({ type: "Outcome", value: "*" });
-        else if (!/^\d+\.+$/.test(part)) tokens.push({ type: "San", value: part });
+        else if (/^\$\d+$/.test(part)) tokens.push({ type: "Nag", value: part });
+        else if (!/^\d+\.+$/.test(part)) {
+            // A move-quality suffix is its own NAG token, as the native lexer emits it.
+            const suffixed = /^(.*?[^!?])(!!|\?\?|!\?|\?!|!|\?)$/.exec(part);
+            tokens.push({ type: "San", value: suffixed ? suffixed[1] : part });
+            if (suffixed) tokens.push({ type: "Nag", value: `$${SUFFIX_NAGS[suffixed[2]]}` });
+        }
     }
     return tokens;
 }

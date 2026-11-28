@@ -5,6 +5,7 @@ import {
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     gameReportCommands,
+    gotoPreservingStorage,
     paintedText,
     pgnFileCommands,
     scrollbarFreeScreenshot,
@@ -113,7 +114,14 @@ async function openReportTab(
         engine,
         analyzeDelay,
         storedAnalysisJson,
-    }: { engine: boolean; analyzeDelay?: number; storedAnalysisJson?: string },
+        keepStorage,
+    }: {
+        engine: boolean;
+        analyzeDelay?: number;
+        storedAnalysisJson?: string;
+        /** Keep what the test stored before, such as a choice made in Settings. */
+        keepStorage?: boolean;
+    },
 ) {
     if (test.info().project.name === "game-report-dim") {
         await page.addInitScript(() => {
@@ -156,8 +164,13 @@ async function openReportTab(
     });
     // The provenance line shows the report's date.
     await page.clock.setFixedTime(new Date("2026-11-22T10:00:00Z"));
-    await page.goto("/library");
-    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    if (keepStorage) {
+        // The kept storage already holds the files folder the first load chose.
+        await gotoPreservingStorage(page, "/library");
+    } else {
+        await page.goto("/library");
+        await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    }
     await selectFilesTreeRow(page, filesWorkspaceFixture.pgnFile.name);
     await page.getByRole("button", { name: "Open game", exact: true }).click();
     await page.getByRole("tab", { name: "Report", exact: true }).click();
@@ -168,6 +181,11 @@ async function openReportTab(
         await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
     }
     return panel;
+}
+
+/** Whether a field shows its whole value, without an ellipsis. */
+function fitsItsField(field: Locator) {
+    return field.evaluate((input: HTMLInputElement) => input.scrollWidth <= input.clientWidth);
 }
 
 async function assertClockAndTabContrast(page: Page) {
@@ -211,7 +229,11 @@ test("game report: an empty Report tab offers the report and the dialog says wha
 
     await panel.getByRole("button", { name: "Generate report", exact: true }).first().click();
     const dialog = page.getByRole("dialog", { name: "Generate report" });
-    await expect(dialog.getByRole("checkbox", { name: "Mark moves" })).toBeChecked();
+    // The marks choice starts at the default and says what it does to the game.
+    await expect(dialog.getByRole("textbox", { name: "Mark moves" })).toHaveValue(
+        "Only moves I have not marked",
+    );
+    await expect(dialog.getByText("Your own marks stay.", { exact: false })).toBeVisible();
     // Without a reference database the novelty option is off and says how to get one.
     await expect(dialog.getByRole("checkbox", { name: "Mark the novelty" })).toBeDisabled();
     await expect(dialog.getByRole("link", { name: "Library" })).toBeVisible();
@@ -410,6 +432,97 @@ test("game report: the running label stays readable over the bar and its track",
             .soft(contrastRatio(color, [...layers, fillColor]), `${scheme}: label over the bar`)
             .toBeGreaterThanOrEqual(4.5);
     }
+});
+
+test("game report: the marks choice set in Settings governs a stored review and shows in the dialog", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+    capture,
+}) => {
+    await page.goto("/settings");
+    await page.getByRole("tab", { name: "Analysis & notation", exact: true }).click();
+    const row = page.locator('[data-setting-id="review-marks"]');
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toContainText("Move marks from a game review");
+    const choice = row.getByRole("textbox", { name: "Move marks from a game review" });
+    await expect(choice).toHaveValue("Only moves I have not marked");
+    // The longest option fits its control. Only the 320px window is narrower than the text;
+    // there the field ends in an ellipsis like every Settings field, and the open list below
+    // shows the options in full.
+    if (test.info().project.name !== "game-report-320") {
+        expect(await fitsItsField(choice), "the chosen option is not cut off").toBe(true);
+    }
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await capture("review-marks-setting-settings");
+
+    await choice.click();
+    await expect(page.getByRole("option")).toHaveText([
+        "Only moves I have not marked",
+        "All moves",
+        "None",
+    ]);
+    await page.getByRole("option", { name: "None", exact: true }).click();
+    await expect(choice).toHaveValue("None");
+
+    // "Show the review from ..." follows the stored choice: evaluations, but no marks.
+    const panel = await openReportTab(page, mockScenario, {
+        engine: true,
+        storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
+        keepStorage: true,
+    });
+    await panel
+        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
+        .click();
+    await expect(panel.getByTestId("report-accuracy")).toHaveCount(2);
+    await expect(panel.getByTestId("report-key-moment")).toHaveCount(0);
+
+    // The dialog shows the same stored choice; a report run with "All moves" writes the marks.
+    await panel.getByRole("button", { name: "Regenerate", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Generate report" });
+    const dialogChoice = dialog.getByRole("textbox", { name: "Mark moves" });
+    await expect(dialogChoice).toHaveValue("None");
+    await expect(
+        dialog.getByText("Writes no marks into the game.", { exact: false }),
+    ).toBeVisible();
+    await capture("review-marks-setting-dialog");
+    await dialogChoice.click();
+    await page.getByRole("option", { name: "All moves", exact: true }).click();
+    await expect(dialog.getByText("your own included", { exact: false })).toBeVisible();
+    await assertAccessible();
+    await dialog.getByRole("button", { name: "Analyze", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    const moments = panel.getByTestId("report-key-moment");
+    await expect(moments).toHaveCount(2);
+    await expect(moments.nth(1)).toContainText("3... Nf6??");
+    await assertReportHasNoHorizontalOverflow(panel);
+
+    // The dialog stored the choice when the report started.
+    expect(
+        await page.evaluate(() => JSON.parse(localStorage.getItem("report-settings")!).marks),
+    ).toBe("all");
+});
+
+test.describe("in German", () => {
+    test.use({ appLocale: "de-DE" });
+
+    test("game report: the longest marks option fits its Settings field in German", async ({
+        page,
+    }) => {
+        test.skip(
+            test.info().project.name === "game-report-320",
+            "The 320px window is narrower than the option; the field ends in an ellipsis there",
+        );
+        await page.goto("/settings");
+        await page.getByRole("tab", { name: "Analyse & Notation", exact: true }).click();
+        const row = page.locator('[data-setting-id="review-marks"]');
+        await row.scrollIntoViewIfNeeded();
+        const choice = row.getByRole("textbox", { name: "Zugzeichen aus der Partieanalyse" });
+        await expect(choice).toHaveValue("Nur Züge, die ich nicht markiert habe");
+        expect(await fitsItsField(choice), "the chosen option is not cut off").toBe(true);
+    });
 });
 
 test("game report: a stored review is offered on open and fills the Report tab without running an engine", async ({

@@ -2,7 +2,7 @@
 id: coach
 title: Coach : vos parties et tendances
 summary: Analysez automatiquement vos propres parties en arrière-plan avec votre moteur local, suivez vos tendances transversales et affichez les bilans enregistrés sans relancer d'analyse.
-source: 615127ed3e529d0f
+source: 895353619e48ecbb
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) depuis le lien épinglé dans l'en-tête ou depuis le menu de l'application pour passer en revue vos propres parties et repérer des tendances d'une partie à l'autre. Tout s'exécute localement avec votre propre moteur d'échecs et reste sur cet ordinateur : rien n'est envoyé à un fournisseur d'IA ni à un serveur en ligne.
@@ -25,4 +25,4 @@ Il faut au moins 5 parties analysées correspondantes pour afficher les chiffres
 
 Sous {{label:Coach.Games.Title}}, Studio affiche jusqu'à 50 de vos parties analysées les plus récentes. Cliquez sur une ligne pour ouvrir la partie sur l'échiquier d'analyse avec l'onglet {{label:Board.Analysis.Report}} au premier plan.
 
-Lorsque vous ouvrez une partie dont les coups correspondent à un bilan enregistré, {{label:Board.Analysis.Report}} propose un bouton « Afficher l’analyse du … » à côté de {{label:Board.Analysis.GenerateReport}} afin d'afficher immédiatement le bilan sans relancer le moteur. L'application d'un bilan enregistré remplace les marques de coups de base de la partie comme un nouveau rapport et peut être annulée.
+Lorsque vous ouvrez une partie dont les coups correspondent à un bilan enregistré, {{label:Board.Analysis.Report}} propose un bouton « Afficher l’analyse du … » à côté de {{label:Board.Analysis.GenerateReport}} afin d'afficher immédiatement le bilan sans relancer le moteur. L'application d'un bilan enregistré écrit les signes de coups selon votre choix dans [[setting:review-marks]], comme un nouveau rapport, et peut être annulée.

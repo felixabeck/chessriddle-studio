@@ -2,7 +2,7 @@
 id: game-report
 title: Revisão da partida e relatório
 summary: Analise uma partida com um motor local para ver a precisão, gráficos de avaliação e tempo, notas de abertura e repertório e momentos-chave no tabuleiro.
-source: d1a4339820f36de2
+source: 45fa4eb933c21f37
 ---
 
 O relatório da partida analisa cada lance da variante principal com um motor de xadrez local e transforma os resultados numa revisão guiada da partida.
@@ -12,7 +12,7 @@ Para gerar um relatório, abra uma partida no tabuleiro de análise, mude para o
 Na caixa de diálogo {{label:Board.Analysis.GenerateReport}}:
 - Escolha um {{label:Common.Engine}} local. Se nenhum estiver instalado, adicione um em [[page:engines]].
 - Defina o limite de pesquisa por lance (profundidade, tempo ou nós).
-- Ative {{label:Board.Analysis.MarkMoves}} para anotar os lances com símbolos de qualidade (`!!`, `!`, `!?`, `?!`, `?`, `??`).
+- Em {{label:Board.Analysis.MarkMoves}}, escolha que lances da linha principal recebem símbolos de qualidade (`!!`, `!`, `!?`, `?!`, `?`, `??`): {{label:Settings.ReviewMarks.Unmarked}} mantém os sinais que colocou, {{label:Settings.ReviewMarks.All}} substitui-os também e {{label:Settings.ReviewMarks.None}} não escreve nenhum sinal. As avaliações são guardadas em todos os casos. A mesma escolha está em [[setting:review-marks]] e aplica-se também quando mostra uma análise guardada. As linhas de qualidade dos lances, o gráfico e {{label:Board.Analysis.Report.KeyMoments}} mostram os sinais que estão na partida; um sinal que a revisão não escreveu não aparece aí.
 - Ative {{label:Board.Analysis.ShowVariations}} para inserir variantes com melhores lances na notação.
 - Ative {{label:Board.Analysis.AnnotateNovelties}} para marcar com `N` o primeiro lance que sai da sua base de dados de referência. Esta opção requer uma base de dados de referência pronta selecionada em [[page:library]].
 - Clique em {{label:Board.Analysis.Analyze}} para iniciar.

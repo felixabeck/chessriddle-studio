@@ -2,7 +2,7 @@
 id: game-report
 title: Partigjennomgang og rapport
 summary: Analyser et parti med en lokal motor for å se presisjon, vurderings- og tidsdiagrammer, åpnings- og repertoarnotater samt nøkkeløyeblikk på brettet.
-source: d1a4339820f36de2
+source: 45fa4eb933c21f37
 ---
 
 Partirapporten analyserer hvert trekk i hovedvarianten med en lokal sjakkmotor og gjør resultatene om til en veiledet gjennomgang av partiet.
@@ -12,7 +12,7 @@ For å lage en rapport åpner du et parti på analysebrettet, bytter til fanen {
 I dialogen {{label:Board.Analysis.GenerateReport}}:
 - Velg en lokal {{label:Common.Engine}}. Hvis ingen er installert, kan du legge til en under [[page:engines]].
 - Angi søkegrensen per trekk (dybde, tid eller noder).
-- Slå på {{label:Board.Analysis.MarkMoves}} for å merke trekk med kvalitetssymboler (`!!`, `!`, `!?`, `?!`, `?`, `??`).
+- Under {{label:Board.Analysis.MarkMoves}} velger du hvilke trekk i hovedvarianten som får kvalitetssymboler (`!!`, `!`, `!?`, `?!`, `?`, `??`): {{label:Settings.ReviewMarks.Unmarked}} lar dine egne tegn stå, {{label:Settings.ReviewMarks.All}} erstatter også dem, og {{label:Settings.ReviewMarks.None}} skriver ingen tegn. Vurderingene lagres uansett. Det samme valget finnes i [[setting:review-marks]] og gjelder også når du viser en lagret analyse. Radene for trekkvalitet, diagrammet og {{label:Board.Analysis.Report.KeyMoments}} viser tegnene som står i partiet; et tegn analysen ikke har skrevet, vises ikke der.
 - Slå på {{label:Board.Analysis.ShowVariations}} for å sette inn bedre varianter i notasjonen.
 - Slå på {{label:Board.Analysis.AnnotateNovelties}} for å merke det første trekket som forlater referansedatabasen din med `N`. Dette krever en klar referansedatabase valgt i [[page:library]].
 - Klikk på {{label:Board.Analysis.Analyze}} for å starte.

@@ -2,7 +2,7 @@
 id: game-report
 title: Bilan de partie et rapports
 summary: Analysez une partie avec un moteur local pour examiner la précision, les graphiques d'évaluation et de temps, les notes d'ouverture et de répertoire ainsi que les moments clés sur l'échiquier.
-source: d1a4339820f36de2
+source: 45fa4eb933c21f37
 ---
 
 Le rapport de partie analyse chaque coup de la ligne principale avec un moteur d'échecs local et transforme les résultats en un bilan guidé de la partie.
@@ -12,7 +12,7 @@ Pour générer un rapport, ouvrez une partie sur l'échiquier d'analyse, passez 
 Dans la boîte de dialogue {{label:Board.Analysis.GenerateReport}} :
 - Choisissez un {{label:Common.Engine}} local. S'il n'y en a aucun d'installé, ajoutez-en un sur [[page:engines]].
 - Réglez la limite de recherche par coup (profondeur, temps ou nœuds).
-- Activez {{label:Board.Analysis.MarkMoves}} pour annoter les coups avec des symboles de qualité (`!!`, `!`, `!?`, `?!`, `?`, `??`).
+- Sous {{label:Board.Analysis.MarkMoves}}, choisissez quels coups de la ligne principale reçoivent des symboles de qualité (`!!`, `!`, `!?`, `?!`, `?`, `??`) : {{label:Settings.ReviewMarks.Unmarked}} conserve les signes que vous avez posés vous-même, {{label:Settings.ReviewMarks.All}} les remplace aussi et {{label:Settings.ReviewMarks.None}} n’écrit aucun signe. Les évaluations sont enregistrées dans tous les cas. Le même choix se trouve dans [[setting:review-marks]] et s’applique aussi lorsque vous affichez une analyse enregistrée. Les lignes de qualité des coups, le graphique et {{label:Board.Analysis.Report.KeyMoments}} montrent les signes présents dans la partie ; un signe que l’analyse n’a pas écrit n’y apparaît pas.
 - Activez {{label:Board.Analysis.ShowVariations}} pour insérer les meilleures variantes dans la notation.
 - Activez {{label:Board.Analysis.AnnotateNovelties}} pour marquer d'un `N` le premier coup qui sort de votre base de données de référence. Cette option nécessite une base de données de référence prête sélectionnée dans [[page:library]].
 - Cliquez sur {{label:Board.Analysis.Analyze}} pour démarrer.

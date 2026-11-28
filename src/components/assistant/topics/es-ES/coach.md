@@ -2,7 +2,7 @@
 id: coach
 title: Entrenador: tus partidas y conclusiones
 summary: Analiza automáticamente tus partidas en segundo plano con tu motor local, consulta métricas entre partidas y abre análisis guardados sin volver a analizar.
-source: 615127ed3e529d0f
+source: 895353619e48ecbb
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) desde el enlace fijado en la cabecera o desde el menú de la aplicación para analizar tus propias partidas y seguir tendencias entre ellas. Todo funciona en local con tu propio motor de ajedrez y permanece en este ordenador: no se envía nada a proveedores de IA ni a servidores en línea.
@@ -25,4 +25,4 @@ Hacen falta al menos 5 partidas analizadas que coincidan para mostrar cifras, y 
 
 En {{label:Coach.Games.Title}}, Studio muestra hasta 50 de tus partidas analizadas más recientes. Haz clic en cualquier fila para abrir esa partida en el tablero de análisis con la pestaña {{label:Board.Analysis.Report}} al frente.
 
-Cuando abres una partida cuyas jugadas coinciden con un análisis guardado, {{label:Board.Analysis.Report}} ofrece el botón «Mostrar el análisis del …» junto a {{label:Board.Analysis.GenerateReport}} para ver el informe al instante sin volver a ejecutar el motor. Aplicar un análisis guardado sustituye las marcas básicas de jugadas igual que un informe nuevo, y se puede deshacer.
+Cuando abres una partida cuyas jugadas coinciden con un análisis guardado, {{label:Board.Analysis.Report}} ofrece el botón «Mostrar el análisis del …» junto a {{label:Board.Analysis.GenerateReport}} para ver el informe al instante sin volver a ejecutar el motor. Aplicar un análisis guardado escribe las marcas de jugadas según tu elección en [[setting:review-marks]], igual que un informe nuevo, y se puede deshacer.

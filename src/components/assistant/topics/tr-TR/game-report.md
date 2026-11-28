@@ -2,7 +2,7 @@
 id: game-report
 title: Oyun incelemesi ve rapor
 summary: Doğruluk, değerlendirme ve süre grafiklerini, açılış ve repertuvar notlarını ve tahtadaki önemli anları görmek için oyunu yerel bir motorla analiz edin.
-source: d1a4339820f36de2
+source: 45fa4eb933c21f37
 ---
 
 Oyun raporu, ana varyanttaki her hamleyi yerel bir satranç motoruyla analiz eder ve sonuçları adım adım bir oyun incelemesine dönüştürür.
@@ -12,7 +12,7 @@ Rapor oluşturmak için analiz tahtasında bir oyun açın, {{label:Board.Analys
 {{label:Board.Analysis.GenerateReport}} iletişim kutusunda:
 - Yerel bir {{label:Common.Engine}} seçin. Yüklü motor yoksa [[page:engines]] sayfasından bir tane ekleyin.
 - Hamle başına arama sınırını belirleyin (derinlik, süre veya düğüm sayısı).
-- Hamleleri kalite simgeleriyle (`!!`, `!`, `!?`, `?!`, `?`, `??`) işaretlemek için {{label:Board.Analysis.MarkMoves}} seçeneğini açın.
+- {{label:Board.Analysis.MarkMoves}} altında, ana varyanttaki hangi hamlelerin kalite simgesi (`!!`, `!`, `!?`, `?!`, `?`, `??`) alacağını seçin: {{label:Settings.ReviewMarks.Unmarked}} kendi koyduğunuz işaretleri korur, {{label:Settings.ReviewMarks.All}} onları da değiştirir, {{label:Settings.ReviewMarks.None}} ise hiçbir işaret yazmaz. Değerlendirmeler her durumda kaydedilir. Aynı seçim [[setting:review-marks]] içinde de bulunur ve kayıtlı bir analizi gösterdiğinizde de geçerlidir. Hamle kalitesi satırları, grafik ve {{label:Board.Analysis.Report.KeyMoments}} oyunda bulunan işaretleri gösterir; incelemenin yazmadığı bir işaret orada görünmez.
 - Notasyona daha iyi hamle varyantları eklemek için {{label:Board.Analysis.ShowVariations}} seçeneğini açın.
 - Başvuru veritabanınızdan çıkan ilk hamleyi `N` ile işaretlemek için {{label:Board.Analysis.AnnotateNovelties}} seçeneğini açın. Bu seçenek, [[page:library]] içinde hazır bir başvuru veritabanının seçili olmasını gerektirir.
 - Başlatmak için {{label:Board.Analysis.Analyze}} düğmesine tıklayın.

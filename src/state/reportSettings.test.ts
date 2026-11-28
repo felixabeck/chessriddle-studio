@@ -29,6 +29,7 @@ import {
     defaultReportSettings,
     pickReportEngine,
     REPORT_SETTINGS_STORAGE_KEY,
+    reportSettingsSchema,
 } from "./reportSettings";
 
 const localOne: LocalEngine = {
@@ -105,6 +106,74 @@ describe("reportSettingsAtom and activeUserReportsAtom", () => {
         expect(JSON.parse(localStorage.getItem(REPORT_SETTINGS_STORAGE_KEY)!)).toEqual(
             defaultReportSettings,
         );
+    });
+
+    test.each([
+        // The on/off switch stored until 2026-11-28.
+        { stored: true, marks: "unmarked" },
+        { stored: false, marks: "none" },
+        // The choices stored since.
+        { stored: "unmarked", marks: "unmarked" },
+        { stored: "all", marks: "all" },
+        { stored: "none", marks: "none" },
+        // Unreadable values fall back to the default.
+        { stored: "ALL", marks: "unmarked" },
+        { stored: 1, marks: "unmarked" },
+        { stored: null, marks: "unmarked" },
+        { stored: ["all"], marks: "unmarked" },
+    ] as const)(
+        "a stored marks value $stored hydrates as $marks and is stored back in the new shape",
+        ({ stored, marks }) => {
+            const others = {
+                novelty: false,
+                variations: false,
+                goMode: { t: "Depth", c: 16 },
+                engine: "engine-9",
+            };
+            localStorage.setItem(
+                REPORT_SETTINGS_STORAGE_KEY,
+                JSON.stringify({ ...others, marks: stored }),
+            );
+            const store = createStore();
+            store.sub(reportSettingsAtom, () => {});
+            // The other fields survive the migration untouched.
+            expect(store.get(reportSettingsAtom)).toEqual({ ...others, marks });
+            expect(JSON.parse(localStorage.getItem(REPORT_SETTINGS_STORAGE_KEY)!)).toEqual({
+                ...others,
+                marks,
+            });
+        },
+    );
+
+    test("settings stored without a marks value get the default choice", () => {
+        localStorage.setItem(
+            REPORT_SETTINGS_STORAGE_KEY,
+            JSON.stringify({
+                novelty: true,
+                variations: true,
+                goMode: { t: "Time", c: 500 },
+                engine: "engine-1",
+            }),
+        );
+        const store = createStore();
+        store.sub(reportSettingsAtom, () => {});
+        expect(store.get(reportSettingsAtom).marks).toBe("unmarked");
+        expect(defaultReportSettings.marks).toBe("unmarked");
+        expect(JSON.parse(localStorage.getItem(REPORT_SETTINGS_STORAGE_KEY)!).marks).toBe(
+            "unmarked",
+        );
+    });
+
+    test("a choice written through the atom is what the next document reads", () => {
+        const store = createStore();
+        store.sub(reportSettingsAtom, () => {});
+        store.set(reportSettingsAtom, (current) => ({ ...current, marks: "all" }));
+        expect(JSON.parse(localStorage.getItem(REPORT_SETTINGS_STORAGE_KEY)!).marks).toBe("all");
+        expect(
+            reportSettingsSchema.parse(
+                JSON.parse(localStorage.getItem(REPORT_SETTINGS_STORAGE_KEY)!),
+            ).marks,
+        ).toBe("all");
     });
 
     test("activeUserReportsAtom is non-persisted and starts at 0", () => {

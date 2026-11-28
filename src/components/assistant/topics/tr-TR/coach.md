@@ -2,7 +2,7 @@
 id: coach
 title: Antrenör: kendi oyunlarınız ve içgörüler
 summary: Kendi oyunlarınızı yerel motorunuzla arka planda otomatik olarak analiz edin, oyunlar arası eğilimleri izleyin ve kayıtlı analizleri yeniden hesaplamadan açın.
-source: 615127ed3e529d0f
+source: 895353619e48ecbb
 ---
 
 Kendi oyunlarınızı gözden geçirmek ve oyunlar boyunca tekrarlayan örüntüleri görmek için üst çubuktaki sabit bağlantıdan veya uygulama menüsünden [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın. Buradaki her şey kendi yerel satranç motorunuzla çalışır ve bu bilgisayarda kalır — hiçbir yapay zeka sağlayıcısına veya çevrimiçi sunucuya veri gönderilmez.
@@ -25,4 +25,4 @@ Sayıların gösterilmesi için eşleşen en az 5 incelenmiş oyun gerekir; her 
 
 {{label:Coach.Games.Title}} altında Studio en yeni 50 incelenmiş oyununuzu listeler. Oyunu analiz tahtasında {{label:Board.Analysis.Report}} sekmesi önde olacak şekilde açmak için herhangi bir satıra tıklayın.
 
-Hamleleri kayıtlı bir analizle eşleşen bir oyunu açtığınızda {{label:Board.Analysis.Report}}, {{label:Board.Analysis.GenerateReport}} yanında «… tarihli analizi göster» düğmesini sunar; böylece motoru yeniden çalıştırmadan incelemeyi hemen görebilirsiniz. Kayıtlı bir analizi uygulamak, tıpkı yeni oluşturulan bir rapor gibi oyunun temel hamle işaretlerini değiştirir ve geri alınabilir.
+Hamleleri kayıtlı bir analizle eşleşen bir oyunu açtığınızda {{label:Board.Analysis.Report}}, {{label:Board.Analysis.GenerateReport}} yanında «… tarihli analizi göster» düğmesini sunar; böylece motoru yeniden çalıştırmadan incelemeyi hemen görebilirsiniz. Kayıtlı bir analizi uygulamak, tıpkı yeni oluşturulan bir rapor gibi hamle işaretlerini [[setting:review-marks]] içindeki seçiminize göre yazar ve geri alınabilir.

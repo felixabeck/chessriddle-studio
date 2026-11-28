@@ -19,6 +19,7 @@ import {
 import { boundCoachSession, coachSessionSchema, type CoachSession } from "@/state/coachSession";
 import { boundPuzzleSession } from "@/state/puzzleSession";
 import { reportPersistError } from "@/state/persistError";
+import type { ReportMarksMode } from "@/state/reportSettings";
 import { MAX_CLOCK_SECONDS } from "@/utils/clock";
 import { ANNOTATION_INFO, type Annotation, isBasicAnnotation, nagGlyph } from "@/utils/annotation";
 import { getMainLine, getPGN, parseStartHeader, reportRootFingerprint } from "@/utils/chess";
@@ -223,8 +224,8 @@ export interface TreeStoreState extends TreeState {
     applyReport: (result: GameAnalysis, request: ReportRequest) => boolean;
 
     /**
-     * Writes a stored review's derivation result onto the tree as one undoable edit, with move
-     * marks on, no engine lines, and no novelty (O10).
+     * Writes a stored review's derivation result onto the tree as one undoable edit, with the
+     * move marks `request.marks` asks for, no engine lines, and no novelty (O10).
      * Refused (returns false) while a report is running in the tab, or if the mainline no longer
      * matches `request.fingerprint` or `derived`'s lengths.
      */
@@ -1067,6 +1068,9 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     state.dirty = true;
                     const node = getNodeAtPath(state.root, state.position);
                     if (node) {
+                        // The user set, changed or removed the move-quality mark: from now on it
+                        // is theirs (or gone), whatever a report wrote there before.
+                        if (isBasicAnnotation(payload)) delete node.reportMark;
                         if (node.nags.some((code) => nagGlyph(code) === payload)) {
                             node.nags = node.nags.filter((code) => nagGlyph(code) !== payload);
                         } else {
@@ -1226,7 +1230,7 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                         fingerprint: request.fingerprint,
                         engine: request.engine,
                         goMode: request.goMode,
-                        marks: true,
+                        marks: request.marks,
                         lines: false,
                         createdAt: request.createdAt,
                     });
@@ -1869,8 +1873,8 @@ export type ReportRequest = {
     fingerprint: string;
     engine: string;
     goMode: BoundedGoMode;
-    /** Replace the move-quality marks on the main line (P1). */
-    marks: boolean;
+    /** Which main-line moves get the report's move-quality marks (P1). */
+    marks: ReportMarksMode;
     /** Add the engine's better line after a mistake. */
     lines: boolean;
     createdAt: number;
@@ -1922,6 +1926,8 @@ export type StoredReviewRequest = {
     fingerprint: string;
     engine: string;
     goMode: BoundedGoMode;
+    /** Which main-line moves get the review's move-quality marks: the user's stored choice. */
+    marks: ReportMarksMode;
     createdAt: number;
 };
 
@@ -1929,17 +1935,60 @@ export type ApplyDerivedReportRequest = {
     fingerprint: string;
     engine: string;
     goMode: BoundedGoMode;
-    marks: boolean;
+    marks: ReportMarksMode;
     lines: boolean;
     createdAt: number;
     novelty?: GameAnalysis["novelty"];
     positions?: readonly ReportPosition[];
 };
 
+/** NAG codes of the move-quality marks (`!`, `?`, `!!`, `??`, `!?`, `?!`) among `nags`. */
+function moveQualityCodes(nags: readonly number[]): number[] {
+    return nags.filter((code) => {
+        const glyph = nagGlyph(code);
+        return glyph !== undefined && isBasicAnnotation(glyph);
+    });
+}
+
+/**
+ * Writes a report's move-quality marks on the main line, never on the root (index 0).
+ *
+ * A mark an earlier report wrote is recognised by `reportMark` still naming the move's one
+ * move-quality mark. It belongs to the report, so every mode replaces it (or removes it when this
+ * report has no mark for the move, or writes none at all). Any other move-quality mark is the
+ * user's: `all` replaces it, `unmarked` and `none` leave the move's marks exactly as they are.
+ */
+function writeReportMarks(
+    mainline: readonly ListNode[],
+    marks: DerivedReport["marks"],
+    mode: ReportMarksMode,
+) {
+    mainline.forEach(({ node }, index) => {
+        if (index === 0) return;
+        const present = moveQualityCodes(node.nags);
+        const fromReport =
+            node.reportMark !== undefined && present.length === 1 && present[0] === node.reportMark;
+        if (present.length > 0 && !fromReport && mode !== "all") {
+            // The user's mark stays. A marker left behind by an edit outside `setAnnotation` goes.
+            delete node.reportMark;
+            return;
+        }
+        const mark = mode === "none" ? null : marks[index];
+        const code = mark ? ANNOTATION_INFO[mark].nag : undefined;
+        if (present.length > 0 || code !== undefined) {
+            const kept = node.nags.filter((nag) => !present.includes(nag));
+            node.nags = code === undefined ? kept : [...kept, code];
+        }
+        if (code === undefined) delete node.reportMark;
+        else node.reportMark = code;
+    });
+}
+
 /**
  * Shared mutation core for applying a derived report to the tree store (O5).
  * Validates fingerprint and mainline length, removes earlier report lines, writes scores, depths,
- * optional move marks, optional novelty and engine lines, and records the report summary.
+ * the move marks `request.marks` asks for, optional novelty and engine lines, and records the
+ * report summary.
  */
 export function applyDerivedReport(
     state: TreeStoreState,
@@ -1971,17 +2020,7 @@ export function applyDerivedReport(
         }
     });
 
-    if (request.marks) {
-        mainline.forEach(({ node }, index) => {
-            if (index === 0) return;
-            const kept = node.nags.filter((code) => {
-                const glyph = nagGlyph(code);
-                return !glyph || !isBasicAnnotation(glyph);
-            });
-            const mark = derived.marks[index];
-            node.nags = mark ? [...kept, ANNOTATION_INFO[mark].nag] : kept;
-        });
-    }
+    writeReportMarks(mainline, derived.marks, request.marks);
 
     const novelty = request.novelty ?? { kind: "notRequested" as const };
     if (novelty.kind === "found" || novelty.kind === "notFound") {

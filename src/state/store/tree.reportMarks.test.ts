@@ -1,0 +1,441 @@
+import { produce } from "immer";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { ReportMarksMode } from "@/state/reportSettings";
+import { lex } from "@/state/tests/lexPgn";
+import { type Annotation, ANNOTATION_INFO, type BasicAnnotation } from "@/utils/annotation";
+import { getMainLine, getPGN, parsePGN, reportRootFingerprint } from "@/utils/chess";
+import type { DerivedReport } from "@/utils/gameReview";
+import { treeIterator, treeIteratorMainLine } from "@/utils/treeReducer";
+
+const mocks = vi.hoisted(() => ({ lexPgn: vi.fn() }));
+
+vi.mock(import("@/platform/tauri"), async (importOriginal) => {
+    const original = await importOriginal();
+    // Only the native lexer is replaced, so a saved game can be read back with the real parser.
+    return { ...original, tauri: { ...original.tauri, lexPgn: mocks.lexPgn } };
+});
+
+import { closeTreeStore, createTreeStore } from "./tree";
+
+type Marks = (BasicAnnotation | null)[];
+type Store = ReturnType<typeof createTreeStore>;
+
+const nag = (mark: BasicAnnotation) => ANNOTATION_INFO[mark].nag;
+const createdTabs: string[] = [];
+
+function makeStore(tab: string, moves: string[], fen?: string) {
+    createdTabs.push(tab);
+    const store = createTreeStore(tab);
+    if (fen) store.getState().setFen(fen);
+    store.getState().makeMoves({ payload: moves, mainline: true });
+    return store;
+}
+
+/** A review whose mark for mainline index `i` is `marks[i]` (index 0 is the root). */
+function derivedWith(marks: Marks): DerivedReport {
+    return {
+        evaluations: marks.map((_, index) => ({
+            score: { value: { type: "cp", value: index * 10 }, wdl: null },
+            depth: 12,
+        })),
+        marks,
+        facts: [],
+        missingEvaluations: 0,
+    };
+}
+
+function showStoredReview(store: Store, marks: Marks, mode: ReportMarksMode) {
+    const { root } = store.getState();
+    return store.getState().applyStoredReview(derivedWith(marks), {
+        fingerprint: reportRootFingerprint(root.fen, getMainLine(root)),
+        engine: "Stockfish 17",
+        goMode: { t: "Time", c: 500 },
+        marks: mode,
+        createdAt: 1,
+    });
+}
+
+/** The user marks the move at `path` (or removes the mark when it is already there). */
+function userMarks(store: Store, path: number[], mark: Annotation) {
+    store.getState().goToMove(path);
+    store.getState().setAnnotation(mark);
+}
+
+const mainlineNags = (store: Store) =>
+    Array.from(treeIteratorMainLine(store.getState().root), ({ node }) => node.nags);
+const mainlineReportMarks = (store: Store) =>
+    Array.from(treeIteratorMainLine(store.getState().root), ({ node }) => node.reportMark);
+
+beforeEach(() => {
+    mocks.lexPgn.mockReset().mockImplementation(async (pgn: string) => lex(pgn));
+});
+
+afterEach(() => {
+    for (const tab of createdTabs.splice(0)) closeTreeStore(tab);
+});
+
+/**
+ * 1.e4 e5 2.Nf3 Nc6 with the user's `!` and `+-` on 1.e4 and the user's `?` on 1...e5; 2.Nf3 and
+ * 2...Nc6 carry no mark. The review says `??` for 1.e4, nothing for 1...e5, `?` for 2.Nf3 and `!`
+ * for 2...Nc6.
+ */
+function mixedGame(tab: string) {
+    const store = makeStore(tab, ["e4", "e5", "Nf3", "Nc6"]);
+    userMarks(store, [0], "!");
+    userMarks(store, [0], "+-");
+    userMarks(store, [0, 0], "?");
+    return store;
+}
+const REVIEW: Marks = [null, "??", null, "?", "!"];
+
+describe("the three choices on a game with the user's own marks", () => {
+    test("only moves I have not marked: the user's marks stay, unmarked moves get the review's", () => {
+        const store = mixedGame("marks-unmarked");
+        expect(showStoredReview(store, REVIEW, "unmarked")).toBe(true);
+        expect(mainlineNags(store)).toEqual([
+            [],
+            [nag("!"), ANNOTATION_INFO["+-"].nag],
+            [nag("?")],
+            [nag("?")],
+            [nag("!")],
+        ]);
+        // Only the marks the review wrote are remembered as the review's.
+        expect(mainlineReportMarks(store)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+            nag("?"),
+            nag("!"),
+        ]);
+        // The evaluations are written whatever the choice.
+        expect(store.getState().root.children[0].score?.value).toEqual({ type: "cp", value: 10 });
+    });
+
+    test("all moves: the review sets every mark, replaces the user's and keeps other symbols", () => {
+        const store = mixedGame("marks-all");
+        expect(showStoredReview(store, REVIEW, "all")).toBe(true);
+        expect(mainlineNags(store)).toEqual([
+            [],
+            [ANNOTATION_INFO["+-"].nag, nag("??")],
+            [],
+            [nag("?")],
+            [nag("!")],
+        ]);
+        expect(mainlineReportMarks(store)).toEqual([
+            undefined,
+            nag("??"),
+            undefined,
+            nag("?"),
+            nag("!"),
+        ]);
+    });
+
+    test("none: the review writes no mark and leaves the user's alone, evaluations still written", () => {
+        const store = mixedGame("marks-none");
+        expect(showStoredReview(store, REVIEW, "none")).toBe(true);
+        expect(mainlineNags(store)).toEqual([
+            [],
+            [nag("!"), ANNOTATION_INFO["+-"].nag],
+            [nag("?")],
+            [],
+            [],
+        ]);
+        expect(mainlineReportMarks(store)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+        ]);
+        expect(store.getState().root.children[0].children[0].score?.value).toEqual({
+            type: "cp",
+            value: 20,
+        });
+        expect(store.getState().report.summary?.engine).toBe("Stockfish 17");
+    });
+
+    test("comments, variations and their marks are never touched", () => {
+        const store = mixedGame("marks-untouched");
+        store.getState().goToMove([0, 0, 0]);
+        store.getState().setComment("my note");
+        // A side line 2.Nc3 with the user's own mark.
+        store.getState().goToMove([0, 0]);
+        store.getState().makeMove({ payload: "Nc3" });
+        store.getState().setAnnotation("?!");
+        const sideLine = () => store.getState().root.children[0].children[0].children[1];
+        expect(sideLine().san).toBe("Nc3");
+
+        expect(showStoredReview(store, REVIEW, "all")).toBe(true);
+        expect(sideLine().nags).toEqual([nag("?!")]);
+        expect(sideLine().reportMark).toBeUndefined();
+        expect(store.getState().root.children[0].children[0].children[0].comment).toBe("my note");
+    });
+});
+
+describe("a later review in the same session", () => {
+    test("replaces the earlier review's marks and still keeps the user's", () => {
+        const store = mixedGame("marks-second-review");
+        showStoredReview(store, REVIEW, "unmarked");
+        // The second review disagrees everywhere: `?` for 1.e4, `!!` for 1...e5, nothing for
+        // 2.Nf3 and `??` for 2...Nc6.
+        expect(showStoredReview(store, [null, "?", "!!", null, "??"], "unmarked")).toBe(true);
+        expect(mainlineNags(store)).toEqual([
+            [],
+            [nag("!"), ANNOTATION_INFO["+-"].nag],
+            [nag("?")],
+            [],
+            [nag("??")],
+        ]);
+        expect(mainlineReportMarks(store)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            nag("??"),
+        ]);
+    });
+
+    test("with None removes the earlier review's marks and keeps the user's", () => {
+        const store = mixedGame("marks-none-after-review");
+        showStoredReview(store, REVIEW, "unmarked");
+        expect(showStoredReview(store, REVIEW, "none")).toBe(true);
+        expect(mainlineNags(store)).toEqual([
+            [],
+            [nag("!"), ANNOTATION_INFO["+-"].nag],
+            [nag("?")],
+            [],
+            [],
+        ]);
+        expect(mainlineReportMarks(store).every((mark) => mark === undefined)).toBe(true);
+    });
+
+    test("after All moves, the review's marks on formerly user-marked moves are the review's", () => {
+        const store = mixedGame("marks-all-then-unmarked");
+        showStoredReview(store, REVIEW, "all");
+        expect(showStoredReview(store, [null, null, "!", "?", "!"], "unmarked")).toBe(true);
+        expect(mainlineNags(store)).toEqual([
+            [],
+            [ANNOTATION_INFO["+-"].nag],
+            [nag("!")],
+            [nag("?")],
+            [nag("!")],
+        ]);
+    });
+});
+
+describe("a user edit of a mark the review wrote", () => {
+    test("changing it makes the mark the user's", () => {
+        const store = mixedGame("marks-user-changes");
+        showStoredReview(store, REVIEW, "unmarked");
+        userMarks(store, [0, 0, 0], "!?");
+        expect(
+            store.getState().root.children[0].children[0].children[0].reportMark,
+        ).toBeUndefined();
+
+        showStoredReview(store, [null, "??", null, "??", "!"], "unmarked");
+        expect(mainlineNags(store)[3]).toEqual([nag("!?")]);
+        expect(mainlineReportMarks(store)[3]).toBeUndefined();
+    });
+
+    test("removing it leaves the move unmarked, so a later review may mark it again", () => {
+        const store = mixedGame("marks-user-removes");
+        showStoredReview(store, REVIEW, "unmarked");
+        // Choosing the mark that is already there removes it.
+        userMarks(store, [0, 0, 0], "?");
+        expect(mainlineNags(store)[3]).toEqual([]);
+        expect(mainlineReportMarks(store)[3]).toBeUndefined();
+
+        showStoredReview(store, [null, "??", null, "??", "!"], "unmarked");
+        expect(mainlineNags(store)[3]).toEqual([nag("??")]);
+        expect(mainlineReportMarks(store)[3]).toBe(nag("??"));
+    });
+
+    test("removing it and setting the same mark again makes it the user's", () => {
+        const store = mixedGame("marks-user-resets");
+        showStoredReview(store, REVIEW, "unmarked");
+        userMarks(store, [0, 0, 0], "?");
+        userMarks(store, [0, 0, 0], "?");
+        expect(mainlineNags(store)[3]).toEqual([nag("?")]);
+        expect(mainlineReportMarks(store)[3]).toBeUndefined();
+
+        showStoredReview(store, [null, "??", null, "??", "!"], "unmarked");
+        expect(mainlineNags(store)[3]).toEqual([nag("?")]);
+    });
+
+    test("another symbol on the same move leaves the review's mark the review's", () => {
+        const store = mixedGame("marks-user-other-symbol");
+        showStoredReview(store, REVIEW, "unmarked");
+        userMarks(store, [0, 0, 0], "+-");
+        expect(mainlineReportMarks(store)[3]).toBe(nag("?"));
+
+        showStoredReview(store, [null, "??", null, null, "!"], "unmarked");
+        expect(mainlineNags(store)[3]).toEqual([ANNOTATION_INFO["+-"].nag]);
+    });
+
+    test("a marker that no longer names the move's one mark never claims the mark", () => {
+        const store = mixedGame("marks-stale-marker");
+        showStoredReview(store, REVIEW, "unmarked");
+        // An edit that bypassed `setAnnotation`: the mark changed, the marker stayed.
+        store.setState(
+            produce((state: ReturnType<Store["getState"]>) => {
+                state.root.children[0].children[0].children[0].nags = [nag("!!")];
+            }),
+        );
+        expect(mainlineReportMarks(store)[3]).toBe(nag("?"));
+
+        showStoredReview(store, [null, "??", null, "??", "!"], "unmarked");
+        expect(mainlineNags(store)[3]).toEqual([nag("!!")]);
+        expect(mainlineReportMarks(store)[3]).toBeUndefined();
+    });
+});
+
+describe("undo", () => {
+    test("one step takes back a review's marks, evaluations and its memory of them, redo restores them", () => {
+        const store = mixedGame("marks-undo");
+        const before = store.getState().root;
+        const pastBefore = store.getState().history.past.length;
+        showStoredReview(store, REVIEW, "unmarked");
+        expect(store.getState().history.past.length).toBe(pastBefore + 1);
+        const reviewed = store.getState().root;
+
+        store.getState().undo();
+        expect(store.getState().root).toBe(before);
+        expect(mainlineNags(store)).toEqual([
+            [],
+            [nag("!"), ANNOTATION_INFO["+-"].nag],
+            [nag("?")],
+            [],
+            [],
+        ]);
+        expect(store.getState().root.score).toBeNull();
+        expect(store.getState().report.summary).toBeNull();
+
+        store.getState().redo();
+        expect(store.getState().root).toBe(reviewed);
+        expect(mainlineReportMarks(store)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+            nag("?"),
+            nag("!"),
+        ]);
+    });
+
+    test("undoing a second review brings back the first review's marks as the review's", () => {
+        const store = mixedGame("marks-undo-second");
+        showStoredReview(store, REVIEW, "unmarked");
+        showStoredReview(store, [null, null, null, null, "??"], "unmarked");
+        store.getState().undo();
+        expect(mainlineNags(store)[3]).toEqual([nag("?")]);
+        expect(mainlineReportMarks(store)[3]).toBe(nag("?"));
+
+        // Still the review's: the next review replaces them.
+        showStoredReview(store, [null, null, null, "!", null], "unmarked");
+        expect(mainlineNags(store).slice(3)).toEqual([[nag("!")], []]);
+    });
+
+    test("undoing the user's edit of a review mark gives the mark back to the review", () => {
+        const store = mixedGame("marks-undo-edit");
+        showStoredReview(store, REVIEW, "unmarked");
+        userMarks(store, [0, 0, 0], "!?");
+        store.getState().undo();
+        expect(mainlineNags(store)[3]).toEqual([nag("?")]);
+        expect(mainlineReportMarks(store)[3]).toBe(nag("?"));
+    });
+});
+
+describe("chess tree rules", () => {
+    test("the root never gets a mark, also when the game starts with Black to move", () => {
+        // Black to move after 1.e4: the first mainline move is Black's.
+        const store = makeStore(
+            "marks-black-to-move",
+            ["e5", "Nf3", "Nc6"],
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        );
+        userMarks(store, [0, 0], "!");
+        // A mark for index 0 is not a move's mark and must be ignored.
+        expect(showStoredReview(store, ["??", "?", "??", "!!"], "unmarked")).toBe(true);
+        const { root } = store.getState();
+        expect(root.nags).toEqual([]);
+        expect(root.reportMark).toBeUndefined();
+        expect(mainlineNags(store)).toEqual([[], [nag("?")], [nag("!")], [nag("!!")]]);
+        // Marks follow the mainline index, not a colour derived from it.
+        expect(root.children[0].san).toBe("e5");
+        expect(root.children[0].halfMoves % 2).toBe(0);
+
+        expect(showStoredReview(store, ["??", null, "??", "!!"], "all")).toBe(true);
+        expect(store.getState().root.nags).toEqual([]);
+        expect(mainlineNags(store)).toEqual([[], [], [nag("??")], [nag("!!")]]);
+    });
+
+    test("a review mark on a move that left the main line is not touched", () => {
+        const store = makeStore("marks-demoted", ["e4", "e5"]);
+        showStoredReview(store, [null, "?", "!"], "unmarked");
+        // 1...c5 becomes the main line; 1...e5 keeps the earlier review's `!` in a side line.
+        store.getState().goToMove([0]);
+        store.getState().makeMove({ payload: "c5" });
+        store.getState().promoteToMainline([0, 1]);
+        const { root } = store.getState();
+        expect(root.children[0].children.map((child) => child.san)).toEqual(["c5", "e5"]);
+
+        expect(showStoredReview(store, [null, "??", "?"], "unmarked")).toBe(true);
+        const after = store.getState().root.children[0];
+        expect(after.nags).toEqual([nag("??")]);
+        expect(after.children[0].nags).toEqual([nag("?")]);
+        expect(after.children[1].nags).toEqual([nag("!")]);
+    });
+});
+
+describe("a game saved and loaded again", () => {
+    test("the PGN carries nothing that tells a review's mark from the user's", () => {
+        const store = mixedGame("marks-pgn");
+        showStoredReview(store, REVIEW, "unmarked");
+        const { root, headers } = store.getState();
+        const options = {
+            headers,
+            comments: true,
+            extraMarkups: true,
+            glyphs: true,
+            variations: true,
+        };
+        const stripped = structuredClone(root);
+        for (const { node } of treeIterator(stripped)) delete node.reportMark;
+        expect(getPGN(root, options)).toBe(getPGN(stripped, options));
+        expect(getPGN(root, options)).toContain("2. Nf3?");
+    });
+
+    test("every mark in the file counts as the user's, so a later review keeps them", async () => {
+        const store = mixedGame("marks-reloaded");
+        showStoredReview(store, REVIEW, "unmarked");
+        const { root, headers } = store.getState();
+        const pgn = getPGN(root, {
+            headers,
+            comments: true,
+            extraMarkups: true,
+            glyphs: true,
+            variations: true,
+        });
+
+        const reloaded = await parsePGN(pgn);
+        const reopened = makeStore("marks-reloaded-copy", []);
+        reopened.getState().setState(reloaded);
+        expect(mainlineNags(reopened)).toEqual([
+            [],
+            [nag("!"), ANNOTATION_INFO["+-"].nag],
+            [nag("?")],
+            [nag("?")],
+            [nag("!")],
+        ]);
+        expect(mainlineReportMarks(reopened).every((mark) => mark === undefined)).toBe(true);
+
+        // The first review's `?` and `!` came back from the file as ordinary marks.
+        expect(showStoredReview(reopened, [null, "??", "!!", "??", null], "unmarked")).toBe(true);
+        expect(mainlineNags(reopened)).toEqual([
+            [],
+            [nag("!"), ANNOTATION_INFO["+-"].nag],
+            [nag("?")],
+            [nag("?")],
+            [nag("!")],
+        ]);
+    });
+});

@@ -143,7 +143,7 @@ Step 1 of the Coach platform identifies the user's own games, reviews them in th
 **Local-only execution and non-destructive behaviour:**
 
 - The background reviewer (`src/utils/coach/backgroundReviewer.ts`, mounted via `src/components/coach/BackgroundReviewHost.tsx`) runs `analyze_game` locally with the user's chosen local engine (`500 ms` per position, `Threads = 1`, `Hash <= 128 MiB`, no novelty lookup) under reservation tab `background-review` after a `20 s` startup delay (or immediately when `/coach` opens). It stops immediately when the user starts a manual report, pauses, switches the setting off, changes/removes the engine, or when the cache becomes unavailable.
-- Background review never writes into any user PGN file or database. A stored review is applied only when the user explicitly clicks "Show the review from …" in `ReportPanel`, which replaces only the open tab's basic move marks through the shared report mutation core (`applyStoredReview`, with normal undo and unsaved-changes behaviour).
+- Background review never writes into any user PGN file or database. A stored review is applied only when the user explicitly clicks "Show the review from …" in `ReportPanel`, which writes the open tab's evaluations and, as the user's stored marks choice says (`reportSettingsAtom.marks`: only moves the user has not marked by default, all moves, or none), its basic move marks through the shared report mutation core (`applyStoredReview`, with normal undo and unsaved-changes behaviour).
 
 ## Checking the real providers
 

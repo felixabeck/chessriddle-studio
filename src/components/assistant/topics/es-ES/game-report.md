@@ -2,7 +2,7 @@
 id: game-report
 title: Revisión de partida y reporte
 summary: Analiza una partida con un motor local para ver la precisión, gráficos de valoración y tiempo, notas de apertura y repertorio, y momentos clave en el tablero.
-source: d1a4339820f36de2
+source: 45fa4eb933c21f37
 ---
 
 El reporte de partida analiza cada jugada de la línea principal con un motor de ajedrez local y convierte los resultados en una revisión guiada de la partida.
@@ -12,7 +12,7 @@ Para generar un reporte, abre una partida en el tablero de análisis, cambia a l
 En el diálogo {{label:Board.Analysis.GenerateReport}}:
 - Elige un {{label:Common.Engine}} local. Si no hay ninguno instalado, añade uno en [[page:engines]].
 - Define el límite de búsqueda por jugada (profundidad, tiempo o nodos).
-- Activa {{label:Board.Analysis.MarkMoves}} para anotar las jugadas con símbolos de calidad (`!!`, `!`, `!?`, `?!`, `?`, `??`).
+- En {{label:Board.Analysis.MarkMoves}}, elige qué jugadas de la línea principal reciben símbolos de calidad (`!!`, `!`, `!?`, `?!`, `?`, `??`): {{label:Settings.ReviewMarks.Unmarked}} conserva las marcas que pusiste tú, {{label:Settings.ReviewMarks.All}} también las sustituye y {{label:Settings.ReviewMarks.None}} no escribe ninguna marca. Las evaluaciones se guardan en todos los casos. La misma opción está en [[setting:review-marks]] y también se aplica cuando muestras un análisis guardado. Las filas de calidad de jugadas, el gráfico y {{label:Board.Analysis.Report.KeyMoments}} muestran las marcas que hay en la partida; una marca que la revisión no escribió no aparece ahí.
 - Activa {{label:Board.Analysis.ShowVariations}} para insertar variantes con jugadas mejores en la notación.
 - Activa {{label:Board.Analysis.AnnotateNovelties}} para marcar con `N` la primera jugada que sale de tu base de datos de referencia. Esta opción requiere una base de datos de referencia lista seleccionada en [[page:library]].
 - Haz clic en {{label:Board.Analysis.Analyze}} para comenzar.

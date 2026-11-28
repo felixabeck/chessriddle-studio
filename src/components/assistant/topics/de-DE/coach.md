@@ -2,7 +2,7 @@
 id: coach
 title: Coach: Eigene Partien und Auswertungen
 summary: Eigene Partien automatisch im Hintergrund mit der lokalen Engine analysieren lassen, übergreifende Erkenntnisse ansehen und gespeicherte Auswertungen ohne erneute Analyse öffnen.
-source: 615127ed3e529d0f
+source: 895353619e48ecbb
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) über den angehefteten Link in der Kopfzeile oder über das Anwendungsmenü, um deine eigenen Partien auszuwerten und Muster über viele Partien hinweg zu erkennen. Alles hier läuft lokal mit deiner eigenen Schach-Engine und bleibt auf diesem Computer — es wird nichts an KI-Anbieter oder Online-Server gesendet.
@@ -25,4 +25,4 @@ Zahlen erscheinen ab mindestens 5 passenden ausgewerteten Partien; Veränderunge
 
 Unter {{label:Coach.Games.Title}} zeigt Studio bis zu 50 deiner neuesten ausgewerteten Partien. Ein Klick auf eine Zeile öffnet die Partie auf dem Analysebrett mit dem Tab {{label:Board.Analysis.Report}} im Vordergrund.
 
-Wenn du eine Partie öffnest, deren Zugfolge zu einer gespeicherten Analyse passt, bietet {{label:Board.Analysis.Report}} neben {{label:Board.Analysis.GenerateReport}} eine Schaltfläche „Analyse vom … anzeigen“, um den Bericht sofort ohne erneuten Engine-Lauf anzuzeigen. Das Übernehmen ersetzt die einfachen Zugmarkierungen der Partie wie ein neu erzeugter Bericht und lässt sich rückgängig machen.
+Wenn du eine Partie öffnest, deren Zugfolge zu einer gespeicherten Analyse passt, bietet {{label:Board.Analysis.Report}} neben {{label:Board.Analysis.GenerateReport}} eine Schaltfläche „Analyse vom … anzeigen“, um den Bericht sofort ohne erneuten Engine-Lauf anzuzeigen. Das Übernehmen schreibt Zugzeichen so, wie du es in [[setting:review-marks]] gewählt hast, genau wie ein neu erzeugter Bericht, und lässt sich rückgängig machen.

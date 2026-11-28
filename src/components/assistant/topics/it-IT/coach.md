@@ -2,7 +2,7 @@
 id: coach
 title: Coach: le tue partite e statistiche
 summary: Analizza automaticamente le tue partite in background con il tuo motore locale, consulta le statistiche aggregate e apri le analisi salvate senza ricalcolarle.
-source: 615127ed3e529d0f
+source: 895353619e48ecbb
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) dal collegamento fissato nell'intestazione o dal menu dell'applicazione per analizzare le tue partite e osservare l'andamento tra una partita e l'altra. Tutto funziona localmente con il tuo motore scacchistico e resta su questo computer: nulla viene inviato a provider AI o server online.
@@ -25,4 +25,4 @@ Servono almeno 5 partite analizzate corrispondenti per visualizzare i numeri, e 
 
 In {{label:Coach.Games.Title}}, Studio elenca fino a 50 delle tue partite analizzate più recenti. Fai clic su una riga per aprire la partita sulla scacchiera di analisi con la scheda {{label:Board.Analysis.Report}} in primo piano.
 
-Quando apri una partita le cui mosse corrispondono a un'analisi salvata, {{label:Board.Analysis.Report}} mostra il pulsante «Mostra l’analisi del …» accanto a {{label:Board.Analysis.GenerateReport}} per aprire subito il report senza rieseguire il motore. Applicare un'analisi salvata sostituisce i simboli di valutazione base delle mosse esattamente come un report generato al momento e può essere annullato.
+Quando apri una partita le cui mosse corrispondono a un'analisi salvata, {{label:Board.Analysis.Report}} mostra il pulsante «Mostra l’analisi del …» accanto a {{label:Board.Analysis.GenerateReport}} per aprire subito il report senza rieseguire il motore. Applicare un'analisi salvata scrive i segni delle mosse secondo la tua scelta in [[setting:review-marks]], esattamente come un report generato al momento, e può essere annullato.

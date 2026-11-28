@@ -2,7 +2,7 @@
 id: game-report
 title: 게임 복기 및 보고서
 summary: 로컬 엔진으로 기보를 분석하여 정확도, 평가 및 시간 그래프, 오프닝과 레퍼토리 메모, 보드 위 주요 장면을 확인합니다.
-source: d1a4339820f36de2
+source: 45fa4eb933c21f37
 ---
 
 게임 보고서는 로컬 체스 엔진으로 메인라인의 모든 수를 분석하고 그 결과를 단계별 게임 복기로 정리해 줍니다.
@@ -12,7 +12,7 @@ source: d1a4339820f36de2
 {{label:Board.Analysis.GenerateReport}} 대화상자에서:
 - 로컬 {{label:Common.Engine}}을 선택합니다. 설치된 엔진이 없다면 [[page:engines]]에서 추가할 수 있습니다.
 - 수당 탐색 제한(깊이, 시간 또는 노드 수)을 설정합니다.
-- 수 품질 기호(`!!`, `!`, `!?`, `?!`, `?`, `??`)를 표시하려면 {{label:Board.Analysis.MarkMoves}}를 켭니다.
+- {{label:Board.Analysis.MarkMoves}}에서 주 변화의 어떤 수에 수 품질 기호(`!!`, `!`, `!?`, `?!`, `?`, `??`)를 붙일지 선택합니다. {{label:Settings.ReviewMarks.Unmarked}} 선택은 내가 붙인 표시를 그대로 두고, {{label:Settings.ReviewMarks.All}} 선택은 그것도 바꾸며, {{label:Settings.ReviewMarks.None}} 선택은 표시를 쓰지 않습니다. 평가는 어떤 경우에도 저장됩니다. 같은 선택이 [[setting:review-marks]]에도 있으며 저장된 분석을 표시할 때도 적용됩니다. 수 품질 행, 차트, {{label:Board.Analysis.Report.KeyMoments}} 항목은 게임에 있는 표시를 보여 주므로 복기가 쓰지 않은 표시는 거기에 나타나지 않습니다.
 - 기보에 더 나은 수 변화도를 추가하려면 {{label:Board.Analysis.ShowVariations}}를 켭니다.
 - 참고 데이터베이스에서 처음 벗어나는 수에 `N`을 표시하려면 {{label:Board.Analysis.AnnotateNovelties}}를 켭니다. 이 옵션은 [[page:library]]에서 준비된 참고 데이터베이스가 선택되어 있어야 합니다.
 - 시작하려면 {{label:Board.Analysis.Analyze}}를 클릭합니다.

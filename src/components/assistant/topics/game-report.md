@@ -11,7 +11,7 @@ To generate a report, open a game on the analysis board, switch to the {{label:B
 In the {{label:Board.Analysis.GenerateReport}} dialog:
 - Choose a local {{label:Common.Engine}}. If none is installed, add one on [[page:engines]].
 - Set the per-move search limit (depth, time, or nodes).
-- Toggle {{label:Board.Analysis.MarkMoves}} to annotate moves with quality symbols (`!!`, `!`, `!?`, `?!`, `?`, `??`).
+- Under {{label:Board.Analysis.MarkMoves}}, choose which mainline moves get quality symbols (`!!`, `!`, `!?`, `?!`, `?`, `??`): {{label:Settings.ReviewMarks.Unmarked}} keeps the marks you set yourself, {{label:Settings.ReviewMarks.All}} replaces them too, and {{label:Settings.ReviewMarks.None}} writes no marks. Evaluations are saved either way. The same choice is in [[setting:review-marks]] and also applies when you show a stored review. The move-quality rows, the chart and {{label:Board.Analysis.Report.KeyMoments}} show the marks that are in the game, so a mark the review did not write does not appear there.
 - Toggle {{label:Board.Analysis.ShowVariations}} to insert better-move variations into the notation.
 - Toggle {{label:Board.Analysis.AnnotateNovelties}} to mark the first move leaving your reference database with `N`. This option requires a ready reference database selected in [[page:library]].
 - Click {{label:Board.Analysis.Analyze}} to start.

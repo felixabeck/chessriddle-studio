@@ -21,7 +21,7 @@ localStorage.setItem(
     "report-settings",
     JSON.stringify({
         novelty: false,
-        marks: true,
+        marks: "all",
         variations: false,
         goMode: { t: "Depth", c: 16 },
         engine: "engine-9",
@@ -40,7 +40,7 @@ test("ownGamesIdentityAtom and reportSettingsAtom hydrate eagerly without mounti
     });
     expect(store.get(reportSettingsAtom)).toEqual({
         novelty: false,
-        marks: true,
+        marks: "all",
         variations: false,
         goMode: { t: "Depth", c: 16 },
         engine: "engine-9",

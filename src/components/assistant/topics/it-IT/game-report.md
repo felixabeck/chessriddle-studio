@@ -2,7 +2,7 @@
 id: game-report
 title: Revisione della partita e report
 summary: Analizza una partita con un motore locale per vedere precisione, grafici di valutazione e tempo, note su apertura e repertorio e momenti chiave sulla scacchiera.
-source: d1a4339820f36de2
+source: 45fa4eb933c21f37
 ---
 
 Il report della partita analizza ogni mossa della linea principale con un motore scacchistico locale e trasforma i risultati in una revisione guidata della partita.
@@ -12,7 +12,7 @@ Per generare un report, apri una partita sulla scacchiera di analisi, passa alla
 Nella finestra {{label:Board.Analysis.GenerateReport}}:
 - Scegli un {{label:Common.Engine}} locale. Se non ce n'è nessuno installato, aggiungine uno in [[page:engines]].
 - Imposta il limite di ricerca per mossa (profondità, tempo o nodi).
-- Attiva {{label:Board.Analysis.MarkMoves}} per annotare le mosse con i simboli di qualità (`!!`, `!`, `!?`, `?!`, `?`, `??`).
+- In {{label:Board.Analysis.MarkMoves}} scegli quali mosse della linea principale ricevono i simboli di qualità (`!!`, `!`, `!?`, `?!`, `?`, `??`): {{label:Settings.ReviewMarks.Unmarked}} mantiene i segni che hai messo tu, {{label:Settings.ReviewMarks.All}} sostituisce anche quelli e {{label:Settings.ReviewMarks.None}} non scrive alcun segno. Le valutazioni vengono salvate in ogni caso. La stessa scelta si trova in [[setting:review-marks]] e vale anche quando mostri un’analisi salvata. Le righe di qualità delle mosse, il grafico e {{label:Board.Analysis.Report.KeyMoments}} mostrano i segni presenti nella partita; un segno che la revisione non ha scritto non vi compare.
 - Attiva {{label:Board.Analysis.ShowVariations}} per inserire nella notazione le varianti migliori.
 - Attiva {{label:Board.Analysis.AnnotateNovelties}} per contrassegnare con `N` la prima mossa che esce dal tuo database di riferimento. Questa opzione richiede un database di riferimento pronto selezionato in [[page:library]].
 - Fai clic su {{label:Board.Analysis.Analyze}} per iniziare.

@@ -72,7 +72,7 @@ describe("applyDerivedReport", () => {
                 fingerprint: "wrong-fingerprint",
                 engine: "Stockfish",
                 goMode: { t: "Time", c: 500 },
-                marks: true,
+                marks: "all",
                 lines: false,
                 createdAt: 100,
             });
@@ -100,7 +100,7 @@ describe("applyDerivedReport", () => {
                         fingerprint,
                         engine: "Stockfish",
                         goMode: { t: "Time", c: 500 },
-                        marks: true,
+                        marks: "all",
                         lines: false,
                         createdAt: 100,
                     },
@@ -119,7 +119,7 @@ describe("applyDerivedReport", () => {
                         fingerprint,
                         engine: "Stockfish",
                         goMode: { t: "Time", c: 500 },
-                        marks: true,
+                        marks: "all",
                         lines: false,
                         createdAt: 100,
                     },
@@ -141,7 +141,7 @@ describe("applyDerivedReport", () => {
                     fingerprint,
                     engine: "Stockfish",
                     goMode: { t: "Time", c: 500 },
-                    marks: true,
+                    marks: "all",
                     lines: true,
                     createdAt: 100,
                     positions: [makeReportPosition(["d2d4"])],
@@ -167,7 +167,7 @@ describe("applyDerivedReport", () => {
                 fingerprint,
                 engine: "Stockfish",
                 goMode: { t: "Time", c: 500 },
-                marks: true,
+                marks: "all",
                 lines: false,
                 createdAt: 200,
             });
@@ -196,7 +196,7 @@ describe("applyDerivedReport", () => {
                 fingerprint,
                 engine: "Stockfish",
                 goMode: { t: "Time", c: 500 },
-                marks: true,
+                marks: "all",
                 lines: true,
                 createdAt: 300,
             });
@@ -234,6 +234,7 @@ describe("applyStoredReview", () => {
             fingerprint,
             engine: "Stockfish 17",
             goMode: { t: "Time", c: 500 },
+            marks: "all",
             createdAt: 1_700_000_000_000,
         });
 
@@ -324,7 +325,7 @@ describe("applyStoredReview", () => {
                     fingerprint,
                     engine: "Stockfish",
                     goMode: { t: "Time", c: 500 },
-                    marks: true,
+                    marks: "all",
                     lines: true,
                     createdAt: 100,
                 },
@@ -338,6 +339,7 @@ describe("applyStoredReview", () => {
             fingerprint,
             engine: "Stockfish 17",
             goMode: { t: "Time", c: 500 },
+            marks: "all",
             createdAt: 200,
         });
         expect(applied).toBe(true);
@@ -360,6 +362,7 @@ describe("applyStoredReview", () => {
             fingerprint: originalFingerprint,
             engine: "Stockfish 17",
             goMode: { t: "Time", c: 500 },
+            marks: "all",
             createdAt: 300,
         });
 
@@ -384,6 +387,7 @@ describe("applyStoredReview", () => {
             fingerprint,
             engine: "Stockfish 17",
             goMode: { t: "Time", c: 500 },
+            marks: "all",
             createdAt: 400,
         });
 
