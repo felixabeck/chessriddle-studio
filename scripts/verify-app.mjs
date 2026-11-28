@@ -8357,18 +8357,35 @@ async function verifyGameReport(session) {
     },
   );
   const started = await assertion(
-    "GR2 the Report tab runs a report with the installed engine",
+    "GR2 the Report panel runs a report with the installed engine",
     async () => {
       if (!played) throw new Error("GR1 game was not played");
       // The default 800x648 window clips the Report tab below its first card.
       await session.call("POST", "/window/rect", { width: 1400, height: 1000 });
-      for (const name of ["Analysis", "Report"]) {
-        const tab = await reachableStableCoordinates(
+      const stripTab = (name) =>
+        `[...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.trim() === ${JSON.stringify(name)})`;
+      const analysisTab = await reachableStableCoordinates(
+        session,
+        "the Analysis tab",
+        stripTab("Analysis"),
+      );
+      await clickAt(session, analysisTab.x, analysisTab.y);
+      // At 1400x1000 the default Game review layout shows Report as its own pane, so the strip
+      // has no Report tab; below the layout's size floor Report is a strip tab again.
+      const reportPlace = await waitFor("the Report pane or the Report tab", () =>
+        session.execute(
+          `if (${stripTab("Report")}) return "tab";
+          return [...document.querySelectorAll('button')].some(node => !node.disabled && ${ACCESSIBLE_TEXT}(node) === "Generate report") ? "pane" : null;`,
+        ),
+      );
+      console.log(`  .. Report reached as a ${reportPlace}`);
+      if (reportPlace === "tab") {
+        const reportTab = await reachableStableCoordinates(
           session,
-          `the ${name} tab`,
-          `[...document.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.trim() === ${JSON.stringify(name)})`,
+          "the Report tab",
+          stripTab("Report"),
         );
-        await clickAt(session, tab.x, tab.y);
+        await clickAt(session, reportTab.x, reportTab.y);
       }
       await clickButton(session, "Generate report");
       await waitFor("the dialog's engine selection", () =>
@@ -8414,7 +8431,7 @@ async function verifyGameReport(session) {
       });
       await writeFile(screenshotPath, Buffer.from(await session.screenshot(), "base64"));
       console.log(`  .. game report screenshot: ${screenshotPath}`);
-      // The Report tab scrolls inside its own viewport, not the document.
+      // The Report panel scrolls inside its own viewport, not the document.
       await session.execute(`
         const moment = document.querySelector('[data-testid="report-key-moment"]');
         let viewport = moment.parentElement;
