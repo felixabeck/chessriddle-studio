@@ -15821,3 +15821,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Accounts and all other preferences already live in the renderer. Reversal path: migrate the preference into a native store and read it through a command.
 * **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"cc2ea53027fff6ee23d03bc7e486e366272e391ebd0a55ee02babf6c9f9ca123","input_sha256":"3d1224efa3ffa5282cf89d44325a192efd7605f326dcd9118f1f1883b1d97dfc","kind":"mutation-receipt","operation":"b129024a3969c84746fb841aee6fcdcd49e920fe760bf10a2a887191f56306b9","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-13"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-14 — What key identifies a stored engine analysis?
+
+* **Question:** A stored analysis must be found again for the same game from a database row or from a PGN file. What is its key?
+* **Governs:** -
+* **Chosen:** D3: the SHA-256 of the report fingerprint the Review panel already uses (start FEN plus mainline moves); per-game facts (names, date, side) live in the game summary keyed by source and content id.
+* **Rejected:** A key over names and dates (the database and the PGN reader spell them differently); a database row id (renumbered when a collection is rebuilt).
+* **Reason:** The analysis depends on nothing but the mainline. Reversal path: change the key derivation and raise the cache schema version; old rows are dropped as a cache.
+* **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7ba44cc18914e6a6828beeaa27a0cc4e7c127ae96516850eec794baf0310146e","input_sha256":"c12abae95b45f9146845d4438a9f81f6fe9781cb3ec37d91f35175093b88a080","kind":"mutation-receipt","operation":"6f91f109e5f9ddd4fb455f78d368f6f74455207ab94b3418b5219dac6c3cd676","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-14"],"target":"decisions-ledger","v":1} -->
