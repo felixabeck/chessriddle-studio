@@ -15901,3 +15901,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** MANDATE 4 ("a dedicated coach page is definitely correct"). Cost: every header snapshot moved once. Reversal path: remove the pinned link and keep the route.
 * **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 4, 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e6543641aefd3735738ff93926e8b47ea82deb3c722c615382c3710f4748e821","input_sha256":"b5138e1f9255ad55b2042c9758012f130b1dab08660daa3d3ac2195bfc1fa7ae","kind":"mutation-receipt","operation":"16fd581f313c7a5f580fbbc694ccd5133f162b40fe4230ee811779dacb772ee5","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-21"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-22 — Are loose PGN files game sources for the Coach?
+
+* **Question:** Should a PGN file that is not in the Library count as a source of the user's games?
+* **Governs:** -
+* **Chosen:** D11: not in step 1; sources are Library collections (automatic for accounts) and standalone databases, plus what the user marks.
+* **Rejected:** Scanning arbitrary PGN files (no search index, no stable row numbers).
+* **Reason:** The reviewer builds on the existing game queries. Reversal path: add files as sources once they have an index.
+* **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a92c8a4fd451dbd00aba1110932ef711c750711f4b667c35b6e4e82797b1a5f1","input_sha256":"9014f4d62a9fc3dcc197475798e3020af366d96bb2c038862def38c32994d876","kind":"mutation-receipt","operation":"4f51b40a6cd9cdc87b982d44a47cfcc694f954c03a1913639cbd792c74545389","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-22"],"target":"decisions-ledger","v":1} -->
