@@ -5,6 +5,7 @@ import {
     computeMetricDelta,
     computeTwelveMonthBounds,
     DEFAULT_INSIGHTS_FILTERS,
+    MAX_ACCURACY_TREND_POINTS,
     MAX_TOP_REPERTOIRE_DEPARTURES,
     MIN_COMPARISON_GAMES,
     MIN_INSIGHTS_GAMES,
@@ -225,6 +226,7 @@ describe("computeCoachInsights", () => {
         expect(cur.mistakesPerGameByPhase.endgame).toBeCloseTo(1 / 9, 5);
 
         // 6 of 9 games have clocks; 3 of 6 clocked games reached time trouble.
+        expect(cur.clockedGameCount).toBe(6);
         expect(cur.clockedGamesShare).toBeCloseTo(6 / 9, 5);
         expect(cur.timeTroubleGamesShare).toBeCloseTo(3 / 6, 5);
         // Clocked games mistakes: game 0 has 3 mistakes, games 1..5 have 2 each -> 13 total; 3 in time trouble.
@@ -249,6 +251,43 @@ describe("computeCoachInsights", () => {
         expect("rating" in cur).toBe(false);
         expect("winRate" in cur).toBe(false);
         expect("results" in cur).toBe(false);
+    });
+
+    test("accuracy trend lists the window's games oldest first and skips games without accuracy", () => {
+        // Summaries arrive newest first: the newest game scored 90, the oldest 50.
+        const accuracies = [90, 80, null, 70, 60, 50];
+        const result = computeCoachInsights({
+            summaries: accuracies.map((accuracy) => makeSummary({ accuracy })),
+            filters: DEFAULT_INSIGHTS_FILTERS,
+            cut: false,
+        });
+
+        expect(result.current?.accuracyTrend).toEqual({
+            points: [50, 60, 70, 80, 90],
+            averaged: false,
+        });
+    });
+
+    test("accuracy trend averages runs of consecutive games once a window exceeds the point limit", () => {
+        // 25 games, newest first with accuracy 24, 23, ... 0. Ten points over 25 games alternate
+        // between runs of two and three games; no game is dropped or counted twice.
+        const summaries = Array.from({ length: 25 }, (_, i) => makeSummary({ accuracy: 24 - i }));
+        const trend = computeCoachInsights({
+            summaries,
+            filters: DEFAULT_INSIGHTS_FILTERS,
+            cut: false,
+        }).current!.accuracyTrend;
+
+        expect(trend.averaged).toBe(true);
+        expect(trend.points).toHaveLength(MAX_ACCURACY_TREND_POINTS);
+        // Oldest run is games 0 and 1, the next one games 2, 3 and 4, the newest games 22 to 24.
+        expect(trend.points[0]).toBeCloseTo(0.5, 5);
+        expect(trend.points[1]).toBeCloseTo(3, 5);
+        expect(trend.points.at(-1)).toBeCloseTo(23, 5);
+        // The run sizes add up to every game: the weighted mean of the points is the plain mean.
+        const sizes = [2, 3, 2, 3, 2, 3, 2, 3, 2, 3];
+        const total = trend.points.reduce((sum, point, i) => sum + point * sizes[i], 0);
+        expect(total / 25).toBeCloseTo(12, 5);
     });
 
     test("handles games without clocks by returning null time-trouble shares", () => {

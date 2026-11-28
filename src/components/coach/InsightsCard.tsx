@@ -1,7 +1,10 @@
 import { Alert, Button, Card, Group, Paper, Stack, Text, Title } from "@mantine/core";
+import type { TFunction } from "i18next";
 import { AlertCircle } from "lucide-react";
+import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import SettingsSelect from "@/components/settings/SettingsSelect";
+import type { GamePhase } from "@/utils/chess";
 import {
   type CoachInsightsResult,
   computeMetricDelta,
@@ -9,10 +12,13 @@ import {
   type InsightsSideFilter,
   type InsightsTimeClassFilter,
   type InsightsWindow,
+  type InsightsWindowMetrics,
 } from "@/utils/coach/insights";
-import { MISTAKE_KINDS, type MistakeKind } from "@/utils/gameReview";
+import { MISTAKE_KINDS } from "@/utils/gameReview";
 import classes from "./CoachPage.module.css";
 import { formatCoachMistakeKind } from "./coachPageState";
+import marks from "./InsightsCard.module.css";
+import { AccuracyTrendPlot, ChangeMark, Meter } from "./InsightsMarks";
 
 interface InsightsCardProps {
   filters: InsightsFilters;
@@ -25,15 +31,11 @@ interface InsightsCardProps {
 
 const NO_VALUE = "—";
 
+const PHASES = ["opening", "middlegame", "endgame"] as const satisfies readonly GamePhase[];
+
 function formatAccuracyPercent(value: number | null): string {
   if (value === null) return NO_VALUE;
   return `${value.toFixed(1)}%`;
-}
-
-function formatAccuracyPercentDelta(delta: number | null): string | null {
-  if (delta === null) return null;
-  const sign = delta > 0 ? "+" : "";
-  return `${sign}${delta.toFixed(1)}%`;
 }
 
 function formatSharePercent(share: number | null): string {
@@ -41,48 +43,389 @@ function formatSharePercent(share: number | null): string {
   return `${(share * 100).toFixed(1)}%`;
 }
 
-function formatSharePercentDelta(delta: number | null): string | null {
-  if (delta === null) return null;
-  const pct = delta * 100;
-  const sign = pct > 0 ? "+" : "";
-  return `${sign}${pct.toFixed(1)}%`;
-}
-
 function formatRate(value: number): string {
   return value.toFixed(2);
 }
 
-function formatRateDelta(delta: number | null): string | null {
-  if (delta === null) return null;
-  const sign = delta > 0 ? "+" : "";
-  return `${sign}${delta.toFixed(2)}`;
+function formatPhase(t: TFunction, phase: GamePhase): string {
+  switch (phase) {
+    case "opening":
+      return t("Coach.Insights.PhaseOpening");
+    case "middlegame":
+      return t("Coach.Insights.PhaseMiddlegame");
+    case "endgame":
+      return t("Coach.Insights.PhaseEndgame");
+  }
 }
 
-function MetricTile({
-  label,
-  value,
-  delta,
-}: {
-  label: string;
-  value: string;
-  delta?: string | null;
-}) {
+/**
+ * Index of the one row a block points at: the lowest or the highest value. Rows are compared as
+ * they are printed, so two rows showing the same number never single one of them out, and a
+ * block with fewer than two values or nothing but zeros points at none.
+ */
+function findSingledOutRow(
+  values: readonly (number | null)[],
+  pick: "lowest" | "highest",
+  format: (value: number) => string,
+): number | null {
+  let extreme: { index: number; value: number } | null = null;
+  let shownCount = 0;
+  for (const [index, value] of values.entries()) {
+    if (value === null) continue;
+    shownCount += 1;
+    if (extreme === null || (pick === "lowest" ? value < extreme.value : value > extreme.value)) {
+      extreme = { index, value };
+    }
+  }
+  if (extreme === null || shownCount < 2) return null;
+  const { index: extremeIndex, value: extremeValue } = extreme;
+  const printed = format(extremeValue);
+  if (pick === "highest" && Number.parseFloat(printed) === 0) return null;
+  const sharesPrintedValue = values.some(
+    (value, index) => index !== extremeIndex && value !== null && format(value) === printed,
+  );
+  return sharesPrintedValue ? null : extremeIndex;
+}
+
+function SectionHeading({ id, children }: { id?: string; children: ReactNode }) {
   return (
-    <Paper variant="inset" p="sm" radius="md" className={classes.metricTile}>
-      <Text size="xs" c="dimmed">
-        {label}
-      </Text>
-      <Group gap="xs" align="baseline" wrap="wrap">
-        <Text size="md" fw={600} className={classes.tabular}>
-          {value}
+    <Text component="h3" id={id} size="sm" fw={500}>
+      {children}
+    </Text>
+  );
+}
+
+function InsightsMetrics({
+  insights,
+  current,
+}: {
+  insights: CoachInsightsResult;
+  current: InsightsWindowMetrics;
+}) {
+  const { t } = useTranslation();
+  const kindsHeadingId = useId();
+  const previous = insights.previous;
+  const showComparison = insights.showComparison;
+  const deltaOf = (value: number | null, before: number | null | undefined) =>
+    computeMetricDelta(value, before ?? null, showComparison);
+
+  const phaseAccuracies = PHASES.map((phase) => current.phaseAccuracy[phase]);
+  const phaseMistakes = PHASES.map((phase) => current.mistakesPerGameByPhase[phase]);
+  const lowestAccuracyRow = findSingledOutRow(phaseAccuracies, "lowest", formatAccuracyPercent);
+  const mostMistakesRow = findSingledOutRow(phaseMistakes, "highest", formatRate);
+  const phaseMistakesScale = Math.max(...phaseMistakes);
+  const overallReference = current.accuracy === null ? null : current.accuracy / 100;
+
+  // Most frequent kind first; kinds with the same rate keep their fixed order.
+  const rankedKinds = MISTAKE_KINDS.map((kind) => ({
+    kind,
+    rate: current.mistakesPerGameByKind[kind],
+  })).sort((a, b) => b.rate - a.rate);
+  const kindsScale = Math.max(...rankedKinds.map((entry) => entry.rate));
+
+  const clockedChange = (
+    <ChangeMark
+      delta={deltaOf(current.clockedGamesShare, previous?.clockedGamesShare)}
+      format={formatSharePercent}
+      goal="none"
+    />
+  );
+
+  return (
+    <div
+      className={marks.root}
+      data-testid="coach-insights-metrics"
+      data-comparison={showComparison && previous ? "" : undefined}
+    >
+      <div className={marks.basis}>
+        <Text size="sm" c="dimmed" className={classes.tabular}>
+          {t("Coach.Insights.GamesInWindow", { count: current.gameCount })}
         </Text>
-        {delta !== null && delta !== undefined && (
-          <Text size="xs" c="dimmed" className={classes.tabular}>
-            {delta}
+        {showComparison && previous && (
+          <div className={marks.comparison}>
+            <Text size="xs" c="dimmed">
+              {t("Coach.Insights.ComparedToPrevious", { count: previous.gameCount })}
+            </Text>
+            <span className={marks.legend}>
+              <span className={marks.legendItem}>
+                <span className={marks.swatch} data-valence="better" aria-hidden="true" />
+                {t("Coach.Insights.ChangeBetter")}
+              </span>
+              <span className={marks.legendItem}>
+                <span className={marks.swatch} data-valence="worse" aria-hidden="true" />
+                {t("Coach.Insights.ChangeWorse")}
+              </span>
+            </span>
+          </div>
+        )}
+        {insights.cut && (
+          <Text size="xs" c="dimmed">
+            {t("Coach.Insights.WindowCutNotice")}
           </Text>
         )}
-      </Group>
-    </Paper>
+      </div>
+
+      <section className={marks.section}>
+        <div className={marks.hero}>
+          <div className={marks.heroFigure}>
+            <SectionHeading>{t("Coach.Insights.AccuracyOverall")}</SectionHeading>
+            <div className={marks.heroValueRow}>
+              <span className={marks.heroValue}>{formatAccuracyPercent(current.accuracy)}</span>
+              <ChangeMark
+                delta={deltaOf(current.accuracy, previous?.accuracy)}
+                format={formatAccuracyPercent}
+                goal="higher"
+              />
+            </div>
+          </div>
+          <AccuracyTrendPlot trend={current.accuracyTrend} format={formatAccuracyPercent} />
+        </div>
+
+        <table
+          className={`${marks.table} ${marks.phases}`}
+          role="table"
+          data-testid="coach-insights-phases"
+        >
+          <thead role="rowgroup">
+            <tr role="row">
+              <td role="cell" />
+              <th role="columnheader" scope="col">
+                {t("Coach.Insights.AccuracyHeading")}
+              </th>
+              <th role="columnheader" scope="col">
+                {t("Coach.Insights.MistakesPerGame")}
+              </th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {PHASES.map((phase, index) => {
+              const accuracy = current.phaseAccuracy[phase];
+              const mistakes = current.mistakesPerGameByPhase[phase];
+              return (
+                <tr role="row" key={phase}>
+                  <th
+                    role="rowheader"
+                    scope="row"
+                    className={marks.rowLabel}
+                    data-strong={
+                      index === lowestAccuracyRow || index === mostMistakesRow || undefined
+                    }
+                  >
+                    {formatPhase(t, phase)}
+                  </th>
+                  <td
+                    role="cell"
+                    className={marks.measure}
+                    data-measure={t("Coach.Insights.AccuracyHeading")}
+                  >
+                    <Meter
+                      track
+                      tone="accuracy"
+                      fraction={accuracy === null ? null : accuracy / 100}
+                      soft={lowestAccuracyRow !== null && index !== lowestAccuracyRow}
+                      reference={overallReference}
+                      value={formatAccuracyPercent(accuracy)}
+                      change={
+                        <ChangeMark
+                          delta={deltaOf(accuracy, previous?.phaseAccuracy[phase])}
+                          format={formatAccuracyPercent}
+                          goal="higher"
+                        />
+                      }
+                    />
+                  </td>
+                  <td
+                    role="cell"
+                    className={marks.measure}
+                    data-measure={t("Coach.Insights.MistakesPerGame")}
+                  >
+                    <Meter
+                      tone="mistakes"
+                      fraction={phaseMistakesScale > 0 ? mistakes / phaseMistakesScale : null}
+                      soft={mostMistakesRow !== null && index !== mostMistakesRow}
+                      value={formatRate(mistakes)}
+                      change={
+                        <ChangeMark
+                          delta={deltaOf(mistakes, previous?.mistakesPerGameByPhase[phase])}
+                          format={formatRate}
+                          goal="lower"
+                        />
+                      }
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {overallReference !== null && (
+          <span className={marks.referenceKey} data-testid="coach-insights-reference-key">
+            <span className={marks.referenceKeyMark} aria-hidden="true" />
+            {t("Coach.Insights.AccuracyOverall")}
+          </span>
+        )}
+      </section>
+
+      <div className={marks.columns}>
+        <section className={marks.section}>
+          <SectionHeading id={kindsHeadingId}>
+            {t("Coach.Insights.MistakesByKindHeading")}
+          </SectionHeading>
+          <table
+            className={marks.table}
+            role="table"
+            aria-labelledby={kindsHeadingId}
+            data-testid="coach-insights-kinds"
+          >
+            <tbody role="rowgroup">
+              {rankedKinds.map(({ kind, rate }) => (
+                <tr role="row" key={kind}>
+                  <th role="rowheader" scope="row" className={marks.rowLabel}>
+                    {formatCoachMistakeKind(t, kind)}
+                  </th>
+                  <td role="cell">
+                    <Meter
+                      tone="mistakes"
+                      fraction={kindsScale > 0 ? rate / kindsScale : null}
+                      value={formatRate(rate)}
+                      change={
+                        <ChangeMark
+                          delta={deltaOf(rate, previous?.mistakesPerGameByKind[kind])}
+                          format={formatRate}
+                          goal="lower"
+                        />
+                      }
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            {/* Typically several times larger than any named kind, so it gets no bar on their scale. */}
+            <tfoot role="rowgroup">
+              <tr role="row">
+                <th role="rowheader" scope="row" className={marks.rowLabel}>
+                  {formatCoachMistakeKind(t, "other")}
+                </th>
+                <td role="cell">
+                  <Meter
+                    tone="mistakes"
+                    fraction={null}
+                    value={formatRate(current.mistakesPerGameByKind.other)}
+                    change={
+                      <ChangeMark
+                        delta={deltaOf(
+                          current.mistakesPerGameByKind.other,
+                          previous?.mistakesPerGameByKind.other,
+                        )}
+                        format={formatRate}
+                        goal="lower"
+                      />
+                    }
+                  />
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </section>
+
+        <section className={marks.section}>
+          <SectionHeading>{t("Coach.Insights.TimeUsageHeading")}</SectionHeading>
+          {current.clockedGameCount === 0 ? (
+            <div className={marks.caption} data-testid="coach-insights-no-clock">
+              <Text size="sm" c="dimmed">
+                {t("Coach.Insights.NoClockData")}
+              </Text>
+              {clockedChange}
+            </div>
+          ) : (
+            <>
+              <div className={marks.caption}>
+                <Text size="xs" c="dimmed" className={classes.tabular}>
+                  {t("Coach.Insights.ClockedGamesBasis", {
+                    count: current.clockedGameCount,
+                    share: formatSharePercent(current.clockedGamesShare),
+                  })}
+                </Text>
+                {clockedChange}
+              </div>
+              <ul className={marks.meterList} data-testid="coach-insights-time">
+                <li className={marks.meterItem}>
+                  {t("Coach.Insights.TimeTroubleGamesShare")}
+                  <Meter
+                    track
+                    tone="mistakes"
+                    fraction={current.timeTroubleGamesShare}
+                    value={formatSharePercent(current.timeTroubleGamesShare)}
+                    change={
+                      <ChangeMark
+                        delta={deltaOf(
+                          current.timeTroubleGamesShare,
+                          previous?.timeTroubleGamesShare,
+                        )}
+                        format={formatSharePercent}
+                        goal="lower"
+                      />
+                    }
+                  />
+                </li>
+                <li className={marks.meterItem}>
+                  {t("Coach.Insights.TimeTroubleMistakesShare")}
+                  <Meter
+                    track
+                    tone="mistakes"
+                    fraction={current.timeTroubleMistakesShare}
+                    value={formatSharePercent(current.timeTroubleMistakesShare)}
+                    change={
+                      <ChangeMark
+                        delta={deltaOf(
+                          current.timeTroubleMistakesShare,
+                          previous?.timeTroubleMistakesShare,
+                        )}
+                        format={formatSharePercent}
+                        goal="lower"
+                      />
+                    }
+                  />
+                </li>
+              </ul>
+            </>
+          )}
+        </section>
+      </div>
+
+      <section className={marks.section}>
+        <SectionHeading>{t("Coach.Insights.RepertoireHeading")}</SectionHeading>
+        <Text size="sm" c="dimmed" className={classes.tabular}>
+          {t("Coach.Insights.RepertoireLeftFirstCount", {
+            count: current.repertoireLeftFirstCount,
+          })}
+        </Text>
+        {current.topRepertoireDepartures.length > 0 && (
+          <Paper component="ul" variant="inset" p="sm" radius="md" className={marks.departures}>
+            {current.topRepertoireDepartures.map((dep) => (
+              <li
+                key={`${dep.fileName}-${dep.moveNumber}-${dep.played}-${dep.expected.join(",")}`}
+                className={`${marks.departure} wrap-anywhere`}
+              >
+                <span className={marks.departureMove}>
+                  {t("Coach.Insights.RepertoireMove", { moveNumber: dep.moveNumber })}
+                </span>
+                <span className={marks.departurePlayed}>{dep.played}</span>
+                <span className={marks.departureExpected}>
+                  {t("Coach.Insights.RepertoireInsteadOf", {
+                    expected: dep.expected.join(", "),
+                  })}
+                </span>
+                <span className={marks.departureFile}>{dep.fileName}</span>
+                <span className={marks.departureCount}>
+                  {t("Coach.Insights.RepertoireDepartureCount", { count: dep.count })}
+                </span>
+              </li>
+            ))}
+          </Paper>
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -115,8 +458,6 @@ export function InsightsCard({
     { value: "white", label: t("Coach.Filters.Side.White") },
     { value: "black", label: t("Coach.Filters.Side.Black") },
   ];
-
-  const allKinds: readonly (MistakeKind | "other")[] = [...MISTAKE_KINDS, "other"];
 
   return (
     <Card
@@ -210,223 +551,7 @@ export function InsightsCard({
             {t("Coach.Insights.NotEnoughGames")}
           </Text>
         ) : (
-          (() => {
-            const current = insights.current;
-            const previous = insights.previous;
-            const showComparison = insights.showComparison;
-            return (
-              <Stack gap="md" data-testid="coach-insights-metrics">
-                <Group justify="space-between" gap="sm" wrap="wrap">
-                  <Text size="sm" c="dimmed" className={classes.tabular}>
-                    {t("Coach.Insights.GamesInWindow", { count: current.gameCount })}
-                  </Text>
-                  {showComparison && previous && (
-                    <Text size="xs" c="dimmed">
-                      {t("Coach.Insights.ComparedToPrevious", {
-                        count: previous.gameCount,
-                      })}
-                    </Text>
-                  )}
-                  {insights.cut && (
-                    <Text size="xs" c="dimmed">
-                      {t("Coach.Insights.WindowCutNotice")}
-                    </Text>
-                  )}
-                </Group>
-
-                <Stack gap="xs">
-                  <Text size="sm" fw={500}>
-                    {t("Coach.Insights.AccuracyHeading")}
-                  </Text>
-                  <div className={classes.metricGrid}>
-                    <MetricTile
-                      label={t("Coach.Insights.AccuracyOverall")}
-                      value={formatAccuracyPercent(current.accuracy)}
-                      delta={formatAccuracyPercentDelta(
-                        computeMetricDelta(
-                          current.accuracy,
-                          previous?.accuracy ?? null,
-                          showComparison,
-                        ),
-                      )}
-                    />
-                    <MetricTile
-                      label={t("Coach.Insights.PhaseOpening")}
-                      value={formatAccuracyPercent(current.phaseAccuracy.opening)}
-                      delta={formatAccuracyPercentDelta(
-                        computeMetricDelta(
-                          current.phaseAccuracy.opening,
-                          previous?.phaseAccuracy.opening ?? null,
-                          showComparison,
-                        ),
-                      )}
-                    />
-                    <MetricTile
-                      label={t("Coach.Insights.PhaseMiddlegame")}
-                      value={formatAccuracyPercent(current.phaseAccuracy.middlegame)}
-                      delta={formatAccuracyPercentDelta(
-                        computeMetricDelta(
-                          current.phaseAccuracy.middlegame,
-                          previous?.phaseAccuracy.middlegame ?? null,
-                          showComparison,
-                        ),
-                      )}
-                    />
-                    <MetricTile
-                      label={t("Coach.Insights.PhaseEndgame")}
-                      value={formatAccuracyPercent(current.phaseAccuracy.endgame)}
-                      delta={formatAccuracyPercentDelta(
-                        computeMetricDelta(
-                          current.phaseAccuracy.endgame,
-                          previous?.phaseAccuracy.endgame ?? null,
-                          showComparison,
-                        ),
-                      )}
-                    />
-                  </div>
-                </Stack>
-
-                <Stack gap="xs">
-                  <Text size="sm" fw={500}>
-                    {t("Coach.Insights.MistakesByKindHeading")}
-                  </Text>
-                  <div className={classes.metricGrid}>
-                    {allKinds.map((kind) => (
-                      <MetricTile
-                        key={kind}
-                        label={formatCoachMistakeKind(t, kind)}
-                        value={formatRate(current.mistakesPerGameByKind[kind])}
-                        delta={formatRateDelta(
-                          computeMetricDelta(
-                            current.mistakesPerGameByKind[kind],
-                            previous?.mistakesPerGameByKind[kind] ?? null,
-                            showComparison,
-                          ),
-                        )}
-                      />
-                    ))}
-                  </div>
-                </Stack>
-
-                <Stack gap="xs">
-                  <Text size="sm" fw={500}>
-                    {t("Coach.Insights.MistakesByPhaseHeading")}
-                  </Text>
-                  <div className={classes.metricGrid}>
-                    <MetricTile
-                      label={t("Coach.Insights.PhaseOpening")}
-                      value={formatRate(current.mistakesPerGameByPhase.opening)}
-                      delta={formatRateDelta(
-                        computeMetricDelta(
-                          current.mistakesPerGameByPhase.opening,
-                          previous?.mistakesPerGameByPhase.opening ?? null,
-                          showComparison,
-                        ),
-                      )}
-                    />
-                    <MetricTile
-                      label={t("Coach.Insights.PhaseMiddlegame")}
-                      value={formatRate(current.mistakesPerGameByPhase.middlegame)}
-                      delta={formatRateDelta(
-                        computeMetricDelta(
-                          current.mistakesPerGameByPhase.middlegame,
-                          previous?.mistakesPerGameByPhase.middlegame ?? null,
-                          showComparison,
-                        ),
-                      )}
-                    />
-                    <MetricTile
-                      label={t("Coach.Insights.PhaseEndgame")}
-                      value={formatRate(current.mistakesPerGameByPhase.endgame)}
-                      delta={formatRateDelta(
-                        computeMetricDelta(
-                          current.mistakesPerGameByPhase.endgame,
-                          previous?.mistakesPerGameByPhase.endgame ?? null,
-                          showComparison,
-                        ),
-                      )}
-                    />
-                  </div>
-                </Stack>
-
-                <Stack gap="xs">
-                  <Text size="sm" fw={500}>
-                    {t("Coach.Insights.TimeUsageHeading")}
-                  </Text>
-                  <div className={classes.metricGrid}>
-                    <MetricTile
-                      label={t("Coach.Insights.ClockedGamesShare")}
-                      value={formatSharePercent(current.clockedGamesShare)}
-                      delta={formatSharePercentDelta(
-                        computeMetricDelta(
-                          current.clockedGamesShare,
-                          previous?.clockedGamesShare ?? null,
-                          showComparison,
-                        ),
-                      )}
-                    />
-                    <MetricTile
-                      label={t("Coach.Insights.TimeTroubleGamesShare")}
-                      value={formatSharePercent(current.timeTroubleGamesShare)}
-                      delta={formatSharePercentDelta(
-                        computeMetricDelta(
-                          current.timeTroubleGamesShare,
-                          previous?.timeTroubleGamesShare ?? null,
-                          showComparison,
-                        ),
-                      )}
-                    />
-                    <MetricTile
-                      label={t("Coach.Insights.TimeTroubleMistakesShare")}
-                      value={formatSharePercent(current.timeTroubleMistakesShare)}
-                      delta={formatSharePercentDelta(
-                        computeMetricDelta(
-                          current.timeTroubleMistakesShare,
-                          previous?.timeTroubleMistakesShare ?? null,
-                          showComparison,
-                        ),
-                      )}
-                    />
-                  </div>
-                </Stack>
-
-                <Stack gap="xs">
-                  <Text size="sm" fw={500}>
-                    {t("Coach.Insights.RepertoireHeading")}
-                  </Text>
-                  <Text size="sm" c="dimmed" className={classes.tabular}>
-                    {t("Coach.Insights.RepertoireLeftFirstCount", {
-                      count: current.repertoireLeftFirstCount,
-                    })}
-                  </Text>
-                  {current.topRepertoireDepartures.length > 0 && (
-                    <Paper variant="inset" p="sm" radius="md">
-                      <Stack gap={0}>
-                        {current.topRepertoireDepartures.map((dep) => (
-                          <div
-                            key={`${dep.fileName}-${dep.moveNumber}-${dep.played}-${dep.expected.join(",")}`}
-                            className={classes.departureRow}
-                          >
-                            <Text size="sm" className="wrap-anywhere">
-                              {t("Coach.Insights.RepertoireDepartureItem", {
-                                moveNumber: dep.moveNumber,
-                                played: dep.played,
-                                expected: dep.expected.join(", "),
-                                fileName: dep.fileName,
-                              })}
-                            </Text>
-                            <Text size="xs" c="dimmed" className={classes.tabular}>
-                              {t("Coach.Insights.RepertoireDepartureCount", { count: dep.count })}
-                            </Text>
-                          </div>
-                        ))}
-                      </Stack>
-                    </Paper>
-                  )}
-                </Stack>
-              </Stack>
-            );
-          })()
+          <InsightsMetrics insights={insights} current={insights.current} />
         )}
       </Stack>
     </Card>

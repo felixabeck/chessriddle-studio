@@ -1,0 +1,452 @@
+/*
+ * Insights marks. Two fills carry the two measures everywhere on the card: gold (chart-1) is
+ * accuracy, where higher is better, and blue (chart-6) is mistakes and time trouble, where lower
+ * is better. Values and labels stay in text colours; green and red appear only on change marks.
+ */
+.root {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-lg);
+  --insights-value-column: 3.5rem;
+  --insights-change-column: 0rem;
+  --insights-meter-gap: 0rem;
+}
+
+.root[data-comparison] {
+  --insights-change-column: 4.5rem;
+  --insights-meter-gap: 0.5rem;
+}
+
+.basis {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem var(--mantine-spacing-md);
+  flex-wrap: wrap;
+}
+
+.comparison {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem var(--mantine-spacing-sm);
+  flex-wrap: wrap;
+}
+
+.legend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.swatch {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+}
+
+.swatch[data-valence="better"] {
+  background: var(--mantine-color-success-filled);
+}
+
+.swatch[data-valence="worse"] {
+  background: var(--mantine-color-danger-filled);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  min-width: 0;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mantine-spacing-lg) var(--mantine-spacing-xl);
+}
+
+/* Headline: overall accuracy with the window's game-by-game trend beside it. */
+.hero {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--mantine-spacing-sm) var(--mantine-spacing-xl);
+  flex-wrap: wrap;
+}
+
+.heroFigure {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.heroValueRow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mantine-spacing-sm);
+  flex-wrap: wrap;
+}
+
+.heroValue {
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend {
+  flex: 0 1 22rem;
+  min-width: min(100%, 10rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.trendPlot {
+  position: relative;
+  height: 3rem;
+  /* Room for the end dot and its ring, which sit on the plot's right edge. */
+  margin-inline-end: 0.375rem;
+}
+
+.trendSvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.trendLine {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cf-chart-1) 55%, var(--cf-card));
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.trendDot {
+  position: absolute;
+  left: 100%;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--cf-chart-1);
+  box-shadow: 0 0 0 2px var(--cf-card);
+  transform: translate(-50%, -50%);
+}
+
+/* One meter: bar, value, change. The value and change columns are fixed so rows line up. */
+.meter {
+  display: grid;
+  grid-template-columns:
+    minmax(2.5rem, 1fr) var(--insights-value-column)
+    var(--insights-change-column);
+  align-items: center;
+  column-gap: 0.5rem;
+  min-width: 0;
+}
+
+.bar {
+  position: relative;
+  height: 0.5rem;
+  border-radius: var(--cf-radius-full);
+}
+
+.bar[data-track] {
+  background: var(--cf-surface-inset);
+}
+
+.fill {
+  height: 100%;
+  min-width: 2px;
+  /* A bar grows from a square baseline; a meter fills a rounded track. */
+  border-radius: 0 var(--cf-radius-xs) var(--cf-radius-xs) 0;
+  --insights-fill: var(--cf-chart-1);
+  background: var(--insights-fill);
+}
+
+.bar[data-track] > .fill {
+  border-radius: var(--cf-radius-full);
+}
+
+.fill[data-tone="mistakes"] {
+  --insights-fill: var(--cf-chart-6);
+}
+
+.fill[data-soft] {
+  background: color-mix(in srgb, var(--insights-fill) 38%, var(--cf-card));
+}
+
+.reference {
+  position: absolute;
+  top: -0.1875rem;
+  bottom: -0.1875rem;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--cf-foreground);
+  box-shadow: 0 0 0 1.5px var(--cf-card);
+  transform: translateX(-50%);
+}
+
+.value {
+  text-align: end;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.changeSlot {
+  display: flex;
+  min-width: 0;
+  margin-inline-start: calc(var(--insights-meter-gap) - 0.5rem);
+}
+
+.change {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: var(--mantine-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--mantine-color-text);
+}
+
+.changeIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  color: var(--mantine-color-dimmed);
+  background: var(--cf-muted);
+}
+
+.change[data-valence="better"] > .changeIcon {
+  color: var(--mantine-color-success-filled);
+  background: color-mix(in srgb, var(--mantine-color-success-filled) 16%, transparent);
+}
+
+.change[data-valence="worse"] > .changeIcon {
+  color: var(--mantine-color-danger-filled);
+  background: color-mix(in srgb, var(--mantine-color-danger-filled) 16%, transparent);
+}
+
+/* Bar tables: a row label and one meter per measure. */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.table th,
+.table td {
+  padding: 0.3125rem 0;
+  text-align: start;
+  vertical-align: middle;
+  font-weight: 400;
+}
+
+.table tr > * + * {
+  padding-inline-start: var(--mantine-spacing-md);
+}
+
+.table thead th {
+  padding-top: 0;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  color: var(--mantine-color-dimmed);
+}
+
+.rowLabel {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.rowLabel[data-strong] {
+  font-weight: 600;
+}
+
+.measure {
+  width: 50%;
+}
+
+.table tfoot th,
+.table tfoot td {
+  border-top: 1px solid var(--cf-border);
+  color: var(--mantine-color-dimmed);
+}
+
+.table tfoot .value {
+  font-weight: 500;
+}
+
+.referenceKey {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.referenceKeyMark {
+  width: 2px;
+  height: 0.875rem;
+  border-radius: 1px;
+  background: var(--cf-foreground);
+}
+
+/* Time management: each meter under its own label. */
+.meterList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meterItem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.caption {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem var(--mantine-spacing-sm);
+  flex-wrap: wrap;
+}
+
+/* Repertoire departures: move, what was played, what the repertoire says, file, games. */
+.departures {
+  margin: 0;
+  list-style: none;
+}
+
+.departure {
+  display: flex;
+  align-items: baseline;
+  gap: 0.125rem var(--mantine-spacing-sm);
+  flex-wrap: wrap;
+  padding: 0.375rem 0;
+  border-top: 1px solid var(--cf-border-strong);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.departure:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.departure:last-child {
+  padding-bottom: 0;
+}
+
+.departureMove {
+  min-width: 4.5rem;
+  color: var(--mantine-color-dimmed);
+  font-variant-numeric: tabular-nums;
+}
+
+.departurePlayed {
+  min-width: 3.5rem;
+  font-weight: 600;
+}
+
+.departureExpected {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.departureFile {
+  min-width: 0;
+  color: var(--mantine-color-dimmed);
+}
+
+.departureCount {
+  min-width: 4.5rem;
+  margin-inline-start: auto;
+  text-align: end;
+  font-size: var(--mantine-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+}
+
+/* Wide card: mistake kinds and time management side by side. */
+@container (min-width: 54rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* Narrow card: each table row becomes its label followed by its meters at full width. */
+@container (max-width: 34rem) {
+  .table,
+  .table tbody,
+  .table tfoot,
+  .table tr,
+  .table th,
+  .table td {
+    display: block;
+    width: auto;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .table tr {
+    padding: 0.25rem 0;
+  }
+
+  .table tr > * {
+    padding: 0.125rem 0;
+  }
+
+  .table tfoot th,
+  .table tfoot td {
+    border-top: none;
+  }
+
+  .table tfoot tr {
+    margin-top: 0.25rem;
+    border-top: 1px solid var(--cf-border);
+  }
+
+  .rowLabel {
+    white-space: normal;
+  }
+
+  .phases .rowLabel {
+    font-weight: 600;
+  }
+
+  .measure::before {
+    content: attr(data-measure);
+    display: block;
+    margin-bottom: 0.125rem;
+    font-size: var(--mantine-font-size-xs);
+    color: var(--mantine-color-dimmed);
+  }
+}

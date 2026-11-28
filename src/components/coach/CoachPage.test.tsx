@@ -788,7 +788,10 @@ describe("CoachPage states (O9)", () => {
     const metrics = host.querySelector('[data-testid="coach-insights-metrics"]');
     expect(metrics).not.toBeNull();
     expect(metrics!.textContent).toContain("86.0%");
-    expect(metrics!.textContent).toContain("+6.0%");
+    // Overall accuracy rose from 80 to 86: the change names its direction and its judgement.
+    expect(metrics!.textContent).toContain(
+      'Coach.Insights.ChangeUp:{"amount":"6.0%"}, Coach.Insights.ChangeBetter',
+    );
     expect(metrics!.textContent).toContain("Sicilian.pgn");
 
     // Drive the Side filter select via DOM click

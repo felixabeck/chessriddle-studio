@@ -29,6 +29,8 @@ export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = {
 export const MIN_INSIGHTS_GAMES = 5;
 export const MIN_COMPARISON_GAMES = 10;
 export const MAX_TOP_REPERTOIRE_DEPARTURES = 5;
+/** Most points the accuracy trend draws; longer windows average runs of consecutive games. */
+export const MAX_ACCURACY_TREND_POINTS = 10;
 
 export interface RepertoireDeparture {
     fileName: string;
@@ -38,12 +40,23 @@ export interface RepertoireDeparture {
     count: number;
 }
 
+export interface AccuracyTrend {
+    /** Mean accuracy per point, oldest first. */
+    points: number[];
+    /** Whether a point averages several consecutive games rather than standing for one game. */
+    averaged: boolean;
+}
+
 export interface InsightsWindowMetrics {
     gameCount: number;
     accuracy: number | null;
+    /** Accuracy across the window's games in playing order, from the same summaries as `accuracy`. */
+    accuracyTrend: AccuracyTrend;
     phaseAccuracy: Record<GamePhase, number | null>;
     mistakesPerGameByKind: MistakeKindCounts;
     mistakesPerGameByPhase: MistakePhaseCounts;
+    /** Number of games in the window that have at least one clocked user move. */
+    clockedGameCount: number;
     /** Share (0..1) of games in the window that have at least one clocked user move. */
     clockedGamesShare: number;
     /** Share (0..1) of clocked games in which the user reached time trouble; null if no clocked games. */
@@ -149,6 +162,32 @@ function meanOrNull(sum: number, count: number): number | null {
     return count > 0 ? sum / count : null;
 }
 
+/**
+ * Accuracy of the window's games from oldest to newest. `summaries` is newest-first. A window
+ * with more games than `MAX_ACCURACY_TREND_POINTS` is cut into that many runs of consecutive
+ * games whose sizes differ by at most one, and each point is the mean of its run, so the line
+ * shows the direction instead of the game-to-game scatter.
+ */
+function computeAccuracyTrend(summaries: readonly ReviewedGameSummaryDocument[]): AccuracyTrend {
+    const oldestFirst: number[] = [];
+    for (const summary of summaries) {
+        if (summary.accuracy !== null) oldestFirst.push(summary.accuracy);
+    }
+    oldestFirst.reverse();
+
+    const gameCount = oldestFirst.length;
+    const pointCount = Math.min(gameCount, MAX_ACCURACY_TREND_POINTS);
+    const points: number[] = [];
+    for (let point = 0; point < pointCount; point += 1) {
+        const run = oldestFirst.slice(
+            Math.floor((point * gameCount) / pointCount),
+            Math.floor(((point + 1) * gameCount) / pointCount),
+        );
+        points.push(run.reduce((sum, value) => sum + value, 0) / run.length);
+    }
+    return { points, averaged: gameCount > pointCount };
+}
+
 function aggregateWindow(summaries: readonly ReviewedGameSummaryDocument[]): InsightsWindowMetrics {
     const gameCount = summaries.length;
     let accuracySum = 0;
@@ -244,6 +283,7 @@ function aggregateWindow(summaries: readonly ReviewedGameSummaryDocument[]): Ins
     return {
         gameCount,
         accuracy: meanOrNull(accuracySum, accuracyCount),
+        accuracyTrend: computeAccuracyTrend(summaries),
         phaseAccuracy: {
             opening: meanOrNull(phaseSum.opening, phaseCount.opening),
             middlegame: meanOrNull(phaseSum.middlegame, phaseCount.middlegame),
@@ -251,6 +291,7 @@ function aggregateWindow(summaries: readonly ReviewedGameSummaryDocument[]): Ins
         },
         mistakesPerGameByKind,
         mistakesPerGameByPhase,
+        clockedGameCount: clockedGames,
         clockedGamesShare: gameCount > 0 ? clockedGames / gameCount : 0,
         timeTroubleGamesShare: clockedGames > 0 ? timeTroubleGames / clockedGames : null,
         timeTroubleMistakesShare:
