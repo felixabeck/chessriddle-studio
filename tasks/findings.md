@@ -30709,3 +30709,19 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Correction (2026-11-28):** the repair owner line above names the wrong host; the repair ran on tuxedo-atlas.
 * **Repair owner:** build-coach-1-own-games (Claude Code session de34775a) on tuxedo-atlas, 2026-11-28T17:00:00Z
 <!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"4e4351621a295b350b08bf03ddf1e8deaa5f469bf534a18b818985d9363d98be","input_sha256":"51519d96a4aadcc0aa440d202e75ebc806cba766f0f0c9de79a6652734443080","kind":"mutation-receipt","operation":"4ac4da7d12386157627fc5f91c9264bf7a843e3a51a674c195992172e81cb250","options":{"section":null},"request_id_sha256":null,"results":["f-20261128-14"],"target":"f-20261128-14","v":1} -->
+
+---
+
+## 2026-11-28 — filed through the inbox spool
+
+### board-arrange drag-preview screenshot differs by 1748 px on CI after passing on the two runs before
+
+* **ID:** f-20261128-13 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** acc52c5e-335e-4a1b-aee3-47959960ef97
+
+* **Impact class:** tooling
+* **Found by:** push CI wait for aa572792b (drain, f-20261128-09 repair)
+* **Where:** `e2e/board-arrange.spec.ts:270`, snapshot `board-arrange-drag-preview.png`, locator `[data-board-layout]`.
+* **Defect:** Test run 46140176479 on `aa572792b` failed e2e only in `board-arrange: drag Database below board and reload, move notation beside tabs, return by button` — "1748 pixels (ratio 0.01 of all image pixels) are different", screenshot stable across two captures. The same test passed on runs 46137791487 (`35659adec`) and 46139578453 (`35b0a08ae`). `35b0a08ae..aa572792b` touches only `e2e/workspace-tabs.spec.ts`, a `#[tokio::test]` in `src-tauri/src/fs.rs` and `tasks/findings.md`, none of which reach this spec, so the drag preview renders non-deterministically mid-drag (pointer position or preview transition at the moment of capture is the first suspect). Related: f-20261127-16 / f-20261127-18 re-recorded this same snapshot for a real 10936 px change; this diff is smaller and appears without a code change.
+* **Proof:** `gh api repos/felixabeck/chessriddle-studio/actions/jobs/140964160941/logs | grep -A40 'board-arrange'`; rerun the spec several times in the container (`node scripts/run-e2e-container.mjs --repeat-each=10 e2e/board-arrange.spec.ts:242`) to reproduce.
+* **CI run:** 46140176479
