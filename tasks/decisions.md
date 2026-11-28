@@ -15851,3 +15851,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** MANDATE 3 and 9. Reversal path: flip the default in `src/state/backgroundReviewSettings.ts`.
 * **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8, 9), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9ac8ad47cbc8881c4c099869e524ed97078d155b7ba959dd383dbb941bdf99ca","input_sha256":"dbd2441bc44f58a02758764b0ad5be1410844eeebe351c1a92fdc94f8b1cd85b","kind":"mutation-receipt","operation":"9401ae04e69daab6a45e9f4428d1af9e43451d6df596408317e335bb0fbebea8","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-16"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-17 — Which games does the background reviewer review by default?
+
+* **Question:** Should the reviewer go through the whole history?
+* **Governs:** -
+* **Chosen:** D6: only games of the last twelve months by default, newest first; a switch "Include games older than 12 months" widens it.
+* **Rejected:** The whole history by default (hours of engine time on large collections).
+* **Reason:** Recent games say most about current play. Reversal path: flip the default of the older-games setting.
+* **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"8114631e9945e2cd22d24432fbed5fbc53fa8472310834efecab25ac4a0db9d8","input_sha256":"e689737df4b6a555b9b8c66003603f2c6ef4f574639b6b9395640deeea328651","kind":"mutation-receipt","operation":"8d3cb26b4b85175ab8a871239b26636eb2b6d4b229649b76a8710d075830970a","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-17"],"target":"decisions-ledger","v":1} -->
