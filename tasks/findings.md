@@ -30769,7 +30769,7 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 
 ### Coach page e2e screenshot fails intermittently on master (coach-page.png)
 
-* **ID:** f-20261128-17 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261128-17 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **CI run:** 46182241342
 * **First red:** Test run 46182241342 on `7c296434a` (docs-only push-skill sentence), job `e2e`, project `coach-page-scaled`: "40132 pixels (ratio 0.04 of all image pixels) are different", snapshot `coach-page.png`. Its parent `23a8e5233` had a green e2e on the same tree apart from that Markdown file. Rerunning the failed job of 46182241342 went green. The next push, Test run 46183566255 on `b8c995af5` (unix test change), failed the same test in project `coach-page-320`: "13170 pixels (ratio 0.06 of all image pixels) are different".
@@ -30780,6 +30780,9 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Fix:** find the unstable region from the diff images, then wait for that region's final state (or mask it if it is inherently time-dependent) before the screenshot.
 * **Proof:** the spec passes repeatedly in the e2e container (`node scripts/run-e2e-container.mjs -- --repeat-each=10 e2e/coach-page.spec.ts`) across all coach-page projects.
 * **Found by:** Claude Code (Opus 5.5), push-skill docs push, 2026-11-28
+
+Fixed in 3f77d25c0. The CI actual/expected/diff images of run 46183566255 (coach-page-320) show identical content at two different offsets of the page's inner scroller; the test clicks the background-review switch twice, and `toHaveScreenshot("coach-page.png")` captured whatever scroll offset those clicks left. No card loads late (the "late-loading region" guess in Defect did not hold: the missing-source row renders the same before and after the sources load). The spec now sets every ancestor's scrollTop to 0 before the capture and asserts none stays scrolled; the 320 and scaled baselines (the only projects whose page scrolls) were re-recorded at the top, matching the spec comment "Capture the top viewport". Proof: `node scripts/run-e2e-container.mjs -- --repeat-each=10 e2e/coach-page.spec.ts` 60 passed, 40 skipped (project-conditional), twice. Lenses: review-correctness and review-root-cause APPROVE. Rejected: masking the region or raising the pixel tolerance, which would hide real Coach page regressions.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"a5f9742f0276a3f220dac979b8fc7ad281337a88bacd80901bbba06046ef58b7","header_sha256":"685abc4752ae10f347e377bd7378638151a920e8c088d59136a850f2d9380905","header_status":"handled","input_sha256":"fb4dfdc4f0ff7e2efa5aea64fd2e83684247050384b60764ef2a1319042d10e1","kind":"mutation-receipt","operation":"2cd5e9f65a9db863a1d4aa4ac035d472bb48063a36d020069a0a012c90d95fa0","options":{"section":null},"request_id_sha256":null,"results":["f-20261128-17"],"target":"f-20261128-17","v":1} -->
 
 ---
 
