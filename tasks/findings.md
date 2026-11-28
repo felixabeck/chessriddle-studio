@@ -30762,3 +30762,21 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Spotted outside diff:** yes, by the f-20261127-04 drain session's `ci:remote:check` before push.
 * **Handled (2026-11-28, drain e5eee374, duplicate):** same CI run (46135935870) and the same four survivors as f-20261128-14, which was filed in parallel and closed by commit `b281d4218` (already on origin/master). That commit pins a block ending exactly at MAX_SCORESHEET_MOVE_NUMBER (kept) and one past it (dropped), and a layout with one page inside and one outside its photos (dropped alone). It also removes the per-block `.max(MAX_SCORESHEET_PHOTOS - 1)`, whose mutant was equivalent because the layout refine already bounds pages by the photo list. Its session applied each killable mutant by hand and saw the tests go red. Re-checked here: `vitest run src/state/store/tabStorage.test.ts` 197/197 green at 2a4ac4bdf. No new code. The next scheduled workspace-storage mutation run is the remote confirmation.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c695017438820d21572f72298d3d04e75b88b7fdf483a7c579b485d001a6734a","header_sha256":"1c1fa91b4e1b85c651c40e7659d1a6b8bbce889c4677125702e2f7fc646802fb","header_status":"handled","input_sha256":"947a06c1fcb5dec78a5bc2bd2881f7d69344ec874f5f89fd34082c0070093a0c","kind":"mutation-receipt","operation":"6c650224ff8c89e03c855a8a11dca619c5a7c60ab2dcfa2bebce4cf1f3e947ba","options":{"section":null},"request_id_sha256":null,"results":["f-20261128-15"],"target":"f-20261128-15","v":1} -->
+
+---
+
+## 2026-11-28 — filed through the inbox spool
+
+### Coach page e2e screenshot fails intermittently on master (coach-page.png)
+
+* **ID:** f-20261128-17 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **CI run:** 46182241342
+* **First red:** Test run 46182241342 on `7c296434a` (docs-only push-skill sentence), job `e2e`, project `coach-page-scaled`: "40132 pixels (ratio 0.04 of all image pixels) are different", snapshot `coach-page.png`. Its parent `23a8e5233` had a green e2e on the same tree apart from that Markdown file. Rerunning the failed job of 46182241342 went green. The next push, Test run 46183566255 on `b8c995af5` (unix test change), failed the same test in project `coach-page-320`: "13170 pixels (ratio 0.06 of all image pixels) are different".
+* **Failure scenario:** `e2e/coach-page.spec.ts:98` ("Coach page renders all four cards, shows truthful review status, ...") fails `toHaveScreenshot(coach-page.png)` on some runs and passes on others with identical inputs, in different viewport projects each time. `pnpm ci:remote:check` then attributes the red to whichever push happened to run, and refuses later code pushes.
+* **Spotted outside diff:** yes, while pushing a docs-only change to `.claude/skills/push/SKILL.md` (2026-11-28).
+* **Where:** `e2e/coach-page.spec.ts` screenshot step, and the Coach page cards it captures (added in `74c285c13`, bounds aligned in `2dc3e4b41`).
+* **Defect:** the screenshot is taken before the page reaches a stable final render (likely a late-loading card, chart or async status). The diff images are in the `frontend-browser-audit` artifact of both runs.
+* **Fix:** find the unstable region from the diff images, then wait for that region's final state (or mask it if it is inherently time-dependent) before the screenshot.
+* **Proof:** the spec passes repeatedly in the e2e container (`node scripts/run-e2e-container.mjs -- --repeat-each=10 e2e/coach-page.spec.ts`) across all coach-page projects.
+* **Found by:** Claude Code (Opus 5.5), push-skill docs push, 2026-11-28
