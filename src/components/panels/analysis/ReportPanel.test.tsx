@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   prepareAnalysis: vi.fn(),
   reviewCacheGetAnalysis: vi.fn(),
   reviewCacheReportInvalid: vi.fn(),
+  subtleDigest: vi.fn(),
   warnSafely: vi.fn(),
   notifyUnlessCancelled: vi.fn(),
   setReportingMode: vi.fn(),
@@ -444,7 +445,19 @@ async function renderPanel() {
   });
 }
 
-const realSubtle = globalThis.crypto.subtle;
+function deterministicDigest(
+  _algorithm: AlgorithmIdentifier,
+  data: BufferSource,
+): Promise<ArrayBuffer> {
+  const bytes = ArrayBuffer.isView(data)
+    ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    : new Uint8Array(data);
+  const out = new Uint8Array(32);
+  for (let i = 0; i < bytes.length; i++) {
+    out[i % 32] = (out[i % 32] + bytes[i] + i) & 0xff;
+  }
+  return Promise.resolve(out.buffer);
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -455,9 +468,11 @@ beforeEach(() => {
     mocks.cancelAnalysis,
     mocks.reviewCacheGetAnalysis,
     mocks.reviewCacheReportInvalid,
+    mocks.subtleDigest,
     mocks.warnSafely,
   ])
     mock.mockReset();
+  mocks.subtleDigest.mockImplementation(deterministicDigest);
   mocks.prepareAnalysis.mockResolvedValue("report_tab-1_operation-uuid");
   mocks.language = "en-US";
   mocks.reviewCacheGetAnalysis.mockResolvedValue(null);
@@ -472,7 +487,10 @@ beforeEach(() => {
   mocks.reportModalProps = null;
   mocks.getProgress.mockResolvedValue(null);
   mocks.analyzeGame.mockResolvedValue({ positions: [], novelty: { kind: "notRequested" } });
-  vi.stubGlobal("crypto", { randomUUID: () => "operation-uuid", subtle: realSubtle });
+  vi.stubGlobal("crypto", {
+    randomUUID: () => "operation-uuid",
+    subtle: { digest: mocks.subtleDigest },
+  });
   store = createTreeStore();
   // A game with one move: the Report tab offers a report only for a game with moves.
   store.getState().makeMoves({ payload: ["e4"] });
@@ -1060,11 +1078,12 @@ function makeStoredAnalysisJson(length: number, analyzedAt = Date.UTC(2026, 10, 
   );
 }
 
-async function flushMicrotasks() {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+async function waitForAssertion(assertion: () => void) {
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assertion();
   });
 }
 
@@ -1076,7 +1095,9 @@ test("O10: offers a stored review when the cache has one at the current rules ve
   mocks.reviewCacheGetAnalysis.mockResolvedValue(makeStoredAnalysisJson(2, analyzedAt));
 
   await renderPanel();
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(host.querySelector('[data-testid="report-show-stored-review"]')).not.toBeNull();
+  });
 
   expect(mocks.reviewCacheGetAnalysis).toHaveBeenCalledWith(expectedKey, REVIEW_RULES_VERSION);
   const offerButton = host.querySelector<HTMLButtonElement>(
@@ -1108,7 +1129,12 @@ test("O10: offers a stored review when the cache has one at the current rules ve
 test("O10: no stored review shows no offer and logs nothing", async () => {
   mocks.reviewCacheGetAnalysis.mockResolvedValue(null);
   await renderPanel();
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(mocks.reviewCacheGetAnalysis).toHaveBeenCalledTimes(1);
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
 
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
   expect(mocks.reviewCacheReportInvalid).not.toHaveBeenCalled();
@@ -1118,17 +1144,23 @@ test("O10: no stored review shows no offer and logs nothing", async () => {
 test("O10: a cache error shows no offer and logs a warning", async () => {
   mocks.reviewCacheGetAnalysis.mockRejectedValue(new ReviewCacheCommandError("unavailable"));
   await renderPanel();
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(mocks.warnSafely).toHaveBeenCalledWith(expect.stringContaining("unavailable"));
+  });
 
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
-  expect(mocks.warnSafely).toHaveBeenCalledWith(expect.stringContaining("unavailable"));
   expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
 });
 
 test("O10: a cancelled cache lookup shows no offer and suppresses the warning", async () => {
   mocks.reviewCacheGetAnalysis.mockRejectedValue(new ReviewCacheCommandError("cancelled"));
   await renderPanel();
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(mocks.reviewCacheGetAnalysis).toHaveBeenCalledTimes(1);
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
 
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
   expect(mocks.warnSafely).not.toHaveBeenCalled();
@@ -1141,13 +1173,14 @@ test("O10: a WebCrypto failure hashing the fingerprint logs its own warning inst
     subtle: { digest: vi.fn().mockRejectedValue(new Error("digest unavailable")) },
   });
   await renderPanel();
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(mocks.warnSafely).toHaveBeenCalledWith(
+      expect.stringContaining("failed to hash report fingerprint"),
+    );
+  });
 
   expect(mocks.reviewCacheGetAnalysis).not.toHaveBeenCalled();
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
-  expect(mocks.warnSafely).toHaveBeenCalledWith(
-    expect.stringContaining("failed to hash report fingerprint"),
-  );
   expect(mocks.warnSafely).not.toHaveBeenCalledWith(expect.stringContaining("(storage)"));
 });
 
@@ -1159,10 +1192,11 @@ test("O10: a stored document failing validation is reported to the cache and sho
   mocks.reviewCacheGetAnalysis.mockResolvedValue("{not valid json");
 
   await renderPanel();
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(mocks.reviewCacheReportInvalid).toHaveBeenCalledWith("analysis", expectedKey, null);
+  });
 
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
-  expect(mocks.reviewCacheReportInvalid).toHaveBeenCalledWith("analysis", expectedKey, null);
 });
 
 test("O10: a rejecting reviewCacheReportInvalid logs a warning without leaving an unhandled rejection", async () => {
@@ -1170,12 +1204,13 @@ test("O10: a rejecting reviewCacheReportInvalid logs a warning without leaving a
   mocks.reviewCacheReportInvalid.mockRejectedValue(new ReviewCacheCommandError("storage"));
 
   await renderPanel();
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(mocks.warnSafely).toHaveBeenCalledWith(
+      expect.stringContaining("failed to report invalid stored analysis (storage)"),
+    );
+  });
 
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
-  expect(mocks.warnSafely).toHaveBeenCalledWith(
-    expect.stringContaining("failed to report invalid stored analysis (storage)"),
-  );
 });
 
 test("O10: a stored document with mismatched rulesVersion is reported invalid and shows no offer", async () => {
@@ -1190,10 +1225,11 @@ test("O10: a stored document with mismatched rulesVersion is reported invalid an
   mocks.reviewCacheGetAnalysis.mockResolvedValue(wrongVersion);
 
   await renderPanel();
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(mocks.reviewCacheReportInvalid).toHaveBeenCalledWith("analysis", expectedKey, null);
+  });
 
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
-  expect(mocks.reviewCacheReportInvalid).toHaveBeenCalledWith("analysis", expectedKey, null);
 });
 
 test("O10: a stored document with an out-of-range analyzedAt timestamp is reported invalid and shows no offer", async () => {
@@ -1208,10 +1244,11 @@ test("O10: a stored document with an out-of-range analyzedAt timestamp is report
   mocks.reviewCacheGetAnalysis.mockResolvedValue(badDate);
 
   await renderPanel();
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(mocks.reviewCacheReportInvalid).toHaveBeenCalledWith("analysis", expectedKey, null);
+  });
 
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
-  expect(mocks.reviewCacheReportInvalid).toHaveBeenCalledWith("analysis", expectedKey, null);
 });
 
 test("O10: a stored document with mismatched mainline length is reported invalid and shows no offer", async () => {
@@ -1223,10 +1260,11 @@ test("O10: a stored document with mismatched mainline length is reported invalid
   mocks.reviewCacheGetAnalysis.mockResolvedValue(makeStoredAnalysisJson(4));
 
   await renderPanel();
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(mocks.reviewCacheReportInvalid).toHaveBeenCalledWith("analysis", expectedKey, null);
+  });
 
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
-  expect(mocks.reviewCacheReportInvalid).toHaveBeenCalledWith("analysis", expectedKey, null);
 });
 
 test("O10: drops a late cache answer after the tab's document changes with the same mainline", async () => {
@@ -1240,15 +1278,18 @@ test("O10: drops a late cache answer after the tab's document changes with the s
   const initialDocumentId = store.getState().documentId;
 
   await renderPanel();
-  await flushMicrotasks();
-  expect(mocks.reviewCacheGetAnalysis).toHaveBeenCalledTimes(1);
+  await waitForAssertion(() => {
+    expect(mocks.reviewCacheGetAnalysis).toHaveBeenCalledTimes(1);
+  });
 
   // Replace the document (increments documentId) with the exact same mainline so fingerprint stays identical.
   await act(async () => {
     store.getState().reset();
     store.getState().makeMove({ payload: "e4", mainline: true });
   });
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(mocks.reviewCacheGetAnalysis).toHaveBeenCalledTimes(2);
+  });
   expect(store.getState().documentId).not.toBe(initialDocumentId);
   expect(reportRootFingerprint(store.getState().root.fen, getMainLine(store.getState().root))).toBe(
     initialFingerprint,
@@ -1257,8 +1298,9 @@ test("O10: drops a late cache answer after the tab's document changes with the s
   // Resolve the first document's lookup late.
   await act(async () => {
     pending.resolve(makeStoredAnalysisJson(2));
+    await pending.promise;
+    await Promise.resolve();
   });
-  await flushMicrotasks();
 
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
 });
@@ -1268,19 +1310,23 @@ test("O10: drops a late cache answer after the mainline fingerprint changes", as
   mocks.reviewCacheGetAnalysis.mockReturnValueOnce(pending.promise).mockResolvedValue(null);
 
   await renderPanel();
-  await flushMicrotasks();
-  expect(mocks.reviewCacheGetAnalysis).toHaveBeenCalledTimes(1);
+  await waitForAssertion(() => {
+    expect(mocks.reviewCacheGetAnalysis).toHaveBeenCalledTimes(1);
+  });
 
   await act(async () => {
     store.getState().goToMove([0]);
     store.getState().makeMove({ payload: "e5", mainline: true });
   });
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(mocks.reviewCacheGetAnalysis).toHaveBeenCalledTimes(2);
+  });
 
   await act(async () => {
     pending.resolve(makeStoredAnalysisJson(2));
+    await pending.promise;
+    await Promise.resolve();
   });
-  await flushMicrotasks();
 
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
 });
@@ -1288,12 +1334,9 @@ test("O10: drops a late cache answer after the mainline fingerprint changes", as
 test("O10: if accepting fails because the mainline changed meanwhile, the offer disappears", async () => {
   mocks.reviewCacheGetAnalysis.mockResolvedValue(makeStoredAnalysisJson(2));
   await renderPanel();
-  await flushMicrotasks();
-
-  const offerButton = host.querySelector<HTMLButtonElement>(
-    '[data-testid="report-show-stored-review"]',
-  );
-  expect(offerButton).not.toBeNull();
+  await waitForAssertion(() => {
+    expect(host.querySelector('[data-testid="report-show-stored-review"]')).not.toBeNull();
+  });
 
   // Stub applyStoredReview on the store to simulate a concurrent mainline change at click time.
   const applySpy = vi.spyOn(store.getState(), "applyStoredReview").mockReturnValue(false);
@@ -1315,8 +1358,14 @@ test("O10: hides the offer and skips lookup while a report is running in the tab
   store.getState().setReportOperationId("op-running");
   store.getState().setReportInProgress(true);
   await renderPanel();
-  await flushMicrotasks();
+  // deterministicDigest resolves on the microtask queue, so flushing microtasks is a complete
+  // boundary for sha256Hex + reviewCacheGetAnalysis without any timer race.
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 
+  expect(mocks.subtleDigest).not.toHaveBeenCalled();
   expect(mocks.reviewCacheGetAnalysis).not.toHaveBeenCalled();
   expect(host.querySelector('[data-testid="report-show-stored-review"]')).toBeNull();
 });
@@ -1327,9 +1376,10 @@ test("O10: falls back to the default locale when formatting a report date with a
   mocks.reviewCacheGetAnalysis.mockResolvedValue(makeStoredAnalysisJson(2, analyzedAt));
 
   await renderPanel();
-  await flushMicrotasks();
+  await waitForAssertion(() => {
+    expect(host.querySelector('[data-testid="report-show-stored-review"]')).not.toBeNull();
+  });
 
-  expect(host.querySelector('[data-testid="report-show-stored-review"]')).not.toBeNull();
   const expectedFallback = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
     analyzedAt,
   );
