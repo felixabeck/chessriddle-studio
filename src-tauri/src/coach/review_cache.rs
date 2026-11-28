@@ -233,8 +233,6 @@ pub(crate) struct ReviewedSummaryRow {
     pub(crate) source_id: String,
     pub(crate) content_id: String,
     pub(crate) row_number_hint: u32,
-    pub(crate) date_key: Option<String>,
-    pub(crate) game_time: Option<String>,
     pub(crate) document: String,
 }
 
@@ -291,16 +289,6 @@ pub(crate) struct ReviewCache {
 impl Default for ReviewCache {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        if let Some(handle) = self.0.take() {
-            handle.abort();
-        }
     }
 }
 
@@ -371,7 +359,6 @@ impl ReviewCache {
 
     async fn run_db<T, F>(
         self: &Arc<Self>,
-        cancellation: Option<CancellationToken>,
         operation_name: &'static str,
         work: F,
     ) -> Result<T, ReviewCacheError>
@@ -381,25 +368,9 @@ impl ReviewCache {
             + Send
             + 'static,
     {
-        let (token, _forward_guard) = match cancellation {
-            Some(extra) => {
-                let combined = self.shutdown.child_token();
-                if extra.is_cancelled() {
-                    return Err(ReviewCacheError::Cancelled);
-                }
-                let forward = combined.clone();
-                let handle = tokio::spawn(async move {
-                    extra.cancelled().await;
-                    forward.cancel();
-                });
-                (combined, AbortOnDrop(Some(handle)))
-            }
-            None => (self.shutdown.child_token(), AbortOnDrop(None)),
-        };
-
         let this = Arc::clone(self);
         let outcome = BLOCKING_GATEWAY
-            .spawn_cancellable(token, move |cancel| {
+            .spawn_cancellable(self.shutdown.child_token(), move |cancel| {
                 let result = this.run_db_sync(cancel, operation_name, work);
                 Ok(result)
             })
@@ -511,7 +482,7 @@ impl ReviewCache {
             }
         }
 
-        self.run_db(None, "reconcile_source", move |open, _bounds, cancel| {
+        self.run_db("reconcile_source", move |open, _bounds, cancel| {
             let tx = open.connection.unchecked_transaction()?;
             let mut existing: HashMap<String, (String, u32, u32, u32)> = HashMap::new();
             {
@@ -622,7 +593,7 @@ impl ReviewCache {
             validate_source_id(source_id)?;
         }
 
-        self.run_db(None, "prune_sources", move |open, _bounds, cancel| {
+        self.run_db("prune_sources", move |open, _bounds, cancel| {
             let tx = open.connection.unchecked_transaction()?;
             let active: HashSet<&str> = active_source_ids.iter().map(String::as_str).collect();
             let mut stored_sources: Vec<String> = Vec::new();
@@ -665,7 +636,7 @@ impl ReviewCache {
         }
         validate_rules_version(rules_version)?;
 
-        self.run_db(None, "get_analysis", move |open, _bounds, _cancel| {
+        self.run_db("get_analysis", move |open, _bounds, _cancel| {
             let mut stmt = open.connection.prepare(
                 "SELECT Document FROM Analyses WHERE AnalysisKey = ?1 AND RulesVersion = ?2",
             )?;
@@ -695,7 +666,7 @@ impl ReviewCache {
             return Err(ReviewCacheError::TooLarge);
         }
 
-        self.run_db(None, "put_analysis", move |open, bounds, _cancel| {
+        self.run_db("put_analysis", move |open, bounds, _cancel| {
             let seq = open.next_seq;
             open.next_seq = open.next_seq.saturating_add(1);
             let tx = open.connection.unchecked_transaction()?;
@@ -765,7 +736,7 @@ impl ReviewCache {
             return Err(ReviewCacheError::TooLarge);
         }
 
-        self.run_db(None, "put_game_summary", move |open, bounds, _cancel| {
+        self.run_db("put_game_summary", move |open, bounds, _cancel| {
             let seq = open.next_seq;
             open.next_seq = open.next_seq.saturating_add(1);
             let tx = open.connection.unchecked_transaction()?;
@@ -847,34 +818,31 @@ impl ReviewCache {
             }
         }
 
-        self.run_db(
-            None,
-            "report_invalid_document",
-            move |open, _bounds, _cancel| {
-                match kind {
-                    InvalidDocumentKind::Analysis => {
-                        log::warn!(
-                            "review cache: deleting invalid analysis document reported by renderer"
-                        );
-                        open.connection.execute(
-                            "DELETE FROM Analyses WHERE AnalysisKey = ?1",
-                            params![&key],
-                        )?;
-                    }
-                    InvalidDocumentKind::GameSummary => {
-                        let sid = source_id.as_deref().unwrap_or("");
-                        log::warn!(
-                        "review cache: deleting invalid game summary document reported by renderer"
+        self.run_db("report_invalid_document", move |open, _bounds, _cancel| {
+            let key_prefix = key.get(..12).unwrap_or(&key);
+            match kind {
+                InvalidDocumentKind::Analysis => {
+                    log::warn!(
+                        "review cache: deleting invalid analysis document reported by renderer (key={key_prefix})"
                     );
-                        open.connection.execute(
-                            "DELETE FROM GameSummaries WHERE SourceId = ?1 AND ContentId = ?2",
-                            params![sid, &key],
-                        )?;
-                    }
+                    open.connection.execute(
+                        "DELETE FROM Analyses WHERE AnalysisKey = ?1",
+                        params![&key],
+                    )?;
                 }
-                Ok(())
-            },
-        )
+                InvalidDocumentKind::GameSummary => {
+                    let sid = source_id.as_deref().unwrap_or("");
+                    log::warn!(
+                        "review cache: deleting invalid game summary document reported by renderer (content_id={key_prefix})"
+                    );
+                    open.connection.execute(
+                        "DELETE FROM GameSummaries WHERE SourceId = ?1 AND ContentId = ?2",
+                        params![sid, &key],
+                    )?;
+                }
+            }
+            Ok(())
+        })
         .await
     }
 
@@ -882,7 +850,6 @@ impl ReviewCache {
     pub(crate) async fn query_reviewed_window(
         self: &Arc<Self>,
         query: ReviewedWindowQuery,
-        cancellation: Option<CancellationToken>,
     ) -> Result<ReviewedWindowResult, ReviewCacheError> {
         validate_rules_version(query.rules_version)?;
         let limit = match &query.mode {
@@ -906,7 +873,7 @@ impl ReviewCache {
             }
         };
 
-        self.run_db(cancellation, "query_reviewed_window", move |open, bounds, cancel| {
+        self.run_db("query_reviewed_window", move |open, bounds, cancel| {
             let effective_limit = limit.min(bounds.max_window_rows);
             let fetch_limit = effective_limit.saturating_add(1) as i64;
             let tc = query.time_class.map(ReviewTimeClass::as_str);
@@ -921,7 +888,7 @@ impl ReviewCache {
             };
 
             let mut stmt = open.connection.prepare(
-                "SELECT SourceId, ContentId, RowNumberHint, DateKey, GameTime, Document \
+                "SELECT SourceId, ContentId, RowNumberHint, Document \
                  FROM GameSummaries \
                  WHERE State = 'reviewed' \
                    AND RulesVersion = ?1 \
@@ -945,9 +912,7 @@ impl ReviewCache {
                         source_id: row.get(0)?,
                         content_id: row.get(1)?,
                         row_number_hint: row.get(2)?,
-                        date_key: row.get(3)?,
-                        game_time: row.get(4)?,
-                        document: row.get(5)?,
+                        document: row.get(3)?,
                     })
                 },
             )?;
@@ -1345,7 +1310,7 @@ pub(crate) async fn review_cache_query_reviewed_window(
     query: ReviewedWindowQuery,
     state: tauri::State<'_, AppState>,
 ) -> Result<ReviewedWindowResult, ReviewCacheError> {
-    state.review_cache.query_reviewed_window(query, None).await
+    state.review_cache.query_reviewed_window(query).await
 }
 
 #[cfg(test)]
@@ -1917,15 +1882,12 @@ mod tests {
 
         // Row number hint was updated for `reviewed` from 13 to 99.
         let win = cache
-            .query_reviewed_window(
-                ReviewedWindowQuery {
-                    rules_version: 2,
-                    mode: ReviewedWindowMode::Count { count: 10 },
-                    time_class: None,
-                    user_side: None,
-                },
-                None,
-            )
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 2,
+                mode: ReviewedWindowMode::Count { count: 10 },
+                time_class: None,
+                user_side: None,
+            })
             .await
             .unwrap();
         assert_eq!(win.rows.len(), 1);
@@ -1942,15 +1904,12 @@ mod tests {
             .await
             .unwrap();
         let still_there = cache
-            .query_reviewed_window(
-                ReviewedWindowQuery {
-                    rules_version: 2,
-                    mode: ReviewedWindowMode::Count { count: 10 },
-                    time_class: None,
-                    user_side: None,
-                },
-                None,
-            )
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 2,
+                mode: ReviewedWindowMode::Count { count: 10 },
+                time_class: None,
+                user_side: None,
+            })
             .await
             .unwrap();
         assert_eq!(still_there.rows.len(), 1);
@@ -1979,15 +1938,12 @@ mod tests {
             .await
             .unwrap();
         let after_one_miss = cache
-            .query_reviewed_window(
-                ReviewedWindowQuery {
-                    rules_version: 2,
-                    mode: ReviewedWindowMode::Count { count: 10 },
-                    time_class: None,
-                    user_side: None,
-                },
-                None,
-            )
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 2,
+                mode: ReviewedWindowMode::Count { count: 10 },
+                time_class: None,
+                user_side: None,
+            })
             .await
             .unwrap();
         assert_eq!(after_one_miss.rows.len(), 1);
@@ -1998,15 +1954,12 @@ mod tests {
             .await
             .unwrap();
         let after_two_misses = cache
-            .query_reviewed_window(
-                ReviewedWindowQuery {
-                    rules_version: 2,
-                    mode: ReviewedWindowMode::Count { count: 10 },
-                    time_class: None,
-                    user_side: None,
-                },
-                None,
-            )
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 2,
+                mode: ReviewedWindowMode::Count { count: 10 },
+                time_class: None,
+                user_side: None,
+            })
             .await
             .unwrap();
         assert!(after_two_misses.rows.is_empty());
@@ -2053,15 +2006,12 @@ mod tests {
         let counts = cache.prune_sources(vec!["keep".into()], 1).await.unwrap();
         assert_eq!(counts.reviewed, 1);
         let win = cache
-            .query_reviewed_window(
-                ReviewedWindowQuery {
-                    rules_version: 1,
-                    mode: ReviewedWindowMode::Count { count: 10 },
-                    time_class: None,
-                    user_side: None,
-                },
-                None,
-            )
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 1,
+                mode: ReviewedWindowMode::Count { count: 10 },
+                time_class: None,
+                user_side: None,
+            })
             .await
             .unwrap();
         assert_eq!(win.rows.len(), 1);
@@ -2181,15 +2131,12 @@ mod tests {
         // Count(2) requests 2*2 = 4 > max_window_rows (3) -> cut = true, only reviewed rows,
         // newest first, ties by time, undated last.
         let all = cache
-            .query_reviewed_window(
-                ReviewedWindowQuery {
-                    rules_version: 1,
-                    mode: ReviewedWindowMode::Count { count: 2 },
-                    time_class: None,
-                    user_side: None,
-                },
-                None,
-            )
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 1,
+                mode: ReviewedWindowMode::Count { count: 2 },
+                time_class: None,
+                user_side: None,
+            })
             .await
             .unwrap();
         assert!(all.cut);
@@ -2207,15 +2154,12 @@ mod tests {
 
         // Filter by time class + side: Blitz + White with Count(1) returns the newest 2 rows.
         let blitz_white = cache
-            .query_reviewed_window(
-                ReviewedWindowQuery {
-                    rules_version: 1,
-                    mode: ReviewedWindowMode::Count { count: 1 }, // 2 * 1 = 2 <= max_window_rows
-                    time_class: Some(ReviewTimeClass::Blitz),
-                    user_side: Some(ReviewUserSide::White),
-                },
-                None,
-            )
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 1,
+                mode: ReviewedWindowMode::Count { count: 1 }, // 2 * 1 = 2 <= max_window_rows
+                time_class: Some(ReviewTimeClass::Blitz),
+                user_side: Some(ReviewUserSide::White),
+            })
             .await
             .unwrap();
         assert!(!blitz_white.cut);
@@ -2230,15 +2174,12 @@ mod tests {
 
         // Count(2) for Blitz + White fits all 3 rows, with the undated row last.
         let blitz_white_all = cache
-            .query_reviewed_window(
-                ReviewedWindowQuery {
-                    rules_version: 1,
-                    mode: ReviewedWindowMode::Count { count: 2 },
-                    time_class: Some(ReviewTimeClass::Blitz),
-                    user_side: Some(ReviewUserSide::White),
-                },
-                None,
-            )
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 1,
+                mode: ReviewedWindowMode::Count { count: 2 },
+                time_class: Some(ReviewTimeClass::Blitz),
+                user_side: Some(ReviewUserSide::White),
+            })
             .await
             .unwrap();
         assert!(!blitz_white_all.cut);
@@ -2253,18 +2194,15 @@ mod tests {
 
         // Undated rows are outside every dated window.
         let dated = cache
-            .query_reviewed_window(
-                ReviewedWindowQuery {
-                    rules_version: 1,
-                    mode: ReviewedWindowMode::DateRange {
-                        start_date_key: "20260101".into(),
-                        end_date_key: "20261231".into(),
-                    },
-                    time_class: Some(ReviewTimeClass::Blitz),
-                    user_side: Some(ReviewUserSide::White),
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 1,
+                mode: ReviewedWindowMode::DateRange {
+                    start_date_key: "20260101".into(),
+                    end_date_key: "20261231".into(),
                 },
-                None,
-            )
+                time_class: Some(ReviewTimeClass::Blitz),
+                user_side: Some(ReviewUserSide::White),
+            })
             .await
             .unwrap();
         assert!(!dated.cut);
@@ -2295,18 +2233,15 @@ mod tests {
             .await
             .unwrap();
         let dated_cut = cache
-            .query_reviewed_window(
-                ReviewedWindowQuery {
-                    rules_version: 1,
-                    mode: ReviewedWindowMode::DateRange {
-                        start_date_key: "20260101".into(),
-                        end_date_key: "20261231".into(),
-                    },
-                    time_class: None,
-                    user_side: None,
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 1,
+                mode: ReviewedWindowMode::DateRange {
+                    start_date_key: "20260101".into(),
+                    end_date_key: "20261231".into(),
                 },
-                None,
-            )
+                time_class: None,
+                user_side: None,
+            })
             .await
             .unwrap();
         assert!(dated_cut.cut);
@@ -2335,9 +2270,8 @@ mod tests {
             0
         );
 
-        let token = CancellationToken::new();
         let res = cache
-            .run_db(Some(token.clone()), "in_flight_cancel", move |open, _, cancel| {
+            .run_db("in_flight_cancel", move |open, _, cancel| {
                 // Cancel mid-statement inside SQLite's VM progress callback.
                 let _checkpoints = sqlite_cancellation::cancel_on_scoped_callback(cancel.clone(), 1);
                 let mut stmt = open.connection.prepare(
@@ -2377,7 +2311,7 @@ mod tests {
         // Trigger 2 runtime SQLite failures, then 1 success -> counter resets to 0.
         for _ in 0..2 {
             let err = cache
-                .run_db(None, "test_fail", |open, _, _| {
+                .run_db("test_fail", |open, _, _| {
                     open.connection.execute("SELECT * FROM NoSuchTable", [])?;
                     Ok(())
                 })
@@ -2403,7 +2337,7 @@ mod tests {
         // Now 3 consecutive runtime failures close the cache.
         for _ in 0..3 {
             let err = cache
-                .run_db(None, "test_fail", |open, _, _| {
+                .run_db("test_fail", |open, _, _| {
                     open.connection.execute("SELECT * FROM NoSuchTable", [])?;
                     Ok(())
                 })
@@ -2430,5 +2364,54 @@ mod tests {
         assert!(!is_valid_date_key("2026-11-28"));
         assert!(!is_valid_date_key("????0000"));
         assert!(!is_valid_date_key(""));
+    }
+
+    #[tokio::test]
+    async fn source_id_validation_accepts_exact_512_utf8_bytes_and_rejects_513() {
+        let exact_ascii_db = format!("database:{}", "a".repeat(MAX_SOURCE_ID_BYTES - 9));
+        assert_eq!(exact_ascii_db.len(), MAX_SOURCE_ID_BYTES);
+        assert!(validate_source_id(&exact_ascii_db).is_ok());
+
+        let exact_multibyte_db = format!("database:{}ab", "棋".repeat(167));
+        assert_eq!(exact_multibyte_db.len(), MAX_SOURCE_ID_BYTES);
+        assert!(validate_source_id(&exact_multibyte_db).is_ok());
+
+        let exact_ascii_col = format!("collection:{}", "c".repeat(MAX_SOURCE_ID_BYTES - 11));
+        assert_eq!(exact_ascii_col.len(), MAX_SOURCE_ID_BYTES);
+        assert!(validate_source_id(&exact_ascii_col).is_ok());
+
+        let over_ascii = format!("database:{}", "a".repeat(MAX_SOURCE_ID_BYTES - 8));
+        assert_eq!(over_ascii.len(), MAX_SOURCE_ID_BYTES + 1);
+        assert_eq!(
+            validate_source_id(&over_ascii),
+            Err(ReviewCacheError::InvalidInput)
+        );
+        assert_eq!(validate_source_id(""), Err(ReviewCacheError::InvalidInput));
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        assert!(cache
+            .prune_sources(
+                vec![
+                    exact_ascii_db.clone(),
+                    exact_multibyte_db.clone(),
+                    exact_ascii_col
+                ],
+                1,
+            )
+            .await
+            .is_ok());
+        assert_eq!(
+            cache.prune_sources(vec![over_ascii], 1).await,
+            Err(ReviewCacheError::InvalidInput)
+        );
+        assert!(cache
+            .reconcile_source(exact_multibyte_db, 1, vec![], true)
+            .await
+            .is_ok());
     }
 }

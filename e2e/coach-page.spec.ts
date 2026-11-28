@@ -52,8 +52,6 @@ function sampleReviewedRows() {
             sourceId: "database:my-games.db3",
             contentId: String(index + 1).padStart(64, "0"),
             rowNumberHint: index + 1,
-            dateKey,
-            gameTime: time,
             document: JSON.stringify({
                 state: "reviewed",
                 rulesVersion: 1,

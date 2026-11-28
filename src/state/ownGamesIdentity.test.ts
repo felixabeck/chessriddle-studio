@@ -32,10 +32,14 @@ import {
     EMPTY_OWN_GAMES_IDENTITY,
     effectiveOwnNames,
     isMarkedGameSource,
+    MAX_MARKED_COLLECTION_ID_BYTES,
+    MAX_MARKED_DATABASE_FILE_NAME_BYTES,
     MAX_MARKED_SOURCES,
     MAX_OWN_NAME_LENGTH,
     MAX_OWN_NAMES,
+    MAX_SOURCE_ID_BYTES,
     type MarkedGameSource,
+    markedGameSourceKey,
     markGameSource,
     matchUserSide,
     normalizeOwnName,
@@ -43,6 +47,7 @@ import {
     ownGamesIdentitySchema,
     removeOwnName,
     unmarkGameSource,
+    utf8ByteLength,
 } from "./ownGamesIdentity";
 
 function makeLichessSession(username: string, alias?: string): Session {
@@ -182,6 +187,81 @@ describe("ownGamesIdentity pure helpers and bounds", () => {
         state = unmarkGameSource(state, { kind: "collection", id: " col-1 " });
         expect(isMarkedGameSource(state, col)).toBe(false);
         expect(state.sources).toHaveLength(MAX_MARKED_SOURCES - 1);
+    });
+
+    test("enforces the shared 512-byte UTF-8 source-id limit including prefix for both kinds", () => {
+        const exactAsciiDb: MarkedGameSource = {
+            kind: "database",
+            fileName: "a".repeat(MAX_MARKED_DATABASE_FILE_NAME_BYTES),
+        };
+        expect(utf8ByteLength(markedGameSourceKey(exactAsciiDb))).toBe(MAX_SOURCE_ID_BYTES);
+        expect(markGameSource(EMPTY_OWN_GAMES_IDENTITY, exactAsciiDb).sources).toEqual([
+            exactAsciiDb,
+        ]);
+
+        const overAsciiDb: MarkedGameSource = {
+            kind: "database",
+            fileName: "a".repeat(MAX_MARKED_DATABASE_FILE_NAME_BYTES + 1),
+        };
+        expect(utf8ByteLength(markedGameSourceKey(overAsciiDb))).toBe(MAX_SOURCE_ID_BYTES + 1);
+        expect(markGameSource(EMPTY_OWN_GAMES_IDENTITY, overAsciiDb)).toBe(
+            EMPTY_OWN_GAMES_IDENTITY,
+        );
+
+        // Multi-byte UTF-8: "棋" is 3 UTF-8 bytes; 167 * 3 + 2 = 503 bytes fits (total 512 bytes),
+        // while 168 * 3 = 504 bytes (only 168 UTF-16 code units) exceeds the 512-byte native limit.
+        const exactMultibyteDb: MarkedGameSource = {
+            kind: "database",
+            fileName: `${"棋".repeat(167)}ab`,
+        };
+        expect(utf8ByteLength(markedGameSourceKey(exactMultibyteDb))).toBe(MAX_SOURCE_ID_BYTES);
+        expect(markGameSource(EMPTY_OWN_GAMES_IDENTITY, exactMultibyteDb).sources).toEqual([
+            exactMultibyteDb,
+        ]);
+
+        const overMultibyteDb: MarkedGameSource = {
+            kind: "database",
+            fileName: "棋".repeat(168),
+        };
+        expect(utf8ByteLength(markedGameSourceKey(overMultibyteDb))).toBe(MAX_SOURCE_ID_BYTES + 1);
+        expect(markGameSource(EMPTY_OWN_GAMES_IDENTITY, overMultibyteDb)).toBe(
+            EMPTY_OWN_GAMES_IDENTITY,
+        );
+
+        const exactAsciiCol: MarkedGameSource = {
+            kind: "collection",
+            id: "c".repeat(MAX_MARKED_COLLECTION_ID_BYTES),
+        };
+        expect(utf8ByteLength(markedGameSourceKey(exactAsciiCol))).toBe(MAX_SOURCE_ID_BYTES);
+        expect(markGameSource(EMPTY_OWN_GAMES_IDENTITY, exactAsciiCol).sources).toEqual([
+            exactAsciiCol,
+        ]);
+
+        const overAsciiCol: MarkedGameSource = {
+            kind: "collection",
+            id: "c".repeat(MAX_MARKED_COLLECTION_ID_BYTES + 1),
+        };
+        expect(markGameSource(EMPTY_OWN_GAMES_IDENTITY, overAsciiCol)).toBe(
+            EMPTY_OWN_GAMES_IDENTITY,
+        );
+
+        // Over-long stored entries are dropped on read like other invalid entries.
+        const parsed = ownGamesIdentitySchema.parse({
+            names: [],
+            sources: [
+                exactAsciiDb,
+                overAsciiDb,
+                overMultibyteDb,
+                exactAsciiCol,
+                overAsciiCol,
+                { kind: "database", fileName: "ok.db3" },
+            ],
+        });
+        expect(parsed.sources).toEqual([
+            exactAsciiDb,
+            exactAsciiCol,
+            { kind: "database", fileName: "ok.db3" },
+        ]);
     });
 });
 

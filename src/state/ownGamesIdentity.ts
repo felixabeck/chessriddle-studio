@@ -6,8 +6,20 @@ export const OWN_GAMES_IDENTITY_STORAGE_KEY = "own-games-identity";
 export const MAX_OWN_NAMES = 16;
 export const MAX_OWN_NAME_LENGTH = 128;
 export const MAX_MARKED_SOURCES = 64;
-export const MAX_MARKED_COLLECTION_ID_LENGTH = 256;
-export const MAX_MARKED_DATABASE_FILE_NAME_LENGTH = 512;
+/** Must match `MAX_SOURCE_ID_BYTES` in `src-tauri/src/coach/review_cache.rs`. */
+export const MAX_SOURCE_ID_BYTES = 512;
+const COLLECTION_SOURCE_ID_PREFIX = "collection:";
+const DATABASE_SOURCE_ID_PREFIX = "database:";
+const utf8Encoder = new TextEncoder();
+
+export function utf8ByteLength(value: string): number {
+    return utf8Encoder.encode(value).length;
+}
+
+export const MAX_MARKED_COLLECTION_ID_BYTES =
+    MAX_SOURCE_ID_BYTES - utf8ByteLength(COLLECTION_SOURCE_ID_PREFIX);
+export const MAX_MARKED_DATABASE_FILE_NAME_BYTES =
+    MAX_SOURCE_ID_BYTES - utf8ByteLength(DATABASE_SOURCE_ID_PREFIX);
 
 /** Player-name placeholders (case-folded) that never identify the user. */
 const EXCLUDED_PLAYER_NAMES = new Set(["", "?", "unknown"]);
@@ -40,21 +52,29 @@ export function normalizeOwnName(value: string | null | undefined): string | nul
 /** Stable deduplication key for a marked game source, trimmed consistently with storage. */
 export function markedGameSourceKey(source: MarkedGameSource): string {
     return source.kind === "collection"
-        ? `collection:${source.id.trim()}`
-        : `database:${source.fileName.trim()}`;
+        ? `${COLLECTION_SOURCE_ID_PREFIX}${source.id.trim()}`
+        : `${DATABASE_SOURCE_ID_PREFIX}${source.fileName.trim()}`;
 }
 
 const markedCollectionSchema = z
     .object({
         kind: z.literal("collection"),
-        id: z.string().trim().min(1).max(MAX_MARKED_COLLECTION_ID_LENGTH),
+        id: z
+            .string()
+            .trim()
+            .min(1)
+            .refine((value) => utf8ByteLength(value) <= MAX_MARKED_COLLECTION_ID_BYTES),
     })
     .strict();
 
 const markedDatabaseSchema = z
     .object({
         kind: z.literal("database"),
-        fileName: z.string().trim().min(1).max(MAX_MARKED_DATABASE_FILE_NAME_LENGTH),
+        fileName: z
+            .string()
+            .trim()
+            .min(1)
+            .refine((value) => utf8ByteLength(value) <= MAX_MARKED_DATABASE_FILE_NAME_BYTES),
     })
     .strict();
 

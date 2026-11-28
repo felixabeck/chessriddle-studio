@@ -3,6 +3,7 @@ import { parseSan } from "chessops/san";
 import { describe, expect, test } from "vitest";
 import type { NormalizedGame, ReportPosition } from "@/bindings";
 import type { RepertoireSnapshot } from "@/state/repertoireIndex";
+import { getGameStats } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import { deriveReport, REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import {
@@ -505,5 +506,77 @@ describe("reviewDocuments (O6)", () => {
         expect(
             parseStoredAnalysisDocument(JSON.stringify({ ...valid, analyzedAt: -1e20 })),
         ).toBeNull();
+    });
+
+    test("clamps IEEE-754 accuracy drift above 100 so valid games never fail schema validation", async () => {
+        // 15 full moves (30 plies): White plays 15 consecutive 100%-accurate moves while Black
+        // drifts by +14 cp per move. In IEEE-754 floating point, aggregateAccuracy yields
+        // 100.00000000000001 for White (overall and opening).
+        const moves = [
+            "Nf3",
+            "Nf6",
+            "Ng1",
+            "Ng8",
+            "Nf3",
+            "Nf6",
+            "Ng1",
+            "Ng8",
+            "Nf3",
+            "Nf6",
+            "Ng1",
+            "Ng8",
+            "Nf3",
+            "Nf6",
+            "Ng1",
+            "Ng8",
+            "Nf3",
+            "Nf6",
+            "Ng1",
+            "Ng8",
+            "Nf3",
+            "Nf6",
+            "Ng1",
+            "Ng8",
+            "Nf3",
+            "Nf6",
+            "Ng1",
+            "Ng8",
+            "Nf3",
+            "Nf6",
+        ].map((san) => ({ san }));
+        const tree = buildTreeFromSan(moves);
+        const mainline = Array.from(treeIteratorMainLine(tree.root)).map((e) => e.node);
+        // Position 0: 0 cp; after White's move k (odd index 2k-1): same cp as before (100% accuracy);
+        // after Black's move k (even index 2k): +14 cp in White's favour.
+        const positions: ReportPosition[] = mainline.map((_, index) => {
+            const blackMovesSoFar = Math.floor(index / 2);
+            return cpPos(blackMovesSoFar * 14);
+        });
+        const derived = deriveReport(positions, mainline);
+        const analysisKey = await computeAnalysisKeyFromRoot(tree.root);
+
+        // Confirm the raw stats indeed exhibit >100 IEEE-754 drift.
+        for (let i = 0; i < mainline.length; i++) {
+            mainline[i].score = derived.evaluations[i]?.score ?? null;
+        }
+        const rawStats = getGameStats(tree.root);
+        expect(rawStats.white.accuracy).toBeGreaterThan(100);
+
+        const summary = buildReviewedGameSummary({
+            game: makeNormalizedGame(),
+            root: tree.root,
+            headers: {
+                time_control: "600+0",
+                white_time_control: undefined,
+                black_time_control: undefined,
+            },
+            userSide: "white",
+            analysisKey,
+            derived,
+            repertoireSnapshot: null,
+        });
+        expect(summary.accuracy).toBe(100);
+        expect(summary.phaseAccuracy.opening).toBe(100);
+        expect(parseStoredGameSummaryDocument(JSON.stringify(summary))).toEqual(summary);
     });
 });

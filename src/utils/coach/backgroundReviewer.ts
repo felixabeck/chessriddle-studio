@@ -1,7 +1,6 @@
 import type { Color } from "chessops";
 import type { createStore } from "jotai";
 import type {
-    CollectionDescriptor,
     DatabaseHandle,
     EngineOption,
     GameAnalysis,
@@ -15,8 +14,7 @@ import type {
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
 import { ReviewCacheCommandError, reviewCacheErrorCode } from "@/platform/coach";
 import { subscribeDatabaseWrites } from "@/platform/databaseWrites";
-import { normalizeError } from "@/platform/errors";
-import { warn as logWarn } from "@/platform/native";
+import { normalizeError, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import {
     activeUserReportsAtom,
@@ -47,16 +45,16 @@ import {
 } from "@/state/repertoireIndex";
 import { pickReportEngine, type ReportGoMode, type ReportSettings } from "@/state/reportSettings";
 import { getMainLine, parsePGN } from "@/utils/chess";
-import { getDatabases, type ManagedDatabaseInfo } from "@/utils/db";
 import type { Engine, EngineSettings, LocalEngine } from "@/utils/engines";
 import { deriveReport, REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import type { Session } from "@/utils/session";
 import { type TreeState, treeIteratorMainLine } from "@/utils/treeReducer";
 import {
+    type LoadedGameSources,
+    loadGameSources,
     resolveActiveSources,
     type ResolvedReviewSource,
-    type ResolvedSourcesSummary,
 } from "./gameSources";
 import {
     boundOptionalDisplayText,
@@ -77,15 +75,12 @@ import {
 export const BACKGROUND_REVIEW_TAB = "background-review";
 export const BACKGROUND_ANALYSIS_GO_MODE: ReportGoMode = { t: "Time", c: 500 };
 export const BACKGROUND_MAX_HASH_MIB = 128;
-export const STARTUP_DELAY_MS = BACKGROUND_REVIEW_STARTUP_DELAY_MS;
 export const AFTER_ENGINE_GAME_DELAY_MS = 2_000;
 export const IDLE_POLL_INTERVAL_MS = 10 * 60 * 1000;
 export const LISTING_PAGE_SIZE = 100;
 export const MAX_LISTING_GAMES = 5_000;
 export const NO_ENGINE_BATCH_SIZE = 5;
 const MAX_CONSECUTIVE_ENGINE_FAILURES = 3;
-
-export { resolveActiveSources, type ResolvedReviewSource, type ResolvedSourcesSummary };
 
 export interface BackgroundReviewerStore {
     getSettings(): BackgroundReviewSettings;
@@ -103,12 +98,7 @@ export interface BackgroundReviewerStore {
 }
 
 export interface BackgroundReviewerNative {
-    listSources(): Promise<{
-        collectionsSupported: boolean;
-        collections: CollectionDescriptor[];
-        databases: ManagedDatabaseInfo[];
-        unread: { filename: string; error: string }[];
-    }>;
+    listSources(): Promise<LoadedGameSources>;
     getGames(
         database: DatabaseHandle,
         query: GameListQuery,
@@ -261,6 +251,12 @@ function failureCodeOf(error: unknown): string {
     }
     const normalized = normalizeError(error);
     return normalized.backendCategory ?? normalized.category;
+}
+
+function logDocumentBuildFailure(kind: "skipped" | "analysis" | "reviewed", error: unknown): void {
+    const code = failureCodeOf(error);
+    const { message } = normalizeError(error);
+    warnSafely(`background reviewer: failed to build ${kind} document (${code}): ${message}`);
 }
 
 type CacheErrorAction = "cancelled" | "storeUnavailable" | "gameError";
@@ -476,7 +472,7 @@ export class BackgroundReviewer {
         private readonly timers: BackgroundReviewerTimers,
         options: BackgroundReviewerOptions = {},
     ) {
-        this.startupDelayMs = options.startupDelayMs ?? STARTUP_DELAY_MS;
+        this.startupDelayMs = options.startupDelayMs ?? BACKGROUND_REVIEW_STARTUP_DELAY_MS;
         this.afterEngineGameDelayMs = options.afterEngineGameDelayMs ?? AFTER_ENGINE_GAME_DELAY_MS;
         this.idlePollIntervalMs = options.idlePollIntervalMs ?? IDLE_POLL_INTERVAL_MS;
         this.listingPageSize = options.listingPageSize ?? LISTING_PAGE_SIZE;
@@ -647,7 +643,7 @@ export class BackgroundReviewer {
                 await this.native.cancelAnalysis(opId);
             } catch (error) {
                 if (!isCancelledError(error)) {
-                    logWarn(`background reviewer: cancelAnalysis failed: ${String(error)}`);
+                    warnSafely(`background reviewer: cancelAnalysis failed: ${String(error)}`);
                 }
             }
         }
@@ -674,7 +670,7 @@ export class BackgroundReviewer {
             try {
                 await this.runPass(token, abort.signal);
             } catch (error) {
-                logWarn(`background reviewer: unexpected pass failure: ${String(error)}`);
+                warnSafely(`background reviewer: unexpected pass failure: ${String(error)}`);
                 if (this.isTokenCurrent(token)) {
                     this.finishPassToIdle(token);
                 }
@@ -801,7 +797,7 @@ export class BackgroundReviewer {
         } catch (error) {
             if (!this.isTokenCurrent(token)) return;
             if (!isCancelledError(error)) {
-                logWarn(`background reviewer: listSources failed: ${String(error)}`);
+                warnSafely(`background reviewer: listSources failed: ${String(error)}`);
             }
             this.finishPassToIdle(token);
             return;
@@ -849,7 +845,9 @@ export class BackgroundReviewer {
                 this.finishPassToIdle(token);
                 return;
             }
-            logWarn(`background reviewer: pruneSources rejected (${reviewCacheErrorCode(error)})`);
+            warnSafely(
+                `background reviewer: pruneSources rejected (${reviewCacheErrorCode(error)})`,
+            );
             this.updateState({ sources: nextSourceStatuses }, token);
         }
 
@@ -1116,7 +1114,7 @@ export class BackgroundReviewer {
             }
             if (!this.isTokenCurrent(token)) return "stop";
             if (action === "cancelled") return "retryLater";
-            logWarn(
+            warnSafely(
                 `background reviewer: failed to store failed summary (${reviewCacheErrorCode(error)})`,
             );
             return "ok";
@@ -1222,7 +1220,8 @@ export class BackgroundReviewer {
                         rulesVersion: REVIEW_RULES_VERSION,
                     }),
                 );
-            } catch {
+            } catch (error) {
+                logDocumentBuildFailure("skipped", error);
                 return this.recordGameFailure(
                     source,
                     item,
@@ -1392,7 +1391,8 @@ export class BackgroundReviewer {
                     rulesVersion: REVIEW_RULES_VERSION,
                 });
                 analysisJson = JSON.stringify(analysisDoc);
-            } catch {
+            } catch (error) {
+                logDocumentBuildFailure("analysis", error);
                 return this.recordGameFailure(
                     source,
                     item,
@@ -1435,7 +1435,8 @@ export class BackgroundReviewer {
                 repertoireSnapshot,
                 rulesVersion: REVIEW_RULES_VERSION,
             });
-        } catch {
+        } catch (error) {
+            logDocumentBuildFailure("reviewed", error);
             return this.recordGameFailure(
                 source,
                 item,
@@ -1512,16 +1513,7 @@ export function createProductionBackgroundReviewerNative(
     atomStore: JotaiStore,
 ): BackgroundReviewerNative {
     return {
-        async listSources() {
-            const collectionsSupported = await tauri.linkedCollectionsSupported();
-            const list = await getDatabases();
-            return {
-                collectionsSupported,
-                collections: list.collections ?? [],
-                databases: list.databases,
-                unread: list.unread,
-            };
-        },
+        listSources: loadGameSources,
         getGames: (database, query, options) => tauri.getGames(database, query, options),
         getDbGame: async (database, gameId, options) => {
             const lookup = await tauri.getDbGame(database, gameId, null, options);
@@ -1574,7 +1566,7 @@ let activeProductionDriver: BackgroundReviewer | null = null;
  */
 export function startProductionBackgroundReviewer(
     atomStore: JotaiStore,
-    startupDelayMs = STARTUP_DELAY_MS,
+    startupDelayMs = BACKGROUND_REVIEW_STARTUP_DELAY_MS,
 ): () => void {
     if (activeProductionDriver) {
         void activeProductionDriver.dispose();

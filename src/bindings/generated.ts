@@ -2650,7 +2650,7 @@ export type ReviewCacheError =
 "cancelled"
 export type ReviewTimeClass = "bullet" | "blitz" | "rapid" | "classical"
 export type ReviewUserSide = "white" | "black"
-export type ReviewedSummaryRow = { sourceId: string; contentId: string; rowNumberHint: number; dateKey: string | null; gameTime: string | null; document: string }
+export type ReviewedSummaryRow = { sourceId: string; contentId: string; rowNumberHint: number; document: string }
 export type ReviewedWindowMode = 
 /**
  * Newest `2 * count` matching reviewed rows (capped at `MAX_WINDOW_QUERY_ROWS`).

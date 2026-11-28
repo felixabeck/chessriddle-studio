@@ -565,24 +565,18 @@ describe("CoachPage states (O9)", () => {
           sourceId: "database:my.db3",
           contentId: "1".repeat(64),
           rowNumberHint: 1,
-          dateKey: valid.dateKey,
-          gameTime: valid.time,
           document: JSON.stringify(valid),
         },
         {
           sourceId: "database:my.db3",
           contentId: "2".repeat(64),
           rowNumberHint: 2,
-          dateKey: null,
-          gameTime: null,
           document: "{not valid json",
         },
         {
           sourceId: "database:my.db3",
           contentId: "3".repeat(64),
           rowNumberHint: 3,
-          dateKey: outdated.dateKey,
-          gameTime: outdated.time,
           document: JSON.stringify(outdated),
         },
       ],
@@ -680,8 +674,6 @@ describe("CoachPage states (O9)", () => {
           sourceId: "database:my.db3",
           contentId: "a".repeat(64),
           rowNumberHint: 1,
-          dateKey: summary.dateKey,
-          gameTime: summary.time,
           document: JSON.stringify(summary),
         },
       ],
@@ -735,8 +727,6 @@ describe("CoachPage states (O9)", () => {
         sourceId: "database:my.db3",
         contentId: String(i).padStart(64, "0"),
         rowNumberHint: i + 1,
-        dateKey: s.dateKey,
-        gameTime: s.time,
         document: JSON.stringify(s),
       };
     });
@@ -795,8 +785,6 @@ describe("CoachPage states (O9)", () => {
           sourceId: "database:my.db3",
           contentId,
           rowNumberHint: 5,
-          dateKey: summary.dateKey,
-          gameTime: summary.time,
           document: JSON.stringify(summary),
         },
       ],
@@ -845,8 +833,6 @@ describe("CoachPage states (O9)", () => {
           sourceId: "database:my.db3",
           contentId,
           rowNumberHint: 5,
-          dateKey: summary.dateKey,
-          gameTime: summary.time,
           document: JSON.stringify(summary),
         },
       ],
@@ -904,8 +890,6 @@ describe("CoachPage states (O9)", () => {
           sourceId: "database:my.db3",
           contentId,
           rowNumberHint: 5,
-          dateKey: summary.dateKey,
-          gameTime: summary.time,
           document: JSON.stringify(summary),
         },
       ],
@@ -943,5 +927,27 @@ describe("CoachPage states (O9)", () => {
       expect.objectContaining({ color: "danger", title: "Coach.Games.OpenFailed" }),
     );
     expect(store.get(backgroundReviewTriggerAtom)).toBe(triggerBeforeFail);
+  });
+
+  test("deduplicates repeated account and alias labels in YourGamesCard without duplicate React keys", async () => {
+    const store = createTestStore();
+    store.set(sessionsAtom, [
+      { updatedAt: 1, lichess: { username: "Alice", account: {} as never } },
+      { updatedAt: 2, lichess: { username: "Alice", account: {} as never } },
+      { updatedAt: 3, alias: "ClubPlayer" },
+      { updatedAt: 4, alias: "ClubPlayer" },
+    ]);
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await renderCoach(store);
+      const lichessMatches = (host.textContent ?? "").match(/Alice \(Lichess\)/g) ?? [];
+      const aliasMatches = (host.textContent ?? "").match(/ClubPlayer/g) ?? [];
+      expect(lichessMatches).toHaveLength(1);
+      expect(aliasMatches).toHaveLength(1);
+      expect(errorSpy.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

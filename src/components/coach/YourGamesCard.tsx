@@ -43,15 +43,22 @@ interface YourGamesCardProps {
 
 function accountLabels(sessions: readonly Session[]): string[] {
   const labels: string[] = [];
+  const seen = new Set<string>();
+  const push = (label: string) => {
+    if (!seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  };
   for (const session of sessions) {
     if (session.lichess?.username) {
-      labels.push(`${session.lichess.username} (Lichess)`);
+      push(`${session.lichess.username} (Lichess)`);
     }
     if (session.chessCom?.username) {
-      labels.push(`${session.chessCom.username} (Chess.com)`);
+      push(`${session.chessCom.username} (Chess.com)`);
     }
     if (!session.lichess?.username && !session.chessCom?.username && session.alias) {
-      labels.push(session.alias);
+      push(session.alias);
     }
   }
   return labels;

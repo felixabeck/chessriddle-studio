@@ -5,7 +5,7 @@ import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jo
 import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { CollectionDescriptor, DatabaseHandle, ReviewedWindowQuery } from "@/bindings";
+import type { DatabaseHandle, ReviewedWindowQuery } from "@/bindings";
 import { Emoji } from "@/components/common/Emoji";
 import { emojiOf } from "@/components/common/iconCatalog";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -24,14 +24,17 @@ import {
   sessionsAtom,
   tabsAtom,
 } from "@/state/atoms";
-import { resolveGameSourceCatalog } from "@/utils/coach/gameSources";
+import {
+  type LoadedGameSources,
+  loadGameSources,
+  resolveGameSourceCatalog,
+} from "@/utils/coach/gameSources";
 import {
   buildInsightsWindowQuery,
   type CoachInsightsResult,
   computeCoachInsights,
 } from "@/utils/coach/insights";
 import { parseStoredGameSummaryDocument } from "@/utils/coach/reviewDocuments";
-import { getDatabases, type ManagedDatabaseInfo } from "@/utils/db";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import classes from "./CoachPage.module.css";
 import { coachInsightsFiltersAtom } from "./coachPageState";
@@ -42,13 +45,6 @@ import { ReviewStatusCard } from "./ReviewStatusCard";
 import { YourGamesCard } from "./YourGamesCard";
 
 const RECENT_GAMES_HALF_COUNT = 25; // Count(25) -> up to 50 newest reviewed games (O9)
-
-interface LoadedSources {
-  collectionsSupported: boolean;
-  collections: CollectionDescriptor[];
-  databases: ManagedDatabaseInfo[];
-  unread: { filename: string; error: string }[];
-}
 
 type ValidatedWindowResult =
   | {
@@ -152,22 +148,15 @@ export default function CoachPage() {
   }, [bumpTrigger]);
 
   // Sources listing (shared with row-click resolution so clicks never falsely report "game changed").
-  const [loadedSources, setLoadedSources] = useState<LoadedSources | null>(null);
+  const [loadedSources, setLoadedSources] = useState<LoadedGameSources | null>(null);
   const [sourcesLoadError, setSourcesLoadError] = useState<unknown>(null);
   const [sourcesNonce, setSourcesNonce] = useState(0);
-  const sourcesLoadRef = useRef<Promise<LoadedSources> | null>(null);
+  const sourcesLoadRef = useRef<Promise<LoadedGameSources> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setSourcesLoadError(null);
-    const loadPromise = Promise.all([tauri.linkedCollectionsSupported(), getDatabases()]).then(
-      ([collectionsSupported, list]): LoadedSources => ({
-        collectionsSupported,
-        collections: list.collections ?? [],
-        databases: list.databases,
-        unread: list.unread,
-      }),
-    );
+    const loadPromise = loadGameSources();
     sourcesLoadRef.current = loadPromise;
 
     void loadPromise

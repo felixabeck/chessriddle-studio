@@ -1,15 +1,36 @@
 import type { CollectionDescriptor, DatabaseHandle } from "@/bindings";
 import { findAccountDatabase } from "@/components/home/accountDatabase";
+import { tauri } from "@/platform/tauri";
 import {
     isMarkedGameSource,
     type MarkedGameSource,
     markedGameSourceKey,
     type OwnGamesIdentity,
 } from "@/state/ownGamesIdentity";
-import type { ManagedDatabaseInfo } from "@/utils/db";
+import { getDatabases, type ManagedDatabaseInfo } from "@/utils/db";
 import type { Session } from "@/utils/session";
 
 const EXCLUDED_COLLECTION_STATUSES = new Set(["retired", "trashed", "preservedOriginal"]);
+
+export interface LoadedGameSources {
+    collectionsSupported: boolean;
+    collections: CollectionDescriptor[];
+    databases: ManagedDatabaseInfo[];
+    unread: { filename: string; error: string }[];
+}
+
+export async function loadGameSources(): Promise<LoadedGameSources> {
+    const [collectionsSupported, list] = await Promise.all([
+        tauri.linkedCollectionsSupported(),
+        getDatabases(),
+    ]);
+    return {
+        collectionsSupported,
+        collections: list.collections ?? [],
+        databases: list.databases,
+        unread: list.unread,
+    };
+}
 
 export interface ResolveGameSourcesParams {
     collectionsSupported: boolean;

@@ -478,6 +478,21 @@ function isMistakeMark(mark: BasicAnnotation | null | undefined): boolean {
     return mark === "?!" || mark === "?" || mark === "??";
 }
 
+function clampAccuracy(value: number | null | undefined): number | null {
+    if (typeof value !== "number" || !Number.isFinite(value)) return null;
+    if (value < 0) return 0;
+    if (value > 100) return 100;
+    return value;
+}
+
+function clampPhaseAccuracy(phase: PhaseAccuracy): PhaseAccuracy {
+    return {
+        opening: clampAccuracy(phase.opening),
+        middlegame: clampAccuracy(phase.middlegame),
+        endgame: clampAccuracy(phase.endgame),
+    };
+}
+
 export function buildReviewedGameSummary(params: {
     game: GameContentIdFields;
     root: TreeNode;
@@ -582,8 +597,8 @@ export function buildReviewedGameSummary(params: {
         timeControl: boundOptionalDisplayText(rawTimeControl, MAX_STORED_TIME_CONTROL_LENGTH),
         timeClass,
         plyCount,
-        accuracy: stats[userSide].accuracy,
-        phaseAccuracy: stats.phaseAccuracy[userSide],
+        accuracy: clampAccuracy(stats[userSide].accuracy),
+        phaseAccuracy: clampPhaseAccuracy(stats.phaseAccuracy[userSide]),
         mistakesByKind,
         mistakesByPhase,
         clockedMoves,

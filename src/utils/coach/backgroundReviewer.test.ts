@@ -40,8 +40,8 @@ import {
     type BackgroundReviewerTimers,
     buildBackgroundEngineOptions,
     createProductionBackgroundReviewerNative,
-    resolveActiveSources,
 } from "./backgroundReviewer";
+import { resolveActiveSources } from "./gameSources";
 import {
     buildStoredAnalysisDocument,
     computeAnalysisKeyFromRoot,
@@ -53,7 +53,7 @@ const prodMocks = vi.hoisted(() => ({
     getDatabases: vi.fn(),
     refreshRepertoireIndex: vi.fn(),
     readRepertoireIndex: vi.fn(),
-    warn: vi.fn(),
+    warn: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@/platform/native", () => ({
