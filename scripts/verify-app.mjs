@@ -337,6 +337,10 @@ const filesWorkspaceId = "verify-files-workspace";
 const filesRowName = "verify-sample";
 const filesMetadataRowName = "verify-metadata-only";
 const openingRowName = "verify-game-opening";
+// GameSelector's row control: a role="button" inside each list item, marked by aria-current
+// when it is the shown game (89a464ebb replaced the role="option"/aria-selected rows).
+const GAME_LIST_ROW = '[data-line-index] [role="button"]';
+const GAME_LIST_CURRENT_ROW = `${GAME_LIST_ROW}[aria-current="true"]`;
 const newGameWhite = "Verify New Game White";
 const emptyOpeningRowName = "verify-empty-opening";
 const conversionSourceName = "verify-conversion-cancellation";
@@ -4575,11 +4579,15 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
       return true;
     } catch (error) {
       const state = await session
-        .execute(`return {
+        .execute(
+          `return {
         path: location.pathname,
         selected: [...document.querySelectorAll('tbody tr[aria-selected="true"]')].map(row => row.textContent),
+        currentGameRows: [...document.querySelectorAll(arguments[0])].map(row => row.textContent),
         controls: [...document.querySelectorAll('button')].filter(button => button.textContent.trim() === 'Open game').map(button => ({ disabled: button.disabled, text: button.textContent })),
-      }`)
+      }`,
+          [GAME_LIST_CURRENT_ROW],
+        )
         .catch(() => ({ unavailable: true }));
       check(false, message, `${error.message}, renderer state: ${JSON.stringify(state)}`);
       return false;
@@ -4761,8 +4769,8 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
   };
   const fileRow = (game) =>
     coordinates(
-      `[...document.querySelectorAll('[role="option"]')].find(node => node.textContent.includes(arguments[0]))`,
-      [game.white],
+      `[...document.querySelectorAll(arguments[1])].find(node => node.textContent.includes(arguments[0]))`,
+      [game.white, GAME_LIST_ROW],
     );
   const enter = async (script, args) => {
     await wait(
@@ -4937,8 +4945,8 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
         await clickAt(session, row.x, row.y);
         await wait(
           "PGN preview selection",
-          'return [...document.querySelectorAll(\'[role="option"][aria-selected="true"]\')].some(node => node.textContent.includes(arguments[0]))',
-          [openingGames[1].white],
+          "return [...document.querySelectorAll(arguments[1])].some(node => node.textContent.includes(arguments[0]))",
+          [openingGames[1].white, GAME_LIST_CURRENT_ROW],
         );
         // Wait for the new preview's actual notation, so this covers completion as well as selection.
         await wait(
@@ -5003,11 +5011,17 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
       await clickAt(session, first.x, first.y);
       await wait(
         "first PGN game selected before GO11",
-        'return [...document.querySelectorAll(\'[role="option"][aria-selected="true"]\')].some(node => node.textContent.includes(arguments[0])) && ![...document.querySelectorAll(\'[role="option"][aria-selected="true"]\')].some(node => node.textContent.includes(arguments[1]))',
-        [openingGames[0].white, openingGames[1].white],
+        `const current = [...document.querySelectorAll(arguments[2])]; return current.some(node => node.textContent.includes(arguments[0])) && !current.some(node => node.textContent.includes(arguments[1]))`,
+        [openingGames[0].white, openingGames[1].white, GAME_LIST_CURRENT_ROW],
       );
       const row = await fileRow(openingGames[1]);
-      if (row.selected !== "false") throw new Error("PGN double-click target was already selected");
+      if (
+        await session.execute(
+          `return [...document.querySelectorAll(arguments[1])].some(node => node.textContent.includes(arguments[0]))`,
+          [openingGames[1].white, GAME_LIST_CURRENT_ROW],
+        )
+      )
+        throw new Error("PGN double-click target was already selected");
       const before = await snapshot();
       await doubleClickAt(session, row.x, row.y);
       await assertOpened(
@@ -5022,8 +5036,8 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
     async () => {
       await filesSurface();
       const before = await enter(
-        `[...document.querySelectorAll('[role="option"]')].find(node => node.textContent.includes(arguments[0]))`,
-        [openingGames[1].white],
+        `[...document.querySelectorAll(arguments[1])].find(node => node.textContent.includes(arguments[0]))`,
+        [openingGames[1].white, GAME_LIST_ROW],
       );
       await assertOpened(
         openingGames[1],
@@ -5141,9 +5155,9 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
         `(() => {
           const control = (${accordionControl});
           const list = control && document.getElementById(control.getAttribute('aria-controls'));
-          return list && [...list.querySelectorAll('[role="option"]')].find(node => node.textContent.includes(arguments[0]));
+          return list && [...list.querySelectorAll(arguments[1])].find(node => node.textContent.includes(arguments[0]));
         })()`,
-        [openingGames[0].white],
+        [openingGames[0].white, GAME_LIST_ROW],
       );
       if (JSON.stringify(activation) !== JSON.stringify(before))
         throw new Error("editing or selecting the discard target changed the owning workspace");
