@@ -839,4 +839,13 @@ finding ids and date.
   7. Felix on the platform: "I just want to offer the platform to do this", not "preset how you should train".
   8. Process: "I want you to do everything autonomously and I don't need a switch. … decide everything that comes up on your own".
 - **Technical record:** agent decisions D1–D9 as `d-20261128-26` to `d-20261128-34` in `tasks/decisions.md`; plan `tasks/plans/2026-11-28-coach-2a-notebook.md`.
+
+## 2026-11-28 — The arrow keys always step the game while a board is shown
+
+- **Question:** A user reported: "Wenn ich den Tab in einem Brettfenster wechsel, zB von Analyse zu Kommentieren ist der Fokus nicht mehr auf dem Brett und ich kann mit den Pfeiltasten nicht mehr die Partie steuern, bis ich wieder aufs Brett klicke." The clicked control kept the keyboard, and the board itself used the arrow keys for a keyboard cursor that picked up and dropped pieces. Should keyboard-only piece moves on the board stay, and where does focus belong?
+- **Choice:** Focus belongs to the board whenever a board tab is shown: after any click on a panel tab, button, slider, grip, divider or workspace tab, the arrow keys step the game without a click on the board. The board's keyboard cursor (arrow-key square selection, Space/Enter to pick up and drop) is removed; typed move input stays the keyboard way to enter a move. Text fields, dialogs, open menus and Tab-key navigation keep their keys.
+- **Ruled out:** Keeping the board's keyboard cursor; keeping focus on the clicked control.
+- **Felix's reason:** "I think we don't have to build it like this because no one would use a chess software and move pieces without a mouse. That's completely unrealistic in my estimation. So I think we can just... Yeah, the focus should always be when there is a board, it should be on the board because that's what the user expects and he wants to just be able to click in a new tab with the board." After the agent's recommendation (keyboard-only players use typed moves, as Lichess's accessibility mode does): "Alright, then let's build this."
+- **Agent decisions inside that frame (not Felix's wording):** the board's hidden square description stays read-only for screen readers; Library and Database preview boards are unchanged; closing a tab with Ctrl+W also leaves the arrows on the board.
+- **Technical record:** `d-20261128-40` in `tasks/decisions.md`.
 - **Date:** 2026-11-28.
