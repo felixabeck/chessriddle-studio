@@ -179,6 +179,18 @@ test("Coach page renders all four cards, shows truthful review status, preserves
     await expect(gamesList).toBeVisible();
     await expect(page.getByTestId("coach-reviewed-game-row").first()).toBeVisible();
 
+    // Clicking the switch scrolls the page's scroller, and the offset it leaves differed between CI
+    // runs at narrow and scaled widths, so pin the capture to the top of the page (f-20261128-17).
+    const leftoverScroll = await page.getByTestId("coach-page").evaluate((element) => {
+        const tops: number[] = [];
+        for (let node = element.parentElement; node; node = node.parentElement) {
+            node.scrollTop = 0;
+            tops.push(node.scrollTop);
+        }
+        return tops.filter((top) => top !== 0);
+    });
+    expect(leftoverScroll).toEqual([]);
+
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
