@@ -15871,3 +15871,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The background must not change a user's game. Reversal path: none needed; an automatic apply would be a new product decision.
 * **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"dc0f1a6c6be4a9456062074aaa90a448823417cb39dfff2a5291d775640fabbb","input_sha256":"e699415b79eafa16b7b9d93f9be486e9d8f3d777514e3fdb0d181b61771b70fb","kind":"mutation-receipt","operation":"0307f10e65a2978404ba614f11e810ba56158b03c3d46601e3a4ac3b8aa879e3","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-18"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-19 — Does the Game Review's side detection honour hand-entered names?
+
+* **Question:** `resolveUserSide` matched only account names. Should hand-entered own names count?
+* **Governs:** -
+* **Chosen:** D8: yes; one helper builds the effective own names (hand-entered names plus account usernames and aliases), used by `resolveUserSide` and the background reviewer alike.
+* **Rejected:** Two separate notions of who the user is.
+* **Reason:** The Game Review and the Coach must never disagree on the user's side. Reversal path: pass only the session names to `resolveUserSide` again.
+* **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"33640013e2290e63b5131e0443d46ed2e7bd524c8b380a57db637eba6d8f3974","input_sha256":"db3c51304243c24ecdc06ed7dff8398149d8090c1a63f9682a46c48729afac6c","kind":"mutation-receipt","operation":"274edb5360bea6b4193425e69c5f02148645cdeb34732fad688f8ea01c822368","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-19"],"target":"decisions-ledger","v":1} -->
