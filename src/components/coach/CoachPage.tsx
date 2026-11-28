@@ -38,7 +38,11 @@ import {
 import { parseStoredGameSummaryDocument } from "@/utils/coach/reviewDocuments";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import classes from "./CoachPage.module.css";
-import { coachInsightsFiltersAtom, coachSectionAtom } from "./coachPageState";
+import {
+  coachInsightsFiltersAtom,
+  coachNotebookKindAtom,
+  coachSectionAtom,
+} from "./coachPageState";
 import { InsightsCard } from "./InsightsCard";
 import { NotebookSection } from "./NotebookSection";
 import { openReviewedGame } from "./openReviewedGame";
@@ -130,15 +134,23 @@ async function fetchValidReviewedWindow(
 export default function CoachPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { section: urlSection } = Route.useSearch();
+  const { section: urlSection, kind: urlKind } = Route.useSearch();
   const [rememberedSection, setRememberedSection] = useAtom(coachSectionAtom);
+  const [rememberedKind, setRememberedKind] = useAtom(coachNotebookKindAtom);
   const activeSection: CoachSection = urlSection ?? rememberedSection;
+  const activeNotebookKind = urlKind ?? rememberedKind;
 
   useEffect(() => {
     if (urlSection) {
       setRememberedSection(urlSection);
     }
   }, [urlSection, setRememberedSection]);
+
+  useEffect(() => {
+    if (urlKind) {
+      setRememberedKind(urlKind);
+    }
+  }, [urlKind, setRememberedKind]);
 
   const handleSelectSection = useCallback(
     (next: CoachSection) => {
@@ -150,6 +162,20 @@ export default function CoachPage() {
       });
     },
     [navigate, setRememberedSection],
+  );
+
+  const handleSelectNotebookKind = useCallback(
+    (next: typeof activeNotebookKind) => {
+      setRememberedKind(next);
+      if (urlKind !== undefined) {
+        void navigate({
+          to: "/coach",
+          search: coachRouteSearch("notebook", next),
+          replace: true,
+        });
+      }
+    },
+    [navigate, setRememberedKind, urlKind],
   );
 
   const jotaiStore = useJotaiStore();
@@ -418,7 +444,11 @@ export default function CoachPage() {
         </div>
 
         {activeSection === "notebook" ? (
-          <NotebookSection />
+          <NotebookSection
+            activeKind={activeNotebookKind}
+            onKindChange={handleSelectNotebookKind}
+            onNavigateToBoard={() => navigate({ to: "/" })}
+          />
         ) : (
           <>
             {cacheUnavailable && (

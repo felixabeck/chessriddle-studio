@@ -2319,7 +2319,7 @@ account: string | null; status: ConnectionStatus }
  * rather than a percentage.
  */
 export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: number; source_file_name: string | null }
-export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean }
+export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[] }
 export type DailyStatsData = { date: string; time_control: string; won: number; drawn: number; lost: number; 
 /**
  * The player's highest positive rating among that day's games; `None` when every game of
@@ -2543,8 +2543,8 @@ export type ModelList = { models: ModelInfo[];
  */
 truncated: boolean }
 export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos?: string | null; stamp?: string | null; linked?: LinkedGameLocator | null; id: number; fen: string; event: string; event_id: number; site: string; site_id: number; date?: string | null; time?: string | null; round?: string | null; white: string; white_id: number; white_elo?: number | null; black: string; black_id: number; black_elo?: number | null; result: Outcome; time_control?: string | null; eco?: string | null; ply_count?: number | null; moves: string }
-export type NotebookEntry = { id: string; kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; archived: boolean; createdAt: number; updatedAt: number }
-export type NotebookEntryKind = "principle" | "note"
+export type NotebookEntry = { id: string; kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; archived: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; createdAt: number; updatedAt: number }
+export type NotebookEntryKind = "principle" | "lesson" | "note"
 /**
  * Closed, path-free error vocabulary for notebook commands (N1).
  */
@@ -2589,7 +2589,7 @@ export type NotebookError =
  * The operation was cancelled.
  */
 "cancelled"
-export type NotebookKindCounts = { principles: number; notes: number }
+export type NotebookKindCounts = { principles: number; lessons: number; notes: number }
 export type NotebookListQuery = { kind: NotebookEntryKind; includeArchived: boolean; search: string | null; limit: number; offset: number }
 export type NotebookListResult = { entries: NotebookEntry[]; total: number; counts: NotebookKindCounts; focusCount: number; groups: string[] }
 /**
@@ -2964,7 +2964,7 @@ default: string | null } }
 export type UnsavedGameInventory = { records: UnsavedGameRecord[]; skipped: UnsavedGameSkip[]; omitted: number }
 export type UnsavedGameRecord = { id: string; document: string }
 export type UnsavedGameSkip = { id: string; reason: string }
-export type UpdateNotebookEntryInput = { id: string; title: string; body: string; group: string | null; source: string | null; inFocus: boolean }
+export type UpdateNotebookEntryInput = { id: string; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[] }
 export type WorkspaceChoice<D> = { status: "activated"; descriptor: D } | { status: "pending"; grant: FolderSwitchGrant; displayName: string; itemCount: number }
 export type WorkspaceEntry = { handle: FileWorkspaceHandle; kind: WorkspaceEntryKind; name: string; children: WorkspaceEntry[]; metadata: WorkspaceMetadata | null; readError: ErrorCategory | null; gameCount: number | null; lastModified: bigint }
 export type WorkspaceEntryKind = "file" | "directory"

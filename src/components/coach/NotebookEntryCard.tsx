@@ -1,9 +1,12 @@
 import { Badge, Card, Group, Stack, Text, Title } from "@mantine/core";
-import { Archive, ArchiveRestore, Pencil, Target, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Pencil, ScanSearch, Target, Trash2 } from "lucide-react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookEntry } from "@/bindings";
 import { PlainMarkupBody } from "@/components/assistant/guide/GuideTopicBody";
 import { IconAction } from "@/components/common/IconAction";
+import { MiniBoard } from "@/components/common/MiniBoard";
+import { formatLessonLine, replayLessonLine, validateLessonPosition } from "@/utils/coach/notebook";
 import classes from "./CoachPage.module.css";
 
 export function NotebookEntryCard({
@@ -13,6 +16,7 @@ export function NotebookEntryCard({
   onToggleFocus,
   onToggleArchived,
   onRequestDelete,
+  onOpenLesson,
 }: {
   entry: NotebookEntry;
   pending: boolean;
@@ -20,8 +24,45 @@ export function NotebookEntryCard({
   onToggleFocus: (entry: NotebookEntry) => void;
   onToggleArchived: (entry: NotebookEntry) => void;
   onRequestDelete: (entry: NotebookEntry) => void;
+  onOpenLesson?: (entry: NotebookEntry) => void;
 }) {
   const { t } = useTranslation();
+
+  const positionCheck = useMemo(
+    () =>
+      entry.kind === "lesson" && entry.positionFen
+        ? validateLessonPosition(entry.positionFen)
+        : null,
+    [entry.kind, entry.positionFen],
+  );
+
+  const lineDisplay = useMemo(() => {
+    if (entry.kind !== "lesson" || entry.lineSan.length === 0) return "";
+    if (positionCheck?.status === "ok") {
+      const replay = replayLessonLine(positionCheck.position, entry.lineSan);
+      if (replay.ok) {
+        return formatLessonLine(positionCheck.fen, entry.lineSan);
+      }
+    }
+    return entry.lineSan.join(" ");
+  }, [entry.kind, entry.lineSan, positionCheck]);
+
+  const hasValidBoard = positionCheck?.status === "ok";
+  const entryDetails = (
+    <>
+      {lineDisplay && (
+        <Text
+          className={classes.notebookLessonLine}
+          data-testid={`notebook-lesson-line-${entry.id}`}
+        >
+          {lineDisplay}
+        </Text>
+      )}
+      {entry.body.trim().length > 0 && (
+        <PlainMarkupBody body={entry.body} className={classes.notebookCardBody} />
+      )}
+    </>
+  );
 
   return (
     <Card
@@ -117,8 +158,36 @@ export function NotebookEntryCard({
           </div>
         </div>
 
-        {entry.body.trim().length > 0 && (
-          <PlainMarkupBody body={entry.body} className={classes.notebookCardBody} />
+        {hasValidBoard && positionCheck.status === "ok" ? (
+          <div className={classes.notebookLessonLayout}>
+            <button
+              type="button"
+              className={classes.notebookLessonBoardButton}
+              aria-label={t("Coach.Notebook.Action.OpenInAnalysis")}
+              disabled={pending}
+              onClick={() => onOpenLesson?.(entry)}
+              data-testid={`notebook-open-lesson-${entry.id}`}
+            >
+              <MiniBoard
+                fen={positionCheck.fen}
+                orientation={entry.orientation ?? "white"}
+                turnColor={positionCheck.position.turn}
+                check={positionCheck.position.isCheck()}
+              />
+              <Group gap={4} align="center" wrap="nowrap">
+                <ScanSearch size="0.875rem" strokeWidth={2} aria-hidden />
+                <Text size="xs" fw={500}>
+                  {t("Coach.Notebook.Action.OpenInAnalysis")}
+                </Text>
+              </Group>
+            </button>
+
+            <Stack gap="xs" className={classes.notebookLessonContent}>
+              {entryDetails}
+            </Stack>
+          </div>
+        ) : (
+          entryDetails
         )}
       </Stack>
     </Card>

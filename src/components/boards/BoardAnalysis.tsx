@@ -116,6 +116,7 @@ import { COMPACT_PANE_TABS_WIDTH_EM } from "./paneTabs";
 import { BoardArrangementContext } from "../tabs/BoardTabLayout";
 
 const BoardLayoutModal = lazy(() => import("./BoardLayoutModal"));
+const SavePositionToNotebookModal = lazy(() => import("./SavePositionToNotebookModal"));
 
 /** Testable seam for the Photo panel's lazy chunk loader. */
 export const scoresheetPhotoPanelLoader = {
@@ -289,6 +290,7 @@ function BoardAnalysis() {
   const hasPersistentOrigin =
     !!currentTab && isPersistentGameOrigin(currentTab) && !isDraftGameOrigin(currentTab.gameOrigin);
   const [saveToModal, setSaveToModal] = useState(false);
+  const [notebookLessonOpen, setNotebookLessonOpen] = useState(false);
   const [layoutModal, setLayoutModal] = useState<{
     mode: "save" | "manage";
     kind: BoardLayoutKind;
@@ -725,6 +727,11 @@ function BoardAnalysis() {
           />
         </Suspense>
       )}
+      {notebookLessonOpen && (
+        <Suspense fallback={null}>
+          <SavePositionToNotebookModal opened onClose={() => setNotebookLessonOpen(false)} />
+        </Suspense>
+      )}
       <ConfirmChangesModal
         opened={addGameConfirm}
         toggle={() => setAddGameConfirm(false)}
@@ -758,6 +765,7 @@ function BoardAnalysis() {
                 autoSaveActive={hasPersistentOrigin && autoSave}
                 autoSaveFailed={autoSaveFailed}
                 saveTo={() => setSaveToModal(true)}
+                onSavePositionToNotebook={() => setNotebookLessonOpen(true)}
                 onApplyLayout={applyLayout}
                 onSaveLayoutAs={openSaveLayoutAs}
                 onManageLayouts={openManageLayouts}

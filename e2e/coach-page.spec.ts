@@ -409,6 +409,9 @@ test("Coach Notebook section shows populated principles with focus and groups, a
             source: "Coach session",
             inFocus: true,
             archived: false,
+            positionFen: null,
+            orientation: null,
+            lineSan: [],
             createdAt: 1700000001000,
             updatedAt: 1700000005000,
         },
@@ -421,6 +424,9 @@ test("Coach Notebook section shows populated principles with focus and groups, a
             source: null,
             inFocus: false,
             archived: false,
+            positionFen: null,
+            orientation: null,
+            lineSan: [],
             createdAt: 1700000002000,
             updatedAt: 1700000004000,
         },
@@ -433,6 +439,9 @@ test("Coach Notebook section shows populated principles with focus and groups, a
             source: "Dvoretsky",
             inFocus: false,
             archived: false,
+            positionFen: null,
+            orientation: null,
+            lineSan: [],
             createdAt: 1700000003000,
             updatedAt: 1700000003000,
         },
@@ -444,7 +453,7 @@ test("Coach Notebook section shows populated principles with focus and groups, a
                 result: {
                     entries,
                     total: entries.length,
-                    counts: { principles: 3, notes: 1 },
+                    counts: { principles: 3, lessons: 2, notes: 1 },
                     focusCount: 1,
                     groups: ["Calculation", "Endgame"],
                 },
@@ -515,4 +524,178 @@ test("Coach Notebook empty state explains the three kinds", async ({
     await expect(page).toHaveScreenshot("coach-notebook-empty.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+});
+
+test("Coach Notebook lessons tab renders board preview with move-numbered line and opens on analysis board", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    const lessons = [
+        {
+            id: "l-1",
+            kind: "lesson",
+            title: "Lucena bridge maneuver",
+            body: "Build the bridge on the **fourth rank** to shield the king from rook checks.",
+            group: "Endgame",
+            source: "Felix – Elena, Club Rapid 2026",
+            inFocus: false,
+            archived: false,
+            positionFen: "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 42",
+            orientation: "white",
+            lineSan: ["Rd1+", "Ke7", "Rd4"],
+            createdAt: 1700000010000,
+            updatedAt: 1700000015000,
+        },
+        {
+            id: "l-2",
+            kind: "lesson",
+            title: "Sicilian counterplay on the c-file",
+            body: "Look for **...Rxc3** exchanges when the white king stays in the center.",
+            group: "Middlegame",
+            source: null,
+            inFocus: false,
+            archived: false,
+            positionFen: "r1bq1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 b - - 4 15",
+            orientation: "black",
+            lineSan: ["Bd7", "a3", "Rc8"],
+            createdAt: 1700000011000,
+            updatedAt: 1700000012000,
+        },
+    ];
+
+    await mockScenario({
+        commands: {
+            notebook_list_entries: {
+                result: {
+                    entries: lessons,
+                    total: lessons.length,
+                    counts: { principles: 3, lessons: 2, notes: 1 },
+                    focusCount: 1,
+                    groups: ["Endgame", "Middlegame"],
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach?section=notebook&kind=lesson");
+
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    await expect(page.getByTestId("coach-notebook-section")).toBeVisible();
+    await expect(page.getByTestId("notebook-entry-card-l-1")).toBeVisible();
+    await expect(page.getByTestId("notebook-lesson-line-l-1")).toHaveText("42. Rd1+ Ke7 43. Rd4");
+    await expect(page.getByTestId("notebook-lesson-line-l-2")).toHaveText("15... Bd7 16. a3 Rc8");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-notebook-lessons.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Opening a lesson creates an analysis tab at that position.
+    if (testInfo.project.name === "coach-page") {
+        await page.getByTestId("notebook-open-lesson-l-1").click();
+        await expect(page).toHaveURL(/\/$/);
+        await expect(page.locator("cg-board")).toBeVisible();
+    }
+});
+
+test("Analysis board More menu opens Save position to notebook dialog prefilled and links to lessons", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "coach-page",
+        "Board save-lesson dialog snapshot is pinned in the desktop light project",
+    );
+
+    await mockScenario({
+        commands: {
+            notebook_list_entries: {
+                result: {
+                    entries: [],
+                    total: 0,
+                    counts: { principles: 0, lessons: 1, notes: 0 },
+                    focusCount: 0,
+                    groups: ["Opening", "Endgame"],
+                },
+            },
+            notebook_create_entry: {
+                result: {
+                    id: "lesson-from-board",
+                    kind: "lesson",
+                    title: "Starting position study",
+                    body: "",
+                    group: "Opening",
+                    source: null,
+                    inFocus: false,
+                    archived: false,
+                    positionFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                    orientation: "white",
+                    lineSan: [],
+                    createdAt: 1700000020000,
+                    updatedAt: 1700000020000,
+                },
+            },
+        },
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    await expect(page.locator("cg-board")).toBeVisible();
+
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    const moreMenu = page.getByRole("menu", { name: "More actions", exact: true });
+    await expect(moreMenu).toBeVisible();
+    await moreMenu
+        .getByRole("menuitem", { name: "Save position to notebook…", exact: true })
+        .click();
+
+    const dialog = page.getByRole("dialog", { name: "Save position to notebook", exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("notebook-dialog-board-preview")).toBeVisible();
+    await expect(dialog.getByTestId("notebook-dialog-position")).toHaveValue(
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    );
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(dialog).toHaveScreenshot("board-save-lesson-dialog.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    await dialog.getByTestId("notebook-dialog-title").fill("Starting position study");
+    await dialog.getByTestId("notebook-dialog-save").click();
+    await expect(dialog).toHaveCount(0);
+
+    const openLink = page.getByTestId("notebook-saved-open-link");
+    await expect(openLink).toBeVisible();
+    await openLink.click();
+    await expect(page).toHaveURL(/\/coach\?section=notebook&kind=lesson$/);
+    await expect(page.getByTestId("notebook-tab-lesson")).toHaveAttribute("aria-selected", "true");
 });

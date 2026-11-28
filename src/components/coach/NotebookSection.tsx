@@ -13,16 +13,24 @@ import {
   Title,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { useAtom } from "jotai";
+import { useAtom, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { AlertCircle, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { NotebookEntry, NotebookError, NotebookKindCounts } from "@/bindings";
+import type {
+  NotebookEntry,
+  NotebookEntryKind,
+  NotebookError,
+  NotebookKindCounts,
+} from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import { IconAction } from "@/components/common/IconAction";
+import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { tabsAtom } from "@/state/atoms";
 import {
+  buildLessonAnalysisTree,
   groupNotebookEntries,
   NOTEBOOK_MAX_SEARCH_CHARS,
   NOTEBOOK_PAGE_SIZE,
@@ -30,8 +38,9 @@ import {
   type NotebookSearchError,
   validateNotebookSearch,
 } from "@/utils/coach/notebook";
+import { createTab } from "@/utils/tabs";
 import classes from "./CoachPage.module.css";
-import { coachNotebookKindAtom, coachNotebookShowArchivedAtom } from "./coachPageState";
+import { coachNotebookShowArchivedAtom } from "./coachPageState";
 import { NotebookEntryCard } from "./NotebookEntryCard";
 import { formatNotebookErrorMessage, NotebookEntryDialog } from "./NotebookEntryDialog";
 
@@ -60,15 +69,28 @@ function formatNotebookSearchError(
   }
 }
 
-export function NotebookSection() {
+export function NotebookSection({
+  activeKind: kind,
+  onKindChange: setKind,
+  onNavigateToBoard,
+}: {
+  activeKind: NotebookEntryKind;
+  onKindChange: (next: NotebookEntryKind) => void;
+  onNavigateToBoard?: () => void | Promise<unknown>;
+}) {
   const { t } = useTranslation();
-  const [kind, setKind] = useAtom(coachNotebookKindAtom);
   const [showArchived, setShowArchived] = useAtom(coachNotebookShowArchivedAtom);
+  const setTabs = useSetAtom(tabsAtom);
+  const jotaiStore = useJotaiStore();
   const [search, setSearch] = useState("");
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const [loadedPage, setLoadedPage] = useState<LoadedPage | null>(null);
-  const [counts, setCounts] = useState<NotebookKindCounts>({ principles: 0, notes: 0 });
+  const [counts, setCounts] = useState<NotebookKindCounts>({
+    principles: 0,
+    lessons: 0,
+    notes: 0,
+  });
   const [focusCount, setFocusCount] = useState(0);
   const [groups, setGroups] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -220,6 +242,37 @@ export function NotebookSection() {
     }
   }, [deleteTarget, handleCardActionError]);
 
+  const handleOpenLesson = useCallback(
+    async (entry: NotebookEntry) => {
+      const tree = buildLessonAnalysisTree(entry);
+      if (!tree) return;
+      setPendingEntryId(entry.id);
+      try {
+        const tabId = await createTab({
+          tab: {
+            name: entry.title,
+            type: "analysis",
+          },
+          setTabs,
+          initialTree: tree,
+          store: jotaiStore,
+        });
+        if (!mountedRef.current) return;
+        if (tabId !== null) {
+          await onNavigateToBoard?.();
+        }
+      } catch (error) {
+        if (!mountedRef.current) return;
+        notifyUnlessCancelled(t("Coach.Notebook.OpenLessonFailed"), error);
+      } finally {
+        if (mountedRef.current) {
+          setPendingEntryId((current) => (current === entry.id ? null : current));
+        }
+      }
+    },
+    [jotaiStore, onNavigateToBoard, setTabs, t],
+  );
+
   const entries = useMemo(
     () => (loadedPage?.queryKey === currentQueryKey ? loadedPage.entries : []),
     [loadedPage, currentQueryKey],
@@ -262,7 +315,7 @@ export function NotebookSection() {
   }
 
   const hasQueryResult = loadedPage?.queryKey === currentQueryKey;
-  const totalAcrossKinds = counts.principles + counts.notes;
+  const totalAcrossKinds = counts.principles + counts.lessons + counts.notes;
   const isWholeNotebookEmpty =
     hasQueryResult &&
     !loading &&
@@ -288,32 +341,60 @@ export function NotebookSection() {
     !isSearchEmpty;
 
   return (
-    <Stack gap="md" data-testid="coach-notebook-section">
+    <Stack gap="md" className={classes.notebookSection} data-testid="coach-notebook-section">
       <Tabs
         value={kind}
         onChange={(value) => {
-          if (value === "principle" || value === "note") {
+          if (value === "principle" || value === "lesson" || value === "note") {
             setKind(value);
           }
         }}
         variant="pills"
+        classNames={{
+          root: classes.notebookTabs,
+          list: classes.notebookTabsList,
+          tab: classes.notebookTab,
+        }}
       >
         <Tabs.List>
           <Tabs.Tab value="principle" data-testid="notebook-tab-principle">
-            <Group gap={6} align="center" wrap="nowrap">
+            <span className={classes.notebookTabContent}>
               <span>{t("Coach.Notebook.Tab.Principles")}</span>
-              <Badge size="sm" variant="light" color="gray" className={classes.tabular}>
+              <Badge
+                size="sm"
+                variant="light"
+                color="gray"
+                className={`${classes.tabular} ${classes.notebookTabBadge}`}
+              >
                 {counts.principles}
               </Badge>
-            </Group>
+            </span>
+          </Tabs.Tab>
+          <Tabs.Tab value="lesson" data-testid="notebook-tab-lesson">
+            <span className={classes.notebookTabContent}>
+              <span>{t("Coach.Notebook.Tab.Lessons")}</span>
+              <Badge
+                size="sm"
+                variant="light"
+                color="gray"
+                className={`${classes.tabular} ${classes.notebookTabBadge}`}
+              >
+                {counts.lessons}
+              </Badge>
+            </span>
           </Tabs.Tab>
           <Tabs.Tab value="note" data-testid="notebook-tab-note">
-            <Group gap={6} align="center" wrap="nowrap">
+            <span className={classes.notebookTabContent}>
               <span>{t("Coach.Notebook.Tab.Notes")}</span>
-              <Badge size="sm" variant="light" color="gray" className={classes.tabular}>
+              <Badge
+                size="sm"
+                variant="light"
+                color="gray"
+                className={`${classes.tabular} ${classes.notebookTabBadge}`}
+              >
                 {counts.notes}
               </Badge>
-            </Group>
+            </span>
           </Tabs.Tab>
         </Tabs.List>
 
@@ -481,7 +562,9 @@ export function NotebookSection() {
                   <Text size="sm" c="dimmed">
                     {kind === "principle"
                       ? t("Coach.Notebook.EmptyKind.Principles")
-                      : t("Coach.Notebook.EmptyKind.Notes")}
+                      : kind === "lesson"
+                        ? t("Coach.Notebook.EmptyKind.Lessons")
+                        : t("Coach.Notebook.EmptyKind.Notes")}
                   </Text>
                   <Button
                     size="xs"
@@ -571,6 +654,7 @@ export function NotebookSection() {
                               )
                             }
                             onRequestDelete={(item) => setDeleteTarget(item)}
+                            onOpenLesson={(item) => void handleOpenLesson(item)}
                           />
                         ))}
                       </Stack>
@@ -593,7 +677,13 @@ export function NotebookSection() {
               )}
           </Stack>
         </Tabs.Panel>
-        <Tabs.Panel value={kind === "principle" ? "note" : "principle"}>{null}</Tabs.Panel>
+        {(["principle", "lesson", "note"] as const)
+          .filter((tabKind) => tabKind !== kind)
+          .map((tabKind) => (
+            <Tabs.Panel key={tabKind} value={tabKind}>
+              {null}
+            </Tabs.Panel>
+          ))}
       </Tabs>
 
       <NotebookEntryDialog

@@ -1,7 +1,7 @@
 //! Coach notebook store (`coach/notebook.db3`, N1 & N2).
 //!
-//! Stores user-authored principles, lessons (exposed in phase 2), and notes in a single
-//! descriptor-bound SQLite file inside the private app-owned `coach` root (`0o700` on Unix).
+//! Stores user-authored principles, lessons, and notes in a single descriptor-bound SQLite file
+//! inside the private app-owned `coach` root (`0o700` on Unix).
 //! Unlike the rebuildable review cache, nothing in this module ever removes, renames, or
 //! overwrites `notebook.db3` on its own: an unopenable or corrupt file puts the store in
 //! `Damaged` and a newer `user_version` puts it in `TooNew`, leaving the file byte-identical.
@@ -20,7 +20,7 @@ use crate::{
         create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
         CoachSqliteStore, OpenExistingError, OpenOutcome, StoreOpError, StoreRunError,
     },
-    db::bound_sqlite::BoundConnection,
+    db::{bound_sqlite::BoundConnection, BoardOrientation},
     error::Error,
     infra::path_authority::AppDataDir,
     AppState,
@@ -40,6 +40,12 @@ pub(crate) const MAX_BODY_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_GROUP_CHARS: usize = 64;
 /// Maximum character count of a source label (N1).
 pub(crate) const MAX_SOURCE_CHARS: usize = 200;
+/// Maximum character count of a lesson's normalised FEN (N1).
+pub(crate) const MAX_POSITION_FEN_CHARS: usize = 128;
+/// Maximum number of SAN moves in a lesson's line (N1).
+pub(crate) const MAX_LINE_MOVES: usize = 40;
+/// Maximum character count of a single SAN move in a lesson's line (N1).
+pub(crate) const MAX_LINE_MOVE_CHARS: usize = 12;
 /// Maximum principles simultaneously in focus (N2, D5).
 pub(crate) const MAX_FOCUS_PRINCIPLES: usize = 5;
 /// Maximum entries returned in a single list page (N2).
@@ -98,6 +104,7 @@ impl std::error::Error for NotebookError {}
 #[serde(rename_all = "camelCase")]
 pub(crate) enum NotebookEntryKind {
     Principle,
+    Lesson,
     Note,
 }
 
@@ -105,6 +112,7 @@ impl NotebookEntryKind {
     fn as_str(self) -> &'static str {
         match self {
             Self::Principle => "principle",
+            Self::Lesson => "lesson",
             Self::Note => "note",
         }
     }
@@ -112,6 +120,7 @@ impl NotebookEntryKind {
     fn from_db(value: &str) -> Result<Self, rusqlite::Error> {
         match value {
             "principle" => Ok(Self::Principle),
+            "lesson" => Ok(Self::Lesson),
             "note" => Ok(Self::Note),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 1,
@@ -136,6 +145,9 @@ pub(crate) struct NotebookEntry {
     pub(crate) source: Option<String>,
     pub(crate) in_focus: bool,
     pub(crate) archived: bool,
+    pub(crate) position_fen: Option<String>,
+    pub(crate) orientation: Option<BoardOrientation>,
+    pub(crate) line_san: Vec<String>,
     pub(crate) created_at: f64,
     pub(crate) updated_at: f64,
 }
@@ -144,6 +156,7 @@ pub(crate) struct NotebookEntry {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct NotebookKindCounts {
     pub(crate) principles: u32,
+    pub(crate) lessons: u32,
     pub(crate) notes: u32,
 }
 
@@ -176,6 +189,9 @@ pub(crate) struct CreateNotebookEntryInput {
     pub(crate) group: Option<String>,
     pub(crate) source: Option<String>,
     pub(crate) in_focus: bool,
+    pub(crate) position_fen: Option<String>,
+    pub(crate) orientation: Option<BoardOrientation>,
+    pub(crate) line_san: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -187,6 +203,9 @@ pub(crate) struct UpdateNotebookEntryInput {
     pub(crate) group: Option<String>,
     pub(crate) source: Option<String>,
     pub(crate) in_focus: bool,
+    pub(crate) position_fen: Option<String>,
+    pub(crate) orientation: Option<BoardOrientation>,
+    pub(crate) line_san: Vec<String>,
 }
 
 struct OpenNotebook {
@@ -304,6 +323,7 @@ impl NotebookStore {
             let search_param = search_lower.as_deref();
 
             let mut principles_count: u32 = 0;
+            let mut lessons_count: u32 = 0;
             let mut notes_count: u32 = 0;
             {
                 let mut stmt = conn.prepare(
@@ -322,6 +342,7 @@ impl NotebookStore {
                     let (row_kind, count) = row?;
                     match row_kind.as_str() {
                         "principle" => principles_count = count,
+                        "lesson" => lessons_count = count,
                         "note" => notes_count = count,
                         _ => {}
                     }
@@ -329,6 +350,7 @@ impl NotebookStore {
             }
             let total = match query.kind {
                 NotebookEntryKind::Principle => principles_count,
+                NotebookEntryKind::Lesson => lessons_count,
                 NotebookEntryKind::Note => notes_count,
             };
 
@@ -342,7 +364,8 @@ impl NotebookStore {
             let mut entries = Vec::new();
             {
                 let mut stmt = conn.prepare(
-                    "SELECT Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, CreatedAt, UpdatedAt \
+                    "SELECT Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
+                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt \
                      FROM Entries \
                      WHERE Kind = ?1 \
                        AND (?2 = 1 OR Archived = 0) \
@@ -389,6 +412,7 @@ impl NotebookStore {
                 total,
                 counts: NotebookKindCounts {
                     principles: principles_count,
+                    lessons: lessons_count,
                     notes: notes_count,
                 },
                 focus_count,
@@ -409,6 +433,19 @@ impl NotebookStore {
         if input.in_focus && input.kind != NotebookEntryKind::Principle {
             return Err(NotebookError::InvalidInput);
         }
+        let lesson = validate_lesson_fields(
+            input.kind,
+            &input.position_fen,
+            input.orientation,
+            &input.line_san,
+        )?;
+        let position_fen = lesson.position_fen;
+        let orientation = lesson.orientation;
+        let line_san_db = if lesson.line_san.is_empty() {
+            None
+        } else {
+            Some(lesson.line_san.join(" "))
+        };
 
         let id = Uuid::new_v4().to_string();
         let now = self.now_ms();
@@ -432,7 +469,7 @@ impl NotebookStore {
                 "INSERT INTO Entries ( \
                     Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
                     PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, NULL, NULL, NULL, ?8, ?9, ?10)",
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     &id,
                     kind.as_str(),
@@ -441,6 +478,9 @@ impl NotebookStore {
                     group.as_deref(),
                     source.as_deref(),
                     i32::from(in_focus),
+                    position_fen.as_deref(),
+                    orientation.map(BoardOrientation::as_pgn),
+                    line_san_db.as_deref(),
                     &search_text,
                     now,
                     now,
@@ -470,6 +510,9 @@ impl NotebookStore {
         let id = input.id;
         let body = input.body;
         let in_focus = input.in_focus;
+        let raw_position_fen = input.position_fen;
+        let raw_orientation = input.orientation;
+        let raw_line_san = input.line_san;
 
         self.run_db("update_entry", move |open, _max_entries, _cancel| {
             let tx = open.connection.unchecked_transaction()?;
@@ -479,20 +522,38 @@ impl NotebookStore {
             if in_focus && (existing.kind != NotebookEntryKind::Principle || existing.archived) {
                 return Err(StoreOpError::Domain(NotebookError::InvalidInput));
             }
+            let lesson = validate_lesson_fields(
+                existing.kind,
+                &raw_position_fen,
+                raw_orientation,
+                &raw_line_san,
+            )
+            .map_err(StoreOpError::Domain)?;
+            let position_fen = lesson.position_fen;
+            let orientation = lesson.orientation;
+            let line_san_db = if lesson.line_san.is_empty() {
+                None
+            } else {
+                Some(lesson.line_san.join(" "))
+            };
             if in_focus && !existing.in_focus {
                 ensure_focus_capacity(&tx)?;
             }
 
             tx.execute(
                 "UPDATE Entries \
-                 SET Title = ?1, Body = ?2, GroupName = ?3, Source = ?4, InFocus = ?5, SearchText = ?6, UpdatedAt = ?7 \
-                 WHERE Id = ?8",
+                 SET Title = ?1, Body = ?2, GroupName = ?3, Source = ?4, InFocus = ?5, \
+                     PositionFen = ?6, Orientation = ?7, LineSan = ?8, SearchText = ?9, UpdatedAt = ?10 \
+                 WHERE Id = ?11",
                 params![
                     &title,
                     &body,
                     group.as_deref(),
                     source.as_deref(),
                     i32::from(in_focus),
+                    position_fen.as_deref(),
+                    orientation.map(BoardOrientation::as_pgn),
+                    line_san_db.as_deref(),
                     &search_text,
                     now,
                     &id,
@@ -644,8 +705,29 @@ fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotebookEntry> {
     let kind = NotebookEntryKind::from_db(&kind_raw)?;
     let in_focus: i32 = row.get(6)?;
     let archived: i32 = row.get(7)?;
-    let created_at: i64 = row.get(8)?;
-    let updated_at: i64 = row.get(9)?;
+    let position_fen: Option<String> = row.get(8)?;
+    let orientation_raw: Option<String> = row.get(9)?;
+    let orientation = orientation_raw
+        .as_deref()
+        .map(|raw| {
+            BoardOrientation::from_pgn(raw).ok_or_else(|| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    9,
+                    rusqlite::types::Type::Text,
+                    Box::new(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("unexpected notebook orientation: {raw}"),
+                    )),
+                )
+            })
+        })
+        .transpose()?;
+    let line_san_raw: Option<String> = row.get(10)?;
+    let line_san = line_san_raw
+        .map(|s| s.split_ascii_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let created_at: i64 = row.get(11)?;
+    let updated_at: i64 = row.get(12)?;
     Ok(NotebookEntry {
         id: row.get(0)?,
         kind,
@@ -655,6 +737,9 @@ fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotebookEntry> {
         source: row.get(5)?,
         in_focus: in_focus != 0,
         archived: archived != 0,
+        position_fen,
+        orientation,
+        line_san,
         created_at: created_at as f64,
         updated_at: updated_at as f64,
     })
@@ -674,7 +759,8 @@ fn ensure_focus_capacity(tx: &Connection) -> Result<(), StoreOpError<NotebookErr
 
 fn fetch_entry_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<NotebookEntry>> {
     conn.query_row(
-        "SELECT Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, CreatedAt, UpdatedAt \
+        "SELECT Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
+                PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt \
          FROM Entries WHERE Id = ?1",
         params![id],
         row_to_entry,
@@ -724,6 +810,85 @@ fn validate_optional_short(
     Ok(Some(trimmed.to_owned()))
 }
 
+struct ValidatedLessonFields {
+    position_fen: Option<String>,
+    orientation: Option<BoardOrientation>,
+    line_san: Vec<String>,
+}
+
+fn validate_lesson_fields(
+    kind: NotebookEntryKind,
+    position_fen: &Option<String>,
+    orientation: Option<BoardOrientation>,
+    line_san: &[String],
+) -> Result<ValidatedLessonFields, NotebookError> {
+    if kind != NotebookEntryKind::Lesson {
+        let has_position = position_fen
+            .as_deref()
+            .is_some_and(|raw| !raw.trim().is_empty());
+        if has_position || orientation.is_some() || !line_san.is_empty() {
+            return Err(NotebookError::InvalidInput);
+        }
+        return Ok(ValidatedLessonFields {
+            position_fen: None,
+            orientation: None,
+            line_san: Vec::new(),
+        });
+    }
+
+    let normalized_fen = match position_fen.as_deref() {
+        None => None,
+        Some(raw) => {
+            if raw.chars().any(char::is_control) {
+                return Err(NotebookError::InvalidInput);
+            }
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                None
+            } else if trimmed.chars().count() > MAX_POSITION_FEN_CHARS
+                || !trimmed.bytes().all(|b| (0x20..=0x7e).contains(&b))
+            {
+                return Err(NotebookError::InvalidInput);
+            } else {
+                Some(trimmed.to_owned())
+            }
+        }
+    };
+
+    if normalized_fen.is_none() {
+        if orientation.is_some() || !line_san.is_empty() {
+            return Err(NotebookError::InvalidInput);
+        }
+        return Ok(ValidatedLessonFields {
+            position_fen: None,
+            orientation: None,
+            line_san: Vec::new(),
+        });
+    }
+
+    let resolved_orientation = Some(orientation.unwrap_or(BoardOrientation::White));
+
+    if line_san.len() > MAX_LINE_MOVES {
+        return Err(NotebookError::InvalidInput);
+    }
+    let mut validated_line = Vec::with_capacity(line_san.len());
+    for raw_move in line_san {
+        if raw_move.is_empty()
+            || raw_move.chars().count() > MAX_LINE_MOVE_CHARS
+            || !raw_move.bytes().all(|b| (0x21..=0x7e).contains(&b))
+        {
+            return Err(NotebookError::InvalidInput);
+        }
+        validated_line.push(raw_move.clone());
+    }
+
+    Ok(ValidatedLessonFields {
+        position_fen: normalized_fen,
+        orientation: resolved_orientation,
+        line_san: validated_line,
+    })
+}
+
 fn normalize_search(value: Option<&str>) -> Result<Option<String>, NotebookError> {
     let Some(raw) = value else {
         return Ok(None);
@@ -757,7 +922,7 @@ fn build_search_text(title: &str, body: &str, group: Option<&str>, source: Optio
 }
 
 // ---------------------------------------------------------------------------
-// Tauri commands (Phase 1: principles and notes)
+// Tauri commands
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
@@ -848,6 +1013,9 @@ mod tests {
             group: None,
             source: None,
             in_focus: false,
+            position_fen: None,
+            orientation: None,
+            line_san: Vec::new(),
         }
     }
 
@@ -859,6 +1027,37 @@ mod tests {
             group: None,
             source: None,
             in_focus: false,
+            position_fen: None,
+            orientation: None,
+            line_san: Vec::new(),
+        }
+    }
+
+    fn lesson_input(title: &str) -> CreateNotebookEntryInput {
+        CreateNotebookEntryInput {
+            kind: NotebookEntryKind::Lesson,
+            title: title.into(),
+            body: "Keep the bishop pair.".into(),
+            group: None,
+            source: None,
+            in_focus: false,
+            position_fen: Some("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".into()),
+            orientation: Some(BoardOrientation::Black),
+            line_san: vec!["c5".into(), "Nf3".into()],
+        }
+    }
+
+    fn update_input(id: String, title: &str) -> UpdateNotebookEntryInput {
+        UpdateNotebookEntryInput {
+            id,
+            title: title.into(),
+            body: String::new(),
+            group: None,
+            source: None,
+            in_focus: false,
+            position_fen: None,
+            orientation: None,
+            line_san: Vec::new(),
         }
     }
 
@@ -971,16 +1170,7 @@ mod tests {
                 Err(NotebookError::InvalidInput)
             );
             assert_eq!(
-                store
-                    .update_entry(UpdateNotebookEntryInput {
-                        id: bad_id,
-                        title: "Valid".into(),
-                        body: String::new(),
-                        group: None,
-                        source: None,
-                        in_focus: false,
-                    })
-                    .await,
+                store.update_entry(update_input(bad_id, "Valid")).await,
                 Err(NotebookError::InvalidInput)
             );
         }
@@ -1055,6 +1245,9 @@ mod tests {
                 group: Some("  Opening  ".into()),
                 source: Some("  Club game  ".into()),
                 in_focus: true,
+                position_fen: None,
+                orientation: None,
+                line_san: Vec::new(),
             })
             .await
             .unwrap();
@@ -1074,6 +1267,9 @@ mod tests {
                 group: Some("   ".into()), // whitespace normalizes to None
                 source: None,
                 in_focus: true,
+                position_fen: None,
+                orientation: None,
+                line_san: Vec::new(),
             })
             .await
             .unwrap();
@@ -1171,6 +1367,9 @@ mod tests {
                 group: None,
                 source: None,
                 in_focus: true,
+                position_fen: None,
+                orientation: None,
+                line_san: Vec::new(),
             })
             .await
             .unwrap();
@@ -1197,26 +1396,15 @@ mod tests {
         // update_entry domain errors: NotFound, focus on note, focus on archived principle, 6th focus
         assert_eq!(
             store
-                .update_entry(UpdateNotebookEntryInput {
-                    id: "does-not-exist".into(),
-                    title: "Missing".into(),
-                    body: String::new(),
-                    group: None,
-                    source: None,
-                    in_focus: false,
-                })
+                .update_entry(update_input("does-not-exist".into(), "Missing"))
                 .await,
             Err(NotebookError::NotFound)
         );
         assert_eq!(
             store
                 .update_entry(UpdateNotebookEntryInput {
-                    id: note.id,
-                    title: "Note focused".into(),
-                    body: String::new(),
-                    group: None,
-                    source: None,
                     in_focus: true,
+                    ..update_input(note.id, "Note focused")
                 })
                 .await,
             Err(NotebookError::InvalidInput)
@@ -1224,12 +1412,8 @@ mod tests {
         assert_eq!(
             store
                 .update_entry(UpdateNotebookEntryInput {
-                    id: ids[0].clone(),
-                    title: "Archived focused".into(),
-                    body: String::new(),
-                    group: None,
-                    source: None,
                     in_focus: true,
+                    ..update_input(ids[0].clone(), "Archived focused")
                 })
                 .await,
             Err(NotebookError::InvalidInput)
@@ -1239,12 +1423,8 @@ mod tests {
         assert_eq!(
             store
                 .update_entry(UpdateNotebookEntryInput {
-                    id: p7.id,
-                    title: "P7 focused".into(),
-                    body: String::new(),
-                    group: None,
-                    source: None,
                     in_focus: true,
+                    ..update_input(p7.id, "P7 focused")
                 })
                 .await,
             Err(NotebookError::FocusLimit)
@@ -1307,6 +1487,7 @@ mod tests {
             page1.counts,
             NotebookKindCounts {
                 principles: 5,
+                lessons: 0,
                 notes: 1
             }
         );
@@ -1400,14 +1581,7 @@ mod tests {
         );
         assert_eq!(
             store
-                .update_entry(UpdateNotebookEntryInput {
-                    id: "any-id".into(),
-                    title: "Title".into(),
-                    body: String::new(),
-                    group: None,
-                    source: None,
-                    in_focus: false,
-                })
+                .update_entry(update_input("any-id".into(), "Title"))
                 .await,
             Err(expected)
         );
@@ -1580,6 +1754,208 @@ mod tests {
                 .await,
             Err(NotebookError::Unavailable)
         );
+    }
+
+    #[tokio::test]
+    async fn lesson_crud_and_native_bounds_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        // Create lesson with position, orientation, and line
+        let created = store
+            .create_entry(lesson_input("Sicilian idea"))
+            .await
+            .unwrap();
+        assert_eq!(created.kind, NotebookEntryKind::Lesson);
+        assert_eq!(
+            created.position_fen.as_deref(),
+            Some("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+        );
+        assert_eq!(created.orientation, Some(BoardOrientation::Black));
+        assert_eq!(created.line_san, vec!["c5", "Nf3"]);
+
+        // Create lesson without position (optional)
+        let text_only = store
+            .create_entry(CreateNotebookEntryInput {
+                kind: NotebookEntryKind::Lesson,
+                title: "Text-only lesson".into(),
+                body: "No board attached yet.".into(),
+                group: Some("Endgame".into()),
+                source: None,
+                in_focus: false,
+                position_fen: Some("   ".into()),
+                orientation: None,
+                line_san: Vec::new(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(text_only.position_fen, None);
+        assert_eq!(text_only.orientation, None);
+        assert!(text_only.line_san.is_empty());
+
+        // Default orientation to White when position is set and orientation omitted
+        let default_white = store
+            .create_entry(CreateNotebookEntryInput {
+                orientation: None,
+                line_san: Vec::new(),
+                ..lesson_input("White default")
+            })
+            .await
+            .unwrap();
+        assert_eq!(default_white.orientation, Some(BoardOrientation::White));
+
+        // Listing lessons updates counts and returns stored position/line
+        let listed = store
+            .list_entries(default_query(NotebookEntryKind::Lesson))
+            .await
+            .unwrap();
+        assert_eq!(listed.total, 3);
+        assert_eq!(
+            listed.counts,
+            NotebookKindCounts {
+                principles: 0,
+                lessons: 3,
+                notes: 0,
+            }
+        );
+        let found = listed.entries.iter().find(|e| e.id == created.id).unwrap();
+        assert_eq!(found.line_san, vec!["c5", "Nf3"]);
+
+        // Update lesson position, orientation, and line; then clear them
+        let updated = store
+            .update_entry(UpdateNotebookEntryInput {
+                id: created.id.clone(),
+                title: "Sicilian updated".into(),
+                body: "Updated note.".into(),
+                group: None,
+                source: Some("Club rapid".into()),
+                in_focus: false,
+                position_fen: Some(
+                    "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2".into(),
+                ),
+                orientation: Some(BoardOrientation::White),
+                line_san: vec!["d6".into(), "d4".into(), "cxd4".into()],
+            })
+            .await
+            .unwrap();
+        assert_eq!(updated.orientation, Some(BoardOrientation::White));
+        assert_eq!(updated.line_san, vec!["d6", "d4", "cxd4"]);
+
+        let cleared = store
+            .update_entry(UpdateNotebookEntryInput {
+                id: created.id.clone(),
+                title: "Sicilian cleared".into(),
+                body: String::new(),
+                group: None,
+                source: None,
+                in_focus: false,
+                position_fen: None,
+                orientation: None,
+                line_san: Vec::new(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(cleared.position_fen, None);
+        assert_eq!(cleared.orientation, None);
+        assert!(cleared.line_san.is_empty());
+
+        // Lesson cannot be in focus
+        let mut focused_lesson = lesson_input("Focused lesson");
+        focused_lesson.in_focus = true;
+        assert_eq!(
+            store.create_entry(focused_lesson).await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store.set_principle_focus(created.id.clone(), true).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Principles and notes reject lesson fields
+        let mut principle_with_pos = principle_input("Bad principle");
+        principle_with_pos.position_fen =
+            Some("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into());
+        assert_eq!(
+            store.create_entry(principle_with_pos).await,
+            Err(NotebookError::InvalidInput)
+        );
+        let mut note_with_line = note_input("Bad note");
+        note_with_line.line_san = vec!["e4".into()];
+        assert_eq!(
+            store.create_entry(note_with_line).await,
+            Err(NotebookError::InvalidInput)
+        );
+        let p = store.create_entry(principle_input("P")).await.unwrap();
+        assert_eq!(
+            store
+                .update_entry(UpdateNotebookEntryInput {
+                    orientation: Some(BoardOrientation::White),
+                    ..update_input(p.id, "P")
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Lesson rejects orientation or line without position
+        assert_eq!(
+            store
+                .create_entry(CreateNotebookEntryInput {
+                    position_fen: None,
+                    orientation: Some(BoardOrientation::Black),
+                    line_san: Vec::new(),
+                    ..lesson_input("No pos orientation")
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_entry(CreateNotebookEntryInput {
+                    position_fen: None,
+                    orientation: None,
+                    line_san: vec!["e4".into()],
+                    ..lesson_input("No pos line")
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Position bounds: > 128 chars, control char, non-ASCII
+        for bad_fen in [
+            "a".repeat(MAX_POSITION_FEN_CHARS + 1),
+            "8/8/8/8/8/8/8/8\nw - - 0 1".into(),
+            "8/8/8/8/8/8/8/♔ w - - 0 1".into(),
+        ] {
+            let mut input = lesson_input("Bad FEN");
+            input.position_fen = Some(bad_fen);
+            assert_eq!(
+                store.create_entry(input).await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
+
+        // Line bounds: > 40 moves, empty move, move > 12 chars, whitespace/control/non-ASCII in move
+        let mut too_many = lesson_input("Too many moves");
+        too_many.line_san = vec!["e4".into(); MAX_LINE_MOVES + 1];
+        assert_eq!(
+            store.create_entry(too_many).await,
+            Err(NotebookError::InvalidInput)
+        );
+        for bad_move in [
+            String::new(),
+            "   ".into(),
+            "a".repeat(MAX_LINE_MOVE_CHARS + 1),
+            "e4 e5".into(),
+            "Nf3\n".into(),
+            "♘f3".into(),
+        ] {
+            let mut input = lesson_input("Bad move");
+            input.line_san = vec![bad_move];
+            assert_eq!(
+                store.create_entry(input).await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
     }
 
     #[test]

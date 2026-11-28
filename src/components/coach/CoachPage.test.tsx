@@ -31,11 +31,17 @@ import {
   computeGameContentId,
   type ReviewedGameSummaryDocument,
 } from "@/utils/coach/reviewDocuments";
-import { coachInsightsFiltersAtom, coachSectionAtom } from "./coachPageState";
+import {
+  coachInsightsFiltersAtom,
+  coachNotebookKindAtom,
+  coachSectionAtom,
+} from "./coachPageState";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
-  routeSearch: vi.fn((): { section?: "games" | "notebook" } => ({})),
+  routeSearch: vi.fn(
+    (): { section?: "games" | "notebook"; kind?: "principle" | "lesson" | "note" } => ({}),
+  ),
   showPageTab: vi.fn(),
   notificationsShow: vi.fn(),
   warnSafely: vi.fn(),
@@ -54,8 +60,9 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 vi.mock("@/routes/coach", () => ({
-  coachRouteSearch: (section: "games" | "notebook") => ({
+  coachRouteSearch: (section: "games" | "notebook", kind?: "principle" | "lesson" | "note") => ({
     section: section === "games" ? undefined : section,
+    kind: section === "notebook" ? kind : undefined,
   }),
   Route: {
     useSearch: () => mocks.routeSearch(),
@@ -244,7 +251,7 @@ beforeEach(() => {
   mocks.notebookListEntries.mockResolvedValue({
     entries: [],
     total: 0,
-    counts: { principles: 0, notes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0 },
     focusCount: 0,
     groups: [],
   });
@@ -1266,5 +1273,40 @@ describe("CoachPage states (O9)", () => {
     expect(store.get(coachSectionAtom)).toBe("games");
     expect(host.querySelector('[data-testid="coach-notebook-section"]')).toBeNull();
     expect(host.querySelector('[data-testid="coach-review-status-text"]')).not.toBeNull();
+  });
+
+  test("honors notebook kind search parameter, updates URL and remembered kind on tab switch, and falls back when kind is absent", async () => {
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "principle");
+    mocks.routeSearch.mockReturnValue({ section: "notebook", kind: "lesson" });
+
+    await renderCoach(store);
+
+    expect(host.querySelector('[data-testid="coach-notebook-section"]')).not.toBeNull();
+    expect(
+      host.querySelector('[data-testid="notebook-tab-lesson"]')?.getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(store.get(coachNotebookKindAtom)).toBe("lesson");
+    expect(mocks.notebookListEntries).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "lesson" }),
+    );
+
+    // Switching tabs updates the remembered kind and replaces the URL search param.
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-tab-note"]') as HTMLButtonElement).click();
+    });
+    expect(store.get(coachNotebookKindAtom)).toBe("note");
+    expect(mocks.navigate).toHaveBeenLastCalledWith({
+      to: "/coach",
+      search: { section: "notebook", kind: "note" },
+      replace: true,
+    });
+
+    // When kind is omitted (e.g. invalid query param stripped by coachSearchSchema), falls back to remembered kind.
+    mocks.routeSearch.mockReturnValue({ section: "notebook", kind: undefined });
+    await renderCoach(store);
+    expect(
+      host.querySelector('[data-testid="notebook-tab-note"]')?.getAttribute("aria-selected"),
+    ).toBe("true");
   });
 });

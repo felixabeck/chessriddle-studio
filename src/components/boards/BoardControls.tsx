@@ -9,6 +9,7 @@ import {
   Database,
   Ellipsis,
   LayoutGrid,
+  NotebookPen,
   PanelTop,
   Pencil,
   PencilOff,
@@ -43,6 +44,7 @@ interface BoardControlsProps {
   autoSaveActive?: boolean;
   autoSaveFailed?: boolean;
   saveTo?: () => void;
+  onSavePositionToNotebook?: () => void;
   canTakeBack?: boolean;
   onTakeBack?: () => void;
   takeBackPending?: boolean;
@@ -64,6 +66,7 @@ function BoardControls({
   autoSaveActive = false,
   autoSaveFailed = false,
   saveTo,
+  onSavePositionToNotebook,
   canTakeBack,
   onTakeBack,
   takeBackPending,
@@ -245,6 +248,14 @@ function BoardControls({
               onClick={saveTo}
             >
               {t("Board.Database.Save")}
+            </Menu.Item>
+          )}
+          {isAnalysis && onSavePositionToNotebook && (
+            <Menu.Item
+              leftSection={<NotebookPen size="0.875rem" />}
+              onClick={onSavePositionToNotebook}
+            >
+              {t("Board.Action.SavePositionToNotebook")}
             </Menu.Item>
           )}
           <Menu.Item

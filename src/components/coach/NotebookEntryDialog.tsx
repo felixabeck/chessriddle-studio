@@ -9,26 +9,42 @@ import {
   Textarea,
   TextInput,
 } from "@mantine/core";
-import { AlertCircle } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { AlertCircle, ArrowUpDown, X } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { NotebookEntry, NotebookEntryKind, NotebookError } from "@/bindings";
+import type { BoardOrientation, NotebookEntry, NotebookEntryKind, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { IconAction } from "@/components/common/IconAction";
+import { MiniBoard } from "@/components/common/MiniBoard";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import {
+  formatLessonLine,
   hasNotebookDraftErrors,
   NOTEBOOK_MAX_GROUP_CHARS,
+  NOTEBOOK_MAX_LINE_MOVE_CHARS,
+  NOTEBOOK_MAX_LINE_MOVES,
+  NOTEBOOK_MAX_POSITION_FEN_CHARS,
   NOTEBOOK_MAX_SOURCE_CHARS,
   NOTEBOOK_MAX_TITLE_CHARS,
   type NotebookDraftErrors,
   type NotebookFieldError,
-  validateNotebookDraft,
+  prepareNotebookDraft,
+  validateLessonPosition,
 } from "@/utils/coach/notebook";
+import classes from "./CoachPage.module.css";
+
+export type NotebookDialogInitialDraft = {
+  positionFen: string;
+  orientation: BoardOrientation;
+  lineText: string;
+  source: string;
+};
 
 export function formatNotebookFieldError(
   t: ReturnType<typeof useTranslation>["t"],
   code: NotebookFieldError | undefined,
+  invalidMove?: string,
 ): string | undefined {
   if (!code) return undefined;
   switch (code) {
@@ -50,6 +66,22 @@ export function formatNotebookFieldError(
       return t("Coach.Notebook.Validation.SourceTooLong", { max: NOTEBOOK_MAX_SOURCE_CHARS });
     case "sourceControlChars":
       return t("Coach.Notebook.Validation.SingleLineOnly");
+    case "positionTooLong":
+      return t("Coach.Notebook.Validation.PositionTooLong", {
+        max: NOTEBOOK_MAX_POSITION_FEN_CHARS,
+      });
+    case "positionInvalid":
+      return t("Coach.Notebook.Validation.PositionInvalid");
+    case "lineRequiresPosition":
+      return t("Coach.Notebook.Validation.LineRequiresPosition");
+    case "lineTooManyMoves":
+      return t("Coach.Notebook.Validation.LineTooManyMoves", { max: NOTEBOOK_MAX_LINE_MOVES });
+    case "lineMoveTooLong":
+      return t("Coach.Notebook.Validation.LineMoveTooLong", {
+        max: NOTEBOOK_MAX_LINE_MOVE_CHARS,
+      });
+    case "lineIllegalMove":
+      return t("Coach.Notebook.Validation.LineIllegalMove", { move: invalidMove ?? "" });
   }
 }
 
@@ -85,7 +117,9 @@ export function NotebookEntryDialog({
   opened,
   mode,
   initialKind,
+  lockKind = false,
   entry,
+  initialDraft,
   groups,
   onClose,
   onSaved,
@@ -93,7 +127,9 @@ export function NotebookEntryDialog({
   opened: boolean;
   mode: "create" | "edit";
   initialKind: NotebookEntryKind;
+  lockKind?: boolean;
   entry: NotebookEntry | null;
+  initialDraft?: NotebookDialogInitialDraft;
   groups: string[];
   onClose: () => void;
   onSaved: (saved: NotebookEntry) => void;
@@ -107,6 +143,9 @@ export function NotebookEntryDialog({
   const [group, setGroup] = useState("");
   const [source, setSource] = useState("");
   const [inFocus, setInFocus] = useState(false);
+  const [positionFen, setPositionFen] = useState("");
+  const [orientation, setOrientation] = useState<BoardOrientation>("white");
+  const [lineText, setLineText] = useState("");
   const [fieldErrors, setFieldErrors] = useState<NotebookDraftErrors>({});
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -120,29 +159,60 @@ export function NotebookEntryDialog({
       setGroup(entry.group ?? "");
       setSource(entry.source ?? "");
       setInFocus(entry.inFocus);
+      setPositionFen(entry.positionFen ?? "");
+      setOrientation(entry.orientation ?? "white");
+      setLineText(
+        entry.lineSan.length > 0
+          ? entry.positionFen
+            ? formatLessonLine(entry.positionFen, entry.lineSan)
+            : entry.lineSan.join(" ")
+          : "",
+      );
     } else {
       setKind(initialKind);
       setTitle("");
       setBody("");
       setGroup("");
-      setSource("");
+      setSource(initialDraft?.source ?? "");
       setInFocus(false);
+      setPositionFen(initialDraft?.positionFen ?? "");
+      setOrientation(initialDraft?.orientation ?? "white");
+      setLineText(initialDraft?.lineText ?? "");
     }
     setFieldErrors({});
     setSubmitError(null);
     setSubmitting(false);
-  }, [opened, mode, entry, initialKind]);
+  }, [opened, mode, entry, initialKind, initialDraft]);
 
   const effectiveKind = mode === "edit" && entry ? entry.kind : kind;
   const canToggleFocus = effectiveKind === "principle" && !(mode === "edit" && entry?.archived);
+  const isLesson = effectiveKind === "lesson";
+
+  const positionPreview = useMemo(
+    () => (isLesson ? validateLessonPosition(positionFen) : null),
+    [isLesson, positionFen],
+  );
 
   const handleSubmit = async () => {
-    const errors = validateNotebookDraft({ title, body, group, source });
-    setFieldErrors(errors);
+    const prepared = prepareNotebookDraft({
+      kind: effectiveKind,
+      title,
+      body,
+      group,
+      source,
+      positionFen: isLesson ? positionFen : undefined,
+      lineText: isLesson ? lineText : undefined,
+    });
+    setFieldErrors(prepared.errors);
     setSubmitError(null);
-    if (hasNotebookDraftErrors(errors)) {
+    if (hasNotebookDraftErrors(prepared.errors)) {
       return;
     }
+
+    const normalizedPositionFen = isLesson ? prepared.positionFen : null;
+    const normalizedOrientation: BoardOrientation | null =
+      normalizedPositionFen !== null ? orientation : null;
+    const normalizedLineSan = normalizedPositionFen !== null ? prepared.lineSan : [];
 
     setSubmitting(true);
     try {
@@ -157,6 +227,9 @@ export function NotebookEntryDialog({
               group: normalizedGroup,
               source: normalizedSource,
               inFocus: canToggleFocus ? inFocus : false,
+              positionFen: normalizedPositionFen,
+              orientation: normalizedOrientation,
+              lineSan: normalizedLineSan,
             })
           : await tauri.notebookCreateEntry({
               kind: effectiveKind,
@@ -165,6 +238,9 @@ export function NotebookEntryDialog({
               group: normalizedGroup,
               source: normalizedSource,
               inFocus: canToggleFocus ? inFocus : false,
+              positionFen: normalizedPositionFen,
+              orientation: normalizedOrientation,
+              lineSan: normalizedLineSan,
             });
       onSaved(saved);
     } catch (error) {
@@ -178,7 +254,11 @@ export function NotebookEntryDialog({
   };
 
   const modalTitle =
-    mode === "edit" ? t("Coach.Notebook.Dialog.EditTitle") : t("Coach.Notebook.Dialog.CreateTitle");
+    mode === "edit"
+      ? t("Coach.Notebook.Dialog.EditTitle")
+      : lockKind && effectiveKind === "lesson"
+        ? t("Coach.Notebook.Dialog.SaveLessonTitle")
+        : t("Coach.Notebook.Dialog.CreateTitle");
 
   return (
     <AppModal
@@ -201,19 +281,29 @@ export function NotebookEntryDialog({
           </Alert>
         )}
 
-        {mode === "create" && (
+        {mode === "create" && !lockKind && (
           <SegmentedControl
             fullWidth
             value={kind}
             onChange={(value) => {
-              const nextKind = value === "note" ? "note" : "principle";
+              const nextKind: NotebookEntryKind =
+                value === "lesson" ? "lesson" : value === "note" ? "note" : "principle";
               setKind(nextKind);
               if (nextKind !== "principle") {
                 setInFocus(false);
               }
+              if (nextKind !== "lesson") {
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  positionFen: undefined,
+                  line: undefined,
+                  invalidMove: undefined,
+                }));
+              }
             }}
             data={[
               { value: "principle", label: t("Coach.Notebook.Kind.Principle") },
+              { value: "lesson", label: t("Coach.Notebook.Kind.Lesson") },
               { value: "note", label: t("Coach.Notebook.Kind.Note") },
             ]}
             disabled={submitting}
@@ -236,6 +326,100 @@ export function NotebookEntryDialog({
           required
           data-testid="notebook-dialog-title"
         />
+
+        {isLesson && (
+          <Stack gap="xs">
+            {positionPreview?.status === "ok" && (
+              <div
+                className={classes.notebookDialogPreviewRow}
+                data-testid="notebook-dialog-board-preview"
+              >
+                <div className={classes.notebookDialogPreviewBoard}>
+                  <MiniBoard
+                    fen={positionPreview.fen}
+                    orientation={orientation}
+                    turnColor={positionPreview.position.turn}
+                    check={positionPreview.position.isCheck()}
+                  />
+                </div>
+                <Button
+                  size="xs"
+                  variant="default"
+                  leftSection={<ArrowUpDown size="0.875rem" strokeWidth={2} aria-hidden />}
+                  onClick={() => setOrientation((prev) => (prev === "white" ? "black" : "white"))}
+                  disabled={submitting}
+                  data-testid="notebook-dialog-flip-board"
+                >
+                  {t("Coach.Notebook.Dialog.FlipBoard")}
+                </Button>
+              </div>
+            )}
+
+            <TextInput
+              label={t("Coach.Notebook.Dialog.PositionLabel")}
+              placeholder={t("Coach.Notebook.Dialog.PositionPlaceholder")}
+              value={positionFen}
+              onChange={(event) => {
+                setPositionFen(event.currentTarget.value);
+                if (fieldErrors.positionFen || fieldErrors.line) {
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    positionFen: undefined,
+                    line: undefined,
+                    invalidMove: undefined,
+                  }));
+                }
+              }}
+              error={formatNotebookFieldError(t, fieldErrors.positionFen)}
+              disabled={submitting}
+              data-testid="notebook-dialog-position"
+            />
+
+            <TextInput
+              label={t("Coach.Notebook.Dialog.LineLabel")}
+              description={t("Coach.Notebook.Dialog.LineHint")}
+              placeholder={t("Coach.Notebook.Dialog.LinePlaceholder")}
+              value={lineText}
+              onChange={(event) => {
+                setLineText(event.currentTarget.value);
+                if (fieldErrors.line) {
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    line: undefined,
+                    invalidMove: undefined,
+                  }));
+                }
+              }}
+              rightSection={
+                lineText.trim().length > 0 ? (
+                  <IconAction
+                    variant="subtle"
+                    color="gray"
+                    size="sm"
+                    label={t("Coach.Notebook.Dialog.ClearLine")}
+                    onClick={() => {
+                      setLineText("");
+                      if (fieldErrors.line) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          line: undefined,
+                          invalidMove: undefined,
+                        }));
+                      }
+                    }}
+                    disabled={submitting}
+                    data-testid="notebook-dialog-clear-line"
+                  >
+                    <X size="0.875rem" strokeWidth={2} aria-hidden />
+                  </IconAction>
+                ) : undefined
+              }
+              error={formatNotebookFieldError(t, fieldErrors.line, fieldErrors.invalidMove)}
+              disabled={submitting}
+              data-testid="notebook-dialog-line"
+            />
+          </Stack>
+        )}
 
         <Textarea
           label={t("Coach.Notebook.Dialog.BodyLabel")}

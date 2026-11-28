@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { createStore, Provider } from "jotai";
+import { createStore, Provider, useAtom } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -23,10 +23,21 @@ const mocks = vi.hoisted(() => ({
   notebookSetEntryArchived: vi.fn(),
   notebookSetPrincipleFocus: vi.fn(),
   notebookDeleteEntry: vi.fn(),
+  createTab: vi.fn(),
 }));
 
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationsShow },
+}));
+
+vi.mock("@/components/common/MiniBoard", () => ({
+  MiniBoard: ({ fen, orientation }: { fen: string; orientation: string }) => (
+    <div data-testid="mock-mini-board" data-fen={fen} data-orientation={orientation} />
+  ),
+}));
+
+vi.mock("@/utils/tabs", () => ({
+  createTab: mocks.createTab,
 }));
 
 vi.mock("react-i18next", () => ({
@@ -75,6 +86,9 @@ function makeEntry(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
     source: "Club game",
     inFocus: false,
     archived: false,
+    positionFen: null,
+    orientation: null,
+    lineSan: [],
     createdAt: 1700000000000,
     updatedAt: 1700000000000,
     ...overrides,
@@ -85,7 +99,7 @@ function makeListResult(overrides: Partial<NotebookListResult> = {}): NotebookLi
   return {
     entries: [],
     total: 0,
-    counts: { principles: 0, notes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0 },
     focusCount: 0,
     groups: [],
     ...overrides,
@@ -99,12 +113,26 @@ function createTestStore() {
   return store;
 }
 
-async function renderNotebook(store = createTestStore()) {
+function ControlledNotebookSection({ onNavigateToBoard }: { onNavigateToBoard?: () => void }) {
+  const [kind, setKind] = useAtom(coachNotebookKindAtom);
+  return (
+    <NotebookSection
+      activeKind={kind}
+      onKindChange={setKind}
+      onNavigateToBoard={onNavigateToBoard}
+    />
+  );
+}
+
+async function renderNotebook(
+  store = createTestStore(),
+  props: { onNavigateToBoard?: () => void } = {},
+) {
   await act(async () => {
     root.render(
       <Provider store={store}>
         <MantineProvider env="test">
-          <NotebookSection />
+          <ControlledNotebookSection {...props} />
         </MantineProvider>
       </Provider>,
     );
@@ -173,7 +201,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry()],
         total: 1,
-        counts: { principles: 1, notes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0 },
       }),
     );
     const retry = host.querySelector('[data-testid="notebook-retry-button"]') as HTMLButtonElement;
@@ -188,12 +216,12 @@ describe("NotebookSection states (N3, N7)", () => {
     const seeded = makeListResult({
       entries: [makeEntry()],
       total: 1,
-      counts: { principles: 1, notes: 0 },
+      counts: { principles: 1, lessons: 0, notes: 0 },
     });
     const empty = makeListResult({
       entries: [],
       total: 0,
-      counts: { principles: 0, notes: 0 },
+      counts: { principles: 0, lessons: 0, notes: 0 },
     });
     mocks.notebookListEntries.mockImplementation(async (query) =>
       query.search === "zugzwang" ? empty : seeded,
@@ -235,7 +263,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry()],
         total: 1,
-        counts: { principles: 1, notes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0 },
       }),
     );
     await renderNotebook();
@@ -258,7 +286,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry({ id: "p-1", kind: "principle", title: "Principle One" })],
         total: 5,
-        counts: { principles: 5, notes: 2 },
+        counts: { principles: 5, lessons: 0, notes: 2 },
       }),
     );
     await renderNotebook();
@@ -294,7 +322,7 @@ describe("NotebookSection states (N3, N7)", () => {
         makeListResult({
           entries: [makeEntry({ id: "newer", title: "Newer result" })],
           total: 1,
-          counts: { principles: 1, notes: 0 },
+          counts: { principles: 1, lessons: 0, notes: 0 },
         }),
       );
     });
@@ -305,7 +333,7 @@ describe("NotebookSection states (N3, N7)", () => {
         makeListResult({
           entries: [makeEntry({ id: "stale", title: "Stale result" })],
           total: 1,
-          counts: { principles: 1, notes: 0 },
+          counts: { principles: 1, lessons: 0, notes: 0 },
         }),
       );
     });
@@ -324,7 +352,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: threeFocused,
         total: threeFocused.length,
-        counts: { principles: threeFocused.length, notes: 0 },
+        counts: { principles: threeFocused.length, lessons: 0, notes: 0 },
         focusCount: 3,
       }),
     );
@@ -347,7 +375,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries,
         total: entries.length,
-        counts: { principles: entries.length, notes: 0 },
+        counts: { principles: entries.length, lessons: 0, notes: 0 },
         focusCount: 4,
         groups: ["Endgame", "Opening"],
       }),
@@ -433,7 +461,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [activeEntry, archivedEntry],
         total: 2,
-        counts: { principles: 2, notes: 0 },
+        counts: { principles: 2, lessons: 0, notes: 0 },
       }),
     );
 
@@ -532,27 +560,27 @@ describe("NotebookSection states (N3, N7)", () => {
         return makeListResult({
           entries: [initialNote],
           total: 1,
-          counts: { principles: 2, notes: 1 },
+          counts: { principles: 2, lessons: 0, notes: 1 },
         });
       }
       if (query.offset > 0) {
         return makeListResult({
           entries: [secondPagePrinciple],
           total: 2,
-          counts: { principles: 2, notes: 1 },
+          counts: { principles: 2, lessons: 0, notes: 1 },
         });
       }
       if (query.includeArchived) {
         return makeListResult({
           entries: [initialPrinciple, archivedPrinciple],
           total: 2,
-          counts: { principles: 2, notes: 1 },
+          counts: { principles: 2, lessons: 0, notes: 1 },
         });
       }
       return makeListResult({
         entries: [initialPrinciple],
         total: 2,
-        counts: { principles: 2, notes: 1 },
+        counts: { principles: 2, lessons: 0, notes: 1 },
         groups: ["Opening"],
       });
     });
@@ -603,6 +631,9 @@ describe("NotebookSection states (N3, N7)", () => {
       group: "Opening",
       source: "Game 1",
       inFocus: true,
+      positionFen: null,
+      orientation: null,
+      lineSan: [],
     });
     expect(document.querySelector('[data-testid="notebook-entry-dialog"]')).toBeNull();
 
@@ -635,6 +666,9 @@ describe("NotebookSection states (N3, N7)", () => {
       group: "Opening",
       source: "Coach",
       inFocus: false,
+      positionFen: null,
+      orientation: null,
+      lineSan: [],
     });
 
     // 3. Successful focus, archive, restore, and delete
@@ -727,6 +761,342 @@ describe("NotebookSection states (N3, N7)", () => {
       group: null,
       source: null,
       inFocus: false,
+      positionFen: null,
+      orientation: null,
+      lineSan: [],
+    });
+  });
+
+  test("lessons tab shows MiniBoard, move-numbered line, opens analysis tab, and handles invalid stored position/line", async () => {
+    const blackAt15 = "r1bq1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 b - - 4 15";
+    const validLesson = makeEntry({
+      id: "l-valid",
+      kind: "lesson",
+      title: "Black counterplay",
+      body: "Use the **c-file**.",
+      positionFen: blackAt15,
+      orientation: "black",
+      lineSan: ["Bd7", "a3"],
+    });
+    const badPositionLesson = makeEntry({
+      id: "l-bad-pos",
+      kind: "lesson",
+      title: "Corrupt stored FEN",
+      body: "No kings in FEN.",
+      positionFen: "8/8/8/8/8/8/8/8 w - - 0 1",
+      orientation: "white",
+      lineSan: ["e4"],
+    });
+    const badLineLesson = makeEntry({
+      id: "l-bad-line",
+      kind: "lesson",
+      title: "Unreplayable stored line",
+      body: "Stored line no longer replays.",
+      positionFen: blackAt15,
+      orientation: "white",
+      lineSan: ["Qxh8", "Kxh8"],
+    });
+
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [validLesson, badPositionLesson, badLineLesson],
+        total: 3,
+        counts: { principles: 0, lessons: 3, notes: 0 },
+      }),
+    );
+    mocks.createTab.mockResolvedValue("tab-new-1");
+    const onNavigateToBoard = vi.fn();
+
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "lesson");
+    await renderNotebook(store, { onNavigateToBoard });
+
+    // Valid lesson renders MiniBoard with orientation and move-numbered line
+    const validCard = host.querySelector('[data-testid="notebook-entry-card-l-valid"]')!;
+    const validBoard = validCard.querySelector('[data-testid="mock-mini-board"]')!;
+    expect(validBoard.getAttribute("data-fen")).toBe(blackAt15);
+    expect(validBoard.getAttribute("data-orientation")).toBe("black");
+    expect(host.querySelector('[data-testid="notebook-lesson-line-l-valid"]')?.textContent).toBe(
+      "15... Bd7 16. a3",
+    );
+
+    // Invalid stored position renders NO board and NO open button, line as plain text
+    const badPosCard = host.querySelector('[data-testid="notebook-entry-card-l-bad-pos"]')!;
+    expect(badPosCard.querySelector('[data-testid="mock-mini-board"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-open-lesson-l-bad-pos"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-lesson-line-l-bad-pos"]')?.textContent).toBe(
+      "e4",
+    );
+
+    // Unreplayable line renders as plain text, board still opens without the line
+    expect(host.querySelector('[data-testid="notebook-lesson-line-l-bad-line"]')?.textContent).toBe(
+      "Qxh8 Kxh8",
+    );
+
+    // Clicking valid lesson board creates analysis tab with orientation + main line
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="notebook-open-lesson-l-valid"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {});
+    expect(mocks.createTab).toHaveBeenCalledTimes(1);
+    const validCall = mocks.createTab.mock.calls[0][0];
+    expect(validCall.tab).toEqual({ name: "Black counterplay", type: "analysis" });
+    expect(validCall.initialTree.headers.orientation).toBe("black");
+    expect(validCall.initialTree.root.fen).toBe(blackAt15);
+    expect(validCall.initialTree.root.children[0].san).toBe("Bd7");
+    expect(validCall.initialTree.root.children[0].children[0].san).toBe("a3");
+    expect(onNavigateToBoard).toHaveBeenCalledTimes(1);
+
+    // Clicking lesson with broken line opens position WITHOUT the line
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="notebook-open-lesson-l-bad-line"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {});
+    const badLineCall = mocks.createTab.mock.calls[1][0];
+    expect(badLineCall.initialTree.root.fen).toBe(blackAt15);
+    expect(badLineCall.initialTree.root.children).toEqual([]);
+  });
+
+  test("lesson dialog validates position and line, supports flip and clear line, and saves normalised lesson", async () => {
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({ counts: { principles: 0, lessons: 0, notes: 0 } }),
+    );
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "lesson");
+    await renderNotebook(store);
+
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-new-button"]') as HTMLButtonElement).click();
+    });
+
+    const titleInput = document.querySelector(
+      '[data-testid="notebook-dialog-title"]',
+    ) as HTMLInputElement;
+    const posInput = document.querySelector(
+      '[data-testid="notebook-dialog-position"]',
+    ) as HTMLInputElement;
+    const lineInput = document.querySelector(
+      '[data-testid="notebook-dialog-line"]',
+    ) as HTMLInputElement;
+    const saveBtn = document.querySelector(
+      '[data-testid="notebook-dialog-save"]',
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      setNativeValue(titleInput, "Fork tactic");
+      setNativeValue(lineInput, "e4 e5");
+    });
+    await act(async () => {
+      saveBtn.click();
+    });
+    expect(document.body.textContent).toContain("Coach.Notebook.Validation.LineRequiresPosition");
+
+    // Enter invalid position -> rejected
+    await act(async () => {
+      setNativeValue(posInput, "8/8/8/8/8/8/8/8 w - - 0 1");
+    });
+    await act(async () => {
+      saveBtn.click();
+    });
+    expect(document.body.textContent).toContain("Coach.Notebook.Validation.PositionInvalid");
+
+    // Enter valid position -> board preview appears, flip toggles orientation
+    const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    await act(async () => {
+      setNativeValue(posInput, startFen);
+    });
+    const previewBoard = document.querySelector(
+      '[data-testid="notebook-dialog-board-preview"] [data-testid="mock-mini-board"]',
+    )!;
+    expect(previewBoard.getAttribute("data-orientation")).toBe("white");
+
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="notebook-dialog-flip-board"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(
+      document
+        .querySelector(
+          '[data-testid="notebook-dialog-board-preview"] [data-testid="mock-mini-board"]',
+        )
+        ?.getAttribute("data-orientation"),
+    ).toBe("black");
+
+    // Clear line button works
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="notebook-dialog-clear-line"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(lineInput.value).toBe("");
+
+    // Illegal move rejected
+    await act(async () => {
+      setNativeValue(lineInput, "e4 e5 Bg5");
+    });
+    await act(async () => {
+      saveBtn.click();
+    });
+    expect(document.body.textContent).toContain("Coach.Notebook.Validation.LineIllegalMove");
+
+    // Valid line saves cleanly with flipped orientation
+    mocks.notebookCreateEntry.mockResolvedValueOnce(
+      makeEntry({
+        id: "l-created",
+        kind: "lesson",
+        title: "Fork tactic",
+        positionFen: startFen,
+        orientation: "black",
+        lineSan: ["e4", "e5"],
+      }),
+    );
+    await act(async () => {
+      setNativeValue(lineInput, "1. e4 e5");
+    });
+    await act(async () => {
+      saveBtn.click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith({
+      kind: "lesson",
+      title: "Fork tactic",
+      body: "",
+      group: null,
+      source: null,
+      inFocus: false,
+      positionFen: startFen,
+      orientation: "black",
+      lineSan: ["e4", "e5"],
+    });
+  });
+
+  test("handleOpenLesson handles declined tab creation (null) and rejected createTab cleanly", async () => {
+    const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const lesson = makeEntry({
+      id: "l-open-edge",
+      kind: "lesson",
+      title: "Opening drill",
+      positionFen: startFen,
+      orientation: "white",
+      lineSan: ["e4", "e5"],
+    });
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [lesson],
+        total: 1,
+        counts: { principles: 0, lessons: 1, notes: 0 },
+      }),
+    );
+
+    const onNavigateToBoard = vi.fn();
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "lesson");
+    await renderNotebook(store, { onNavigateToBoard });
+
+    // 1. createTab resolves null (e.g. declined by storage check) -> no navigation, no extra notice, button enabled again
+    mocks.createTab.mockResolvedValueOnce(null);
+    const openBtn = host.querySelector(
+      '[data-testid="notebook-open-lesson-l-open-edge"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      openBtn.click();
+    });
+    await act(async () => {});
+    expect(onNavigateToBoard).not.toHaveBeenCalled();
+    expect(mocks.notificationsShow).not.toHaveBeenCalled();
+    expect(openBtn.disabled).toBe(false);
+
+    // 2. createTab rejects -> error notice shown, pending cleared, no navigation
+    mocks.createTab.mockRejectedValueOnce(new Error("storage full"));
+    await act(async () => {
+      openBtn.click();
+    });
+    await act(async () => {});
+    expect(onNavigateToBoard).not.toHaveBeenCalled();
+    expect(mocks.notificationsShow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        color: "danger",
+        title: "Coach.Notebook.OpenLessonFailed",
+      }),
+    );
+    expect(openBtn.disabled).toBe(false);
+  });
+
+  test("editing a lesson hydrates position, orientation and move-numbered line and sends them to notebookUpdateEntry", async () => {
+    const blackAt15 = "r1bq1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 b - - 4 15";
+    const lesson = makeEntry({
+      id: "l-edit",
+      kind: "lesson",
+      title: "C-file counterplay",
+      body: "Original body",
+      group: "Middlegame",
+      source: "Felix – Elena, Club Rapid 2026",
+      positionFen: blackAt15,
+      orientation: "black",
+      lineSan: ["Bd7", "a3"],
+    });
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [lesson],
+        total: 1,
+        counts: { principles: 0, lessons: 1, notes: 0 },
+      }),
+    );
+
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "lesson");
+    await renderNotebook(store);
+
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-edit-l-edit"]') as HTMLButtonElement).click();
+    });
+
+    const posInput = document.querySelector(
+      '[data-testid="notebook-dialog-position"]',
+    ) as HTMLInputElement;
+    const lineInput = document.querySelector(
+      '[data-testid="notebook-dialog-line"]',
+    ) as HTMLInputElement;
+    const previewBoard = document.querySelector(
+      '[data-testid="notebook-dialog-board-preview"] [data-testid="mock-mini-board"]',
+    )!;
+    expect(posInput.value).toBe(blackAt15);
+    expect(lineInput.value).toBe("15... Bd7 16. a3");
+    expect(previewBoard.getAttribute("data-orientation")).toBe("black");
+
+    // Flip orientation to white and extend the line
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="notebook-dialog-flip-board"]') as HTMLButtonElement
+      ).click();
+      setNativeValue(lineInput, "15... Bd7 16. a3 Rc8");
+    });
+
+    mocks.notebookUpdateEntry.mockResolvedValueOnce({
+      ...lesson,
+      orientation: "white",
+      lineSan: ["Bd7", "a3", "Rc8"],
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+
+    expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith({
+      id: "l-edit",
+      title: "C-file counterplay",
+      body: "Original body",
+      group: "Middlegame",
+      source: "Felix – Elena, Club Rapid 2026",
+      inFocus: false,
+      positionFen: blackAt15,
+      orientation: "white",
+      lineSan: ["Bd7", "a3", "Rc8"],
     });
   });
 });

@@ -415,6 +415,9 @@ test.each([
                     group: null,
                     source: null,
                     inFocus: false,
+                    positionFen: null,
+                    orientation: null,
+                    lineSan: [],
                 });
             case "notebookUpdateEntry":
                 return tauri.notebookUpdateEntry({
@@ -424,6 +427,9 @@ test.each([
                     group: null,
                     source: null,
                     inFocus: false,
+                    positionFen: null,
+                    orientation: null,
+                    lineSan: [],
                 });
             case "notebookSetEntryArchived":
                 return tauri.notebookSetEntryArchived("entry-1", true);
