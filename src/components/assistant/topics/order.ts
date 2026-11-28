@@ -29,6 +29,7 @@ export const HELP_TOPIC_GROUPS = [
             { id: "repertoires", emoji: "📖" },
             { id: "puzzles", emoji: "🧩" },
             { id: "coach", emoji: "💬" },
+            { id: "coach-notebook", emoji: "📓" },
         ],
     },
     {

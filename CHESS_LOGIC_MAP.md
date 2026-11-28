@@ -24,6 +24,7 @@ It holds no bare collections; each concern is behind a type that owns its own cl
 | `credentials` | `Arc<CredentialManager>` | tokens, in the OS keyring — never in the renderer |
 | `coach` | `Arc<std::sync::OnceLock<coach::Coach>>` | AI Coach runtime state |
 | `review_cache` | `Arc<coach::ReviewCache>` | rebuildable SQLite cache (`coach/reviews.db3`) for own-game reviews |
+| `notebook` | `Arc<coach::NotebookStore>` | SQLite store (`coach/notebook.db3`) for user principles, lessons, and notes, with daily backups in `coach/backups/` |
 | `game_manager` | `Arc<GameManager>` | active games |
 | `progress_state` | `progress::ProgressStore` | background-task progress |
 | `puzzle_cache` | `Arc<tokio::sync::Mutex<PuzzleCache>>` | puzzle sets |
@@ -33,7 +34,7 @@ It holds no bare collections; each concern is behind a type that owns its own cl
 `sound::SoundServerPort` and `sound::SoundShutdownTx` are managed separately (`main.rs`),
 because the local sound server (Linux) may fail to bind and the app must still start.
 
-Modules: `chess` (engine analysis commands), `coach` (AI turns, Assistant, scoresheet reading, and `review_cache` for own-game reviews), `engine/{process,types,uci}` (UCI supervision),
+Modules: `chess` (engine analysis commands), `coach` (AI turns, Assistant, scoresheet reading, `sqlite_store`, `review_cache`, and `notebook`), `engine/{process,types,uci}` (UCI supervision),
 `db/{mod,search,repository,ops,encoding,search_index,models,schema,migrations}`, `game` (active game
 lifecycle), `pgn` + `lexer` (parsing and the offset index), `opening`, `puzzle`, `fs`, `oauth`,
 `credentials`, `lichess`, `chesscom`, `progress`, `sound`, `file_workspace`, and `infra/*`
@@ -63,6 +64,7 @@ Where the bindings are consumed:
 | Databases / PGN | `src/components/databases/{DatabasesPage,AddDatabase}.tsx` | `clearGames`, `convertPgn`, `exportToPgn`, `deleteDatabase`, `mergePlayers`, `createIndexes`, `deleteIndexes` |
 | Analysis | `src/components/boards/EvalListener.tsx`, `src/components/panels/analysis/ReportPanel.tsx`, `src/components/engines/EngineSettings.tsx` | `getEngineConfig`, `cancelAnalysis`; `bestMovesPayload` |
 | Review cache & background review | `src/utils/coach/backgroundReviewer.ts`, `src/components/coach/CoachPage.tsx`, `src/components/panels/analysis/ReportPanel.tsx` | `reviewCacheReconcileSource`, `reviewCachePruneSources`, `reviewCacheGetAnalysis`, `reviewCachePutAnalysis`, `reviewCachePutGameSummary`, `reviewCacheReportInvalid`, `reviewCacheQueryReviewedWindow` (closed error codes via `src/platform/coach.ts`) |
+| Coach notebook | `src/components/coach/NotebookSection.tsx`, `src/components/coach/NotebookEntryDialog.tsx`, `src/components/boards/SavePositionToNotebookModal.tsx` | `notebookListEntries`, `notebookCreateEntry`, `notebookUpdateEntry`, `notebookSetEntryArchived`, `notebookSetPrincipleFocus`, `notebookDeleteEntry`, `notebookExportMarkdown`, `notebookDamagedStatus`, `notebookRestoreBackup`, `notebookStartEmpty` (closed error codes via `src/platform/coach.ts`) |
 | Progress | `src/hooks/useProgress.ts`, `src/components/home/AccountCard.tsx` | `progressEvent` |
 
 ## 3. Engine connection and the UCI protocol
@@ -149,13 +151,15 @@ SQLite via Diesel, `src-tauri/src/db/{models,schema}.rs`.
 ### Own-game review cache and background reviewer
 
 `src-tauri/src/coach/review_cache.rs` owns a rebuildable SQLite cache (`reviews.db3`) inside the
-private application-owned `coach` root (`AppOwnedDefaultRoot::Coach`, `0o700` on Unix). All opens
-are descriptor-bound through `AuthorizedDir` and `BoundDatabase`; the cache opens lazily through
-`AppState.review_cache` only when the application-data instance lock is held, runs cancellable
-statements on `BLOCKING_GATEWAY`, bounds storage (`20,000` analyses up to `64 KiB`, `50,000` game
-summaries up to `4 KiB`, LRU eviction by last write), removes and recreates corrupt or wrong-version
-databases with their side files, closes for the run after three consecutive storage failures, and
-exposes a closed error enum (`unavailable`, `invalidInput`, `tooLarge`, `storage`, `cancelled`).
+private application-owned `coach` root (`AppOwnedDefaultRoot::Coach`, `0o700` on Unix). Both
+`ReviewCache` and `NotebookStore` share the lifecycle owner `CoachSqliteStore` in
+`src-tauri/src/coach/sqlite_store.rs`: opens are descriptor-bound through `AuthorizedDir` and
+`BoundDatabase`, require the application-data instance lock, run cancellable statements on
+`BLOCKING_GATEWAY`, close for the run after three consecutive runtime storage failures, and cancel
+and drop connections on shutdown. `ReviewCache` bounds storage (`20,000` analyses up to `64 KiB`,
+`50,000` game summaries up to `4 KiB`, LRU eviction by last write), removes and recreates corrupt or
+wrong-version databases with their side files, and exposes a closed error enum (`unavailable`,
+`invalidInput`, `tooLarge`, `storage`, `cancelled`).
 
 The background reviewer is renderer-driven (`src/components/coach/BackgroundReviewHost.tsx` mounted
 once in `src/routes/__root.tsx`, dynamically loading `src/utils/coach/backgroundReviewer.ts` after
@@ -169,6 +173,37 @@ lookup). Every run carries a cancellation token and aborts immediately when paus
 when the user starts a manual report (`activeUserReportsAtom`), when the engine changes or retires,
 or when the cache becomes unavailable. Stored reviews never modify PGNs or databases and are
 applied on open tabs only on user request via `applyStoredReview` in `ReportPanel.tsx`.
+
+### Coach notebook store and lesson tree boundary
+
+`src-tauri/src/coach/notebook.rs` owns `NotebookStore` (`AppState.notebook`), storing user-authored
+`principle`, `lesson`, and `note` entries in `coach/notebook.db3` through `CoachSqliteStore`.
+Unlike `reviews.db3`, `notebook.db3` is never deleted or recreated automatically: an unopenable or
+corrupt file enters `Damaged` and a newer schema version enters `TooNew`, leaving the file untouched.
+Before the first validated write of each local calendar day, `maybe_run_daily_backup` writes an
+online SQLite snapshot via `backup_connection_to_target` (`src-tauri/src/db/bound_sqlite.rs`) to
+`coach/backups/notebook-<yyyymmdd>.db3` and keeps the newest `7` backups. Explicit recovery commands
+(`notebook_restore_backup`, `notebook_start_empty`) close handles, move `notebook.db3` and its side
+files to `notebook.damaged-<yyyymmdd-hhmmss>.db3` (with rollback on failure), and install the
+replacement. `notebook_export_markdown` writes one Markdown document via
+`workspace_commands::save_native_export`.
+
+Lessons meet the chess tree in `src/utils/coach/notebook.ts`:
+- `validateLessonPosition` runs the board's setup validation (`positionFromFen`) and normalises via
+  `normalizeFen(makeFen(position.toSetup()))`; `validateLessonLine` and `replayLessonLine` check SAN
+  moves sequentially with `parseSan` / `makeSan` (`<= 40` moves, `<= 12` chars each);
+  `formatLessonLine` numbers moves from the position's `fullmoves` and `turn` (Black to move at move
+  15 starts `15... `).
+- Saving from an analysis board (`src/components/boards/SavePositionToNotebookModal.tsx`) calls
+  `buildLessonDefaultsFromTree` read-only over `root`, `position`, and `headers`, taking the
+  selected node's normalised FEN, `headers.orientation`, up to `10` following `children[0]` moves,
+  and a `200`-char-capped source (`buildLessonSourceFromHeaders`) without changing the tree or
+  dirty state.
+- Opening a lesson (`src/components/coach/NotebookSection.tsx`) calls `buildLessonAnalysisTree`,
+  building a `TreeState` via `defaultTree(validated.fen)` with `tree.headers.orientation` and the
+  replayed line as the main line, then opens a new analysis tab via `createTab`. Invalid stored
+  positions omit the board and open action; lines that no longer replay render as plain text and are
+  omitted when opening the board.
 
 ## 5. Streaming to the renderer
 

@@ -618,6 +618,8 @@ test("Coach Notebook lessons tab renders board preview with move-numbered line a
     if (testInfo.project.name === "coach-page") {
         await page.getByTestId("notebook-open-lesson-l-1").click();
         await expect(page).toHaveURL(/\/$/);
+        await expect(page.getByTestId("coach-notebook-section")).toHaveCount(0);
+        await expect(page.getByRole("tab", { name: "Lucena bridge maneuver" })).toBeVisible();
         await expect(page.locator("cg-board")).toBeVisible();
     }
 });

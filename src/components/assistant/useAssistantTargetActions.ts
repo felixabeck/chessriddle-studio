@@ -13,8 +13,8 @@ export type AssistantPageOpeners = {
 
 /**
  * Builds the `AssistantTargetActions` shared by the Assistant transcript and the Guide page.
- * Callers supply the four page/tab openers; this hook wires `openLibrary`, `openFeedback`, and
- * the active Jotai store.
+ * Callers supply the four page/tab openers; this hook wires router navigation (`openLibrary`,
+ * `openCoach`, `openCoachNotebook`), `openFeedback`, and the active Jotai store.
  */
 export function useAssistantTargetActions({
     createNewTab,
@@ -31,6 +31,7 @@ export function useAssistantTargetActions({
             createNewTab,
             openLibrary: () => navigate({ to: "/library" }),
             openCoach: () => navigate({ to: "/coach" }),
+            openCoachNotebook: () => navigate({ to: "/coach", search: { section: "notebook" } }),
             openEngines,
             openAccounts,
             openSettings,

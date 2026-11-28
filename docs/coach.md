@@ -15,6 +15,8 @@ The Coach is a chat about the position on the analysis board. The user asks a qu
 | Native scoresheet photo intake and reading | `src-tauri/src/coach/scoresheet_photo.rs`, `src-tauri/src/coach/scoresheet.rs` |
 | Scoresheet import pane, review panel, tree builder, photo store | `src/components/tabs/ImportPhotoPane.tsx`, `src/components/panels/scoresheet/`, `src/utils/scoresheet.ts`, `src/state/scoresheetPhotos.ts` |
 | Own-game review cache | `src-tauri/src/coach/review_cache.rs`, `src/platform/coach.ts` |
+| Shared SQLite store owner | `src-tauri/src/coach/sqlite_store.rs` |
+| Coach notebook store, renderer logic, and UI | `src-tauri/src/coach/notebook.rs`, `src/utils/coach/notebook.ts`, `src/components/coach/Notebook*.tsx`, `src/components/boards/SavePositionToNotebookModal.tsx` |
 | Background game reviewer, document builders, insights | `src/utils/coach/`, `src/state/ownGamesIdentity.ts`, `src/state/backgroundReviewSettings.ts` |
 | Coach page and background review host | `src/routes/coach*.tsx`, `src/components/coach/` |
 
@@ -144,6 +146,22 @@ Step 1 of the Coach platform identifies the user's own games, reviews them in th
 
 - The background reviewer (`src/utils/coach/backgroundReviewer.ts`, mounted via `src/components/coach/BackgroundReviewHost.tsx`) runs `analyze_game` locally with the user's chosen local engine (`500 ms` per position, `Threads = 1`, `Hash <= 128 MiB`, no novelty lookup) under reservation tab `background-review` after a `20 s` startup delay (or immediately when `/coach` opens). It stops immediately when the user starts a manual report, pauses, switches the setting off, changes/removes the engine, or when the cache becomes unavailable.
 - Background review never writes into any user PGN file or database. A stored review is applied only when the user explicitly clicks "Show the review from …" in `ReportPanel`, which writes the open tab's evaluations and, as the user's stored marks choice says (`reportSettingsAtom.marks`: only moves the user has not marked by default, all moves, or none), its basic move marks through the shared report mutation core (`applyStoredReview`, with normal undo and unsaved-changes behaviour).
+
+## Notebook
+
+Step 2a of the Coach platform (`d-20261128-26` to `d-20261128-34` in `tasks/decisions.md`) adds a manual Notebook section to `/coach` (`?section=notebook`) for user-authored `principle`, `lesson`, and `note` entries. It contains no AI and nothing leaves the machine: no network requests and no telemetry occur.
+
+**What is stored where (`src-tauri/src/coach/notebook.rs`, `src-tauri/src/coach/sqlite_store.rs`):**
+
+- **Shared SQLite store owner (`src-tauri/src/coach/sqlite_store.rs`):** `CoachSqliteStore` provides the shared lifecycle used by both `ReviewCache` (`reviews.db3`) and `NotebookStore` (`notebook.db3`, owned by `AppState.notebook`) inside the private application-owned `coach` root (`AppOwnedDefaultRoot::Coach`, `0o700` on Unix). Both open lazily via `AuthorizedDir::database_target` and `BoundDatabase` (descriptor-bound, never by path), require the application-data instance lock, run shutdown-cancellable statements on `BLOCKING_GATEWAY`, close for the run as `unavailable` after `3` consecutive runtime storage failures, and cancel and drop handles on application exit.
+- **Notebook file and bounds (`coach/notebook.db3`):** bounded at `5,000` entries; title `1..=200` chars; body up to `16 KiB` plain text (rendered via the Guide's shared `PlainMarkupBody` in `src/components/assistant/guide/GuideTopicBody.tsx` without resolving HTML or Guide links); optional group up to `64` chars; optional source up to `200` chars; `inFocus` on up to `5` non-archived principles (archiving clears focus); and for lessons an optional normalised FEN (`<= 128` chars), board orientation, and up to `40` SAN moves (`<= 12` chars each). Search uses a lower-cased `SearchText` column for non-ASCII case-insensitive matching.
+
+**Daily backups, damaged recovery, and Markdown export:**
+
+- **Daily backups (`coach/backups/`):** before the first validated write of each local calendar day, `maybe_run_daily_backup` writes an online SQLite snapshot via the shared `backup_connection_to_target` helper (`src-tauri/src/db/bound_sqlite.rs`) to `coach/backups/notebook-<yyyymmdd>.db3` and prunes matching backup filenames to keep the newest `7` without touching other files. A failed backup or prune is logged once per day with its category and date, does not block the write, and retries on the next day's first write.
+- **Damaged and too-new handling:** unlike `reviews.db3`, `notebook.db3` is never deleted or recreated automatically. An unopenable or integrity-failing file leaves `notebook.db3` untouched and answers `damaged`; a newer `PRAGMA user_version` answers `tooNew`. When `damaged`, `notebook_damaged_status` inspects `coach/backups/` read-only for the newest backup passing version and integrity checks. The two no-argument recovery commands (`notebook_restore_backup` and `notebook_start_empty`) close all handles, move `notebook.db3` and its SQLite side files (`-wal`, `-shm`, `-journal`) to `notebook.damaged-<yyyymmdd-hhmmss>.db3` (rolling back all moves if a move or install fails), and never delete damaged copies.
+- **Export:** `notebook_export_markdown` formats active entries grouped by kind and group (plus an appendix of archived entries) and writes one `.md` file through the crate-internal `workspace_commands::save_native_export` save dialog / no-follow / durability helper. Dialog dismissal returns `cancelled`; write or durability failures return `writeFailed`.
+- **Commands and errors:** `notebook_list_entries`, `notebook_create_entry`, `notebook_update_entry`, `notebook_set_entry_archived`, `notebook_set_principle_focus`, `notebook_delete_entry`, `notebook_export_markdown`, `notebook_damaged_status`, `notebook_restore_backup`, and `notebook_start_empty` — all registered in `CLOSED_ERROR_COMMANDS` with `NotebookCommandError` / `notebookErrorCode` in `src/platform/coach.ts`.
 
 ## Checking the real providers
 

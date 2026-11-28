@@ -12,15 +12,20 @@ import { crc32, inflateSync } from "node:zlib";
 import {
   ASSERTION_SESSION_OPEN_PHRASE,
   BOARD_TAB_STOP_SELECTOR,
+  COACH_NOTEBOOK_LESSON,
+  COACH_NOTEBOOK_LESSON_FEN,
+  COACH_NOTEBOOK_PRINCIPLE,
   COACH_REVIEW_PLAYER_NAME,
   EXCLUSIVE_FLOW_FLAGS,
   STARTUP_RECONCILIATION_LATENCY_PHRASE,
+  assertCoachNotebookLessonDefaults,
   assertExclusiveFlowModes,
   assertPrivateSecretServiceIsolation,
   assertStoredReviewWithoutNewAnalysis,
   buildCoachReviewSeedGames,
   createScoresheetTestPng,
   createSinceOpenLogReader,
+  evaluateCoachNotebookPersistedView,
   evaluateCoachReviewPollState,
   evaluateWorkspaceRestoreSnapshot,
   generatePrivateDbusConfig,
@@ -181,15 +186,21 @@ test("prerequisites report wl-copy with its wl-clipboard install hint when missi
   );
 });
 
-test("verify-app single-flow modes including --coach-review, --scoresheet-paste and --external-link are mutually exclusive", () => {
+test("verify-app single-flow modes including --coach-notebook, --coach-review, --scoresheet-paste and --external-link are mutually exclusive", () => {
   assert.equal(assertExclusiveFlowModes(["node", "scripts/verify-app.mjs"]), null);
   for (const flag of EXCLUSIVE_FLOW_FLAGS) {
     assert.equal(assertExclusiveFlowModes(["node", "scripts/verify-app.mjs", flag]), flag);
   }
+  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--coach-notebook"));
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--coach-review"));
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--scoresheet-paste"));
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--external-link"));
-  for (const targetFlag of ["--coach-review", "--scoresheet-paste", "--external-link"]) {
+  for (const targetFlag of [
+    "--coach-notebook",
+    "--coach-review",
+    "--scoresheet-paste",
+    "--external-link",
+  ]) {
     const escaped = targetFlag.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const pattern = new RegExp(`${escaped}.*mutually exclusive`, "u");
     for (const other of EXCLUSIVE_FLOW_FLAGS.filter((flag) => flag !== targetFlag)) {
@@ -1549,5 +1560,70 @@ test("evaluateCoachReviewPollState fails fast on idle with non-zero failed count
         6,
       ),
     /Coach cache unavailable/u,
+  );
+});
+
+test("coach-notebook helpers validate non-starting lesson defaults and persisted view", () => {
+  assert.doesNotThrow(() =>
+    assertCoachNotebookLessonDefaults({
+      positionFen: COACH_NOTEBOOK_LESSON_FEN,
+      hasBoardPreview: true,
+    }),
+  );
+  assert.throws(
+    () =>
+      assertCoachNotebookLessonDefaults({
+        positionFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        hasBoardPreview: true,
+      }),
+    /standard starting FEN/u,
+  );
+  assert.throws(
+    () =>
+      assertCoachNotebookLessonDefaults({
+        positionFen: "not a fen",
+        hasBoardPreview: true,
+      }),
+    /invalid FEN/u,
+  );
+  assert.throws(
+    () =>
+      assertCoachNotebookLessonDefaults({
+        positionFen: COACH_NOTEBOOK_LESSON_FEN,
+        hasBoardPreview: false,
+      }),
+    /mini board preview/u,
+  );
+
+  assert.doesNotThrow(() =>
+    evaluateCoachNotebookPersistedView({
+      focusedText: `In focus\n${COACH_NOTEBOOK_PRINCIPLE.title}\nList checks, captures, and threats.`,
+      principleTabText: "Principles 1",
+      lessonsTabText: `${COACH_NOTEBOOK_LESSON.title}\n2... Nc6 3. Bc4 Bc5`,
+      lessonHasBoard: true,
+      lessonLineText: "2... Nc6 3. Bc4 Bc5",
+    }),
+  );
+  assert.throws(
+    () =>
+      evaluateCoachNotebookPersistedView({
+        focusedText: "In focus",
+        principleTabText: "Principles 1",
+        lessonsTabText: COACH_NOTEBOOK_LESSON.title,
+        lessonHasBoard: true,
+        lessonLineText: "2... Nc6",
+      }),
+    /missing saved principle/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachNotebookPersistedView({
+        focusedText: `${COACH_NOTEBOOK_PRINCIPLE.title} checks`,
+        principleTabText: "Principles 1",
+        lessonsTabText: `${COACH_NOTEBOOK_LESSON.title} Nc6`,
+        lessonHasBoard: false,
+        lessonLineText: "2... Nc6",
+      }),
+    /mini board/u,
   );
 });

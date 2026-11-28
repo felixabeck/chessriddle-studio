@@ -272,11 +272,13 @@ const fallbackEngineInstallOnly = process.argv.includes("--fallback-engine-insta
 const gameReportOnly = process.argv.includes("--game-report");
 // Installs the catalog engine, seeds own games, waits for background review, and opens a stored review.
 const coachReviewOnly = process.argv.includes("--coach-review");
+const coachNotebookOnly = process.argv.includes("--coach-notebook");
 const scoresheetPasteOnly = process.argv.includes("--scoresheet-paste");
 const timedRunOnly = process.argv.includes("--timed-run");
 const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
 
 export const EXCLUSIVE_FLOW_FLAGS = [
+  "--coach-notebook",
   "--coach-review",
   "--external-link",
   "--fallback-engine-install",
@@ -8590,6 +8592,17 @@ export function evaluateCoachReviewPollState(state, expectedReviewedCount) {
   );
 }
 
+/** Clears and fills a text input/textarea matched by CSS selector via WebDriver. */
+async function fillInput(session, selector, text) {
+  const element = await session.call("POST", "/element", {
+    using: "css selector",
+    value: selector,
+  });
+  const elementId = encodeURIComponent(element["element-6066-11e4-a52e-4f735466cecf"]);
+  await session.call("POST", `/element/${elementId}/clear`, {});
+  await session.call("POST", `/element/${elementId}/value`, { text });
+}
+
 // CR checks run after FE1-FE8 installed Stockfish through the real catalog download.
 async function verifyCoachReview(session) {
   await session.call("POST", "/window/rect", { width: 1400, height: 1000 });
@@ -8646,15 +8659,7 @@ async function verifyCoachReview(session) {
           `return [...document.querySelectorAll('[data-testid="coach-source-row"]')].some(row => row.textContent.includes(${JSON.stringify(COACH_REVIEW_DATABASE_TITLE)}))`,
         ),
       );
-      const nameInput = await session.call("POST", "/element", {
-        using: "css selector",
-        value: 'input[aria-label="Player name"]',
-      });
-      const nameInputId = encodeURIComponent(nameInput["element-6066-11e4-a52e-4f735466cecf"]);
-      await session.call("POST", `/element/${nameInputId}/clear`, {});
-      await session.call("POST", `/element/${nameInputId}/value`, {
-        text: COACH_REVIEW_PLAYER_NAME,
-      });
+      await fillInput(session, 'input[aria-label="Player name"]', COACH_REVIEW_PLAYER_NAME);
       await clickButton(session, "Add name");
       await waitFor("added player name chip on Coach page", () =>
         session.execute(
@@ -8828,6 +8833,375 @@ async function verifyCoachReview(session) {
       );
     },
   );
+}
+
+export const COACH_NOTEBOOK_PRINCIPLE = {
+  title: "Check candidate moves before moving",
+  body: "List **checks**, *captures*, and threats before committing.",
+  group: "Calculation",
+  source: "Verify notebook fixture",
+};
+
+/** 1. e4 e5 2. Nf3: reaches a non-starting position with Black to move at move 2. */
+export const COACH_NOTEBOOK_LESSON_MOVES = ["e2e4", "e7e5", "g1f3"];
+export const COACH_NOTEBOOK_LESSON_FEN =
+  "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+
+export const COACH_NOTEBOOK_LESSON = {
+  title: "Defending e5 after 2. Nf3",
+  body: "Develop the knight with `Nc6` instead of weakening `f6`.",
+  group: "Opening habits",
+  source: "Italian prep",
+  line: "2... Nc6 3. Bc4 Bc5",
+};
+
+const STANDARD_START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+export function assertCoachNotebookLessonDefaults({ positionFen, hasBoardPreview }) {
+  if (typeof positionFen !== "string" || positionFen.trim().length === 0) {
+    throw new Error("lesson dialog opened without a prefilled position FEN");
+  }
+  const normalized = positionFen.trim();
+  if (normalized === STANDARD_START_FEN) {
+    throw new Error(`lesson dialog still has the standard starting FEN: ${normalized}`);
+  }
+  const parsed = parseFen(normalized);
+  if (parsed.isErr) {
+    throw new Error(`lesson dialog prefilled an invalid FEN "${normalized}": ${parsed.error}`);
+  }
+  if (normalized !== COACH_NOTEBOOK_LESSON_FEN) {
+    throw new Error(
+      `lesson dialog prefilled FEN "${normalized}", expected "${COACH_NOTEBOOK_LESSON_FEN}"`,
+    );
+  }
+  if (!hasBoardPreview) {
+    throw new Error("lesson dialog did not render the mini board preview");
+  }
+}
+
+export function evaluateCoachNotebookPersistedView({
+  focusedText,
+  principleTabText,
+  lessonsTabText,
+  lessonHasBoard,
+  lessonLineText,
+}) {
+  if (
+    typeof focusedText !== "string" ||
+    !focusedText.includes(COACH_NOTEBOOK_PRINCIPLE.title) ||
+    !focusedText.includes("checks")
+  ) {
+    throw new Error(`focused principles section missing saved principle: ${String(focusedText)}`);
+  }
+  if (typeof principleTabText !== "string" || !principleTabText.includes("1")) {
+    throw new Error(`principles tab missing count 1: ${String(principleTabText)}`);
+  }
+  if (
+    typeof lessonsTabText !== "string" ||
+    !lessonsTabText.includes(COACH_NOTEBOOK_LESSON.title) ||
+    !lessonsTabText.includes("Nc6")
+  ) {
+    throw new Error(`lessons tab missing saved lesson: ${String(lessonsTabText)}`);
+  }
+  if (!lessonHasBoard) {
+    throw new Error("saved lesson card did not render its mini board / Open on board button");
+  }
+  if (
+    typeof lessonLineText !== "string" ||
+    !lessonLineText.includes("2...") ||
+    !lessonLineText.includes("Nc6")
+  ) {
+    throw new Error(`saved lesson card missing formatted move line: ${String(lessonLineText)}`);
+  }
+}
+
+async function openCoachNotebookSection(session) {
+  await goToCoach(session);
+  await waitFor("Coach page root", () =>
+    session.execute("return !!document.querySelector('[data-testid=\"coach-page\"]')"),
+  );
+  const alreadyNotebook = await session.execute(
+    "return !!document.querySelector('[data-testid=\"coach-notebook-section\"]')",
+  );
+  if (!alreadyNotebook) {
+    const notebookSegment = await reachableStableCoordinates(
+      session,
+      "Notebook section switch",
+      `[...document.querySelectorAll('[data-testid="coach-section-switch"] label')].find(label => label.textContent.trim() === "Notebook")`,
+    );
+    await clickAt(session, notebookSegment.x, notebookSegment.y);
+  }
+  await waitFor("Coach notebook section settled", () =>
+    session.execute(`
+      return !!document.querySelector('[data-testid="coach-notebook-section"]') &&
+        !document.querySelector('[data-testid="notebook-loading"]')
+    `),
+  );
+}
+
+async function verifyCoachNotebook() {
+  let session = null;
+  try {
+    session = await Session.open(APP_BINARY);
+    await waitFor("coach-notebook renderer startup", () =>
+      session.execute(closeControlProbe).catch(() => false),
+    );
+    await session.call("POST", "/window/rect", { width: 1400, height: 1000 });
+
+    const openedNotebook = await assertion(
+      "CN1 Coach page opens and switches to the empty Notebook section",
+      async () => {
+        await openCoachNotebookSection(session);
+        await waitFor("empty notebook state", () =>
+          session.execute("return !!document.querySelector('[data-testid=\"notebook-empty\"]')"),
+        );
+      },
+    );
+
+    const createdPrinciple = await assertion(
+      "CN2 a new principle is created and placed in focus",
+      async () => {
+        if (!openedNotebook) throw new Error("CN1 Notebook section did not open");
+        const newButton = await reachableStableCoordinates(
+          session,
+          "New notebook entry button",
+          "document.querySelector('[data-testid=\"notebook-new-button\"]')",
+        );
+        await clickAt(session, newButton.x, newButton.y);
+        await waitFor("notebook entry dialog", () =>
+          session.execute(
+            "return !!document.querySelector('[data-testid=\"notebook-entry-dialog\"]')",
+          ),
+        );
+        await waitForDialogShown(session, "new principle dialog");
+        await fillInput(
+          session,
+          '[data-testid="notebook-dialog-title"]',
+          COACH_NOTEBOOK_PRINCIPLE.title,
+        );
+        await fillInput(
+          session,
+          '[data-testid="notebook-dialog-body"]',
+          COACH_NOTEBOOK_PRINCIPLE.body,
+        );
+        await fillInput(
+          session,
+          '[data-testid="notebook-dialog-group"]',
+          COACH_NOTEBOOK_PRINCIPLE.group,
+        );
+        await fillInput(
+          session,
+          '[data-testid="notebook-dialog-source"]',
+          COACH_NOTEBOOK_PRINCIPLE.source,
+        );
+
+        const focusSwitch = await reachableStableCoordinates(
+          session,
+          "In focus switch",
+          "document.querySelector('input[data-testid=\"notebook-dialog-focus\"]')?.closest('.mantine-Switch-root')",
+        );
+        await clickAt(session, focusSwitch.x, focusSwitch.y);
+        await waitFor("In focus switch checked", () =>
+          session.execute(
+            "return document.querySelector('input[data-testid=\"notebook-dialog-focus\"]')?.checked === true",
+          ),
+        );
+
+        const saveButton = await reachableStableCoordinates(
+          session,
+          "Save principle button",
+          "document.querySelector('[data-testid=\"notebook-dialog-save\"]')",
+        );
+        await clickAt(session, saveButton.x, saveButton.y);
+        await waitFor("principle dialog closed and focused section shown", () =>
+          session.execute(`
+            return !document.querySelector('[data-testid="notebook-entry-dialog"]') &&
+              (document.querySelector('[data-testid="notebook-focus-section"]')?.innerText.includes(${JSON.stringify(COACH_NOTEBOOK_PRINCIPLE.title)}) ?? false)
+          `),
+        );
+      },
+    );
+
+    const savedLesson = await assertion(
+      "CN3 an analysis board plays moves and saves a prefilled lesson from More -> Save position to notebook",
+      async () => {
+        if (!createdPrinciple) throw new Error("CN2 principle was not created");
+        await goToBoards(session);
+        await clickButton(session, "Analysis Board");
+        await waitFor("empty analysis board", () =>
+          session.execute("return !!document.querySelector('cg-board')"),
+        );
+        for (const [index, uci] of COACH_NOTEBOOK_LESSON_MOVES.entries()) {
+          await clickBoardMove(session, uci, index + 1);
+        }
+
+        const moreButton = await reachableStableCoordinates(
+          session,
+          "Board More actions",
+          "document.querySelector('button[aria-label=\"More actions\"]')",
+        );
+        await clickAt(session, moreButton.x, moreButton.y);
+        await waitFor("board More menu", () =>
+          session.execute("return document.querySelector('[role=\"menu\"]') !== null"),
+        );
+
+        const savePositionItem = await reachableStableCoordinates(
+          session,
+          "Save position to notebook menu item",
+          `[...document.querySelectorAll('[role="menuitem"]')].find(node => node.textContent.includes("Save position to notebook"))`,
+        );
+        await clickAt(session, savePositionItem.x, savePositionItem.y);
+        await waitFor("save lesson dialog", () =>
+          session.execute(
+            "return !!document.querySelector('[data-testid=\"notebook-entry-dialog\"]')",
+          ),
+        );
+        await waitForDialogShown(session, "save lesson dialog");
+
+        const defaults = await session.execute(`
+          return {
+            positionFen: document.querySelector('[data-testid="notebook-dialog-position"]')?.value ?? "",
+            hasBoardPreview: !!document.querySelector('[data-testid="notebook-dialog-board-preview"]'),
+          };
+        `);
+        assertCoachNotebookLessonDefaults(defaults);
+
+        await fillInput(
+          session,
+          '[data-testid="notebook-dialog-title"]',
+          COACH_NOTEBOOK_LESSON.title,
+        );
+        await fillInput(
+          session,
+          '[data-testid="notebook-dialog-line"]',
+          COACH_NOTEBOOK_LESSON.line,
+        );
+        await fillInput(
+          session,
+          '[data-testid="notebook-dialog-body"]',
+          COACH_NOTEBOOK_LESSON.body,
+        );
+        await fillInput(
+          session,
+          '[data-testid="notebook-dialog-group"]',
+          COACH_NOTEBOOK_LESSON.group,
+        );
+        await fillInput(
+          session,
+          '[data-testid="notebook-dialog-source"]',
+          COACH_NOTEBOOK_LESSON.source,
+        );
+
+        const saveButton = await reachableStableCoordinates(
+          session,
+          "Save lesson button",
+          "document.querySelector('[data-testid=\"notebook-dialog-save\"]')",
+        );
+        await clickAt(session, saveButton.x, saveButton.y);
+        await waitFor("lesson dialog closed and saved notification link shown", () =>
+          session.execute(`
+            return !document.querySelector('[data-testid="notebook-entry-dialog"]') &&
+              !!document.querySelector('[data-testid="notebook-saved-open-link"]')
+          `),
+        );
+      },
+    );
+
+    const restarted = await assertion(
+      "CN4 application closes cleanly through its close control and restarts on the same profile",
+      async () => {
+        if (!savedLesson) throw new Error("CN3 lesson was not saved");
+        const closed = await closeApplicationThroughTitlebar(session, "coach-notebook-pre-restart");
+        if (!closed.gone || closed.survivors.length > 0) {
+          throw new Error(
+            `coach-notebook session 1 survived close: ${closed.survivors.join(", ")}`,
+          );
+        }
+        const firstSession = session;
+        session = null;
+        const released = await firstSession.quit();
+        if (!released.released) {
+          throw new Error(`could not release coach-notebook session 1: ${released.error}`);
+        }
+        session = await Session.open(APP_BINARY);
+        await waitFor("coach-notebook restarted renderer startup", () =>
+          session.execute(closeControlProbe).catch(() => false),
+        );
+        await session.call("POST", "/window/rect", { width: 1400, height: 1000 });
+      },
+    );
+
+    const verifiedAfterRestart = await assertion(
+      "CN5 after restart, Notebook shows the focused principle and the saved lesson in Lessons",
+      async () => {
+        if (!restarted) throw new Error("CN4 restart did not succeed");
+        await openCoachNotebookSection(session);
+        await waitFor("focused principle visible after restart", () =>
+          session.execute(
+            `return document.querySelector('[data-testid="notebook-focus-section"]')?.innerText.includes(${JSON.stringify(COACH_NOTEBOOK_PRINCIPLE.title)}) ?? false`,
+          ),
+        );
+        const principlesObservation = await session.execute(`
+          return {
+            focusedText: document.querySelector('[data-testid="notebook-focus-section"]')?.innerText ?? "",
+            principleTabText: document.querySelector('[data-testid="notebook-tab-principle"]')?.innerText ?? "",
+          };
+        `);
+
+        const lessonsTab = await reachableStableCoordinates(
+          session,
+          "Notebook Lessons tab",
+          "document.querySelector('[data-testid=\"notebook-tab-lesson\"]')",
+        );
+        await clickAt(session, lessonsTab.x, lessonsTab.y);
+        await waitFor("saved lesson card visible in Lessons tab", () =>
+          session.execute(`
+            return !document.querySelector('[data-testid="notebook-loading"]') &&
+              [...document.querySelectorAll('[data-testid^="notebook-entry-card-"]')]
+                .some(card => card.innerText.includes(${JSON.stringify(COACH_NOTEBOOK_LESSON.title)}))
+          `),
+        );
+        const lessonsObservation = await session.execute(`
+          return {
+            lessonsTabText: document.querySelector('[data-testid="coach-notebook-section"]')?.innerText ?? "",
+            lessonHasBoard: !!document.querySelector('[data-testid^="notebook-open-lesson-"]'),
+            lessonLineText: document.querySelector('[data-testid^="notebook-lesson-line-"]')?.textContent ?? "",
+          };
+        `);
+
+        evaluateCoachNotebookPersistedView({
+          ...principlesObservation,
+          ...lessonsObservation,
+        });
+      },
+    );
+
+    if (screenshotPath) {
+      await assertion("CN6 Notebook section screenshot is written", async () => {
+        if (!verifiedAfterRestart) throw new Error("CN5 post-restart verification did not finish");
+        await writeFile(screenshotPath, Buffer.from(await session.screenshot(), "base64"));
+        console.log(`  .. coach notebook screenshot: ${screenshotPath}`);
+      });
+    }
+
+    if (session) {
+      await assertion("CN7 coach-notebook application exits cleanly", async () => {
+        const closed = await closeApplicationThroughTitlebar(session, "coach-notebook");
+        if (!closed.gone || closed.survivors.length > 0) {
+          throw new Error(
+            `coach-notebook processes survived close: ${closed.survivors.join(", ")}`,
+          );
+        }
+      });
+    }
+  } finally {
+    if (session) {
+      const quit = await session.quit();
+      if (!quit.released) {
+        console.log(`  .. coach-notebook WebDriver session release returned: ${quit.error}`);
+      }
+    }
+  }
 }
 
 const TIMED_RUN_TIMEOUT_MS = 60_000;
@@ -10548,6 +10922,8 @@ async function main() {
       } finally {
         await progressSession.quit();
       }
+    } else if (coachNotebookOnly) {
+      await verifyCoachNotebook();
     } else if (fallbackEngineInstallOnly || gameReportOnly || coachReviewOnly) {
       const fallbackSession = await Session.open(APP_BINARY);
       try {

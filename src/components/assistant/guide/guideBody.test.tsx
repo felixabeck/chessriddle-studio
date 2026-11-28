@@ -25,6 +25,7 @@ const actions: AssistantTargetActions = {
   createNewTab: vi.fn(),
   openLibrary: vi.fn(),
   openCoach: vi.fn(),
+  openCoachNotebook: vi.fn(),
   openEngines: vi.fn(),
   openAccounts: vi.fn(),
   openSettings: vi.fn(),

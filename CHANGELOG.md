@@ -7,6 +7,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 ### New
 
 - Coach page: Studio now finds your own games (from connected accounts, player names you add, and switched-on databases or collections), reviews them in the background with your local engine (on by default with a visible status, pause/resume, an off-switch, and a twelve-month window), shows cross-game insights without ratings or results, and offers stored reviews when you open a reviewed game without running the engine again; everything stays on this computer.
+- Coach notebook: Studio now adds a Notebook section on the Coach page for your own principles (with up to five kept in focus, around three recommended), position lessons (save a position from an analysis board's More menu without changing the game, and open a lesson back onto a new analysis board), and free notes — with groups, search, archiving, light text markup, automatic daily backups (keeping the newest seven), recovery options that preserve damaged files, and Markdown export; everything stays on this computer.
 
 ### Improved
 

@@ -331,6 +331,27 @@ test("clicking links runs through the shared target actions hook and reports lin
   expect(mocks.showPageTab).toHaveBeenCalledWith("engines");
   expect(mocks.showPageTab).toHaveBeenCalledWith("settings");
 
+  // Coach notebook target navigates to /coach with { section: "notebook" }.
+  const notebookTab = host.querySelector<HTMLButtonElement>(
+    '[role="tab"][data-topic-id="coach-notebook"]',
+  )!;
+  await act(async () => {
+    notebookTab.click();
+  });
+  const notebookPanel = host.querySelector<HTMLElement>(
+    '[role="tabpanel"][data-topic-panel="coach-notebook"]',
+  )!;
+  const notebookLink = notebookPanel.querySelector<HTMLButtonElement>(
+    '[data-testid="assistant-link"][data-target-id="page:coach-notebook"]',
+  )!;
+  await act(async () => {
+    notebookLink.click();
+  });
+  expect(mocks.navigate).toHaveBeenLastCalledWith({
+    to: "/coach",
+    search: { section: "notebook" },
+  });
+
   // Setting link sets the navigation request atom and opens Settings.
   const aiTab = host.querySelector<HTMLButtonElement>(
     '[role="tab"][data-topic-id="ai-connections"]',
