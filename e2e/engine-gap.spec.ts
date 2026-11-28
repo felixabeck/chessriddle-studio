@@ -1213,10 +1213,23 @@ for (const partial of [false, true]) {
         await expect(panel.getByRole("button", { name: "e4", exact: true })).toBeVisible();
         await expect(panel.getByRole("button", { name: "Logs", exact: true })).toHaveCount(0);
         await panel.getByRole("button", { name: "Settings", exact: true }).click();
-        // The settings collapse opens in animation frames, which the paused clock holds.
+        // The settings collapse starts opening in animation frames, which the paused clock holds,
+        // and then grows by a real-time CSS height transition, which it does not. A click while
+        // it still grows scrolls the clipped collapse to reach the button, and the transition's
+        // end snaps that scroll back, moving the button off the pointer (f-20261128-20). The
+        // collapse drops its inline height once it is fully open.
         await page.clock.runFor(500);
-        await panel.getByRole("button", { name: "Logs", exact: true }).click();
+        const settingsLogs = panel.getByRole("button", { name: "Logs", exact: true });
+        await expect
+            .poll(() =>
+                settingsLogs.evaluate(
+                    (button) => button.closest<HTMLElement>("[aria-hidden]")?.style.height,
+                ),
+            )
+            .toBe("");
+        await settingsLogs.click();
         await page.clock.runFor(500);
+        await expect(page.getByRole("dialog")).toBeVisible();
         await expect(page.getByText("Terminal diagnostics", { exact: true })).toHaveCount(0);
         await expect(page.getByText("No logs available yet", { exact: true })).toBeVisible();
     });
