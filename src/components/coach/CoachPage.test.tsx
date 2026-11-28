@@ -15,6 +15,7 @@ import {
   backgroundReviewPausedAtom,
   backgroundReviewResumeAtom,
   backgroundReviewSettingsAtom,
+  type BackgroundReviewState,
   backgroundReviewStateAtom,
   backgroundReviewTriggerAtom,
   derivePreStartBackgroundReviewPhase,
@@ -23,6 +24,7 @@ import {
   ownGamesIdentityAtom,
   sessionsAtom,
 } from "@/state/atoms";
+import { MAX_OWN_NAMES } from "@/state/ownGamesIdentity";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { resolveGameSourceCatalog } from "@/utils/coach/gameSources";
 import {
@@ -714,6 +716,211 @@ describe("CoachPage states (O9)", () => {
     expect(host.textContent).toContain("Coach.YourGames.SourceMissing");
     expect(host.textContent).toContain('Coach.YourGames.SourceUnreadableRows:{"count":4}');
     expect(host.textContent).toContain("Coach.YourGames.UnmatchedHint");
+  });
+
+  test("the unmatched hint names the most frequent player and adds that name with one click", async () => {
+    const store = createTestStore();
+    store.set(ownGamesIdentityAtom, {
+      excluded: [],
+      names: ["FelixB"],
+      sources: [
+        { kind: "database", fileName: "mine.db3" },
+        { kind: "database", fileName: "club.db3" },
+        { kind: "database", fileName: "other.db3" },
+      ],
+    });
+    const listed = (sources: BackgroundReviewState["sources"]): BackgroundReviewState => ({
+      ...INITIAL_BACKGROUND_REVIEW_STATE,
+      phase: "idle",
+      sources,
+    });
+    store.set(
+      backgroundReviewStateAtom,
+      listed({
+        "database:mine.db3": {
+          kind: "ok",
+          unmatchedGames: 120,
+          unreadableRows: 0,
+          nameSuggestion: { name: "Beck, Felix", games: 120 },
+        },
+        "database:club.db3": {
+          kind: "ok",
+          unmatchedGames: 10,
+          unreadableRows: 0,
+          nameSuggestion: { name: "Mayer, Anna", games: 6 },
+        },
+        "database:other.db3": {
+          kind: "ok",
+          unmatchedGames: 4,
+          unreadableRows: 0,
+          nameSuggestion: { name: "Huber, Jonas", games: 3 },
+        },
+      }),
+    );
+    mocks.getDatabases.mockResolvedValue({
+      databases: [
+        { type: "success", filename: "mine.db3", title: "Meine Partien", file: fakeDb },
+        { type: "success", filename: "club.db3", title: "Club", file: fakeDb },
+        { type: "success", filename: "other.db3", title: "Other", file: fakeDb },
+      ],
+      unread: [],
+      collections: [],
+    });
+
+    await renderCoach(store);
+
+    const buttons = (label: string) =>
+      [...host.querySelectorAll("button")].filter((b) => b.textContent?.includes(label));
+    expect(host.textContent).toContain('Coach.YourGames.UnmatchedHint:{"count":134}');
+    expect(host.textContent).toContain(
+      'Coach.YourGames.UnmatchedSuggestion:{"name":"Beck, Felix"}',
+    );
+    // The two most frequent names are offered; the general action gives way to them.
+    expect(buttons("Coach.YourGames.AddSuggestedName").map((b) => b.textContent)).toEqual([
+      'Coach.YourGames.AddSuggestedName:{"name":"Beck, Felix"}',
+      'Coach.YourGames.AddSuggestedName:{"name":"Mayer, Anna"}',
+    ]);
+    expect(buttons("Coach.YourGames.AddNameAction")).toHaveLength(0);
+
+    await act(async () => {
+      buttons('"name":"Beck, Felix"')[0].click();
+    });
+    expect(store.get(ownGamesIdentityAtom).names).toEqual(["FelixB", "Beck, Felix"]);
+    // The added name is no longer offered; the next one moves up, without the sentence, because
+    // it plays in few of the games still counted.
+    expect(host.textContent).not.toContain("Coach.YourGames.UnmatchedSuggestion");
+    expect(buttons("Coach.YourGames.AddSuggestedName").map((b) => b.textContent)).toEqual([
+      'Coach.YourGames.AddSuggestedName:{"name":"Mayer, Anna"}',
+      'Coach.YourGames.AddSuggestedName:{"name":"Huber, Jonas"}',
+    ]);
+
+    // The next listing finds the games of the added name.
+    await act(async () => {
+      store.set(
+        backgroundReviewStateAtom,
+        listed({
+          "database:mine.db3": { kind: "ok", unmatchedGames: 0, unreadableRows: 0 },
+          "database:club.db3": { kind: "ok", unmatchedGames: 10, unreadableRows: 0 },
+          "database:other.db3": { kind: "ok", unmatchedGames: 0, unreadableRows: 0 },
+        }),
+      );
+    });
+    expect(host.textContent).toContain('Coach.YourGames.UnmatchedHint:{"count":10}');
+    expect(buttons("Coach.YourGames.AddSuggestedName")).toHaveLength(0);
+    expect(buttons("Coach.YourGames.AddNameAction")).toHaveLength(1);
+
+    await act(async () => {
+      store.set(
+        backgroundReviewStateAtom,
+        listed({ "database:club.db3": { kind: "ok", unmatchedGames: 0, unreadableRows: 0 } }),
+      );
+    });
+    expect(host.textContent).not.toContain("Coach.YourGames.UnmatchedHint");
+  });
+
+  test("the hint names nobody when two players lead equally", async () => {
+    const store = createTestStore();
+    store.set(ownGamesIdentityAtom, {
+      excluded: [],
+      names: [],
+      sources: [
+        { kind: "database", fileName: "a.db3" },
+        { kind: "database", fileName: "b.db3" },
+      ],
+    });
+    store.set(backgroundReviewStateAtom, {
+      ...INITIAL_BACKGROUND_REVIEW_STATE,
+      phase: "idle",
+      sources: {
+        "database:a.db3": {
+          kind: "ok",
+          unmatchedGames: 5,
+          unreadableRows: 0,
+          nameSuggestion: { name: "Mayer, Anna", games: 5 },
+        },
+        "database:b.db3": {
+          kind: "ok",
+          unmatchedGames: 5,
+          unreadableRows: 0,
+          nameSuggestion: { name: "Huber, Jonas", games: 5 },
+        },
+      },
+    });
+
+    await renderCoach(store);
+
+    // Each plays in half of the ten games: both are offered, neither is called the most frequent.
+    expect(host.textContent).toContain('Coach.YourGames.UnmatchedHint:{"count":10}');
+    expect(host.textContent).not.toContain("Coach.YourGames.UnmatchedSuggestion");
+    expect(
+      [...host.querySelectorAll("button")]
+        .filter((b) => b.textContent?.includes("Coach.YourGames.AddSuggestedName"))
+        .map((b) => b.textContent),
+    ).toEqual([
+      'Coach.YourGames.AddSuggestedName:{"name":"Mayer, Anna"}',
+      'Coach.YourGames.AddSuggestedName:{"name":"Huber, Jonas"}',
+    ]);
+  });
+
+  test("a connected account's name is never offered", async () => {
+    const store = createTestStore();
+    store.set(ownGamesIdentityAtom, {
+      excluded: [],
+      names: [],
+      sources: [{ kind: "database", fileName: "c.db3" }],
+    });
+    store.set(sessionsAtom, [{ updatedAt: 1, alias: "FelixOnline" }]);
+    // Listed before the account was connected: its name is the user's by now.
+    store.set(backgroundReviewStateAtom, {
+      ...INITIAL_BACKGROUND_REVIEW_STATE,
+      phase: "idle",
+      sources: {
+        "database:c.db3": {
+          kind: "ok",
+          unmatchedGames: 40,
+          unreadableRows: 0,
+          nameSuggestion: { name: "felixonline", games: 40 },
+        },
+      },
+    });
+
+    await renderCoach(store);
+
+    expect(host.textContent).toContain('Coach.YourGames.UnmatchedHint:{"count":40}');
+    expect(host.textContent).not.toContain("Coach.YourGames.UnmatchedSuggestion");
+    expect(host.textContent).not.toContain("Coach.YourGames.AddSuggestedName");
+    expect(host.textContent).toContain("Coach.YourGames.AddNameAction");
+  });
+
+  test("a suggested name is refused like a typed one when the list of names is full", async () => {
+    const store = createTestStore();
+    store.set(ownGamesIdentityAtom, {
+      excluded: [],
+      names: Array.from({ length: MAX_OWN_NAMES }, (_, index) => `Name ${index}`),
+      sources: [{ kind: "database", fileName: "mine.db3" }],
+    });
+    store.set(backgroundReviewStateAtom, {
+      ...INITIAL_BACKGROUND_REVIEW_STATE,
+      phase: "idle",
+      sources: {
+        "database:mine.db3": {
+          kind: "ok",
+          unmatchedGames: 5,
+          unreadableRows: 0,
+          nameSuggestion: { name: "Beck, Felix", games: 5 },
+        },
+      },
+    });
+
+    await renderCoach(store);
+
+    await act(async () => {
+      [...host.querySelectorAll("button")]
+        .find((b) => b.textContent?.includes("Coach.YourGames.AddSuggestedName"))!
+        .click();
+    });
+    expect(store.get(ownGamesIdentityAtom).names).toHaveLength(MAX_OWN_NAMES);
+    expect(host.textContent).toContain("Coach.YourGames.NameLimitReached");
   });
 
   test("shows inline error with Retry inside Insights and Reviewed games cards on query failure and recovers on retry", async () => {

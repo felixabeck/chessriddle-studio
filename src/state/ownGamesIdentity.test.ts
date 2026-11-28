@@ -29,6 +29,7 @@ vi.mock("@/i18n", () => ({
 import { effectiveOwnNamesAtom, ownGamesIdentityAtom, sessionsAtom } from "./atoms";
 import {
     addOwnName,
+    classifyOwnSides,
     EMPTY_OWN_GAMES_IDENTITY,
     effectiveOwnNames,
     excludeGameSource,
@@ -113,6 +114,21 @@ describe("normalizeOwnName and matching", () => {
         const once = addOwnName(EMPTY_OWN_GAMES_IDENTITY, "Felix Beck");
         expect(addOwnName(once, "Beck, Felix")).toBe(once);
         expect(removeOwnName(once, "Beck, Felix").names).toEqual([]);
+    });
+
+    test("classifies a game as White's, Black's, both players' or neither's", () => {
+        const ownNames = effectiveOwnNames(["Felix Beck"], []);
+        expect(classifyOwnSides("Beck, Felix", "Linseisen, Stefan", ownNames)).toBe("white");
+        expect(classifyOwnSides("Linseisen, Stefan", "Felix Beck", ownNames)).toBe("black");
+        expect(classifyOwnSides("Beck, Felix", "Felix Beck", ownNames)).toBe("both");
+        expect(classifyOwnSides("Linseisen, Stefan", "Unknown", ownNames)).toBe("none");
+        expect(classifyOwnSides(null, undefined, ownNames)).toBe("none");
+
+        // Only a game with exactly one own side has a side to review.
+        expect(matchUserSide("Beck, Felix", "Felix Beck", ownNames)).toBeNull();
+        expect(matchUserSide("Linseisen, Stefan", "Unknown", ownNames)).toBeNull();
+        expect(matchUserSide("Beck, Felix", "Linseisen, Stefan", ownNames)).toBe("white");
+        expect(matchUserSide("Linseisen, Stefan", "Felix Beck", ownNames)).toBe("black");
     });
 
     test.each(["", "   ", "?", " ? ", "Unknown", "UNKNOWN", "unknown", "  Unknown  "])(

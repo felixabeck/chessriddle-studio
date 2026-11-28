@@ -247,6 +247,25 @@ export function effectiveOwnNames(
     return names;
 }
 
+/** Which of a game's two players carry one of the user's names. */
+export type OwnSides = Color | "both" | "none";
+
+/**
+ * Compares both player names of a game with `ownNames` (the effective normalized own names).
+ */
+export function classifyOwnSides(
+    white: string | null | undefined,
+    black: string | null | undefined,
+    ownNames: ReadonlySet<string>,
+): OwnSides {
+    const normalizedWhite = normalizeOwnName(white);
+    const normalizedBlack = normalizeOwnName(black);
+    const whiteMatches = normalizedWhite !== null && ownNames.has(normalizedWhite);
+    const blackMatches = normalizedBlack !== null && ownNames.has(normalizedBlack);
+    if (whiteMatches) return blackMatches ? "both" : "white";
+    return blackMatches ? "black" : "none";
+}
+
 /**
  * Determines which side of a game belongs to the user. Returns `"white"` or `"black"` only when
  * exactly one of the two player names matches `ownNames`; otherwise returns `null`.
@@ -256,11 +275,6 @@ export function matchUserSide(
     black: string | null | undefined,
     ownNames: ReadonlySet<string>,
 ): Color | null {
-    const normalizedWhite = normalizeOwnName(white);
-    const normalizedBlack = normalizeOwnName(black);
-    const whiteMatches = normalizedWhite !== null && ownNames.has(normalizedWhite);
-    const blackMatches = normalizedBlack !== null && ownNames.has(normalizedBlack);
-    if (whiteMatches && !blackMatches) return "white";
-    if (blackMatches && !whiteMatches) return "black";
-    return null;
+    const sides = classifyOwnSides(white, black, ownNames);
+    return sides === "white" || sides === "black" ? sides : null;
 }

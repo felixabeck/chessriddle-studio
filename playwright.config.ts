@@ -444,6 +444,16 @@ export default defineConfig({
             testMatch: /coach-page\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
         },
+        {
+            name: "coach-name-suggestion",
+            testMatch: /coach-name-suggestion\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+        },
+        {
+            name: "coach-name-suggestion-320",
+            testMatch: /coach-name-suggestion\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 320, height: 720 }, colorScheme: "light" },
+        },
     ],
     webServer: {
         // Invoked through node_modules/.bin rather than `pnpm exec`, so the suite runs

@@ -18,6 +18,7 @@ import { IconAction } from "@/components/common/IconAction";
 import type { BackgroundReviewSourceStatus } from "@/state/atoms/backgroundReviewState";
 import {
   addOwnName,
+  effectiveOwnNames,
   excludeGameSource,
   includeGameSource,
   MAX_OWN_NAME_LENGTH,
@@ -29,6 +30,7 @@ import {
   unmarkGameSource,
 } from "@/state/ownGamesIdentity";
 import type { CatalogGameSource } from "@/utils/coach/gameSources";
+import { collectNameSuggestions, SUGGESTION_MIN_SHARE } from "@/utils/coach/nameSuggestion";
 import type { Session } from "@/utils/session";
 import classes from "./CoachPage.module.css";
 
@@ -91,33 +93,59 @@ export function YourGamesCard({
     }
   }
 
-  const handleAddName = () => {
-    const trimmed = nameDraft.trim();
-    if (!trimmed) return;
+  // Offered until the name is one of the user's; the counts follow at the next listing.
+  const nameSuggestions = collectNameSuggestions(
+    sourceStatuses,
+    effectiveOwnNames(identity.names, sessions),
+  );
+  // Named only when one player leads: no other name is as frequent, and it plays in at least
+  // that share of all unmatched games.
+  const [leadingSuggestion, nextSuggestion] = nameSuggestions;
+  const mostFrequentName =
+    leadingSuggestion !== undefined &&
+    leadingSuggestion.games > (nextSuggestion?.games ?? 0) &&
+    leadingSuggestion.games >= totalUnmatched * SUGGESTION_MIN_SHARE
+      ? leadingSuggestion.name
+      : null;
+
+  /** Adds a typed or suggested name; a refused name shows its reason at the name field. */
+  const addName = (rawName: string): boolean => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return false;
     if (trimmed.length > MAX_OWN_NAME_LENGTH) {
       setNameError(t("Coach.YourGames.NameTooLong", { max: MAX_OWN_NAME_LENGTH }));
-      return;
+      return false;
     }
     if (normalizeOwnName(trimmed) === null) {
       setNameError(t("Coach.YourGames.NameInvalid"));
-      return;
+      return false;
     }
     if (identity.names.length >= MAX_OWN_NAMES) {
       setNameError(t("Coach.YourGames.NameLimitReached", { max: MAX_OWN_NAMES }));
-      return;
+      return false;
     }
     const next = addOwnName(identity, trimmed);
     if (next === identity) {
       setNameError(t("Coach.YourGames.NameDuplicate"));
-      return;
+      return false;
     }
     onChangeIdentity(next);
-    setNameDraft("");
     setNameError(null);
+    return true;
+  };
+
+  const handleAddName = () => {
+    if (addName(nameDraft)) setNameDraft("");
   };
 
   return (
-    <Card withBorder radius="lg" p="md" className={`${classes.card} wrap-anywhere`}>
+    <Card
+      withBorder
+      radius="lg"
+      p="md"
+      className={`${classes.card} wrap-anywhere`}
+      data-testid="coach-your-games-card"
+    >
       <Stack gap="md">
         <div className={classes.sectionHeading}>
           <Title order={2} size="h4">
@@ -209,10 +237,28 @@ export function YourGamesCard({
             <Group justify="space-between" gap="sm" wrap="wrap">
               <Text size="sm" style={{ flex: "1 1 12rem" }}>
                 {t("Coach.YourGames.UnmatchedHint", { count: totalUnmatched })}
+                {mostFrequentName !== null &&
+                  ` ${t("Coach.YourGames.UnmatchedSuggestion", { name: mostFrequentName })}`}
               </Text>
-              <Button size="xs" variant="default" onClick={() => nameInputRef.current?.focus()}>
-                {t("Coach.YourGames.AddNameAction")}
-              </Button>
+              {nameSuggestions.length > 0 ? (
+                <Group gap="xs" wrap="wrap" maw="100%">
+                  {nameSuggestions.map((suggestion) => (
+                    <Button
+                      key={suggestion.name}
+                      size="xs"
+                      variant="default"
+                      maw="100%"
+                      onClick={() => addName(suggestion.name)}
+                    >
+                      {t("Coach.YourGames.AddSuggestedName", { name: suggestion.name })}
+                    </Button>
+                  ))}
+                </Group>
+              ) : (
+                <Button size="xs" variant="default" onClick={() => nameInputRef.current?.focus()}>
+                  {t("Coach.YourGames.AddNameAction")}
+                </Button>
+              )}
             </Group>
           </Alert>
         )}

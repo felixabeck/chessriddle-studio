@@ -18,6 +18,7 @@ import { normalizeError, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import {
     activeUserReportsAtom,
+    type BackgroundReviewNameSuggestion,
     type BackgroundReviewPhase,
     backgroundReviewPausedAtom,
     backgroundReviewResumeAtom,
@@ -37,7 +38,11 @@ import {
     BACKGROUND_REVIEW_STARTUP_DELAY_MS,
     type BackgroundReviewSettings,
 } from "@/state/backgroundReviewSettings";
-import { effectiveOwnNames, matchUserSide, type OwnGamesIdentity } from "@/state/ownGamesIdentity";
+import {
+    classifyOwnSides,
+    effectiveOwnNames,
+    type OwnGamesIdentity,
+} from "@/state/ownGamesIdentity";
 import {
     readRepertoireIndex,
     refreshRepertoireIndex,
@@ -56,6 +61,7 @@ import {
     resolveActiveSources,
     type ResolvedReviewSource,
 } from "./gameSources";
+import { UnmatchedNameTally } from "./nameSuggestion";
 import {
     boundOptionalDisplayText,
     buildFailedGameSummary,
@@ -433,6 +439,7 @@ type ListingOutcome =
           listingComplete: boolean;
           unreadableRows: number;
           unmatchedGames: number;
+          nameSuggestion: BackgroundReviewNameSuggestion | null;
       }
     | { status: "cancelled" }
     | { status: "failed"; code: string; unreadableRows: number };
@@ -921,6 +928,7 @@ export class BackgroundReviewer {
                 kind: "ok",
                 unreadableRows: listing.unreadableRows,
                 unmatchedGames: listing.unmatchedGames,
+                ...(listing.nameSuggestion ? { nameSuggestion: listing.nameSuggestion } : {}),
             };
             this.updateState(
                 {
@@ -1027,15 +1035,19 @@ export class BackgroundReviewer {
     ): Promise<ListingOutcome> {
         const ownGames: ListedOwnGame[] = [];
         const seenIds = new Set<string>();
-        let unmatchedGames = 0;
+        const unmatched = new UnmatchedNameTally();
 
         const outcome = await walkSourceListing(
             database,
             this.native,
             async (game): Promise<"continue" | "stop"> => {
-                const userSide = matchUserSide(game.white, game.black, ownNames);
-                if (!userSide) {
-                    unmatchedGames += 1;
+                const userSide = classifyOwnSides(game.white, game.black, ownNames);
+                // A game whose two players both carry one of the user's names has no side to
+                // review, and no name the user could add would change that: it is skipped
+                // without counting as unmatched.
+                if (userSide === "both") return "continue";
+                if (userSide === "none") {
+                    unmatched.addGame(game.white, game.black);
                     return "continue";
                 }
                 const contentId = await computeGameContentId(game);
@@ -1072,7 +1084,8 @@ export class BackgroundReviewer {
             ownGames,
             listingComplete: outcome.listingComplete,
             unreadableRows: outcome.unreadableRows,
-            unmatchedGames,
+            unmatchedGames: unmatched.games,
+            nameSuggestion: unmatched.suggestion(),
         };
     }
 

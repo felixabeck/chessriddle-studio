@@ -14,8 +14,17 @@ export type BackgroundReviewPhase =
     | "storeUnavailable"
     | "startFailed";
 
+/** A player name found in a source's unmatched games, with the number of those games. */
+export type BackgroundReviewNameSuggestion = { name: string; games: number };
+
 export type BackgroundReviewSourceStatus =
-    | { kind: "ok"; unreadableRows: number; unmatchedGames: number }
+    | {
+          kind: "ok";
+          unreadableRows: number;
+          unmatchedGames: number;
+          /** The player most of the unmatched games are played by, when there is one. */
+          nameSuggestion?: BackgroundReviewNameSuggestion;
+      }
     | { kind: "failed"; code: string; unreadableRows: number }
     | { kind: "missing" };
 

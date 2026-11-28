@@ -1309,6 +1309,88 @@ describe("BackgroundReviewer (O7)", () => {
         await driver.dispose();
     });
 
+    test("a game with one of the user's names on both sides is skipped without counting as unmatched", async () => {
+        const h = new FakeHarness();
+        h.identity = {
+            excluded: [],
+            names: ["Felix Beck"],
+            sources: [{ kind: "database", fileName: "mine.db3" }],
+        };
+        h.gamesByDb.set("db-mine", [
+            makeGame(1, { white: "Beck, Felix", black: "Beck, Felix" }),
+            makeGame(2, { white: "Mayer, Anna", black: "Huber, Jonas" }),
+        ]);
+
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+
+        // Neither game is the user's to review, and only the second could become one by a name.
+        expect(h.reconcileSourceMock).toHaveBeenCalledWith(
+            "database:mine.db3",
+            REVIEW_RULES_VERSION,
+            [],
+            true,
+        );
+        expect(h.state.sources["database:mine.db3"]).toEqual({
+            kind: "ok",
+            unreadableRows: 0,
+            unmatchedGames: 1,
+        });
+        await driver.dispose();
+    });
+
+    test("the status of a source names the player most of its unmatched games are played by", async () => {
+        const h = new FakeHarness();
+        h.identity = {
+            excluded: [],
+            names: ["FelixB"],
+            sources: [
+                { kind: "database", fileName: "mine.db3" },
+                { kind: "database", fileName: "reference.db3" },
+            ],
+        };
+        h.dbHandles.set("reference.db3", makeDbHandle("db-reference"));
+        h.gamesByDb.set("db-mine", [
+            makeGame(1, { white: "Beck, Felix", black: "Mayer, Anna" }),
+            makeGame(2, { white: "Huber, Jonas", black: "Felix Beck" }),
+            makeGame(3, { white: "Beck, Felix", black: "Koch, Lena" }),
+        ]);
+        h.gamesByDb.set("db-reference", [
+            makeGame(1, { white: "Carlsen, Magnus", black: "Caruana, Fabiano" }),
+            makeGame(2, { white: "Nakamura, Hikaru", black: "Carlsen, Magnus" }),
+            makeGame(3, { white: "Gukesh, D", black: "Ding, Liren" }),
+        ]);
+
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+
+        expect(h.state.sources["database:mine.db3"]).toEqual({
+            kind: "ok",
+            unreadableRows: 0,
+            unmatchedGames: 3,
+            nameSuggestion: { name: "Beck, Felix", games: 3 },
+        });
+        // Two of three games are too few to name anybody.
+        expect(h.state.sources["database:reference.db3"]).toStrictEqual({
+            kind: "ok",
+            unreadableRows: 0,
+            unmatchedGames: 3,
+        });
+
+        // Once the name is the user's, the games are found and nothing is left to suggest.
+        h.identity = { ...h.identity, names: ["FelixB", "Beck, Felix"] };
+        h.notifyStore();
+        await driver.waitForIdle();
+        expect(h.state.sources["database:mine.db3"]).toStrictEqual({
+            kind: "ok",
+            unreadableRows: 0,
+            unmatchedGames: 0,
+        });
+        await driver.dispose();
+    });
+
     test("parsePgn cancellation passes signal and stores no failed attempt", async () => {
         const h = new FakeHarness();
         h.gamesByDb.set("db-mine", [makeGame(1)]);

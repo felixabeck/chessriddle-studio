@@ -800,3 +800,11 @@ finding ids and date.
 - **Ruled out (agent decisions):** Removing any value shown before; a chart library; advice or judgement text beyond better and worse against the user's own earlier numbers; ratings, results or win rates (already ruled out for the Coach page in step 1).
 - **Felix's reason:** "Can we somehow make this visually more appealing? This is just a big numbers which is very confusing. For example, for the accuracy, you could show some bars which indicate at one glance at what phase of the game I was better and were not mistakes. Just make this more beautiful. I don't want to read number by number. I want to have some visualization to grasp better what those numbers mean."
 - **Date:** 2026-11-28.
+
+## 2026-11-28 — Coach: the unmatched-games warning names the player and offers to add the name
+
+- **Question:** A user types his name as "Felix Beck" while his database stores "Beck, Felix". The warning only said that 120 games did not match his names and that he should add a player name; it did not say which. How does the Coach page keep users out of that confusion?
+- **Choice:** Both spellings of a name match ("Last, First" and "First Last", `85d537959`). The warning names the player who appears in most of the unmatched games of a source and offers to add that name with one click; with suggestions from several sources it offers at most two names. A name is suggested only when it appears in at least half of a source's unmatched games and in at least three of them, so a personal database names its owner and a reference database names nobody. A game in which both players carry one of the user's names is not counted as unmatched: no name the user could add would ever clear it.
+- **Ruled out:** Leaving the warning as it was and explaining the exact-spelling rule in text only.
+- **Felix's reason:** "I somehow want to make this clearer for users. Yes, either by suggesting it directly or by also allowing it in the order that I wrote my name or somehow telling that it has to match exactly the name I put in the leeches in the pgn files. something we have to do to avoid the confusion for users that they have the same problem that I just had."
+- **Date:** 2026-11-28.
