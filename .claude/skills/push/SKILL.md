@@ -386,7 +386,11 @@ pnpm ci:remote:check
   conclusion are red because no `Test` workflow job is skipped by design. Policy §8 is the source
   of this refusal rule. The §2 gate locally type-checks and lints the `x86_64-pc-windows-gnu` target;
   `rust-windows-test`, `rust-macos-test` and `rust-platform` remain CI-only alongside the Linux
-  heavy suites (`frontend`, `e2e`, `rust`).
+  heavy suites (`frontend`, `e2e`, `rust`). The agent-kit drain supervisor runs this check directly
+  as `node scripts/check-remote-ci.mjs` (agent-kit `kit.toml` `remote-ci.chessfable.push-check`,
+  agent-kit decision `d-20261128-03`) and relies on its exit codes 0 = no remote red, 1 = remote red,
+  2 = refused; renaming or moving the script, or changing those codes, needs the matching
+  agent-kit `kit.toml` change in the same rollout.
 - Record `<old>` (`git rev-parse @{u}`) before pushing so post-push CI attribution can check
   `<old>..<new>`. In an opted-in linked worktree, recheck that `worktreeBuilds.target` is `master`
   and the branch still tracks `origin/master`, then push its rebased commits with exactly
