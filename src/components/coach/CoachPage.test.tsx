@@ -177,7 +177,7 @@ let root: Root;
 function createTestStore() {
   const store = createStore();
   store.set(sessionsAtom, []);
-  store.set(ownGamesIdentityAtom, { names: [], sources: [] });
+  store.set(ownGamesIdentityAtom, { excluded: [], names: [], sources: [] });
   store.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
   store.set(backgroundReviewPausedAtom, false);
   store.set(activeUserReportsAtom, 0);
@@ -413,6 +413,7 @@ describe("CoachPage states (O9)", () => {
   test("YourGamesCard adds, validates, removes names; handles manual, automatic, notReady, missing sources and source load retry", async () => {
     const store = createTestStore();
     store.set(ownGamesIdentityAtom, {
+      excluded: [],
       names: ["Felix"],
       sources: [{ kind: "database", fileName: "gone.db3" }],
     });
@@ -453,12 +454,24 @@ describe("CoachPage states (O9)", () => {
     });
     await act(async () => {});
 
-    // Automatic collection switch is checked & disabled
-    const autoSwitch = host.querySelector<HTMLInputElement>(
-      'input[type="checkbox"][aria-label*="Lichess Games"]',
-    )!;
-    expect(autoSwitch.checked).toBe(true);
-    expect(autoSwitch.disabled).toBe(true);
+    // A connected account's collection is on by default, and the user can switch it off and on
+    const autoSwitch = () =>
+      host.querySelector<HTMLInputElement>('input[type="checkbox"][aria-label*="Lichess Games"]')!;
+    expect(autoSwitch().checked).toBe(true);
+    expect(autoSwitch().disabled).toBe(false);
+    await act(async () => {
+      autoSwitch().click();
+    });
+    expect(autoSwitch().checked).toBe(false);
+    expect(store.get(ownGamesIdentityAtom).excluded).toHaveLength(1);
+    expect(store.get(ownGamesIdentityAtom).sources).toEqual([
+      { kind: "database", fileName: "gone.db3" },
+    ]);
+    await act(async () => {
+      autoSwitch().click();
+    });
+    expect(autoSwitch().checked).toBe(true);
+    expect(store.get(ownGamesIdentityAtom).excluded).toEqual([]);
 
     // Not-ready collection shows Not ready badge and NO Remove button
     const sourceRows = [...host.querySelectorAll<HTMLElement>('[data-testid="coach-source-row"]')];
@@ -470,18 +483,26 @@ describe("CoachPage states (O9)", () => {
     );
     expect(notReadyRemoveBtns).toHaveLength(0);
 
-    // Manual database switch toggles identity.sources
-    const manualSwitch = host.querySelector<HTMLInputElement>(
-      'input[type="checkbox"][aria-label*="Local DB"]',
-    )!;
-    expect(manualSwitch.checked).toBe(false);
+    // Manual database switch toggles identity.sources, off again as well, and excludes nothing
+    const manualSwitch = () =>
+      host.querySelector<HTMLInputElement>('input[type="checkbox"][aria-label*="Local DB"]')!;
+    const localDatabase = { kind: "database", fileName: "local.db3" };
+    expect(manualSwitch().checked).toBe(false);
     await act(async () => {
-      manualSwitch.click();
+      manualSwitch().click();
     });
-    expect(store.get(ownGamesIdentityAtom).sources).toContainEqual({
-      kind: "database",
-      fileName: "local.db3",
+    expect(manualSwitch().checked).toBe(true);
+    expect(store.get(ownGamesIdentityAtom).sources).toContainEqual(localDatabase);
+    await act(async () => {
+      manualSwitch().click();
     });
+    expect(manualSwitch().checked).toBe(false);
+    expect(store.get(ownGamesIdentityAtom).sources).not.toContainEqual(localDatabase);
+    expect(store.get(ownGamesIdentityAtom).excluded).toEqual([]);
+    await act(async () => {
+      manualSwitch().click();
+    });
+    expect(store.get(ownGamesIdentityAtom).sources).toContainEqual(localDatabase);
 
     // Missing remembered source shows Missing badge and Remove button (and is the only row with Remove)
     const missingRow = sourceRows.find((row) => row.textContent?.includes("gone.db3"));
@@ -530,6 +551,35 @@ describe("CoachPage states (O9)", () => {
     expect(store.get(ownGamesIdentityAtom).names).toEqual(["Felix"]);
   });
 
+  test("an account source switched off no longer counts as a source of own games", async () => {
+    const store = createTestStore();
+    mocks.linkedCollectionsSupported.mockResolvedValue(true);
+    mocks.getDatabases.mockResolvedValue({
+      databases: [],
+      unread: [],
+      collections: [
+        {
+          id: "auto-col",
+          name: "Lichess Games",
+          status: "ready",
+          account: { site: "lichess", username: "felix_l" },
+          database: fakeColDb,
+        } as unknown as CollectionDescriptor,
+      ],
+    });
+
+    await renderCoach(store);
+
+    // No name is known, and the account's collection is the only source.
+    expect(host.textContent).not.toContain("Coach.YourGames.EmptySetup");
+    await act(async () => {
+      host
+        .querySelector<HTMLInputElement>('input[type="checkbox"][aria-label*="Lichess Games"]')!
+        .click();
+    });
+    expect(host.textContent).toContain("Coach.YourGames.EmptySetup");
+  });
+
   test("resolveGameSourceCatalog resolves account database fallback when collections are unsupported", () => {
     const catalog = resolveGameSourceCatalog({
       collectionsSupported: false,
@@ -544,7 +594,7 @@ describe("CoachPage states (O9)", () => {
       ],
       unread: [],
       sessions: [{ lichess: { username: "felix" } as never, updatedAt: 1 }],
-      identity: { names: [], sources: [] },
+      identity: { excluded: [], names: [], sources: [] },
     });
     expect(catalog).toHaveLength(1);
     expect(catalog[0]).toMatchObject({
@@ -632,6 +682,7 @@ describe("CoachPage states (O9)", () => {
   test("renders missing and failing sources plus unmatched hint with unreadable-row count", async () => {
     const store = createTestStore();
     store.set(ownGamesIdentityAtom, {
+      excluded: [],
       names: ["Felix"],
       sources: [
         { kind: "database", fileName: "broken.db3" },

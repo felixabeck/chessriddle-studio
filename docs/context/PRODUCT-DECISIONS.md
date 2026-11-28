@@ -784,3 +784,11 @@ finding ids and date.
   9. Agent's decision announced to Felix before he left, not contradicted: "the automatic game analysis in the background: on by default, with a visible status and an off-switch".
 - **Technical record:** agent decisions D1–D11 as `d-20261128-12` to `d-20261128-22`, bundle ceilings `d-20261128-09` to `d-20261128-11`, in `tasks/decisions.md`; plan `tasks/plans/2026-11-28-coach-1-own-games.md`.
 - **Date:** 2026-11-28.
+
+## 2026-11-28 — Coach: a connected account's games can be switched off as a source
+
+- **Question:** Step 1 always included the games of a connected account in the background review (switch shown on, not usable). Should the user be able to leave an account out?
+- **Choice:** Every source has a working switch. A connected account's games are on by default and the user can switch them off; the choice is remembered. A switched-off account is not reviewed and its stored reviews leave the insights, as for any source that is switched off. The same change lists each collection once, under the name the user gave it (the collection's search index was listed a second time under the name the file was created with), and no longer offers an opponent's downloaded online games as a source of own games.
+- **Ruled out:** Disconnecting the account as the only way to leave its games out.
+- **Felix's reason:** "why are the connected accounts, why can't I turn them off? Because I would like to turn my chess.com account off, because this is not a real, those are not serious games. I have this account connected, but I don't want it for the coach review and I can't turn it off currently." On the doubled rows: "Why does the coach show my LeadChess and myChess.com account twice? First with the name above and then with the number name. The name with the long numbers is the one that was set when it was created and then I renamed it. But it's still strange that this name appears here."
+- **Date:** 2026-11-28.

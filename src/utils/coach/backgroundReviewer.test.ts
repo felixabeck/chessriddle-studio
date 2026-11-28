@@ -208,6 +208,7 @@ class FakeHarness {
     reportSettings: ReportSettings = { ...defaultReportSettings };
     engines: Engine[] = [makeEngine("eng-1")];
     identity: OwnGamesIdentity = {
+        excluded: [],
         names: ["Felix"],
         sources: [{ kind: "database", fileName: "mine.db3" }],
     };
@@ -787,6 +788,7 @@ describe("BackgroundReviewer (O7)", () => {
     test("failing source leaves other sources running and changes no counts; no work between listing pages", async () => {
         const h = new FakeHarness();
         h.identity = {
+            excluded: [],
             names: ["Felix"],
             sources: [
                 { kind: "database", fileName: "bad.db3" },
@@ -1096,7 +1098,7 @@ describe("BackgroundReviewer (O7)", () => {
         expect(h.summaries.size).toBe(1);
 
         // User unmarks the last source so 0 sources remain.
-        h.identity = { names: ["Felix"], sources: [] };
+        h.identity = { excluded: [], names: ["Felix"], sources: [] };
         h.notifyStore();
         await driver.waitForIdle();
 
@@ -1282,6 +1284,7 @@ describe("BackgroundReviewer (O7)", () => {
     test("empty ownNames still lists and reconciles sources so unmatchedGames are counted", async () => {
         const h = new FakeHarness();
         h.identity = {
+            excluded: [],
             names: [],
             sources: [{ kind: "database", fileName: "mine.db3" }],
         };
@@ -1406,6 +1409,7 @@ describe("BackgroundReviewer (O7)", () => {
             unread: [],
             sessions: [],
             identity: {
+                excluded: [],
                 names: ["Felix"],
                 sources: [
                     { kind: "collection", id: "marked-ready" },
@@ -1448,7 +1452,7 @@ describe("BackgroundReviewer (O7)", () => {
             ],
             unread: [],
             sessions,
-            identity: { names: [], sources: [] },
+            identity: { excluded: [], names: [], sources: [] },
         });
         expect(winResult.resolved.map((s) => s.sourceId)).toEqual(["database:felix_lichess.db3"]);
         expect(winResult.missing).toEqual([]);

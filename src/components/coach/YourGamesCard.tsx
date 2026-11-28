@@ -18,7 +18,8 @@ import { IconAction } from "@/components/common/IconAction";
 import type { BackgroundReviewSourceStatus } from "@/state/atoms/backgroundReviewState";
 import {
   addOwnName,
-  isMarkedGameSource,
+  excludeGameSource,
+  includeGameSource,
   MAX_OWN_NAME_LENGTH,
   MAX_OWN_NAMES,
   markGameSource,
@@ -80,9 +81,7 @@ export function YourGamesCard({
 
   const accounts = accountLabels(sessions);
   const hasAnyName = accounts.length > 0 || identity.names.length > 0;
-  const activeSources = sources.filter(
-    (s) => s.automatic || (s.status !== "missing" && isMarkedGameSource(identity, s.markedSource)),
-  );
+  const activeSources = sources.filter((s) => s.active && s.status !== "missing");
   const hasAnySource = activeSources.length > 0;
 
   let totalUnmatched = 0;
@@ -245,9 +244,6 @@ export function YourGamesCard({
                   const isFailed = !isMissing && !isNotReady && status?.kind === "failed";
                   const unreadableRows =
                     status && "unreadableRows" in status ? status.unreadableRows : 0;
-                  const checked =
-                    source.automatic || isMarkedGameSource(identity, source.markedSource);
-
                   return (
                     <div
                       key={source.sourceId}
@@ -317,15 +313,17 @@ export function YourGamesCard({
                           onLabel={t("Common.On")}
                           offLabel={t("Common.Off")}
                           size="md"
-                          checked={checked}
-                          disabled={source.automatic}
+                          checked={source.active}
                           onChange={(event) => {
                             const nextChecked = event.currentTarget.checked;
-                            onChangeIdentity(
-                              nextChecked
-                                ? markGameSource(identity, source.markedSource)
-                                : unmarkGameSource(identity, source.markedSource),
-                            );
+                            const change = source.automatic
+                              ? nextChecked
+                                ? includeGameSource
+                                : excludeGameSource
+                              : nextChecked
+                                ? markGameSource
+                                : unmarkGameSource;
+                            onChangeIdentity(change(identity, source.markedSource));
                           }}
                         />
                       )}

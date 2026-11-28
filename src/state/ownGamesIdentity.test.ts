@@ -31,6 +31,9 @@ import {
     addOwnName,
     EMPTY_OWN_GAMES_IDENTITY,
     effectiveOwnNames,
+    excludeGameSource,
+    includeGameSource,
+    isExcludedGameSource,
     isMarkedGameSource,
     MAX_MARKED_COLLECTION_ID_BYTES,
     MAX_MARKED_DATABASE_FILE_NAME_BYTES,
@@ -153,6 +156,43 @@ describe("ownGamesIdentity pure helpers and bounds", () => {
         state = removeOwnName(state, "müller");
         expect(state.names).not.toContain("Müller");
         expect(state.names).toHaveLength(MAX_OWN_NAMES - 1);
+    });
+
+    test("switches an account's source off and on again, keeping marked sources apart", () => {
+        const account: MarkedGameSource = { kind: "collection", id: "account-col" };
+        const marked: MarkedGameSource = { kind: "database", fileName: "mine.db3" };
+        let state = markGameSource(EMPTY_OWN_GAMES_IDENTITY, marked);
+
+        state = excludeGameSource(state, account);
+        expect(isExcludedGameSource(state, account)).toBe(true);
+        expect(isExcludedGameSource(state, { kind: "collection", id: "  account-col  " })).toBe(
+            true,
+        );
+        expect(isExcludedGameSource(state, marked)).toBe(false);
+        expect(state.sources).toEqual([marked]);
+        // Excluding twice and an invalid source change nothing.
+        expect(excludeGameSource(state, account)).toBe(state);
+        expect(excludeGameSource(state, { kind: "collection", id: "   " })).toBe(state);
+
+        const restored = includeGameSource(state, account);
+        expect(isExcludedGameSource(restored, account)).toBe(false);
+        expect(restored.excluded).toEqual([]);
+        expect(includeGameSource(restored, account)).toBe(restored);
+    });
+
+    test("the newest exclusion always takes effect at the 64-source bound", () => {
+        let state = EMPTY_OWN_GAMES_IDENTITY;
+        for (let i = 0; i < MAX_MARKED_SOURCES; i++) {
+            state = excludeGameSource(state, { kind: "collection", id: `col-${i}` });
+        }
+        expect(state.excluded).toHaveLength(MAX_MARKED_SOURCES);
+
+        const newest: MarkedGameSource = { kind: "collection", id: "newest" };
+        state = excludeGameSource(state, newest);
+        expect(state.excluded).toHaveLength(MAX_MARKED_SOURCES);
+        expect(isExcludedGameSource(state, newest)).toBe(true);
+        expect(isExcludedGameSource(state, { kind: "collection", id: "col-0" })).toBe(false);
+        expect(isExcludedGameSource(state, { kind: "collection", id: "col-1" })).toBe(true);
     });
 
     test("marks and unmarks collection and database sources within the 64-source bound", () => {
@@ -327,6 +367,40 @@ describe("ownGamesIdentitySchema and hydrated atom persistence", () => {
         expect(repaired).not.toHaveProperty("legacyField");
     });
 
+    test("a value stored before exclusions existed reads with none, and stored exclusions are repaired", () => {
+        expect(
+            ownGamesIdentitySchema.parse({
+                names: ["Felix"],
+                sources: [{ kind: "database", fileName: "mine.db3" }],
+            }),
+        ).toEqual({
+            names: ["Felix"],
+            sources: [{ kind: "database", fileName: "mine.db3" }],
+            excluded: [],
+        });
+
+        const parsed = ownGamesIdentitySchema.parse({
+            names: [],
+            sources: [],
+            excluded: [
+                { kind: "collection", id: "col-1" },
+                { kind: "collection", id: " col-1 " },
+                { kind: "legacy", id: "old" },
+                "nonsense",
+                ...Array.from({ length: 70 }, (_, i) => ({
+                    kind: "database",
+                    fileName: `account-${i}.db3`,
+                })),
+            ],
+        });
+        expect(parsed.excluded).toHaveLength(MAX_MARKED_SOURCES);
+        expect(parsed.excluded[0]).toEqual({ kind: "collection", id: "col-1" });
+        expect(parsed.excluded[1]).toEqual({ kind: "database", fileName: "account-0.db3" });
+        expect(
+            ownGamesIdentitySchema.parse({ names: [], sources: [], excluded: "x" }).excluded,
+        ).toEqual([]);
+    });
+
     test("outdated object without names/sources keys reads as empty", () => {
         expect(ownGamesIdentitySchema.parse({ version: 0, players: ["Alice"] })).toEqual(
             EMPTY_OWN_GAMES_IDENTITY,
@@ -345,6 +419,7 @@ describe("ownGamesIdentitySchema and hydrated atom persistence", () => {
         expect(store.get(ownGamesIdentityAtom)).toEqual({
             names: ["Hand Name"],
             sources: [{ kind: "collection", id: "c-42" }],
+            excluded: [],
         });
         expect(store.get(effectiveOwnNamesAtom)).toEqual(new Set(["hand name", "lichessme"]));
 

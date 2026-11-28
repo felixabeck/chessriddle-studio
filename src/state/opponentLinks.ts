@@ -254,6 +254,11 @@ export function withoutOpponentLink(links: readonly OpponentLink[], id: string):
     return links.filter((link) => link.id !== id);
 }
 
+/** Whether a workspace database file holds the downloaded online games of an opponent. */
+export function isOpponentDatabaseFile(fileName: string): boolean {
+    return DATABASE_FILE.test(fileName);
+}
+
 /** Every database file of a link starts with this, whichever import wrote it. */
 export function opponentDatabasePrefix(id: string): string {
     return `opponent-${id}-`;

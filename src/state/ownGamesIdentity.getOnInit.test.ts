@@ -36,6 +36,7 @@ test("ownGamesIdentityAtom and reportSettingsAtom hydrate eagerly without mounti
     expect(store.get(ownGamesIdentityAtom)).toEqual({
         names: ["Müller"],
         sources: [{ kind: "collection", id: "col-1" }],
+        excluded: [],
     });
     expect(store.get(reportSettingsAtom)).toEqual({
         novelty: false,

@@ -30,12 +30,16 @@ export type MarkedGameSource =
 
 export type OwnGamesIdentity = {
     names: string[];
+    /** Sources the user switched on by hand. */
     sources: MarkedGameSource[];
+    /** Sources of connected accounts the user switched off. */
+    excluded: MarkedGameSource[];
 };
 
 export const EMPTY_OWN_GAMES_IDENTITY: OwnGamesIdentity = {
     names: [],
     sources: [],
+    excluded: [],
 };
 
 /**
@@ -102,33 +106,81 @@ export function removeOwnName(identity: OwnGamesIdentity, name: string): OwnGame
         : { ...identity, names: nextNames };
 }
 
-export function isMarkedGameSource(identity: OwnGamesIdentity, source: MarkedGameSource): boolean {
+function containsGameSource(list: readonly MarkedGameSource[], source: MarkedGameSource): boolean {
     const key = markedGameSourceKey(source);
-    return identity.sources.some((existing) => markedGameSourceKey(existing) === key);
+    return list.some((existing) => markedGameSourceKey(existing) === key);
+}
+
+/**
+ * The list with the source appended, or the same list when the source is invalid or already in
+ * it. A full list stays as it is (`reject`) or loses its oldest entry (`evictOldest`).
+ */
+function withGameSource(
+    list: MarkedGameSource[],
+    source: MarkedGameSource,
+    whenFull: "reject" | "evictOldest",
+): MarkedGameSource[] {
+    const parsed = markedGameSourceSchema.safeParse(source);
+    if (!parsed.success || containsGameSource(list, parsed.data)) return list;
+    if (list.length < MAX_MARKED_SOURCES) return [...list, parsed.data];
+    return whenFull === "evictOldest"
+        ? [...list.slice(-(MAX_MARKED_SOURCES - 1)), parsed.data]
+        : list;
+}
+
+/** The list without the source, or the same list when the source is not in it. */
+function withoutGameSource(list: MarkedGameSource[], source: MarkedGameSource): MarkedGameSource[] {
+    const key = markedGameSourceKey(source);
+    const next = list.filter((existing) => markedGameSourceKey(existing) !== key);
+    return next.length === list.length ? list : next;
+}
+
+export function isMarkedGameSource(identity: OwnGamesIdentity, source: MarkedGameSource): boolean {
+    return containsGameSource(identity.sources, source);
 }
 
 export function markGameSource(
     identity: OwnGamesIdentity,
     source: MarkedGameSource,
 ): OwnGamesIdentity {
-    const parsed = markedGameSourceSchema.safeParse(source);
-    if (!parsed.success) return identity;
-    if (identity.sources.length >= MAX_MARKED_SOURCES) return identity;
-    if (isMarkedGameSource(identity, parsed.data)) return identity;
-    return { ...identity, sources: [...identity.sources, parsed.data] };
+    const sources = withGameSource(identity.sources, source, "reject");
+    return sources === identity.sources ? identity : { ...identity, sources };
 }
 
 export function unmarkGameSource(
     identity: OwnGamesIdentity,
     source: MarkedGameSource,
 ): OwnGamesIdentity {
-    const key = markedGameSourceKey(source);
-    const nextSources = identity.sources.filter(
-        (existing) => markedGameSourceKey(existing) !== key,
-    );
-    return nextSources.length === identity.sources.length
-        ? identity
-        : { ...identity, sources: nextSources };
+    const sources = withoutGameSource(identity.sources, source);
+    return sources === identity.sources ? identity : { ...identity, sources };
+}
+
+export function isExcludedGameSource(
+    identity: OwnGamesIdentity,
+    source: MarkedGameSource,
+): boolean {
+    return containsGameSource(identity.excluded, source);
+}
+
+/**
+ * Switches a connected account's source off. At the bound the oldest exclusion makes room, so
+ * the switch the user just used always takes effect.
+ */
+export function excludeGameSource(
+    identity: OwnGamesIdentity,
+    source: MarkedGameSource,
+): OwnGamesIdentity {
+    const excluded = withGameSource(identity.excluded, source, "evictOldest");
+    return excluded === identity.excluded ? identity : { ...identity, excluded };
+}
+
+/** Switches a connected account's source back on. */
+export function includeGameSource(
+    identity: OwnGamesIdentity,
+    source: MarkedGameSource,
+): OwnGamesIdentity {
+    const excluded = withoutGameSource(identity.excluded, source);
+    return excluded === identity.excluded ? identity : { ...identity, excluded };
 }
 
 function sanitizeOwnNames(raw: unknown): string[] {
@@ -142,29 +194,32 @@ function sanitizeOwnNames(raw: unknown): string[] {
     return identity.names;
 }
 
-function sanitizeMarkedSources(raw: unknown): MarkedGameSource[] {
+/** The first `MAX_MARKED_SOURCES` distinct valid sources of a stored list, in stored order. */
+function sanitizeGameSources(raw: unknown): MarkedGameSource[] {
     if (!Array.isArray(raw)) return [];
-    let identity = EMPTY_OWN_GAMES_IDENTITY;
+    let list: MarkedGameSource[] = [];
     for (const item of raw) {
         const parsed = markedGameSourceSchema.safeParse(item);
         if (!parsed.success) continue;
-        identity = markGameSource(identity, parsed.data);
-        if (identity.sources.length >= MAX_MARKED_SOURCES) break;
+        list = withGameSource(list, parsed.data, "reject");
+        if (list.length >= MAX_MARKED_SOURCES) break;
     }
-    return identity.sources;
+    return list;
 }
 
 /**
  * Validates the persisted own-games identity preference. Non-objects fail validation so
  * `createZodStorage` resets them to empty; objects with outdated extra fields or invalid entries
- * keep their valid names and sources within the configured bounds.
+ * keep their valid names and sources within the configured bounds. A value stored before
+ * `excluded` existed reads as no exclusions.
  */
 export const ownGamesIdentitySchema: z.ZodType<OwnGamesIdentity, z.ZodTypeDef, unknown> = z
     .object({
         names: z.unknown().transform(sanitizeOwnNames),
-        sources: z.unknown().transform(sanitizeMarkedSources),
+        sources: z.unknown().transform(sanitizeGameSources),
+        excluded: z.unknown().transform(sanitizeGameSources),
     })
-    .transform(({ names, sources }) => ({ names, sources }));
+    .transform(({ names, sources, excluded }) => ({ names, sources, excluded }));
 
 /**
  * Computes the effective set of normalized own names from the user's hand-entered names and

@@ -2,11 +2,13 @@ import type { CollectionDescriptor, DatabaseHandle } from "@/bindings";
 import { findAccountDatabase } from "@/components/home/accountDatabase";
 import { tauri } from "@/platform/tauri";
 import {
+    isExcludedGameSource,
     isMarkedGameSource,
     type MarkedGameSource,
     markedGameSourceKey,
     type OwnGamesIdentity,
 } from "@/state/ownGamesIdentity";
+import { isOpponentDatabaseFile } from "@/state/opponentLinks";
 import { getDatabases, type ManagedDatabaseInfo } from "@/utils/db";
 import type { Session } from "@/utils/session";
 
@@ -45,7 +47,10 @@ export interface CatalogGameSource {
     sourceId: string;
     title: string;
     markedSource: MarkedGameSource;
+    /** The games of a connected account: included unless the user switched the source off. */
     automatic: boolean;
+    /** Whether the reviewer reads this source: an account's source not switched off, or a marked one. */
+    active: boolean;
     status: "ready" | "notReady" | "missing";
     database: DatabaseHandle | null;
     databaseTitle?: string;
@@ -70,6 +75,8 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
     const { collectionsSupported, collections, databases, unread, sessions, identity } = params;
     const items: CatalogGameSource[] = [];
     const seenIds = new Set<string>();
+    const isActive = (automatic: boolean, source: MarkedGameSource) =>
+        automatic ? !isExcludedGameSource(identity, source) : isMarkedGameSource(identity, source);
 
     const autoCollectionIds = new Set<string>();
     const autoDatabaseFiles = new Set<string>();
@@ -111,6 +118,7 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
                 title: col.name,
                 markedSource,
                 automatic: autoCollectionIds.has(col.id),
+                active: isActive(autoCollectionIds.has(col.id), markedSource),
                 status: ready ? "ready" : "notReady",
                 database: ready ? col.database : null,
                 databaseTitle: col.name,
@@ -119,6 +127,11 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
     }
 
     for (const db of databases) {
+        // A collection's search index is listed as a database too. The collection is the source
+        // the user knows, under the name they gave it; the index would show it a second time
+        // under the name it was created with. An opponent's downloaded games are never the
+        // user's own collection.
+        if (db.collection || isOpponentDatabaseFile(db.filename)) continue;
         const markedSource: MarkedGameSource = { kind: "database", fileName: db.filename };
         const sourceId = markedGameSourceKey(markedSource);
         if (seenIds.has(sourceId)) continue;
@@ -129,6 +142,7 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
             title,
             markedSource,
             automatic: autoDatabaseFiles.has(db.filename),
+            active: isActive(autoDatabaseFiles.has(db.filename), markedSource),
             status: "ready",
             database: db.file,
             databaseTitle: title,
@@ -144,6 +158,7 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
             title: marked.kind === "collection" ? marked.id : marked.fileName,
             markedSource: marked,
             automatic: false,
+            active: true,
             status: "missing",
             database: null,
         });
@@ -153,7 +168,8 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
 }
 
 /**
- * Resolves automatic and hand-marked active game sources for the background reviewer (O1).
+ * Resolves the active game sources for the background reviewer (O1): the sources of connected
+ * accounts the user did not switch off, and the sources marked by hand.
  */
 export function resolveActiveSources(params: ResolveGameSourcesParams): ResolvedSourcesSummary {
     const catalog = resolveGameSourceCatalog(params);
@@ -162,8 +178,7 @@ export function resolveActiveSources(params: ResolveGameSourcesParams): Resolved
     const allKnownSourceIds: string[] = [];
 
     for (const item of catalog) {
-        const active = item.automatic || isMarkedGameSource(params.identity, item.markedSource);
-        if (!active) continue;
+        if (!item.active) continue;
         allKnownSourceIds.push(item.sourceId);
         if (item.status === "ready" && item.database) {
             resolved.push({ sourceId: item.sourceId, database: item.database });
