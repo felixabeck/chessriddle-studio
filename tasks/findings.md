@@ -30148,7 +30148,7 @@ Re-recorded the remaining 16 container baselines that Test e2e failed on the fir
 
 ### `pnpm verify:app --game-report` GR2 times out on the Report tab because the default Game review layout has already taken Report out of the strip
 
-* **ID:** f-20261127-14 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261127-14 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** build-game-review-game-review-20261127-071118-cfe0f504
 * **Impact class:** tooling
 * **Spotted outside diff:** yes; the Game review mosaic that removes Report from the strip is `d963ddc24` (2026-11-27 06:49), already on handover HEAD `1c47282b1`. This game-review build does not change `src/state/layoutPresets.ts` or `scripts/verify-app.mjs`.
@@ -30156,6 +30156,9 @@ Re-recorded the remaining 16 container baselines that Test e2e failed on the fir
 * **Fix direction:** teach GR2 to drive the already-visible Report pane at 1400×1000 (click Generate report in that pane, or the pane header) and keep a strip-tab fallback for the stacked layout below the mosaic floor. Do not put Report back into the tab strip at that size: the mosaic is Felix's Game review layout. `scripts/verify-app.mjs` stays unchanged in the game-review build that found this.
 * **Proof:** `pnpm verify:app --game-report --screenshot <path>` on a release build of a fresh profile: GR1–GR6 pass, the screenshot shows the generated report (provenance, both accuracy cards, 3...Nf6?? in key moments), and the script is the only change unless a later product change removes the mosaic Report pane.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"fa3e8468df2b153cd1be5d637c041a9453ca7d908385e1ae5820c03d0a7fd474","input_sha256":"784072469695de73a8da3c08b9b5ea2068d4750c666e653eb89695fbf3e1ba2c","kind":"mutation-receipt","operation":"b0e24dc28af3ca4091eaf039070c64418a30b52fb79314da0f9f8fdee3ea6a56","options":{"section":null},"request_id_sha256":null,"results":["f-20261127-14"],"target":"f-20261127-14","v":1} -->
+
+Fixed in 67b01b6cc. GR2 clicks Analysis, then waits for either the Report strip tab or the Report pane's enabled "Generate report" button. It clicks the tab only when the tab exists, so the stacked layout below the mosaic floor keeps the old route. `src/state/layoutPresets.ts` is unchanged, and the Game review mosaic stays Felix's layout. Proof: `pnpm verify:app --game-report --screenshot /tmp/claude-gr/report.png` on the current release binary with a fresh profile. FE1–FE8 and GR1–GR6 passed, and the run logged "Report reached as a pane". The screenshot shows the generated report in the mosaic Report pane: provenance, accuracy 87.7% / 20.4%, and "3... Nf6?? Allows mate" in the key moments. Rejected: putting Report back into the strip at that size, because it would override the Game review layout.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e4c1a0e2e11626f4e0edbb88decb98dcaac8012c509f6c4eef1c12eb5c4412db","header_sha256":"75b1cbd54805260cc6926a93a84af66bd13b88ee6758ae0085112659b6d96594","header_status":"handled","input_sha256":"4286b2ed1f527ae4d6cbbcd0c6f46c44b6d6632d5cf23baff7e1e0c65532fd3b","kind":"mutation-receipt","operation":"c45e622c42a6b0f9dd0e49ef659a0f9f16074a519f8be35bcc9df1fa64ec90a8","options":{"section":null},"request_id_sha256":null,"results":["f-20261127-14"],"target":"f-20261127-14","v":1} -->
 
 ---
 
