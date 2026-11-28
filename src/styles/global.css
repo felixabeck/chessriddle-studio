@@ -123,8 +123,7 @@ cg-board square.oc.move-dest:hover {
    Those states stay excluded so layering does not restyle them. :where() keeps
    the original (0,1,0) specificity so component :focus-visible rules still win
    by specificity. Popover and Menu dropdowns are containers that hold focus
-   (a pointer-opened application menu parks it there) without being actionable. The board
-   container holds focus only so the move keys reach their shortcuts; it is never a Tab stop. */
+   (a pointer-opened application menu parks it there) without being actionable. */
 :focus-visible:where(
   :not(
     .mantine-focus-auto,
@@ -133,17 +132,11 @@ cg-board square.oc.move-dest:hover {
     .mantine-Input-input,
     .mantine-Popover-dropdown,
     .mantine-Menu-dropdown,
-    .ProseMirror,
-    [data-board-focus-target]
+    .ProseMirror
   )
 ) {
   outline: var(--cf-focus-ring-width) solid var(--cf-ring);
   outline-offset: var(--cf-focus-ring-offset);
-}
-
-/* Excluding the board above only drops this ring; the browser's own focus outline would remain. */
-[data-board-focus-target]:focus {
-  outline: none;
 }
 
 /* mantine-datatable hard-codes sortable header hover to Mantine's cool gray-0 (dark-6 in

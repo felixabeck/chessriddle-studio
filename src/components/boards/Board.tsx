@@ -604,7 +604,9 @@ function Board({
             </Box>
             <BoardFrame>
               <Box
-                className={classes.chessboard}
+                // It holds focus only so the move keys reach their shortcuts and is never a Tab
+                // stop, so Mantine's focus-never class keeps every focus ring off it.
+                className={`${classes.chessboard} mantine-focus-never`}
                 ref={boardRef}
                 // Focusable from code only: keys pressed here reach the document's move hotkeys.
                 role="group"
