@@ -111,9 +111,16 @@ exports one `FN` record per generic instantiation and fewer `BRDA` records, so `
 re-derived the app-infrastructure function floor, 73 → 66 %. Only that metric fails the earlier
 baseline under the new nightly, so `d-20261127-04` changed that one entry to the measured
 5000/7493; every other baseline entry and floor is unchanged. A full rewrite to current counts was
-tried first and went red in CI on two lines of run-to-run variance (`f-20261127-04`). The one
-changed entry still has no margin: it was identical in CI and two local runs, but a run covering
-one function fewer would turn it red.
+tried first and went red in CI on two lines of run-to-run variance (`f-20261127-04`). The
+backend suite's line and branch counts vary by a few records between runs of the same tree, and the
+baseline writer (`pnpm coverage:baseline:backend`) rewrites every entry from the one LCOV it is
+given. For a backend instrument change, use the writer's output only to find the entries the change
+invalidates. Keep every other entry at its committed counts, edit only the invalidated entries by
+hand, check them against at least two runs and the CI artifact, and record the decision, as
+`d-20261127-04` did. Committing a full backend writer run reproduces the `d-20261127-03` red. The
+one changed entry has about 20 covered functions of margin against the ratio check (5105/7620
+measured against 5000/7493) because the path-authority tests of `6b246eb9e` raised the
+measurement. That margin comes from those tests, not from a designed tolerance.
 
 After adding coverage, deliberately refresh the frontend baseline so the new gains become
 binding. First require a green full coverage run against the existing baseline. Obtain the
