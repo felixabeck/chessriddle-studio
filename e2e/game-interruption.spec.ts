@@ -106,9 +106,9 @@ for (const delivery of ["event", "snapshot"] as const) {
             },
         });
         await expect(notice).toHaveCount(1);
-        await expect(
-            page.getByRole("gridcell", { name: "e4, White Pawn", exact: true }),
-        ).toHaveCount(1);
+        await expect(page.getByRole("cell", { name: "e4, White Pawn", exact: true })).toHaveCount(
+            1,
+        );
         const tab = await activeWorkspaceTab(page);
         await expect
             .poll(async () => {

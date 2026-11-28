@@ -16,9 +16,7 @@ test("new-analysis: More → New analysis replaces the board in the same tab, as
     await page.getByRole("button", { name: /^Analysis Board$/ }).click();
     const board = page.locator("cg-board");
     await playBoardMove(page, board, "e2", "e4");
-    await expect(page.getByRole("gridcell", { name: "e4, White Pawn", exact: true })).toHaveCount(
-        1,
-    );
+    await expect(page.getByRole("cell", { name: "e4, White Pawn", exact: true })).toHaveCount(1);
     await expect(workspaceTabs(page)).toHaveCount(1);
     const firstBoard = await storedActiveTab(page);
 
@@ -44,10 +42,8 @@ test("new-analysis: More → New analysis replaces the board in the same tab, as
     await dialog.getByRole("button", { name: "Start new without saving", exact: true }).click();
 
     // Same place in the tab strip, a fresh board at the start position.
-    await expect(page.getByRole("gridcell", { name: "e2, White Pawn", exact: true })).toHaveCount(
-        1,
-    );
-    await expect(page.getByRole("gridcell", { name: "e4, empty", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "e2, White Pawn", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "e4, empty", exact: true })).toHaveCount(1);
     await expect(workspaceTabs(page)).toHaveCount(1);
     await expect(workspaceTabs(page).first()).toContainText("Analysis Board");
     await expect.poll(() => storedActiveTab(page)).not.toBe(firstBoard);

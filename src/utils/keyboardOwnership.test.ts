@@ -130,8 +130,9 @@ test.each([
 test.each([
     { role: "slider", key: "ArrowLeft", nested: true, handled: true },
     { role: "slider", key: "Home", nested: true, handled: true },
-    { role: "grid", key: "ArrowLeft", nested: false, handled: true },
-    { role: "grid", key: "Home", nested: false, handled: false },
+    // The board container (role="group") handles no key itself: arrows reach the move hotkeys.
+    { role: "group", key: "ArrowLeft", nested: false, handled: false },
+    { role: "grid", key: "ArrowLeft", nested: false, handled: false },
     { role: "slider", key: "Delete", nested: true, handled: false },
     { role: "separator", key: "ArrowLeft", nested: false, handled: true },
     { role: "separator", key: "ArrowRight", nested: false, handled: true },

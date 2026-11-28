@@ -205,7 +205,7 @@ const composedLabelExpectations: Record<
     },
 };
 
-test("ARIA grid contains all 64 squares in white visual order", () => {
+test("the square description contains all 64 squares in white visual order", () => {
     const grid = accessibleBoardGrid("white");
     expect(grid).toHaveLength(8);
     expect(grid.flat()).toHaveLength(64);
@@ -213,7 +213,7 @@ test("ARIA grid contains all 64 squares in white visual order", () => {
     expect(grid[7][7]).toBe("h1");
 });
 
-test("ARIA grid reverses rows and files for black orientation", () => {
+test("the square description reverses rows and files for black orientation", () => {
     const grid = accessibleBoardGrid("black");
     expect(grid[0][0]).toBe("h1");
     expect(grid[7][7]).toBe("a8");
@@ -264,36 +264,17 @@ test("ARIA square labels use every localized board colour and piece name", async
                     color: colorLabels[color],
                     piece: roleLabels[role],
                 });
-                const expected = t("Board.Aria.Square", {
-                    square: "e4",
-                    piece: pieceLabel,
-                    selected: "",
-                });
-                expect(accessibleSquareLabel(t, "e4", piece, false)).toBe(expected);
-
-                const selected = t("Board.Aria.MoveSourceSelected");
-                expect(accessibleSquareLabel(t, "e4", piece, true)).toBe(
-                    t("Board.Aria.Square", {
-                        square: "e4",
-                        piece: pieceLabel,
-                        selected,
-                    }),
-                );
+                const expected = t("Board.Aria.Square", { square: "e4", piece: pieceLabel });
+                expect(accessibleSquareLabel(t, "e4", piece)).toBe(expected);
+                expect(expected).not.toContain("{{");
             }
         }
 
         const empty = t("Board.Aria.EmptySquare");
         expect(empty).not.toBe("");
         expect(empty).not.toMatch(/^Board\.Aria\./);
-        expect(accessibleSquareLabel(t, "a1", undefined, false)).toBe(
-            t("Board.Aria.Square", { square: "a1", piece: empty, selected: "" }),
-        );
-        expect(accessibleSquareLabel(t, "a1", undefined, true)).toBe(
-            t("Board.Aria.Square", {
-                square: "a1",
-                piece: empty,
-                selected: t("Board.Aria.MoveSourceSelected"),
-            }),
+        expect(accessibleSquareLabel(t, "a1", undefined)).toBe(
+            t("Board.Aria.Square", { square: "a1", piece: empty }),
         );
     }
 });
@@ -310,7 +291,7 @@ test("ARIA composed labels keep side names independent from piece names", async 
             );
 
             for (const { role, square } of expectation.roles) {
-                expect(accessibleSquareLabel(t, "e4", { color, role }, false)).toBe(square[color]);
+                expect(accessibleSquareLabel(t, "e4", { color, role })).toBe(square[color]);
             }
         }
     }

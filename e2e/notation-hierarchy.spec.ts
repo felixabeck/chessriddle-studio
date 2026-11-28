@@ -462,7 +462,7 @@ async function assertStackedBoardGeometry(page: Page, label: string) {
             rootFont: parseFloat(getComputedStyle(document.documentElement).fontSize),
             squareWidth: square.width,
             squareHeight: square.height,
-            // The board row's right padding keeps the grid's focus ring inside the clip.
+            // The board row's right padding, the layout reserve once kept for a focus ring.
             focusRingReserve: parseFloat(
                 getComputedStyle(target.querySelector("[data-board-surface]")!).paddingRight,
             ),
@@ -580,7 +580,11 @@ test("notation-hierarchy: overflow-only stacked annotation stays over its square
     await expectHintOverA3("eval open");
     // Collapsed, the 8px stacked eval column widens to the 1rem (32px here) reopen button, which
     // the board would otherwise clip; the hint must stay on its square as the board shifts.
-    await page.locator("#left").getByRole("grid").first().focus();
+    await page
+        .locator("#left")
+        .getByRole("group", { name: /^Chessboard, / })
+        .first()
+        .focus();
     await page.keyboard.press("z");
     const showEvaluation = page.getByRole("button", { name: "Show evaluation", exact: true });
     await expect(showEvaluation).toBeVisible();

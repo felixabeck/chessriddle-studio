@@ -612,7 +612,7 @@ test("database-files: owner inference opens Black and a manual flip survives aut
     };
     await open(blackGame.white);
     await expect(
-        page.getByRole("grid", { name: "Chessboard, Black orientation", exact: true }),
+        page.getByRole("group", { name: "Chessboard, Black orientation", exact: true }),
     ).toBeVisible();
     expect(
         await page.evaluate(() =>
@@ -625,11 +625,11 @@ test("database-files: owner inference opens Black and a manual flip survives aut
 
     await open(whiteGame.white);
     await expect(
-        page.getByRole("grid", { name: "Chessboard, White orientation", exact: true }),
+        page.getByRole("group", { name: "Chessboard, White orientation", exact: true }),
     ).toBeVisible();
     await page.getByRole("button", { name: /^Flip Board/ }).click();
     await expect(
-        page.getByRole("grid", { name: "Chessboard, Black orientation", exact: true }),
+        page.getByRole("group", { name: "Chessboard, Black orientation", exact: true }),
     ).toBeVisible();
     await expect
         .poll(() =>
@@ -654,7 +654,7 @@ test("database-files: owner inference opens Black and a manual flip survives aut
         .click();
     await open(whiteGame.white);
     await expect(
-        page.getByRole("grid", { name: "Chessboard, Black orientation", exact: true }),
+        page.getByRole("group", { name: "Chessboard, Black orientation", exact: true }),
     ).toBeVisible();
     expect(
         await page.evaluate(() =>

@@ -4,7 +4,7 @@ import type { Piece, SquareName } from "chessops";
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 
-/** Visual order must match both Chessground and the semantic grid. */
+/** Visual order must match both Chessground and the square description table. */
 export function accessibleBoardGrid(orientation: "white" | "black"): SquareName[][] {
     const files = orientation === "white" ? FILES : [...FILES].reverse();
     const ranks = orientation === "white" ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
@@ -33,7 +33,6 @@ export function accessibleSquareLabel(
     t: TFunction,
     square: SquareName,
     piece: Piece | undefined,
-    selected: boolean,
 ): string {
     const pieceLabel = piece
         ? t("Board.Aria.Piece", {
@@ -42,9 +41,5 @@ export function accessibleSquareLabel(
           })
         : t("Board.Aria.EmptySquare");
 
-    return t("Board.Aria.Square", {
-        square,
-        piece: pieceLabel,
-        selected: selected ? t("Board.Aria.MoveSourceSelected") : "",
-    });
+    return t("Board.Aria.Square", { square, piece: pieceLabel });
 }

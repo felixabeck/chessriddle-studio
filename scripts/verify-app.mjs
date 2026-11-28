@@ -3962,7 +3962,7 @@ async function verifyDatabaseOrientation(session) {
   const boardIs = (side) =>
     wait(`orientation board is ${side}`, () =>
       session.execute(
-        `return location.pathname === '/' && !!document.querySelector('[role="grid"][aria-label=' + JSON.stringify('Chessboard, ' + arguments[0] + ' orientation') + ']')`,
+        `return location.pathname === '/' && !!document.querySelector('[data-board-focus-target][aria-label=' + JSON.stringify('Chessboard, ' + arguments[0] + ' orientation') + ']')`,
         [side],
       ),
     );
@@ -7055,7 +7055,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   };
   const hintProbe = () =>
     session.execute(`
-    const board = document.querySelector('[role="grid"]');
+    const board = document.querySelector('[data-board-focus-target]');
     // The hint overlays BoardFrame inside the common board surface.
     const wrapper = board?.closest('[data-board-surface]');
     const hint = wrapper?.querySelector('[data-board-annotation-hint]');

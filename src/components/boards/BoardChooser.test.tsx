@@ -302,7 +302,7 @@ test("arrows use a transposed node's candidate moves rather than the leaf's dire
   });
 });
 
-test("card is a sibling of the grid, hover selects and click plays without showing follow-ups", () => {
+test("card is a sibling of the board, hover selects and click plays without showing follow-ups", () => {
   const initial = initialTree();
   render({
     ...initial,
@@ -315,9 +315,9 @@ test("card is a sibling of the grid, hover selects and click plays without showi
   });
   press("ArrowRight");
   const list = host.querySelector('[role="listbox"]')!;
-  expect(list.closest('[role="grid"]')).toBeNull();
+  expect(list.closest("[data-board-focus-target]")).toBeNull();
   expect(list.parentElement!.parentElement).toBe(
-    host.querySelector('[role="grid"]')!.parentElement,
+    host.querySelector("[data-board-focus-target]")!.parentElement,
   );
   const options = list.querySelectorAll<HTMLElement>('[role="option"]');
   expect([...options].map((row) => row.textContent)).toEqual(["1. e4", "1. d4", "1. c4"]);

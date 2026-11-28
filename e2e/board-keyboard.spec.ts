@@ -65,13 +65,13 @@ for (const mode of ["diff", "all"] as const) {
         await page.getByRole("button", { name: /choose folder/i }).click();
         await selectFilesTreeRow(page, filesWorkspaceFixture.pgnFile.name);
         await page.getByRole("button", { name: "Open game", exact: true }).click();
-        await expect(page.getByRole("grid")).toBeVisible();
+        await expect(page.getByRole("group", { name: /^Chessboard, / })).toBeVisible();
         await expect(page.getByText("+1", { exact: true })).toBeVisible();
         const measurements = [];
         for (const orientation of ["white", "black"]) {
             if (orientation === "black")
                 await page.getByRole("button", { name: /^Flip Board/ }).click();
-            await expect(page.getByRole("grid")).toHaveAccessibleName(
+            await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveAccessibleName(
                 `Chessboard, ${orientation === "white" ? "White" : "Black"} orientation`,
             );
             await waitForFontsSettled(page);
@@ -175,9 +175,9 @@ async function importAnalysisFen(page: Page, initialFen: string) {
     await modal.getByRole("button", { name: "FEN", exact: true }).click();
     await modal.getByRole("textbox", { name: "FEN" }).fill(initialFen);
     await modal.getByRole("button", { name: /^import$/i }).click();
-    const grid = page.getByRole("grid", { name: "Chessboard, White orientation", exact: true });
-    await expect(grid).toBeVisible();
-    return grid;
+    const board = page.getByRole("group", { name: "Chessboard, White orientation", exact: true });
+    await expect(board).toBeVisible();
+    return board;
 }
 
 for (const timezoneId of ["America/Los_Angeles", "Europe/Berlin"]) {
@@ -331,9 +331,7 @@ test("board-keyboard: annotation navigation keeps focus and comments on their mo
     await expect(editor).not.toBeFocused();
     await grid.focus();
     await page.keyboard.press("Tab");
-    await expect(grid.getByRole("gridcell", { name: "e5, Black Pawn", exact: true })).toHaveCount(
-        1,
-    );
+    await expect(grid.getByRole("cell", { name: "e5, Black Pawn", exact: true })).toHaveCount(1);
     await expect(editor).toHaveText("second");
 });
 
@@ -594,7 +592,7 @@ for (const scale of [100, 200]) {
                 "e8, Black King",
                 "h2, Black Pawn",
             ]) {
-                await expect(grid.getByRole("gridcell", { name, exact: true })).toHaveCount(1);
+                await expect(grid.getByRole("cell", { name, exact: true })).toHaveCount(1);
             }
         });
     }
@@ -611,16 +609,14 @@ for (const { name, from, to, piece } of [
         await preserveStorageForReload(page);
         await expect(grid).toBeVisible();
         await playBoardMove(page, page.locator("cg-board").first(), from, to);
-        await expect(
-            grid.getByRole("gridcell", { name: `${to}, ${piece}`, exact: true }),
-        ).toHaveCount(1);
-        await expect(
-            grid.getByRole("gridcell", { name: `${from}, empty`, exact: true }),
-        ).toHaveCount(1);
+        await expect(grid.getByRole("cell", { name: `${to}, ${piece}`, exact: true })).toHaveCount(
+            1,
+        );
+        await expect(grid.getByRole("cell", { name: `${from}, empty`, exact: true })).toHaveCount(
+            1,
+        );
         if (name === "en passant") {
-            await expect(
-                grid.getByRole("gridcell", { name: "d5, empty", exact: true }),
-            ).toHaveCount(1);
+            await expect(grid.getByRole("cell", { name: "d5, empty", exact: true })).toHaveCount(1);
         }
     });
 }
@@ -685,12 +681,8 @@ test("board-keyboard: imported EP root reaches threefold through real moves and 
         expect((await activeWorkspaceTab(page))!.value).toBe(tab.value);
         await expectSavedCycle(cycle);
     }
-    await expect(grid.getByRole("gridcell", { name: "g8, Black Knight", exact: true })).toHaveCount(
-        1,
-    );
-    await expect(grid.getByRole("gridcell", { name: "g1, White Knight", exact: true })).toHaveCount(
-        1,
-    );
+    await expect(grid.getByRole("cell", { name: "g8, Black Knight", exact: true })).toHaveCount(1);
+    await expect(grid.getByRole("cell", { name: "g1, White Knight", exact: true })).toHaveCount(1);
     await capture("board-en-passant-repetition");
 });
 
@@ -701,20 +693,16 @@ test("board-keyboard: editor castling rights follow a king dragged off its back 
     const initialFen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 17 23";
     const editedFen = "r3k2r/8/8/8/8/8/4K3/R6R w kq - 17 23";
     const grid = await importAnalysisFen(page, initialFen);
-    await expect(grid.getByRole("gridcell", { name: "e1, White King", exact: true })).toHaveCount(
-        1,
-    );
-    await expect(grid.getByRole("gridcell", { name: "e2, empty", exact: true })).toHaveCount(1);
+    await expect(grid.getByRole("cell", { name: "e1, White King", exact: true })).toHaveCount(1);
+    await expect(grid.getByRole("cell", { name: "e2, empty", exact: true })).toHaveCount(1);
     await chooseBoardMoreAction(page, /^Edit Position/);
     const fen = page.locator("#bottomRight").getByPlaceholder("Enter FEN", { exact: true });
     await expect(fen).toHaveValue(initialFen);
 
     // Edit mode uses Chessground's free drag movement rather than a played move.
     await dragBoard(page, page.locator("cg-board").first(), "e1", "e2", "left");
-    await expect(grid.getByRole("gridcell", { name: "e2, White King", exact: true })).toHaveCount(
-        1,
-    );
-    await expect(grid.getByRole("gridcell", { name: "e1, empty", exact: true })).toHaveCount(1);
+    await expect(grid.getByRole("cell", { name: "e2, White King", exact: true })).toHaveCount(1);
+    await expect(grid.getByRole("cell", { name: "e1, empty", exact: true })).toHaveCount(1);
     await expect(fen).toHaveValue(editedFen);
     await expectEditorRoot(page, editedFen);
     await capture("board-editor-castling");
@@ -940,7 +928,7 @@ test("board-keyboard: refuses an excess-material engine game with its localized 
     });
 });
 
-test("board-keyboard: opens analysis and exposes a keyboard-operable board", async ({
+test("board-keyboard: opens analysis and describes the position to assistive technology", async ({
     page,
     assertAccessible,
     assertNoHorizontalOverflow,
@@ -951,16 +939,16 @@ test("board-keyboard: opens analysis and exposes a keyboard-operable board", asy
     await page.goto("/");
 
     await page.getByRole("button", { name: /^Analysis Board$/ }).click();
-    const whiteBoard = page.getByRole("grid", {
+    const whiteBoard = page.getByRole("group", {
         name: "Chessboard, White orientation",
         exact: true,
     });
-    const blackBoard = page.getByRole("grid", {
+    const blackBoard = page.getByRole("group", {
         name: "Chessboard, Black orientation",
         exact: true,
     });
     await expect(whiteBoard).toBeVisible();
-    await expect(whiteBoard).toHaveAttribute("aria-activedescendant", "board-square-e2");
+    await expect(whiteBoard).not.toHaveAttribute("tabindex", "0");
     for (const [square, piece] of [
         ["a1", "White Rook"],
         ["b1", "White Knight"],
@@ -976,92 +964,37 @@ test("board-keyboard: opens analysis and exposes a keyboard-operable board", asy
         ["f7", "Black Pawn"],
     ] as const) {
         await expect(
-            page.getByRole("gridcell", {
+            page.getByRole("cell", {
                 name: `${square}, ${piece}`,
                 exact: true,
             }),
         ).toHaveCount(1);
     }
-    await expect(
-        page.getByRole("gridcell", { name: "e2, White Pawn", exact: true }),
-    ).toHaveAttribute("aria-selected", "false");
-    await expect(page.getByRole("gridcell", { name: "e4, empty", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "e2, White Pawn", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "e4, empty", exact: true })).toHaveCount(1);
     await expect(page.getByLabel(/^result$/i)).toBeVisible();
+    // A key press first, so the browser treats the focus as keyboard focus (:focus-visible).
+    await page.keyboard.press("Shift");
     await whiteBoard.focus();
     await expect(whiteBoard).toBeFocused();
-
-    await page.keyboard.press("ArrowRight");
-    await page.keyboard.press("Enter");
-    await expect(
-        page.getByRole("gridcell", {
-            name: "f2, White Pawn, move source selected",
-            exact: true,
-        }),
-    ).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByText(/selected|illegal move/i)).toBeVisible();
+    // The board draws no focus ring, its own or the browser's, and keeps no square selection.
+    expect(
+        await whiteBoard.evaluate((board) => ({
+            focusVisible: board.matches(":focus-visible"),
+            outline: getComputedStyle(board).outlineStyle,
+        })),
+    ).toEqual({ focusVisible: true, outline: "none" });
+    await expect(page.locator("[aria-selected]").and(whiteBoard.locator("*"))).toHaveCount(0);
     await assertNoHorizontalOverflow();
     await assertAccessible();
     await capture("board-keyboard");
     await expect(page).toHaveScreenshot("board-keyboard.png", { fullPage: true });
     await page.keyboard.press("f");
     await expect(blackBoard).toBeVisible();
-    await expect(blackBoard.getByRole("gridcell").first()).toHaveAttribute("id", "board-square-h1");
-    await expect(blackBoard.getByRole("gridcell").last()).toHaveAttribute("id", "board-square-a8");
-    await expect(
-        page.getByRole("gridcell", {
-            name: "f2, White Pawn, move source selected",
-            exact: true,
-        }),
-    ).toHaveAttribute("aria-selected", "true");
+    await expect(blackBoard.getByRole("cell").first()).toHaveAccessibleName("h1, White Rook");
+    await expect(blackBoard.getByRole("cell").last()).toHaveAccessibleName("a8, Black Rook");
     await page.keyboard.press("f");
     await expect(whiteBoard).toBeVisible();
-    // The focus ring paints outside the grid's box, where box-based clip checks cannot see it.
-    // Mosaic (800px) and both stacked widths put the grid's right edge on the wrapper's clip.
-    const ringClips = () =>
-        whiteBoard.evaluate((grid) => {
-            if (!grid.matches(":focus-visible")) return ["grid has no visible focus"];
-            const style = getComputedStyle(grid);
-            if (style.outlineStyle === "none" || parseFloat(style.outlineWidth) <= 0)
-                return ["grid has no painted focus ring"];
-            const extent = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
-            const box = grid.getBoundingClientRect();
-            const ring = {
-                left: box.left - extent,
-                right: box.right + extent,
-                top: box.top - extent,
-                bottom: box.bottom + extent,
-            };
-            const cut: string[] = [];
-            for (
-                let node = grid.parentElement;
-                node && node !== document.body;
-                node = node.parentElement
-            ) {
-                const clip = getComputedStyle(node);
-                const own = node.getBoundingClientRect();
-                const inner = {
-                    left: own.left + node.clientLeft,
-                    right: own.left + node.clientLeft + node.clientWidth,
-                    top: own.top + node.clientTop,
-                    bottom: own.top + node.clientTop + node.clientHeight,
-                };
-                if (
-                    clip.overflowX !== "visible" &&
-                    (ring.left < inner.left - 0.5 || ring.right > inner.right + 0.5)
-                )
-                    cut.push(
-                        `x ${ring.left.toFixed(1)}..${ring.right.toFixed(1)} outside ${inner.left.toFixed(1)}..${inner.right.toFixed(1)}`,
-                    );
-                if (
-                    clip.overflowY !== "visible" &&
-                    (ring.top < inner.top - 0.5 || ring.bottom > inner.bottom + 0.5)
-                )
-                    cut.push(
-                        `y ${ring.top.toFixed(1)}..${ring.bottom.toFixed(1)} outside ${inner.top.toFixed(1)}..${inner.bottom.toFixed(1)}`,
-                    );
-            }
-            return cut;
-        });
     for (const [width, layout] of [
         [800, "mosaic"],
         [320, "stacked"],
@@ -1069,9 +1002,6 @@ test("board-keyboard: opens analysis and exposes a keyboard-operable board", asy
     ] as const) {
         await page.setViewportSize({ width, height: 720 });
         await expect(page.locator(`[data-board-layout="${layout}"]`)).toHaveCount(1);
-        // Crossing into the stacked layout remounts the board; keyboard modality keeps the ring.
-        await whiteBoard.focus();
-        await expect.poll(ringClips, { message: `focus ring clipped at ${width}px` }).toEqual([]);
     }
     await page.setViewportSize({ width: 800, height: 720 });
     // Collapsing the evaluation bar leaves a 16px button that clips an icon larger than itself.
@@ -1169,7 +1099,7 @@ test("board-keyboard: next move at a branch asks which continuation to play", as
         ["c2", "c4"],
     ]) {
         await playBoardMove(page, board, from, to);
-        await expect(page.getByRole("gridcell", { name: `${to}, White Pawn` })).toHaveCount(1);
+        await expect(page.getByRole("cell", { name: `${to}, White Pawn` })).toHaveCount(1);
         await previous.click();
     }
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -1181,7 +1111,7 @@ test("board-keyboard: next move at a branch asks which continuation to play", as
     await expect(chooser).toBeVisible();
     await expect(chooser.getByRole("option")).toHaveText(["1. e4", "1. d4", "1. c4"]);
     await expect(chooser.getByRole("option", { selected: true })).toHaveText("1. e4");
-    await expect(page.getByRole("gridcell", { name: "e2, White Pawn" })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "e2, White Pawn" })).toHaveCount(1);
     await assertChooserInsideBoard(board, chooser);
     await assertNoHorizontalOverflow();
     await assertAccessible();
@@ -1192,8 +1122,8 @@ test("board-keyboard: next move at a branch asks which continuation to play", as
     await expect(chooser.getByRole("option", { selected: true })).toHaveText("1. d4");
     await page.keyboard.press("ArrowRight");
     await expect(chooser).toBeHidden();
-    await expect(page.getByRole("gridcell", { name: "d4, White Pawn" })).toHaveCount(1);
-    await expect(page.getByRole("gridcell", { name: "e2, White Pawn" })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "d4, White Pawn" })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "e2, White Pawn" })).toHaveCount(1);
 
     const start = page.getByRole("button", { name: "Go to start", exact: true });
     await start.click();
@@ -1213,14 +1143,14 @@ test("board-keyboard: next move at a branch asks which continuation to play", as
     await goToBoards(page);
     await expect(board).toBeVisible();
     await start.click();
-    await expect(page.getByRole("gridcell", { name: "e2, White Pawn" })).toHaveCount(1);
-    await expect(page.getByRole("gridcell", { name: "d2, White Pawn" })).toHaveCount(1);
-    await expect(page.getByRole("gridcell", { name: "c2, White Pawn" })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "e2, White Pawn" })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "d2, White Pawn" })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "c2, White Pawn" })).toHaveCount(1);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.mouse.move(250, 600);
     await page.keyboard.press("ArrowRight");
     await expect(chooser).toHaveCount(0);
-    await expect(page.getByRole("gridcell", { name: "e4, White Pawn" })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "e4, White Pawn" })).toHaveCount(1);
 });
 
 test("board-keyboard: overflowing chooser stays bounded and reaches lower continuations", async ({
@@ -1281,9 +1211,7 @@ test("board-keyboard: overflowing chooser stays bounded and reaches lower contin
     await assertAccessible();
     await chooser.getByRole("option", { name: "1. Nf3", exact: true }).click();
     await expect(chooser).toBeHidden();
-    await expect(page.getByRole("gridcell", { name: "f3, White Knight", exact: true })).toHaveCount(
-        1,
-    );
+    await expect(page.getByRole("cell", { name: "f3, White Knight", exact: true })).toHaveCount(1);
 });
 
 test("board-keyboard: analysis board puts actions in top bar, removes left column, and uses Notation frame with View menu", async ({
@@ -1296,11 +1224,11 @@ test("board-keyboard: analysis board puts actions in top bar, removes left colum
     const topBar = page.locator('[data-board-bar="above"]');
     const notation = page.locator("#bottomRight");
     const notationHeader = notation.locator('[data-panel-header="bottomRight"]');
-    const whiteBoard = page.getByRole("grid", {
+    const whiteBoard = page.getByRole("group", {
         name: "Chessboard, White orientation",
         exact: true,
     });
-    const blackBoard = page.getByRole("grid", {
+    const blackBoard = page.getByRole("group", {
         name: "Chessboard, Black orientation",
         exact: true,
     });
@@ -1536,7 +1464,7 @@ test("board-keyboard: narrow 1024x700 top bar truncates long player name and kee
     await page.getByRole("button", { name: /choose folder/i }).click();
     await selectFilesTreeRow(page, filesWorkspaceFixture.pgnFile.name);
     await page.getByRole("button", { name: "Open game", exact: true }).click();
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toBeVisible();
     await playBoardMove(page, page.locator("cg-board").first(), "e2", "e4");
     const topBar = page.locator('[data-board-bar="above"]');
     await expect(topBar.getByText("+1", { exact: true })).toBeVisible();

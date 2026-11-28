@@ -23,7 +23,6 @@ const fixtures = vi.hoisted(() => ({
   positionTurn: undefined as "white" | "black" | undefined,
   boardProps: null as any,
   playPremove: vi.fn(),
-  queuePremove: vi.fn(),
   cancelPremove: vi.fn(),
   storedPremove: false,
   premovesPlayed: 0,
@@ -208,6 +207,11 @@ vi.mock("@mantine/core", () => {
     Text: ({ children, role }: any) => <div role={role}>{children}</div>,
   };
 });
+/** A pointer premove is stored inside Chessground; BoardGame later plays or cancels it through cgRef. */
+function queuePointerPremove() {
+  fixtures.storedPremove = true;
+}
+
 vi.mock("./OpponentForm", () => ({
   OpponentForm: ({ sideLabel }: { sideLabel: string }) => <div data-side={sideLabel} />,
 }));
@@ -219,7 +223,6 @@ vi.mock("./Board", () => ({
     if ((props as any).cgRef) {
       (props as any).cgRef.current = {
         playPremove: fixtures.playPremove,
-        queuePremove: fixtures.queuePremove,
         cancelPremove: fixtures.cancelPremove,
       };
     }
@@ -408,10 +411,6 @@ beforeEach(() => {
   fixtures.positionTurn = undefined;
   fixtures.storedPremove = false;
   fixtures.premovesPlayed = 0;
-  fixtures.queuePremove.mockImplementation(() => {
-    fixtures.storedPremove = true;
-    return true;
-  });
   fixtures.cancelPremove.mockImplementation(() => {
     fixtures.storedPremove = false;
   });
@@ -1698,9 +1697,7 @@ test.each(["removed", "replaced"] as const)(
     }
 
     await expect(fixtures.onMove!("e2e4")).resolves.toBe(false);
-    expect(fixtures.boardProps.onKeyboardPremove("e2", "e4")).toBe(false);
     expect(fixtures.makeGameMove).not.toHaveBeenCalled();
-    expect(fixtures.queuePremove).not.toHaveBeenCalled();
   },
 );
 
@@ -1709,7 +1706,7 @@ test("queued move and premove work is discarded after workspace removal", async 
   await render();
   await start();
   const gameId = store.get(gameIdFamily("tab-a"));
-  expect(fixtures.boardProps.onKeyboardPremove("e2", "e4")).toBe(true);
+  queuePointerPremove();
   act(() =>
     fixtures.listeners.get("gameMove")?.({
       payload: {
@@ -2132,7 +2129,7 @@ test("terminal completion cancels the queued premove callback", async () => {
   await render();
   await start();
   const gameId = store.get(gameIdFamily("tab-a"));
-  expect(fixtures.boardProps.onKeyboardPremove("e2", "e4")).toBe(true);
+  queuePointerPremove();
   act(() =>
     fixtures.listeners.get("gameMove")?.({
       payload: {
@@ -2166,7 +2163,7 @@ test("a premove queued before game over is not played in the next game", async (
   vi.useFakeTimers();
   await render();
   await start();
-  expect(fixtures.boardProps.onKeyboardPremove("e2", "e4")).toBe(true);
+  queuePointerPremove();
   fixtures.cancelPremove.mockClear();
   const oldGameId = store.get(gameIdFamily("tab-a"));
   await act(async () =>
@@ -2209,7 +2206,7 @@ test("take-back cancels the stored premove", async () => {
   fixtures.takeBackGameMove.mockReturnValue(takeback.promise);
   await render();
   await start();
-  expect(fixtures.boardProps.onKeyboardPremove("e2", "e4")).toBe(true);
+  queuePointerPremove();
   const gameId = store.get(gameIdFamily("tab-a"));
   fixtures.cancelPremove.mockClear();
   act(() => void fixtures.onTakeBack!());
@@ -3659,7 +3656,7 @@ describe("native game delivery reconciliation", () => {
       await render();
       await start();
       const gameId = store.get(gameIdFamily("tab-a"));
-      expect(fixtures.boardProps.onKeyboardPremove("e7", "e5")).toBe(true);
+      queuePointerPremove();
 
       // White's engine move hands the turn to the black human: the premove plays once.
       fixtures.getGameState.mockResolvedValueOnce(
@@ -3712,7 +3709,7 @@ describe("native game delivery reconciliation", () => {
     const gameId = store.get(gameIdFamily("tab-a"));
 
     // White human queues a premove
-    expect(fixtures.boardProps.onKeyboardPremove("g1", "f3")).toBe(true);
+    queuePointerPremove();
 
     // 1. Clock-only snapshot (moves unchanged): does not trigger premove
     fixtures.getGameState.mockResolvedValueOnce(
@@ -3746,7 +3743,7 @@ describe("native game delivery reconciliation", () => {
 
     // 3. Stale deferred callbacks are cancelled upon terminal snapshot
     fixtures.playPremove.mockClear();
-    expect(fixtures.boardProps.onKeyboardPremove("d2", "d4")).toBe(true);
+    queuePointerPremove();
 
     const pendingPoll = Promise.withResolvers<any>();
     fixtures.getGameState.mockReturnValueOnce(pendingPoll.promise);
@@ -3824,7 +3821,7 @@ describe("native game delivery reconciliation", () => {
     const gameId = store.get(gameIdFamily("tab-a"));
 
     // White human queues a premove
-    expect(fixtures.boardProps.onKeyboardPremove("e2", "e4")).toBe(true);
+    queuePointerPremove();
 
     // Engine plays e7e5; snapshot turn is "white" (human's turn next)
     fixtures.getGameState.mockResolvedValueOnce(
@@ -3883,7 +3880,7 @@ describe("native game delivery reconciliation", () => {
     expect(treeMoves().map(makeUci)).toEqual(["e1g1"]);
     fixtures.playPremove.mockClear();
 
-    expect(fixtures.boardProps.onKeyboardPremove("a1", "b1")).toBe(true);
+    queuePointerPremove();
 
     // The engine's castle reply arrives only through the reconciliation poll.
     fixtures.getGameState.mockResolvedValueOnce(
@@ -3944,7 +3941,7 @@ describe("native game delivery reconciliation", () => {
     fixtures.playPremove.mockClear();
 
     // Human queues a premove
-    expect(fixtures.boardProps.onKeyboardPremove("g1", "f3")).toBe(true);
+    queuePointerPremove();
 
     // Case 1: Recovered takeback from [e2e4, e7e5] to [] with turn: "white" (human)
     fixtures.getGameState.mockResolvedValueOnce(

@@ -1,6 +1,6 @@
 import { useTabAtom, useOwnerTabId } from "@/state/tabScope";
 import type { DrawShape } from "@lichess-org/chessground/draw";
-import { Box, Center, Group, Text, VisuallyHidden } from "@mantine/core";
+import { Box, Center, Group, Text } from "@mantine/core";
 import { ChevronRight } from "lucide-react";
 import {
   type Color,
@@ -25,7 +25,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
@@ -69,7 +68,7 @@ import {
   positionFromFen,
   translateChessopsError,
 } from "@/utils/chessops";
-import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
+import { backgroundHotkeyOptions, boardFocusTarget } from "@/utils/keyboardOwnership";
 import ShowMaterial from "../common/ShowMaterial";
 import { TreeStateContext, useVariationChooser } from "@/components/common/TreeStateContext";
 import BoardFrame from "@/components/boards/BoardFrame";
@@ -99,7 +98,8 @@ const BAR_HEIGHT = "1.9rem";
 // The space between a bar and the board.
 const BAR_GUTTER = "0.5rem";
 const EVAL_WIDTH = "var(--board-eval-width, 25px)";
-// How far the global focus ring reaches beyond the grid (`src/styles/global.css`).
+// The global focus ring's reach (`src/styles/global.css`). The board no longer draws one, but the
+// layout keeps this room beside it so the board's size and position stay unchanged.
 const FOCUS_RING_EXTENT = "calc(var(--cf-focus-ring-width) + var(--cf-focus-ring-offset))";
 // The collapsed bar's reopen button. Its column is never narrower, since the board clips what
 // passes the column's edge: an 8px stacked column cut the chevron's left side.
@@ -136,7 +136,6 @@ interface ChessboardProps {
   onMove?: (uci: string) => Promise<boolean>;
   cgRef?: React.Ref<ChessgroundRef>;
   enablePremoves?: boolean;
-  onKeyboardPremove?: (from: SquareName, to: SquareName) => boolean;
   /** Action controls rendered at the right end of the top board bar. */
   actions?: ReactNode;
 }
@@ -156,7 +155,6 @@ function Board({
   onMove,
   cgRef,
   enablePremoves = false,
-  onKeyboardPremove,
   actions,
 }: ChessboardProps) {
   const { t } = useTranslation();
@@ -257,20 +255,15 @@ function Board({
 
   const [pendingMove, setPendingMove] = useState<NormalMove | null>(null);
   const [, restorePracticeBoard] = useState(0);
-  const [keyboardSquare, setKeyboardSquare] = useState<SquareName>("e2");
-  const [keyboardSource, setKeyboardSource] = useState<SquareName | null>(null);
-  const keyboardFocus = useRef(false);
-  // A pending promotion and a keyboard move source belong to the position they were started in.
-  // Navigating away (wheel, notation, engine line) drops both, so a later choice can never play
-  // the move in a position the user did not make it in.
+  // A pending promotion belongs to the position it was started in. Navigating away (wheel,
+  // notation, engine line) drops it, so a later choice can never play the move in a position the
+  // user did not make it in.
   const moveOrigin = `${positionPath}|${currentNode.fen}`;
   const [pendingMoveOrigin, setPendingMoveOrigin] = useState(moveOrigin);
   if (pendingMoveOrigin !== moveOrigin) {
     setPendingMoveOrigin(moveOrigin);
     setPendingMove(null);
-    setKeyboardSource(null);
   }
-  const [keyboardAnnouncement, setKeyboardAnnouncement] = useState("");
 
   const turn = pos?.turn || "white";
   const orientation = headers.orientation || "white";
@@ -497,7 +490,6 @@ function Board({
   // its idea as the title.
   const repertoireTitle = lineTitle?.name ?? lineTitle?.idea ?? "";
   const repertoireDetail = lineTitle?.name ? lineTitle.idea : undefined;
-  const accessibleGrid = accessibleBoardGrid(orientation);
   // An opening line has no players, so it shows one bar above the board and none below.
   const barsHeight = repertoire
     ? `(${BAR_HEIGHT} + ${BAR_GUTTER})`
@@ -517,81 +509,6 @@ function Board({
       }}
     />
   );
-
-  function keyboardMove(event: React.KeyboardEvent<HTMLDivElement>) {
-    const [fileName, rankName] = keyboardSquare;
-    const file = fileName.charCodeAt(0) - "a".charCodeAt(0);
-    const rank = Number(rankName) - 1;
-    const horizontal = orientation === "white" ? 1 : -1;
-    const vertical = orientation === "white" ? 1 : -1;
-    let nextFile = file;
-    let nextRank = rank;
-    if (event.key === "ArrowLeft") nextFile -= horizontal;
-    if (event.key === "ArrowRight") nextFile += horizontal;
-    if (event.key === "ArrowUp") nextRank += vertical;
-    if (event.key === "ArrowDown") nextRank -= vertical;
-    if (nextFile !== file || nextRank !== rank) {
-      keyboardFocus.current = true;
-      event.preventDefault();
-      if (nextFile >= 0 && nextFile < 8 && nextRank >= 0 && nextRank < 8) {
-        const next =
-          `${String.fromCharCode("a".charCodeAt(0) + nextFile)}${nextRank + 1}` as SquareName;
-        setKeyboardSquare(next);
-        setKeyboardAnnouncement(
-          t("Board.Aria.FocusedSquare", { defaultValue: "Focused {{square}}", square: next }),
-        );
-      }
-      return;
-    }
-    if (event.key === "Escape") {
-      setKeyboardSource(null);
-      setKeyboardAnnouncement(
-        t("Board.Aria.MoveSelectionCancelled", { defaultValue: "Move selection cancelled" }),
-      );
-      return;
-    }
-    if (event.key !== " " && event.key !== "Enter") return;
-    if (event.key === " " && !keyboardSource && !keyboardFocus.current) return;
-    event.preventDefault();
-    if (!keyboardSource) {
-      setKeyboardSource(keyboardSquare);
-      setKeyboardAnnouncement(
-        t("Board.Aria.MoveSource", { defaultValue: "Selected {{square}}", square: keyboardSquare }),
-      );
-      return;
-    }
-    const legal = boardAllows(keyboardSource, keyboardSquare);
-    if (!legal && premovesEnabled && onKeyboardPremove) {
-      const queued = onKeyboardPremove(keyboardSource, keyboardSquare);
-      setKeyboardAnnouncement(
-        queued
-          ? t("Board.Aria.MoveQueued", {
-              defaultValue: "Premove {{from}} to {{to}} queued",
-              from: keyboardSource,
-              to: keyboardSquare,
-            })
-          : t("Board.Aria.IllegalMove", { defaultValue: "Move is not legal" }),
-      );
-      setKeyboardSource(null);
-      return;
-    }
-    if (!legal || !pos) {
-      setKeyboardAnnouncement(t("Board.Aria.IllegalMove", { defaultValue: "Move is not legal" }));
-      setKeyboardSource(null);
-      return;
-    }
-    const from = parseSquare(keyboardSource)!;
-    const to = parseSquare(keyboardSquare)!;
-    if (
-      pos.board.get(from)?.role === "pawn" &&
-      (keyboardSquare[1] === "8" || keyboardSquare[1] === "1")
-    ) {
-      setPendingMove({ from, to });
-    } else {
-      void makeMove({ from, to });
-    }
-    setKeyboardSource(null);
-  }
 
   return (
     <>
@@ -646,8 +563,8 @@ function Board({
               minWidth: 0,
               flexWrap: "nowrap",
               columnGap: "var(--board-gap, var(--mantine-spacing-sm))",
-              // The wrapper clips horizontally; the eval column leaves room for the grid's focus
-              // ring on the left, this padding leaves it on the right.
+              // The board's layout reserve for a focus ring (see FOCUS_RING_EXTENT): the eval column
+              // keeps it on the left, this padding on the right.
               paddingRight: FOCUS_RING_EXTENT,
             }}
             gap="sm"
@@ -685,21 +602,14 @@ function Board({
               <Box
                 className={classes.chessboard}
                 ref={boardRef}
-                role="grid"
-                tabIndex={0}
+                // Focusable from code only: keys pressed here reach the document's move hotkeys.
+                role="group"
+                tabIndex={-1}
+                {...boardFocusTarget}
                 aria-label={t("Board.AccessibleName", {
                   defaultValue: "Chessboard, {{orientation}} orientation",
                   orientation: boardColorLabel(t, orientation),
                 })}
-                aria-activedescendant={`board-square-${keyboardSquare}`}
-                onFocus={(event) => {
-                  // Capture focus modality before Space itself can change :focus-visible.
-                  keyboardFocus.current = event.currentTarget.matches(":focus-visible");
-                }}
-                onPointerDown={() => {
-                  keyboardFocus.current = false;
-                }}
-                onKeyDown={keyboardMove}
                 onClick={() => {
                   if (nodeDrawables.eraseOnMovablePieceClick) clearShapes();
                 }}
@@ -728,8 +638,9 @@ function Board({
                   turn={turn}
                   orientation={orientation}
                 />
-                <div style={VISUALLY_HIDDEN_STYLE}>
-                  {accessibleGrid.map((row) => (
+                {/* A read-only description of the position for screen readers. */}
+                <div role="table" style={VISUALLY_HIDDEN_STYLE}>
+                  {accessibleBoardGrid(orientation).map((row) => (
                     <div
                       key={row[0]}
                       role="row"
@@ -737,16 +648,13 @@ function Board({
                     >
                       {row.map((square) => (
                         <div
-                          id={`board-square-${square}`}
                           key={square}
-                          role="gridcell"
+                          role="cell"
                           aria-label={accessibleSquareLabel(
                             t,
                             square,
                             pos?.board.get(parseSquare(square)!),
-                            keyboardSource === square,
                           )}
-                          aria-selected={keyboardSource === square}
                         />
                       ))}
                     </div>
@@ -847,7 +755,6 @@ function Board({
                 />
               </Box>
             </BoardFrame>
-            <VisuallyHidden aria-live="polite">{keyboardAnnouncement}</VisuallyHidden>
           </Group>
           {!repertoire && (
             <>

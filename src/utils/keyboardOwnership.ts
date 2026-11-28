@@ -36,8 +36,6 @@ const ARROW_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const;
 const KEY_HANDLING_WIDGETS: { selector: string; keys: readonly string[] }[] = [
     // Mantine Slider / RangeSlider thumbs
     { selector: '[role="slider"]', keys: [...ARROW_KEYS, "Home", "End"] },
-    // the board's keyboard move grid (Board.tsx keyboardMove)
-    { selector: '[role="grid"]', keys: [...ARROW_KEYS] },
     // the Assistant dock's width handle (AssistantPanelHost.tsx)
     { selector: '[role="separator"]', keys: ["ArrowLeft", "ArrowRight"] },
 ];
@@ -76,6 +74,14 @@ export function withKeyboardOwnership(hotkeys: HotkeyItem[]): HotkeyItem[] {
         ];
     });
 }
+
+const BOARD_FOCUS_TARGET_ATTRIBUTE = "data-board-focus-target";
+
+/** Marks the workspace board's container, the element that holds keyboard focus while a board is shown. */
+export const boardFocusTarget = { [BOARD_FOCUS_TARGET_ATTRIBUTE]: true };
+
+/** The selector matching an element marked with `boardFocusTarget`. */
+export const BOARD_FOCUS_TARGET_SELECTOR = `[${BOARD_FOCUS_TARGET_ATTRIBUTE}]`;
 
 /** Marks an open engine-line preview board, which owns the next/previous move keys. */
 export const ENGINE_LINE_PREVIEW_ATTRIBUTE = "data-engine-line-preview";

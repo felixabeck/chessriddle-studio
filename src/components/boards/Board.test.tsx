@@ -16,6 +16,7 @@ import {
 } from "@/state/atoms";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { focusedDialogButton, press as pressKey } from "@/tests/keyboard";
+import { BOARD_FOCUS_TARGET_SELECTOR } from "@/utils/keyboardOwnership";
 import Board from "./Board";
 import type { Chessground } from "@/chessground/Chessground";
 import type { Config } from "@lichess-org/chessground/config";
@@ -176,7 +177,6 @@ async function render(
   atoms.set(showVariationArrowsAtom, true);
   const onMove = vi.fn(async () => true);
   const storeMove = vi.spyOn(tree.getState(), "makeMove");
-  const onKeyboardPremove = vi.fn(() => true);
   const variationChooser = createVariationChooserStore();
   const boardRef = createRef<HTMLDivElement>();
   const rerender = async (nextProps: Partial<ComponentProps<typeof Board>>) =>
@@ -186,13 +186,7 @@ async function render(
           <MantineProvider>
             <TreeStateContext.Provider value={tree}>
               <VariationChooserContext.Provider value={variationChooser}>
-                <Board
-                  editingMode={false}
-                  boardRef={boardRef}
-                  onMove={onMove}
-                  {...nextProps}
-                  onKeyboardPremove={onKeyboardPremove}
-                />
+                <Board editingMode={false} boardRef={boardRef} onMove={onMove} {...nextProps} />
               </VariationChooserContext.Provider>
             </TreeStateContext.Provider>
           </MantineProvider>
@@ -200,10 +194,10 @@ async function render(
       ),
     );
   await rerender(props);
-  const grid = host.querySelector<HTMLDivElement>('[role="grid"]')!;
-  grid.focus();
-  expect(document.activeElement).toBe(grid);
-  return { onMove, storeMove, onKeyboardPremove, grid, rerender };
+  const board = host.querySelector<HTMLDivElement>(BOARD_FOCUS_TARGET_SELECTOR)!;
+  board.focus();
+  expect(document.activeElement).toBe(board);
+  return { onMove, storeMove, board, rerender };
 }
 
 test("changing only whiteTime does not set native Chessground config", async () => {
@@ -430,16 +424,26 @@ test("a flipped board puts white on the top bar and its name opens white's FideI
   expect(fideInfo.mock.calls.slice(-2).map(([props]) => props.opened)).toEqual([false, false]);
 });
 
-async function press(grid: HTMLDivElement, ...keys: string[]) {
-  for (const key of keys) {
-    await act(async () => {
-      grid.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-    });
+test("the board is a named group focusable only from code, and handles no key itself", async () => {
+  const { board, onMove, storeMove } = await render();
+  expect(board.getAttribute("role")).toBe("group");
+  expect(board.getAttribute("aria-label")).toBe("Board.AccessibleName");
+  expect(board.tabIndex).toBe(-1);
+  expect(host.querySelector('[role="grid"], [role="gridcell"], [aria-selected]')).toBeNull();
+  const table = board.querySelector('[role="table"]')!;
+  expect(table.querySelectorAll('[role="row"]')).toHaveLength(8);
+  expect(table.querySelectorAll('[role="row"] > [role="cell"]')).toHaveLength(64);
+  for (const key of ["Enter", " ", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Escape"]) {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    await act(async () => board.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
   }
-}
+  expect(onMove).not.toHaveBeenCalled();
+  expect(storeMove).not.toHaveBeenCalled();
+});
 
 test("swap orientation ignores a focused modal button and still flips outside the dialog", async () => {
-  const { grid } = await render();
+  const { board } = await render();
   const { button } = focusedDialogButton(host);
   expect(document.activeElement).toBe(button);
   const before = tree.getState();
@@ -450,122 +454,15 @@ test("swap orientation ignores a focused modal button and still flips outside th
   expect(tree.getState().headers.orientation).toBe(before.headers.orientation);
   expect(tree.getState().dirty).toBe(false);
   expect(event.defaultPrevented).toBe(false);
-  grid.focus();
-  pressKey("f", { target: grid });
+  board.focus();
+  pressKey("f", { target: board });
   expect(tree.getState().headers.orientation).toBe("black");
   expect(tree.getState().dirty).toBe(true);
 });
 
-test("pointer-focused grid yields Space without a selection and preserves Enter selection", async () => {
-  const { grid, onMove } = await render();
-  await act(async () => grid.dispatchEvent(new Event("pointerdown", { bubbles: true })));
-  const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
-  await act(async () => grid.dispatchEvent(space));
-  expect(space.defaultPrevented).toBe(false);
-  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("");
-  await press(grid, "Enter", "ArrowUp", "ArrowUp");
-  const selectedSpace = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
-  await act(async () => grid.dispatchEvent(selectedSpace));
-  expect(selectedSpace.defaultPrevented).toBe(true);
-  expect(onMove).toHaveBeenCalledExactlyOnceWith("e2e4");
-});
-
-test("focus-visible grid consumes Space for square selection", async () => {
-  const { grid, onMove } = await render();
-  grid.blur();
-  vi.spyOn(grid, "matches").mockReturnValue(true);
-  await act(async () => grid.focus());
-  const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
-  await act(async () => grid.dispatchEvent(space));
-  expect(space.defaultPrevented).toBe(true);
-  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Board.Aria.MoveSource");
-  expect(onMove).not.toHaveBeenCalled();
-});
-
-test("history with variations disabled refuses a legal keyboard move", async () => {
-  tree.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6"] });
-  tree.getState().goToMove([0, 0]);
-  const { grid, onMove } = await render({ disableVariations: true });
-  // Start at e2, select f1 and then c4 in the displayed position.
-  await press(
-    grid,
-    "ArrowRight",
-    "ArrowDown",
-    "Enter",
-    "ArrowLeft",
-    "ArrowLeft",
-    "ArrowLeft",
-    "ArrowUp",
-    "ArrowUp",
-    "ArrowUp",
-    " ",
-  );
-  expect(onMove).not.toHaveBeenCalled();
-  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Board.Aria.IllegalMove");
-});
-
-test.each([
-  { viewOnly: true, enablePremoves: true },
-  { editingMode: true, enablePremoves: true },
-  { movable: "none" as const },
-])("restricted board refuses keyboard e2e4: %j", async (props) => {
-  const { grid, onMove, storeMove, onKeyboardPremove } = await render(props);
-  await press(grid, "Enter", "ArrowUp", "ArrowUp", " ");
-  expect(onMove).not.toHaveBeenCalled();
-  expect(storeMove).not.toHaveBeenCalled();
-  expect(onKeyboardPremove).not.toHaveBeenCalled();
-  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Board.Aria.IllegalMove");
-});
-
-test("editing without an onMove callback does not change the tree", async () => {
-  const { grid, storeMove } = await render({ editingMode: true, onMove: undefined });
-  await press(grid, "Enter", "ArrowUp", "ArrowUp", " ");
-  expect(storeMove).not.toHaveBeenCalled();
-  expect(tree.getState().position).toEqual([]);
-  await press(grid, "Escape");
-  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(
-    "Board.Aria.MoveSelectionCancelled",
-  );
-});
-
-test("white-only movement refuses a legal black move", async () => {
-  tree.getState().makeMove({ payload: "e4" });
-  const { grid, onMove } = await render({ movable: "white" });
-  await press(
-    grid,
-    "ArrowUp",
-    "ArrowUp",
-    "ArrowUp",
-    "ArrowUp",
-    "ArrowUp",
-    " ",
-    "ArrowDown",
-    "ArrowDown",
-    "Enter",
-  );
-  expect(onMove).not.toHaveBeenCalled();
-  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Board.Aria.IllegalMove");
-});
-
-test("a legal live keyboard move reaches onMove", async () => {
-  const { grid, onMove } = await render();
-  await press(grid, "Enter", "ArrowUp", "ArrowUp", " ");
-  expect(grid.getAttribute("aria-activedescendant")).toBe("board-square-e4");
-  expect(onMove).toHaveBeenCalledExactlyOnceWith("e2e4");
-});
-
-test("keyboard source stays aria-selected after the focus square moves", async () => {
-  const { grid } = await render();
-  expect(host.querySelector("#board-square-e2")?.getAttribute("aria-selected")).toBe("false");
-  await press(grid, "Enter", "ArrowUp", "ArrowUp");
-  expect(grid.getAttribute("aria-activedescendant")).toBe("board-square-e4");
-  expect(host.querySelector("#board-square-e2")?.getAttribute("aria-selected")).toBe("true");
-  expect(host.querySelector("#board-square-e4")?.getAttribute("aria-selected")).toBe("false");
-});
-
-async function wheel(grid: HTMLDivElement, deltaY: number) {
+async function wheel(board: HTMLDivElement, deltaY: number) {
   await act(async () => {
-    grid.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true }));
+    board.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true }));
   });
 }
 
@@ -576,35 +473,21 @@ function promotionProps() {
 test("wheel navigation closes the promotion picker and a later choice plays nothing", async () => {
   tree.getState().setFen("k7/4P3/8/8/8/8/8/4K3 w - - 0 1");
   tree.getState().makeMoves({ payload: ["Kd1", "Kb8"] });
-  const { grid, onMove, storeMove } = await render({}, false, true);
+  const { board, onMove, storeMove } = await render({}, false, true);
   await act(async () => boardConfig.current.movable.events.after("e7", "e8", {}));
   expect(promotionProps().pendingMove).toEqual({ from: 52, to: 60 });
 
-  await wheel(grid, -100);
+  await wheel(board, -100);
   expect(tree.getState().position).toEqual([0]);
   expect(promotionProps().pendingMove).toBeNull();
 
   // Returning to the original position does not resurrect the abandoned choice.
-  await wheel(grid, 100);
+  await wheel(board, 100);
   expect(tree.getState().position).toEqual([0, 0]);
   expect(promotionProps().pendingMove).toBeNull();
   await act(async () => promotionProps().confirmMove("queen"));
   expect(onMove).not.toHaveBeenCalled();
   expect(storeMove).not.toHaveBeenCalled();
-});
-
-test("navigation drops a selected keyboard source", async () => {
-  tree.getState().makeMoves({ payload: ["e4", "e5"] });
-  const { grid, onMove } = await render({}, false, true);
-  await press(grid, "Enter");
-  expect(host.querySelector("#board-square-e2")?.getAttribute("aria-selected")).toBe("true");
-  await wheel(grid, -100);
-  expect(tree.getState().position).toEqual([0]);
-  expect(host.querySelector('[aria-selected="true"]')).toBeNull();
-  // The next Enter starts a fresh selection instead of completing the abandoned one.
-  await press(grid, "ArrowUp", "ArrowUp", "Enter");
-  expect(onMove).not.toHaveBeenCalled();
-  expect(host.querySelector("#board-square-e4")?.getAttribute("aria-selected")).toBe("true");
 });
 
 async function typeMove(move: string) {
@@ -810,7 +693,7 @@ test.each([false, true])(
       tree.getState().setShapes([...shapes]);
       tree.setState({ dirty: false });
     });
-    const { grid } = await render({ disableVariations, viewOnly: disableVariations });
+    const { board } = await render({ disableVariations, viewOnly: disableVariations });
 
     const { button } = focusedDialogButton(host);
     expect(document.activeElement).toBe(button);
@@ -819,8 +702,8 @@ test.each([false, true])(
     expect(tree.getState().dirty).toBe(false);
     expect(blocked.defaultPrevented).toBe(false);
 
-    grid.focus();
-    const event = pressKey("l", { ctrlKey: true, target: grid });
+    board.focus();
+    const event = pressKey("l", { ctrlKey: true, target: board });
     expect(event.defaultPrevented).toBe(true);
     expect(tree.getState().currentNode().shapes).toEqual([]);
   },

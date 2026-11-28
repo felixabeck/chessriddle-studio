@@ -3,6 +3,7 @@ import {
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     pgnFileCommands,
+    playBoardMove,
     selectFilesTreeRow,
     test,
     goToBoards,
@@ -67,19 +68,8 @@ async function openFileTab(
 }
 
 async function makeEditedMove(page: Page) {
-    const board = page.getByRole("grid", { name: "Chessboard, White orientation" });
-    await board.focus();
-    await page.keyboard.press("ArrowRight");
-    await page.keyboard.press("ArrowRight");
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("ArrowLeft");
-    await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("gridcell", { name: "f3, White Knight", exact: true })).toHaveCount(
-        1,
-    );
+    await playBoardMove(page, page.locator("cg-board").first(), "g1", "f3");
+    await expect(page.getByRole("cell", { name: "f3, White Knight", exact: true })).toHaveCount(1);
 }
 
 async function switchTheme(page: Page, scheme: "light" | "dark") {
@@ -111,7 +101,7 @@ test("file-freshness: a linked save refuses an obsolete generation and keeps the
     await expect(
         gate.getByRole("button", { name: "Save my version as a new game…" }),
     ).toBeVisible();
-    await expect(page.getByRole("grid")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(0);
 });
 
 test("file-freshness: shows the conflict panel for an edited game changed on disk", async ({
@@ -156,7 +146,7 @@ test("file-freshness: shows the conflict panel for an edited game changed on dis
     await expect(
         gate.getByRole("button", { name: "Save my version as a new game…" }),
     ).toBeVisible();
-    await expect(page.getByRole("grid")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(0);
     await expect(
         page.getByText("Unexpected Tauri IPC command: write_game", { exact: true }),
     ).toHaveCount(0);
@@ -203,7 +193,7 @@ test("file-freshness: shows the unavailable panel when the source file disappear
         gate.getByRole("button", { name: "Save my version as a new game…" }),
     ).toBeVisible();
     await expect(gate.getByRole("button", { name: "Close tab" })).toBeVisible();
-    await expect(page.getByRole("grid")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(0);
     await assertNoHorizontalOverflow();
     await assertAccessible();
     await capture("file-freshness-unavailable");
@@ -264,7 +254,7 @@ test("file-freshness: a clean tab whose game number now holds another game is wi
         gate.getByRole("button", { name: "Open the game now at this position" }),
     ).toBeVisible();
     await expect(gate.getByRole("button", { name: "Close tab" })).toBeVisible();
-    await expect(page.getByRole("grid")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(0);
     await assertNoHorizontalOverflow();
     await assertAccessible();
     await capture("file-freshness-replaced");

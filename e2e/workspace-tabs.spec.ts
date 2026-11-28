@@ -443,7 +443,7 @@ for (const { count, linked } of [
         await page.getByRole("button", { name: /^Analysis Board$/ }).click();
         const before = (await activeWorkspaceTab(page))!;
         expect(before.gameOrigin).toEqual({ kind: "none" });
-        const board = page.getByRole("grid", {
+        const board = page.getByRole("group", {
             name: "Chessboard, White orientation",
             exact: true,
         });
@@ -489,12 +489,12 @@ for (const { count, linked } of [
         expect(writes[0].args).toMatchObject({ pgn: expect.stringContaining(comment) });
         expect(calls.filter(({ command }) => command === "read_game")).toHaveLength(0);
         await expect(board).toBeVisible();
-        await expect(
-            page.getByRole("gridcell", { name: "e4, White Pawn", exact: true }),
-        ).toHaveCount(1);
-        await expect(
-            page.getByRole("gridcell", { name: "e5, Black Pawn", exact: true }),
-        ).toHaveCount(1);
+        await expect(page.getByRole("cell", { name: "e4, White Pawn", exact: true })).toHaveCount(
+            1,
+        );
+        await expect(page.getByRole("cell", { name: "e5, Black Pawn", exact: true })).toHaveCount(
+            1,
+        );
         await expect(page.locator('[contenteditable="true"]')).toHaveText(comment);
         if (linked) {
             await expect
@@ -1075,11 +1075,9 @@ test("workspace-tabs: Train reaches Start Practice by wheel, focus, and pointer 
     expect(point.hitsButton, "visible button center must hit Start Practice").toBe(true);
     await page.mouse.click(point.x, point.y);
     await expect(train.getByText("Make your move on the board...", { exact: true })).toBeVisible();
-    const board = page.getByRole("grid", { name: "Chessboard, White orientation", exact: true });
+    const board = page.getByRole("group", { name: "Chessboard, White orientation", exact: true });
     await expect(board).toBeVisible();
-    await expect(board.getByRole("gridcell", { name: "e5, Black Pawn", exact: true })).toHaveCount(
-        1,
-    );
+    await expect(board.getByRole("cell", { name: "e5, Black Pawn", exact: true })).toHaveCount(1);
     await assertNoHorizontalOverflow();
 });
 
@@ -1167,20 +1165,14 @@ test("workspace-tabs: incorrect practice reveals the existing answer and its rev
     const start = page.getByRole("button", { name: /Start Practice/ });
     await expect(start).toBeEnabled();
     await start.click();
-    const board = page.getByRole("grid", { name: "Chessboard, White orientation", exact: true });
+    const board = page.getByRole("group", { name: "Chessboard, White orientation", exact: true });
     await expect(board).toBeVisible();
     await expect(page.getByText("Replaying the line...", { exact: true })).toBeVisible();
     await page.clock.runFor(450);
-    await expect(board.getByRole("gridcell", { name: "e4, White Pawn", exact: true })).toHaveCount(
-        1,
-    );
-    await expect(board.getByRole("gridcell", { name: "e7, Black Pawn", exact: true })).toHaveCount(
-        1,
-    );
+    await expect(board.getByRole("cell", { name: "e4, White Pawn", exact: true })).toHaveCount(1);
+    await expect(board.getByRole("cell", { name: "e7, Black Pawn", exact: true })).toHaveCount(1);
     await page.clock.runFor(450);
-    await expect(board.getByRole("gridcell", { name: "e5, Black Pawn", exact: true })).toHaveCount(
-        1,
-    );
+    await expect(board.getByRole("cell", { name: "e5, Black Pawn", exact: true })).toHaveCount(1);
     const tab = (await activeWorkspaceTab(page))!;
     const storedTree = async () => {
         const raw = await page.evaluate((key) => {
@@ -1244,9 +1236,7 @@ test("workspace-tabs: incorrect practice reveals the existing answer and its rev
     });
     await playBoardMove(page, page.locator("cg-board").first(), "g1", "f3");
     await page.clock.runFor(1);
-    await expect(
-        board.getByRole("gridcell", { name: "f3, White Knight", exact: true }),
-    ).toHaveCount(1);
+    await expect(board.getByRole("cell", { name: "f3, White Knight", exact: true })).toHaveCount(1);
     const after = await storedTree();
     expect(after).toMatchObject({
         position: [0, 0, 0],
@@ -1542,7 +1532,7 @@ test("workspace-tabs: real transposed practice card selects and reveals the exis
     await page.clock.runFor(300);
     await expect(full).toBeEnabled();
     await full.click();
-    const board = page.getByRole("grid", { name: "Chessboard, White orientation", exact: true });
+    const board = page.getByRole("group", { name: "Chessboard, White orientation", exact: true });
     await page.clock.runFor(900);
     for (const [from, to] of [
         ["b1", "c3"],
@@ -1590,9 +1580,7 @@ test("workspace-tabs: real transposed practice card selects and reveals the exis
     expect((await storedTree()).position).toEqual(before.position);
     await playBoardMove(page, page.locator("cg-board").first(), "e2", "e4");
     await page.clock.runFor(1);
-    await expect(board.getByRole("gridcell", { name: "e4, White Pawn", exact: true })).toHaveCount(
-        1,
-    );
+    await expect(board.getByRole("cell", { name: "e4, White Pawn", exact: true })).toHaveCount(1);
     const after = await storedTree();
     expect(after.position).toEqual([1, 0, 0, 0, 0]);
     expect(after.practicePath).toEqual(before.practicePath);
@@ -1920,14 +1908,12 @@ test("workspace-tabs: FEN import keeps its New Tab on a refused write and replac
     await expect(page.getByText(/session storage is full/i)).toBeHidden();
     await restoreWorkspaceWrites(page);
     await modal.getByRole("button", { name: /^import$/i }).click();
-    const board = page.getByRole("grid", { name: "Chessboard, White orientation", exact: true });
+    const board = page.getByRole("group", { name: "Chessboard, White orientation", exact: true });
     await expect(board).toBeVisible();
     await expect(tabs).toHaveCount(1);
     await expect(tabs.first()).toHaveText(/Analysis Board/);
-    await expect(page.getByRole("gridcell", { name: "e4, White Pawn", exact: true })).toHaveCount(
-        1,
-    );
-    await expect(page.getByRole("gridcell", { name: "e2, empty", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "e4, White Pawn", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("cell", { name: "e2, empty", exact: true })).toHaveCount(1);
     await capture("workspace-tabs-import-committed");
     await expect(page).toHaveScreenshot("workspace-tabs-import-committed.png", { fullPage: true });
 
@@ -1935,9 +1921,7 @@ test("workspace-tabs: FEN import keeps its New Tab on a refused write and replac
     await expect(tabs).toHaveCount(1);
     await expect(tabs.first()).toHaveText(/Analysis Board/);
     await expect(board).toBeVisible();
-    await expect(page.getByRole("gridcell", { name: "e4, White Pawn", exact: true })).toHaveCount(
-        1,
-    );
+    await expect(page.getByRole("cell", { name: "e4, White Pawn", exact: true })).toHaveCount(1);
 });
 
 for (const scheme of ["light", "dark"] as const) {

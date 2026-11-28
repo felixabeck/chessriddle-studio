@@ -1,7 +1,6 @@
 import { Chessground as NativeChessground } from "@lichess-org/chessground";
 import type { Api } from "@lichess-org/chessground/api";
 import type { Config } from "@lichess-org/chessground/config";
-import type { Key } from "@lichess-org/chessground/types";
 import { Box } from "@mantine/core";
 import equal from "fast-deep-equal";
 import { useAtomValue } from "jotai";
@@ -71,7 +70,6 @@ function getBoardCoordinateColors(boardImage: string): {
 export interface ChessgroundRef {
   playPremove: () => boolean;
   cancelPremove: () => void;
-  queuePremove: (from: Key, to: Key) => boolean;
 }
 
 interface ChessgroundProps extends Config {
@@ -227,13 +225,6 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
     () => ({
       playPremove: () => apiRef.current?.playPremove() ?? false,
       cancelPremove: () => apiRef.current?.cancelPremove(),
-      queuePremove: (from, to) => {
-        const api = apiRef.current;
-        if (!api) return false;
-        api.selectSquare(from);
-        api.selectSquare(to);
-        return api.state.premovable.current !== undefined;
-      },
     }),
     [],
   );

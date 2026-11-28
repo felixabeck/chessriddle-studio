@@ -134,7 +134,7 @@ test.each([
   const title = host.querySelector("svg > title");
   expect(title?.textContent ?? null).toBe(glyph);
   expect(host.querySelector("svg g path") !== null).toBe(glyph !== null);
-  const board = host.querySelector('[role="grid"]') as HTMLElement;
+  const board = host.querySelector("[data-board-focus-target]") as HTMLElement;
   // The last move keeps the user's highlight colour; an annotation never recolours its squares.
   expect(board.style.getPropertyValue("--light-color")).toBe("");
   expect(board.style.getPropertyValue("--dark-color")).toBe("");

@@ -15,7 +15,6 @@ import {
 import { useToggle } from "@mantine/hooks";
 import { ArrowRightLeft, FileText, Plus, X, ScanSearch } from "lucide-react";
 import type { Piece } from "chessops";
-import type { Key } from "@lichess-org/chessground/types";
 import { parseUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { getDefaultStore, useAtom, useAtomValue } from "jotai";
@@ -744,17 +743,6 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
     ],
   );
 
-  const queueKeyboardPremove = useCallback(
-    (from: Key, to: Key) => {
-      const owned = currentIdentity();
-      if (!owned || !ownsUiSession(owned.gameId, owned.session, currentGeneration())) {
-        return false;
-      }
-      return cgRef.current?.queuePremove(from, to) ?? false;
-    },
-    [currentGeneration, currentIdentity, ownsUiSession],
-  );
-
   const THROTTLE_MS = 150;
 
   const scheduleDeferredPremove = useCallback(
@@ -1093,7 +1081,6 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
           selectedPiece={selectedPiece}
           cgRef={cgRef}
           enablePremoves={isPlayerVsEngine && gameState === "playing"}
-          onKeyboardPremove={queueKeyboardPremove}
           actions={
             <BoardControls
               boardRef={boardRef}

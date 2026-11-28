@@ -132,7 +132,7 @@ function render({
           <TreeStateProvider initial={store.getState()}>
             <CaptureStore />
             <BoardFrame>
-              <div role="grid" />
+              <div role="group" data-board-focus-target tabIndex={-1} />
             </BoardFrame>
             {!controlsInModal && (
               <EphemeralTabScope>
@@ -756,7 +756,21 @@ test.each(["ArrowUp", "ArrowDown"])(
   },
 );
 
-test.each(["slider", "grid"] as const)(
+test("arrows on the focused board container step the moves", () => {
+  settings.chooseVariation = false;
+  store = middleGameStore();
+  render();
+  const board = host.querySelector<HTMLElement>("[data-board-focus-target]")!;
+  act(() => board.focus());
+  expect(document.activeElement).toBe(board);
+
+  press("ArrowLeft", { target: board });
+  expect(store.getState().position).toEqual([]);
+  press("ArrowRight", { target: board });
+  expect(store.getState().position).toEqual([0]);
+});
+
+test.each(["slider"] as const)(
   "arrows on a focused %s leave the tree position unchanged",
   (role) => {
     settings.chooseVariation = false;

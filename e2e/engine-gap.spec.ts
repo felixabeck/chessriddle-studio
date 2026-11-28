@@ -586,13 +586,11 @@ test("engine-gap: A lines stay dimmed and inert at B until explicitly emitted B 
     await expect(panel.getByRole("button", { name: "e4", exact: true })).toBeVisible();
     await page.mouse.move(1400, 850);
     const before = await panel.boundingBox();
-    const board = page.getByRole("grid", { name: "Chessboard, White orientation", exact: true });
-    await board.focus();
-    await page.keyboard.press("ArrowLeft");
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("Enter");
+    await playBoardMove(page, page.locator("cg-board").first(), "d2", "d4");
+    // Chessground reports the move through a 1 ms timer, which the paused clock holds.
+    await page.clock.runFor(10);
+    // Back to where the keyboard version of this test left the pointer.
+    await page.mouse.move(1400, 850);
     await expect.poll(async () => (await searches()).length).toBe(2);
     const [searchA, searchB] = (await searches()).map(
         ({ args }) => args as { id: string; tab: string; generation: string },
@@ -623,9 +621,7 @@ test("engine-gap: A lines stay dimmed and inert at B until explicitly emitted B 
     ]);
     // Advance the board's animation frames under the controlled clock, below the loading deadline.
     await page.clock.runFor(250);
-    await expect(page.getByRole("gridcell", { name: "d4, White Pawn", exact: true })).toHaveCount(
-        1,
-    );
+    await expect(page.getByRole("cell", { name: "d4, White Pawn", exact: true })).toHaveCount(1);
     const oldRow = panel.locator("tr[inert]").filter({ hasText: "e4" });
     await expect(oldRow).toHaveCount(1);
     await expectReadableInertLine(oldRow);
@@ -637,7 +633,7 @@ test("engine-gap: A lines stay dimmed and inert at B until explicitly emitted B 
     await oldMove.dispatchEvent("mouseover");
     await oldMove.dispatchEvent("contextmenu");
     await expect.poll(async () => (await searches()).length).toBe(2);
-    await expect(page.getByRole("grid")).toHaveCount(1);
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(1);
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(page).toHaveScreenshot("engine-gap-dimmed.png", { fullPage: true });
     await emitLines(1, ["d5", "c4"], ["d7d5", "c2c4"], 55);

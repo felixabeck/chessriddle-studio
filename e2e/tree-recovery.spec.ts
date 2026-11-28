@@ -8,7 +8,7 @@ test("tree-recovery: retains an unreadable play tab behind its recovery panel", 
 }) => {
     await page.goto("/");
     await page.getByRole("button", { name: /^Analysis Board$/ }).click();
-    await expect(page.getByRole("grid", { name: "Chessboard, White orientation" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Chessboard, White orientation" })).toBeVisible();
 
     const tabId = await page
         .locator("[data-rfd-drag-handle-draggable-id]")
@@ -40,7 +40,7 @@ test("tree-recovery: retains an unreadable play tab behind its recovery panel", 
     await expect(
         recovery.getByRole("button", { name: "Discard saved data and start fresh" }),
     ).toBeVisible();
-    await expect(page.getByRole("grid")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(0);
 
     await page
         .locator("header [role='tablist'] [role='tab'][aria-selected='true'] + button")
@@ -51,7 +51,7 @@ test("tree-recovery: retains an unreadable play tab behind its recovery panel", 
     await preserveStorageForReload(page);
     await expect(page.locator('[data-tree-recovery="unreadable"]')).toBeVisible();
     await expect(page.getByRole("tab")).toHaveCount(1);
-    await expect(page.getByRole("grid")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toHaveCount(0);
     await assertNoHorizontalOverflow();
     await assertAccessible();
     await capture("tree-recovery-unreadable");

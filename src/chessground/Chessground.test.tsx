@@ -19,10 +19,8 @@ const { api, createChessground } = vi.hoisted(() => {
     setShapes: vi.fn(),
     playPremove: vi.fn(() => false),
     cancelPremove: vi.fn(),
-    selectSquare: vi.fn(),
     state: {
       drawable: { current: undefined as object | undefined },
-      premovable: { current: undefined as string[] | undefined },
       dom: { bounds: { clear: vi.fn() } },
     },
     getFen: vi.fn(() => "start"),
@@ -184,15 +182,6 @@ test("constructs Chessground once, updates it, and destroys it on unmount", asyn
   });
   expect(createChessground).toHaveBeenCalledTimes(1);
   expect(api.set).toHaveBeenCalled();
-
-  api.selectSquare
-    .mockImplementationOnce(() => undefined)
-    .mockImplementationOnce(() => {
-      api.state.premovable.current = ["e2", "e4"];
-    });
-  expect(chessgroundRef.current?.queuePremove("e2", "e4")).toBe(true);
-  expect(api.selectSquare).toHaveBeenNthCalledWith(1, "e2");
-  expect(api.selectSquare).toHaveBeenNthCalledWith(2, "e4");
 
   await act(async () => root.unmount());
   expect(api.destroy).toHaveBeenCalledTimes(1);

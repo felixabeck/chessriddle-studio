@@ -41,28 +41,25 @@ async function setup(page: Page) {
     return {
         panel,
         request,
-        grid: page.getByRole("grid"),
+        board: page.getByRole("group", { name: /^Chessboard, / }),
         current: page.locator('[data-notation-current="true"] button'),
     };
 }
 
-async function tabToBoard(page: Page) {
-    const grid = page.getByRole("grid");
-    await grid.focus();
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Tab");
-    await expect(grid).toBeFocused();
-    expect(await grid.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+async function focusBoard(page: Page) {
+    const board = page.getByRole("group", { name: /^Chessboard, / });
+    await board.focus();
+    await expect(board).toBeFocused();
 }
 
 test("pointer move then Space plays the best move and keeps the engine enabled", async ({
     page,
     emitTauriEvent,
 }) => {
-    const { panel, request, grid, current } = await setup(page);
-    await tabToBoard(page);
+    const { panel, request, board, current } = await setup(page);
+    await focusBoard(page);
     await playBoardMove(page, page.locator("cg-board"), "e2", "e4");
-    await expect(grid).toBeFocused();
+    await expect(board).toBeFocused();
     await expect(current).toHaveText("e4");
     await emitTauriEvent({
         event: "best-moves-payload",
@@ -74,29 +71,6 @@ test("pointer move then Space plays the best move and keeps the engine enabled",
     await expect(
         panel.getByRole("button", { name: "Disable engine", exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
-});
-
-test("Tab-focused board keeps Space and Enter for keyboard move entry", async ({
-    page,
-    emitTauriEvent,
-}) => {
-    const { panel, request, current } = await setup(page);
-    await emitTauriEvent({
-        event: "best-moves-payload",
-        payload: bestMovesPayload(await request([]), ["d4"], ["d2d4"], 34),
-    });
-    await expect(panel.getByRole("button", { name: "d4", exact: true })).toBeVisible();
-    await tabToBoard(page);
-    await page.keyboard.press("Space");
-    await expect(
-        page.getByRole("gridcell", { name: "e2, White Pawn, move source selected", exact: true }),
-    ).toHaveCount(1);
-    await expect(current).toHaveCount(0);
-    await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("Enter");
-    await expect(current).toHaveText("e4");
-    await expect(page.locator('[data-notation-current="true"]')).toHaveCount(1);
 });
 
 test("Space on the engine button plays a current move and suppresses its native activation", async ({
