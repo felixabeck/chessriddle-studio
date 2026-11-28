@@ -30689,7 +30689,7 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 
 ### Scheduled frontend mutation sweep red on master: four survivors in the stored scoresheet-layout schema
 
-* **ID:** f-20261128-14 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261128-14 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** build-coach-1-own-games (Claude Code session de34775a-af8a-48d8-83aa-63f2aef7848b)
 * **Impact class:** behaviour
 * **CI run:** 46135935870
@@ -30701,3 +30701,7 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Fix:** add the two boundary reads to `tabStorage.test.ts` and drop the redundant per-block page maximum, leaving the layout refine as the one page bound.
 * **Proof:** the new tests fail under each surviving mutant applied by hand; related Vitest green.
 * **Found by:** Claude Code, coach-1-own-games build, 2026-11-28
+* **Handled (2026-11-28, Claude Code, coach-1-own-games build):** commit `b281d4218`. Two boundary reads (a block ending exactly at MAX_SCORESHEET_MOVE_NUMBER kept, one past it dropped; a layout with one page inside and one outside its photos dropped alone) plus negative and fractional pages in `tabStorage.test.ts`; the per-block page maximum removed because the layout refine bounds every page by its photo list (`formatScoresheetPhotosTag` caps it at MAX_SCORESHEET_PHOTOS), which made that mutant equivalent. Each of the three killable survivors, applied by hand, turns `tabStorage.test.ts` red; removing `.min(0)` or `.int()` does too. agy lenses correctness, root-cause, tests, persisted-state (role sensitive) APPROVED.
+  * **Proof:** `agent-gate pnpm exec vitest run src/state/store/tabStorage.test.ts` 197 passed; `agent-gate pnpm exec vitest related --run --passWithNoTests src/state/store/tabStorage.ts src/state/store/tabStorage.test.ts` 8272 passed.
+* **Repair owner:** build-coach-1-own-games (Claude Code session de34775a) on tuxedo-felix, 2026-11-28T17:00:00Z
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"b3615414861b75d3a2aafd2985add11ca35ef61e5e1a7ac164dc114508d8c5bc","header_sha256":"65904c5d50d277ecc660b9bc3e4aafc2925994cd235cc3ac2444f437cc46221d","header_status":"handled","input_sha256":"f4a45f5ad067f261713d8deaee2be64672ae757a3db54d5edff5172a736c7cf4","kind":"mutation-receipt","operation":"2e15aae06eaca57c5cf77a719b1c7b17122f4148514287c025ad432c7fa100f8","options":{"section":null},"request_id_sha256":null,"results":["f-20261128-14"],"target":"f-20261128-14","v":1} -->
