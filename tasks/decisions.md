@@ -15811,3 +15811,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** It is a cache of computed results only; deleting it loses nothing the user wrote. Reversal path: delete the root and the module; nothing else refers to it.
 * **Decided by:** Agent (plan author, Fable session) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e8ebf1653540df8cb8d2befc180e5b635e866289b1f718eb63b8fb8781e51020","input_sha256":"3eea78a7bb541152ee4e0f8bd5fd5fbc000acc84439c2448367708f431ccc497","kind":"mutation-receipt","operation":"c374ec5182e8c4e3ffdc5bb831ecaa4eb64666e3a8ad3c13e28a2d883f8794b3","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-12"],"target":"decisions-ledger","v":1} -->
+
+### d-20261128-13 — Where are the user's own player names and marked game sources kept?
+
+* **Question:** Studio needs to know which games are the user's own when no account is connected. Where are hand-entered names and marked sources stored?
+* **Governs:** -
+* **Chosen:** D2: one hydrated, schema-validated renderer preference (`own-games-identity`, up to 16 names and 64 marked sources), next to the accounts and every other preference.
+* **Rejected:** A native table (no native consumer needs it in step 1).
+* **Reason:** Accounts and all other preferences already live in the renderer. Reversal path: migrate the preference into a native store and read it through a command.
+* **Decided by:** Agent (plan author) under Felix's delegation (MANDATE 8), built by Claude Code, build run coach-1-own-games. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"cc2ea53027fff6ee23d03bc7e486e366272e391ebd0a55ee02babf6c9f9ca123","input_sha256":"3d1224efa3ffa5282cf89d44325a192efd7605f326dcd9118f1f1883b1d97dfc","kind":"mutation-receipt","operation":"b129024a3969c84746fb841aee6fcdcd49e920fe760bf10a2a887191f56306b9","options":{"section":null},"request_id_sha256":null,"results":["d-20261128-13"],"target":"decisions-ledger","v":1} -->
