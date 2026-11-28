@@ -281,6 +281,21 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
         },
         {
+            name: "board-focus",
+            testMatch: /board-focus\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+        },
+        {
+            // Felix's desktop app renders in WebKitGTK, where a click also focuses buttons.
+            name: "board-focus-webkit",
+            testMatch: /board-focus\.spec\.ts/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1440, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "board-keyboard",
             testMatch: /board-keyboard\.spec\.ts/,
             use: { ...chromium, viewport: { width: 800, height: 720 }, colorScheme: "dark" },

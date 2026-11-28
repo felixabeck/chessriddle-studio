@@ -1090,6 +1090,18 @@ export async function drawMark(page: Page, board: Locator, from: string, to = fr
     await dragBoard(page, board, from, to, "right");
 }
 
+/**
+ * Focuses `locator` the way a keyboard user reaches it. The app hands focus that a pointer
+ * action left on a control back to the shown board (src/utils/boardFocus.ts); a Tab keydown
+ * first enters its focus-navigation mode, as pressing Tab does, without moving focus.
+ */
+export async function focusByKeyboard(locator: Locator) {
+    await locator.page().evaluate(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    });
+    await locator.focus();
+}
+
 export async function playBoardMove(page: Page, board: Locator, from: string, to: string) {
     const interactiveBoard = board.and(page.locator(".cg-wrap.manipulable cg-board"));
     for (const square of [from, to]) {

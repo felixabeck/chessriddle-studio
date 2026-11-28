@@ -21,6 +21,7 @@ import {
   INITIAL_BACKGROUND_REVIEW_STATE,
 } from "@/state/atoms/backgroundReviewState";
 import { boardTabId, boardTabPanelId } from "./boardTabDom";
+import { installBoardFocusReturn } from "@/utils/boardFocus";
 import classes from "./NavigationRow.module.css";
 import { buildInAppMenuItems, type MenuAction } from "@/routes/-appMenu";
 import { TabCommandsProvider, useTabCommands } from "./TabCommands";
@@ -635,6 +636,98 @@ test("focus dropped to the body moves to the newly active tab", async () => {
     store.set(activeTabAtom, "next");
   });
   expect(document.activeElement).toBe(tabs()[1]);
+});
+
+/** Drops focus to the body the way closing the focused tab does. */
+function dropFocusToBody() {
+  const first = tabs()[0]!;
+  first.focus();
+  first.blur();
+  expect(document.activeElement).toBe(document.body);
+}
+
+function mountBoardPanel(tabId: string) {
+  const panel = document.createElement("div");
+  panel.id = boardTabPanelId(tabId);
+  const board = document.createElement("div");
+  board.tabIndex = -1;
+  board.setAttribute("data-board-focus-target", "");
+  panel.append(board);
+  document.body.append(panel);
+  return { panel, board };
+}
+
+test("focus dropped to the body moves to the newly active tab's mounted board", async () => {
+  await renderRow({ path: "/" });
+  const { panel, board } = mountBoardPanel("next");
+  try {
+    dropFocusToBody();
+    await act(async () => {
+      store.set(activeTabAtom, "next");
+    });
+    expect(document.activeElement).toBe(board);
+  } finally {
+    panel.remove();
+  }
+});
+
+test("focus dropped to the body stays there while the active analysis or play board mounts", async () => {
+  for (const type of ["analysis", "play"] as const) {
+    store.set(tabsAtom, [
+      { value: "current", name: "Current", type: "new", gameOrigin: { kind: "none" } },
+      { value: type, name: "Board", type, gameOrigin: { kind: "none" } },
+    ]);
+    store.set(activeTabAtom, "current");
+    await renderRow({ path: "/" });
+    dropFocusToBody();
+    await act(async () => {
+      store.set(activeTabAtom, type);
+    });
+    // The board claims focus itself when it mounts (Board.tsx scheduleBoardFocusCheck).
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => root?.unmount());
+    host?.remove();
+    root = undefined;
+  }
+});
+
+test("focus dropped to the body moves to the tab off the boards page and for puzzles", async () => {
+  for (const [path, type] of [
+    ["/library", "analysis"],
+    ["/", "puzzles"],
+  ] as const) {
+    store.set(tabsAtom, [
+      { value: "current", name: "Current", type: "new", gameOrigin: { kind: "none" } },
+      { value: "target", name: "Target", type, gameOrigin: { kind: "none" } },
+    ]);
+    store.set(activeTabAtom, "current");
+    await renderRow({ path });
+    dropFocusToBody();
+    await act(async () => {
+      store.set(activeTabAtom, "target");
+    });
+    expect(document.activeElement).toBe(tabs()[1]);
+    await act(async () => root?.unmount());
+    host?.remove();
+    root = undefined;
+  }
+});
+
+test("in Tab-key navigation, focus dropped to the body moves to the tab even with a board", async () => {
+  const uninstall = installBoardFocusReturn();
+  const { panel } = mountBoardPanel("next");
+  try {
+    await renderRow({ path: "/" });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    dropFocusToBody();
+    await act(async () => {
+      store.set(activeTabAtom, "next");
+    });
+    expect(document.activeElement).toBe(tabs()[1]);
+  } finally {
+    panel.remove();
+    uninstall();
+  }
 });
 
 test("focus dropped to the body after the row mounts with focus elsewhere moves to the tab", async () => {

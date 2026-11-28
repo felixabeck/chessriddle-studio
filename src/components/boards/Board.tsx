@@ -68,6 +68,7 @@ import {
   positionFromFen,
   translateChessopsError,
 } from "@/utils/chessops";
+import { scheduleBoardFocusCheck } from "@/utils/boardFocus";
 import { backgroundHotkeyOptions, boardFocusTarget } from "@/utils/keyboardOwnership";
 import ShowMaterial from "../common/ShowMaterial";
 import { TreeStateContext, useVariationChooser } from "@/components/common/TreeStateContext";
@@ -183,6 +184,9 @@ function Board({
     fen: currentNode.fen,
     summaryCreatedAt,
   });
+
+  // A board that mounts after a tab switch or route change takes keyboard focus from the clicked tab.
+  useEffect(() => scheduleBoardFocusCheck(), []);
 
   useEffect(() => {
     if (reviewFocus !== null && !reviewFocusMatches) {

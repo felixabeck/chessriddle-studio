@@ -1,4 +1,5 @@
 import {
+    focusByKeyboard,
     contrastRatio,
     databaseCommands,
     expect,
@@ -5352,7 +5353,7 @@ test("database-files: board explorer split view shows notation, divider resize, 
     expect(afterDragValue).toBeLessThan(beforeValue);
     expect((await stats.boundingBox())!.height).toBeLessThan(beforeBox.height - 30);
 
-    await separator.focus();
+    await focusByKeyboard(separator);
     await page.keyboard.press("ArrowDown");
     await expect(separator).toHaveAttribute("aria-valuenow", String(afterDragValue + 1));
     const storedAfterKey = await page.evaluate(() => localStorage.getItem("explorer-stats-height"));
@@ -5391,7 +5392,7 @@ test("database-files: board explorer split view shows notation, divider resize, 
         panelBox.y + panelBox.height + 1,
     );
 
-    await shortSep.focus();
+    await focusByKeyboard(shortSep);
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("ArrowDown");
     expect(await page.evaluate(() => localStorage.getItem("explorer-stats-height"))).toBe(

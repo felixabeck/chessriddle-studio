@@ -70,6 +70,7 @@
           "src/utils/analysisLineMemory.ts",
           "src/utils/analysisSearch.ts",
           "src/utils/annotation.ts",
+          "src/utils/boardFocus.ts",
           "src/utils/chess.ts",
           "src/utils/chessops.ts",
           "src/utils/clock.ts",
@@ -91,6 +92,7 @@
           "src/utils/repertoireImport.ts",
           "src/utils/score.ts",
           "src/utils/scoresheet.ts",
+          "src/utils/textField.ts",
           "src/utils/timeControl.ts",
           "src/utils/treeReducer.ts"
         ]

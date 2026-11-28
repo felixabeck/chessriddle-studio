@@ -48,9 +48,14 @@ export function boardTabId(tabId: string): string {
     return `board-tab-${tabId}`;
 }
 
+const BOARD_TAB_PANEL_ID_PREFIX = "board-tab-panel-";
+
 export function boardTabPanelId(tabId: string): string {
-    return `board-tab-panel-${tabId}`;
+    return `${BOARD_TAB_PANEL_ID_PREFIX}${tabId}`;
 }
+
+/** Matches the shown workspace tab's panel; BoardsPage mounts only the active tab's panel. */
+export const BOARD_TAB_PANEL_SELECTOR = `[id^="${BOARD_TAB_PANEL_ID_PREFIX}"]`;
 
 const MIDDLE_MOUSE_BUTTON = 1;
 

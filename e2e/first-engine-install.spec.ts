@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import catalog from "../src/catalogs/engines.json" with { type: "json" };
 import { serializeStorageValue } from "../src/state/store/debouncedStorage";
 import {
+    focusByKeyboard,
     assertButtonGlyphsUnclipped,
     assertNothingClipped,
     assertPageNotClipped,
@@ -192,7 +193,7 @@ test("automatic install stays visible across routes, cancels, and never starts a
     await assertPageNotClipped(page);
     await expect(page.getByRole("tab", { name: "Engines", exact: true })).toHaveCount(0);
     await expect(analysisTab).toHaveAttribute("aria-selected", "true");
-    await analysisTab.focus();
+    await focusByKeyboard(analysisTab);
     await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("tab", { name: "Report", exact: true })).toBeFocused();
     await analysisTab.click();

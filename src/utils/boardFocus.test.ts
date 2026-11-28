@@ -1,0 +1,217 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+    installBoardFocusReturn,
+    isFocusNavigationMode,
+    scheduleBoardFocusCheck,
+    shouldReturnFocusToBoard,
+    shownBoardFocusTarget,
+} from "./boardFocus";
+
+let uninstall: (() => void) | null = null;
+
+beforeEach(() => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `
+        <div role="tabpanel" id="board-tab-panel-tab-a">
+            <div role="group" tabindex="-1" data-board-focus-target>
+                <button id="inside-board">promotion</button>
+            </div>
+            <div role="tablist"><button role="tab" id="panel-tab">Annotate</button></div>
+            <button id="toolbar">Flip</button>
+            <div role="slider" tabindex="0" id="slider"></div>
+            <button id="accordion" aria-expanded="true">Games</button>
+            <button id="menu-trigger" aria-haspopup="menu" aria-expanded="true">Menu</button>
+            <input id="move-input" />
+            <div contenteditable="true" id="comment"></div>
+        </div>
+        <div role="menu"><button id="menu-item" role="menuitem">Item</button></div>
+    `;
+    uninstall = installBoardFocusReturn();
+});
+
+afterEach(() => {
+    uninstall?.();
+    uninstall = null;
+    document.body.replaceChildren();
+    vi.useRealTimers();
+});
+
+const board = () => document.querySelector<HTMLElement>("[data-board-focus-target]")!;
+const byId = (id: string) => document.getElementById(id)!;
+
+function pointerPress(element: Element) {
+    element.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    (element as HTMLElement).focus();
+    element.dispatchEvent(new Event("pointerup", { bubbles: true }));
+}
+
+test("the target is the board inside the shown workspace tab panel only", () => {
+    expect(shownBoardFocusTarget()).toBe(board());
+    byId("board-tab-panel-tab-a").removeAttribute("id");
+    expect(shownBoardFocusTarget()).toBeNull();
+});
+
+test.each([
+    ["panel-tab", true],
+    ["toolbar", true],
+    ["slider", true],
+    // An expanded accordion control has no popup, so it gives focus back.
+    ["accordion", true],
+    ["menu-trigger", false],
+    ["move-input", false],
+    ["comment", false],
+    ["menu-item", false],
+    ["inside-board", false],
+] as const)("focus on #%s returns to the board: %s", (id, expected) => {
+    expect(shouldReturnFocusToBoard(byId(id), board())).toBe(expected);
+});
+
+test("body and a missing active element return to the board", () => {
+    expect(shouldReturnFocusToBoard(document.body, board())).toBe(true);
+    expect(shouldReturnFocusToBoard(document.documentElement, board())).toBe(true);
+    expect(shouldReturnFocusToBoard(null, board())).toBe(true);
+});
+
+test("a shown modal dialog keeps focus inside it and where a click dropped it to the body", () => {
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.innerHTML = '<p id="dialog-title">Rename</p><button id="dialog-button">OK</button>';
+    document.body.append(dialog);
+    expect(shouldReturnFocusToBoard(byId("dialog-button"), board())).toBe(false);
+    expect(shouldReturnFocusToBoard(document.body, board())).toBe(false);
+    // Mantine traps focus inside an open modal; focus outside it is a closing dialog returning
+    // focus to its trigger while its exit transition still shows it, which hands on to the board.
+    expect(shouldReturnFocusToBoard(byId("toolbar"), board())).toBe(true);
+
+    byId("dialog-title").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    (document.activeElement as HTMLElement | null)?.blur();
+    byId("dialog-title").dispatchEvent(new Event("pointerup", { bubbles: true }));
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(document.body);
+
+    dialog.remove();
+    expect(shouldReturnFocusToBoard(document.body, board())).toBe(true);
+});
+
+test("a pointer click on a panel tab hands focus to the board after the task", () => {
+    pointerPress(byId("panel-tab"));
+    expect(document.activeElement).toBe(byId("panel-tab"));
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(board());
+});
+
+test("a text field and an open popup keep focus after a pointer click", () => {
+    for (const id of ["move-input", "comment", "menu-item"]) {
+        pointerPress(byId(id));
+        vi.runAllTimers();
+        expect(document.activeElement).toBe(byId(id));
+    }
+});
+
+test("no check runs while a pointer is pressed; its release runs it", () => {
+    byId("slider").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    byId("slider").focus();
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(byId("slider"));
+    byId("slider").dispatchEvent(new Event("pointerup", { bubbles: true }));
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(board());
+});
+
+test.each(["pointercancel", "blur"] as const)("%s ends a press like pointerup", (type) => {
+    byId("toolbar").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    byId("toolbar").focus();
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(byId("toolbar"));
+    if (type === "blur") window.dispatchEvent(new FocusEvent("blur"));
+    else byId("toolbar").dispatchEvent(new Event("pointercancel", { bubbles: true }));
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(board());
+});
+
+test("an element blur during a press does not end the press", () => {
+    byId("slider").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    byId("toolbar").focus();
+    byId("slider").focus(); // blurs the toolbar: a FocusEvent whose target is a node
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(byId("slider"));
+    byId("slider").dispatchEvent(new Event("pointerup", { bubbles: true }));
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(board());
+});
+
+test("a late programmatic refocus after a pointer action is corrected when it lands", () => {
+    pointerPress(byId("toolbar"));
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(board());
+    // e.g. a menu that restores focus to its trigger on a later timer
+    byId("panel-tab").focus();
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(board());
+});
+
+test("Tab and keyboard activation enter focus-navigation mode; a pointer press leaves it", () => {
+    expect(isFocusNavigationMode()).toBe(false);
+    byId("panel-tab").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    expect(isFocusNavigationMode()).toBe(true);
+    byId("panel-tab").focus();
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(byId("panel-tab"));
+
+    byId("toolbar").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(isFocusNavigationMode()).toBe(false);
+
+    byId("toolbar").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(isFocusNavigationMode()).toBe(true);
+    byId("toolbar").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    byId("toolbar").dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    expect(isFocusNavigationMode()).toBe(true);
+});
+
+test("Enter or Space in a text field, on the board or on the body is not keyboard activation", () => {
+    for (const element of [
+        byId("move-input"),
+        byId("comment"),
+        board(),
+        document.body,
+        document.documentElement,
+    ]) {
+        element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        element.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    }
+    expect(isFocusNavigationMode()).toBe(false);
+});
+
+test("a stopped pointerdown still clears focus-navigation mode (capture phase)", () => {
+    byId("toolbar").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    byId("toolbar").addEventListener("pointerdown", (event) => event.stopPropagation());
+    byId("toolbar").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(isFocusNavigationMode()).toBe(false);
+});
+
+test("a board mount claim takes focus from a control and leaves it without a board", () => {
+    byId("toolbar").focus();
+    scheduleBoardFocusCheck();
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(board());
+
+    byId("board-tab-panel-tab-a").removeAttribute("id");
+    byId("toolbar").focus();
+    scheduleBoardFocusCheck();
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(byId("toolbar"));
+});
+
+test("cleanup removes every listener, cancels a pending check and resets the mode", () => {
+    byId("toolbar").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    byId("toolbar").focus();
+    uninstall!();
+    uninstall = null;
+    expect(isFocusNavigationMode()).toBe(false);
+    pointerPress(byId("panel-tab"));
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(byId("panel-tab"));
+    byId("toolbar").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    expect(isFocusNavigationMode()).toBe(false);
+});

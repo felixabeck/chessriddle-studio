@@ -1,0 +1,129 @@
+import { BOARD_TAB_PANEL_SELECTOR } from "@/components/tabs/boardTabDom";
+import { BOARD_FOCUS_TARGET_SELECTOR } from "@/utils/keyboardOwnership";
+import { isTextField } from "@/utils/textField";
+
+/**
+ * Keyboard focus belongs to the shown workspace board unless the user navigates by the Tab key.
+ *
+ * A pointer click focuses the clicked control, and a focused Mantine tab, slider or workspace tab
+ * then swallows the arrow keys. After every pointer gesture, every focus change and every board
+ * mount, focus that sits on such a control moves to the board, whose keys reach the document's
+ * move hotkeys. Text fields, dialogs and open popups keep their focus.
+ */
+
+/** Focus inside these keeps its keyboard: menus, lists, dialogs and Mantine dropdowns. */
+const OPEN_POPUP_SELECTOR = [
+    '[aria-modal="true"]',
+    '[role="menu"]',
+    '[role="listbox"]',
+    '[role="dialog"]',
+    ".mantine-Popover-dropdown",
+    ".mantine-Menu-dropdown",
+    ".mantine-Combobox-dropdown",
+].join(", ");
+/** A trigger whose popup is open keeps focus; an expanded accordion control does not. */
+const EXPANDED_POPUP_TRIGGER_SELECTOR =
+    '[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]';
+
+let focusNavigation = false;
+let pointerDown = false;
+let pendingCheck: number | null = null;
+
+/** True after a Tab or keyboard activation, until the next pointer press. */
+export function isFocusNavigationMode(): boolean {
+    return focusNavigation;
+}
+
+/** The board container of the shown workspace tab, if that tab has one. */
+export function shownBoardFocusTarget(): HTMLElement | null {
+    return document.querySelector<HTMLElement>(
+        `${BOARD_TAB_PANEL_SELECTOR} ${BOARD_FOCUS_TARGET_SELECTOR}`,
+    );
+}
+
+function isPageRoot(element: Element): boolean {
+    return element === document.body || element === document.documentElement;
+}
+
+/** Whether focus on `active` should move to `board`. */
+export function shouldReturnFocusToBoard(active: Element | null, board: Element): boolean {
+    if (active === null || isPageRoot(active)) {
+        // Focus on the page root while a modal dialog is shown fell out of it (a click on its
+        // non-focusable content); the dialog keeps the keyboard. A dialog that is closing and
+        // leaves focus on the body needs no move: keys on the body reach the move hotkeys.
+        return document.querySelector('[aria-modal="true"]') === null;
+    }
+    if (board.contains(active)) return false;
+    if (isTextField(active)) return false;
+    if (active.closest(OPEN_POPUP_SELECTOR)) return false;
+    return !active.matches(EXPANDED_POPUP_TRIGGER_SELECTOR);
+}
+
+function returnFocusToBoard() {
+    pendingCheck = null;
+    if (focusNavigation || pointerDown) return;
+    const board = shownBoardFocusTarget();
+    if (board && shouldReturnFocusToBoard(document.activeElement, board)) {
+        board.focus({ preventScroll: true });
+    }
+}
+
+/**
+ * Checks focus after the current task, so a click's handlers, React's commit and Mantine's own
+ * focus moves have run. A check while a pointer is pressed waits for that pointer's release.
+ */
+export function scheduleBoardFocusCheck(): void {
+    if (pendingCheck !== null) return;
+    pendingCheck = window.setTimeout(returnFocusToBoard, 0);
+}
+
+function isKeyboardActivation(event: KeyboardEvent): boolean {
+    if (event.key !== "Enter" && event.key !== " ") return false;
+    const target = event.target;
+    if (!(target instanceof Element) || isPageRoot(target)) return false;
+    if (target.closest(BOARD_FOCUS_TARGET_SELECTOR)) return false;
+    return !isTextField(target);
+}
+
+/**
+ * Installs the window listeners for the app's lifetime. Capture phase, so a widget's
+ * stopPropagation cannot hide a pointer press or a Tab. Returns the cleanup.
+ */
+export function installBoardFocusReturn(): () => void {
+    const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === "Tab" || isKeyboardActivation(event)) focusNavigation = true;
+    };
+    const onPointerDown = () => {
+        focusNavigation = false;
+        pointerDown = true;
+    };
+    const onPointerEnd = () => {
+        pointerDown = false;
+        scheduleBoardFocusCheck();
+    };
+    // A titlebar drag or a lost window can end a press without pointerup. Element blurs reach
+    // this capture listener too; only the window's own blur has no node as its target.
+    const onWindowBlur = (event: FocusEvent) => {
+        if (!(event.target instanceof Node)) onPointerEnd();
+    };
+    const listeners = [
+        ["keydown", onKeyDown],
+        ["pointerdown", onPointerDown],
+        ["pointerup", onPointerEnd],
+        ["pointercancel", onPointerEnd],
+        ["focusin", scheduleBoardFocusCheck],
+        ["blur", onWindowBlur],
+    ] as const;
+    for (const [type, listener] of listeners) {
+        window.addEventListener(type, listener as EventListener, true);
+    }
+    return () => {
+        for (const [type, listener] of listeners) {
+            window.removeEventListener(type, listener as EventListener, true);
+        }
+        if (pendingCheck !== null) window.clearTimeout(pendingCheck);
+        pendingCheck = null;
+        focusNavigation = false;
+        pointerDown = false;
+    };
+}

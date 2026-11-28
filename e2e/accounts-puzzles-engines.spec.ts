@@ -361,7 +361,8 @@ for (const layout of ["desktop", "narrow"] as const) {
         await expect(picker).toBeVisible();
         await page.keyboard.press("Escape");
         await expect(picker).toBeHidden();
-        await expect(selectEngines).toBeFocused();
+        // The popover returns focus to its trigger; after a pointer open the board takes it.
+        await expect(page.getByRole("group", { name: /^Chessboard, / })).toBeFocused();
         await selectEngines.click();
         await expect(picker).toBeVisible();
         await expect

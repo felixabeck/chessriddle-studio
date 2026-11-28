@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   showPageTab: vi.fn(),
   firedByNativeMenu: vi.fn((_action: string) => false),
+  uninstallBoardFocusReturn: vi.fn(),
+  installBoardFocusReturn: vi.fn(),
 }));
 vi.mock("@/components/boards/boardCommands", () => ({
   requestBoardCommand: mocks.requestBoardCommand,
@@ -91,6 +93,7 @@ vi.mock("@/platform/tauri", () => ({
   },
   tauriSubscriptions: { windowFocus: mocks.windowFocus },
 }));
+vi.mock("@/utils/boardFocus", () => ({ installBoardFocusReturn: mocks.installBoardFocusReturn }));
 vi.mock("@/components/About", () => ({ default: () => null }));
 vi.mock("@/components/library/ChessBaseGuide", () => ({ default: () => null }));
 vi.mock("@/components/feedback/LazyFeedbackModal", () => ({
@@ -244,6 +247,8 @@ beforeEach(() => {
   mocks.navigate.mockReset().mockResolvedValue(undefined);
   mocks.showPageTab.mockReset().mockResolvedValue(undefined);
   mocks.firedByNativeMenu.mockReset().mockReturnValue(false);
+  mocks.uninstallBoardFocusReturn.mockReset();
+  mocks.installBoardFocusReturn.mockReset().mockReturnValue(mocks.uninstallBoardFocusReturn);
 });
 
 test.each([{ name: "OPEN_FILE", key: "o", action: mocks.pickPgnFile }])(
@@ -323,6 +328,20 @@ test("the root shell is the one owner of incoming game links", async () => {
   expect(mocks.useIncomingGameLinks).toHaveBeenCalled();
   expect(host.querySelector("[data-testid='tab-commands-owner']")).not.toBeNull();
   await act(async () => root.unmount());
+  host.remove();
+});
+
+test("the root installs the board focus return once and removes it on unmount", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root: Root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  await act(async () => root.render(<RootLayout />));
+  await act(async () => root.render(<RootLayout />));
+  expect(mocks.installBoardFocusReturn).toHaveBeenCalledOnce();
+  expect(mocks.uninstallBoardFocusReturn).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
+  expect(mocks.uninstallBoardFocusReturn).toHaveBeenCalledOnce();
   host.remove();
 });
 

@@ -1,4 +1,5 @@
 import {
+    focusByKeyboard,
     expect,
     test,
     playBoardMove,
@@ -84,6 +85,7 @@ test("Space on the engine button plays a current move and suppresses its native 
     });
     await expect(panel.getByRole("button", { name: "e4", exact: true })).toBeVisible();
     const toggle = panel.getByRole("button", { name: "Disable engine", exact: true });
+    await focusByKeyboard(toggle);
     await expect(toggle).toBeFocused();
     await page.keyboard.press("Space");
     await expect(current).toHaveText("e4");
@@ -93,7 +95,9 @@ test("Space on the engine button plays a current move and suppresses its native 
 
 test("Space without lines preserves the engine button's native activation", async ({ page }) => {
     const { panel, current } = await setup(page);
-    await expect(panel.getByRole("button", { name: "Disable engine", exact: true })).toBeFocused();
+    const toggle = panel.getByRole("button", { name: "Disable engine", exact: true });
+    await focusByKeyboard(toggle);
+    await expect(toggle).toBeFocused();
     await page.keyboard.press("Space");
     await expect(panel.getByRole("button", { name: "Enable engine", exact: true })).toHaveAttribute(
         "aria-pressed",

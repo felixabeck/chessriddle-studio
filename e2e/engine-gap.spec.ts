@@ -1,4 +1,5 @@
 import {
+    focusByKeyboard,
     contrastRatio,
     expect,
     test,
@@ -216,7 +217,7 @@ test("notation-focus: arrow keys after a pointer click leave no focus ring on th
 
     // Keyboard activation keeps its focus ring on the activated move. This guards the
     // pointer-only condition: a blur on every activation would turn this red.
-    await move("Bc4").focus();
+    await focusByKeyboard(move("Bc4"));
     await page.keyboard.press("Enter");
     await expect(current).toHaveText("Bc4");
     await expect(focusRings).toHaveCount(1);
@@ -866,12 +867,13 @@ test("engine-gap: engine cards pull out by drag and grip menu, support two windo
     await page.mouse.move(0, 0);
     await assertAccessible();
 
-    // × returns win2 back into the Engines panel and restores focus to its card grip.
+    // × returns win2 back into the Engines panel. A pointer return hands keyboard focus to the
+    // board (the grip restoration stays for keyboard users).
     await win2.getByRole("button", { name: "Return to the Engines panel", exact: true }).click();
     await expect(win2).toHaveCount(0);
     await expect(page.locator('[data-engine-card-id="e2e-engine-2"]')).toBeVisible();
     await expect(page.getByTestId("all-engines-pulled-out")).toHaveCount(0);
-    await expect(page.locator('[data-arrange-grip="engine:e2e-engine-2"]')).toBeFocused();
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toBeFocused();
 
     // Dragging win1 back onto the tab strip returns it to the Engines panel.
     const win1GripBox = (await win1

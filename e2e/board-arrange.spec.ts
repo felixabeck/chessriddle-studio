@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import {
+    focusByKeyboard,
     dragMosaicDivider,
     expect,
     goToSettings,
@@ -340,7 +341,7 @@ test("board-arrange: keyboard placing, aria-modal hotkey suppression, fit rule, 
     const dbArea = page.locator('[data-panel-area="database"]');
 
     // Open tab strip grip menu by keyboard and choose "Show Database as its own area".
-    await stripGrip.focus();
+    await focusByKeyboard(stripGrip);
     await page.keyboard.press("Enter");
     const showDatabase = page.getByRole("menuitem", { name: "Show Database as its own area" });
     await expect(showDatabase).toBeVisible();
@@ -355,7 +356,7 @@ test("board-arrange: keyboard placing, aria-modal hotkey suppression, fit rule, 
         name: "Below the board",
         exact: true,
     });
-    await belowBoardBtn.focus();
+    await focusByKeyboard(belowBoardBtn);
     await page.keyboard.press("Enter");
     await expect(placingDialog).toHaveCount(0);
     await expect(dbArea).toBeVisible();
@@ -363,10 +364,13 @@ test("board-arrange: keyboard placing, aria-modal hotkey suppression, fit rule, 
 
     // Move notation beside tabs by keyboard via notation grip.
     const notationGrip = page.locator('[data-arrange-grip="bottomRight"]');
-    await notationGrip.focus();
+    await focusByKeyboard(notationGrip);
     await page.keyboard.press("Enter");
     await expect(placingDialog).toBeVisible();
-    await placingDialog.getByRole("button", { name: "Left of the tabs", exact: true }).click();
+    await focusByKeyboard(
+        placingDialog.getByRole("button", { name: "Left of the tabs", exact: true }),
+    );
+    await page.keyboard.press("Enter");
     await expect(placingDialog).toHaveCount(0);
     await expect(notationGrip).toBeFocused();
 
@@ -390,10 +394,13 @@ test("board-arrange: keyboard placing, aria-modal hotkey suppression, fit rule, 
     // Return Database by keyboard ("Back into the tabs"), verify focus and selection on Database tab.
     await page.setViewportSize({ width: 1440, height: 900 });
     const dbGrip = page.locator('[data-arrange-grip="database"]');
-    await dbGrip.focus();
+    await focusByKeyboard(dbGrip);
     await page.keyboard.press("Enter");
     await expect(placingDialog).toBeVisible();
-    await placingDialog.getByRole("button", { name: "Back into the tabs", exact: true }).click();
+    await focusByKeyboard(
+        placingDialog.getByRole("button", { name: "Back into the tabs", exact: true }),
+    );
+    await page.keyboard.press("Enter");
     await expect(placingDialog).toHaveCount(0);
     await expect(dbArea).toHaveCount(0);
     const dbTab = page.getByRole("tab", { name: "Database", exact: true });
@@ -413,7 +420,7 @@ test("board-arrange: keyboard placing, aria-modal hotkey suppression, fit rule, 
         boardBox.y + boardBox.height * (4.5 / 8),
     );
     await expect(page.locator('[data-notation-current="true"]')).toContainText("e4");
-    await notationGrip.focus();
+    await focusByKeyboard(notationGrip);
     await page.keyboard.press("Enter");
     await expect(placingDialog).toBeVisible();
     await page.keyboard.press("ArrowLeft");

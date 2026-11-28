@@ -63,6 +63,7 @@ import {
 } from "@/state/keybinds";
 import { pickPgnFile } from "@/utils/files";
 import { openFile } from "@/utils/openFile";
+import { installBoardFocusReturn } from "@/utils/boardFocus";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { createQuitTabSaver } from "@/state/quitSave";
 import type { WorkspaceSessionMirror } from "@/state/workspaceSession";
@@ -277,6 +278,8 @@ function RootShell() {
   const quitHostRef = useRef<QuitGateHost | null>(null);
 
   useEffect(() => startRootFileFreshnessPoll(() => jotaiStore.get(tabsAtom)), [jotaiStore]);
+  // After pointer clicks elsewhere, keyboard focus returns to the shown board for the move keys.
+  useEffect(() => installBoardFocusReturn(), []);
 
   const notifyQuitError = useCallback(
     (error: unknown) => {

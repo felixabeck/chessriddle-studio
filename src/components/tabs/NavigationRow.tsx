@@ -66,6 +66,7 @@ import { TabActionsMenu } from "./TabActionsMenu";
 import { useTabCommands } from "./TabCommands";
 import classes from "./NavigationRow.module.css";
 import { formatKeymap } from "@/utils/formatKeymap";
+import { isFocusNavigationMode, shownBoardFocusTarget } from "@/utils/boardFocus";
 
 const appWindow = getCurrentWebviewWindow();
 const COMPACT_NAVIGATION_ROW_WIDTH_EM = 48;
@@ -281,10 +282,24 @@ export default function NavigationRow({
     return () => document.removeEventListener("focusin", markFocusSeen);
   }, []);
 
-  // When closing a tab drops focus to the body, focus moves to the newly active tab. At startup
-  // it stays put: focusing the tab from code then draws the keyboard focus ring at every launch.
+  // When closing a tab drops focus to the body, the move keys go to the newly active tab's board;
+  // a board still mounting claims focus itself. Without a board, or while the user navigates with
+  // the Tab key, focus moves to the newly active tab. At startup it stays put: focusing the tab
+  // from code then draws the keyboard focus ring at every launch.
+  const activeTabType = tabs.find((tab) => tab.value === activeTab)?.type;
+  const boardWillMount = onBoards && (activeTabType === "analysis" || activeTabType === "play");
+  const boardWillMountRef = useRef(boardWillMount);
+  boardWillMountRef.current = boardWillMount;
   useEffect(() => {
     if (!focusSeen.current || document.activeElement !== document.body || !activeTab) return;
+    if (!isFocusNavigationMode()) {
+      const board = shownBoardFocusTarget();
+      if (board) {
+        board.focus({ preventScroll: true });
+        return;
+      }
+      if (boardWillMountRef.current) return;
+    }
     tabListRef.current?.querySelector<HTMLButtonElement>('[role="tab"][tabindex="0"]')?.focus();
   }, [activeTab, tabs.length]);
 

@@ -77,6 +77,8 @@ vi.mock("@/state/keybinds", async () => {
   };
 });
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const boardFocus = vi.hoisted(() => ({ scheduleBoardFocusCheck: vi.fn() }));
+vi.mock("@/utils/boardFocus", () => boardFocus);
 const boardConfig = vi.hoisted(() => ({ current: {} as any }));
 const nativeBoard = vi.hoisted(() => ({
   enabled: false,
@@ -422,6 +424,14 @@ test("a flipped board puts white on the top bar and its name opens white's FideI
   ]);
   await act(async () => fideInfo.mock.calls.at(-2)?.[0].setOpened(false));
   expect(fideInfo.mock.calls.slice(-2).map(([props]) => props.opened)).toEqual([false, false]);
+});
+
+test("a mounting board asks once to take keyboard focus from a clicked control", async () => {
+  boardFocus.scheduleBoardFocusCheck.mockClear();
+  const { rerender } = await render();
+  expect(boardFocus.scheduleBoardFocusCheck).toHaveBeenCalledOnce();
+  await rerender({ viewOnly: true });
+  expect(boardFocus.scheduleBoardFocusCheck).toHaveBeenCalledOnce();
 });
 
 test("the board is a named group focusable only from code, and handles no key itself", async () => {

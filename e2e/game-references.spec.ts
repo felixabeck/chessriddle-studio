@@ -1,4 +1,5 @@
 import {
+    focusByKeyboard,
     activeWorkspaceTab,
     databaseCommands,
     expect,
@@ -109,7 +110,7 @@ test("citations: formatted notation, keyboard choice and narrow missing guidance
     await expect(reference.locator("strong")).toHaveText("Beerdsen,T");
     await capture("citations-notation");
     await expect(page).toHaveScreenshot("citations-notation.png", { fullPage: true });
-    await reference.focus();
+    await focusByKeyboard(reference);
     await reference.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Find referenced game" });
     await expect(dialog.getByText("Beerdsen, Thomas – Bluebaum, Matthias")).toHaveCount(2);
@@ -119,7 +120,7 @@ test("citations: formatted notation, keyboard choice and narrow missing guidance
     await capture("citations-choice-320");
     await expect(page).toHaveScreenshot("citations-choice-320.png", { fullPage: true });
     const open = dialog.getByRole("button", { name: "Open game", exact: true }).last();
-    await open.focus();
+    await focusByKeyboard(open);
     await open.press("Enter");
     await expect
         .poll(async () => (await activeWorkspaceTab(page))?.gameOrigin)
