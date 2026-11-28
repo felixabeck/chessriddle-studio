@@ -530,6 +530,23 @@ export function NotebookSection({
     !isWholeNotebookEmpty &&
     !isSearchEmpty;
 
+  const renderEntryCard = (entry: NotebookEntry) => (
+    <NotebookEntryCard
+      key={entry.id}
+      entry={entry}
+      pending={pendingEntryId === entry.id}
+      onEdit={(item) => setDialogState({ opened: true, mode: "edit", entry: item })}
+      onToggleFocus={(item) =>
+        void runCardMutation(item.id, () => tauri.notebookSetPrincipleFocus(item.id, !item.inFocus))
+      }
+      onToggleArchived={(item) =>
+        void runCardMutation(item.id, () => tauri.notebookSetEntryArchived(item.id, !item.archived))
+      }
+      onRequestDelete={(item) => setDeleteTarget(item)}
+      onOpenLesson={(item) => void handleOpenLesson(item)}
+    />
+  );
+
   return (
     <Stack gap="md" className={classes.notebookSection} data-testid="coach-notebook-section">
       <Tabs
@@ -816,29 +833,7 @@ export function NotebookSection({
                           </Text>
                         )}
                       </Stack>
-                      <Stack gap="sm">
-                        {grouped.focused.map((entry) => (
-                          <NotebookEntryCard
-                            key={entry.id}
-                            entry={entry}
-                            pending={pendingEntryId === entry.id}
-                            onEdit={(item) =>
-                              setDialogState({ opened: true, mode: "edit", entry: item })
-                            }
-                            onToggleFocus={(item) =>
-                              void runCardMutation(item.id, () =>
-                                tauri.notebookSetPrincipleFocus(item.id, !item.inFocus),
-                              )
-                            }
-                            onToggleArchived={(item) =>
-                              void runCardMutation(item.id, () =>
-                                tauri.notebookSetEntryArchived(item.id, !item.archived),
-                              )
-                            }
-                            onRequestDelete={(item) => setDeleteTarget(item)}
-                          />
-                        ))}
-                      </Stack>
+                      <Stack gap="sm">{grouped.focused.map(renderEntryCard)}</Stack>
                     </Stack>
                   )}
 
@@ -855,30 +850,7 @@ export function NotebookSection({
                           {group.label}
                         </Title>
                       )}
-                      <Stack gap="sm">
-                        {group.entries.map((entry) => (
-                          <NotebookEntryCard
-                            key={entry.id}
-                            entry={entry}
-                            pending={pendingEntryId === entry.id}
-                            onEdit={(item) =>
-                              setDialogState({ opened: true, mode: "edit", entry: item })
-                            }
-                            onToggleFocus={(item) =>
-                              void runCardMutation(item.id, () =>
-                                tauri.notebookSetPrincipleFocus(item.id, !item.inFocus),
-                              )
-                            }
-                            onToggleArchived={(item) =>
-                              void runCardMutation(item.id, () =>
-                                tauri.notebookSetEntryArchived(item.id, !item.archived),
-                              )
-                            }
-                            onRequestDelete={(item) => setDeleteTarget(item)}
-                            onOpenLesson={(item) => void handleOpenLesson(item)}
-                          />
-                        ))}
-                      </Stack>
+                      <Stack gap="sm">{group.entries.map(renderEntryCard)}</Stack>
                     </Stack>
                   ))}
 

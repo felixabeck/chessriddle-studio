@@ -5,6 +5,7 @@ import type { BoardOrientation, NotebookEntry, NotebookEntryKind } from "@/bindi
 import { positionFromFen } from "@/utils/chessops";
 import { formatNumberedMove, numberMoves } from "@/utils/format";
 import {
+    createNode,
     defaultTree,
     type GameHeaders,
     getNodeAtPath,
@@ -460,18 +461,12 @@ export function buildLessonAnalysisTree(
         if (replay.ok) {
             let parent = tree.root;
             for (const step of replay.steps) {
-                const child: TreeNode = {
+                const child = createNode({
                     fen: step.fenAfter,
                     move: step.move,
                     san: step.san,
-                    children: [],
-                    score: null,
-                    depth: null,
                     halfMoves: parent.halfMoves + 1,
-                    shapes: [],
-                    nags: [],
-                    comment: "",
-                };
+                });
                 parent.children.push(child);
                 parent = child;
             }

@@ -1,7 +1,9 @@
-//! Coach notebook store (`coach/notebook.db3`, N1 & N2).
+//! Coach notebook store (`coach/notebook.db3`).
 //!
 //! Stores user-authored principles, lessons, and notes in a single descriptor-bound SQLite file
-//! inside the private app-owned `coach` root (`0o700` on Unix).
+//! inside the private app-owned `coach` root (`0o700` on Unix), with Markdown export, rotating
+//! daily backups before the first validated write of each local calendar day, and explicit
+//! user-driven recovery from a damaged file.
 //! Unlike the rebuildable review cache, nothing in this module ever removes, renames, or
 //! overwrites `notebook.db3` on its own: an unopenable or corrupt file puts the store in
 //! `Damaged` and a newer `user_version` puts it in `TooNew`, leaving the file byte-identical.
@@ -652,7 +654,7 @@ impl NotebookStore {
         let now = self.now_ms();
         let today = self.local_now().date();
 
-        self.run_db("set_entry_archived", move |open, _bounds, cancel| {
+        self.run_db("set_entry_archived", move |open, _max_entries, cancel| {
             let existing = fetch_entry_by_id(&open.connection, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             let next_focus = if archived { false } else { existing.in_focus };
@@ -713,7 +715,7 @@ impl NotebookStore {
         validate_id(&id)?;
         let today = self.local_now().date();
 
-        self.run_db("delete_entry", move |open, _bounds, cancel| {
+        self.run_db("delete_entry", move |open, _max_entries, cancel| {
             if fetch_entry_by_id(&open.connection, &id)?.is_none() {
                 return Err(StoreOpError::Domain(NotebookError::NotFound));
             }
@@ -793,7 +795,12 @@ impl NotebookStore {
                 };
                 let coach_dir = match open_coach_dir(app_data) {
                     Ok(dir) => dir,
-                    Err(_) => return Err(StoreRunError::Unavailable),
+                    Err(reason) => {
+                        log::warn!(
+                            "notebook: damaged_status could not open coach dir (category=coach_dir): {reason}"
+                        );
+                        return Err(StoreRunError::Storage);
+                    }
                 };
                 let restorable_backup_date = find_newest_valid_backup(&coach_dir)
                     .map_err(|reason| {
@@ -3703,6 +3710,29 @@ mod tests {
         assert!(!coach_dir
             .join("notebook.damaged-20261110-130000.db3")
             .exists());
+        assert_eq!(store.store.lock_inner().state, StoreLifecycle::Damaged);
+    }
+
+    #[tokio::test]
+    async fn damaged_status_answers_storage_when_coach_dir_cannot_be_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        fs::write(coach_dir.join("notebook.db3"), b"corrupt-main").unwrap();
+
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        assert_eq!(
+            store
+                .list_entries(default_query(NotebookEntryKind::Principle))
+                .await,
+            Err(NotebookError::Damaged)
+        );
+
+        // Replace `coach/` with a regular file so `open_coach_dir` fails on every platform.
+        fs::remove_dir_all(&coach_dir).unwrap();
+        fs::write(&coach_dir, b"blocks-coach-dir").unwrap();
+
+        assert_eq!(store.damaged_status().await, Err(NotebookError::Storage));
         assert_eq!(store.store.lock_inner().state, StoreLifecycle::Damaged);
     }
 

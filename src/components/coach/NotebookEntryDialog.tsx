@@ -216,32 +216,20 @@ export function NotebookEntryDialog({
 
     setSubmitting(true);
     try {
-      const normalizedGroup = group.trim() || null;
-      const normalizedSource = source.trim() || null;
+      const payload = {
+        title: title.trim(),
+        body,
+        group: group.trim() || null,
+        source: source.trim() || null,
+        inFocus: canToggleFocus ? inFocus : false,
+        positionFen: normalizedPositionFen,
+        orientation: normalizedOrientation,
+        lineSan: normalizedLineSan,
+      };
       const saved =
         mode === "edit" && entry
-          ? await tauri.notebookUpdateEntry({
-              id: entry.id,
-              title: title.trim(),
-              body,
-              group: normalizedGroup,
-              source: normalizedSource,
-              inFocus: canToggleFocus ? inFocus : false,
-              positionFen: normalizedPositionFen,
-              orientation: normalizedOrientation,
-              lineSan: normalizedLineSan,
-            })
-          : await tauri.notebookCreateEntry({
-              kind: effectiveKind,
-              title: title.trim(),
-              body,
-              group: normalizedGroup,
-              source: normalizedSource,
-              inFocus: canToggleFocus ? inFocus : false,
-              positionFen: normalizedPositionFen,
-              orientation: normalizedOrientation,
-              lineSan: normalizedLineSan,
-            });
+          ? await tauri.notebookUpdateEntry({ id: entry.id, ...payload })
+          : await tauri.notebookCreateEntry({ kind: effectiveKind, ...payload });
       onSaved(saved);
     } catch (error) {
       const code = notebookErrorCode(error);
