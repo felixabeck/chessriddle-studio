@@ -1404,6 +1404,7 @@ const fontScaleByProject: Record<string, number> = {
     "tree-recovery": 100,
     "notation-hierarchy-scaled": 200,
     "library-sync-narrow": 200,
+    "coach-page-scaled": 200,
 };
 
 const localeByProject: Record<string, string> = {
@@ -1443,6 +1444,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         review_cache_put_analysis: { result: null },
         review_cache_put_game_summary: { result: { reviewed: 0, failed: 0 } },
         review_cache_report_invalid: { result: null },
+        review_cache_query_reviewed_window: { result: { rows: [], cut: false } },
         revoke_legacy_lichess_token: { result: "revoked" },
         cancel_native_read: { result: null },
         reconcile_startup_path_owners: { result: null },

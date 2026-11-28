@@ -42,6 +42,7 @@
         "source": "frontend",
         "paths": [
           "src/components/boards/**",
+          "src/components/coach/**",
           "src/components/common/Comment.tsx",
           "src/components/common/CompleteMoveCell.tsx",
           "src/components/common/EvalChart.tsx",

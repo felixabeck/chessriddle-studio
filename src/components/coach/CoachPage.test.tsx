@@ -1,0 +1,947 @@
+import { MantineProvider } from "@mantine/core";
+import { createStore, Provider } from "jotai";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type {
+  CollectionDescriptor,
+  DatabaseHandle,
+  NormalizedGame,
+  ReviewedWindowResult,
+} from "@/bindings";
+import { ReviewCacheCommandError } from "@/platform/coach";
+import {
+  activeUserReportsAtom,
+  backgroundReviewPausedAtom,
+  backgroundReviewResumeAtom,
+  backgroundReviewSettingsAtom,
+  backgroundReviewStateAtom,
+  backgroundReviewTriggerAtom,
+  derivePreStartBackgroundReviewPhase,
+  enginesAtom,
+  INITIAL_BACKGROUND_REVIEW_STATE,
+  ownGamesIdentityAtom,
+  sessionsAtom,
+} from "@/state/atoms";
+import { installMatchMediaStub } from "@/tests/matchMedia";
+import { resolveGameSourceCatalog } from "@/utils/coach/gameSources";
+import {
+  computeGameContentId,
+  type ReviewedGameSummaryDocument,
+} from "@/utils/coach/reviewDocuments";
+import { coachInsightsFiltersAtom } from "./coachPageState";
+
+const mocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  showPageTab: vi.fn(),
+  notificationsShow: vi.fn(),
+  warnSafely: vi.fn(),
+  linkedCollectionsSupported: vi.fn(),
+  getDatabases: vi.fn(),
+  reviewCacheQueryReviewedWindow: vi.fn(),
+  reviewCacheReportInvalid: vi.fn(),
+  getDbGame: vi.fn(),
+  getGames: vi.fn(),
+  openDatabaseGame: vi.fn(),
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => mocks.navigate,
+}));
+
+vi.mock("@/components/tabs/TabCommands", () => ({
+  useTabCommands: () => ({ showPageTab: mocks.showPageTab }),
+}));
+
+vi.mock("@mantine/notifications", () => ({
+  notifications: { show: mocks.notificationsShow },
+}));
+
+vi.mock("@/platform/errors", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/platform/errors")>();
+  return {
+    ...actual,
+    warnSafely: mocks.warnSafely,
+  };
+});
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `${key}:${JSON.stringify(params)}` : key,
+  }),
+}));
+
+vi.mock("@/platform/tauri", () => ({
+  tauri: {
+    linkedCollectionsSupported: mocks.linkedCollectionsSupported,
+    reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
+    reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
+    getDbGame: mocks.getDbGame,
+    getGames: mocks.getGames,
+  },
+}));
+
+vi.mock("@/utils/db", () => ({
+  getDatabases: mocks.getDatabases,
+}));
+
+vi.mock("@/utils/databaseGame", () => ({
+  openDatabaseGame: mocks.openDatabaseGame,
+}));
+
+const { default: CoachPage } = await import("./CoachPage");
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+installMatchMediaStub();
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+const fakeDb = { id: "db-1" } as unknown as DatabaseHandle;
+const fakeColDb = { id: "col-db-1" } as unknown as DatabaseHandle;
+
+function makeSummary(
+  overrides: Partial<ReviewedGameSummaryDocument> = {},
+): ReviewedGameSummaryDocument {
+  return {
+    state: "reviewed",
+    rulesVersion: 1,
+    analysisKey: "a".repeat(64),
+    date: "2026.11.20",
+    dateKey: "20261120",
+    time: "12:00:00",
+    white: "Felix",
+    black: "Opponent",
+    userSide: "white",
+    result: "1-0",
+    timeControl: "300+0",
+    timeClass: "blitz",
+    plyCount: 40,
+    accuracy: 83.5,
+    phaseAccuracy: { opening: 90, middlegame: 80, endgame: 75 },
+    mistakesByKind: {
+      allowsMate: 0,
+      missesMate: 0,
+      losesMaterial: 1,
+      missesMaterial: 0,
+      missesWin: 0,
+      decisive: 0,
+      other: 0,
+    },
+    mistakesByPhase: { opening: 0, middlegame: 1, endgame: 0 },
+    clockedMoves: 20,
+    timeTroubleMoves: 2,
+    timeTroubleMistakes: 1,
+    repertoire: { status: "followed", lastPly: 10 },
+    ...overrides,
+  };
+}
+
+function makeNormalizedGame(overrides: Partial<NormalizedGame> = {}): NormalizedGame {
+  return {
+    id: 5,
+    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    event: "Casual",
+    event_id: 1,
+    site: "Local",
+    site_id: 1,
+    date: "2026.11.20",
+    time: "12:00:00",
+    round: "1",
+    white: "Felix",
+    white_id: 1,
+    white_elo: null,
+    black: "Opponent",
+    black_id: 2,
+    black_elo: null,
+    result: "1-0",
+    time_control: "300+0",
+    eco: "C20",
+    ply_count: 10,
+    moves: "1. e4 e5 2. Nf3 Nc6 1-0",
+    ...overrides,
+  };
+}
+
+let host: HTMLDivElement;
+let root: Root;
+
+function createTestStore() {
+  const store = createStore();
+  store.set(sessionsAtom, []);
+  store.set(ownGamesIdentityAtom, { names: [], sources: [] });
+  store.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+  store.set(backgroundReviewPausedAtom, false);
+  store.set(activeUserReportsAtom, 0);
+  store.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
+  store.set(enginesAtom, [
+    {
+      type: "local",
+      id: "sf",
+      name: "Stockfish",
+      version: "17",
+      handle: { id: "eng-1" },
+      loaded: true,
+    } as never,
+  ]);
+  return store;
+}
+
+async function renderCoach(store: ReturnType<typeof createStore>) {
+  await act(async () => {
+    root.render(
+      <Provider store={store}>
+        <MantineProvider env="test">
+          <CoachPage />
+        </MantineProvider>
+      </Provider>,
+    );
+  });
+  await act(async () => {});
+}
+
+function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  setter.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  mocks.linkedCollectionsSupported.mockResolvedValue(false);
+  mocks.getDatabases.mockResolvedValue({ databases: [], unread: [], collections: [] });
+  mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({
+    rows: [],
+    cut: false,
+  } satisfies ReviewedWindowResult);
+  mocks.reviewCacheReportInvalid.mockResolvedValue(undefined);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+describe("CoachPage states (O9)", () => {
+  test("renders notStarted phase honestly (never 'idle' before first pass), empty setup, and triggers pass on mount", async () => {
+    const store = createTestStore();
+    const initialTrigger = store.get(backgroundReviewTriggerAtom);
+
+    await renderCoach(store);
+
+    expect(store.get(backgroundReviewTriggerAtom)).toBe(initialTrigger + 1);
+    expect(host.querySelector('[data-testid="coach-review-status-text"]')?.textContent).toBe(
+      "Coach.Status.Phase.NotStarted",
+    );
+    expect(host.textContent).toContain("Coach.YourGames.EmptySetup");
+    expect(host.querySelector('[data-testid="coach-insights-not-enough"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-reviewed-games-empty"]')).not.toBeNull();
+  });
+
+  test("derivePreStartBackgroundReviewPhase derives off, noEngine, paused, and notStarted accurately", () => {
+    expect(
+      derivePreStartBackgroundReviewPhase({
+        enabled: false,
+        paused: false,
+        hasLocalEngine: false,
+        activeUserReports: 0,
+      }),
+    ).toBe("off");
+    expect(
+      derivePreStartBackgroundReviewPhase({
+        enabled: true,
+        paused: true,
+        hasLocalEngine: true,
+        activeUserReports: 0,
+      }),
+    ).toBe("paused");
+    expect(
+      derivePreStartBackgroundReviewPhase({
+        enabled: true,
+        paused: false,
+        hasLocalEngine: false,
+        activeUserReports: 0,
+      }),
+    ).toBe("noEngine");
+    expect(
+      derivePreStartBackgroundReviewPhase({
+        enabled: true,
+        paused: false,
+        hasLocalEngine: true,
+        activeUserReports: 1,
+      }),
+    ).toBe("waitingForUserReport");
+    expect(
+      derivePreStartBackgroundReviewPhase({
+        enabled: true,
+        paused: false,
+        hasLocalEngine: true,
+        activeUserReports: 0,
+      }),
+    ).toBe("notStarted");
+  });
+
+  test("renders no-engine status text, hides Pause button, and opens Engines page", async () => {
+    const store = createTestStore();
+    store.set(enginesAtom, []);
+    store.set(backgroundReviewStateAtom, {
+      ...INITIAL_BACKGROUND_REVIEW_STATE,
+      phase: "noEngine",
+    });
+
+    await renderCoach(store);
+
+    expect(host.querySelector('[data-testid="coach-review-status-text"]')?.textContent).toBe(
+      "Coach.Status.Phase.NoEngine",
+    );
+    expect(host.textContent).toContain("Coach.Status.NoEngineNotice");
+    const pauseBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Coach.Status.Pause"),
+    );
+    expect(pauseBtn).toBeUndefined();
+
+    const openBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Coach.Status.OpenEngines"),
+    );
+    expect(openBtn).toBeDefined();
+    await act(async () => {
+      openBtn!.click();
+    });
+    expect(mocks.showPageTab).toHaveBeenCalledWith("engines");
+  });
+
+  test("renders off and startFailed phases without Pause button", async () => {
+    const store = createTestStore();
+    store.set(backgroundReviewSettingsAtom, { enabled: false, includeOlderGames: false });
+    store.set(backgroundReviewStateAtom, { ...INITIAL_BACKGROUND_REVIEW_STATE, phase: "off" });
+
+    await renderCoach(store);
+    expect(host.querySelector('[data-testid="coach-review-status-text"]')?.textContent).toBe(
+      "Coach.Status.Phase.Off",
+    );
+    expect(
+      [...host.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Coach.Status.Pause"),
+      ),
+    ).toBeUndefined();
+
+    await act(async () => {
+      store.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+      store.set(backgroundReviewStateAtom, {
+        ...INITIAL_BACKGROUND_REVIEW_STATE,
+        phase: "startFailed",
+      });
+    });
+    expect(host.querySelector('[data-testid="coach-review-status-text"]')?.textContent).toBe(
+      "Coach.Status.Phase.StartFailed",
+    );
+    expect(
+      [...host.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Coach.Status.Pause"),
+      ),
+    ).toBeUndefined();
+  });
+
+  test("renders cache unavailable banner when store is unavailable", async () => {
+    const store = createTestStore();
+    store.set(backgroundReviewStateAtom, {
+      ...INITIAL_BACKGROUND_REVIEW_STATE,
+      phase: "storeUnavailable",
+    });
+    mocks.reviewCacheQueryReviewedWindow.mockRejectedValue(
+      new ReviewCacheCommandError("unavailable"),
+    );
+
+    await renderCoach(store);
+
+    expect(host.querySelector('[data-testid="coach-cache-unavailable"]')).not.toBeNull();
+    expect(host.textContent).toContain("Coach.Status.Phase.StoreUnavailable");
+  });
+
+  test("renders first pass running (reviewing) and engine failed with Resume action", async () => {
+    const store = createTestStore();
+    store.set(backgroundReviewStateAtom, {
+      phase: "reviewing",
+      reviewedCount: 3,
+      failedCount: 1,
+      currentGame: {
+        white: "Felix",
+        black: "Magnus",
+        date: "2026.11.27",
+        completedInPass: 1,
+        totalInPass: 5,
+      },
+      sources: {},
+    });
+
+    await renderCoach(store);
+
+    const statusText = host.querySelector('[data-testid="coach-review-status-text"]')?.textContent;
+    expect(statusText).toContain("Coach.Status.Phase.ReviewingGameDated");
+    expect(statusText).toContain("Felix – Magnus");
+    expect(statusText).toContain("2/5");
+
+    const prevResume = store.get(backgroundReviewResumeAtom);
+    await act(async () => {
+      store.set(backgroundReviewStateAtom, {
+        ...INITIAL_BACKGROUND_REVIEW_STATE,
+        phase: "engineFailed",
+      });
+    });
+    expect(host.textContent).toContain("Coach.Status.EngineFailedNotice");
+    const resumeBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Coach.Status.Resume"),
+    );
+    expect(resumeBtn).toBeDefined();
+    await act(async () => {
+      resumeBtn!.click();
+    });
+    expect(store.get(backgroundReviewResumeAtom)).toBe(prevResume + 1);
+  });
+
+  test("YourGamesCard adds, validates, removes names; handles manual, automatic, notReady, missing sources and source load retry", async () => {
+    const store = createTestStore();
+    store.set(ownGamesIdentityAtom, {
+      names: ["Felix"],
+      sources: [{ kind: "database", fileName: "gone.db3" }],
+    });
+
+    const collections: CollectionDescriptor[] = [
+      {
+        id: "auto-col",
+        name: "Lichess Games",
+        status: "ready",
+        account: { site: "lichess", username: "felix_l" },
+        database: fakeColDb,
+      } as unknown as CollectionDescriptor,
+      {
+        id: "indexing-col",
+        name: "Indexing Collection",
+        status: "indexing",
+        account: null,
+        database: null,
+      } as unknown as CollectionDescriptor,
+    ];
+
+    mocks.linkedCollectionsSupported.mockResolvedValue(true);
+    mocks.getDatabases.mockRejectedValueOnce(new Error("disk busy")).mockResolvedValue({
+      databases: [{ type: "success", filename: "local.db3", title: "Local DB", file: fakeDb }],
+      unread: [],
+      collections,
+    });
+
+    await renderCoach(store);
+
+    // Source load error with Retry button
+    expect(host.textContent).toContain("Coach.YourGames.SourcesLoadFailed");
+    const retryBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Common.Retry"),
+    )!;
+    await act(async () => {
+      retryBtn.click();
+    });
+    await act(async () => {});
+
+    // Automatic collection switch is checked & disabled
+    const autoSwitch = host.querySelector<HTMLInputElement>(
+      'input[type="checkbox"][aria-label*="Lichess Games"]',
+    )!;
+    expect(autoSwitch.checked).toBe(true);
+    expect(autoSwitch.disabled).toBe(true);
+
+    // Not-ready collection shows Not ready badge and NO Remove button
+    const sourceRows = [...host.querySelectorAll<HTMLElement>('[data-testid="coach-source-row"]')];
+    const notReadyRow = sourceRows.find((row) => row.textContent?.includes("Indexing Collection"));
+    expect(notReadyRow).toBeDefined();
+    expect(notReadyRow!.textContent).toContain("Coach.YourGames.SourceNotReady");
+    const notReadyRemoveBtns = [...notReadyRow!.querySelectorAll("button")].filter((b) =>
+      b.textContent?.includes("Coach.YourGames.RemoveMissingSource"),
+    );
+    expect(notReadyRemoveBtns).toHaveLength(0);
+
+    // Manual database switch toggles identity.sources
+    const manualSwitch = host.querySelector<HTMLInputElement>(
+      'input[type="checkbox"][aria-label*="Local DB"]',
+    )!;
+    expect(manualSwitch.checked).toBe(false);
+    await act(async () => {
+      manualSwitch.click();
+    });
+    expect(store.get(ownGamesIdentityAtom).sources).toContainEqual({
+      kind: "database",
+      fileName: "local.db3",
+    });
+
+    // Missing remembered source shows Missing badge and Remove button (and is the only row with Remove)
+    const missingRow = sourceRows.find((row) => row.textContent?.includes("gone.db3"));
+    expect(missingRow).toBeDefined();
+    expect(missingRow!.textContent).toContain("Coach.YourGames.SourceMissing");
+    const removeMissingBtn = [...missingRow!.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Coach.YourGames.RemoveMissingSource"),
+    )!;
+    expect(removeMissingBtn).toBeDefined();
+    await act(async () => {
+      removeMissingBtn.click();
+    });
+    expect(store.get(ownGamesIdentityAtom).sources).not.toContainEqual({
+      kind: "database",
+      fileName: "gone.db3",
+    });
+
+    // Add duplicate name -> error; add valid name -> added; remove name -> removed
+    const nameInput = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Coach.YourGames.AddNamePlaceholder"]',
+    )!;
+    const addBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Coach.YourGames.AddName"),
+    )!;
+
+    await act(async () => {
+      setInputValue(nameInput, "Felix");
+    });
+    await act(async () => {
+      addBtn.click();
+    });
+    expect(host.textContent).toContain("Coach.YourGames.NameDuplicate");
+
+    await act(async () => {
+      setInputValue(nameInput, "Beck");
+    });
+    await act(async () => {
+      addBtn.click();
+    });
+    expect(store.get(ownGamesIdentityAtom).names).toEqual(["Felix", "Beck"]);
+
+    const removeBeckBtn = host.querySelector<HTMLButtonElement>('button[aria-label*="Beck"]')!;
+    await act(async () => {
+      removeBeckBtn.click();
+    });
+    expect(store.get(ownGamesIdentityAtom).names).toEqual(["Felix"]);
+  });
+
+  test("resolveGameSourceCatalog resolves account database fallback when collections are unsupported", () => {
+    const catalog = resolveGameSourceCatalog({
+      collectionsSupported: false,
+      collections: [],
+      databases: [
+        {
+          type: "success",
+          filename: "felix_lichess.db3",
+          title: "felix Lichess",
+          file: fakeDb,
+        } as never,
+      ],
+      unread: [],
+      sessions: [{ lichess: { username: "felix" } as never, updatedAt: 1 }],
+      identity: { names: [], sources: [] },
+    });
+    expect(catalog).toHaveLength(1);
+    expect(catalog[0]).toMatchObject({
+      sourceId: "database:felix_lichess.db3",
+      automatic: true,
+      status: "ready",
+    });
+  });
+
+  test("reports invalid and outdated summary documents, logs once per fetch with count and code, and stops after unavailable", async () => {
+    const store = createTestStore();
+    const valid = makeSummary();
+    const outdated = makeSummary({ rulesVersion: 999 });
+
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({
+      rows: [
+        {
+          sourceId: "database:my.db3",
+          contentId: "1".repeat(64),
+          rowNumberHint: 1,
+          dateKey: valid.dateKey,
+          gameTime: valid.time,
+          document: JSON.stringify(valid),
+        },
+        {
+          sourceId: "database:my.db3",
+          contentId: "2".repeat(64),
+          rowNumberHint: 2,
+          dateKey: null,
+          gameTime: null,
+          document: "{not valid json",
+        },
+        {
+          sourceId: "database:my.db3",
+          contentId: "3".repeat(64),
+          rowNumberHint: 3,
+          dateKey: outdated.dateKey,
+          gameTime: outdated.time,
+          document: JSON.stringify(outdated),
+        },
+      ],
+      cut: false,
+    });
+    // Both invalid rows fail with "storage" on each of the two fetches (Insights + Reviewed games):
+    // warnSafely should be called once per fetch with count 2 and code "storage".
+    mocks.reviewCacheReportInvalid.mockRejectedValue(new ReviewCacheCommandError("storage"));
+
+    await renderCoach(store);
+
+    expect(mocks.reviewCacheReportInvalid).toHaveBeenCalledWith(
+      "gameSummary",
+      "2".repeat(64),
+      "database:my.db3",
+    );
+    expect(mocks.reviewCacheReportInvalid).toHaveBeenCalledWith(
+      "gameSummary",
+      "3".repeat(64),
+      "database:my.db3",
+    );
+    expect(mocks.warnSafely).toHaveBeenCalledTimes(2);
+    expect(mocks.warnSafely).toHaveBeenCalledWith(
+      expect.stringContaining("2 invalid game summaries (storage)"),
+    );
+    expect(host.textContent).toContain("Coach.Insights.LoadFailed");
+
+    // When the first invalid row fails with "unavailable", subsequent invalid rows are not reported
+    // in that fetch, warnSafely logs once per fetch with count 1 and code "unavailable", and the
+    // valid row is still rendered.
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    mocks.reviewCacheReportInvalid.mockReset();
+    mocks.warnSafely.mockReset();
+    mocks.reviewCacheReportInvalid.mockRejectedValue(new ReviewCacheCommandError("unavailable"));
+
+    await renderCoach(store);
+
+    expect(mocks.reviewCacheReportInvalid).toHaveBeenCalledTimes(2);
+    expect(mocks.reviewCacheReportInvalid).not.toHaveBeenCalledWith(
+      "gameSummary",
+      "3".repeat(64),
+      "database:my.db3",
+    );
+    expect(mocks.warnSafely).toHaveBeenCalledTimes(2);
+    expect(mocks.warnSafely).toHaveBeenCalledWith(
+      expect.stringContaining("1 invalid game summary (unavailable)"),
+    );
+    expect(host.querySelector('[data-testid="coach-cache-unavailable"]')).not.toBeNull();
+    expect(host.textContent).toContain("Coach.Games.LoadFailed");
+  });
+
+  test("renders missing and failing sources plus unmatched hint with unreadable-row count", async () => {
+    const store = createTestStore();
+    store.set(ownGamesIdentityAtom, {
+      names: ["Felix"],
+      sources: [
+        { kind: "database", fileName: "broken.db3" },
+        { kind: "database", fileName: "partial.db3" },
+        { kind: "database", fileName: "gone.db3" },
+      ],
+    });
+    store.set(backgroundReviewStateAtom, {
+      ...INITIAL_BACKGROUND_REVIEW_STATE,
+      phase: "idle",
+      sources: {
+        "database:broken.db3": { kind: "failed", code: "storage", unreadableRows: 0 },
+        "database:partial.db3": { kind: "ok", unmatchedGames: 5, unreadableRows: 4 },
+      },
+    });
+    mocks.getDatabases.mockResolvedValue({
+      databases: [
+        { type: "success", filename: "broken.db3", title: "Broken DB", file: fakeDb },
+        { type: "success", filename: "partial.db3", title: "Partial DB", file: fakeDb },
+      ],
+      unread: [],
+      collections: [],
+    });
+
+    await renderCoach(store);
+
+    expect(host.textContent).toContain("Coach.YourGames.SourceFailed");
+    expect(host.textContent).toContain("Coach.YourGames.SourceFailedDesc");
+    expect(host.textContent).toContain("Coach.YourGames.SourceMissing");
+    expect(host.textContent).toContain('Coach.YourGames.SourceUnreadableRows:{"count":4}');
+    expect(host.textContent).toContain("Coach.YourGames.UnmatchedHint");
+  });
+
+  test("shows inline error with Retry inside Insights and Reviewed games cards on query failure and recovers on retry", async () => {
+    const store = createTestStore();
+    const summary = makeSummary();
+    const okResult: ReviewedWindowResult = {
+      rows: [
+        {
+          sourceId: "database:my.db3",
+          contentId: "a".repeat(64),
+          rowNumberHint: 1,
+          dateKey: summary.dateKey,
+          gameTime: summary.time,
+          document: JSON.stringify(summary),
+        },
+      ],
+      cut: false,
+    };
+
+    mocks.reviewCacheQueryReviewedWindow
+      .mockRejectedValueOnce(new ReviewCacheCommandError("storage"))
+      .mockRejectedValueOnce(new ReviewCacheCommandError("storage"))
+      .mockResolvedValue(okResult);
+
+    await renderCoach(store);
+
+    expect(host.textContent).toContain("Coach.Insights.LoadFailed");
+    expect(host.textContent).toContain("Coach.Games.LoadFailed");
+
+    const retryButtons = [...host.querySelectorAll("button")].filter((b) =>
+      b.textContent?.includes("Common.Retry"),
+    );
+    expect(retryButtons).toHaveLength(2);
+
+    await act(async () => {
+      retryButtons[0].click();
+      retryButtons[1].click();
+    });
+    await act(async () => {});
+
+    expect(host.textContent).not.toContain("Coach.Insights.LoadFailed");
+    expect(host.textContent).not.toContain("Coach.Games.LoadFailed");
+    expect(host.querySelectorAll('[data-testid="coach-reviewed-game-row"]')).toHaveLength(1);
+  });
+
+  test("renders populated Insights with deltas, cut notice, repertoire departures, and drives filter selects across navigation", async () => {
+    const store = createTestStore();
+    const rows = Array.from({ length: 40 }, (_, i) => {
+      const s = makeSummary({
+        accuracy: i < 30 ? 86 : 80,
+        repertoire:
+          i === 0
+            ? {
+                status: "left",
+                ply: 10,
+                moveNumber: 5,
+                played: "Be7",
+                expected: ["Nc6"],
+                fileName: "Sicilian.pgn",
+              }
+            : { status: "followed", lastPly: 10 },
+      });
+      return {
+        sourceId: "database:my.db3",
+        contentId: String(i).padStart(64, "0"),
+        rowNumberHint: i + 1,
+        dateKey: s.dateKey,
+        gameTime: s.time,
+        document: JSON.stringify(s),
+      };
+    });
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows, cut: false });
+
+    await renderCoach(store);
+
+    const metrics = host.querySelector('[data-testid="coach-insights-metrics"]');
+    expect(metrics).not.toBeNull();
+    expect(metrics!.textContent).toContain("86.0%");
+    expect(metrics!.textContent).toContain("+6.0%");
+    expect(metrics!.textContent).toContain("Sicilian.pgn");
+
+    // Drive the Side filter select via DOM click
+    const sideInput = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Coach.Filters.SideLabel"]',
+    )!;
+    await act(async () => {
+      sideInput.click();
+    });
+    const blackOption = [...document.querySelectorAll('[role="option"]')].find((el) =>
+      el.textContent?.includes("Coach.Filters.Side.Black"),
+    ) as HTMLElement;
+    expect(blackOption).toBeDefined();
+    await act(async () => {
+      blackOption.click();
+    });
+    await act(async () => {});
+
+    expect(store.get(coachInsightsFiltersAtom).side).toBe("black");
+
+    // Survives unmount/remount without persisting to storage
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    mocks.reviewCacheQueryReviewedWindow.mockClear();
+
+    await renderCoach(store);
+    expect(mocks.reviewCacheQueryReviewedWindow).toHaveBeenCalledWith(
+      expect.objectContaining({ userSide: "black" }),
+    );
+    expect(setItemSpy).not.toHaveBeenCalled();
+    setItemSpy.mockRestore();
+  });
+
+  test("clicking a reviewed game row after source loading failed shows failure notice and does not claim game changed", async () => {
+    const store = createTestStore();
+    const game = makeNormalizedGame({ id: 5 });
+    const contentId = await computeGameContentId(game);
+    const summary = makeSummary();
+
+    mocks.getDatabases.mockRejectedValue(new Error("database folder unreadable"));
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({
+      rows: [
+        {
+          sourceId: "database:my.db3",
+          contentId,
+          rowNumberHint: 5,
+          dateKey: summary.dateKey,
+          gameTime: summary.time,
+          document: JSON.stringify(summary),
+        },
+      ],
+      cut: false,
+    });
+
+    await renderCoach(store);
+    const triggerBefore = store.get(backgroundReviewTriggerAtom);
+
+    const rowBtn = host.querySelector<HTMLButtonElement>('[data-testid="coach-reviewed-game-row"]');
+    expect(rowBtn).not.toBeNull();
+    await act(async () => {
+      rowBtn!.click();
+    });
+    await act(async () => {});
+
+    expect(mocks.notificationsShow).toHaveBeenCalledWith(
+      expect.objectContaining({ color: "danger", title: "Coach.Games.OpenFailed" }),
+    );
+    expect(mocks.notificationsShow).not.toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Coach.Games.GameChanged" }),
+    );
+    expect(store.get(backgroundReviewTriggerAtom)).toBe(triggerBefore);
+  });
+
+  test("clicking a reviewed game row while getDatabases() is still pending waits for it and opens the game without requesting a pass", async () => {
+    const store = createTestStore();
+    const game = makeNormalizedGame({ id: 5 });
+    const contentId = await computeGameContentId(game);
+    const summary = makeSummary();
+
+    let resolveDatabases!: (value: {
+      databases: unknown[];
+      unread: unknown[];
+      collections: CollectionDescriptor[];
+    }) => void;
+    mocks.getDatabases.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDatabases = resolve;
+        }),
+    );
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({
+      rows: [
+        {
+          sourceId: "database:my.db3",
+          contentId,
+          rowNumberHint: 5,
+          dateKey: summary.dateKey,
+          gameTime: summary.time,
+          document: JSON.stringify(summary),
+        },
+      ],
+      cut: false,
+    });
+    mocks.getDbGame.mockResolvedValue({ kind: "found", game });
+    mocks.openDatabaseGame.mockResolvedValue("tab-1");
+
+    await renderCoach(store);
+    const triggerBefore = store.get(backgroundReviewTriggerAtom);
+
+    const rowBtn = host.querySelector<HTMLButtonElement>('[data-testid="coach-reviewed-game-row"]');
+    expect(rowBtn).not.toBeNull();
+
+    // Click while getDatabases() is still pending
+    await act(async () => {
+      rowBtn!.click();
+    });
+
+    // Resolve getDatabases() after the click
+    await act(async () => {
+      resolveDatabases({
+        databases: [{ type: "success", filename: "my.db3", title: "My DB", file: fakeDb }],
+        unread: [],
+        collections: [],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(mocks.openDatabaseGame).toHaveBeenCalledOnce();
+    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
+    expect(mocks.notificationsShow).not.toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Coach.Games.GameChanged" }),
+    );
+    expect(store.get(backgroundReviewTriggerAtom)).toBe(triggerBefore);
+  });
+
+  test("clicking a reviewed game row handles gone game (notice, trigger pass, deletes nothing) and failing load", async () => {
+    const store = createTestStore();
+    const game = makeNormalizedGame({ id: 5 });
+    const contentId = await computeGameContentId(game);
+    const summary = makeSummary();
+
+    mocks.getDatabases.mockResolvedValue({
+      databases: [{ type: "success", filename: "my.db3", title: "My Games", file: fakeDb }],
+      unread: [],
+      collections: [],
+    });
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({
+      rows: [
+        {
+          sourceId: "database:my.db3",
+          contentId,
+          rowNumberHint: 5,
+          dateKey: summary.dateKey,
+          gameTime: summary.time,
+          document: JSON.stringify(summary),
+        },
+      ],
+      cut: false,
+    });
+
+    mocks.getDbGame.mockResolvedValue({ kind: "missing" });
+    mocks.getGames.mockResolvedValue({ data: [], count: null });
+
+    await renderCoach(store);
+    const triggerBefore = store.get(backgroundReviewTriggerAtom);
+
+    const rowBtn = host.querySelector<HTMLButtonElement>('[data-testid="coach-reviewed-game-row"]');
+    await act(async () => {
+      rowBtn!.click();
+    });
+    await act(async () => {});
+
+    expect(mocks.notificationsShow).toHaveBeenCalledWith(
+      expect.objectContaining({ color: "warning", message: "Coach.Games.GameChanged" }),
+    );
+    expect(store.get(backgroundReviewTriggerAtom)).toBe(triggerBefore + 1);
+    expect(mocks.reviewCacheReportInvalid).not.toHaveBeenCalled();
+
+    mocks.notificationsShow.mockClear();
+    mocks.getDbGame.mockRejectedValue(new Error("read failed"));
+    const triggerBeforeFail = store.get(backgroundReviewTriggerAtom);
+
+    await act(async () => {
+      rowBtn!.click();
+    });
+    await act(async () => {});
+
+    expect(mocks.notificationsShow).toHaveBeenCalledWith(
+      expect.objectContaining({ color: "danger", title: "Coach.Games.OpenFailed" }),
+    );
+    expect(store.get(backgroundReviewTriggerAtom)).toBe(triggerBeforeFail);
+  });
+});

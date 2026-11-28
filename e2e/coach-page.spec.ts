@@ -1,0 +1,377 @@
+import { fileURLToPath } from "node:url";
+import { expect, scrollbarFreeScreenshot, test, waitForTransitionsSettled } from "./fixtures";
+
+const coachCardScreenshot = fileURLToPath(new URL("./coach-card-screenshot.css", import.meta.url));
+
+function sampleReviewedRows() {
+    const timeClasses = ["classical", "rapid", "blitz", "bullet"] as const;
+    const opponents = ["Elena", "Marcus", "Jonas", "Clara", "David", "Sofia"];
+    const results = ["1-0", "0-1", "1/2-1/2"] as const;
+
+    // 42 reviewed games: 30 in the current window (~86% accuracy) and 12 in the preceding window
+    // (~80% accuracy), so Insights shows both numbers and comparison deltas immediately.
+    return Array.from({ length: 42 }, (_, index) => {
+        const isCurrent = index < 30;
+        const userSide = index % 2 === 0 ? "white" : "black";
+        const opponent = opponents[index % opponents.length];
+        const white = userSide === "white" ? "Felix" : opponent;
+        const black = userSide === "black" ? "Felix" : opponent;
+        const timeClass = timeClasses[index % timeClasses.length];
+        const accuracy = isCurrent ? 85 + (index % 4) : 79 + (index % 3);
+        const month = isCurrent ? "11" : "09";
+        const day = String(28 - (index % 25)).padStart(2, "0");
+        const date = `2026.${month}.${day}`;
+        const dateKey = `2026${month}${day}`;
+        const time = `${String(10 + (index % 12)).padStart(2, "0")}:15:00`;
+        const losesMaterial = index % 3 === 0 ? 1 : 0;
+        const missesWin = index % 4 === 0 ? 1 : 0;
+        const other = index % 2 === 0 ? 1 : 0;
+
+        const repertoire =
+            index % 5 === 0
+                ? {
+                      status: "left",
+                      ply: 10,
+                      moveNumber: 5,
+                      played: "Be7",
+                      expected: ["Nc6", "e6"],
+                      fileName: "Sicilian.pgn",
+                  }
+                : index % 5 === 1
+                  ? {
+                        status: "left",
+                        ply: 12,
+                        moveNumber: 6,
+                        played: "Be2",
+                        expected: ["Be3"],
+                        fileName: "RuyLopez.pgn",
+                    }
+                  : { status: "followed", lastPly: 14 };
+
+        return {
+            sourceId: "database:my-games.db3",
+            contentId: String(index + 1).padStart(64, "0"),
+            rowNumberHint: index + 1,
+            dateKey,
+            gameTime: time,
+            document: JSON.stringify({
+                state: "reviewed",
+                rulesVersion: 1,
+                analysisKey: "a".repeat(64),
+                date,
+                dateKey,
+                time,
+                white,
+                black,
+                userSide,
+                result: results[index % results.length],
+                timeControl: "600+5",
+                timeClass,
+                plyCount: 54,
+                accuracy,
+                phaseAccuracy: {
+                    opening: Math.min(100, accuracy + 4),
+                    middlegame: accuracy,
+                    endgame: Math.max(0, accuracy - 5),
+                },
+                mistakesByKind: {
+                    allowsMate: 0,
+                    missesMate: 0,
+                    losesMaterial,
+                    missesMaterial: 0,
+                    missesWin,
+                    decisive: 0,
+                    other,
+                },
+                mistakesByPhase: {
+                    opening: 0,
+                    middlegame: losesMaterial + missesWin,
+                    endgame: other,
+                },
+                clockedMoves: 24,
+                timeTroubleMoves: index % 2 === 0 ? 3 : 0,
+                timeTroubleMistakes: index % 2 === 0 ? 1 : 0,
+                repertoire,
+            }),
+        };
+    });
+}
+
+test("Coach page renders all four cards, shows truthful review status, preserves filters across navigation, and fits all widths and themes", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "own-games-identity",
+            JSON.stringify({
+                names: ["Felix"],
+                sources: [{ kind: "database", fileName: "my-games.db3" }],
+            }),
+        );
+    });
+
+    const rows = sampleReviewedRows();
+
+    await mockScenario({
+        commands: {
+            review_cache_query_reviewed_window: {
+                result: { rows, cut: false },
+            },
+        },
+    });
+
+    await page.goto("/");
+
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    const nav = page.getByRole("navigation");
+    const coachLink = nav.getByRole("link", { name: "Coach", exact: true });
+    await expect(coachLink).toBeVisible();
+    await coachLink.click();
+
+    await expect(page).toHaveURL(/\/coach$/);
+    await expect(coachLink).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { name: "Coach", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your games", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Review status", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Insights", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Reviewed games", exact: true })).toBeVisible();
+
+    // Truthful review status: with no local engine installed, never claims "Up to date" and hides Pause.
+    const statusText = page.getByTestId("coach-review-status-text");
+    await expect(statusText).toHaveText("No local engine installed.");
+    await expect(page.getByRole("button", { name: "Pause", exact: true })).toHaveCount(0);
+
+    // Turning background review off updates status text immediately, then restore it.
+    const bgReviewToggle = page.getByRole("switch", {
+        name: "Review my games in the background",
+        exact: true,
+    });
+    await bgReviewToggle.click();
+    await expect(statusText).toHaveText("Background review is turned off.");
+    await bgReviewToggle.click();
+    await expect(statusText).toHaveText("No local engine installed.");
+
+    // Populated Insights (with comparison deltas and repertoire departures) and Reviewed games list.
+    const insightsMetrics = page.getByTestId("coach-insights-metrics");
+    await expect(insightsMetrics).toBeVisible();
+    await expect(insightsMetrics).toContainText("Based on 30 reviewed games");
+    await expect(insightsMetrics).toContainText("Changes compared to the previous 12 games");
+    await expect(insightsMetrics).toContainText("Sicilian.pgn");
+
+    const gamesList = page.getByTestId("coach-reviewed-games-list");
+    await expect(gamesList).toBeVisible();
+    await expect(page.getByTestId("coach-reviewed-game-row").first()).toBeVisible();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    // Capture the top viewport (header, Your games, Review status), then full-card element
+    // snapshots of the populated Insights and Reviewed games cards (the page scrolls inside
+    // AppShell.Main, so page fullPage cannot capture below the fold).
+    await expect(page).toHaveScreenshot("coach-page.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    const insightsCard = page.getByTestId("coach-insights-card");
+    await expect(insightsCard).toHaveScreenshot("coach-insights.png", {
+        stylePath: [scrollbarFreeScreenshot, coachCardScreenshot],
+    });
+
+    const gamesCard = page.getByTestId("coach-reviewed-games-card");
+    await expect(gamesCard).toHaveScreenshot("coach-games.png", {
+        stylePath: [scrollbarFreeScreenshot, coachCardScreenshot],
+    });
+
+    await page.getByRole("heading", { name: "Insights", exact: true }).scrollIntoViewIfNeeded();
+
+    // Drive filter selects, navigate away to Library and back to Coach, and verify choices survive.
+    const timeControlSelect = page.getByRole("textbox", { name: "Time control", exact: true });
+    await timeControlSelect.click();
+    await page.getByRole("option", { name: "Rapid", exact: true }).click();
+    await expect(timeControlSelect).toHaveValue("Rapid");
+
+    const colorSelect = page.getByRole("textbox", { name: "Color", exact: true });
+    await colorSelect.click();
+    await page.getByRole("option", { name: "White", exact: true }).click();
+    await expect(colorSelect).toHaveValue("White");
+
+    const libraryLink = nav.getByRole("link", { name: "Library", exact: true });
+    await libraryLink.click();
+    await expect(page).toHaveURL(/\/library$/);
+
+    await coachLink.click();
+    await expect(page).toHaveURL(/\/coach$/);
+    await expect(page.getByRole("textbox", { name: "Time control", exact: true })).toHaveValue(
+        "Rapid",
+    );
+    await expect(page.getByRole("textbox", { name: "Color", exact: true })).toHaveValue("White");
+});
+
+test("Coach page shows reviewing status with players, date, progress, and header activity mark", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "coach-page",
+        "Reviewing-state snapshot is pinned in the desktop light project",
+    );
+
+    const dbHandle = { id: { id: "db-own-1" }, kind: "database" };
+    const sampleGame = {
+        id: 1,
+        fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        event: "Club Rapid",
+        event_id: 1,
+        site: "Local",
+        site_id: 1,
+        date: "2026.11.27",
+        time: "18:30:00",
+        round: "1",
+        white: "Felix",
+        white_id: 1,
+        white_elo: null,
+        black: "Elena",
+        black_id: 2,
+        black_elo: null,
+        result: "1-0",
+        time_control: "600+5",
+        eco: "C20",
+        ply_count: 14,
+        moves: "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 1-0",
+    };
+    const contentId = await (async () => {
+        const crypto = await import("node:crypto");
+        const payload = JSON.stringify([
+            sampleGame.white,
+            sampleGame.black,
+            sampleGame.date,
+            sampleGame.time,
+            sampleGame.result,
+            sampleGame.time_control,
+            sampleGame.fen,
+            sampleGame.moves,
+        ]);
+        return crypto.createHash("sha256").update(payload).digest("hex");
+    })();
+
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "own-games-identity",
+            JSON.stringify({
+                names: ["Felix"],
+                sources: [{ kind: "database", fileName: "my-games.db3" }],
+            }),
+        );
+        localStorage.setItem(
+            "engines",
+            JSON.stringify({
+                version: 1,
+                value: [
+                    {
+                        type: "local",
+                        id: "sf-local",
+                        name: "Stockfish 17",
+                        version: "17",
+                        handle: { id: { id: "eng-sf-1" }, kind: "engine" },
+                        filename: "stockfish",
+                        loaded: true,
+                    },
+                ],
+                receipts: {},
+            }),
+        );
+    });
+
+    await mockScenario({
+        commands: {
+            list_workspace_databases: {
+                result: {
+                    entries: [
+                        {
+                            handle: dbHandle,
+                            filename: "my-games.db3",
+                            availability: "available",
+                        },
+                    ],
+                    unread: [],
+                },
+            },
+            get_db_info: {
+                result: {
+                    status: "ready",
+                    filename: "my-games.db3",
+                    title: "My Games",
+                    description: "",
+                    player_count: 2,
+                    event_count: 1,
+                    game_count: 1,
+                    storage_size: 1024,
+                    indexed: true,
+                },
+            },
+            get_games: {
+                result: { data: [sampleGame], count: 1 },
+            },
+            get_db_game: {
+                hold: true,
+            },
+            review_cache_reconcile_source: {
+                result: {
+                    pending: [{ contentId, priorFailedAttempts: 0 }],
+                    counts: { reviewed: 0, failed: 0 },
+                },
+            },
+            prepare_analysis: {
+                result: "bg-review-op-1",
+            },
+            analyze_game: {
+                hold: true,
+            },
+        },
+    });
+
+    await page.goto("/");
+
+    const nav = page.getByRole("navigation");
+    const coachLink = nav.getByRole("link", { name: /^Coach/ });
+    await coachLink.click();
+    await expect(page).toHaveURL(/\/coach$/);
+
+    // Opening /coach starts the driver immediately; it reaches "reviewing" and holds on analyze_game.
+    await expect(page.getByTestId("coach-review-status-text")).toContainText(
+        "Reviewing Felix – Elena · 2026.11.27 (1/1)",
+    );
+    await expect(page.getByTestId("coach-review-activity-mark")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-reviewing.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});

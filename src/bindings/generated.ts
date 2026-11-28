@@ -1934,6 +1934,14 @@ async reviewCacheReportInvalid(kind: InvalidDocumentKind, key: string, sourceId:
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async reviewCacheQueryReviewedWindow(query: ReviewedWindowQuery) : Promise<Result<ReviewedWindowResult, ReviewCacheError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_query_reviewed_window", { query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2642,6 +2650,18 @@ export type ReviewCacheError =
 "cancelled"
 export type ReviewTimeClass = "bullet" | "blitz" | "rapid" | "classical"
 export type ReviewUserSide = "white" | "black"
+export type ReviewedSummaryRow = { sourceId: string; contentId: string; rowNumberHint: number; dateKey: string | null; gameTime: string | null; document: string }
+export type ReviewedWindowMode = 
+/**
+ * Newest `2 * count` matching reviewed rows (capped at `MAX_WINDOW_QUERY_ROWS`).
+ */
+{ kind: "count"; count: number } | 
+/**
+ * Matching reviewed rows with `start_date_key <= DateKey <= end_date_key` (dated rows only).
+ */
+{ kind: "dateRange"; startDateKey: string; endDateKey: string }
+export type ReviewedWindowQuery = { rulesVersion: number; mode: ReviewedWindowMode; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null }
+export type ReviewedWindowResult = { rows: ReviewedSummaryRow[]; cut: boolean }
 export type RootFailure = "changed" | "missing" | "unusable" | "permission" | "too-large" | "interrupted-move"
 export type SampleOrder = "elo" | "date"
 export type Score = { value: ScoreValue; 

@@ -16,6 +16,10 @@ import type { Tab } from "@/state/workspaceTypes";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { activeDatabaseViewStore } from "@/state/store/database";
+import {
+  backgroundReviewStateAtom,
+  INITIAL_BACKGROUND_REVIEW_STATE,
+} from "@/state/atoms/backgroundReviewState";
 import { boardTabId, boardTabPanelId } from "./boardTabDom";
 import classes from "./NavigationRow.module.css";
 import { buildInAppMenuItems, type MenuAction } from "@/routes/-appMenu";
@@ -1035,6 +1039,7 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
       openNewFile: () => undefined,
       saveGame: () => undefined,
       saveGameTo: () => undefined,
+      openCoach: () => undefined,
       openAccounts: () => undefined,
       openEngines: () => undefined,
       openSettings: () => undefined,
@@ -1072,6 +1077,7 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
     open_file: "lucide-folder-open",
     save: "lucide-save",
     save_to: "lucide-database",
+    coach: "lucide-messages-square",
     accounts: "lucide-user",
     engines: "lucide-brain",
     settings: "lucide-settings",
@@ -1105,4 +1111,27 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
     expect(icon!.getAttribute("height")).toBe("0.875rem");
     expect(icon!.getAttribute("stroke")).toBe("var(--mantine-color-dimmed)");
   }
+});
+
+test("pinned Coach link shows quiet activity mark only while background reviewer is reviewing", async () => {
+  const defaultStore = getDefaultStore();
+  defaultStore.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
+  await renderRow({ path: "/" });
+
+  expect(host!.querySelector('[data-testid="coach-review-activity-mark"]')).toBeNull();
+
+  await act(async () => {
+    defaultStore.set(backgroundReviewStateAtom, {
+      ...INITIAL_BACKGROUND_REVIEW_STATE,
+      phase: "reviewing",
+    });
+  });
+
+  expect(host!.querySelector('[data-testid="coach-review-activity-mark"]')).not.toBeNull();
+
+  await act(async () => {
+    defaultStore.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
+  });
+
+  expect(host!.querySelector('[data-testid="coach-review-activity-mark"]')).toBeNull();
 });

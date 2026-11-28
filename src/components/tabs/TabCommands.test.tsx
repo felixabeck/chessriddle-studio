@@ -855,3 +855,40 @@ test.each([
     expect(fixtures.killEngines).not.toHaveBeenCalled();
   },
 );
+
+test("close-tab shortcut on /coach closes no board tab", async () => {
+  seedAnalysisTabs();
+  fixtures.pathname = "/coach";
+  await renderOwner();
+
+  const event = new KeyboardEvent("keydown", {
+    key: "w",
+    code: "KeyW",
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => {
+    document.body.dispatchEvent(event);
+  });
+
+  expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
+  expect(store.get(tabsAtom).map((tab) => tab.value)).toEqual(["current", "next"]);
+});
+
+test("closing a page tab opened from /coach returns to /coach", async () => {
+  fixtures.reactiveRouter = true;
+  fixtures.pathname = "/coach";
+  await renderOwner();
+
+  await act(async () => {
+    fixtures.pathname = "/settings";
+    for (const listener of fixtures.routeListeners) listener();
+  });
+
+  await act(async () => {
+    latest!.closePageTab("settings");
+  });
+
+  expect(fixtures.navigate).toHaveBeenLastCalledWith({ to: "/coach" });
+});

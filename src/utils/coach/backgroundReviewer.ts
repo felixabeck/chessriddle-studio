@@ -13,7 +13,6 @@ import type {
     ReviewCacheCounts,
 } from "@/bindings";
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
-import { findAccountDatabase } from "@/components/home/accountDatabase";
 import { ReviewCacheCommandError, reviewCacheErrorCode } from "@/platform/coach";
 import { subscribeDatabaseWrites } from "@/platform/databaseWrites";
 import { normalizeError } from "@/platform/errors";
@@ -55,6 +54,11 @@ import { capabilityKey } from "@/utils/pathCapabilities";
 import type { Session } from "@/utils/session";
 import { type TreeState, treeIteratorMainLine } from "@/utils/treeReducer";
 import {
+    resolveActiveSources,
+    type ResolvedReviewSource,
+    type ResolvedSourcesSummary,
+} from "./gameSources";
+import {
     boundOptionalDisplayText,
     buildFailedGameSummary,
     buildReviewedGameSummary,
@@ -81,16 +85,7 @@ export const MAX_LISTING_GAMES = 5_000;
 export const NO_ENGINE_BATCH_SIZE = 5;
 const MAX_CONSECUTIVE_ENGINE_FAILURES = 3;
 
-export interface ResolvedReviewSource {
-    sourceId: string;
-    database: DatabaseHandle;
-}
-
-export interface ResolvedSourcesSummary {
-    resolved: ResolvedReviewSource[];
-    missing: string[];
-    allKnownSourceIds: string[];
-}
+export { resolveActiveSources, type ResolvedReviewSource, type ResolvedSourcesSummary };
 
 export interface BackgroundReviewerStore {
     getSettings(): BackgroundReviewSettings;
@@ -246,95 +241,7 @@ function engineFingerprint(engine: LocalEngine | null): string | null {
     ]);
 }
 
-/**
- * Resolves automatic and hand-marked game sources for the current platform and account state (O1).
- */
-export function resolveActiveSources(params: {
-    collectionsSupported: boolean;
-    collections: readonly CollectionDescriptor[];
-    databases: readonly ManagedDatabaseInfo[];
-    unread: readonly { filename: string; error: string }[];
-    sessions: readonly Session[];
-    identity: OwnGamesIdentity;
-}): ResolvedSourcesSummary {
-    const { collectionsSupported, collections, databases, unread, sessions, identity } = params;
-    const resolvedMap = new Map<string, ResolvedReviewSource>();
-    const missingSet = new Set<string>();
-    const allKnownSet = new Set<string>();
-
-    const collectionById = new Map(collections.map((c) => [c.id, c]));
-    const databaseByFileName = new Map(databases.map((d) => [d.filename, d]));
-
-    const addCollection = (id: string) => {
-        const sourceId = `collection:${id}`;
-        allKnownSet.add(sourceId);
-        const col = collectionById.get(id);
-        if (col && col.status === "ready" && col.database) {
-            resolvedMap.set(sourceId, { sourceId, database: col.database });
-            missingSet.delete(sourceId);
-        } else if (!resolvedMap.has(sourceId)) {
-            missingSet.add(sourceId);
-        }
-    };
-
-    const addDatabase = (fileName: string) => {
-        const sourceId = `database:${fileName}`;
-        allKnownSet.add(sourceId);
-        const db = databaseByFileName.get(fileName);
-        if (db) {
-            resolvedMap.set(sourceId, { sourceId, database: db.file });
-            missingSet.delete(sourceId);
-        } else if (!resolvedMap.has(sourceId)) {
-            missingSet.add(sourceId);
-        }
-    };
-
-    // Automatic account sources
-    if (collectionsSupported) {
-        for (const col of collections) {
-            if (col.account && !["retired", "trashed", "preservedOriginal"].includes(col.status)) {
-                addCollection(col.id);
-            }
-        }
-    } else {
-        const listing = {
-            databases: [...databases],
-            unread: [...unread],
-            collections: [...collections],
-        };
-        for (const session of sessions) {
-            if (session.lichess?.username) {
-                const found = findAccountDatabase(listing, "lichess", session.lichess.username);
-                if (found && "file" in found) {
-                    addDatabase(found.filename);
-                }
-            }
-            if (session.chessCom?.username) {
-                const found = findAccountDatabase(listing, "chesscom", session.chessCom.username);
-                if (found && "file" in found) {
-                    addDatabase(found.filename);
-                }
-            }
-        }
-    }
-
-    // Hand-marked sources
-    for (const marked of identity.sources) {
-        if (marked.kind === "collection") {
-            addCollection(marked.id);
-        } else {
-            addDatabase(marked.fileName);
-        }
-    }
-
-    return {
-        resolved: Array.from(resolvedMap.values()),
-        missing: Array.from(missingSet),
-        allKnownSourceIds: Array.from(allKnownSet),
-    };
-}
-
-function isCancelledError(error: unknown): boolean {
+export function isCancelledError(error: unknown): boolean {
     if (error instanceof ReviewCacheCommandError) {
         return error.code === "cancelled";
     }
@@ -363,6 +270,157 @@ function classifyCacheError(error: unknown): CacheErrorAction {
     if (code === "cancelled") return "cancelled";
     if (code === "tooLarge" || code === "invalidInput") return "gameError";
     return "storeUnavailable";
+}
+
+export interface WalkSourceListingDeps {
+    getGames(
+        database: DatabaseHandle,
+        query: GameListQuery,
+        options?: { signal?: AbortSignal },
+    ): Promise<QueryResponse<NormalizedGame[]>>;
+}
+
+export interface WalkSourceListingOptions {
+    pageSize?: number;
+    maxGames?: number;
+    signal?: AbortSignal;
+    isCancelled?: () => boolean;
+}
+
+export type WalkSourceListingOutcome =
+    | {
+          status: "ok";
+          listingComplete: boolean;
+          unreadableRows: number;
+      }
+    | { status: "cancelled" }
+    | { status: "failed"; code: string; error: unknown; unreadableRows: number };
+
+/**
+ * Walks a game source newest-first in pages, falling back to row-by-row reading on a failing page
+ * and stopping immediately on cancellation or when `onGame` returns `"stop"` (O7, O9).
+ */
+export async function walkSourceListing(
+    database: DatabaseHandle,
+    deps: WalkSourceListingDeps,
+    onGame: (game: NormalizedGame) => Promise<"continue" | "stop"> | "continue" | "stop",
+    options: WalkSourceListingOptions = {},
+): Promise<WalkSourceListingOutcome> {
+    const pageSize = options.pageSize ?? LISTING_PAGE_SIZE;
+    const maxGames = options.maxGames ?? MAX_LISTING_GAMES;
+    const signal = options.signal;
+    const isCancelled = () => Boolean(signal?.aborted || options.isCancelled?.());
+
+    let totalListed = 0;
+    let unreadableRows = 0;
+    let page = 1;
+    let listingComplete = false;
+
+    while (totalListed < maxGames) {
+        if (isCancelled()) return { status: "cancelled" };
+        const remaining = maxGames - totalListed;
+        // Keep one fixed pageSize for the whole listing so SQL OFFSET = (page - 1) * pageSize
+        // never drifts; when approaching maxGames, slice only the needed rows.
+        const query: GameListQuery = {
+            options: {
+                sort: "newest",
+                direction: "desc",
+                page,
+                pageSize,
+                skipCount: true,
+            },
+        };
+
+        try {
+            const response = await deps.getGames(database, query, { signal });
+            if (isCancelled()) return { status: "cancelled" };
+            const games = response.data;
+            const isShortOrEmpty = games.length < pageSize;
+            const slice = games.slice(0, remaining);
+            for (const game of slice) {
+                if (isCancelled()) return { status: "cancelled" };
+                totalListed += 1;
+                const next = await onGame(game);
+                if (next === "stop") {
+                    return {
+                        status: "ok",
+                        listingComplete: false,
+                        unreadableRows,
+                    };
+                }
+            }
+            if (isShortOrEmpty && games.length <= remaining) {
+                listingComplete = true;
+                break;
+            }
+            page += 1;
+        } catch (pageError) {
+            if (isCancelledError(pageError) || isCancelled()) {
+                return { status: "cancelled" };
+            }
+
+            // Page failed for a non-cancellation reason: read the page row by row.
+            const startRowPage = (page - 1) * pageSize + 1;
+            let readableInPage = 0;
+            let reachedEndInRowByRow = false;
+            let lastError: unknown = pageError;
+            let lastErrorCode = failureCodeOf(pageError);
+
+            for (let offset = 0; offset < pageSize; offset++) {
+                if (totalListed >= maxGames) break;
+                if (isCancelled()) return { status: "cancelled" };
+                const rowQuery: GameListQuery = {
+                    options: {
+                        sort: "newest",
+                        direction: "desc",
+                        page: startRowPage + offset,
+                        pageSize: 1,
+                        skipCount: true,
+                    },
+                };
+                try {
+                    const rowResp = await deps.getGames(database, rowQuery, { signal });
+                    if (isCancelled()) return { status: "cancelled" };
+                    if (rowResp.data.length === 0) {
+                        reachedEndInRowByRow = true;
+                        break;
+                    }
+                    readableInPage += 1;
+                    totalListed += 1;
+                    const next = await onGame(rowResp.data[0]);
+                    if (next === "stop") {
+                        return {
+                            status: "ok",
+                            listingComplete: false,
+                            unreadableRows,
+                        };
+                    }
+                } catch (rowError) {
+                    if (isCancelledError(rowError) || isCancelled()) {
+                        return { status: "cancelled" };
+                    }
+                    unreadableRows += 1;
+                    lastError = rowError;
+                    lastErrorCode = failureCodeOf(rowError);
+                }
+            }
+
+            if (readableInPage === 0) {
+                return { status: "failed", code: lastErrorCode, error: lastError, unreadableRows };
+            }
+            if (reachedEndInRowByRow) {
+                listingComplete = true;
+                break;
+            }
+            page += 1;
+        }
+    }
+
+    return {
+        status: "ok",
+        listingComplete,
+        unreadableRows,
+    };
 }
 
 interface ListedOwnGame {
@@ -971,117 +1029,51 @@ export class BackgroundReviewer {
     ): Promise<ListingOutcome> {
         const ownGames: ListedOwnGame[] = [];
         const seenIds = new Set<string>();
-        let totalListed = 0;
-        let unreadableRows = 0;
         let unmatchedGames = 0;
-        let page = 1;
-        let listingComplete = false;
 
-        const recordGame = async (game: NormalizedGame) => {
-            totalListed += 1;
-            const userSide = matchUserSide(game.white, game.black, ownNames);
-            if (!userSide) {
-                unmatchedGames += 1;
-                return;
-            }
-            const contentId = await computeGameContentId(game);
-            if (seenIds.has(contentId)) return;
-            seenIds.add(contentId);
-            ownGames.push({
-                contentId,
-                rowNumber: game.id,
-                userSide,
-                game,
-            });
-        };
+        const outcome = await walkSourceListing(
+            database,
+            this.native,
+            async (game): Promise<"continue" | "stop"> => {
+                const userSide = matchUserSide(game.white, game.black, ownNames);
+                if (!userSide) {
+                    unmatchedGames += 1;
+                    return "continue";
+                }
+                const contentId = await computeGameContentId(game);
+                if (seenIds.has(contentId)) return "continue";
+                seenIds.add(contentId);
+                ownGames.push({
+                    contentId,
+                    rowNumber: game.id,
+                    userSide,
+                    game,
+                });
+                return "continue";
+            },
+            {
+                pageSize: this.listingPageSize,
+                maxGames: this.maxListingGames,
+                signal,
+                isCancelled: () => !this.isTokenCurrent(token),
+            },
+        );
 
-        while (totalListed < this.maxListingGames) {
-            if (!this.isTokenCurrent(token)) return { status: "cancelled" };
-            const remaining = this.maxListingGames - totalListed;
-            // Keep one fixed pageSize for the whole listing so SQL OFFSET = (page - 1) * pageSize
-            // never drifts; when approaching maxListingGames, slice only the needed rows.
-            const query: GameListQuery = {
-                options: {
-                    sort: "newest",
-                    direction: "desc",
-                    page,
-                    pageSize: this.listingPageSize,
-                    skipCount: true,
-                },
-            };
-
-            try {
-                const response = await this.native.getGames(database, query, { signal });
-                if (!this.isTokenCurrent(token)) return { status: "cancelled" };
-                const games = response.data;
-                const isShortOrEmpty = games.length < this.listingPageSize;
-                const slice = games.slice(0, remaining);
-                for (const game of slice) {
-                    if (!this.isTokenCurrent(token)) return { status: "cancelled" };
-                    await recordGame(game);
-                }
-                if (isShortOrEmpty && games.length <= remaining) {
-                    listingComplete = true;
-                    break;
-                }
-                page += 1;
-            } catch (pageError) {
-                if (isCancelledError(pageError) || !this.isTokenCurrent(token)) {
-                    return { status: "cancelled" };
-                }
-
-                // Page failed for a non-cancellation reason: read the page row by row.
-                const startRowPage = (page - 1) * this.listingPageSize + 1;
-                let readableInPage = 0;
-                let reachedEndInRowByRow = false;
-                let lastErrorCode = failureCodeOf(pageError);
-
-                for (let offset = 0; offset < this.listingPageSize; offset++) {
-                    if (totalListed >= this.maxListingGames) break;
-                    if (!this.isTokenCurrent(token)) return { status: "cancelled" };
-                    const rowQuery: GameListQuery = {
-                        options: {
-                            sort: "newest",
-                            direction: "desc",
-                            page: startRowPage + offset,
-                            pageSize: 1,
-                            skipCount: true,
-                        },
-                    };
-                    try {
-                        const rowResp = await this.native.getGames(database, rowQuery, { signal });
-                        if (!this.isTokenCurrent(token)) return { status: "cancelled" };
-                        if (rowResp.data.length === 0) {
-                            reachedEndInRowByRow = true;
-                            break;
-                        }
-                        readableInPage += 1;
-                        await recordGame(rowResp.data[0]);
-                    } catch (rowError) {
-                        if (isCancelledError(rowError) || !this.isTokenCurrent(token)) {
-                            return { status: "cancelled" };
-                        }
-                        unreadableRows += 1;
-                        lastErrorCode = failureCodeOf(rowError);
-                    }
-                }
-
-                if (readableInPage === 0) {
-                    return { status: "failed", code: lastErrorCode, unreadableRows };
-                }
-                if (reachedEndInRowByRow) {
-                    listingComplete = true;
-                    break;
-                }
-                page += 1;
-            }
+        if (outcome.status === "cancelled") {
+            return { status: "cancelled" };
         }
-
+        if (outcome.status === "failed") {
+            return {
+                status: "failed",
+                code: outcome.code,
+                unreadableRows: outcome.unreadableRows,
+            };
+        }
         return {
             status: "ok",
             ownGames,
-            listingComplete,
-            unreadableRows,
+            listingComplete: outcome.listingComplete,
+            unreadableRows: outcome.unreadableRows,
             unmatchedGames,
         };
     }

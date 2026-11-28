@@ -19,6 +19,7 @@ function createActions(store = createStore()) {
     return {
         createNewTab: vi.fn<() => void>(),
         openLibrary: vi.fn<() => void>(),
+        openCoach: vi.fn<() => void>(),
         openEngines: vi.fn<() => void>(),
         openAccounts: vi.fn<() => void>(),
         openSettings: vi.fn<() => void>(),
@@ -39,6 +40,9 @@ describe("assistant target registry", () => {
 
         targets.get("page:library")!.open(actions);
         expect(actions.openLibrary).toHaveBeenCalledOnce();
+
+        targets.get("page:coach")!.open(actions);
+        expect(actions.openCoach).toHaveBeenCalledOnce();
 
         targets.get("page:engines")!.open(actions);
         expect(actions.openEngines).toHaveBeenCalledOnce();

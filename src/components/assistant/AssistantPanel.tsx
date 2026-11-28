@@ -63,9 +63,10 @@ export type AssistantPanelProps = {
   openSettings: () => void | Promise<unknown>;
 };
 
-function pageKindOf(pathname: string): string {
+export function pageKindOf(pathname: string): string {
   if (pathname === "/") return "board";
   if (pathname === "/library" || pathname.startsWith("/databases/")) return "library";
+  if (pathname === "/coach" || pathname.startsWith("/coach/")) return "coach";
   if (pathname === "/engines") return "engines";
   if (pathname === "/accounts") return "accounts";
   if (pathname === "/settings") return "settings";

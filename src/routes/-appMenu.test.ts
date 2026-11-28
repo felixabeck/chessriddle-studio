@@ -60,6 +60,7 @@ function callbacks(overrides: Partial<AppMenuCallbacks> = {}): AppMenuCallbacks 
         openNewFile: () => undefined,
         saveGame: () => undefined,
         saveGameTo: () => undefined,
+        openCoach: () => undefined,
         openAccounts: () => undefined,
         openEngines: () => undefined,
         openSettings: () => undefined,
@@ -106,6 +107,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "save",
         "save_to",
         "|",
+        "coach",
         "accounts",
         "engines",
         "settings",
@@ -125,6 +127,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "open_file",
         "save",
         "save_to",
+        "coach",
         "accounts",
         "engines",
         "settings",
@@ -170,6 +173,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "open_file",
         "save",
         "save_to",
+        "coach",
         "accounts",
         "engines",
         "settings",
@@ -240,7 +244,7 @@ test("macOS tree has Application/Edit, no File Exit, no Help About", () => {
         "save_to",
     ]);
     expect(option(groups, "Menu.File", "save").shortcut).toBe("meta+s");
-    expect(idsOf(groups, "Menu.View")).toEqual(["toggle_fullscreen", "toggle_focus_mode"]);
+    expect(idsOf(groups, "Menu.View")).toEqual(["toggle_fullscreen", "toggle_focus_mode", "coach"]);
     expect(option(groups, "Menu.View", "toggle_focus_mode").action).toBe(actions.toggleFocusMode);
     expect(idsOf(groups, "Menu.Help")).toEqual(["guide", "send_feedback"]);
     expect(option(groups, "Menu.Application.Menu", "about").action).toBe(actions.about);
@@ -376,7 +380,11 @@ test("View menu and in-app menu include Save layout as… and Layouts… only wh
         focusMode: { on: false, shortcut: "meta+shift+f" },
         callbacks: actions,
     });
-    expect(idsOf(hiddenTree, "Menu.View")).toEqual(["toggle_fullscreen", "toggle_focus_mode"]);
+    expect(idsOf(hiddenTree, "Menu.View")).toEqual([
+        "toggle_fullscreen",
+        "toggle_focus_mode",
+        "coach",
+    ]);
 
     const shownTree = buildAppMenuTree({
         t,
@@ -394,6 +402,7 @@ test("View menu and in-app menu include Save layout as… and Layouts… only wh
         "toggle_focus_mode",
         "save_layout_as",
         "manage_layouts",
+        "coach",
     ]);
     expect(option(shownTree, "Menu.View", "save_layout_as").shortcut).toBeUndefined();
     expect(option(shownTree, "Menu.View", "manage_layouts").shortcut).toBeUndefined();
@@ -541,6 +550,9 @@ test("bindAppMenuCallbacks returns runMenu's promise for each wired command", as
         },
         saveGameTo: async () => {
             seen.push("save-to");
+        },
+        openCoach: async () => {
+            seen.push("coach");
         },
         openAccounts: async () => {
             seen.push("accounts");
@@ -1004,6 +1016,7 @@ test("View menu and in-app menu offer Show the tabs only on the board with its t
         "save_layout_as",
         "manage_layouts",
         "show_tabs",
+        "coach",
     ]);
     expect(option(hiddenTabs, "Menu.View", "show_tabs").label).toBe("Board.Arrange.ShowTabs");
     option(hiddenTabs, "Menu.View", "show_tabs").action?.();

@@ -7,6 +7,7 @@ import {
   useTouchSensor,
 } from "@hello-pangea/dnd";
 import { Link, useRouterState } from "@tanstack/react-router";
+import { useAtomValue } from "jotai";
 import { getCurrentWebviewWindow } from "@/platform/native";
 import {
   BookmarkPlus,
@@ -48,6 +49,7 @@ import { IconAction } from "@/components/common/IconAction";
 import PointerContextMenu from "@/components/common/PointerContextMenu";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import { bindWindowControls, watchMaximized, type MenuAction } from "@/routes/-appMenu";
+import { backgroundReviewStateAtom } from "@/state/atoms/backgroundReviewState";
 import type { PageTab } from "@/state/pageTabs";
 import { useActiveDatabaseViewStore } from "@/state/store/database";
 import { BoardTab, BoardTabIcon } from "./BoardTab";
@@ -55,6 +57,7 @@ import {
   boardTabId,
   closeOnMiddleClick,
   isBoardsPath,
+  isCoachPath,
   isLibraryFamilyPath,
   pageTabOf,
   preventMiddleMouseAutoscroll,
@@ -131,6 +134,7 @@ const IN_APP_MENU_ICONS: Record<string, typeof SettingsIcon> = {
   open_file: FolderOpen,
   save: Save,
   save_to: Database,
+  coach: AiChatIcon,
   accounts: PersonIcon,
   engines: EngineIcon,
   settings: SettingsIcon,
@@ -194,7 +198,10 @@ export default function NavigationRow({
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const onBoards = isBoardsPath(pathname);
   const libraryCurrent = isLibraryFamilyPath(pathname);
+  const coachCurrent = isCoachPath(pathname);
   const currentPage = pageTabOf(pathname);
+  const backgroundReviewState = useAtomValue(backgroundReviewStateAtom);
+  const coachReviewing = backgroundReviewState.phase === "reviewing";
   const compact = useScaledMaxWidth(COMPACT_NAVIGATION_ROW_WIDTH_EM);
   const database = useActiveDatabaseViewStore((s) => s.database);
   const libraryTarget = databaseRouteTarget(database);
@@ -427,6 +434,38 @@ export default function NavigationRow({
           >
             <LibraryIcon size="0.875rem" aria-hidden />
             <span className={classes.compactLabel}>{t("SideBar.Library")}</span>
+          </Link>
+        </Tooltip>
+        <Tooltip
+          label={
+            coachReviewing
+              ? `${t("SideBar.Coach")} — ${t("Coach.Status.ReviewingShort")}`
+              : t("SideBar.Coach")
+          }
+          disabled={!compact && !coachReviewing}
+          position="bottom"
+          openDelay={400}
+        >
+          <Link
+            to="/coach"
+            preload="intent"
+            aria-label={
+              coachReviewing
+                ? `${t("SideBar.Coach")} — ${t("Coach.Status.ReviewingShort")}`
+                : t("SideBar.Coach")
+            }
+            className={cx(classes.pinned, coachCurrent && classes.current)}
+            aria-current={coachCurrent ? "page" : undefined}
+          >
+            <AiChatIcon size="0.875rem" aria-hidden />
+            <span className={classes.compactLabel}>{t("SideBar.Coach")}</span>
+            {coachReviewing && (
+              <span
+                className={classes.activityMark}
+                data-testid="coach-review-activity-mark"
+                aria-hidden
+              />
+            )}
           </Link>
         </Tooltip>
         {pageTabs.map((page) => {

@@ -445,7 +445,7 @@ function cloneMainlineWithDerivedReport(root: TreeNode, derived: DerivedReport):
     return cloneNode(root, 0);
 }
 
-function emptyMistakesByKind(): MistakeKindCounts {
+export function emptyMistakesByKind(): MistakeKindCounts {
     const counts = { other: 0 } as MistakeKindCounts;
     for (const kind of MISTAKE_KINDS) {
         counts[kind] = 0;

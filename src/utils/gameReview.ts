@@ -57,6 +57,24 @@ export const MISTAKE_KINDS = [
 
 export type MistakeKind = (typeof MISTAKE_KINDS)[number];
 
+/** Shared translated label for the six classified Game Review mistake kinds. */
+export function formatMistakeKind(t: (key: string) => string, kind: MistakeKind): string {
+    switch (kind) {
+        case "allowsMate":
+            return t("Board.Analysis.Report.MistakeKind.AllowsMate");
+        case "missesMate":
+            return t("Board.Analysis.Report.MistakeKind.MissesMate");
+        case "losesMaterial":
+            return t("Board.Analysis.Report.MistakeKind.LosesMaterial");
+        case "missesMaterial":
+            return t("Board.Analysis.Report.MistakeKind.MissesMaterial");
+        case "missesWin":
+            return t("Board.Analysis.Report.MistakeKind.MissesWin");
+        case "decisive":
+            return t("Board.Analysis.Report.MistakeKind.Decisive");
+    }
+}
+
 /** Persisted review fact for one mainline move marked `?!`, `?` or `??`. */
 export interface ReviewFact {
     /** 1-based mainline index (`mainline[mainlineIndex]`). */

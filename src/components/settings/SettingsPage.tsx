@@ -28,6 +28,8 @@ import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import {
   autoPromoteAtom,
   autoSaveAtom,
+  backgroundReviewEnabledAtom,
+  backgroundReviewIncludeOlderAtom,
   chooseVariationAtom,
   defaultPanelTabAtom,
   type DefaultPanelTab,
@@ -370,6 +372,10 @@ export default function Page() {
         />
       ),
       "auto-save": () => <SettingsSwitch atom={autoSaveAtom} />,
+      "background-review-enabled": () => <SettingsSwitch atom={backgroundReviewEnabledAtom} />,
+      "background-review-include-older": () => (
+        <SettingsSwitch atom={backgroundReviewIncludeOlderAtom} />
+      ),
       "preview-board": () => <SettingsSwitch atom={previewBoardOnHoverAtom} />,
       "flip-board-after-move": () => <SettingsSwitch atom={flipBoardAfterMoveAtom} />,
       "scroll-moves": () => <SettingsSwitch atom={enableBoardScrollAtom} />,

@@ -4,6 +4,7 @@ import {
     boardTabPanelId,
     closeOnMiddleClick,
     isBoardsPath,
+    isCoachPath,
     isLibraryFamilyPath,
     preventMiddleMouseAutoscroll,
     returnTargetFromPath,
@@ -40,9 +41,14 @@ test("page tabs are derived from the route", () => {
     expect(pageTabOf("/")).toBeNull();
 });
 
-test("the return target is the last boards or library-family location", () => {
+test("the return target is the last boards, coach, or library-family location", () => {
     expect(returnTargetFromPath("/")).toEqual({ to: "/" });
     expect(returnTargetFromPath("/library")).toEqual({ to: "/library" });
+    expect(returnTargetFromPath("/coach")).toEqual({ to: "/coach" });
+    expect(isCoachPath("/coach")).toBe(true);
+    expect(isCoachPath("/coach/")).toBe(true);
+    expect(isCoachPath("/coachX")).toBe(false);
+    expect(pageTabOf("/coach")).toBeNull();
     expect(returnTargetFromPath("/databases/database-A")).toEqual({
         to: "/databases/$databaseId",
         params: { databaseId: "database-A" },

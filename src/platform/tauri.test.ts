@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
     reviewCachePutAnalysis: vi.fn(),
     reviewCachePutGameSummary: vi.fn(),
     reviewCacheReportInvalid: vi.fn(),
+    reviewCacheQueryReviewedWindow: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -321,6 +322,7 @@ test.each([
     "reviewCachePutAnalysis",
     "reviewCachePutGameSummary",
     "reviewCacheReportInvalid",
+    "reviewCacheQueryReviewedWindow",
 ] as const)("%s surfaces only the review cache's closed error vocabulary", async (command) => {
     const key = "a".repeat(64);
     const invoke = () => {
@@ -349,6 +351,13 @@ test.each([
                 });
             case "reviewCacheReportInvalid":
                 return tauri.reviewCacheReportInvalid("analysis", key, null);
+            case "reviewCacheQueryReviewedWindow":
+                return tauri.reviewCacheQueryReviewedWindow({
+                    rulesVersion: 1,
+                    mode: { kind: "count", count: 30 },
+                    timeClass: null,
+                    userSide: null,
+                });
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -511,6 +520,7 @@ vi.mock("@/bindings/generated", () => ({
         reviewCachePutAnalysis: mocks.reviewCachePutAnalysis,
         reviewCachePutGameSummary: mocks.reviewCachePutGameSummary,
         reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
+        reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,

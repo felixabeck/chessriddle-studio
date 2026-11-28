@@ -45,6 +45,7 @@ import { isKeyboardOwnedElsewhere, withKeyboardOwnership } from "@/utils/keyboar
 import { useHotkeys as useDocumentHotkeys } from "react-hotkeys-hook";
 import {
   isBoardsPath,
+  isCoachPath,
   isLibraryFamilyPath,
   pageTabOf,
   returnTargetFromPath,
@@ -153,7 +154,7 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    if (isBoardsPath(pathname) || isLibraryFamilyPath(pathname)) {
+    if (isBoardsPath(pathname) || isLibraryFamilyPath(pathname) || isCoachPath(pathname)) {
       returnTargetRef.current = returnTargetFromPath(pathname);
     }
   }, [pathname]);
@@ -467,7 +468,7 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
       closePageTab(page);
       return;
     }
-    if (isLibraryFamilyPath(pathname)) return;
+    if (isLibraryFamilyPath(pathname) || isCoachPath(pathname)) return;
     void closeTab(activeTab);
   }, [activeTab, closePageTab, closeTab, pathname]);
 

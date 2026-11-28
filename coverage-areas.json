@@ -64,6 +64,7 @@
       "minimumCoverage": { "lines": 5, "functions": 7, "branches": 3 },
       "paths": [
         "src/components/boards/**",
+        "src/components/coach/**",
         "src/components/common/Comment.tsx",
         "src/components/common/CompleteMoveCell.tsx",
         "src/components/common/EvalChart.tsx",

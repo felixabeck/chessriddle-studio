@@ -33,7 +33,7 @@ import { FolderSwitchDialogHost } from "@/components/settings/FolderSwitchModal"
 import { requestBoardCommand } from "@/components/boards/boardCommands";
 import { showCurrentBoardTabs } from "@/state/boardLayoutKind";
 import { currentBoardTabsHiddenAtom, currentTabAtom, nativeBarAtom, tabsAtom } from "@/state/atoms";
-import { BACKGROUND_REVIEW_STARTUP_DELAY_MS } from "@/state/backgroundReviewSettings";
+import { BackgroundReviewHost } from "@/components/coach/BackgroundReviewHost";
 import { focusModeAtom } from "@/state/focusMode";
 import { useHeaderReveal } from "@/hooks/useHeaderReveal";
 import {
@@ -112,29 +112,6 @@ async function createMenu(menuActions: MenuGroup[]): Promise<MenuHandle> {
 }
 
 export { OpenFeedbackContext, useOpenFeedback, type FeedbackDraft };
-
-function BackgroundReviewHost({ jotaiStore }: { jotaiStore: ReturnType<typeof useJotaiStore> }) {
-  useEffect(() => {
-    let cancelled = false;
-    let dispose: (() => void) | null = null;
-    const timer = window.setTimeout(() => {
-      void import("@/utils/coach/backgroundReviewer")
-        .then(({ startProductionBackgroundReviewer }) => {
-          if (cancelled) return;
-          dispose = startProductionBackgroundReviewer(jotaiStore, 0);
-        })
-        .catch((cause: unknown) => {
-          warnSafely(`background reviewer failed to load: ${String(cause)}`);
-        });
-    }, BACKGROUND_REVIEW_STARTUP_DELAY_MS);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      dispose?.();
-    };
-  }, [jotaiStore]);
-  return null;
-}
 
 export const Route = createRootRouteWithContext<Record<string, never>>()({
   component: RootLayout,
@@ -248,6 +225,7 @@ function RootShell() {
     [navigate, setTabs],
   );
 
+  const openCoach = useCallback(() => navigate({ to: "/coach" }), [navigate]);
   const openSettings = useCallback(() => showPageTab("settings"), [showPageTab]);
   const openAccounts = useCallback(() => showPageTab("accounts"), [showPageTab]);
   const openEngines = useCallback(() => showPageTab("engines"), [showPageTab]);
@@ -367,6 +345,7 @@ function RootShell() {
         openNewFile,
         saveGame: () => requestSave("save"),
         saveGameTo: () => requestSave("saveTo"),
+        openCoach,
         openAccounts,
         openEngines,
         openSettings,
@@ -387,6 +366,7 @@ function RootShell() {
       newTab,
       openAccounts,
       openAssistant,
+      openCoach,
       openEngines,
       openFeedback,
       openGuide,

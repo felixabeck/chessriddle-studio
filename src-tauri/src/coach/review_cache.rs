@@ -65,7 +65,6 @@ pub(crate) const MAX_SOURCE_ID_BYTES: usize = 512;
 /// Maximum byte length of a game time string.
 pub(crate) const MAX_GAME_TIME_BYTES: usize = 32;
 /// Maximum rows returned by a native reviewed-window query (O8).
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const MAX_WINDOW_QUERY_ROWS: usize = 5_000;
 
 const SHA256_HEX_LEN: usize = 64;
@@ -206,20 +205,21 @@ pub(crate) struct PutGameSummaryInput {
     pub(crate) document: String,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum ReviewedWindowMode {
     /// Newest `2 * count` matching reviewed rows (capped at `MAX_WINDOW_QUERY_ROWS`).
-    Count(usize),
+    Count { count: u32 },
     /// Matching reviewed rows with `start_date_key <= DateKey <= end_date_key` (dated rows only).
+    #[serde(rename_all = "camelCase")]
     DateRange {
         start_date_key: String,
         end_date_key: String,
     },
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ReviewedWindowQuery {
     pub(crate) rules_version: u32,
     pub(crate) mode: ReviewedWindowMode,
@@ -227,8 +227,8 @@ pub(crate) struct ReviewedWindowQuery {
     pub(crate) user_side: Option<ReviewUserSide>,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ReviewedSummaryRow {
     pub(crate) source_id: String,
     pub(crate) content_id: String,
@@ -238,8 +238,8 @@ pub(crate) struct ReviewedSummaryRow {
     pub(crate) document: String,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ReviewedWindowResult {
     pub(crate) rows: Vec<ReviewedSummaryRow>,
     pub(crate) cut: bool,
@@ -878,9 +878,7 @@ impl ReviewCache {
         .await
     }
 
-    /// Queries reviewed game summaries for Insights (O8).
-    /// Internal in Phase 2 (no IPC command until Phase 3); tested natively in O13.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Queries reviewed game summaries for Insights and the Reviewed games list (O8, O9).
     pub(crate) async fn query_reviewed_window(
         self: &Arc<Self>,
         query: ReviewedWindowQuery,
@@ -888,11 +886,11 @@ impl ReviewCache {
     ) -> Result<ReviewedWindowResult, ReviewCacheError> {
         validate_rules_version(query.rules_version)?;
         let limit = match &query.mode {
-            ReviewedWindowMode::Count(n) => {
-                if *n == 0 {
+            ReviewedWindowMode::Count { count } => {
+                if *count == 0 {
                     return Err(ReviewCacheError::InvalidInput);
                 }
-                n.saturating_mul(2)
+                (*count as usize).saturating_mul(2)
             }
             ReviewedWindowMode::DateRange {
                 start_date_key,
@@ -915,7 +913,7 @@ impl ReviewCache {
             let side = query.user_side.map(ReviewUserSide::as_str);
 
             let (start_date, end_date) = match &query.mode {
-                ReviewedWindowMode::Count(_) => (None, None),
+                ReviewedWindowMode::Count { .. } => (None, None),
                 ReviewedWindowMode::DateRange {
                     start_date_key,
                     end_date_key,
@@ -968,7 +966,9 @@ impl ReviewCache {
             // In Count mode, `cut` is only true when the global bound `max_window_rows` clipped the
             // requested `2 * N` window (not merely because more than `2 * N` games exist in the DB).
             let cut_by_bound = match query.mode {
-                ReviewedWindowMode::Count(n) => cut && n.saturating_mul(2) > bounds.max_window_rows,
+                ReviewedWindowMode::Count { count } => {
+                    cut && (count as usize).saturating_mul(2) > bounds.max_window_rows
+                }
                 ReviewedWindowMode::DateRange { .. } => cut,
             };
             Ok(ReviewedWindowResult {
@@ -1337,6 +1337,15 @@ pub(crate) async fn review_cache_report_invalid(
         .review_cache
         .report_invalid_document(kind, key, source_id)
         .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_cache_query_reviewed_window(
+    query: ReviewedWindowQuery,
+    state: tauri::State<'_, AppState>,
+) -> Result<ReviewedWindowResult, ReviewCacheError> {
+    state.review_cache.query_reviewed_window(query, None).await
 }
 
 #[cfg(test)]
@@ -1911,7 +1920,7 @@ mod tests {
             .query_reviewed_window(
                 ReviewedWindowQuery {
                     rules_version: 2,
-                    mode: ReviewedWindowMode::Count(10),
+                    mode: ReviewedWindowMode::Count { count: 10 },
                     time_class: None,
                     user_side: None,
                 },
@@ -1936,7 +1945,7 @@ mod tests {
             .query_reviewed_window(
                 ReviewedWindowQuery {
                     rules_version: 2,
-                    mode: ReviewedWindowMode::Count(10),
+                    mode: ReviewedWindowMode::Count { count: 10 },
                     time_class: None,
                     user_side: None,
                 },
@@ -1973,7 +1982,7 @@ mod tests {
             .query_reviewed_window(
                 ReviewedWindowQuery {
                     rules_version: 2,
-                    mode: ReviewedWindowMode::Count(10),
+                    mode: ReviewedWindowMode::Count { count: 10 },
                     time_class: None,
                     user_side: None,
                 },
@@ -1992,7 +2001,7 @@ mod tests {
             .query_reviewed_window(
                 ReviewedWindowQuery {
                     rules_version: 2,
-                    mode: ReviewedWindowMode::Count(10),
+                    mode: ReviewedWindowMode::Count { count: 10 },
                     time_class: None,
                     user_side: None,
                 },
@@ -2047,7 +2056,7 @@ mod tests {
             .query_reviewed_window(
                 ReviewedWindowQuery {
                     rules_version: 1,
-                    mode: ReviewedWindowMode::Count(10),
+                    mode: ReviewedWindowMode::Count { count: 10 },
                     time_class: None,
                     user_side: None,
                 },
@@ -2175,7 +2184,7 @@ mod tests {
             .query_reviewed_window(
                 ReviewedWindowQuery {
                     rules_version: 1,
-                    mode: ReviewedWindowMode::Count(2),
+                    mode: ReviewedWindowMode::Count { count: 2 },
                     time_class: None,
                     user_side: None,
                 },
@@ -2201,7 +2210,7 @@ mod tests {
             .query_reviewed_window(
                 ReviewedWindowQuery {
                     rules_version: 1,
-                    mode: ReviewedWindowMode::Count(1), // 2 * 1 = 2 <= max_window_rows
+                    mode: ReviewedWindowMode::Count { count: 1 }, // 2 * 1 = 2 <= max_window_rows
                     time_class: Some(ReviewTimeClass::Blitz),
                     user_side: Some(ReviewUserSide::White),
                 },
@@ -2224,7 +2233,7 @@ mod tests {
             .query_reviewed_window(
                 ReviewedWindowQuery {
                     rules_version: 1,
-                    mode: ReviewedWindowMode::Count(2),
+                    mode: ReviewedWindowMode::Count { count: 2 },
                     time_class: Some(ReviewTimeClass::Blitz),
                     user_side: Some(ReviewUserSide::White),
                 },

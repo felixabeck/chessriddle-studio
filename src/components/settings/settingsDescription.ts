@@ -38,6 +38,7 @@ export const SETTING_CONTENT_GROUPS = [
     "notation",
     "navigating",
     "layoutSaving",
+    "gameReview",
 ] as const;
 
 export type SettingContentGroup = (typeof SETTING_CONTENT_GROUPS)[number];
@@ -62,6 +63,7 @@ export const SETTING_CONTENT_GROUP_EMOJI: Record<SettingContentGroup, string> = 
     notation: emojiOf("notation"),
     navigating: emojiOf("navigating"),
     layoutSaving: emojiOf("layoutSaving"),
+    gameReview: emojiOf("gameReport"),
 };
 
 /** Last-move highlight colour and opacity nest under the highlight switch. */
@@ -174,6 +176,8 @@ export function settingContentGroupTitle(
             return t("Settings.Group.Navigating");
         case "layoutSaving":
             return t("Settings.Group.LayoutSaving");
+        case "gameReview":
+            return t("Settings.Group.GameReview");
     }
 }
 
@@ -471,6 +475,25 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             title: t("Settings.AutoSave"),
             description: t("Settings.AutoSave.Desc"),
             keywords: ["save", "auto"],
+            shown: true,
+        },
+        // Analysis · Game review
+        {
+            id: "background-review-enabled",
+            category: "analysis",
+            group: "gameReview",
+            title: t("Settings.BackgroundReview.Enabled"),
+            description: t("Settings.BackgroundReview.Enabled.Desc"),
+            keywords: ["review", "background", "automatic", "games", "insights"],
+            shown: true,
+        },
+        {
+            id: "background-review-include-older",
+            category: "analysis",
+            group: "gameReview",
+            title: t("Settings.BackgroundReview.IncludeOlder"),
+            description: t("Settings.BackgroundReview.IncludeOlder.Desc"),
+            keywords: ["review", "background", "older", "months", "history", "games"],
             shown: true,
         },
         // Repertoire

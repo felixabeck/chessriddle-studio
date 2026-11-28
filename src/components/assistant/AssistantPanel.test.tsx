@@ -168,6 +168,13 @@ async function renderPanel({ accepted = true } = {}) {
   await act(async () => {});
 }
 
+import { pageKindOf } from "./AssistantPanel";
+
+test("pageKindOf returns coach for /coach routes", () => {
+  expect(pageKindOf("/coach")).toBe("coach");
+  expect(pageKindOf("/coach/")).toBe("coach");
+});
+
 function button(name: string, scope: ParentNode = document) {
   return [...scope.querySelectorAll<HTMLButtonElement>("button")].find(
     (node) => node.textContent === name || node.getAttribute("aria-label") === name,

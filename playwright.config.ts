@@ -407,6 +407,31 @@ export default defineConfig({
             testMatch: /new-analysis\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
         },
+        {
+            name: "coach-page",
+            testMatch: /coach-page\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+        },
+        {
+            name: "coach-page-dark",
+            testMatch: /coach-page\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "dark" },
+        },
+        {
+            name: "coach-page-dim",
+            testMatch: /coach-page\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "dark" },
+        },
+        {
+            name: "coach-page-320",
+            testMatch: /coach-page\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 320, height: 720 }, colorScheme: "light" },
+        },
+        {
+            name: "coach-page-scaled",
+            testMatch: /coach-page\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+        },
     ],
     webServer: {
         // Invoked through node_modules/.bin rather than `pnpm exec`, so the suite runs

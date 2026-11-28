@@ -1,0 +1,336 @@
+import { describe, expect, test } from "vitest";
+import {
+    buildInsightsWindowQuery,
+    computeCoachInsights,
+    computeMetricDelta,
+    computeTwelveMonthBounds,
+    DEFAULT_INSIGHTS_FILTERS,
+    MAX_TOP_REPERTOIRE_DEPARTURES,
+    MIN_COMPARISON_GAMES,
+    MIN_INSIGHTS_GAMES,
+} from "./insights";
+import type { ReviewedGameSummaryDocument } from "./reviewDocuments";
+
+function makeSummary(
+    overrides: Partial<ReviewedGameSummaryDocument> = {},
+): ReviewedGameSummaryDocument {
+    return {
+        state: "reviewed",
+        rulesVersion: 1,
+        analysisKey: "a".repeat(64),
+        date: "2026.11.20",
+        dateKey: "20261120",
+        time: "12:00:00",
+        white: "Felix",
+        black: "Opponent",
+        userSide: "white",
+        result: "1-0",
+        timeControl: "300+0",
+        timeClass: "blitz",
+        plyCount: 60,
+        accuracy: 80,
+        phaseAccuracy: { opening: 90, middlegame: 75, endgame: 70 },
+        mistakesByKind: {
+            allowsMate: 0,
+            missesMate: 0,
+            losesMaterial: 1,
+            missesMaterial: 0,
+            missesWin: 0,
+            decisive: 0,
+            other: 1,
+        },
+        mistakesByPhase: { opening: 0, middlegame: 1, endgame: 1 },
+        clockedMoves: 20,
+        timeTroubleMoves: 0,
+        timeTroubleMistakes: 0,
+        repertoire: { status: "followed", lastPly: 12 },
+        ...overrides,
+    };
+}
+
+describe("buildInsightsWindowQuery & computeTwelveMonthBounds", () => {
+    test("builds Count(30), Count(100), and DateRange(24 months) queries with filters", () => {
+        const now = new Date(2026, 10, 28); // 2026-11-28
+        expect(
+            buildInsightsWindowQuery({ window: "last30", timeClass: "all", side: "all" }, now, 1),
+        ).toEqual({
+            rulesVersion: 1,
+            mode: { kind: "count", count: 30 },
+            timeClass: null,
+            userSide: null,
+        });
+
+        expect(
+            buildInsightsWindowQuery(
+                { window: "last100", timeClass: "rapid", side: "black" },
+                now,
+                2,
+            ),
+        ).toEqual({
+            rulesVersion: 2,
+            mode: { kind: "count", count: 100 },
+            timeClass: "rapid",
+            userSide: "black",
+        });
+
+        const bounds = computeTwelveMonthBounds(now);
+        expect(bounds).toEqual({
+            previousStartKey: "20241128",
+            previousEndKey: "20251127",
+            currentStartKey: "20251128",
+            currentEndKey: "20261128",
+        });
+
+        expect(
+            buildInsightsWindowQuery(
+                { window: "last12Months", timeClass: "classical", side: "white" },
+                now,
+                1,
+            ),
+        ).toEqual({
+            rulesVersion: 1,
+            mode: {
+                kind: "dateRange",
+                startDateKey: "20241128",
+                endDateKey: "20261128",
+            },
+            timeClass: "classical",
+            userSide: "white",
+        });
+    });
+});
+
+describe("computeCoachInsights", () => {
+    test("returns hasEnoughGames=false when fewer than 5 reviewed games match", () => {
+        const summaries = Array.from({ length: MIN_INSIGHTS_GAMES - 1 }, () => makeSummary());
+        const result = computeCoachInsights({
+            summaries,
+            filters: DEFAULT_INSIGHTS_FILTERS,
+            cut: false,
+        });
+        expect(result.hasEnoughGames).toBe(false);
+        expect(result.current).toBeNull();
+        expect(result.previous).toBeNull();
+        expect(result.showComparison).toBe(false);
+    });
+
+    test("filters by timeClass (null only under all) and side", () => {
+        const summaries = [
+            ...Array.from({ length: 5 }, () =>
+                makeSummary({ timeClass: "blitz", userSide: "white", accuracy: 82 }),
+            ),
+            ...Array.from({ length: 5 }, () =>
+                makeSummary({ timeClass: "rapid", userSide: "black", accuracy: 74 }),
+            ),
+            ...Array.from({ length: 5 }, () =>
+                makeSummary({ timeClass: null, userSide: "white", accuracy: 90 }),
+            ),
+        ];
+
+        const allResult = computeCoachInsights({
+            summaries,
+            filters: { window: "last30", timeClass: "all", side: "all" },
+            cut: false,
+        });
+        expect(allResult.current?.gameCount).toBe(15);
+
+        const blitzOnly = computeCoachInsights({
+            summaries,
+            filters: { window: "last30", timeClass: "blitz", side: "all" },
+            cut: false,
+        });
+        expect(blitzOnly.current?.gameCount).toBe(5);
+        expect(blitzOnly.current?.accuracy).toBeCloseTo(82, 5);
+
+        const blackOnly = computeCoachInsights({
+            summaries,
+            filters: { window: "last30", timeClass: "all", side: "black" },
+            cut: false,
+        });
+        expect(blackOnly.current?.gameCount).toBe(5);
+        expect(blackOnly.current?.accuracy).toBeCloseTo(74, 5);
+
+        const classicalOnly = computeCoachInsights({
+            summaries,
+            filters: { window: "last30", timeClass: "classical", side: "all" },
+            cut: false,
+        });
+        expect(classicalOnly.hasEnoughGames).toBe(false);
+        expect(classicalOnly.currentGameCount).toBe(0);
+    });
+
+    test("computes accuracy, mistakes by kind and phase, time trouble shares, and top 5 repertoire departures", () => {
+        const departures = [
+            { fileName: "e4.pgn", moveNumber: 6, played: "Be2", expected: ["Be3"] },
+            { fileName: "e4.pgn", moveNumber: 6, played: "Be2", expected: ["Be3"] },
+            { fileName: "e4.pgn", moveNumber: 6, played: "Be2", expected: ["Be3"] },
+            { fileName: "d4.pgn", moveNumber: 4, played: "e3", expected: ["c4"] },
+            { fileName: "d4.pgn", moveNumber: 4, played: "e3", expected: ["c4"] },
+            { fileName: "c4.pgn", moveNumber: 3, played: "g3", expected: ["Nc3"] },
+            { fileName: "nf3.pgn", moveNumber: 5, played: "b3", expected: ["d4"] },
+            { fileName: "sicilian.pgn", moveNumber: 7, played: "a4", expected: ["Be3"] },
+            { fileName: "french.pgn", moveNumber: 8, played: "h3", expected: ["Nf3"] },
+        ];
+
+        const summaries: ReviewedGameSummaryDocument[] = departures.map((dep, i) =>
+            makeSummary({
+                accuracy: 70 + i * 2,
+                phaseAccuracy: {
+                    opening: 80,
+                    middlegame: i % 2 === 0 ? 70 : null,
+                    endgame: 60,
+                },
+                mistakesByKind: {
+                    allowsMate: i === 0 ? 1 : 0,
+                    missesMate: 0,
+                    losesMaterial: 1,
+                    missesMaterial: 0,
+                    missesWin: 0,
+                    decisive: 0,
+                    other: 1,
+                },
+                mistakesByPhase: { opening: 1, middlegame: 1, endgame: i === 0 ? 1 : 0 },
+                clockedMoves: i < 6 ? 25 : 0,
+                timeTroubleMoves: i < 3 ? 4 : 0,
+                timeTroubleMistakes: i < 3 ? 1 : 0,
+                repertoire: {
+                    status: "left",
+                    ply: dep.moveNumber * 2 - 1,
+                    moveNumber: dep.moveNumber,
+                    played: dep.played,
+                    expected: dep.expected,
+                    fileName: dep.fileName,
+                },
+            }),
+        );
+
+        const result = computeCoachInsights({
+            summaries,
+            filters: DEFAULT_INSIGHTS_FILTERS,
+            cut: false,
+        });
+
+        expect(result.hasEnoughGames).toBe(true);
+        const cur = result.current!;
+        expect(cur.gameCount).toBe(9);
+        expect(cur.accuracy).toBeCloseTo(78, 5);
+        expect(cur.phaseAccuracy.opening).toBeCloseTo(80, 5);
+        expect(cur.phaseAccuracy.middlegame).toBeCloseTo(70, 5);
+        expect(cur.phaseAccuracy.endgame).toBeCloseTo(60, 5);
+        expect(cur.mistakesPerGameByKind.allowsMate).toBeCloseTo(1 / 9, 5);
+        expect(cur.mistakesPerGameByKind.losesMaterial).toBeCloseTo(1, 5);
+        expect(cur.mistakesPerGameByKind.other).toBeCloseTo(1, 5);
+        expect(cur.mistakesPerGameByPhase.opening).toBeCloseTo(1, 5);
+        expect(cur.mistakesPerGameByPhase.middlegame).toBeCloseTo(1, 5);
+        expect(cur.mistakesPerGameByPhase.endgame).toBeCloseTo(1 / 9, 5);
+
+        // 6 of 9 games have clocks; 3 of 6 clocked games reached time trouble.
+        expect(cur.clockedGamesShare).toBeCloseTo(6 / 9, 5);
+        expect(cur.timeTroubleGamesShare).toBeCloseTo(3 / 6, 5);
+        // Clocked games mistakes: game 0 has 3 mistakes, games 1..5 have 2 each -> 13 total; 3 in time trouble.
+        expect(cur.timeTroubleMistakesShare).toBeCloseTo(3 / 13, 5);
+
+        expect(cur.repertoireLeftFirstCount).toBe(9);
+        expect(cur.topRepertoireDepartures).toHaveLength(MAX_TOP_REPERTOIRE_DEPARTURES);
+        expect(cur.topRepertoireDepartures[0]).toMatchObject({
+            fileName: "e4.pgn",
+            moveNumber: 6,
+            played: "Be2",
+            count: 3,
+        });
+        expect(cur.topRepertoireDepartures[1]).toMatchObject({
+            fileName: "d4.pgn",
+            moveNumber: 4,
+            played: "e3",
+            count: 2,
+        });
+
+        // No rating, result, or win-rate keys exist on the metrics object (D9).
+        expect("rating" in cur).toBe(false);
+        expect("winRate" in cur).toBe(false);
+        expect("results" in cur).toBe(false);
+    });
+
+    test("handles games without clocks by returning null time-trouble shares", () => {
+        const summaries = Array.from({ length: 5 }, () =>
+            makeSummary({ clockedMoves: 0, timeTroubleMoves: 0, timeTroubleMistakes: 0 }),
+        );
+        const result = computeCoachInsights({
+            summaries,
+            filters: DEFAULT_INSIGHTS_FILTERS,
+            cut: false,
+        });
+        expect(result.current?.clockedGamesShare).toBe(0);
+        expect(result.current?.timeTroubleGamesShare).toBeNull();
+        expect(result.current?.timeTroubleMistakesShare).toBeNull();
+    });
+
+    test("comparison requires at least 10 games in both windows and cut=false", () => {
+        const currentGames = Array.from({ length: 30 }, () => makeSummary({ accuracy: 85 }));
+        const prevGamesFull = Array.from({ length: 10 }, () => makeSummary({ accuracy: 80 }));
+        const prevGamesShort = Array.from({ length: MIN_COMPARISON_GAMES - 1 }, () =>
+            makeSummary({ accuracy: 80 }),
+        );
+
+        const withComparison = computeCoachInsights({
+            summaries: [...currentGames, ...prevGamesFull],
+            filters: { window: "last30", timeClass: "all", side: "all" },
+            cut: false,
+        });
+        expect(withComparison.showComparison).toBe(true);
+        expect(
+            computeMetricDelta(
+                withComparison.current!.accuracy,
+                withComparison.previous!.accuracy,
+                withComparison.showComparison,
+            ),
+        ).toBeCloseTo(5, 5);
+
+        const cutResult = computeCoachInsights({
+            summaries: [...currentGames, ...prevGamesFull],
+            filters: { window: "last30", timeClass: "all", side: "all" },
+            cut: true,
+        });
+        expect(cutResult.showComparison).toBe(false);
+        expect(
+            computeMetricDelta(
+                cutResult.current!.accuracy,
+                cutResult.previous!.accuracy,
+                cutResult.showComparison,
+            ),
+        ).toBeNull();
+
+        const shortPrev = computeCoachInsights({
+            summaries: [...currentGames, ...prevGamesShort],
+            filters: { window: "last30", timeClass: "all", side: "all" },
+            cut: false,
+        });
+        expect(shortPrev.showComparison).toBe(false);
+    });
+
+    test("last12Months splits dated games into current and previous 12-month windows and ignores undated", () => {
+        const now = new Date(2026, 10, 28); // 2026-11-28
+        const currentDated = Array.from({ length: 10 }, () =>
+            makeSummary({ dateKey: "20260601", accuracy: 84 }),
+        );
+        const previousDated = Array.from({ length: 10 }, () =>
+            makeSummary({ dateKey: "20250601", accuracy: 79 }),
+        );
+        const tooOld = [makeSummary({ dateKey: "20230101", accuracy: 50 })];
+        const undated = [makeSummary({ date: null, dateKey: null, accuracy: 50 })];
+
+        const result = computeCoachInsights({
+            summaries: [...currentDated, ...previousDated, ...tooOld, ...undated],
+            filters: { window: "last12Months", timeClass: "all", side: "all" },
+            cut: false,
+            now,
+        });
+
+        expect(result.hasEnoughGames).toBe(true);
+        expect(result.showComparison).toBe(true);
+        expect(result.current?.gameCount).toBe(10);
+        expect(result.previous?.gameCount).toBe(10);
+        expect(result.current?.accuracy).toBeCloseTo(84, 5);
+        expect(result.previous?.accuracy).toBeCloseTo(79, 5);
+    });
+});

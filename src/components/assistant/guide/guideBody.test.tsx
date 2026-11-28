@@ -24,6 +24,7 @@ const targets = buildAssistantTargets((key) => key, { platform: "linux", coachEn
 const actions: AssistantTargetActions = {
   createNewTab: vi.fn(),
   openLibrary: vi.fn(),
+  openCoach: vi.fn(),
   openEngines: vi.fn(),
   openAccounts: vi.fn(),
   openSettings: vi.fn(),

@@ -105,6 +105,14 @@
   text-overflow: ellipsis;
 }
 
+.activityMark {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 9999px;
+  background: var(--cf-primary);
+  flex: none;
+}
+
 .compact .menu {
   width: 2rem;
   height: 2rem;

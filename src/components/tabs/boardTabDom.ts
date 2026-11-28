@@ -13,6 +13,11 @@ export function isLibraryFamilyPath(pathname: string): boolean {
     return path === "/library" || path === "/databases" || path.startsWith("/databases/");
 }
 
+export function isCoachPath(pathname: string): boolean {
+    const path = normalizeAppPath(pathname);
+    return path === "/coach" || path.startsWith("/coach/");
+}
+
 export function pageTabOf(pathname: string): PageTab | null {
     const path = normalizeAppPath(pathname);
     if (path === "/settings" || path.startsWith("/settings/")) return "settings";
@@ -25,11 +30,13 @@ export function pageTabOf(pathname: string): PageTab | null {
 export type ReturnTarget =
     | { to: "/" }
     | { to: "/library" }
+    | { to: "/coach" }
     | { to: "/databases/$databaseId"; params: { databaseId: string } };
 
 export function returnTargetFromPath(pathname: string): ReturnTarget {
     const path = normalizeAppPath(pathname);
     if (path === "/library" || path === "/databases") return { to: "/library" };
+    if (path === "/coach" || path.startsWith("/coach/")) return { to: "/coach" };
     const database = /^\/databases\/([^/]+)$/.exec(path);
     if (database) {
         return { to: "/databases/$databaseId", params: { databaseId: database[1] } };

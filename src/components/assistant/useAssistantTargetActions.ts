@@ -30,6 +30,7 @@ export function useAssistantTargetActions({
         () => ({
             createNewTab,
             openLibrary: () => navigate({ to: "/library" }),
+            openCoach: () => navigate({ to: "/coach" }),
             openEngines,
             openAccounts,
             openSettings,

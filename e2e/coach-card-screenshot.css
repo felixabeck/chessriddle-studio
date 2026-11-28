@@ -1,0 +1,21 @@
+/*
+ * Screenshot-only stylesheet for full-card element captures inside AppShell.Main.
+ * AppShell.Main clamps height to 100vh with overflow: hidden and an inner overflow: auto scroller,
+ * which causes Chromium to clip element screenshots taller than the viewport and overlay the fixed
+ * AppShell.Header onto scrolled cards. Playwright injects this only during toHaveScreenshot().
+ */
+html,
+body,
+#root,
+.mantine-AppShell-root,
+.mantine-AppShell-main,
+.mantine-AppShell-main > div,
+.mantine-AppShell-main > div > div {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+.mantine-AppShell-header {
+  display: none !important;
+}

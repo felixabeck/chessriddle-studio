@@ -34,6 +34,7 @@ function createActions(overrides: Partial<AssistantTargetActions> = {}): Assista
   return {
     createNewTab: vi.fn(),
     openLibrary: vi.fn(),
+    openCoach: vi.fn(),
     openEngines: vi.fn(),
     openAccounts: vi.fn(),
     openSettings: vi.fn(),

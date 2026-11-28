@@ -13,6 +13,7 @@ import { requestSettingsNavigation } from "@/state/settingsNavigation";
 export type AssistantTargetActions = {
     createNewTab: () => void | Promise<unknown>;
     openLibrary: () => void | Promise<unknown>;
+    openCoach: () => void | Promise<unknown>;
     openEngines: () => void | Promise<unknown>;
     openAccounts: () => void | Promise<unknown>;
     openSettings: () => void | Promise<unknown>;
@@ -51,6 +52,11 @@ export function buildAssistantTargets(
         id: "page:library",
         label: t("SideBar.Library"),
         open: (actions) => actions.openLibrary(),
+    });
+    add({
+        id: "page:coach",
+        label: t("SideBar.Coach"),
+        open: (actions) => actions.openCoach(),
     });
     add({
         id: "page:engines",

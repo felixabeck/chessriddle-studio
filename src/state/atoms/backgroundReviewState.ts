@@ -2,6 +2,7 @@
 import { atom } from "jotai";
 
 export type BackgroundReviewPhase =
+    | "notStarted"
     | "off"
     | "idle"
     | "noEngine"
@@ -10,7 +11,8 @@ export type BackgroundReviewPhase =
     | "lookingForGames"
     | "reviewing"
     | "engineFailed"
-    | "storeUnavailable";
+    | "storeUnavailable"
+    | "startFailed";
 
 export type BackgroundReviewSourceStatus =
     | { kind: "ok"; unreadableRows: number; unmatchedGames: number }
@@ -34,12 +36,29 @@ export type BackgroundReviewState = {
 };
 
 export const INITIAL_BACKGROUND_REVIEW_STATE: BackgroundReviewState = {
-    phase: "idle",
+    phase: "notStarted",
     reviewedCount: 0,
     failedCount: 0,
     currentGame: null,
     sources: {},
 };
+
+/**
+ * Derives the visible phase before the background reviewer driver has loaded and started (O7).
+ * Never claims `"idle"` ("up to date") before a pass has completed.
+ */
+export function derivePreStartBackgroundReviewPhase(params: {
+    enabled: boolean;
+    paused: boolean;
+    hasLocalEngine: boolean;
+    activeUserReports: number;
+}): BackgroundReviewPhase {
+    if (!params.enabled) return "off";
+    if (params.paused) return "paused";
+    if (!params.hasLocalEngine) return "noEngine";
+    if (params.activeUserReports > 0) return "waitingForUserReport";
+    return "notStarted";
+}
 
 /** Visible status of the background reviewer, read by the Coach page and header link mark. */
 export const backgroundReviewStateAtom = atom<BackgroundReviewState>(

@@ -1887,7 +1887,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::review_cache::review_cache_get_analysis,
             coach::review_cache::review_cache_put_analysis,
             coach::review_cache::review_cache_put_game_summary,
-            coach::review_cache::review_cache_report_invalid
+            coach::review_cache::review_cache_report_invalid,
+            coach::review_cache::review_cache_query_reviewed_window
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -6478,6 +6479,10 @@ mod blocking_offload_scans {
             (
                 "review_cache_report_invalid",
                 "deletes invalid document in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "review_cache_query_reviewed_window",
+                "queries reviewed game summaries in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (

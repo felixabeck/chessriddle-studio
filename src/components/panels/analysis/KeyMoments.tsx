@@ -10,7 +10,13 @@ import { AiChatIcon } from "@/components/common/iconCatalog";
 import { ANNOTATION_INFO, annotationTextColor, type BasicAnnotation } from "@/utils/annotation";
 import type { KeyMoment } from "@/utils/chess";
 import { formatMoveNumber } from "@/utils/format";
-import type { GameSummary, GameTimeUsage, MistakeKind, ReviewFact } from "@/utils/gameReview";
+import {
+  formatMistakeKind,
+  type GameSummary,
+  type GameTimeUsage,
+  type MistakeKind,
+  type ReviewFact,
+} from "@/utils/gameReview";
 import { formatScore } from "@/utils/score";
 import type { TreeNode } from "@/utils/treeReducer";
 import classes from "./AnalysisPanel.module.css";
@@ -135,23 +141,6 @@ function formatBetterLine(betterLine: readonly string[], startHalfMoves: number)
     }
   }
   return parts.join(" ");
-}
-
-function formatMistakeKind(t: TFunction, kind: MistakeKind): string {
-  switch (kind) {
-    case "allowsMate":
-      return t("Board.Analysis.Report.MistakeKind.AllowsMate");
-    case "missesMate":
-      return t("Board.Analysis.Report.MistakeKind.MissesMate");
-    case "losesMaterial":
-      return t("Board.Analysis.Report.MistakeKind.LosesMaterial");
-    case "missesMaterial":
-      return t("Board.Analysis.Report.MistakeKind.MissesMaterial");
-    case "missesWin":
-      return t("Board.Analysis.Report.MistakeKind.MissesWin");
-    case "decisive":
-      return t("Board.Analysis.Report.MistakeKind.Decisive");
-  }
 }
 
 /**

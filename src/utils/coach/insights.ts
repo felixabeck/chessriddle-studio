@@ -1,0 +1,357 @@
+import type { Color } from "chessops";
+import type { ReviewedWindowQuery } from "@/bindings";
+import type { GamePhase } from "@/utils/chess";
+import { MISTAKE_KINDS, REVIEW_RULES_VERSION } from "@/utils/gameReview";
+import type { ReviewTimeClass } from "@/utils/timeControl";
+import {
+    emptyMistakesByKind,
+    type MistakeKindCounts,
+    type MistakePhaseCounts,
+    type ReviewedGameSummaryDocument,
+} from "./reviewDocuments";
+
+export type InsightsWindow = "last30" | "last100" | "last12Months";
+export type InsightsTimeClassFilter = "all" | ReviewTimeClass;
+export type InsightsSideFilter = "all" | Color;
+
+export interface InsightsFilters {
+    window: InsightsWindow;
+    timeClass: InsightsTimeClassFilter;
+    side: InsightsSideFilter;
+}
+
+export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = {
+    window: "last30",
+    timeClass: "all",
+    side: "all",
+};
+
+export const MIN_INSIGHTS_GAMES = 5;
+export const MIN_COMPARISON_GAMES = 10;
+export const MAX_TOP_REPERTOIRE_DEPARTURES = 5;
+
+export interface RepertoireDeparture {
+    fileName: string;
+    moveNumber: number;
+    played: string;
+    expected: string[];
+    count: number;
+}
+
+export interface InsightsWindowMetrics {
+    gameCount: number;
+    accuracy: number | null;
+    phaseAccuracy: Record<GamePhase, number | null>;
+    mistakesPerGameByKind: MistakeKindCounts;
+    mistakesPerGameByPhase: MistakePhaseCounts;
+    /** Share (0..1) of games in the window that have at least one clocked user move. */
+    clockedGamesShare: number;
+    /** Share (0..1) of clocked games in which the user reached time trouble; null if no clocked games. */
+    timeTroubleGamesShare: number | null;
+    /** Share (0..1) of own mistakes in clocked games made in time trouble; null if no mistakes in clocked games. */
+    timeTroubleMistakesShare: number | null;
+    /** Number of games in which the user left their repertoire first. */
+    repertoireLeftFirstCount: number;
+    /** Up to five most frequent repertoire departure points. */
+    topRepertoireDepartures: RepertoireDeparture[];
+}
+
+export interface CoachInsightsResult {
+    filters: InsightsFilters;
+    hasEnoughGames: boolean;
+    currentGameCount: number;
+    previousGameCount: number;
+    cut: boolean;
+    showComparison: boolean;
+    current: InsightsWindowMetrics | null;
+    previous: InsightsWindowMetrics | null;
+}
+
+function formatDateKeyUtc(year: number, monthIndex0: number, day: number): string {
+    const normalized = new Date(Date.UTC(year, monthIndex0, day));
+    const y = String(normalized.getUTCFullYear()).padStart(4, "0");
+    const m = String(normalized.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(normalized.getUTCDate()).padStart(2, "0");
+    return `${y}${m}${d}`;
+}
+
+export interface TwelveMonthBounds {
+    previousStartKey: string;
+    previousEndKey: string;
+    currentStartKey: string;
+    currentEndKey: string;
+}
+
+/**
+ * Computes the two consecutive 12-month date-key windows ending on `now` (in local calendar date,
+ * matching `isWithinReviewWindow`).
+ */
+export function computeTwelveMonthBounds(now: Date = new Date()): TwelveMonthBounds {
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const day = now.getDate();
+
+    const currentEndKey = formatDateKeyUtc(year, month, day);
+    const currentStartKey = formatDateKeyUtc(year - 1, month, day);
+    const previousEndKey = formatDateKeyUtc(year - 1, month, day - 1);
+    const previousStartKey = formatDateKeyUtc(year - 2, month, day);
+
+    return {
+        previousStartKey,
+        previousEndKey,
+        currentStartKey,
+        currentEndKey,
+    };
+}
+
+/**
+ * Builds the native `ReviewedWindowQuery` for the requested O8 window and filters.
+ * Count windows fetch `2 * N` rows (current + preceding); `last12Months` fetches the 24-month span.
+ */
+export function buildInsightsWindowQuery(
+    filters: InsightsFilters,
+    now: Date = new Date(),
+    rulesVersion: number = REVIEW_RULES_VERSION,
+): ReviewedWindowQuery {
+    const timeClass = filters.timeClass === "all" ? null : filters.timeClass;
+    const userSide = filters.side === "all" ? null : filters.side;
+
+    if (filters.window === "last30") {
+        return {
+            rulesVersion,
+            mode: { kind: "count", count: 30 },
+            timeClass,
+            userSide,
+        };
+    }
+    if (filters.window === "last100") {
+        return {
+            rulesVersion,
+            mode: { kind: "count", count: 100 },
+            timeClass,
+            userSide,
+        };
+    }
+    const bounds = computeTwelveMonthBounds(now);
+    return {
+        rulesVersion,
+        mode: {
+            kind: "dateRange",
+            startDateKey: bounds.previousStartKey,
+            endDateKey: bounds.currentEndKey,
+        },
+        timeClass,
+        userSide,
+    };
+}
+
+function meanOrNull(sum: number, count: number): number | null {
+    return count > 0 ? sum / count : null;
+}
+
+function aggregateWindow(summaries: readonly ReviewedGameSummaryDocument[]): InsightsWindowMetrics {
+    const gameCount = summaries.length;
+    let accuracySum = 0;
+    let accuracyCount = 0;
+    const phaseSum: Record<GamePhase, number> = { opening: 0, middlegame: 0, endgame: 0 };
+    const phaseCount: Record<GamePhase, number> = { opening: 0, middlegame: 0, endgame: 0 };
+    const kindTotals = emptyMistakesByKind();
+    const phaseMistakeTotals: MistakePhaseCounts = { opening: 0, middlegame: 0, endgame: 0 };
+
+    let clockedGames = 0;
+    let timeTroubleGames = 0;
+    let clockedMistakes = 0;
+    let timeTroubleMistakes = 0;
+    let repertoireLeftFirstCount = 0;
+    const departureMap = new Map<string, RepertoireDeparture>();
+
+    for (const summary of summaries) {
+        if (summary.accuracy !== null) {
+            accuracySum += summary.accuracy;
+            accuracyCount += 1;
+        }
+        for (const phase of ["opening", "middlegame", "endgame"] as const) {
+            const val = summary.phaseAccuracy[phase];
+            if (val !== null) {
+                phaseSum[phase] += val;
+                phaseCount[phase] += 1;
+            }
+            phaseMistakeTotals[phase] += summary.mistakesByPhase[phase];
+        }
+
+        let gameMistakes = summary.mistakesByKind.other;
+        kindTotals.other += summary.mistakesByKind.other;
+        for (const kind of MISTAKE_KINDS) {
+            kindTotals[kind] += summary.mistakesByKind[kind];
+            gameMistakes += summary.mistakesByKind[kind];
+        }
+
+        if (summary.clockedMoves > 0) {
+            clockedGames += 1;
+            if (summary.timeTroubleMoves > 0) {
+                timeTroubleGames += 1;
+            }
+            clockedMistakes += gameMistakes;
+            timeTroubleMistakes += summary.timeTroubleMistakes;
+        }
+
+        if (summary.repertoire.status === "left") {
+            repertoireLeftFirstCount += 1;
+            const rep = summary.repertoire;
+            const key = `${rep.fileName}\0${rep.moveNumber}\0${rep.played}\0${rep.expected.join(",")}`;
+            const existing = departureMap.get(key);
+            if (existing) {
+                existing.count += 1;
+            } else {
+                departureMap.set(key, {
+                    fileName: rep.fileName,
+                    moveNumber: rep.moveNumber,
+                    played: rep.played,
+                    expected: [...rep.expected],
+                    count: 1,
+                });
+            }
+        }
+    }
+
+    const mistakesPerGameByKind = emptyMistakesByKind();
+    if (gameCount > 0) {
+        mistakesPerGameByKind.other = kindTotals.other / gameCount;
+        for (const kind of MISTAKE_KINDS) {
+            mistakesPerGameByKind[kind] = kindTotals[kind] / gameCount;
+        }
+    }
+
+    const mistakesPerGameByPhase: MistakePhaseCounts =
+        gameCount > 0
+            ? {
+                  opening: phaseMistakeTotals.opening / gameCount,
+                  middlegame: phaseMistakeTotals.middlegame / gameCount,
+                  endgame: phaseMistakeTotals.endgame / gameCount,
+              }
+            : { opening: 0, middlegame: 0, endgame: 0 };
+
+    const topRepertoireDepartures = Array.from(departureMap.values())
+        .sort((a, b) => {
+            if (b.count !== a.count) return b.count - a.count;
+            if (a.moveNumber !== b.moveNumber) return a.moveNumber - b.moveNumber;
+            const fileCmp = a.fileName.localeCompare(b.fileName);
+            if (fileCmp !== 0) return fileCmp;
+            return a.played.localeCompare(b.played);
+        })
+        .slice(0, MAX_TOP_REPERTOIRE_DEPARTURES);
+
+    return {
+        gameCount,
+        accuracy: meanOrNull(accuracySum, accuracyCount),
+        phaseAccuracy: {
+            opening: meanOrNull(phaseSum.opening, phaseCount.opening),
+            middlegame: meanOrNull(phaseSum.middlegame, phaseCount.middlegame),
+            endgame: meanOrNull(phaseSum.endgame, phaseCount.endgame),
+        },
+        mistakesPerGameByKind,
+        mistakesPerGameByPhase,
+        clockedGamesShare: gameCount > 0 ? clockedGames / gameCount : 0,
+        timeTroubleGamesShare: clockedGames > 0 ? timeTroubleGames / clockedGames : null,
+        timeTroubleMistakesShare:
+            clockedMistakes > 0 ? timeTroubleMistakes / clockedMistakes : null,
+        repertoireLeftFirstCount,
+        topRepertoireDepartures,
+    };
+}
+
+/**
+ * Pure O8 insights computation over reviewed game summaries ordered newest-first.
+ * Applies the active filters defensively, splits into the current and preceding windows,
+ * enforces the minimum-game thresholds (5 to display, 10 in each window and not cut to compare),
+ * and produces no ratings, results, or win rates (D9).
+ */
+export function computeCoachInsights(params: {
+    summaries: readonly ReviewedGameSummaryDocument[];
+    filters: InsightsFilters;
+    cut: boolean;
+    now?: Date;
+}): CoachInsightsResult {
+    const { summaries, filters, cut, now = new Date() } = params;
+
+    const matching = summaries.filter((summary) => {
+        if (filters.timeClass !== "all" && summary.timeClass !== filters.timeClass) {
+            return false;
+        }
+        if (filters.side !== "all" && summary.userSide !== filters.side) {
+            return false;
+        }
+        return true;
+    });
+
+    let currentRows: ReviewedGameSummaryDocument[];
+    let previousRows: ReviewedGameSummaryDocument[];
+
+    if (filters.window === "last30" || filters.window === "last100") {
+        const size = filters.window === "last30" ? 30 : 100;
+        currentRows = matching.slice(0, size);
+        previousRows = matching.slice(size, size * 2);
+    } else {
+        const bounds = computeTwelveMonthBounds(now);
+        currentRows = [];
+        previousRows = [];
+        for (const summary of matching) {
+            if (!summary.dateKey) continue;
+            if (
+                summary.dateKey >= bounds.currentStartKey &&
+                summary.dateKey <= bounds.currentEndKey
+            ) {
+                currentRows.push(summary);
+            } else if (
+                summary.dateKey >= bounds.previousStartKey &&
+                summary.dateKey <= bounds.previousEndKey
+            ) {
+                previousRows.push(summary);
+            }
+        }
+    }
+
+    const currentGameCount = currentRows.length;
+    const previousGameCount = previousRows.length;
+    const hasEnoughGames = currentGameCount >= MIN_INSIGHTS_GAMES;
+
+    if (!hasEnoughGames) {
+        return {
+            filters,
+            hasEnoughGames: false,
+            currentGameCount,
+            previousGameCount,
+            cut,
+            showComparison: false,
+            current: null,
+            previous: null,
+        };
+    }
+
+    const current = aggregateWindow(currentRows);
+    const previous = previousGameCount > 0 ? aggregateWindow(previousRows) : null;
+    const showComparison =
+        !cut &&
+        currentGameCount >= MIN_COMPARISON_GAMES &&
+        previousGameCount >= MIN_COMPARISON_GAMES;
+
+    return {
+        filters,
+        hasEnoughGames: true,
+        currentGameCount,
+        previousGameCount,
+        cut,
+        showComparison,
+        current,
+        previous,
+    };
+}
+
+export function computeMetricDelta(
+    current: number | null,
+    previous: number | null,
+    showComparison: boolean,
+): number | null {
+    if (!showComparison || current === null || previous === null) return null;
+    return current - previous;
+}

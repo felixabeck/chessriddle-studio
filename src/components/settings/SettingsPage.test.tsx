@@ -911,7 +911,12 @@ test("the page renders Chess and App sidebar groups and titled section cards", a
     panelFor(host, "board").querySelector('[data-settings-section="arrowsDrawing"]')?.textContent,
   ).toContain("Settings.Group.ArrowsDrawing");
 
-  expect(sectionIds(host, "analysis")).toEqual(["notation", "navigating", "layoutSaving"]);
+  expect(sectionIds(host, "analysis")).toEqual([
+    "notation",
+    "navigating",
+    "layoutSaving",
+    "gameReview",
+  ]);
   expect(
     panelFor(host, "analysis").querySelector('[data-settings-section="notation"]')?.textContent,
   ).toContain("Settings.Group.Notation");
@@ -1650,4 +1655,37 @@ test("same-category navigation request resets viewport scrollTop to 0 and Escape
   });
   expect(input.value).toBe("");
   await vi.waitFor(() => expect(router.state.location.href).toBe("/settings"));
+});
+
+test("background review settings rows render in Analysis and toggle backgroundReviewSettingsAtom", async () => {
+  const { backgroundReviewSettingsAtom } = await import("@/state/atoms");
+  const { atoms, host } = await renderSettingsPage();
+  const analysisTab = host.querySelector<HTMLButtonElement>('[data-settings-category="analysis"]')!;
+  await act(async () => {
+    analysisTab.click();
+  });
+  const panel = panelFor(host, "analysis");
+  const enabledRow = panel.querySelector<HTMLElement>(
+    '[data-setting-id="background-review-enabled"]',
+  )!;
+  const olderRow = panel.querySelector<HTMLElement>(
+    '[data-setting-id="background-review-include-older"]',
+  )!;
+  expect(enabledRow).toBeTruthy();
+  expect(olderRow).toBeTruthy();
+
+  const enabledToggle = enabledRow.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const olderToggle = olderRow.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  expect(enabledToggle.checked).toBe(true);
+  expect(olderToggle.checked).toBe(false);
+
+  await act(async () => {
+    enabledToggle.click();
+    olderToggle.click();
+  });
+
+  expect(atoms.get(backgroundReviewSettingsAtom)).toEqual({
+    enabled: false,
+    includeOlderGames: true,
+  });
 });

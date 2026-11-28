@@ -73,6 +73,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["reviewCachePutAnalysis", ReviewCacheCommandError],
     ["reviewCachePutGameSummary", ReviewCacheCommandError],
     ["reviewCacheReportInvalid", ReviewCacheCommandError],
+    ["reviewCacheQueryReviewedWindow", ReviewCacheCommandError],
 ]);
 
 type GameCounterFields = Pick<GameState, "session" | "revision">;

@@ -31,6 +31,7 @@ export type AppMenuCallbacks = {
     openNewFile: () => void | Promise<void>;
     saveGame: () => void | Promise<void>;
     saveGameTo: () => void | Promise<void>;
+    openCoach: () => void | Promise<void>;
     openAccounts: () => void | Promise<void>;
     openEngines: () => void | Promise<void>;
     openSettings: () => void | Promise<void>;
@@ -268,14 +269,22 @@ export function buildAppMenuTree(args: AppMenuArgs): MenuGroup[] {
         ...(!isMacOS ? [] : [macOSEditMenu]),
         {
             label: t("Menu.View"),
-            options: viewMenuOptions(
-                t,
-                isMacOS,
-                focusMode,
-                callbacks,
-                showBoardLayouts,
-                showBoardTabsItem,
-            ),
+            options: [
+                ...viewMenuOptions(
+                    t,
+                    isMacOS,
+                    focusMode,
+                    callbacks,
+                    showBoardLayouts,
+                    showBoardTabsItem,
+                ),
+                { kind: "separator" as const },
+                {
+                    label: t("SideBar.Coach"),
+                    id: "coach",
+                    action: callbacks.openCoach,
+                },
+            ],
         },
         {
             label: t("Menu.Help"),
@@ -318,6 +327,11 @@ export function buildInAppMenuItems(args: AppMenuArgs): MenuAction[] {
     return [
         ...fileMenuOptions(args),
         { kind: "separator" },
+        {
+            label: t("SideBar.Coach"),
+            id: "coach",
+            action: callbacks.openCoach,
+        },
         {
             label: t("SideBar.Accounts"),
             id: "accounts",
@@ -417,6 +431,7 @@ export type AppMenuCommandBindings = {
     openNewFile: () => Promise<unknown>;
     saveGame: () => Promise<unknown>;
     saveGameTo: () => Promise<unknown>;
+    openCoach: () => Promise<unknown>;
     openAccounts: () => Promise<unknown>;
     openEngines: () => Promise<unknown>;
     openSettings: () => Promise<unknown>;
@@ -439,6 +454,7 @@ export function bindAppMenuCallbacks(bindings: AppMenuCommandBindings): AppMenuC
         openNewFile: () => bindings.runMenu(bindings.openNewFile),
         saveGame: () => bindings.runMenu(bindings.saveGame),
         saveGameTo: () => bindings.runMenu(bindings.saveGameTo),
+        openCoach: () => bindings.runMenu(bindings.openCoach),
         openAccounts: () => bindings.runMenu(bindings.openAccounts),
         openEngines: () => bindings.runMenu(bindings.openEngines),
         openSettings: () => bindings.runMenu(bindings.openSettings),
