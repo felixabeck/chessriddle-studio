@@ -1,0 +1,455 @@
+//! Shared descriptor-bound SQLite store owner for Coach storage (`reviews.db3`, `notebook.db3`).
+//!
+//! Both stores live inside the private app-owned `coach` root (`0o700` on Unix), open lazily on
+//! first use via [`AuthorizedDir::database_target`] and [`BoundDatabase`], require the
+//! application-data instance lock, run every statement as cancellable work on [`BLOCKING_GATEWAY`],
+//! track consecutive runtime storage failures, and cancel + drop their connection on shutdown.
+//!
+//! The two stores differ only in their open policy (recreate on an unusable file vs. keep untouched
+//! in `Damaged` / `TooNew` states), which is supplied as a closure to [`CoachSqliteStore::run`].
+
+use std::{
+    ffi::OsStr,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+use rusqlite::{Connection, OpenFlags};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    db::{
+        bound_sqlite::{BoundConnection, BoundDatabase, SqliteMode},
+        sqlite_cancellation,
+    },
+    error::Error,
+    infra::{
+        blocking::BLOCKING_GATEWAY,
+        fs::{create_regular_at, entry_identity_at},
+        path_authority::{
+            ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, AuthorizedDir,
+        },
+    },
+};
+
+/// Number of consecutive runtime storage failures (with no success between them) that closes a
+/// store as unavailable for the remainder of the run.
+pub(crate) const MAX_CONSECUTIVE_STORAGE_FAILURES: u32 = 3;
+
+/// Lifecycle state of a [`CoachSqliteStore`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StoreLifecycle {
+    Ready,
+    Unavailable,
+    Damaged,
+    TooNew,
+}
+
+/// Result of a store's lazy open hook.
+pub(crate) enum OpenOutcome<T> {
+    Opened(T),
+    Unavailable(String),
+    Damaged(String),
+    TooNew(String),
+}
+
+/// Failure modes when opening and validating an existing SQLite file.
+#[derive(Debug)]
+pub(crate) enum OpenExistingError {
+    OpenFailed(String),
+    TooNew { found: i32, expected: i32 },
+    WrongVersion { found: i32, expected: i32 },
+    IntegrityFailed(String),
+    MissingTables(String),
+}
+
+impl std::fmt::Display for OpenExistingError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OpenFailed(reason) => write!(f, "{reason}"),
+            Self::TooNew { found, expected } => {
+                write!(
+                    f,
+                    "schema version {found} is newer than expected {expected}"
+                )
+            }
+            Self::WrongVersion { found, expected } => {
+                write!(f, "unexpected schema version {found} (expected {expected})")
+            }
+            Self::IntegrityFailed(reason) => write!(f, "{reason}"),
+            Self::MissingTables(reason) => write!(f, "{reason}"),
+        }
+    }
+}
+
+/// Error returned by a synchronous database closure passed to [`CoachSqliteStore::run`].
+#[derive(Debug)]
+pub(crate) enum StoreOpError<D> {
+    Domain(D),
+    Sqlite(rusqlite::Error),
+    Cancelled,
+}
+
+impl<D> From<rusqlite::Error> for StoreOpError<D> {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Sqlite(error)
+    }
+}
+
+/// Error returned by [`CoachSqliteStore::run`].
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StoreRunError<D> {
+    Unavailable,
+    Damaged,
+    TooNew,
+    Storage,
+    Cancelled,
+    Domain(D),
+}
+
+pub(crate) struct StoreInner<T> {
+    pub(crate) app_data: Option<AppDataDir>,
+    pub(crate) app_data_locked: bool,
+    pub(crate) state: StoreLifecycle,
+    pub(crate) consecutive_failures: u32,
+    pub(crate) open: Option<T>,
+}
+
+/// Shared process-wide owner for a single SQLite file inside the Coach app-data root.
+pub(crate) struct CoachSqliteStore<T> {
+    inner: Mutex<StoreInner<T>>,
+    shutdown: CancellationToken,
+    log_label: &'static str,
+}
+
+impl<T: Send + 'static> CoachSqliteStore<T> {
+    pub(crate) fn new(log_label: &'static str) -> Self {
+        Self {
+            inner: Mutex::new(StoreInner {
+                app_data: None,
+                app_data_locked: false,
+                state: StoreLifecycle::Ready,
+                consecutive_failures: 0,
+                open: None,
+            }),
+            shutdown: CancellationToken::new(),
+            log_label,
+        }
+    }
+
+    /// Acquires the app-data root for `app` and records whether the instance lock is held.
+    pub(crate) fn configure_for_app(
+        &self,
+        app: &tauri::AppHandle,
+        app_data_locked: bool,
+    ) -> Result<(), Error> {
+        let app_data = AppDataDir::for_app(app)?;
+        let mut inner = self.lock_inner();
+        inner.app_data = Some(app_data);
+        inner.app_data_locked = app_data_locked;
+        if !app_data_locked {
+            inner.open = None;
+            inner.state = StoreLifecycle::Unavailable;
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn configure_for_test(&self, app_data: AppDataDir, app_data_locked: bool) {
+        let mut inner = self.lock_inner();
+        inner.app_data = Some(app_data);
+        inner.app_data_locked = app_data_locked;
+        inner.state = if app_data_locked {
+            StoreLifecycle::Ready
+        } else {
+            StoreLifecycle::Unavailable
+        };
+    }
+
+    pub(crate) fn lock_inner(&self) -> MutexGuard<'_, StoreInner<T>> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Cancels any running statements and drops the open SQLite connection on exit.
+    pub(crate) async fn shutdown(self: &Arc<Self>) {
+        self.shutdown.cancel();
+        let this = Arc::clone(self);
+        let _ = BLOCKING_GATEWAY
+            .spawn(move || {
+                let mut inner = this.lock_inner();
+                inner.state = StoreLifecycle::Unavailable;
+                inner.open = None;
+                Ok(())
+            })
+            .await;
+    }
+
+    /// Runs a synchronous SQLite operation on [`BLOCKING_GATEWAY`] with lazy open,
+    /// shutdown cancellation, and consecutive-failure tracking.
+    pub(crate) async fn run<R, D, OpenFn, WorkFn>(
+        self: &Arc<Self>,
+        operation_name: &'static str,
+        open: OpenFn,
+        work: WorkFn,
+    ) -> Result<R, StoreRunError<D>>
+    where
+        R: Send + 'static,
+        D: Send + 'static,
+        OpenFn: FnOnce(&AppDataDir) -> OpenOutcome<T> + Send + 'static,
+        WorkFn: FnOnce(&mut T, &CancellationToken) -> Result<R, StoreOpError<D>> + Send + 'static,
+    {
+        let this = Arc::clone(self);
+        let outcome = BLOCKING_GATEWAY
+            .spawn_cancellable(self.shutdown.child_token(), move |cancel| {
+                let result = this.run_sync(cancel, operation_name, open, work);
+                Ok(result)
+            })
+            .await;
+
+        match outcome {
+            Ok(inner) => inner,
+            Err(Error::Cancellation) => Err(StoreRunError::Cancelled),
+            Err(error) => {
+                log::warn!(
+                    "{}: blocking dispatch failed ({operation_name}): {error}",
+                    self.log_label
+                );
+                Err(StoreRunError::Storage)
+            }
+        }
+    }
+
+    fn run_sync<R, D, OpenFn, WorkFn>(
+        &self,
+        cancel: &CancellationToken,
+        operation_name: &'static str,
+        open: OpenFn,
+        work: WorkFn,
+    ) -> Result<R, StoreRunError<D>>
+    where
+        OpenFn: FnOnce(&AppDataDir) -> OpenOutcome<T>,
+        WorkFn: FnOnce(&mut T, &CancellationToken) -> Result<R, StoreOpError<D>>,
+    {
+        if cancel.is_cancelled() {
+            return Err(StoreRunError::Cancelled);
+        }
+        let mut inner = self.lock_inner();
+        if !inner.app_data_locked {
+            return Err(StoreRunError::Unavailable);
+        }
+        match inner.state {
+            StoreLifecycle::Ready => {}
+            StoreLifecycle::Unavailable => return Err(StoreRunError::Unavailable),
+            StoreLifecycle::Damaged => return Err(StoreRunError::Damaged),
+            StoreLifecycle::TooNew => return Err(StoreRunError::TooNew),
+        }
+
+        if inner.open.is_none() {
+            let open_outcome = match inner.app_data.as_ref() {
+                Some(app_data) => open(app_data),
+                None => OpenOutcome::Unavailable("app data directory not configured".into()),
+            };
+            match open_outcome {
+                OpenOutcome::Opened(opened) => {
+                    inner.open = Some(opened);
+                }
+                OpenOutcome::Unavailable(reason) => {
+                    log::warn!(
+                        "{}: closing store after open failure: {reason}",
+                        self.log_label
+                    );
+                    inner.state = StoreLifecycle::Unavailable;
+                    return Err(StoreRunError::Unavailable);
+                }
+                OpenOutcome::Damaged(reason) => {
+                    log::warn!("{}: store is damaged: {reason}", self.log_label);
+                    inner.state = StoreLifecycle::Damaged;
+                    return Err(StoreRunError::Damaged);
+                }
+                OpenOutcome::TooNew(reason) => {
+                    log::warn!("{}: store is too new: {reason}", self.log_label);
+                    inner.state = StoreLifecycle::TooNew;
+                    return Err(StoreRunError::TooNew);
+                }
+            }
+        }
+
+        let Some(open_state) = inner.open.as_mut() else {
+            inner.state = StoreLifecycle::Unavailable;
+            return Err(StoreRunError::Unavailable);
+        };
+
+        let result: Result<Result<R, D>, Error> =
+            sqlite_cancellation::with_sqlite_cancellation(cancel, || {
+                match work(open_state, cancel) {
+                    Ok(value) => Ok(Ok(value)),
+                    Err(StoreOpError::Domain(domain_err)) => Ok(Err(domain_err)),
+                    Err(StoreOpError::Cancelled) => Err(Error::Cancellation),
+                    Err(StoreOpError::Sqlite(err)) => Err(Error::Conflict(err.to_string())),
+                }
+            });
+
+        match result {
+            Ok(Ok(value)) => {
+                inner.consecutive_failures = 0;
+                Ok(value)
+            }
+            Ok(Err(domain_err)) => Err(StoreRunError::Domain(domain_err)),
+            Err(Error::Cancellation) => Err(StoreRunError::Cancelled),
+            Err(error) => {
+                if cancel.is_cancelled() {
+                    return Err(StoreRunError::Cancelled);
+                }
+                log::warn!(
+                    "{}: statement failed ({operation_name}): {error}",
+                    self.log_label
+                );
+                inner.consecutive_failures = inner.consecutive_failures.saturating_add(1);
+                if inner.consecutive_failures >= MAX_CONSECUTIVE_STORAGE_FAILURES {
+                    log::warn!(
+                        "{}: closing store for the run after {} consecutive storage failures",
+                        self.log_label,
+                        inner.consecutive_failures
+                    );
+                    inner.open = None;
+                    inner.state = StoreLifecycle::Unavailable;
+                }
+                Err(StoreRunError::Storage)
+            }
+        }
+    }
+}
+
+/// Ensures the SQLite cancellation hook is installed and opens the private app-owned `coach` root.
+pub(crate) fn open_coach_dir(app_data: &AppDataDir) -> Result<AuthorizedDir, String> {
+    sqlite_cancellation::install()
+        .map_err(|error| format!("sqlite cancellation install failed: {error}"))?;
+    ensure_app_owned_default_dir(app_data, AppOwnedDefaultRoot::Coach)
+        .map_err(|error| format!("could not open coach root: {error}"))
+}
+
+/// Checks whether a leaf entry named `file_name` exists inside `dir`.
+pub(crate) fn entry_exists(dir: &AuthorizedDir, file_name: &str) -> Result<bool, String> {
+    match entry_identity_at(dir.descriptor(), OsStr::new(file_name), false) {
+        Ok(_) => Ok(true),
+        Err(error) if error.is_missing_entry() => Ok(false),
+        Err(error) => Err(format!("existing leaf check failed: {error}")),
+    }
+}
+
+/// Opens a descriptor-bound SQLite read-write connection to `file_name` inside `dir`.
+pub(crate) fn open_bound_connection(
+    dir: &AuthorizedDir,
+    file_name: &str,
+) -> Result<BoundConnection<Connection>, String> {
+    let target = dir
+        .database_target(OsStr::new(file_name))
+        .map_err(|error| format!("database target failed: {error}"))?;
+    let binding = BoundDatabase::acquire(&target)
+        .map_err(|error| format!("bound database acquire failed: {error}"))?;
+    let lifetime = binding
+        .connection_lifetime()
+        .map_err(|error| format!("connection lifetime failed: {error}"))?;
+    let uri = binding
+        .uri(SqliteMode::ReadWrite)
+        .map_err(|error| format!("bound database uri failed: {error}"))?;
+    let connection = Connection::open_with_flags(
+        uri,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI,
+    )
+    .map_err(|error| format!("sqlite open failed: {error}"))?;
+    Ok(lifetime.wrap(connection))
+}
+
+/// Opens an existing SQLite file inside `dir`, checks `user_version`, runs
+/// `PRAGMA integrity_check(1)`, verifies all `required_tables` exist, and only then applies
+/// runtime pragmas so a damaged or too-new file is never written to.
+pub(crate) fn open_existing_and_validate(
+    dir: &AuthorizedDir,
+    file_name: &str,
+    expected_version: i32,
+    required_tables: &[&str],
+) -> Result<BoundConnection<Connection>, OpenExistingError> {
+    let connection =
+        open_bound_connection(dir, file_name).map_err(OpenExistingError::OpenFailed)?;
+
+    let version: i32 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|error| {
+            OpenExistingError::OpenFailed(format!("user_version read failed: {error}"))
+        })?;
+    if version > expected_version {
+        return Err(OpenExistingError::TooNew {
+            found: version,
+            expected: expected_version,
+        });
+    }
+    if version != expected_version {
+        return Err(OpenExistingError::WrongVersion {
+            found: version,
+            expected: expected_version,
+        });
+    }
+
+    let integrity: String = connection
+        .query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))
+        .map_err(|error| {
+            OpenExistingError::IntegrityFailed(format!("integrity_check failed: {error}"))
+        })?;
+    if integrity != "ok" {
+        return Err(OpenExistingError::IntegrityFailed(format!(
+            "integrity_check returned {integrity}"
+        )));
+    }
+
+    for table in required_tables {
+        let exists: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                [table],
+                |row| row.get(0),
+            )
+            .map_err(|error| {
+                OpenExistingError::MissingTables(format!("schema check failed: {error}"))
+            })?;
+        if exists != 1 {
+            return Err(OpenExistingError::MissingTables(format!(
+                "required table {table} is missing"
+            )));
+        }
+    }
+
+    connection
+        .execute_batch(
+            "PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; PRAGMA temp_store=FILE;",
+        )
+        .map_err(|error| OpenExistingError::OpenFailed(format!("pragma setup failed: {error}")))?;
+
+    Ok(connection)
+}
+
+/// Creates a fresh regular file inside `dir`, opens it descriptor-bound, runs `schema_sql`,
+/// and syncs the directory.
+pub(crate) fn create_fresh_database(
+    dir: &AuthorizedDir,
+    file_name: &str,
+    schema_sql: &str,
+) -> Result<BoundConnection<Connection>, String> {
+    let (file, _) = create_regular_at(dir.descriptor(), OsStr::new(file_name))
+        .map_err(|error| format!("could not create database file: {error}"))?;
+    file.sync_all()
+        .map_err(|error| format!("could not sync new database file: {error}"))?;
+    drop(file);
+    dir.descriptor()
+        .sync_all()
+        .map_err(|error| format!("could not sync coach dir: {error}"))?;
+
+    let connection = open_bound_connection(dir, file_name)?;
+    connection
+        .execute_batch(schema_sql)
+        .map_err(|error| format!("schema creation failed: {error}"))?;
+    dir.descriptor()
+        .sync_all()
+        .map_err(|error| format!("could not sync coach dir after schema: {error}"))?;
+
+    Ok(connection)
+}

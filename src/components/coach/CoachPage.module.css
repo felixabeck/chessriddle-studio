@@ -120,3 +120,81 @@
   flex: 1 1 12rem;
   min-width: 0;
 }
+
+.pageHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  flex-wrap: wrap;
+}
+
+.notebookToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  flex-wrap: wrap;
+}
+
+.notebookSearch {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.notebookToolbarActions {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  flex-wrap: wrap;
+}
+
+.notebookCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  flex-wrap: wrap;
+}
+
+.notebookCardTitleBlock {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.notebookCardTitle {
+  overflow-wrap: anywhere;
+}
+
+.notebookCardActions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.notebookCardBody {
+  font-size: var(--mantine-font-size-sm);
+  color: var(--cf-foreground);
+}
+
+.notebookCardSource {
+  overflow-wrap: anywhere;
+}
+
+.notebookGroupHeading {
+  overflow-wrap: anywhere;
+}
+
+.notebookEmptyKinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--mantine-spacing-sm);
+}
+
+.notebookEmptyKindTile {
+  padding: var(--mantine-spacing-sm);
+  border-radius: var(--mantine-radius-md);
+  border: 1px solid var(--cf-border);
+  background: var(--cf-surface-inset);
+}

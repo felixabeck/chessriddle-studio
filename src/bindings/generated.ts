@@ -1942,6 +1942,54 @@ async reviewCacheQueryReviewedWindow(query: ReviewedWindowQuery) : Promise<Resul
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async notebookListEntries(query: NotebookListQuery) : Promise<Result<NotebookListResult, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_list_entries", { query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookCreateEntry(input: CreateNotebookEntryInput) : Promise<Result<NotebookEntry, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_create_entry", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookUpdateEntry(input: UpdateNotebookEntryInput) : Promise<Result<NotebookEntry, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_update_entry", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookSetEntryArchived(id: string, archived: boolean) : Promise<Result<NotebookEntry, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_set_entry_archived", { id, archived }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookSetPrincipleFocus(id: string, inFocus: boolean) : Promise<Result<NotebookEntry, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_set_principle_focus", { id, inFocus }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookDeleteEntry(id: string) : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_delete_entry", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2271,6 +2319,7 @@ account: string | null; status: ConnectionStatus }
  * rather than a percentage.
  */
 export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: number; source_file_name: string | null }
+export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean }
 export type DailyStatsData = { date: string; time_control: string; won: number; drawn: number; lost: number; 
 /**
  * The player's highest positive rating among that day's games; `None` when every game of
@@ -2494,6 +2543,55 @@ export type ModelList = { models: ModelInfo[];
  */
 truncated: boolean }
 export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos?: string | null; stamp?: string | null; linked?: LinkedGameLocator | null; id: number; fen: string; event: string; event_id: number; site: string; site_id: number; date?: string | null; time?: string | null; round?: string | null; white: string; white_id: number; white_elo?: number | null; black: string; black_id: number; black_elo?: number | null; result: Outcome; time_control?: string | null; eco?: string | null; ply_count?: number | null; moves: string }
+export type NotebookEntry = { id: string; kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; archived: boolean; createdAt: number; updatedAt: number }
+export type NotebookEntryKind = "principle" | "note"
+/**
+ * Closed, path-free error vocabulary for notebook commands (N1).
+ */
+export type NotebookError = 
+/**
+ * No app-data instance lock, or the store closed for the rest of the run.
+ */
+"unavailable" | 
+/**
+ * `notebook.db3` could not be opened or failed its integrity check; left untouched.
+ */
+"damaged" | 
+/**
+ * `notebook.db3` has a newer schema version than this build supports; left untouched.
+ */
+"tooNew" | 
+/**
+ * An argument failed validation (bounds, empty title, focus on non-principle/archived).
+ */
+"invalidInput" | 
+/**
+ * The referenced entry id does not exist.
+ */
+"notFound" | 
+/**
+ * The notebook has reached its maximum entry count (5,000).
+ */
+"full" | 
+/**
+ * At most five principles may be in focus at the same time.
+ */
+"focusLimit" | 
+/**
+ * A run-time SQLite or filesystem failure occurred (details logged natively only).
+ */
+"storage" | 
+/**
+ * An export write or its durability check failed (N5).
+ */
+"writeFailed" | 
+/**
+ * The operation was cancelled.
+ */
+"cancelled"
+export type NotebookKindCounts = { principles: number; notes: number }
+export type NotebookListQuery = { kind: NotebookEntryKind; includeArchived: boolean; search: string | null; limit: number; offset: number }
+export type NotebookListResult = { entries: NotebookEntry[]; total: number; counts: NotebookKindCounts; focusCount: number; groups: string[] }
 /**
  * The novelty phase's outcome. `position` is the 0-based index into
  * [`GameAnalysis::positions`] of the first position absent from the reference database, never 0.
@@ -2866,6 +2964,7 @@ default: string | null } }
 export type UnsavedGameInventory = { records: UnsavedGameRecord[]; skipped: UnsavedGameSkip[]; omitted: number }
 export type UnsavedGameRecord = { id: string; document: string }
 export type UnsavedGameSkip = { id: string; reason: string }
+export type UpdateNotebookEntryInput = { id: string; title: string; body: string; group: string | null; source: string | null; inFocus: boolean }
 export type WorkspaceChoice<D> = { status: "activated"; descriptor: D } | { status: "pending"; grant: FolderSwitchGrant; displayName: string; itemCount: number }
 export type WorkspaceEntry = { handle: FileWorkspaceHandle; kind: WorkspaceEntryKind; name: string; children: WorkspaceEntry[]; metadata: WorkspaceMetadata | null; readError: ErrorCategory | null; gameCount: number | null; lastModified: bigint }
 export type WorkspaceEntryKind = "file" | "directory"

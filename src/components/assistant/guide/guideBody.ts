@@ -6,9 +6,10 @@ export type GuideBlock =
     | { kind: "unordered-list"; items: string[] }
     | { kind: "ordered-list"; items: string[] };
 
+export type PlainInlineSegment = { kind: "text"; text: string } | { kind: "code"; text: string };
+
 export type GuideInlineSegment =
-    | { kind: "text"; text: string }
-    | { kind: "code"; text: string }
+    | PlainInlineSegment
     | { kind: "link"; entry: AssistantTargetEntry }
     | { kind: "plain"; text: string };
 
@@ -95,6 +96,24 @@ function tokenizeTargets(text: string): RawInlineToken[] {
 }
 
 /**
+ * Splits inline text into plain segments (for `CoachText`) and inline code spans, without
+ * interpreting Guide target references or HTML.
+ */
+export function parseInlineCode(text: string): PlainInlineSegment[] {
+    if (text === "") return [];
+    const segments: PlainInlineSegment[] = [];
+    for (const part of text.split(INLINE_CODE_SPLIT)) {
+        if (part === "") continue;
+        if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) {
+            segments.push({ kind: "code", text: part.slice(1, -1) });
+        } else {
+            segments.push({ kind: "text", text: part });
+        }
+    }
+    return segments;
+}
+
+/**
  * Splits inline text into plain segments (for `CoachText`), inline code spans, clickable target
  * links, and non-clickable plain labels for targets unavailable in the current build facts.
  * Suppresses an immediately following parenthetical that only repeats the link's own label.
@@ -129,15 +148,7 @@ export function parseGuideInline(
             continue;
         }
 
-        if (token.text === "") continue;
-        for (const part of token.text.split(INLINE_CODE_SPLIT)) {
-            if (part === "") continue;
-            if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) {
-                segments.push({ kind: "code", text: part.slice(1, -1) });
-            } else {
-                segments.push({ kind: "text", text: part });
-            }
-        }
+        segments.push(...parseInlineCode(token.text));
     }
 
     return segments;

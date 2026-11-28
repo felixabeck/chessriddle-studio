@@ -385,3 +385,134 @@ test("Coach page shows reviewing status with players, date, progress, and header
         stylePath: scrollbarFreeScreenshot,
     });
 });
+
+test("Coach Notebook section shows populated principles with focus and groups, and remembers section across navigation", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    const entries = [
+        {
+            id: "p-focus-1",
+            kind: "principle",
+            title: "Check forcing moves before quiet ones",
+            body: "Scan **checks**, **captures**, and *threats* on every critical turn.\n\n- Look at your opponent's replies first.\n- Double-check undefended pieces.",
+            group: "Calculation",
+            source: "Coach session",
+            inFocus: true,
+            archived: false,
+            createdAt: 1700000001000,
+            updatedAt: 1700000005000,
+        },
+        {
+            id: "p-ungrouped-1",
+            kind: "principle",
+            title: "Keep pawns on opposite colors to a bad bishop",
+            body: "Fix the opponent's pawns on the color of their remaining bishop.",
+            group: null,
+            source: null,
+            inFocus: false,
+            archived: false,
+            createdAt: 1700000002000,
+            updatedAt: 1700000004000,
+        },
+        {
+            id: "p-endgame-1",
+            kind: "principle",
+            title: "Activate the king early in rook endgames",
+            body: "1. Centralize the king.\n2. Place the rook behind passed pawns.",
+            group: "Endgame",
+            source: "Dvoretsky",
+            inFocus: false,
+            archived: false,
+            createdAt: 1700000003000,
+            updatedAt: 1700000003000,
+        },
+    ];
+
+    await mockScenario({
+        commands: {
+            notebook_list_entries: {
+                result: {
+                    entries,
+                    total: entries.length,
+                    counts: { principles: 3, notes: 1 },
+                    focusCount: 1,
+                    groups: ["Calculation", "Endgame"],
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach?section=notebook");
+
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    await expect(page.getByTestId("coach-notebook-section")).toBeVisible();
+    await expect(page.getByTestId("notebook-focus-section")).toBeVisible();
+    await expect(page.getByTestId("notebook-entry-card-p-focus-1")).toBeVisible();
+    await expect(page.getByTestId("notebook-group-ungrouped")).toBeVisible();
+    await expect(page.getByTestId("notebook-group-Endgame")).toBeVisible();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-notebook.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Navigate away and back to /coach without query param: Notebook section is remembered.
+    const nav = page.getByRole("navigation");
+    await nav.getByRole("link", { name: "Library", exact: true }).click();
+    await expect(page).toHaveURL(/\/library$/);
+    await nav.getByRole("link", { name: "Coach", exact: true }).click();
+    await expect(page).toHaveURL(/\/coach$/);
+    await expect(page.getByTestId("coach-notebook-section")).toBeVisible();
+});
+
+test("Coach Notebook empty state explains the three kinds", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "coach-page",
+        "Empty notebook snapshot is pinned in the desktop light project",
+    );
+
+    await mockScenario({});
+    await page.goto("/coach?section=notebook");
+
+    await expect(page.getByTestId("notebook-empty")).toBeVisible();
+    await expect(page.getByTestId("notebook-empty")).toContainText("Principles");
+    await expect(page.getByTestId("notebook-empty")).toContainText("Lessons");
+    await expect(page.getByTestId("notebook-empty")).toContainText("Notes");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-notebook-empty.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});

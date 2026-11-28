@@ -44,6 +44,12 @@ const mocks = vi.hoisted(() => ({
     reviewCachePutGameSummary: vi.fn(),
     reviewCacheReportInvalid: vi.fn(),
     reviewCacheQueryReviewedWindow: vi.fn(),
+    notebookListEntries: vi.fn(),
+    notebookCreateEntry: vi.fn(),
+    notebookUpdateEntry: vi.fn(),
+    notebookSetEntryArchived: vi.fn(),
+    notebookSetPrincipleFocus: vi.fn(),
+    notebookDeleteEntry: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -384,6 +390,84 @@ test.each([
 });
 
 test.each([
+    "notebookListEntries",
+    "notebookCreateEntry",
+    "notebookUpdateEntry",
+    "notebookSetEntryArchived",
+    "notebookSetPrincipleFocus",
+    "notebookDeleteEntry",
+] as const)("%s surfaces only the notebook's closed error vocabulary", async (command) => {
+    const invoke = () => {
+        switch (command) {
+            case "notebookListEntries":
+                return tauri.notebookListEntries({
+                    kind: "principle",
+                    includeArchived: false,
+                    search: null,
+                    limit: 200,
+                    offset: 0,
+                });
+            case "notebookCreateEntry":
+                return tauri.notebookCreateEntry({
+                    kind: "principle",
+                    title: "Develop pieces",
+                    body: "",
+                    group: null,
+                    source: null,
+                    inFocus: false,
+                });
+            case "notebookUpdateEntry":
+                return tauri.notebookUpdateEntry({
+                    id: "entry-1",
+                    title: "Develop pieces",
+                    body: "",
+                    group: null,
+                    source: null,
+                    inFocus: false,
+                });
+            case "notebookSetEntryArchived":
+                return tauri.notebookSetEntryArchived("entry-1", true);
+            case "notebookSetPrincipleFocus":
+                return tauri.notebookSetPrincipleFocus("entry-1", true);
+            case "notebookDeleteEntry":
+                return tauri.notebookDeleteEntry("entry-1");
+        }
+    };
+    mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
+    await expect(invoke()).resolves.toBe("reply");
+    for (const code of [
+        "unavailable",
+        "damaged",
+        "tooNew",
+        "invalidInput",
+        "notFound",
+        "full",
+        "focusLimit",
+        "storage",
+        "writeFailed",
+        "cancelled",
+    ]) {
+        mocks[command].mockResolvedValue({ status: "error", error: code });
+        await expect(invoke()).rejects.toMatchObject({ name: "NotebookCommandError", code });
+    }
+    mocks[command].mockResolvedValue({
+        status: "error",
+        error: "SQLITE_CORRUPT: /tmp/coach/notebook.db3",
+    });
+    await expect(invoke()).rejects.toMatchObject({
+        name: "NotebookCommandError",
+        code: "storage",
+        message: "storage",
+    });
+    mocks[command].mockRejectedValue(new Error("raw sqlite failure"));
+    await expect(invoke()).rejects.toMatchObject({
+        name: "NotebookCommandError",
+        code: "storage",
+        message: "storage",
+    });
+});
+
+test.each([
     "librarySyncSnapshot",
     "librarySyncTurnOn",
     "librarySyncTurnOff",
@@ -521,6 +605,12 @@ vi.mock("@/bindings/generated", () => ({
         reviewCachePutGameSummary: mocks.reviewCachePutGameSummary,
         reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
         reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
+        notebookListEntries: mocks.notebookListEntries,
+        notebookCreateEntry: mocks.notebookCreateEntry,
+        notebookUpdateEntry: mocks.notebookUpdateEntry,
+        notebookSetEntryArchived: mocks.notebookSetEntryArchived,
+        notebookSetPrincipleFocus: mocks.notebookSetPrincipleFocus,
+        notebookDeleteEntry: mocks.notebookDeleteEntry,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,

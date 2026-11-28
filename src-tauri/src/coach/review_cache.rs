@@ -10,26 +10,26 @@ use std::{
     collections::{HashMap, HashSet},
     ffi::OsStr,
     fmt,
-    sync::{Arc, Mutex, PoisonError},
+    sync::Arc,
 };
 
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio_util::sync::CancellationToken;
 
+#[cfg(test)]
+use crate::{coach::sqlite_store::StoreLifecycle, db::sqlite_cancellation};
 use crate::{
-    db::{
-        bound_sqlite::{BoundConnection, BoundDatabase, SqliteMode},
-        sqlite_cancellation,
+    coach::sqlite_store::{
+        create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
+        CoachSqliteStore, OpenOutcome, StoreOpError, StoreRunError,
     },
+    db::bound_sqlite::BoundConnection,
     error::Error,
     infra::{
-        blocking::BLOCKING_GATEWAY,
-        fs::{create_regular_at, entry_identity_at},
-        path_authority::{
-            ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, AuthorizedDir,
-        },
+        fs::entry_identity_at,
+        path_authority::{AppDataDir, AuthorizedDir},
     },
     AppState,
 };
@@ -41,8 +41,8 @@ const CACHE_SIDE_FILES: &[&str] = &[
     "reviews.db3-shm",
     "reviews.db3-journal",
 ];
+const CACHE_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
 const SCHEMA_VERSION: i32 = 1;
-const MAX_CONSECUTIVE_STORAGE_FAILURES: u32 = 3;
 /// Maximum failed attempts before a game stops being offered again until `rules_version` changes (O7).
 const MAX_FAILED_ATTEMPTS: u32 = 2;
 /// Number of consecutive complete listings missing a game before its summary is deleted (O7).
@@ -269,21 +269,18 @@ struct OpenCache {
     next_seq: i64,
 }
 
-struct CacheInner {
-    app_data: Option<AppDataDir>,
-    app_data_locked: bool,
-    closed: bool,
-    consecutive_failures: u32,
-    open: Option<OpenCache>,
-    bounds: CacheBounds,
-}
-
 /// Process-wide owner for the Coach review cache (`coach/reviews.db3`).
 pub(crate) struct ReviewCache {
-    inner: Mutex<CacheInner>,
-    shutdown: CancellationToken,
+    store: Arc<CoachSqliteStore<OpenCache>>,
+    bounds: CacheBounds,
     #[cfg(test)]
     storage_error_logs: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(test)]
+struct ReviewCacheTestSnapshot {
+    consecutive_failures: u32,
+    closed: bool,
 }
 
 impl Default for ReviewCache {
@@ -294,16 +291,13 @@ impl Default for ReviewCache {
 
 impl ReviewCache {
     pub(crate) fn new() -> Self {
+        Self::with_bounds(CacheBounds::default())
+    }
+
+    fn with_bounds(bounds: CacheBounds) -> Self {
         Self {
-            inner: Mutex::new(CacheInner {
-                app_data: None,
-                app_data_locked: false,
-                closed: false,
-                consecutive_failures: 0,
-                open: None,
-                bounds: CacheBounds::default(),
-            }),
-            shutdown: CancellationToken::new(),
+            store: Arc::new(CoachSqliteStore::new("review cache")),
+            bounds,
             #[cfg(test)]
             storage_error_logs: std::sync::atomic::AtomicUsize::new(0),
         }
@@ -315,46 +309,28 @@ impl ReviewCache {
         app: &tauri::AppHandle,
         app_data_locked: bool,
     ) -> Result<(), Error> {
-        let app_data = AppDataDir::for_app(app)?;
-        let mut inner = self.lock_inner();
-        inner.app_data = Some(app_data);
-        inner.app_data_locked = app_data_locked;
-        if !app_data_locked {
-            inner.open = None;
-            inner.closed = true;
-        }
-        Ok(())
+        self.store.configure_for_app(app, app_data_locked)
     }
 
     #[cfg(test)]
     fn for_test(app_data: AppDataDir, app_data_locked: bool, bounds: CacheBounds) -> Arc<Self> {
-        let cache = Arc::new(Self::new());
-        {
-            let mut inner = cache.lock_inner();
-            inner.app_data = Some(app_data);
-            inner.app_data_locked = app_data_locked;
-            inner.closed = !app_data_locked;
-            inner.bounds = bounds;
-        }
+        let cache = Arc::new(Self::with_bounds(bounds));
+        cache.store.configure_for_test(app_data, app_data_locked);
         cache
     }
 
-    fn lock_inner(&self) -> std::sync::MutexGuard<'_, CacheInner> {
-        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    #[cfg(test)]
+    fn lock_inner(&self) -> ReviewCacheTestSnapshot {
+        let inner = self.store.lock_inner();
+        ReviewCacheTestSnapshot {
+            consecutive_failures: inner.consecutive_failures,
+            closed: inner.state == StoreLifecycle::Unavailable,
+        }
     }
 
     /// Cancels any running statements and drops the open SQLite connection on exit.
     pub(crate) async fn shutdown(self: &Arc<Self>) {
-        self.shutdown.cancel();
-        let this = Arc::clone(self);
-        let _ = BLOCKING_GATEWAY
-            .spawn(move || {
-                let mut inner = this.lock_inner();
-                inner.closed = true;
-                inner.open = None;
-                Ok(())
-            })
-            .await;
+        self.store.shutdown().await;
     }
 
     async fn run_db<T, F>(
@@ -368,91 +344,34 @@ impl ReviewCache {
             + Send
             + 'static,
     {
-        let this = Arc::clone(self);
-        let outcome = BLOCKING_GATEWAY
-            .spawn_cancellable(self.shutdown.child_token(), move |cancel| {
-                let result = this.run_db_sync(cancel, operation_name, work);
-                Ok(result)
-            })
+        let bounds = self.bounds;
+        let outcome = self
+            .store
+            .run::<T, std::convert::Infallible, _, _>(
+                operation_name,
+                open_or_recreate_cache,
+                move |open, cancel| {
+                    work(open, bounds, cancel).map_err(|err| match err {
+                        DbOpError::Sqlite(e) => StoreOpError::Sqlite(e),
+                        DbOpError::Cancelled => StoreOpError::Cancelled,
+                    })
+                },
+            )
             .await;
 
         match outcome {
-            Ok(inner) => inner,
-            Err(Error::Cancellation) => Err(ReviewCacheError::Cancelled),
-            Err(error) => {
-                log::warn!("review cache: blocking dispatch failed ({operation_name}): {error}");
-                Err(ReviewCacheError::Storage)
-            }
-        }
-    }
-
-    fn run_db_sync<T, F>(
-        &self,
-        cancel: &CancellationToken,
-        operation_name: &'static str,
-        work: F,
-    ) -> Result<T, ReviewCacheError>
-    where
-        F: FnOnce(&mut OpenCache, CacheBounds, &CancellationToken) -> Result<T, DbOpError>,
-    {
-        if cancel.is_cancelled() {
-            return Err(ReviewCacheError::Cancelled);
-        }
-        let mut inner = self.lock_inner();
-        if !inner.app_data_locked || inner.closed {
-            return Err(ReviewCacheError::Unavailable);
-        }
-        if inner.open.is_none() {
-            let opened = match inner.app_data.as_ref() {
-                Some(app_data) => open_or_recreate_cache(app_data),
-                None => Err("app data directory not configured".into()),
-            };
-            match opened {
-                Ok(open) => {
-                    inner.open = Some(open);
-                }
-                Err(reason) => {
-                    log::warn!("review cache: closing cache after open failure: {reason}");
-                    inner.closed = true;
-                    return Err(ReviewCacheError::Unavailable);
-                }
-            }
-        }
-        let bounds = inner.bounds;
-        let Some(open) = inner.open.as_mut() else {
-            inner.closed = true;
-            return Err(ReviewCacheError::Unavailable);
-        };
-
-        let result = sqlite_cancellation::with_sqlite_cancellation(cancel, || {
-            work(open, bounds, cancel).map_err(Error::from)
-        });
-
-        match result {
-            Ok(value) => {
-                inner.consecutive_failures = 0;
-                Ok(value)
-            }
-            Err(Error::Cancellation) => Err(ReviewCacheError::Cancelled),
-            Err(error) => {
-                if cancel.is_cancelled() {
-                    return Err(ReviewCacheError::Cancelled);
-                }
+            Ok(value) => Ok(value),
+            Err(StoreRunError::Unavailable)
+            | Err(StoreRunError::Damaged)
+            | Err(StoreRunError::TooNew) => Err(ReviewCacheError::Unavailable),
+            Err(StoreRunError::Cancelled) => Err(ReviewCacheError::Cancelled),
+            Err(StoreRunError::Storage) => {
                 #[cfg(test)]
                 self.storage_error_logs
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                log::warn!("review cache: statement failed ({operation_name}): {error}");
-                inner.consecutive_failures = inner.consecutive_failures.saturating_add(1);
-                if inner.consecutive_failures >= MAX_CONSECUTIVE_STORAGE_FAILURES {
-                    log::warn!(
-                        "review cache: closing cache for the run after {} consecutive storage failures",
-                        inner.consecutive_failures
-                    );
-                    inner.open = None;
-                    inner.closed = true;
-                }
                 Err(ReviewCacheError::Storage)
             }
+            Err(StoreRunError::Domain(never)) => match never {},
         }
     }
 
@@ -661,7 +580,7 @@ impl ReviewCache {
             return Err(ReviewCacheError::InvalidInput);
         }
         validate_rules_version(rules_version)?;
-        let max_bytes = self.lock_inner().bounds.max_analysis_bytes;
+        let max_bytes = self.bounds.max_analysis_bytes;
         if document.len() > max_bytes {
             return Err(ReviewCacheError::TooLarge);
         }
@@ -731,7 +650,7 @@ impl ReviewCache {
                 }
             }
         }
-        let max_bytes = self.lock_inner().bounds.max_game_summary_bytes;
+        let max_bytes = self.bounds.max_game_summary_bytes;
         if input.document.len() > max_bytes {
             return Err(ReviewCacheError::TooLarge);
         }
@@ -1025,97 +944,43 @@ pub(crate) fn is_valid_date_key(value: &str) -> bool {
     true
 }
 
-fn open_or_recreate_cache(app_data: &AppDataDir) -> Result<OpenCache, String> {
-    sqlite_cancellation::install()
-        .map_err(|error| format!("sqlite cancellation install failed: {error}"))?;
-    let dir = ensure_app_owned_default_dir(app_data, AppOwnedDefaultRoot::Coach)
-        .map_err(|error| format!("could not open coach root: {error}"))?;
+fn open_or_recreate_cache(app_data: &AppDataDir) -> OpenOutcome<OpenCache> {
+    let dir = match open_coach_dir(app_data) {
+        Ok(dir) => dir,
+        Err(reason) => return OpenOutcome::Unavailable(reason),
+    };
 
-    let existing = match entry_identity_at(dir.descriptor(), OsStr::new(CACHE_FILE_NAME), false) {
-        Ok(_) => true,
-        Err(error) if error.is_missing_entry() => false,
-        Err(error) => {
-            log::warn!("review cache: existing leaf check failed, attempting reset: {error}");
+    let existing = match entry_exists(&dir, CACHE_FILE_NAME) {
+        Ok(exists) => exists,
+        Err(reason) => {
+            log::warn!("review cache: {reason}, attempting reset");
             true
         }
     };
 
     if existing {
-        match open_existing_and_validate(&dir) {
-            Ok(open) => return Ok(open),
+        match open_existing_cache(&dir) {
+            Ok(open) => return OpenOutcome::Opened(open),
             Err(reason) => {
                 log::warn!("review cache: resetting invalid or incompatible cache: {reason}");
-                // All handles from `open_existing_and_validate` are already dropped before removal.
-                remove_cache_files(&dir)?;
+                // All handles from `open_existing_cache` are already dropped before removal.
+                if let Err(remove_err) = remove_cache_files(&dir) {
+                    return OpenOutcome::Unavailable(remove_err);
+                }
             }
         }
     }
 
-    create_fresh_cache(&dir)
+    match create_fresh_cache(&dir) {
+        Ok(open) => OpenOutcome::Opened(open),
+        Err(reason) => OpenOutcome::Unavailable(reason),
+    }
 }
 
-fn open_bound_connection(dir: &AuthorizedDir) -> Result<BoundConnection<Connection>, String> {
-    let target = dir
-        .database_target(OsStr::new(CACHE_FILE_NAME))
-        .map_err(|error| format!("database target failed: {error}"))?;
-    let binding = BoundDatabase::acquire(&target)
-        .map_err(|error| format!("bound database acquire failed: {error}"))?;
-    let lifetime = binding
-        .connection_lifetime()
-        .map_err(|error| format!("connection lifetime failed: {error}"))?;
-    let uri = binding
-        .uri(SqliteMode::ReadWrite)
-        .map_err(|error| format!("bound database uri failed: {error}"))?;
-    let connection = Connection::open_with_flags(
-        uri,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI,
-    )
-    .map_err(|error| format!("sqlite open failed: {error}"))?;
-    Ok(lifetime.wrap(connection))
-}
-
-fn open_existing_and_validate(dir: &AuthorizedDir) -> Result<OpenCache, String> {
-    let connection = open_bound_connection(dir)?;
-    connection
-        .execute_batch(
-            "PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; PRAGMA temp_store=FILE;",
-        )
-        .map_err(|error| format!("pragma setup failed: {error}"))?;
-
-    let version: i32 = connection
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .map_err(|error| format!("user_version read failed: {error}"))?;
-    if version != SCHEMA_VERSION {
-        return Err(format!(
-            "unexpected schema version {version} (expected {SCHEMA_VERSION})"
-        ));
-    }
-
-    let integrity: String = connection
-        .query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))
-        .map_err(|error| format!("integrity_check failed: {error}"))?;
-    if integrity != "ok" {
-        return Err(format!("integrity_check returned {integrity}"));
-    }
-
-    let analyses_exists: i64 = connection
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'Analyses'",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|error| format!("schema check failed: {error}"))?;
-    let summaries_exists: i64 = connection
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'GameSummaries'",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|error| format!("schema check failed: {error}"))?;
-    if analyses_exists != 1 || summaries_exists != 1 {
-        return Err("required cache tables are missing".into());
-    }
-
+fn open_existing_cache(dir: &AuthorizedDir) -> Result<OpenCache, String> {
+    let connection =
+        open_existing_and_validate(dir, CACHE_FILE_NAME, SCHEMA_VERSION, CACHE_REQUIRED_TABLES)
+            .map_err(|error| error.to_string())?;
     let next_seq = read_next_seq(&connection)?;
     Ok(OpenCache {
         connection,
@@ -1147,16 +1012,6 @@ fn remove_cache_files(dir: &AuthorizedDir) -> Result<(), String> {
 }
 
 fn create_fresh_cache(dir: &AuthorizedDir) -> Result<OpenCache, String> {
-    let (file, _) = create_regular_at(dir.descriptor(), OsStr::new(CACHE_FILE_NAME))
-        .map_err(|error| format!("could not create cache file: {error}"))?;
-    file.sync_all()
-        .map_err(|error| format!("could not sync new cache file: {error}"))?;
-    drop(file);
-    dir.descriptor()
-        .sync_all()
-        .map_err(|error| format!("could not sync coach dir: {error}"))?;
-
-    let connection = open_bound_connection(dir)?;
     let schema_sql = format!(
         "PRAGMA journal_mode=DELETE; \
          PRAGMA synchronous=NORMAL; \
@@ -1191,13 +1046,7 @@ fn create_fresh_cache(dir: &AuthorizedDir) -> Result<OpenCache, String> {
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     );
-    connection
-        .execute_batch(&schema_sql)
-        .map_err(|error| format!("schema creation failed: {error}"))?;
-    dir.descriptor()
-        .sync_all()
-        .map_err(|error| format!("could not sync coach dir after schema: {error}"))?;
-
+    let connection = create_fresh_database(dir, CACHE_FILE_NAME, &schema_sql)?;
     Ok(OpenCache {
         connection,
         next_seq: 1,

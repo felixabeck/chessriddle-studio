@@ -1,4 +1,4 @@
-import { Alert, Group, Stack, Text, Title } from "@mantine/core";
+import { Alert, Group, SegmentedControl, Stack, Text, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
@@ -13,6 +13,7 @@ import { useTabCommands } from "@/components/tabs/TabCommands";
 import { reviewCacheErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import { coachRouteSearch, type CoachSection, Route } from "@/routes/coach";
 import {
   addRecentFileAtom,
   backgroundReviewPausedAtom,
@@ -37,8 +38,9 @@ import {
 import { parseStoredGameSummaryDocument } from "@/utils/coach/reviewDocuments";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import classes from "./CoachPage.module.css";
-import { coachInsightsFiltersAtom } from "./coachPageState";
+import { coachInsightsFiltersAtom, coachSectionAtom } from "./coachPageState";
 import { InsightsCard } from "./InsightsCard";
+import { NotebookSection } from "./NotebookSection";
 import { openReviewedGame } from "./openReviewedGame";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
 import { ReviewStatusCard } from "./ReviewStatusCard";
@@ -128,6 +130,28 @@ async function fetchValidReviewedWindow(
 export default function CoachPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { section: urlSection } = Route.useSearch();
+  const [rememberedSection, setRememberedSection] = useAtom(coachSectionAtom);
+  const activeSection: CoachSection = urlSection ?? rememberedSection;
+
+  useEffect(() => {
+    if (urlSection) {
+      setRememberedSection(urlSection);
+    }
+  }, [urlSection, setRememberedSection]);
+
+  const handleSelectSection = useCallback(
+    (next: CoachSection) => {
+      setRememberedSection(next);
+      void navigate({
+        to: "/coach",
+        search: coachRouteSearch(next),
+        replace: true,
+      });
+    },
+    [navigate, setRememberedSection],
+  );
+
   const jotaiStore = useJotaiStore();
   const { showPageTab } = useTabCommands();
 
@@ -369,61 +393,84 @@ export default function CoachPage() {
   return (
     <div className={classes.page} data-testid="coach-page">
       <Stack gap="md">
-        <Group gap="xs" align="center">
-          <Emoji glyph={emojiOf("coach")} size="1.5rem" />
-          <Title order={1} size="h3">
-            {t("SideBar.Coach")}
-          </Title>
-        </Group>
+        <div className={classes.pageHeader}>
+          <Group gap="xs" align="center">
+            <Emoji glyph={emojiOf("coach")} size="1.5rem" />
+            <Title order={1} size="h3">
+              {t("SideBar.Coach")}
+            </Title>
+          </Group>
 
-        {cacheUnavailable && (
-          <Alert
-            color="warning"
-            variant="light"
-            icon={<AlertCircle size="1rem" />}
-            data-testid="coach-cache-unavailable"
-          >
-            <Text size="sm">{t("Coach.CacheUnavailable")}</Text>
-          </Alert>
+          <SegmentedControl
+            value={activeSection}
+            onChange={(value) => {
+              if (value === "games" || value === "notebook") {
+                handleSelectSection(value);
+              }
+            }}
+            data={[
+              { value: "games", label: t("Coach.Section.MyGames") },
+              { value: "notebook", label: t("Coach.Section.Notebook") },
+            ]}
+            aria-label={t("Coach.Section.SwitchLabel")}
+            data-testid="coach-section-switch"
+          />
+        </div>
+
+        {activeSection === "notebook" ? (
+          <NotebookSection />
+        ) : (
+          <>
+            {cacheUnavailable && (
+              <Alert
+                color="warning"
+                variant="light"
+                icon={<AlertCircle size="1rem" />}
+                data-testid="coach-cache-unavailable"
+              >
+                <Text size="sm">{t("Coach.CacheUnavailable")}</Text>
+              </Alert>
+            )}
+
+            <YourGamesCard
+              sessions={sessions}
+              identity={identity}
+              onChangeIdentity={setIdentity}
+              sources={sourceItems}
+              sourceStatuses={reviewState.sources}
+              sourcesLoadError={sourcesLoadError}
+              onRetrySources={() => setSourcesNonce((n) => n + 1)}
+            />
+
+            <ReviewStatusCard
+              state={reviewState}
+              settings={settings}
+              paused={paused}
+              onChangeSettings={setSettings}
+              onTogglePause={() => setPaused((prev) => !prev)}
+              onResumeFromError={() => bumpResume((n) => n + 1)}
+              onOpenEngines={() => void showPageTab("engines")}
+            />
+
+            <InsightsCard
+              filters={filters}
+              onChangeFilters={setFilters}
+              insights={insights}
+              loading={insightsLoading}
+              error={insightsError}
+              onRetry={() => setInsightsNonce((n) => n + 1)}
+            />
+
+            <ReviewedGamesCard
+              games={recentGames}
+              loading={gamesLoading}
+              error={gamesError}
+              openingKey={openingKey}
+              onRetry={() => setGamesNonce((n) => n + 1)}
+              onOpenGame={(item) => void handleOpenGame(item)}
+            />
+          </>
         )}
-
-        <YourGamesCard
-          sessions={sessions}
-          identity={identity}
-          onChangeIdentity={setIdentity}
-          sources={sourceItems}
-          sourceStatuses={reviewState.sources}
-          sourcesLoadError={sourcesLoadError}
-          onRetrySources={() => setSourcesNonce((n) => n + 1)}
-        />
-
-        <ReviewStatusCard
-          state={reviewState}
-          settings={settings}
-          paused={paused}
-          onChangeSettings={setSettings}
-          onTogglePause={() => setPaused((prev) => !prev)}
-          onResumeFromError={() => bumpResume((n) => n + 1)}
-          onOpenEngines={() => void showPageTab("engines")}
-        />
-
-        <InsightsCard
-          filters={filters}
-          onChangeFilters={setFilters}
-          insights={insights}
-          loading={insightsLoading}
-          error={insightsError}
-          onRetry={() => setInsightsNonce((n) => n + 1)}
-        />
-
-        <ReviewedGamesCard
-          games={recentGames}
-          loading={gamesLoading}
-          error={gamesError}
-          openingKey={openingKey}
-          onRetry={() => setGamesNonce((n) => n + 1)}
-          onOpenGame={(item) => void handleOpenGame(item)}
-        />
       </Stack>
     </div>
   );

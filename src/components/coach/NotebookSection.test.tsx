@@ -1,0 +1,732 @@
+import { MantineProvider } from "@mantine/core";
+import { createStore, Provider } from "jotai";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { NotebookEntry, NotebookListResult } from "@/bindings";
+import { NotebookCommandError } from "@/platform/coach";
+import { installMatchMediaStub } from "@/tests/matchMedia";
+import {
+  NOTEBOOK_MAX_BODY_BYTES,
+  NOTEBOOK_MAX_GROUP_CHARS,
+  NOTEBOOK_MAX_SEARCH_CHARS,
+  NOTEBOOK_MAX_SOURCE_CHARS,
+  NOTEBOOK_MAX_TITLE_CHARS,
+} from "@/utils/coach/notebook";
+import { coachNotebookKindAtom, coachNotebookShowArchivedAtom } from "./coachPageState";
+
+const mocks = vi.hoisted(() => ({
+  notificationsShow: vi.fn(),
+  notebookListEntries: vi.fn(),
+  notebookCreateEntry: vi.fn(),
+  notebookUpdateEntry: vi.fn(),
+  notebookSetEntryArchived: vi.fn(),
+  notebookSetPrincipleFocus: vi.fn(),
+  notebookDeleteEntry: vi.fn(),
+}));
+
+vi.mock("@mantine/notifications", () => ({
+  notifications: { show: mocks.notificationsShow },
+}));
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `${key}:${JSON.stringify(params)}` : key,
+  }),
+}));
+
+vi.mock("@/platform/tauri", () => ({
+  tauri: {
+    notebookListEntries: mocks.notebookListEntries,
+    notebookCreateEntry: mocks.notebookCreateEntry,
+    notebookUpdateEntry: mocks.notebookUpdateEntry,
+    notebookSetEntryArchived: mocks.notebookSetEntryArchived,
+    notebookSetPrincipleFocus: mocks.notebookSetPrincipleFocus,
+    notebookDeleteEntry: mocks.notebookDeleteEntry,
+  },
+}));
+
+const { NotebookSection } = await import("./NotebookSection");
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+installMatchMediaStub();
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+let host: HTMLDivElement;
+let root: Root;
+
+function makeEntry(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
+  return {
+    id: "p-1",
+    kind: "principle",
+    title: "Check forcing moves",
+    body: "Look for **checks**, *captures*, and `threats`.",
+    group: null,
+    source: "Club game",
+    inFocus: false,
+    archived: false,
+    createdAt: 1700000000000,
+    updatedAt: 1700000000000,
+    ...overrides,
+  };
+}
+
+function makeListResult(overrides: Partial<NotebookListResult> = {}): NotebookListResult {
+  return {
+    entries: [],
+    total: 0,
+    counts: { principles: 0, notes: 0 },
+    focusCount: 0,
+    groups: [],
+    ...overrides,
+  };
+}
+
+function createTestStore() {
+  const store = createStore();
+  store.set(coachNotebookKindAtom, "principle");
+  store.set(coachNotebookShowArchivedAtom, false);
+  return store;
+}
+
+async function renderNotebook(store = createTestStore()) {
+  await act(async () => {
+    root.render(
+      <Provider store={store}>
+        <MantineProvider env="test">
+          <NotebookSection />
+        </MantineProvider>
+      </Provider>,
+    );
+  });
+  await act(async () => {});
+  return store;
+}
+
+function setNativeValue(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto =
+    element instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")!.set!;
+  setter.call(element, value);
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  mocks.notebookListEntries.mockResolvedValue(makeListResult());
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+describe("NotebookSection states (N3, N7)", () => {
+  test("renders unavailable, damaged, and tooNew store states with plain explanations", async () => {
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("unavailable"));
+    await renderNotebook();
+    expect(host.querySelector('[data-testid="notebook-store-unavailable"]')).not.toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    await renderNotebook();
+    expect(host.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("tooNew"));
+    await renderNotebook();
+    expect(host.querySelector('[data-testid="notebook-store-too-new"]')).not.toBeNull();
+  });
+
+  test("renders empty notebook explaining all three kinds with no sample content", async () => {
+    await renderNotebook();
+    const empty = host.querySelector('[data-testid="notebook-empty"]');
+    expect(empty).not.toBeNull();
+    expect(empty?.textContent).toContain("Coach.Notebook.Empty.PrincipleTitle");
+    expect(empty?.textContent).toContain("Coach.Notebook.Empty.LessonTitle");
+    expect(empty?.textContent).toContain("Coach.Notebook.Empty.NoteTitle");
+  });
+
+  test("renders failed list with retry that reloads entries", async () => {
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await renderNotebook();
+    expect(host.querySelector('[data-testid="notebook-list-error"]')).not.toBeNull();
+
+    mocks.notebookListEntries.mockResolvedValueOnce(
+      makeListResult({
+        entries: [makeEntry()],
+        total: 1,
+        counts: { principles: 1, notes: 0 },
+      }),
+    );
+    const retry = host.querySelector('[data-testid="notebook-retry-button"]') as HTMLButtonElement;
+    await act(async () => retry.click());
+    await act(async () => {});
+
+    expect(host.querySelector('[data-testid="notebook-list-error"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-1"]')).not.toBeNull();
+  });
+
+  test("renders empty search state and both clear-search controls restore entries", async () => {
+    const seeded = makeListResult({
+      entries: [makeEntry()],
+      total: 1,
+      counts: { principles: 1, notes: 0 },
+    });
+    const empty = makeListResult({
+      entries: [],
+      total: 0,
+      counts: { principles: 0, notes: 0 },
+    });
+    mocks.notebookListEntries.mockImplementation(async (query) =>
+      query.search === "zugzwang" ? empty : seeded,
+    );
+    await renderNotebook();
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-1"]')).not.toBeNull();
+
+    const searchInput = host.querySelector(
+      '[data-testid="notebook-search-input"]',
+    ) as HTMLInputElement;
+    await act(async () => setNativeValue(searchInput, "zugzwang"));
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-empty-search"]')).not.toBeNull();
+
+    // Clear via the empty-state button
+    const emptyClearBtn = host.querySelector(
+      '[data-testid="notebook-empty-clear-search"]',
+    ) as HTMLButtonElement;
+    await act(async () => emptyClearBtn.click());
+    await act(async () => {});
+    expect(searchInput.value).toBe("");
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-1"]')).not.toBeNull();
+
+    // Repeat and clear via the input's inline clear IconAction
+    await act(async () => setNativeValue(searchInput, "zugzwang"));
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-empty-search"]')).not.toBeNull();
+    const inlineClearBtn = host.querySelector(
+      '[data-testid="notebook-clear-search"]',
+    ) as HTMLButtonElement;
+    await act(async () => inlineClearBtn.click());
+    await act(async () => {});
+    expect(searchInput.value).toBe("");
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-1"]')).not.toBeNull();
+  });
+
+  test("validates search length client-side without calling native or showing list retry alert", async () => {
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [makeEntry()],
+        total: 1,
+        counts: { principles: 1, notes: 0 },
+      }),
+    );
+    await renderNotebook();
+    expect(mocks.notebookListEntries).toHaveBeenCalledTimes(1);
+
+    const searchInput = host.querySelector(
+      '[data-testid="notebook-search-input"]',
+    ) as HTMLInputElement;
+    await act(async () => setNativeValue(searchInput, "q".repeat(NOTEBOOK_MAX_SEARCH_CHARS + 1)));
+    await act(async () => {});
+
+    expect(mocks.notebookListEntries).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain("Coach.Notebook.Validation.SearchTooLong");
+    expect(host.querySelector('[data-testid="notebook-list-error"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-1"]')).toBeNull();
+  });
+
+  test("switching tabs clears prior kind entries and never renders principles or Load more inside Notes on failure", async () => {
+    mocks.notebookListEntries.mockResolvedValueOnce(
+      makeListResult({
+        entries: [makeEntry({ id: "p-1", kind: "principle", title: "Principle One" })],
+        total: 5,
+        counts: { principles: 5, notes: 2 },
+      }),
+    );
+    await renderNotebook();
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-1"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-load-more"]')).not.toBeNull();
+
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    const noteTab = host.querySelector('[data-testid="notebook-tab-note"]') as HTMLButtonElement;
+    await act(async () => noteTab.click());
+    await act(async () => {});
+
+    expect(host.querySelector('[data-testid="notebook-list-error"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-1"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-load-more"]')).toBeNull();
+  });
+
+  test("ignores an older list answer when a newer request resolves first", async () => {
+    let resolveFirst!: (value: NotebookListResult) => void;
+    let resolveSecond!: (value: NotebookListResult) => void;
+    mocks.notebookListEntries
+      .mockImplementationOnce(() => new Promise<NotebookListResult>((r) => (resolveFirst = r)))
+      .mockImplementationOnce(() => new Promise<NotebookListResult>((r) => (resolveSecond = r)));
+
+    await renderNotebook();
+
+    const searchInput = host.querySelector(
+      '[data-testid="notebook-search-input"]',
+    ) as HTMLInputElement;
+    await act(async () => setNativeValue(searchInput, "second"));
+
+    await act(async () => {
+      resolveSecond(
+        makeListResult({
+          entries: [makeEntry({ id: "newer", title: "Newer result" })],
+          total: 1,
+          counts: { principles: 1, notes: 0 },
+        }),
+      );
+    });
+    expect(host.textContent).toContain("Newer result");
+
+    await act(async () => {
+      resolveFirst(
+        makeListResult({
+          entries: [makeEntry({ id: "stale", title: "Stale result" })],
+          total: 1,
+          counts: { principles: 1, notes: 0 },
+        }),
+      );
+    });
+    expect(host.textContent).toContain("Newer result");
+    expect(host.textContent).not.toContain("Stale result");
+  });
+
+  test("shows focus hint only above three in focus and orders ungrouped before named groups", async () => {
+    // At exactly 3 focused principles, the quiet hint must be absent.
+    const threeFocused = [
+      makeEntry({ id: "f1", title: "F1", inFocus: true }),
+      makeEntry({ id: "f2", title: "F2", inFocus: true }),
+      makeEntry({ id: "f3", title: "F3", inFocus: true }),
+    ];
+    mocks.notebookListEntries.mockResolvedValueOnce(
+      makeListResult({
+        entries: threeFocused,
+        total: threeFocused.length,
+        counts: { principles: threeFocused.length, notes: 0 },
+        focusCount: 3,
+      }),
+    );
+    await renderNotebook();
+    expect(host.querySelector('[data-testid="notebook-focus-section"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-focus-hint"]')).toBeNull();
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+
+    const entries = [
+      makeEntry({ id: "f1", title: "F1", inFocus: true, group: "Endgame" }),
+      makeEntry({ id: "f2", title: "F2", inFocus: true }),
+      makeEntry({ id: "f3", title: "F3", inFocus: true }),
+      makeEntry({ id: "f4", title: "F4", inFocus: true }),
+      makeEntry({ id: "u1", title: "Ungrouped", inFocus: false, group: null }),
+      makeEntry({ id: "g1", title: "Grouped", inFocus: false, group: "Opening" }),
+    ];
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries,
+        total: entries.length,
+        counts: { principles: entries.length, notes: 0 },
+        focusCount: 4,
+        groups: ["Endgame", "Opening"],
+      }),
+    );
+
+    await renderNotebook();
+
+    expect(host.querySelector('[data-testid="notebook-focus-section"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-focus-hint"]')).not.toBeNull();
+
+    const ungroupedEl = host.querySelector('[data-testid="notebook-group-ungrouped"]');
+    const openingEl = host.querySelector('[data-testid="notebook-group-Opening"]');
+    expect(ungroupedEl).not.toBeNull();
+    expect(openingEl).not.toBeNull();
+    expect(
+      ungroupedEl!.compareDocumentPosition(openingEl!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  test("dialog validates bounds beside fields and stays open with typed text on store error", async () => {
+    await renderNotebook();
+
+    const newBtn = host.querySelector('[data-testid="notebook-new-button"]') as HTMLButtonElement;
+    await act(async () => newBtn.click());
+
+    const saveBtn = document.querySelector(
+      '[data-testid="notebook-dialog-save"]',
+    ) as HTMLButtonElement;
+    // Empty title refusal
+    await act(async () => saveBtn.click());
+    expect(document.body.textContent).toContain("Coach.Notebook.Validation.TitleRequired");
+    expect(mocks.notebookCreateEntry).not.toHaveBeenCalled();
+
+    // Overlong title, body, group, source
+    const titleInput = document.querySelector(
+      '[data-testid="notebook-dialog-title"]',
+    ) as HTMLInputElement;
+    const bodyInput = document.querySelector(
+      '[data-testid="notebook-dialog-body"]',
+    ) as HTMLTextAreaElement;
+    const groupInput = document.querySelector(
+      '[data-testid="notebook-dialog-group"]',
+    ) as HTMLInputElement;
+    const sourceInput = document.querySelector(
+      '[data-testid="notebook-dialog-source"]',
+    ) as HTMLInputElement;
+
+    await act(async () => {
+      setNativeValue(titleInput, "t".repeat(NOTEBOOK_MAX_TITLE_CHARS + 1));
+      setNativeValue(bodyInput, "b".repeat(NOTEBOOK_MAX_BODY_BYTES + 1));
+      setNativeValue(groupInput, "g".repeat(NOTEBOOK_MAX_GROUP_CHARS + 1));
+      setNativeValue(sourceInput, "s".repeat(NOTEBOOK_MAX_SOURCE_CHARS + 1));
+    });
+    await act(async () => saveBtn.click());
+    expect(document.body.textContent).toContain("Coach.Notebook.Validation.TitleTooLong");
+    expect(document.body.textContent).toContain("Coach.Notebook.Validation.BodyTooLarge");
+    expect(document.body.textContent).toContain("Coach.Notebook.Validation.GroupTooLong");
+    expect(document.body.textContent).toContain("Coach.Notebook.Validation.SourceTooLong");
+    expect(mocks.notebookCreateEntry).not.toHaveBeenCalled();
+
+    // Valid values, but native returns focusLimit -> dialog stays open with text intact
+    mocks.notebookCreateEntry.mockRejectedValueOnce(new NotebookCommandError("focusLimit"));
+    await act(async () => {
+      setNativeValue(titleInput, "Keep rooks active");
+      setNativeValue(bodyInput, "Place rooks on open files.");
+      setNativeValue(groupInput, "Endgame");
+      setNativeValue(sourceInput, "Study");
+    });
+    await act(async () => saveBtn.click());
+    await act(async () => {});
+
+    expect(document.querySelector('[data-testid="notebook-dialog-error"]')?.textContent).toContain(
+      "Coach.Notebook.Error.FocusLimit",
+    );
+    expect(titleInput.value).toBe("Keep rooks active");
+    expect(bodyInput.value).toBe("Place rooks on open files.");
+  });
+
+  test("failed focus, archive, restore, and delete show a notice and leave the card unchanged", async () => {
+    const activeEntry = makeEntry({ id: "p-1", title: "Active principle", archived: false });
+    const archivedEntry = makeEntry({ id: "p-2", title: "Archived principle", archived: true });
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [activeEntry, archivedEntry],
+        total: 2,
+        counts: { principles: 2, notes: 0 },
+      }),
+    );
+
+    await renderNotebook();
+
+    // Failed focus
+    mocks.notebookSetPrincipleFocus.mockRejectedValueOnce(new NotebookCommandError("focusLimit"));
+    const focusBtn = host.querySelector('[data-testid="notebook-focus-p-1"]') as HTMLButtonElement;
+    await act(async () => focusBtn.click());
+    await act(async () => {});
+    expect(mocks.notificationsShow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: "Coach.Notebook.Error.FocusLimit" }),
+    );
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-1"]')).not.toBeNull();
+
+    // Failed archive leaves p-1 unarchived
+    mocks.notebookSetEntryArchived.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    const archiveBtn = host.querySelector(
+      '[data-testid="notebook-archive-p-1"]',
+    ) as HTMLButtonElement;
+    await act(async () => archiveBtn.click());
+    await act(async () => {});
+    expect(mocks.notificationsShow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: "Coach.Notebook.Error.Storage" }),
+    );
+    expect(
+      host.querySelector('[data-testid="notebook-entry-card-p-1"]')?.textContent,
+    ).not.toContain("Coach.Notebook.Badge.Archived");
+    expect(archiveBtn.getAttribute("aria-label")).toBe("Coach.Notebook.Action.Archive");
+
+    // Failed restore leaves p-2 archived
+    mocks.notebookSetEntryArchived.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    const restoreBtn = host.querySelector(
+      '[data-testid="notebook-archive-p-2"]',
+    ) as HTMLButtonElement;
+    await act(async () => restoreBtn.click());
+    await act(async () => {});
+    expect(mocks.notificationsShow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: "Coach.Notebook.Error.Storage" }),
+    );
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-2"]')?.textContent).toContain(
+      "Coach.Notebook.Badge.Archived",
+    );
+    expect(restoreBtn.getAttribute("aria-label")).toBe("Coach.Notebook.Action.Restore");
+
+    // Delete modal asks once; failed delete shows notice and keeps card
+    mocks.notebookDeleteEntry.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    const deleteBtn = host.querySelector(
+      '[data-testid="notebook-delete-p-1"]',
+    ) as HTMLButtonElement;
+    await act(async () => deleteBtn.click());
+    expect(document.querySelector('[data-testid="notebook-delete-modal"]')).not.toBeNull();
+    const confirmBtn = document.querySelector(
+      '[data-testid="notebook-delete-confirm"]',
+    ) as HTMLButtonElement;
+    await act(async () => confirmBtn.click());
+    await act(async () => {});
+    expect(mocks.notificationsShow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: "Coach.Notebook.Error.Storage" }),
+    );
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-1"]')).not.toBeNull();
+  });
+
+  test("primary workflows: create principle, create note (focus switch hidden), edit, focus, archive, restore, delete, tabs, show archived, and load more", async () => {
+    const initialPrinciple = makeEntry({
+      id: "p-1",
+      kind: "principle",
+      title: "Initial principle",
+      body: "Original body",
+      group: "Opening",
+      source: "Coach",
+      inFocus: false,
+      archived: false,
+    });
+    const archivedPrinciple = makeEntry({
+      id: "p-2",
+      kind: "principle",
+      title: "Archived principle",
+      archived: true,
+    });
+    const secondPagePrinciple = makeEntry({
+      id: "p-3",
+      kind: "principle",
+      title: "Page two principle",
+    });
+    const initialNote = makeEntry({
+      id: "n-1",
+      kind: "note",
+      title: "Tournament note",
+      body: "Sleep well before round one.",
+      inFocus: false,
+    });
+
+    mocks.notebookListEntries.mockImplementation(async (query) => {
+      if (query.kind === "note") {
+        return makeListResult({
+          entries: [initialNote],
+          total: 1,
+          counts: { principles: 2, notes: 1 },
+        });
+      }
+      if (query.offset > 0) {
+        return makeListResult({
+          entries: [secondPagePrinciple],
+          total: 2,
+          counts: { principles: 2, notes: 1 },
+        });
+      }
+      if (query.includeArchived) {
+        return makeListResult({
+          entries: [initialPrinciple, archivedPrinciple],
+          total: 2,
+          counts: { principles: 2, notes: 1 },
+        });
+      }
+      return makeListResult({
+        entries: [initialPrinciple],
+        total: 2,
+        counts: { principles: 2, notes: 1 },
+        groups: ["Opening"],
+      });
+    });
+
+    await renderNotebook();
+
+    // Verify tab counts render
+    expect(host.querySelector('[data-testid="notebook-tab-principle"]')?.textContent).toContain(
+      "2",
+    );
+    expect(host.querySelector('[data-testid="notebook-tab-note"]')?.textContent).toContain("1");
+
+    // 1. Create a principle with inFocus: true
+    mocks.notebookCreateEntry.mockResolvedValueOnce(
+      makeEntry({ id: "p-new", kind: "principle", title: "Castle early", inFocus: true }),
+    );
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-new-button"]') as HTMLButtonElement).click();
+    });
+    expect(document.querySelector('[data-testid="notebook-dialog-focus"]')).not.toBeNull();
+    await act(async () => {
+      setNativeValue(
+        document.querySelector('[data-testid="notebook-dialog-title"]') as HTMLInputElement,
+        "Castle early",
+      );
+      setNativeValue(
+        document.querySelector('[data-testid="notebook-dialog-body"]') as HTMLTextAreaElement,
+        "Keep the king safe.",
+      );
+      setNativeValue(
+        document.querySelector('[data-testid="notebook-dialog-group"]') as HTMLInputElement,
+        "Opening",
+      );
+      setNativeValue(
+        document.querySelector('[data-testid="notebook-dialog-source"]') as HTMLInputElement,
+        "Game 1",
+      );
+      (document.querySelector('[data-testid="notebook-dialog-focus"]') as HTMLInputElement).click();
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith({
+      kind: "principle",
+      title: "Castle early",
+      body: "Keep the king safe.",
+      group: "Opening",
+      source: "Game 1",
+      inFocus: true,
+    });
+    expect(document.querySelector('[data-testid="notebook-entry-dialog"]')).toBeNull();
+
+    // 2. Edit an existing entry
+    mocks.notebookUpdateEntry.mockResolvedValueOnce(
+      makeEntry({ id: "p-1", title: "Updated principle", body: "Revised body" }),
+    );
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-edit-p-1"]') as HTMLButtonElement).click();
+    });
+    const editTitle = document.querySelector(
+      '[data-testid="notebook-dialog-title"]',
+    ) as HTMLInputElement;
+    expect(editTitle.value).toBe("Initial principle");
+    await act(async () => {
+      setNativeValue(editTitle, "Updated principle");
+      setNativeValue(
+        document.querySelector('[data-testid="notebook-dialog-body"]') as HTMLTextAreaElement,
+        "Revised body",
+      );
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookUpdateEntry).toHaveBeenCalledWith({
+      id: "p-1",
+      title: "Updated principle",
+      body: "Revised body",
+      group: "Opening",
+      source: "Coach",
+      inFocus: false,
+    });
+
+    // 3. Successful focus, archive, restore, and delete
+    const callsBeforeFocus = mocks.notebookListEntries.mock.calls.length;
+    mocks.notebookSetPrincipleFocus.mockResolvedValueOnce(makeEntry({ id: "p-1", inFocus: true }));
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-focus-p-1"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookSetPrincipleFocus).toHaveBeenCalledWith("p-1", true);
+    expect(mocks.notebookListEntries.mock.calls.length).toBeGreaterThan(callsBeforeFocus);
+
+    mocks.notebookSetEntryArchived.mockResolvedValueOnce(makeEntry({ id: "p-1", archived: true }));
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-archive-p-1"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookSetEntryArchived).toHaveBeenCalledWith("p-1", true);
+
+    // Toggle Show archived -> restores p-2
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-show-archived"]') as HTMLInputElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookListEntries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ includeArchived: true }),
+    );
+    mocks.notebookSetEntryArchived.mockResolvedValueOnce(makeEntry({ id: "p-2", archived: false }));
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-archive-p-2"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookSetEntryArchived).toHaveBeenCalledWith("p-2", false);
+
+    // Toggle Show archived back off and test Load more pagination
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-show-archived"]') as HTMLInputElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-load-more"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-entry-card-p-3"]')).not.toBeNull();
+
+    // Successful delete via confirmation modal
+    mocks.notebookDeleteEntry.mockResolvedValueOnce(undefined);
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-delete-p-1"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="notebook-delete-confirm"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookDeleteEntry).toHaveBeenCalledWith("p-1");
+
+    // 4. Switch to Notes tab and create a note (focus switch hidden for notes)
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-tab-note"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookListEntries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "note" }),
+    );
+    expect(host.querySelector('[data-testid="notebook-entry-card-n-1"]')).not.toBeNull();
+
+    mocks.notebookCreateEntry.mockResolvedValueOnce(
+      makeEntry({ id: "n-new", kind: "note", title: "Endgame study" }),
+    );
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-new-button"]') as HTMLButtonElement).click();
+    });
+    expect(document.querySelector('[data-testid="notebook-dialog-focus"]')).toBeNull();
+    await act(async () => {
+      setNativeValue(
+        document.querySelector('[data-testid="notebook-dialog-title"]') as HTMLInputElement,
+        "Endgame study",
+      );
+    });
+    await act(async () => {
+      (document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookCreateEntry).toHaveBeenCalledWith({
+      kind: "note",
+      title: "Endgame study",
+      body: "",
+      group: null,
+      source: null,
+      inFocus: false,
+    });
+  });
+});

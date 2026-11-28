@@ -1,0 +1,644 @@
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Group,
+  Loader,
+  Stack,
+  Switch,
+  Tabs,
+  Text,
+  TextInput,
+  Title,
+} from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import { useAtom } from "jotai";
+import { AlertCircle, Plus, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { NotebookEntry, NotebookError, NotebookKindCounts } from "@/bindings";
+import { AppModal } from "@/components/common/AppModal";
+import { IconAction } from "@/components/common/IconAction";
+import { notebookErrorCode } from "@/platform/coach";
+import { tauri } from "@/platform/tauri";
+import {
+  groupNotebookEntries,
+  NOTEBOOK_MAX_SEARCH_CHARS,
+  NOTEBOOK_PAGE_SIZE,
+  NOTEBOOK_RECOMMENDED_FOCUS_PRINCIPLES,
+  type NotebookSearchError,
+  validateNotebookSearch,
+} from "@/utils/coach/notebook";
+import classes from "./CoachPage.module.css";
+import { coachNotebookKindAtom, coachNotebookShowArchivedAtom } from "./coachPageState";
+import { NotebookEntryCard } from "./NotebookEntryCard";
+import { formatNotebookErrorMessage, NotebookEntryDialog } from "./NotebookEntryDialog";
+
+type StoreFatalState = "unavailable" | "damaged" | "tooNew";
+
+type LoadedPage = {
+  queryKey: string;
+  entries: NotebookEntry[];
+  total: number;
+};
+
+function isStoreFatalError(code: NotebookError): code is StoreFatalState {
+  return code === "unavailable" || code === "damaged" || code === "tooNew";
+}
+
+function formatNotebookSearchError(
+  t: ReturnType<typeof useTranslation>["t"],
+  code: NotebookSearchError | null,
+): string | undefined {
+  if (!code) return undefined;
+  switch (code) {
+    case "searchTooLong":
+      return t("Coach.Notebook.Validation.SearchTooLong", { max: NOTEBOOK_MAX_SEARCH_CHARS });
+    case "searchInvalid":
+      return t("Coach.Notebook.Validation.SearchInvalid");
+  }
+}
+
+export function NotebookSection() {
+  const { t } = useTranslation();
+  const [kind, setKind] = useAtom(coachNotebookKindAtom);
+  const [showArchived, setShowArchived] = useAtom(coachNotebookShowArchivedAtom);
+  const [search, setSearch] = useState("");
+  const [reloadNonce, setReloadNonce] = useState(0);
+
+  const [loadedPage, setLoadedPage] = useState<LoadedPage | null>(null);
+  const [counts, setCounts] = useState<NotebookKindCounts>({ principles: 0, notes: 0 });
+  const [focusCount, setFocusCount] = useState(0);
+  const [groups, setGroups] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [storeFatal, setStoreFatal] = useState<StoreFatalState | null>(null);
+  const [listError, setListError] = useState<NotebookError | null>(null);
+
+  const [pendingEntryId, setPendingEntryId] = useState<string | null>(null);
+  const [dialogState, setDialogState] = useState<
+    | { opened: false }
+    | { opened: true; mode: "create" }
+    | { opened: true; mode: "edit"; entry: NotebookEntry }
+  >({ opened: false });
+  const [deleteTarget, setDeleteTarget] = useState<NotebookEntry | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const requestTokenRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestTokenRef.current += 1;
+    };
+  }, []);
+
+  const trimmedSearch = search.trim();
+  const searchError = validateNotebookSearch(search);
+  const currentQueryKey = useMemo(
+    () => JSON.stringify([kind, showArchived, trimmedSearch]),
+    [kind, showArchived, trimmedSearch],
+  );
+
+  const fetchPage = useCallback(
+    async (offset: number, append: boolean) => {
+      const token = ++requestTokenRef.current;
+      setListError(null);
+      if (searchError !== null) {
+        setLoadedPage(null);
+        setLoading(false);
+        setLoadingMore(false);
+        return;
+      }
+      if (append) {
+        setLoadingMore(true);
+      } else {
+        setLoadedPage(null);
+        setLoading(true);
+      }
+
+      const queryKey = currentQueryKey;
+      try {
+        const result = await tauri.notebookListEntries({
+          kind,
+          includeArchived: showArchived,
+          search: trimmedSearch === "" ? null : trimmedSearch,
+          limit: NOTEBOOK_PAGE_SIZE,
+          offset,
+        });
+        if (!mountedRef.current || requestTokenRef.current !== token) return;
+        setStoreFatal(null);
+        setListError(null);
+        setLoadedPage((prev) => ({
+          queryKey,
+          entries:
+            append && prev && prev.queryKey === queryKey
+              ? [...prev.entries, ...result.entries]
+              : result.entries,
+          total: result.total,
+        }));
+        setCounts(result.counts);
+        setFocusCount(result.focusCount);
+        setGroups(result.groups);
+      } catch (error) {
+        if (!mountedRef.current || requestTokenRef.current !== token) return;
+        const code = notebookErrorCode(error);
+        if (code === "cancelled") return;
+        if (isStoreFatalError(code)) {
+          setStoreFatal(code);
+          setListError(null);
+        } else {
+          setListError(code);
+        }
+      } finally {
+        if (mountedRef.current && requestTokenRef.current === token) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      }
+    },
+    [currentQueryKey, kind, searchError, showArchived, trimmedSearch],
+  );
+
+  useEffect(() => {
+    void fetchPage(0, false);
+  }, [fetchPage, reloadNonce]);
+
+  const handleCardActionError = useCallback(
+    (error: unknown) => {
+      const code = notebookErrorCode(error);
+      if (code === "cancelled") return;
+      if (isStoreFatalError(code)) {
+        setStoreFatal(code);
+      }
+      notifications.show({
+        color: code === "focusLimit" ? "warning" : "danger",
+        message: formatNotebookErrorMessage(t, code),
+      });
+    },
+    [t],
+  );
+
+  const runCardMutation = useCallback(
+    async (entryId: string, operation: () => Promise<unknown>) => {
+      setPendingEntryId(entryId);
+      try {
+        await operation();
+        if (!mountedRef.current) return;
+        setReloadNonce((n) => n + 1);
+      } catch (error) {
+        if (!mountedRef.current) return;
+        handleCardActionError(error);
+      } finally {
+        if (mountedRef.current) {
+          setPendingEntryId((current) => (current === entryId ? null : current));
+        }
+      }
+    },
+    [handleCardActionError],
+  );
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!deleteTarget) return;
+    const targetId = deleteTarget.id;
+    setDeleting(true);
+    try {
+      await tauri.notebookDeleteEntry(targetId);
+      if (!mountedRef.current) return;
+      setDeleteTarget(null);
+      setReloadNonce((n) => n + 1);
+    } catch (error) {
+      if (!mountedRef.current) return;
+      setDeleteTarget(null);
+      handleCardActionError(error);
+    } finally {
+      if (mountedRef.current) {
+        setDeleting(false);
+      }
+    }
+  }, [deleteTarget, handleCardActionError]);
+
+  const entries = useMemo(
+    () => (loadedPage?.queryKey === currentQueryKey ? loadedPage.entries : []),
+    [loadedPage, currentQueryKey],
+  );
+  const total = loadedPage?.queryKey === currentQueryKey ? loadedPage.total : 0;
+
+  const grouped = useMemo(() => groupNotebookEntries(entries), [entries]);
+
+  if (storeFatal) {
+    const titleKey =
+      storeFatal === "damaged"
+        ? "Coach.Notebook.StoreState.DamagedTitle"
+        : storeFatal === "tooNew"
+          ? "Coach.Notebook.StoreState.TooNewTitle"
+          : "Coach.Notebook.StoreState.UnavailableTitle";
+    const bodyKey =
+      storeFatal === "damaged"
+        ? "Coach.Notebook.StoreState.DamagedBody"
+        : storeFatal === "tooNew"
+          ? "Coach.Notebook.StoreState.TooNewBody"
+          : "Coach.Notebook.StoreState.UnavailableBody";
+    const testId =
+      storeFatal === "damaged"
+        ? "notebook-store-damaged"
+        : storeFatal === "tooNew"
+          ? "notebook-store-too-new"
+          : "notebook-store-unavailable";
+
+    return (
+      <Alert
+        color={storeFatal === "unavailable" ? "warning" : "danger"}
+        variant="light"
+        icon={<AlertCircle size="1rem" />}
+        title={t(titleKey)}
+        data-testid={testId}
+      >
+        <Text size="sm">{t(bodyKey)}</Text>
+      </Alert>
+    );
+  }
+
+  const hasQueryResult = loadedPage?.queryKey === currentQueryKey;
+  const totalAcrossKinds = counts.principles + counts.notes;
+  const isWholeNotebookEmpty =
+    hasQueryResult &&
+    !loading &&
+    !listError &&
+    searchError === null &&
+    totalAcrossKinds === 0 &&
+    trimmedSearch === "" &&
+    !showArchived;
+  const isSearchEmpty =
+    hasQueryResult &&
+    !loading &&
+    !listError &&
+    searchError === null &&
+    entries.length === 0 &&
+    trimmedSearch !== "";
+  const isCurrentKindEmpty =
+    hasQueryResult &&
+    !loading &&
+    !listError &&
+    searchError === null &&
+    entries.length === 0 &&
+    !isWholeNotebookEmpty &&
+    !isSearchEmpty;
+
+  return (
+    <Stack gap="md" data-testid="coach-notebook-section">
+      <Tabs
+        value={kind}
+        onChange={(value) => {
+          if (value === "principle" || value === "note") {
+            setKind(value);
+          }
+        }}
+        variant="pills"
+      >
+        <Tabs.List>
+          <Tabs.Tab value="principle" data-testid="notebook-tab-principle">
+            <Group gap={6} align="center" wrap="nowrap">
+              <span>{t("Coach.Notebook.Tab.Principles")}</span>
+              <Badge size="sm" variant="light" color="gray" className={classes.tabular}>
+                {counts.principles}
+              </Badge>
+            </Group>
+          </Tabs.Tab>
+          <Tabs.Tab value="note" data-testid="notebook-tab-note">
+            <Group gap={6} align="center" wrap="nowrap">
+              <span>{t("Coach.Notebook.Tab.Notes")}</span>
+              <Badge size="sm" variant="light" color="gray" className={classes.tabular}>
+                {counts.notes}
+              </Badge>
+            </Group>
+          </Tabs.Tab>
+        </Tabs.List>
+
+        <Tabs.Panel value={kind} pt="md">
+          <Stack gap="md">
+            <div className={classes.notebookToolbar}>
+              <TextInput
+                className={classes.notebookSearch}
+                value={search}
+                onChange={(event) => setSearch(event.currentTarget.value)}
+                placeholder={t("Coach.Notebook.SearchPlaceholder")}
+                aria-label={t("Coach.Notebook.SearchLabel")}
+                error={formatNotebookSearchError(t, searchError)}
+                leftSection={<Search size="1rem" strokeWidth={2} aria-hidden />}
+                rightSection={
+                  search.length > 0 ? (
+                    <IconAction
+                      variant="subtle"
+                      color="gray"
+                      size="sm"
+                      label={t("Coach.Notebook.ClearSearch")}
+                      onClick={() => setSearch("")}
+                      data-testid="notebook-clear-search"
+                    >
+                      <X size="0.875rem" strokeWidth={2} aria-hidden />
+                    </IconAction>
+                  ) : undefined
+                }
+                data-testid="notebook-search-input"
+              />
+
+              <div className={classes.notebookToolbarActions}>
+                <Switch
+                  label={t("Coach.Notebook.ShowArchived")}
+                  checked={showArchived}
+                  onChange={(event) => setShowArchived(event.currentTarget.checked)}
+                  data-testid="notebook-show-archived"
+                />
+                <Button
+                  leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
+                  onClick={() => setDialogState({ opened: true, mode: "create" })}
+                  data-testid="notebook-new-button"
+                >
+                  {t("Coach.Notebook.Action.New")}
+                </Button>
+              </div>
+            </div>
+
+            {listError && (
+              <Alert
+                color="danger"
+                variant="light"
+                icon={<AlertCircle size="1rem" />}
+                data-testid="notebook-list-error"
+              >
+                <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+                  <Text size="sm">{formatNotebookErrorMessage(t, listError)}</Text>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    onClick={() => setReloadNonce((n) => n + 1)}
+                    data-testid="notebook-retry-button"
+                  >
+                    {t("Common.Retry")}
+                  </Button>
+                </Group>
+              </Alert>
+            )}
+
+            {loading && entries.length === 0 && !listError && (
+              <Group justify="center" py="lg" data-testid="notebook-loading">
+                <Loader size="sm" />
+              </Group>
+            )}
+
+            {isWholeNotebookEmpty && (
+              <Card
+                withBorder
+                radius="lg"
+                padding="lg"
+                className={classes.card}
+                data-testid="notebook-empty"
+              >
+                <Stack gap="md">
+                  <Stack gap={4}>
+                    <Title order={2} size="h4">
+                      {t("Coach.Notebook.Empty.Title")}
+                    </Title>
+                    <Text size="sm" c="dimmed">
+                      {t("Coach.Notebook.Empty.Intro")}
+                    </Text>
+                  </Stack>
+
+                  <div className={classes.notebookEmptyKinds}>
+                    <div className={classes.notebookEmptyKindTile}>
+                      <Text size="sm" fw={600}>
+                        {t("Coach.Notebook.Empty.PrincipleTitle")}
+                      </Text>
+                      <Text size="xs" c="dimmed" mt={4}>
+                        {t("Coach.Notebook.Empty.PrincipleBody")}
+                      </Text>
+                    </div>
+                    <div className={classes.notebookEmptyKindTile}>
+                      <Text size="sm" fw={600}>
+                        {t("Coach.Notebook.Empty.LessonTitle")}
+                      </Text>
+                      <Text size="xs" c="dimmed" mt={4}>
+                        {t("Coach.Notebook.Empty.LessonBody")}
+                      </Text>
+                    </div>
+                    <div className={classes.notebookEmptyKindTile}>
+                      <Text size="sm" fw={600}>
+                        {t("Coach.Notebook.Empty.NoteTitle")}
+                      </Text>
+                      <Text size="xs" c="dimmed" mt={4}>
+                        {t("Coach.Notebook.Empty.NoteBody")}
+                      </Text>
+                    </div>
+                  </div>
+
+                  <Group>
+                    <Button
+                      leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
+                      onClick={() => setDialogState({ opened: true, mode: "create" })}
+                      data-testid="notebook-empty-create"
+                    >
+                      {t("Coach.Notebook.Empty.Action")}
+                    </Button>
+                  </Group>
+                </Stack>
+              </Card>
+            )}
+
+            {isSearchEmpty && (
+              <Card
+                withBorder
+                radius="lg"
+                padding="lg"
+                className={classes.card}
+                data-testid="notebook-empty-search"
+              >
+                <Stack gap="sm" align="flex-start">
+                  <Text size="sm">{t("Coach.Notebook.EmptySearch.Body")}</Text>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    onClick={() => setSearch("")}
+                    data-testid="notebook-empty-clear-search"
+                  >
+                    {t("Coach.Notebook.ClearSearch")}
+                  </Button>
+                </Stack>
+              </Card>
+            )}
+
+            {isCurrentKindEmpty && (
+              <Card
+                withBorder
+                radius="lg"
+                padding="lg"
+                className={classes.card}
+                data-testid="notebook-empty-kind"
+              >
+                <Stack gap="sm" align="flex-start">
+                  <Text size="sm" c="dimmed">
+                    {kind === "principle"
+                      ? t("Coach.Notebook.EmptyKind.Principles")
+                      : t("Coach.Notebook.EmptyKind.Notes")}
+                  </Text>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<Plus size="0.875rem" strokeWidth={2} aria-hidden />}
+                    onClick={() => setDialogState({ opened: true, mode: "create" })}
+                  >
+                    {t("Coach.Notebook.Action.New")}
+                  </Button>
+                </Stack>
+              </Card>
+            )}
+
+            {!isWholeNotebookEmpty &&
+              !isSearchEmpty &&
+              !isCurrentKindEmpty &&
+              entries.length > 0 && (
+                <Stack gap="lg">
+                  {kind === "principle" && grouped.focused.length > 0 && (
+                    <Stack gap="sm" data-testid="notebook-focus-section">
+                      <Stack gap={2}>
+                        <Title order={2} size="h4">
+                          {t("Coach.Notebook.Focus.Heading")}
+                        </Title>
+                        {focusCount > NOTEBOOK_RECOMMENDED_FOCUS_PRINCIPLES && (
+                          <Text size="xs" c="dimmed" data-testid="notebook-focus-hint">
+                            {t("Coach.Notebook.Focus.QuietHint")}
+                          </Text>
+                        )}
+                      </Stack>
+                      <Stack gap="sm">
+                        {grouped.focused.map((entry) => (
+                          <NotebookEntryCard
+                            key={entry.id}
+                            entry={entry}
+                            pending={pendingEntryId === entry.id}
+                            onEdit={(item) =>
+                              setDialogState({ opened: true, mode: "edit", entry: item })
+                            }
+                            onToggleFocus={(item) =>
+                              void runCardMutation(item.id, () =>
+                                tauri.notebookSetPrincipleFocus(item.id, !item.inFocus),
+                              )
+                            }
+                            onToggleArchived={(item) =>
+                              void runCardMutation(item.id, () =>
+                                tauri.notebookSetEntryArchived(item.id, !item.archived),
+                              )
+                            }
+                            onRequestDelete={(item) => setDeleteTarget(item)}
+                          />
+                        ))}
+                      </Stack>
+                    </Stack>
+                  )}
+
+                  {grouped.groups.map((group) => (
+                    <Stack
+                      key={group.label === null ? "ungrouped" : `group:${group.label}`}
+                      gap="sm"
+                      data-testid={
+                        group.label ? `notebook-group-${group.label}` : "notebook-group-ungrouped"
+                      }
+                    >
+                      {group.label && (
+                        <Title order={3} size="h5" className={classes.notebookGroupHeading}>
+                          {group.label}
+                        </Title>
+                      )}
+                      <Stack gap="sm">
+                        {group.entries.map((entry) => (
+                          <NotebookEntryCard
+                            key={entry.id}
+                            entry={entry}
+                            pending={pendingEntryId === entry.id}
+                            onEdit={(item) =>
+                              setDialogState({ opened: true, mode: "edit", entry: item })
+                            }
+                            onToggleFocus={(item) =>
+                              void runCardMutation(item.id, () =>
+                                tauri.notebookSetPrincipleFocus(item.id, !item.inFocus),
+                              )
+                            }
+                            onToggleArchived={(item) =>
+                              void runCardMutation(item.id, () =>
+                                tauri.notebookSetEntryArchived(item.id, !item.archived),
+                              )
+                            }
+                            onRequestDelete={(item) => setDeleteTarget(item)}
+                          />
+                        ))}
+                      </Stack>
+                    </Stack>
+                  ))}
+
+                  {entries.length < total && (
+                    <Group justify="center">
+                      <Button
+                        variant="default"
+                        loading={loadingMore}
+                        onClick={() => void fetchPage(entries.length, true)}
+                        data-testid="notebook-load-more"
+                      >
+                        {t("Coach.Notebook.Action.LoadMore")}
+                      </Button>
+                    </Group>
+                  )}
+                </Stack>
+              )}
+          </Stack>
+        </Tabs.Panel>
+        <Tabs.Panel value={kind === "principle" ? "note" : "principle"}>{null}</Tabs.Panel>
+      </Tabs>
+
+      <NotebookEntryDialog
+        opened={dialogState.opened}
+        mode={dialogState.opened ? dialogState.mode : "create"}
+        initialKind={kind}
+        entry={dialogState.opened && dialogState.mode === "edit" ? dialogState.entry : null}
+        groups={groups}
+        onClose={() => setDialogState({ opened: false })}
+        onSaved={(saved) => {
+          setDialogState({ opened: false });
+          if (saved.kind !== kind) {
+            setKind(saved.kind);
+          } else {
+            setReloadNonce((n) => n + 1);
+          }
+        }}
+      />
+
+      <AppModal
+        opened={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        pending={deleting}
+        title={t("Coach.Notebook.DeleteModal.Title")}
+        centered
+      >
+        <Stack gap="md" data-testid="notebook-delete-modal">
+          <Text size="sm">
+            {t("Coach.Notebook.DeleteModal.Body", { title: deleteTarget?.title ?? "" })}
+          </Text>
+          <Group justify="flex-end" gap="sm">
+            <Button variant="default" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+              {t("Common.Cancel")}
+            </Button>
+            <Button
+              color="danger"
+              loading={deleting}
+              onClick={() => void handleConfirmDelete()}
+              data-testid="notebook-delete-confirm"
+            >
+              {t("Coach.Notebook.Action.Delete")}
+            </Button>
+          </Group>
+        </Stack>
+      </AppModal>
+    </Stack>
+  );
+}

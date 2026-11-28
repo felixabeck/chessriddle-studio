@@ -1,4 +1,42 @@
-import type { CoachError, ReviewCacheError } from "@/bindings";
+import type { CoachError, NotebookError, ReviewCacheError } from "@/bindings";
+
+interface ClosedCommandError<Code extends string> extends Error {
+    readonly code: Code;
+}
+
+interface ClosedCommandErrorConstructor<Code extends string> {
+    new (cause: unknown): ClosedCommandError<Code>;
+}
+
+function createClosedCommandError<Code extends string>(
+    errorName: string,
+    codes: Record<Code, true>,
+    fallback: NoInfer<Code>,
+): {
+    isError: (value: unknown) => value is Code;
+    CommandError: ClosedCommandErrorConstructor<Code>;
+    errorCode: (cause: unknown) => Code;
+} {
+    const isError = (value: unknown): value is Code =>
+        typeof value === "string" && Object.hasOwn(codes, value);
+
+    class BoundaryError extends Error implements ClosedCommandError<Code> {
+        readonly code: Code;
+
+        constructor(cause: unknown) {
+            const value = cause instanceof Error ? cause.message : cause;
+            const code = isError(value) ? value : fallback;
+            super(code);
+            this.name = errorName;
+            this.code = code;
+        }
+    }
+
+    const errorCode = (cause: unknown): Code =>
+        cause instanceof BoundaryError ? cause.code : new BoundaryError(cause).code;
+
+    return { isError, CommandError: BoundaryError, errorCode };
+}
 
 const coachErrors: Record<CoachError, true> = {
     unavailable: true,
@@ -37,27 +75,14 @@ const coachErrors: Record<CoachError, true> = {
     scoresheetUnreadable: true,
 };
 
-export function isCoachError(value: unknown): value is CoachError {
-    return typeof value === "string" && Object.hasOwn(coachErrors, value);
-}
+const coachBoundary = createClosedCommandError("CoachCommandError", coachErrors, "providerFailure");
 
+export const isCoachError = coachBoundary.isError;
 /** Only the Coach's closed native error vocabulary crosses this boundary. */
-export class CoachCommandError extends Error {
-    readonly code: CoachError;
-
-    constructor(cause: unknown) {
-        const value = cause instanceof Error ? cause.message : cause;
-        const code = isCoachError(value) ? value : "providerFailure";
-        super(code);
-        this.name = "CoachCommandError";
-        this.code = code;
-    }
-}
-
+export const CoachCommandError = coachBoundary.CommandError;
+export type CoachCommandError = ClosedCommandError<CoachError>;
 /** The code of any failure of a Coach command, including one that never reached the native side. */
-export function coachErrorCode(cause: unknown): CoachError {
-    return cause instanceof CoachCommandError ? cause.code : new CoachCommandError(cause).code;
-}
+export const coachErrorCode = coachBoundary.errorCode;
 
 const reviewCacheErrors: Record<ReviewCacheError, true> = {
     unavailable: true,
@@ -67,26 +92,41 @@ const reviewCacheErrors: Record<ReviewCacheError, true> = {
     cancelled: true,
 };
 
-export function isReviewCacheError(value: unknown): value is ReviewCacheError {
-    return typeof value === "string" && Object.hasOwn(reviewCacheErrors, value);
-}
+const reviewCacheBoundary = createClosedCommandError(
+    "ReviewCacheCommandError",
+    reviewCacheErrors,
+    "storage",
+);
 
+export const isReviewCacheError = reviewCacheBoundary.isError;
 /** Only the review cache's closed native error vocabulary crosses this boundary (O2). */
-export class ReviewCacheCommandError extends Error {
-    readonly code: ReviewCacheError;
-
-    constructor(cause: unknown) {
-        const value = cause instanceof Error ? cause.message : cause;
-        const code = isReviewCacheError(value) ? value : "storage";
-        super(code);
-        this.name = "ReviewCacheCommandError";
-        this.code = code;
-    }
-}
-
+export const ReviewCacheCommandError = reviewCacheBoundary.CommandError;
+export type ReviewCacheCommandError = ClosedCommandError<ReviewCacheError>;
 /** The code of any failure of a review cache command, including one that never reached the native side. */
-export function reviewCacheErrorCode(cause: unknown): ReviewCacheError {
-    return cause instanceof ReviewCacheCommandError
-        ? cause.code
-        : new ReviewCacheCommandError(cause).code;
-}
+export const reviewCacheErrorCode = reviewCacheBoundary.errorCode;
+
+const notebookErrors: Record<NotebookError, true> = {
+    unavailable: true,
+    damaged: true,
+    tooNew: true,
+    invalidInput: true,
+    notFound: true,
+    full: true,
+    focusLimit: true,
+    storage: true,
+    writeFailed: true,
+    cancelled: true,
+};
+
+const notebookBoundary = createClosedCommandError(
+    "NotebookCommandError",
+    notebookErrors,
+    "storage",
+);
+
+export const isNotebookError = notebookBoundary.isError;
+/** Only the notebook's closed native error vocabulary crosses this boundary (N1). */
+export const NotebookCommandError = notebookBoundary.CommandError;
+export type NotebookCommandError = ClosedCommandError<NotebookError>;
+/** The code of any failure of a notebook command, including one that never reached the native side. */
+export const notebookErrorCode = notebookBoundary.errorCode;

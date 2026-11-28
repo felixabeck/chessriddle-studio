@@ -1,8 +1,26 @@
 import type { TFunction } from "i18next";
 import { atom } from "jotai";
+import type { NotebookEntryKind } from "@/bindings";
+import type { CoachSection } from "@/routes/coach";
 import { DEFAULT_INSIGHTS_FILTERS, type InsightsFilters } from "@/utils/coach/insights";
 import { formatMistakeKind, type MistakeKind } from "@/utils/gameReview";
 import type { ReviewTimeClass } from "@/utils/timeControl";
+
+/**
+ * Session-only active section on the Coach page (N3).
+ * Survives navigation within the run and is deliberately not persisted.
+ */
+export const coachSectionAtom = atom<CoachSection>("games");
+
+/**
+ * Session-only active kind tab in the Coach Notebook section.
+ */
+export const coachNotebookKindAtom = atom<NotebookEntryKind>("principle");
+
+/**
+ * Session-only "Show archived" switch in the Coach Notebook section.
+ */
+export const coachNotebookShowArchivedAtom = atom<boolean>(false);
 
 /**
  * Session-only Insights filter state for the Coach page (O9).

@@ -31,10 +31,11 @@ import {
   computeGameContentId,
   type ReviewedGameSummaryDocument,
 } from "@/utils/coach/reviewDocuments";
-import { coachInsightsFiltersAtom } from "./coachPageState";
+import { coachInsightsFiltersAtom, coachSectionAtom } from "./coachPageState";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
+  routeSearch: vi.fn((): { section?: "games" | "notebook" } => ({})),
   showPageTab: vi.fn(),
   notificationsShow: vi.fn(),
   warnSafely: vi.fn(),
@@ -42,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   getDatabases: vi.fn(),
   reviewCacheQueryReviewedWindow: vi.fn(),
   reviewCacheReportInvalid: vi.fn(),
+  notebookListEntries: vi.fn(),
   getDbGame: vi.fn(),
   getGames: vi.fn(),
   openDatabaseGame: vi.fn(),
@@ -49,6 +51,15 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mocks.navigate,
+}));
+
+vi.mock("@/routes/coach", () => ({
+  coachRouteSearch: (section: "games" | "notebook") => ({
+    section: section === "games" ? undefined : section,
+  }),
+  Route: {
+    useSearch: () => mocks.routeSearch(),
+  },
 }));
 
 vi.mock("@/components/tabs/TabCommands", () => ({
@@ -79,6 +90,7 @@ vi.mock("@/platform/tauri", () => ({
     linkedCollectionsSupported: mocks.linkedCollectionsSupported,
     reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
     reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
+    notebookListEntries: mocks.notebookListEntries,
     getDbGame: mocks.getDbGame,
     getGames: mocks.getGames,
   },
@@ -228,6 +240,14 @@ beforeEach(() => {
     cut: false,
   } satisfies ReviewedWindowResult);
   mocks.reviewCacheReportInvalid.mockResolvedValue(undefined);
+  mocks.routeSearch.mockReturnValue({});
+  mocks.notebookListEntries.mockResolvedValue({
+    entries: [],
+    total: 0,
+    counts: { principles: 0, notes: 0 },
+    focusCount: 0,
+    groups: [],
+  });
 });
 
 afterEach(async () => {
@@ -1210,5 +1230,41 @@ describe("CoachPage states (O9)", () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  test("honors section search parameter, does not clobber My games before async navigate settles, and remembers active section", async () => {
+    const store = createTestStore();
+    await renderCoach(store);
+
+    // Click Notebook, then simulate URL updating to ?section=notebook.
+    const notebookOption = [...host.querySelectorAll("label")].find((label) =>
+      label.textContent?.includes("Coach.Section.Notebook"),
+    );
+    expect(notebookOption).toBeDefined();
+    await act(async () => notebookOption!.click());
+    expect(store.get(coachSectionAtom)).toBe("notebook");
+    mocks.routeSearch.mockReturnValue({ section: "notebook" });
+    await renderCoach(store);
+    expect(host.querySelector('[data-testid="coach-notebook-section"]')).not.toBeNull();
+
+    // Click My games WHILE the URL still carries ?section=notebook (before async navigate lands).
+    const gamesOption = [...host.querySelectorAll("label")].find((label) =>
+      label.textContent?.includes("Coach.Section.MyGames"),
+    );
+    expect(gamesOption).toBeDefined();
+    await act(async () => gamesOption!.click());
+    expect(store.get(coachSectionAtom)).toBe("games");
+    expect(mocks.navigate).toHaveBeenLastCalledWith({
+      to: "/coach",
+      search: { section: undefined },
+      replace: true,
+    });
+
+    // Once navigate settles and clears urlSection to undefined, My games stays selected and remembered.
+    mocks.routeSearch.mockReturnValue({});
+    await renderCoach(store);
+    expect(store.get(coachSectionAtom)).toBe("games");
+    expect(host.querySelector('[data-testid="coach-notebook-section"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-review-status-text"]')).not.toBeNull();
   });
 });

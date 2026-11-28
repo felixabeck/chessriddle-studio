@@ -631,6 +631,7 @@ pub struct AppState {
     pub(crate) library_sync: Arc<std::sync::OnceLock<crate::library_sync::LibrarySyncOwner>>,
     pub(crate) coach: Arc<std::sync::OnceLock<crate::coach::Coach>>,
     pub(crate) review_cache: Arc<crate::coach::ReviewCache>,
+    pub(crate) notebook: Arc<crate::coach::NotebookStore>,
     game_manager: Arc<GameManager>,
     progress_state: progress::ProgressStore,
     pub(crate) operations: OperationRegistry,
@@ -680,6 +681,7 @@ impl AppState {
             library_sync: Arc::new(std::sync::OnceLock::new()),
             coach: Arc::new(std::sync::OnceLock::new()),
             review_cache: Arc::new(crate::coach::ReviewCache::new()),
+            notebook: Arc::new(crate::coach::NotebookStore::new()),
             game_manager: Arc::new(GameManager::default()),
             progress_state: Default::default(),
             operations,
@@ -1888,7 +1890,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::review_cache::review_cache_put_analysis,
             coach::review_cache::review_cache_put_game_summary,
             coach::review_cache::review_cache_report_invalid,
-            coach::review_cache::review_cache_query_reviewed_window
+            coach::review_cache::review_cache_query_reviewed_window,
+            coach::notebook::notebook_list_entries,
+            coach::notebook::notebook_create_entry,
+            coach::notebook::notebook_update_entry,
+            coach::notebook::notebook_set_entry_archived,
+            coach::notebook::notebook_set_principle_focus,
+            coach::notebook::notebook_delete_entry
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -2059,6 +2067,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map_err(|_| "Coach was already initialized")?;
             app.state::<AppState>()
                 .review_cache
+                .configure_for_app(app.handle(), app_data_locked)
+                .map_err(|_| "application data directory could not be acquired")?;
+            app.state::<AppState>()
+                .notebook
                 .configure_for_app(app.handle(), app_data_locked)
                 .map_err(|_| "application data directory could not be acquired")?;
             app.state::<AppState>().pgn_repository.initialize_practice(
@@ -2299,6 +2311,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     // with its listener, before the process does.
                                     coach::shutdown_sign_ins(&state).await;
                                     state.review_cache.shutdown().await;
+                                    state.notebook.shutdown().await;
                                     library_sync::shutdown(&state).await;
                                     state
                                         .folder_switch
@@ -6483,6 +6496,30 @@ mod blocking_offload_scans {
             (
                 "review_cache_query_reviewed_window",
                 "queries reviewed game summaries in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_list_entries",
+                "lists notebook entries in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_create_entry",
+                "creates a notebook entry in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_update_entry",
+                "updates a notebook entry in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_set_entry_archived",
+                "archives or restores a notebook entry in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_set_principle_focus",
+                "updates principle focus in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_delete_entry",
+                "deletes a notebook entry in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (

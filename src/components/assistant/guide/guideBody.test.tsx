@@ -5,8 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { buildAssistantTargets, type AssistantTargetActions } from "../targets";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import { parseGuideBlocks, parseGuideInline } from "./guideBody";
-import { GuideTopicBody } from "./GuideTopicBody";
+import { parseGuideBlocks, parseGuideInline, parseInlineCode } from "./guideBody";
+import { GuideTopicBody, PlainMarkupBody } from "./GuideTopicBody";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -116,4 +116,43 @@ test("GuideTopicBody renders ordered lists, inline code, and bold/italic emphasi
   const renderedText = host.textContent ?? "";
   expect(renderedText).not.toContain("`");
   expect(renderedText).not.toContain("**");
+});
+
+test("PlainMarkupBody shares block and inline rendering while keeping HTML and Guide link targets as plain text", async () => {
+  const body = [
+    "Check **forcing moves** and *checks* with `Nf3`, never <script>alert(1)</script> or <b>bold</b>.",
+    "",
+    "- Look at [[page:coach]] and [[setting:board]] literally.",
+    "- Keep pawns on dark squares.",
+    "",
+    "1. Calculate checks.",
+    "2. Calculate captures.",
+  ].join("\n");
+
+  expect(parseInlineCode("See [[page:coach]] and `e4`")).toEqual([
+    { kind: "text", text: "See [[page:coach]] and " },
+    { kind: "code", text: "e4" },
+  ]);
+
+  await act(async () =>
+    root.render(
+      <MantineProvider env="test">
+        <PlainMarkupBody body={body} />
+      </MantineProvider>,
+    ),
+  );
+
+  expect(host.querySelector("script")).toBeNull();
+  expect(host.querySelector("b")).toBeNull();
+  expect(host.querySelector("a")).toBeNull();
+  expect(host.querySelector("button")).toBeNull();
+  expect([...host.querySelectorAll("strong")].map((n) => n.textContent)).toEqual(["forcing moves"]);
+  expect([...host.querySelectorAll("em")].map((n) => n.textContent)).toEqual(["checks"]);
+  expect([...host.querySelectorAll("code")].map((n) => n.textContent)).toEqual(["Nf3"]);
+  expect(host.querySelectorAll("ul li")).toHaveLength(2);
+  expect(host.querySelectorAll("ol li")).toHaveLength(2);
+  expect(host.textContent).toContain("<script>alert(1)</script>");
+  expect(host.textContent).toContain("<b>bold</b>");
+  expect(host.textContent).toContain("[[page:coach]]");
+  expect(host.textContent).toContain("[[setting:board]]");
 });
