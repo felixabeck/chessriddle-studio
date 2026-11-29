@@ -386,7 +386,8 @@ pnpm ci:remote:check
   conclusion are red because no `Test` workflow job is skipped by design. Policy §8 is the source
   of this refusal rule. The §2 gate locally type-checks and lints the `x86_64-pc-windows-gnu` target;
   `rust-windows-test`, `rust-macos-test` and `rust-platform` remain CI-only alongside the Linux
-  heavy suites (`frontend`, `e2e`, `rust`). The agent-kit drain supervisor runs this check directly
+  heavy suites (`frontend`, `e2e`, `rust`; `e2e` runs as three shard jobs `e2e (1/3)` to
+  `e2e (3/3)`, d-20261129-36). The agent-kit drain supervisor runs this check directly
   as `node scripts/check-remote-ci.mjs` (agent-kit `kit.toml` `remote-ci.chessfable.push-check`,
   agent-kit decision `d-20261128-03`) and relies on its exit codes 0 = no remote red, 1 = remote red,
   2 = refused; renaming or moving the script, or changing those codes, needs the matching
@@ -403,7 +404,9 @@ pnpm ci:remote:check
 - Wait on **every `Test` job** of the pushed HEAD (`<new>`, which is the records SHA
   when the build-ledger row was pushed; its `Test` run tests the code commit too) and gate on each
   job's `conclusion`, never on the run having started (the Windows/macOS jobs take about five to
-  ten minutes, and the Linux jobs run in parallel across `frontend`, `e2e`, and `rust`).
+  ten minutes, and the Linux jobs run in parallel across `frontend`, the three `e2e (n/3)` shard
+  jobs, and `rust`; a red shard is read like any red `e2e` job, and the first runs after the split
+  attribute the new shard job names `undetermined` because older runs have no job of that name).
   Exception for runner infrastructure: when a red job's failing or timed-out step is a setup step
   (`Set up job`, checkout, `Set up repository dependencies`, toolchain install) and no repository
   check had started, wait until the whole run has completed, then run

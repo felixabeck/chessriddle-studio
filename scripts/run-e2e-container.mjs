@@ -77,6 +77,37 @@ export function playwrightArguments(forwarded) {
   return [...forwarded.slice(0, separator), ...forwarded.slice(separator + 1)];
 }
 
+// CI splits the suite across matrix jobs (f-20261129-05, d-20261129-36): the workflow sets
+// `E2E_SHARD=<current>/<total>` and the `run:` line stays the plain gate command that
+// `check-gate-routing.mjs` matches exactly. The container forwards no host environment, so this
+// launcher, and only this launcher, turns the variable into Playwright's `--shard` option. A bad
+// value must never fall back to the full suite or to no tests, so it refuses instead.
+export const E2E_SHARD_ENV = "E2E_SHARD";
+
+/**
+ * The `--shard` arguments for this run, or a refusal message. Unset or empty `E2E_SHARD` yields
+ * no arguments, so local runs are unchanged. The option goes before the forwarded arguments so a
+ * caller's later `--` cannot turn it into a test-file filter, and a forwarded `--shard` beside
+ * `E2E_SHARD` is refused rather than letting one silently override the other.
+ */
+export function resolveE2eShard(forwarded, env = process.env) {
+  const value = env[E2E_SHARD_ENV];
+  if (value === undefined || value === "") return { shardArguments: [] };
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/u.exec(value);
+  if (!match || Number(match[1]) > Number(match[2])) {
+    return {
+      error: `${E2E_SHARD_ENV} must be <current>/<total> with 1 <= current <= total, got ${JSON.stringify(value)}; refusing to start e2e.`,
+    };
+  }
+  const conflicting = forwarded.find((arg) => arg === "--shard" || arg.startsWith("--shard="));
+  if (conflicting !== undefined) {
+    return {
+      error: `${E2E_SHARD_ENV}=${value} conflicts with the forwarded ${conflicting}; set only one of them. Refusing to start e2e.`,
+    };
+  }
+  return { shardArguments: [`--shard=${value}`] };
+}
+
 function errorMessage(error) {
   return formatNestedError(error, (message, nested) =>
     nested.length ? `${message}: ${nested.join("; ")}` : message,
@@ -210,8 +241,14 @@ export async function runE2eContainer(
     preflightTimeoutMs = DOCKER_INFO_TIMEOUT_MS,
     removeTimeoutMs = DOCKER_REMOVE_TIMEOUT_MS,
     dockerTerminationTimeoutMs = DOCKER_COMMAND_TERMINATION_TIMEOUT_MS,
+    env = process.env,
   } = {},
 ) {
+  const shard = resolveE2eShard(forwarded, env);
+  if (shard.error) {
+    process.stderr.write(`${shard.error}\n`);
+    return { exitCode: 1, containerName: undefined };
+  }
   const cancellation = installMultiChildSignalForwarding({
     label: "e2e container launcher",
     abortSignal,
@@ -330,6 +367,7 @@ export async function runE2eContainer(
         playwrightImage(),
         "node_modules/.bin/playwright",
         "test",
+        ...shard.shardArguments,
         ...playwrightArguments(forwarded),
       ],
       { ...spawnOptions, forwardOutput: true },
@@ -440,6 +478,14 @@ async function runInGateSlot() {
 }
 
 async function main() {
+  // Refuse a bad shard before queueing for a heavy-gate slot; runE2eContainer repeats the check
+  // for direct callers.
+  const shard = resolveE2eShard(process.argv.slice(2));
+  if (shard.error) {
+    process.stderr.write(`${shard.error}\n`);
+    process.exitCode = 1;
+    return;
+  }
   if (takesGateSlot()) {
     const slotExitCode = await runInGateSlot();
     if (slotExitCode !== undefined) {

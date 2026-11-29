@@ -9,7 +9,10 @@ import {
   E2E_CONTAINER_MEMORY,
   E2E_CONTAINER_MEMORY_BYTES,
   E2E_GATE_SLOT_MARKER,
+  E2E_SHARD_ENV,
   playwrightArguments,
+  resolveE2eShard,
+  runE2eContainer,
   takesGateSlot,
 } from "./run-e2e-container.mjs";
 
@@ -247,6 +250,89 @@ test("only the first separator is pnpm's; a later one is the caller's own", () =
     "--",
     "spec.ts",
   ]);
+});
+
+// CI shards the suite through E2E_SHARD (f-20261129-05); an unset or empty value leaves every
+// local run's argv exactly as before.
+test("an unset or empty E2E_SHARD adds no shard argument", () => {
+  assert.deepEqual(resolveE2eShard(["--project=a"], {}), { shardArguments: [] });
+  assert.deepEqual(resolveE2eShard(["--project=a"], { [E2E_SHARD_ENV]: "" }), {
+    shardArguments: [],
+  });
+});
+
+test("a valid E2E_SHARD becomes one --shard option", () => {
+  assert.deepEqual(resolveE2eShard([], { [E2E_SHARD_ENV]: "2/3" }), {
+    shardArguments: ["--shard=2/3"],
+  });
+  assert.deepEqual(resolveE2eShard([], { [E2E_SHARD_ENV]: "3/3" }), {
+    shardArguments: ["--shard=3/3"],
+  });
+});
+
+const invalidShardCases = [
+  [{ [E2E_SHARD_ENV]: "0/3" }, [], /must be <current>\/<total>.*"0\/3"/u],
+  [{ [E2E_SHARD_ENV]: "4/3" }, [], /must be <current>\/<total>.*"4\/3"/u],
+  [{ [E2E_SHARD_ENV]: "a/3" }, [], /must be <current>\/<total>.*"a\/3"/u],
+  [{ [E2E_SHARD_ENV]: "3" }, [], /must be <current>\/<total>.*"3"/u],
+  [{ [E2E_SHARD_ENV]: "2/3" }, ["--shard=1/2"], /conflicts with the forwarded --shard=1\/2/u],
+  [{ [E2E_SHARD_ENV]: "2/3" }, ["--", "--shard", "1/2"], /conflicts with the forwarded --shard;/u],
+];
+
+test("a malformed E2E_SHARD or a conflicting forwarded --shard is refused before any Docker command", async () => {
+  for (const [env, forwarded, message] of invalidShardCases) {
+    assert.match(resolveE2eShard(forwarded, env).error, message);
+    const spawned = [];
+    const originalWrite = process.stderr.write;
+    let stderr = "";
+    process.stderr.write = (chunk) => {
+      stderr += chunk.toString();
+      return true;
+    };
+    let result;
+    try {
+      result = await runE2eContainer(forwarded, {
+        env,
+        spawnProcess: (...args) => {
+          spawned.push(args);
+          throw new Error("no Docker command may start for a refused shard");
+        },
+      });
+    } finally {
+      process.stderr.write = originalWrite;
+    }
+    assert.equal(result.exitCode, 1, JSON.stringify(env));
+    assert.deepEqual(spawned, [], JSON.stringify(env));
+    assert.match(stderr, message);
+  }
+});
+
+test("the shard option directly follows test, before the forwarded arguments and their separators", async (t) => {
+  for (const forwarded of [["--project=async-errors"], ["--", "--project=a", "--", "spec.ts"]]) {
+    const harness = await makeHarness(t, { [E2E_SHARD_ENV]: "2/3" });
+    const result = await startNode([launcherPath, ...forwarded], harness.env).done;
+    assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
+    const run = (await readEvents(harness)).find((event) => event.action === "run");
+    assert.deepEqual(run.args.slice(run.args.indexOf("test")), [
+      "test",
+      "--shard=2/3",
+      ...playwrightArguments(forwarded),
+    ]);
+  }
+});
+
+test("a local run with a bad shard is refused before agent-gate is invoked", async (t) => {
+  for (const [overrides, args] of [
+    [{ [E2E_SHARD_ENV]: "4/3" }, []],
+    [{ [E2E_SHARD_ENV]: "2/3" }, ["--shard=1/2"]],
+  ]) {
+    const harness = await makeSlotHarness(t, overrides);
+    const result = await startNode([launcherPath, ...args], harness.env).done;
+    assert.equal(result.code, 1, `${result.stdout}\n${result.stderr}`);
+    assert.match(result.stderr, /refusing to start e2e|Refusing to start e2e/u);
+    assert.equal(await readGateRecord(harness), undefined, "agent-gate must not be invoked");
+    assert.deepEqual(await readEvents(harness), []);
+  }
 });
 
 test("a supported Docker launch uses the recorded limit, a unique name, and every existing flag", async (t) => {
