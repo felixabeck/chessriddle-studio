@@ -19,6 +19,7 @@ import { moveNotationTypeAtom } from "@/state/atoms";
 const mocks = vi.hoisted(() => ({
   notificationsShow: vi.fn(),
   navigate: vi.fn(),
+  coachAvailable: vi.fn(),
   notebookListEntries: vi.fn(),
   notebookCreateEntry: vi.fn(),
   notebookUpdateEntry: vi.fn(),
@@ -36,6 +37,8 @@ const mocks = vi.hoisted(() => ({
   notebookSaveGameNote: vi.fn(),
   notebookDeleteGameNote: vi.fn(),
   notebookListMistakeCategories: vi.fn(),
+  notebookListCoachChanges: vi.fn(),
+  notebookUndoCoachChange: vi.fn(),
   createTab: vi.fn(),
 }));
 
@@ -68,6 +71,7 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("@/platform/tauri", () => ({
   tauri: {
+    coachAvailable: mocks.coachAvailable,
     notebookListEntries: mocks.notebookListEntries,
     notebookCreateEntry: mocks.notebookCreateEntry,
     notebookUpdateEntry: mocks.notebookUpdateEntry,
@@ -85,6 +89,8 @@ vi.mock("@/platform/tauri", () => ({
     notebookSaveGameNote: mocks.notebookSaveGameNote,
     notebookDeleteGameNote: mocks.notebookDeleteGameNote,
     notebookListMistakeCategories: mocks.notebookListMistakeCategories,
+    notebookListCoachChanges: mocks.notebookListCoachChanges,
+    notebookUndoCoachChange: mocks.notebookUndoCoachChange,
   },
 }));
 
@@ -110,6 +116,7 @@ function makeEntry(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
   return {
     id: "p-1",
     kind: "principle",
+    writer: "user",
     title: "Check forcing moves",
     body: "Look for **checks**, *captures*, and `threats`.",
     group: null,
@@ -129,7 +136,7 @@ function makeListResult(overrides: Partial<NotebookListResult> = {}): NotebookLi
   return {
     entries: [],
     total: 0,
-    counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
     focusCount: 0,
     groups: [],
     latestBackupDate: null,
@@ -198,7 +205,7 @@ beforeEach(() => {
   mocks.notebookListGameNotes.mockResolvedValue({
     notes: [],
     total: 0,
-    counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
     categories: [],
     latestBackupDate: null,
   });
@@ -254,7 +261,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry()],
         total: 1,
-        counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
       }),
     );
     const retry = host.querySelector('[data-testid="notebook-retry-button"]') as HTMLButtonElement;
@@ -269,12 +276,12 @@ describe("NotebookSection states (N3, N7)", () => {
     const seeded = makeListResult({
       entries: [makeEntry()],
       total: 1,
-      counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
+      counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
     });
     const empty = makeListResult({
       entries: [],
       total: 0,
-      counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
+      counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
     });
     mocks.notebookListEntries.mockImplementation(async (query) =>
       query.search === "zugzwang" ? empty : seeded,
@@ -316,7 +323,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry()],
         total: 1,
-        counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
       }),
     );
     await renderNotebook();
@@ -339,7 +346,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry({ id: "p-1", kind: "principle", title: "Principle One" })],
         total: 5,
-        counts: { principles: 5, lessons: 0, notes: 2, gameNotes: 0 },
+        counts: { principles: 5, lessons: 0, notes: 2, coachNotes: 0, gameNotes: 0 },
       }),
     );
     await renderNotebook();
@@ -375,7 +382,7 @@ describe("NotebookSection states (N3, N7)", () => {
         makeListResult({
           entries: [makeEntry({ id: "newer", title: "Newer result" })],
           total: 1,
-          counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
+          counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
         }),
       );
     });
@@ -386,7 +393,7 @@ describe("NotebookSection states (N3, N7)", () => {
         makeListResult({
           entries: [makeEntry({ id: "stale", title: "Stale result" })],
           total: 1,
-          counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
+          counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
         }),
       );
     });
@@ -405,7 +412,13 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: threeFocused,
         total: threeFocused.length,
-        counts: { principles: threeFocused.length, lessons: 0, notes: 0, gameNotes: 0 },
+        counts: {
+          principles: threeFocused.length,
+          lessons: 0,
+          notes: 0,
+          coachNotes: 0,
+          gameNotes: 0,
+        },
         focusCount: 3,
       }),
     );
@@ -428,7 +441,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries,
         total: entries.length,
-        counts: { principles: entries.length, lessons: 0, notes: 0, gameNotes: 0 },
+        counts: { principles: entries.length, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
         focusCount: 4,
         groups: ["Endgame", "Opening"],
       }),
@@ -514,7 +527,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [activeEntry, archivedEntry],
         total: 2,
-        counts: { principles: 2, lessons: 0, notes: 0, gameNotes: 0 },
+        counts: { principles: 2, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
       }),
     );
 
@@ -613,27 +626,27 @@ describe("NotebookSection states (N3, N7)", () => {
         return makeListResult({
           entries: [initialNote],
           total: 1,
-          counts: { principles: 2, lessons: 0, notes: 1, gameNotes: 0 },
+          counts: { principles: 2, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0 },
         });
       }
       if (query.offset > 0) {
         return makeListResult({
           entries: [secondPagePrinciple],
           total: 2,
-          counts: { principles: 2, lessons: 0, notes: 1, gameNotes: 0 },
+          counts: { principles: 2, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0 },
         });
       }
       if (query.includeArchived) {
         return makeListResult({
           entries: [initialPrinciple, archivedPrinciple],
           total: 2,
-          counts: { principles: 2, lessons: 0, notes: 1, gameNotes: 0 },
+          counts: { principles: 2, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0 },
         });
       }
       return makeListResult({
         entries: [initialPrinciple],
         total: 2,
-        counts: { principles: 2, lessons: 0, notes: 1, gameNotes: 0 },
+        counts: { principles: 2, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0 },
         groups: ["Opening"],
       });
     });
@@ -854,7 +867,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [validLesson, badPositionLesson, badLineLesson],
         total: 3,
-        counts: { principles: 0, lessons: 3, notes: 0, gameNotes: 0 },
+        counts: { principles: 0, lessons: 3, notes: 0, coachNotes: 0, gameNotes: 0 },
       }),
     );
     mocks.createTab.mockResolvedValue("tab-new-1");
@@ -926,7 +939,9 @@ describe("NotebookSection states (N3, N7)", () => {
 
   test("lesson dialog validates position and line, supports flip and clear line, and saves normalised lesson", async () => {
     mocks.notebookListEntries.mockResolvedValue(
-      makeListResult({ counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 } }),
+      makeListResult({
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+      }),
     );
     const store = createTestStore();
     store.set(coachNotebookKindAtom, "lesson");
@@ -1052,7 +1067,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [lesson],
         total: 1,
-        counts: { principles: 0, lessons: 1, notes: 0, gameNotes: 0 },
+        counts: { principles: 0, lessons: 1, notes: 0, coachNotes: 0, gameNotes: 0 },
       }),
     );
 
@@ -1107,7 +1122,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [lesson],
         total: 1,
-        counts: { principles: 0, lessons: 1, notes: 0, gameNotes: 0 },
+        counts: { principles: 0, lessons: 1, notes: 0, coachNotes: 0, gameNotes: 0 },
       }),
     );
 
@@ -1265,7 +1280,7 @@ describe("NotebookSection export, backup date, and recovery (N5, N7)", () => {
       makeListResult({
         entries: [makeEntry({ id: "restored-1", title: "Restored principle" })],
         total: 1,
-        counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
         latestBackupDate: "2026-11-27",
       }),
     );
@@ -1519,7 +1534,7 @@ describe("NotebookSection kind descriptions", () => {
     return makeListResult({
       entries: [],
       total: 0,
-      counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+      counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
     });
   }
 
@@ -1671,7 +1686,7 @@ describe("NotebookSection kind descriptions", () => {
     mocks.notebookListGameNotes.mockResolvedValue({
       notes: [],
       total: 0,
-      counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
+      counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
       categories: [],
       latestBackupDate: null,
     });
@@ -1721,4 +1736,346 @@ describe("NotebookSection kind descriptions", () => {
       await act(async () => {});
     }
   });
+});
+
+describe("Coach's notes tab and writer badge", () => {
+  test("hides Coach's notes tab and falls back to Principles when Coach is unavailable", async () => {
+    mocks.coachAvailable.mockResolvedValue(false);
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [makeEntry({ id: "p-1", title: "Default principle" })],
+        total: 1,
+        counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+      }),
+    );
+
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "coachNote");
+    await renderNotebook(store);
+
+    expect(host.querySelector('[data-testid="notebook-tab-coachNote"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-tab-principle"]')).not.toBeNull();
+    expect(mocks.notebookListEntries).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "principle" }),
+    );
+    expect(mocks.notebookListCoachChanges).not.toHaveBeenCalled();
+  });
+
+  test("shows Coach's notes tab with mark, change list, failed list retry beside intact notes, undo reload, and mark removal after edit", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+
+    const coachNoteEntry = makeEntry({
+      id: "cn-1",
+      kind: "coachNote",
+      writer: "coach",
+      title: "Time trouble pattern",
+      body: "Often spends 8 minutes on move 12.",
+    });
+    const editedEntry: NotebookEntry = {
+      ...coachNoteEntry,
+      writer: "user",
+      title: "Time trouble pattern (edited)",
+    };
+    const changeRecord = {
+      id: "chg-1",
+      changedAt: 1732876800000,
+      turnId: "turn-1",
+      action: "written" as const,
+      entryId: "cn-1",
+      entryKind: "coachNote" as const,
+      entryTitle: "Time trouble pattern",
+      undone: false,
+      canUndo: true,
+    };
+
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [coachNoteEntry],
+        total: 1,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 1, gameNotes: 0 },
+      }),
+    );
+    // First change-list load fails; notes above must stay intact.
+    mocks.notebookListCoachChanges
+      .mockRejectedValueOnce(new NotebookCommandError("storage"))
+      .mockResolvedValueOnce([changeRecord])
+      .mockResolvedValue([{ ...changeRecord, undone: true, canUndo: false }]);
+    mocks.notebookUndoCoachChange.mockResolvedValueOnce(null);
+
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "coachNote");
+    await renderNotebook(store);
+    await act(async () => {});
+
+    expect(host.querySelector('[data-testid="notebook-tab-coachNote"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-entry-card-cn-1"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-coach-badge-cn-1"]')?.textContent).toBe(
+      "Coach.Notebook.Badge.WrittenByCoach",
+    );
+
+    // Failed change list shows error with Retry while the note card stays visible.
+    expect(host.querySelector('[data-testid="notebook-coach-changes-error"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-entry-card-cn-1"]')).not.toBeNull();
+
+    // Clicking Retry loads the change list.
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="notebook-coach-changes-retry"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-coach-changes-list"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-change-line-chg-1"]')).not.toBeNull();
+
+    // Clicking Undo reloads BOTH notes list and change list.
+    const listCallsBeforeUndo = mocks.notebookListEntries.mock.calls.length;
+    const changeCallsBeforeUndo = mocks.notebookListCoachChanges.mock.calls.length;
+    await act(async () => {
+      (host.querySelector('[data-testid="coach-change-undo-chg-1"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(mocks.notebookUndoCoachChange).toHaveBeenCalledWith("chg-1");
+    expect(mocks.notebookListEntries.mock.calls.length).toBe(listCallsBeforeUndo + 1);
+    expect(mocks.notebookListCoachChanges.mock.calls.length).toBe(changeCallsBeforeUndo + 1);
+
+    // Editing the Coach's note turns it into the user's and removes the mark.
+    mocks.notebookUpdateEntry.mockResolvedValueOnce(editedEntry);
+    mocks.notebookListEntries.mockResolvedValueOnce(
+      makeListResult({
+        entries: [editedEntry],
+        total: 1,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 1, gameNotes: 0 },
+      }),
+    );
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-edit-cn-1"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    const titleInput = document.querySelector(
+      '[data-testid="notebook-dialog-title"]',
+    ) as HTMLInputElement;
+    const saveBtn = document.querySelector(
+      '[data-testid="notebook-dialog-save"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(titleInput, "Time trouble pattern (edited)");
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      saveBtn.click();
+    });
+    await act(async () => {});
+
+    expect(host.querySelector('[data-testid="notebook-coach-badge-cn-1"]')).toBeNull();
+  });
+
+  test("cancelled coach-changes load shows error with retry instead of empty state, and preserves previous list on cancelled reload", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [],
+        total: 0,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+      }),
+    );
+
+    const changeRecord = {
+      id: "chg-keep",
+      changedAt: 1732876800000,
+      turnId: "turn-1",
+      action: "written" as const,
+      entryId: "cn-1",
+      entryKind: "coachNote" as const,
+      entryTitle: "Kept note",
+      undone: false,
+      canUndo: true,
+    };
+
+    // 1) Initial load cancelled -> shows error with retry, never empty-success text.
+    mocks.notebookListCoachChanges
+      .mockRejectedValueOnce(new NotebookCommandError("cancelled"))
+      .mockResolvedValueOnce([changeRecord])
+      .mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "coachNote");
+    await renderNotebook(store);
+    await act(async () => {});
+
+    expect(host.querySelector('[data-testid="notebook-coach-changes-empty"]')).toBeNull();
+    expect(host.querySelector('[data-testid="notebook-coach-changes-error"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-coach-changes-retry"]')).not.toBeNull();
+
+    // 2) Retry succeeds -> list renders.
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="notebook-coach-changes-retry"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="coach-change-line-chg-keep"]')).not.toBeNull();
+
+    // 3) Subsequent reload cancelled -> previous successful list stays visible, no empty text.
+    mocks.notebookUndoCoachChange.mockResolvedValueOnce(null);
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-change-undo-chg-keep"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-coach-changes-empty"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-change-line-chg-keep"]')).not.toBeNull();
+  });
+
+  test("ignores late coach-changes responses across retry, tab switch, and unmount", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [],
+        total: 0,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+      }),
+    );
+
+    let resolveFirst!: (value: unknown) => void;
+    let rejectStaleWhileMounted!: (reason?: unknown) => void;
+    let rejectAfterUnmount!: (reason?: unknown) => void;
+    const firstPromise = new Promise((res) => {
+      resolveFirst = res;
+    });
+    const staleRejectPromise = new Promise((_res, rej) => {
+      rejectStaleWhileMounted = rej;
+    });
+    const unmountRejectPromise = new Promise((_res, rej) => {
+      rejectAfterUnmount = rej;
+    });
+
+    const staleChange = {
+      id: "chg-stale",
+      changedAt: 1732876000000,
+      turnId: "turn-old",
+      action: "written" as const,
+      entryId: "cn-old",
+      entryKind: "coachNote" as const,
+      entryTitle: "Stale item",
+      undone: false,
+      canUndo: true,
+    };
+    const freshChange = {
+      id: "chg-fresh",
+      changedAt: 1732876800000,
+      turnId: "turn-new",
+      action: "written" as const,
+      entryId: "cn-new",
+      entryKind: "coachNote" as const,
+      entryTitle: "Fresh item",
+      undone: false,
+      canUndo: true,
+    };
+
+    mocks.notebookListCoachChanges
+      .mockReturnValueOnce(firstPromise)
+      .mockResolvedValueOnce([freshChange])
+      .mockReturnValueOnce(staleRejectPromise)
+      .mockResolvedValueOnce([freshChange])
+      .mockReturnValueOnce(unmountRejectPromise);
+
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "coachNote");
+    await renderNotebook(store);
+    await act(async () => {});
+
+    // 1) Leave tab while first request is still pending, then return so a newer request starts.
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-tab-principle"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-tab-coachNote"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+
+    expect(host.querySelector('[data-testid="coach-change-line-chg-fresh"]')).not.toBeNull();
+
+    // Late resolution of the earlier request must NOT overwrite the newer list.
+    await act(async () => {
+      resolveFirst([staleChange]);
+      await firstPromise;
+    });
+    expect(host.querySelector('[data-testid="coach-change-line-chg-fresh"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-change-line-chg-stale"]')).toBeNull();
+
+    // 2) An earlier request that REJECTS late while mounted after a newer load succeeded must NOT
+    // overwrite the fresh list or show an error.
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-tab-principle"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-tab-coachNote"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    // Now staleRejectPromise is in flight; switch away and back so a newer load succeeds.
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-tab-principle"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-tab-coachNote"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="coach-change-line-chg-fresh"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-coach-changes-error"]')).toBeNull();
+
+    await act(async () => {
+      rejectStaleWhileMounted(new NotebookCommandError("storage"));
+      await staleRejectPromise.catch(() => {});
+    });
+    expect(host.querySelector('[data-testid="coach-change-line-chg-fresh"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-coach-changes-error"]')).toBeNull();
+
+    // 3) Unmount before an in-flight request rejects.
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-tab-principle"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-tab-coachNote"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+    await act(async () => {
+      root.unmount();
+    });
+    await act(async () => {
+      rejectAfterUnmount(new NotebookCommandError("storage"));
+      await unmountRejectPromise.catch(() => {});
+    });
+    // Re-initialize root so afterEach unmount succeeds cleanly.
+    root = createRoot(host);
+  });
+
+  test.each(["damaged", "tooNew", "unavailable"] as const)(
+    "escalates fatal store error %s from coach-changes load to NotebookStoreFatalCard",
+    async (fatalCode) => {
+      mocks.coachAvailable.mockResolvedValue(true);
+      mocks.notebookListEntries.mockResolvedValue(
+        makeListResult({
+          entries: [],
+          total: 0,
+          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        }),
+      );
+      mocks.notebookListCoachChanges.mockRejectedValueOnce(new NotebookCommandError(fatalCode));
+
+      const store = createTestStore();
+      store.set(coachNotebookKindAtom, "coachNote");
+      await renderNotebook(store);
+      await act(async () => {});
+
+      const expectedTestId =
+        fatalCode === "tooNew" ? "notebook-store-too-new" : `notebook-store-${fatalCode}`;
+      expect(host.querySelector(`[data-testid="${expectedTestId}"]`)).not.toBeNull();
+    },
+  );
 });

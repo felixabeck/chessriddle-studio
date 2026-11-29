@@ -1,0 +1,406 @@
+import { MantineProvider } from "@mantine/core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { CoachChangeRecord } from "@/bindings";
+import { NotebookCommandError } from "@/platform/coach";
+import { installMatchMediaStub } from "@/tests/matchMedia";
+
+const mocks = vi.hoisted(() => ({
+  notebookUndoCoachChange: vi.fn(),
+}));
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string) => key,
+    i18n: { language: "en-US" },
+  }),
+}));
+
+vi.mock("@/platform/tauri", () => ({
+  tauri: {
+    notebookUndoCoachChange: mocks.notebookUndoCoachChange,
+  },
+}));
+
+const { CoachChangeLine } = await import("./CoachChangeLine");
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+installMatchMediaStub();
+
+let host: HTMLDivElement;
+let root: Root;
+
+function makeChange(overrides: Partial<CoachChangeRecord> = {}): CoachChangeRecord {
+  return {
+    id: "chg-1",
+    changedAt: 1732876800000,
+    turnId: "turn-1",
+    action: "written",
+    entryId: "entry-1",
+    entryKind: "coachNote",
+    entryTitle: "Plays 15+10 rapid",
+    undone: false,
+    canUndo: true,
+    ...overrides,
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => {
+    root.unmount();
+  });
+  host.remove();
+});
+
+describe("CoachChangeLine", () => {
+  test("renders action labels, title, optional timestamp and Open slot", async () => {
+    const onOpen = vi.fn();
+    for (const [action, key] of [
+      ["written", "Coach.Notebook.Changes.Action.Written"],
+      ["changed", "Coach.Notebook.Changes.Action.Changed"],
+      ["archived", "Coach.Notebook.Changes.Action.Archived"],
+    ] as const) {
+      const change = makeChange({ id: `chg-${action}`, action, entryTitle: `Title ${action}` });
+      await act(async () => {
+        root.render(
+          <MantineProvider env="test">
+            <CoachChangeLine change={change} timestamp="Nov 29, 2026" onOpen={onOpen} />
+          </MantineProvider>,
+        );
+      });
+      const line = host.querySelector(`[data-testid="coach-change-line-${change.id}"]`)!;
+      expect(line.textContent).toContain(key);
+      expect(line.textContent).toContain(`Title ${action}`);
+      expect(line.textContent).toContain("Nov 29, 2026");
+
+      const openBtn = host.querySelector(
+        `[data-testid="coach-change-open-${change.id}"]`,
+      ) as HTMLButtonElement;
+      expect(openBtn).not.toBeNull();
+      await act(async () => {
+        openBtn.click();
+      });
+      expect(onOpen).toHaveBeenCalledWith(change);
+    }
+  });
+
+  test("disables Undo while running and transitions to undone on success", async () => {
+    const pending = deferred<null>();
+    mocks.notebookUndoCoachChange.mockReturnValueOnce(pending.promise);
+    const onUndone = vi.fn();
+    const change = makeChange();
+
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={change} onUndone={onUndone} />
+        </MantineProvider>,
+      );
+    });
+
+    const undoBtn = host.querySelector(
+      '[data-testid="coach-change-undo-chg-1"]',
+    ) as HTMLButtonElement;
+    expect(undoBtn.disabled).toBe(false);
+
+    await act(async () => {
+      undoBtn.click();
+    });
+    expect(mocks.notebookUndoCoachChange).toHaveBeenCalledWith("chg-1");
+    expect(undoBtn.disabled).toBe(true);
+
+    await act(async () => {
+      pending.resolve(null);
+      await pending.promise;
+    });
+
+    expect(onUndone).toHaveBeenCalledWith(change);
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-1"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-change-status-chg-1"]')?.textContent).toBe(
+      "Coach.Notebook.Changes.Undone",
+    );
+  });
+
+  test("shows refused reason for invalidInput and notFound, failed text for storage, and nothing for cancelled", async () => {
+    // invalidInput -> changed in the meantime
+    mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError("invalidInput"));
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={makeChange({ id: "chg-inv" })} />
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-change-undo-chg-inv"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(host.querySelector('[data-testid="coach-change-status-chg-inv"]')?.textContent).toBe(
+      "Coach.Notebook.Changes.RefusedChanged",
+    );
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-inv"]')).toBeNull();
+
+    // notFound -> nothing left to undo
+    mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError("notFound"));
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={makeChange({ id: "chg-nf" })} />
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {
+      (host.querySelector('[data-testid="coach-change-undo-chg-nf"]') as HTMLButtonElement).click();
+    });
+    expect(host.querySelector('[data-testid="coach-change-status-chg-nf"]')?.textContent).toBe(
+      "Coach.Notebook.Changes.RefusedNotFound",
+    );
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-nf"]')).toBeNull();
+
+    // storage -> failed error message, Undo button remains available for retry
+    mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={makeChange({ id: "chg-fail" })} />
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-change-undo-chg-fail"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(host.querySelector('[data-testid="coach-change-status-chg-fail"]')?.textContent).toBe(
+      "Coach.Notebook.Error.Storage",
+    );
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-fail"]')).not.toBeNull();
+
+    // cancelled -> shows nothing, returns to idle
+    mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={makeChange({ id: "chg-can" })} />
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-change-undo-chg-can"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(host.querySelector('[data-testid="coach-change-status-chg-can"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-can"]')).not.toBeNull();
+  });
+
+  test("ignores a late undo answer after the line is replaced or unmounted", async () => {
+    const pending = deferred<null>();
+    mocks.notebookUndoCoachChange.mockReturnValueOnce(pending.promise);
+    const onUndone = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={makeChange({ id: "chg-old" })} onUndone={onUndone} />
+        </MantineProvider>,
+      );
+    });
+
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-change-undo-chg-old"]') as HTMLButtonElement
+      ).click();
+    });
+
+    // Replace with a different change before the first undo settles.
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={makeChange({ id: "chg-new" })} onUndone={onUndone} />
+        </MantineProvider>,
+      );
+    });
+
+    await act(async () => {
+      pending.resolve(null);
+      await pending.promise;
+    });
+
+    expect(onUndone).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="coach-change-status-chg-new"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-new"]')).not.toBeNull();
+
+    // Unmount while running also ignores late resolution.
+    const pending2 = deferred<null>();
+    mocks.notebookUndoCoachChange.mockReturnValueOnce(pending2.promise);
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-change-undo-chg-new"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      root.unmount();
+    });
+    await act(async () => {
+      pending2.resolve(null);
+      await pending2.promise;
+    });
+    expect(onUndone).not.toHaveBeenCalled();
+  });
+
+  test("resets stale failed/refused state and invalidates token when canUndo or undone changes for the same id", async () => {
+    // 1) Failed state clears when host reloads same id with canUndo: false.
+    mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    const base = makeChange({ id: "chg-same", canUndo: true, undone: false });
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={base} />
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-change-undo-chg-same"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(host.querySelector('[data-testid="coach-change-status-chg-same"]')?.textContent).toBe(
+      "Coach.Notebook.Error.Storage",
+    );
+
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={{ ...base, canUndo: false }} />
+        </MantineProvider>,
+      );
+    });
+    expect(host.querySelector('[data-testid="coach-change-status-chg-same"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-same"]')).toBeNull();
+
+    // 2) Failed state clears when undone toggles for the same id (observable once undone returns false).
+    mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={base} />
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-change-undo-chg-same"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(host.querySelector('[data-testid="coach-change-status-chg-same"]')?.textContent).toBe(
+      "Coach.Notebook.Error.Storage",
+    );
+
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={{ ...base, undone: true }} />
+        </MantineProvider>,
+      );
+    });
+    expect(host.querySelector('[data-testid="coach-change-status-chg-same"]')?.textContent).toBe(
+      "Coach.Notebook.Changes.Undone",
+    );
+
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={{ ...base, undone: false }} />
+        </MantineProvider>,
+      );
+    });
+    expect(host.querySelector('[data-testid="coach-change-status-chg-same"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-same"]')).not.toBeNull();
+
+    // 3) A deferred undo that resolves after canUndo changes for the same id is ignored by the token.
+    const pending = deferred<null>();
+    const onUndone = vi.fn();
+    mocks.notebookUndoCoachChange.mockReturnValueOnce(pending.promise);
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={base} onUndone={onUndone} />
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-change-undo-chg-same"]') as HTMLButtonElement
+      ).click();
+    });
+
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={{ ...base, canUndo: false }} onUndone={onUndone} />
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <CoachChangeLine change={base} onUndone={onUndone} />
+        </MantineProvider>,
+      );
+    });
+
+    await act(async () => {
+      pending.resolve(null);
+      await pending.promise;
+    });
+    expect(onUndone).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="coach-change-status-chg-same"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-same"]')).not.toBeNull();
+  });
+
+  test.each(["damaged", "tooNew", "unavailable"] as const)(
+    "escalates fatal store error %s via onStoreFatal",
+    async (fatalCode) => {
+      const onStoreFatal = vi.fn();
+      mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError(fatalCode));
+      await act(async () => {
+        root.render(
+          <MantineProvider env="test">
+            <CoachChangeLine
+              change={makeChange({ id: `chg-${fatalCode}` })}
+              onStoreFatal={onStoreFatal}
+            />
+          </MantineProvider>,
+        );
+      });
+      await act(async () => {
+        (
+          host.querySelector(
+            `[data-testid="coach-change-undo-chg-${fatalCode}"]`,
+          ) as HTMLButtonElement
+        ).click();
+      });
+      expect(onStoreFatal).toHaveBeenCalledWith(fatalCode);
+    },
+  );
+});

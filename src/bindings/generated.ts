@@ -2286,6 +2286,22 @@ async notebookGameNoteFactsSummary(query: GameNoteFactsQuery) : Promise<Result<G
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async notebookListCoachChanges(turnId: string | null) : Promise<Result<CoachChangeRecord[], NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_list_coach_changes", { turnId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookUndoCoachChange(changeId: string) : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_undo_coach_change", { changeId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2438,6 +2454,14 @@ export type ChessComGameType = "live" | "daily"
  */
 export type ChessRiddleAccountHandle = string
 export type ClockUpdateEvent = { gameId: string; session: bigint; revision: bigint; whiteTime: bigint | null; blackTime: bigint | null }
+/**
+ * Kind of store change recorded in `CoachChanges` (C2).
+ */
+export type CoachChangeAction = "written" | "changed" | "archived"
+/**
+ * One record from the Coach's change log (C2, C7).
+ */
+export type CoachChangeRecord = { id: string; changedAt: number; turnId: string; action: CoachChangeAction; entryId: string; entryKind: NotebookEntryKind; entryTitle: string; undone: boolean; canUndo: boolean }
 /**
  * Names one Coach connection. Like the ChessRiddle handle it never converts into another
  * provider's handle.
@@ -2859,8 +2883,13 @@ export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos
  * Recovery options inspected when the notebook store is in the `Damaged` state (N5).
  */
 export type NotebookDamagedStatus = { restorableBackupDate: string | null }
-export type NotebookEntry = { id: string; kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; archived: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; createdAt: number; updatedAt: number }
-export type NotebookEntryKind = "principle" | "lesson" | "note"
+export type NotebookEntry = { id: string; kind: NotebookEntryKind; writer: NotebookEntryWriter; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; archived: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; createdAt: number; updatedAt: number }
+export type NotebookEntryKind = "principle" | "lesson" | "note" | "coachNote"
+/**
+ * Who currently owns an entry: `User` (the default; always for lessons and after any user action)
+ * or `Coach` (written by the Coach and not yet changed by the user) (C2).
+ */
+export type NotebookEntryWriter = "user" | "coach"
 /**
  * Closed, path-free error vocabulary for notebook commands (N1).
  */
@@ -2905,7 +2934,7 @@ export type NotebookError =
  * The operation was cancelled.
  */
 "cancelled"
-export type NotebookKindCounts = { principles: number; lessons: number; notes: number; gameNotes: number }
+export type NotebookKindCounts = { principles: number; lessons: number; notes: number; coachNotes: number; gameNotes: number }
 export type NotebookListQuery = { kind: NotebookEntryKind; includeArchived: boolean; search: string | null; limit: number; offset: number }
 export type NotebookListResult = { entries: NotebookEntry[]; total: number; counts: NotebookKindCounts; focusCount: number; groups: string[]; latestBackupDate: string | null }
 /**

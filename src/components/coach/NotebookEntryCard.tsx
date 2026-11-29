@@ -84,6 +84,16 @@ export function NotebookEntryCard({
               <Title order={4} size="h5" className={classes.notebookCardTitle}>
                 {entry.title}
               </Title>
+              {entry.writer === "coach" && (
+                <Badge
+                  size="sm"
+                  variant="light"
+                  color="primary"
+                  data-testid={`notebook-coach-badge-${entry.id}`}
+                >
+                  {t("Coach.Notebook.Badge.WrittenByCoach")}
+                </Badge>
+              )}
               {entry.archived && (
                 <Badge size="sm" variant="light" color="gray">
                   {t("Coach.Notebook.Badge.Archived")}

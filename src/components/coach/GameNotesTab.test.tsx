@@ -184,7 +184,7 @@ function makeGameNotesList(overrides: Partial<GameNoteListResult> = {}): GameNot
   return {
     notes: [],
     total: 0,
-    counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
     categories: SAMPLE_CATEGORIES,
     latestBackupDate: null,
     ...overrides,
@@ -224,6 +224,7 @@ function makePrincipleEntry(overrides: Partial<NotebookEntry> = {}): NotebookEnt
   return {
     id: "p-1",
     kind: "principle",
+    writer: "user",
     title: "Check candidate moves",
     body: "Always list two candidate moves.",
     group: null,
@@ -243,7 +244,7 @@ function makeEntriesResult(entries: NotebookEntry[]): NotebookListResult {
   return {
     entries,
     total: entries.length,
-    counts: { principles: entries.length, lessons: 0, notes: 0, gameNotes: 2 },
+    counts: { principles: entries.length, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 2 },
     focusCount: entries.filter((e) => e.inFocus).length,
     groups: [],
     latestBackupDate: null,
@@ -334,7 +335,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
       }),
     );
     await act(async () => {
@@ -368,7 +369,7 @@ describe("Game notes tab (G5, G7)", () => {
         makeGameNotesList({
           notes: [newNote],
           total: 1,
-          counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
         }),
       );
     });
@@ -381,7 +382,7 @@ describe("Game notes tab (G5, G7)", () => {
         makeGameNotesList({
           notes: [staleNote],
           total: 1,
-          counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
         }),
       );
     });
@@ -418,7 +419,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
       }),
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
@@ -473,7 +474,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
       }),
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
@@ -530,7 +531,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
       }),
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
@@ -604,7 +605,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
       }),
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
@@ -704,21 +705,21 @@ describe("Game notes tab (G5, G7)", () => {
         makeGameNotesList({
           notes: [note1],
           total: 2,
-          counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 2 },
+          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 2 },
         }),
       )
       .mockResolvedValueOnce(
         makeGameNotesList({
           notes: [note2],
           total: 2,
-          counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 2 },
+          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 2 },
         }),
       )
       .mockResolvedValue(
         makeGameNotesList({
           notes: [note2],
           total: 1,
-          counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+          counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
         }),
       );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
@@ -776,7 +777,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note1],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
       }),
     );
     mocks.notebookMistakeTally.mockRejectedValueOnce(new NotebookCommandError("damaged"));
@@ -793,7 +794,7 @@ describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
       }),
     );
     // Max value in table is 4 (sum of cat-1).
@@ -865,7 +866,7 @@ describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
       makeGameNotesList({
         notes: [makeGameNote()],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
       }),
     );
 
@@ -937,7 +938,7 @@ describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 1 },
         categories: SAMPLE_CATEGORIES,
       }),
     );
@@ -1081,6 +1082,7 @@ describe("Principles tab counts (G5, G7, Contract-check difference 4)", () => {
           principles: query.includeArchived ? 4 : 1,
           lessons: 2,
           notes: 3,
+          coachNotes: 0,
           gameNotes: 2,
         },
         focusCount: 0,
@@ -1095,6 +1097,7 @@ describe("Principles tab counts (G5, G7, Contract-check difference 4)", () => {
             principles: query.includeArchived ? 4 : 1,
             lessons: 2,
             notes: 3,
+            coachNotes: 0,
             gameNotes: 2,
           },
         }),

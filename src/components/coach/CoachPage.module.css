@@ -513,3 +513,41 @@
   gap: var(--mantine-spacing-sm);
   flex-wrap: wrap;
 }
+
+.coachChangeLine {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--cf-border);
+}
+
+.coachChangeLine:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.coachChangeLine:last-of-type {
+  padding-bottom: 0;
+}
+
+.coachChangeLineMain {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  flex-wrap: wrap;
+}
+
+.coachChangeLineSummary {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.coachChangeLineTitle {
+  overflow-wrap: anywhere;
+}
+
+.coachChangeLineActions {
+  flex-shrink: 0;
+}

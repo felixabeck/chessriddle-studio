@@ -1461,7 +1461,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             result: {
                 entries: [],
                 total: 0,
-                counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
+                counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
                 focusCount: 0,
                 groups: [],
                 latestBackupDate: null,
@@ -1471,6 +1471,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             result: {
                 id: "entry-created",
                 kind: "principle",
+                writer: "user",
                 title: "New entry",
                 body: "",
                 group: null,
@@ -1488,6 +1489,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             result: {
                 id: "entry-updated",
                 kind: "principle",
+                writer: "user",
                 title: "Updated entry",
                 body: "",
                 group: null,
@@ -1505,6 +1507,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             result: {
                 id: "entry-archived",
                 kind: "principle",
+                writer: "user",
                 title: "Archived entry",
                 body: "",
                 group: null,
@@ -1522,6 +1525,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             result: {
                 id: "entry-focus",
                 kind: "principle",
+                writer: "user",
                 title: "Focused entry",
                 body: "",
                 group: null,
@@ -1589,7 +1593,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             result: {
                 notes: [],
                 total: 0,
-                counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
+                counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
                 categories: [
                     { id: "cat-1", name: "Own candidate move missed", sortOrder: 0 },
                     { id: "cat-2", name: "Opponent's candidate move missed", sortOrder: 1 },
@@ -1759,6 +1763,8 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 principlesBroken: 0,
             },
         },
+        notebook_list_coach_changes: { result: [] },
+        notebook_undo_coach_change: { result: null },
         revoke_legacy_lichess_token: { result: "revoked" },
         cancel_native_read: { result: null },
         reconcile_startup_path_owners: { result: null },

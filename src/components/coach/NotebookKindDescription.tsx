@@ -21,6 +21,8 @@ export function notebookKindDescription(
       return t("Coach.Notebook.KindDescription.Note");
     case "gameNote":
       return t("Coach.Notebook.KindDescription.GameNote");
+    case "coachNote":
+      return t("Coach.Notebook.KindDescription.CoachNote");
   }
 }
 

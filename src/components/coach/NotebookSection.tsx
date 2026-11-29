@@ -15,11 +15,12 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { useAtom, useSetAtom, useStore as useJotaiStore } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { AlertCircle, Ellipsis, FileOutput, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
+  CoachChangeRecord,
   GameNote,
   GameNoteTakeaway,
   MistakeCategory,
@@ -37,6 +38,7 @@ import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { COACH_NOTEBOOK_KINDS, type CoachNotebookKind } from "@/routes/coach";
 import { tabsAtom } from "@/state/atoms";
+import { coachEnabledAtom } from "@/state/coachAvailability";
 import {
   buildGameNoteAnalysisTree,
   buildGameNoteSnapshotFromNote,
@@ -53,6 +55,7 @@ import {
 import { createTab } from "@/utils/tabs";
 import type { TreeState } from "@/utils/treeReducer";
 import classes from "./CoachPage.module.css";
+import { CoachChangeLine } from "./CoachChangeLine";
 import {
   coachNotebookShowArchivedAtom,
   formatCalendarDate,
@@ -100,8 +103,21 @@ function formatNotebookSearchError(
   }
 }
 
+function formatChangeTimestamp(timestampMs: number, locale: string | undefined): string {
+  const date = new Date(timestampMs);
+  if (Number.isNaN(date.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat(locale || undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(date);
+  } catch {
+    return date.toISOString();
+  }
+}
+
 export function NotebookSection({
-  activeKind: kind,
+  activeKind,
   onKindChange: setKind,
   onNavigateToBoard,
 }: {
@@ -110,6 +126,16 @@ export function NotebookSection({
   onNavigateToBoard?: () => void | Promise<unknown>;
 }) {
   const { t, i18n } = useTranslation();
+  const coachEnabled = useAtomValue(coachEnabledAtom);
+  const visibleKinds = useMemo(
+    () =>
+      coachEnabled
+        ? COACH_NOTEBOOK_KINDS
+        : COACH_NOTEBOOK_KINDS.filter((item) => item !== "coachNote"),
+    [coachEnabled],
+  );
+  const kind: CoachNotebookKind =
+    !coachEnabled && activeKind === "coachNote" ? "principle" : activeKind;
   const [showArchived, setShowArchived] = useAtom(coachNotebookShowArchivedAtom);
   const setTabs = useSetAtom(tabsAtom);
   const jotaiStore = useJotaiStore();
@@ -123,6 +149,7 @@ export function NotebookSection({
     principles: 0,
     lessons: 0,
     notes: 0,
+    coachNotes: 0,
     gameNotes: 0,
   });
   const [focusCount, setFocusCount] = useState(0);
@@ -133,6 +160,11 @@ export function NotebookSection({
   const [storeFatal, setStoreFatal] = useState<NotebookStoreFatalState | null>(null);
   const [listError, setListError] = useState<NotebookError | null>(null);
   const [exporting, setExporting] = useState(false);
+
+  const [coachChanges, setCoachChanges] = useState<CoachChangeRecord[]>([]);
+  const [changesLoading, setChangesLoading] = useState(false);
+  const [changesError, setChangesError] = useState<NotebookError | null>(null);
+  const [changesReloadNonce, setChangesReloadNonce] = useState(0);
 
   const [principleCounts, setPrincipleCounts] = useState<Map<string, PrincipleFocusCount>>(
     () => new Map(),
@@ -151,6 +183,8 @@ export function NotebookSection({
 
   const requestTokenRef = useRef(0);
   const principleCountsTokenRef = useRef(0);
+  const changesTokenRef = useRef(0);
+  const changesLoadedRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -158,12 +192,14 @@ export function NotebookSection({
       mountedRef.current = false;
       requestTokenRef.current += 1;
       principleCountsTokenRef.current += 1;
+      changesTokenRef.current += 1;
     };
   }, []);
 
   const trimmedSearch = search.trim();
   const searchError = validateNotebookSearch(search);
   const isGameNoteTab = kind === "gameNote";
+  const isCoachNoteTab = kind === "coachNote";
   const currentQueryKey = useMemo(
     () => JSON.stringify([kind, showArchived, trimmedSearch]),
     [kind, showArchived, trimmedSearch],
@@ -211,6 +247,7 @@ export function NotebookSection({
             principles: result.counts.principles,
             lessons: result.counts.lessons,
             notes: result.counts.notes,
+            coachNotes: result.counts.coachNotes,
             gameNotes: result.counts.gameNotes,
           });
           setCategories(result.categories);
@@ -237,6 +274,7 @@ export function NotebookSection({
             principles: result.counts.principles,
             lessons: result.counts.lessons,
             notes: result.counts.notes,
+            coachNotes: result.counts.coachNotes,
             gameNotes: result.counts.gameNotes,
           });
           setFocusCount(result.focusCount);
@@ -266,6 +304,49 @@ export function NotebookSection({
   useEffect(() => {
     void fetchPage(0, false);
   }, [fetchPage, reloadNonce]);
+
+  useEffect(() => {
+    if (!isCoachNoteTab) {
+      changesTokenRef.current += 1;
+      changesLoadedRef.current = false;
+      setCoachChanges([]);
+      setChangesLoading(false);
+      setChangesError(null);
+      return;
+    }
+    const token = ++changesTokenRef.current;
+    setChangesLoading(true);
+    setChangesError(null);
+    void tauri
+      .notebookListCoachChanges(null)
+      .then((result) => {
+        if (!mountedRef.current || changesTokenRef.current !== token) return;
+        changesLoadedRef.current = true;
+        setCoachChanges(result);
+        setChangesError(null);
+      })
+      .catch((error) => {
+        if (!mountedRef.current || changesTokenRef.current !== token) return;
+        const code = notebookErrorCode(error);
+        if (code === "cancelled") {
+          if (!changesLoadedRef.current) {
+            setChangesError(code);
+          }
+          return;
+        }
+        if (isNotebookStoreFatalError(code)) {
+          setStoreFatal(code);
+          setChangesError(null);
+        } else {
+          setChangesError(code);
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current && changesTokenRef.current === token) {
+          setChangesLoading(false);
+        }
+      });
+  }, [isCoachNoteTab, reloadNonce, changesReloadNonce]);
 
   const handleExport = useCallback(async () => {
     setExporting(true);
@@ -491,9 +572,11 @@ export function NotebookSection({
   const hasQueryResult = isGameNoteTab
     ? loadedGameNotes?.queryKey === currentQueryKey
     : loadedPage?.queryKey === currentQueryKey;
-  const totalAcrossKinds = counts.principles + counts.lessons + counts.notes + counts.gameNotes;
+  const totalAcrossKinds =
+    counts.principles + counts.lessons + counts.notes + counts.coachNotes + counts.gameNotes;
   const isWholeNotebookEmpty =
     !isGameNoteTab &&
+    !isCoachNoteTab &&
     hasQueryResult &&
     !loading &&
     !listError &&
@@ -510,6 +593,7 @@ export function NotebookSection({
     trimmedSearch !== "";
   const isCurrentKindEmpty =
     !isGameNoteTab &&
+    !isCoachNoteTab &&
     hasQueryResult &&
     !loading &&
     !listError &&
@@ -517,6 +601,14 @@ export function NotebookSection({
     entries.length === 0 &&
     !isWholeNotebookEmpty &&
     !isSearchEmpty;
+  const isCoachNotesEmpty =
+    isCoachNoteTab &&
+    hasQueryResult &&
+    !loading &&
+    !listError &&
+    searchError === null &&
+    entries.length === 0 &&
+    trimmedSearch === "";
   const isGameNotesEmpty =
     isGameNoteTab &&
     hasQueryResult &&
@@ -531,12 +623,14 @@ export function NotebookSection({
     lesson: t("Coach.Notebook.Tab.Lessons"),
     note: t("Coach.Notebook.Tab.Notes"),
     gameNote: t("Coach.Notebook.Tab.GameNotes"),
+    coachNote: t("Coach.Notebook.Tab.CoachNotes"),
   };
   const tabCounts: Record<CoachNotebookKind, number> = {
     principle: counts.principles,
     lesson: counts.lessons,
     note: counts.notes,
     gameNote: counts.gameNotes,
+    coachNote: counts.coachNotes,
   };
 
   const renderEntryCard = (entry: NotebookEntry) => (
@@ -568,7 +662,8 @@ export function NotebookSection({
             value === "principle" ||
             value === "lesson" ||
             value === "note" ||
-            value === "gameNote"
+            value === "gameNote" ||
+            (coachEnabled && value === "coachNote")
           ) {
             setKind(value);
           }
@@ -581,7 +676,7 @@ export function NotebookSection({
         }}
       >
         <Tabs.List>
-          {COACH_NOTEBOOK_KINDS.map((tabKind) => (
+          {visibleKinds.map((tabKind) => (
             <Tooltip
               key={tabKind}
               label={notebookKindDescription(t, tabKind)}
@@ -611,7 +706,7 @@ export function NotebookSection({
         </Tabs.List>
 
         <NotebookKindDescription
-          kinds={COACH_NOTEBOOK_KINDS}
+          kinds={visibleKinds}
           active={kind}
           idPrefix={kindDescriptionIdPrefix}
           testId="notebook-kind-description"
@@ -796,6 +891,25 @@ export function NotebookSection({
               </Card>
             )}
 
+            {isCoachNotesEmpty && (
+              <Card
+                withBorder
+                radius="lg"
+                padding="lg"
+                className={classes.card}
+                data-testid="notebook-empty-coach-notes"
+              >
+                <Stack gap={4}>
+                  <Text size="sm" fw={600}>
+                    {t("Coach.Notebook.EmptyKind.CoachNotes")}
+                  </Text>
+                  <Text size="sm" c="dimmed" data-testid="notebook-empty-kind-description">
+                    {notebookKindDescription(t, "coachNote")}
+                  </Text>
+                </Stack>
+              </Card>
+            )}
+
             {isGameNotesEmpty && (
               <Card
                 withBorder
@@ -961,19 +1075,78 @@ export function NotebookSection({
                   )}
                 </Stack>
               )}
+
+            {isCoachNoteTab && (
+              <Card
+                withBorder
+                radius="lg"
+                padding="md"
+                className={classes.card}
+                data-testid="notebook-coach-changes-card"
+              >
+                <Stack gap="sm">
+                  <Title order={2} size="h4">
+                    {t("Coach.Notebook.Changes.Heading")}
+                  </Title>
+
+                  {changesError ? (
+                    <Alert
+                      color="danger"
+                      variant="light"
+                      icon={<AlertCircle size="1rem" />}
+                      data-testid="notebook-coach-changes-error"
+                    >
+                      <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+                        <Text size="sm">{formatNotebookErrorMessage(t, changesError)}</Text>
+                        <Button
+                          size="xs"
+                          variant="default"
+                          onClick={() => setChangesReloadNonce((n) => n + 1)}
+                          data-testid="notebook-coach-changes-retry"
+                        >
+                          {t("Common.Retry")}
+                        </Button>
+                      </Group>
+                    </Alert>
+                  ) : changesLoading && coachChanges.length === 0 ? (
+                    <Group justify="center" py="sm" data-testid="notebook-coach-changes-loading">
+                      <Loader size="sm" />
+                    </Group>
+                  ) : coachChanges.length === 0 ? (
+                    <Text size="sm" c="dimmed" data-testid="notebook-coach-changes-empty">
+                      {t("Coach.Notebook.Changes.Empty")}
+                    </Text>
+                  ) : (
+                    <div data-testid="notebook-coach-changes-list">
+                      {coachChanges.map((change) => (
+                        <CoachChangeLine
+                          key={change.id}
+                          change={change}
+                          timestamp={formatChangeTimestamp(change.changedAt, i18n?.language)}
+                          onUndone={() => setReloadNonce((n) => n + 1)}
+                          onStoreFatal={setStoreFatal}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </Stack>
+              </Card>
+            )}
           </Stack>
         </Tabs.Panel>
-        {COACH_NOTEBOOK_KINDS.filter((tabKind) => tabKind !== kind).map((tabKind) => (
-          <Tabs.Panel key={tabKind} value={tabKind}>
-            {null}
-          </Tabs.Panel>
-        ))}
+        {visibleKinds
+          .filter((tabKind) => tabKind !== kind)
+          .map((tabKind) => (
+            <Tabs.Panel key={tabKind} value={tabKind}>
+              {null}
+            </Tabs.Panel>
+          ))}
       </Tabs>
 
       <NotebookEntryDialog
         opened={dialogState.opened}
         mode={dialogState.opened ? dialogState.mode : "create"}
-        initialKind={kind === "gameNote" ? "note" : kind}
+        initialKind={kind === "gameNote" || kind === "coachNote" ? "note" : kind}
         entry={dialogState.opened && dialogState.mode === "edit" ? dialogState.entry : null}
         groups={groups}
         onClose={() => setDialogState({ opened: false })}

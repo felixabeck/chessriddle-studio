@@ -619,7 +619,7 @@ test("Coach Notebook section shows populated principles with focus and groups, a
                 result: {
                     entries,
                     total: entries.length,
-                    counts: { principles: 3, lessons: 2, notes: 1, gameNotes: 0 },
+                    counts: { principles: 3, lessons: 2, notes: 1, coachNotes: 0, gameNotes: 0 },
                     focusCount: 1,
                     groups: ["Calculation", "Endgame"],
                     latestBackupDate: "2026-11-28",
@@ -710,7 +710,7 @@ test("Coach Notebook explains the shown kind under the tabs, in tab tooltips and
                 result: {
                     entries: [],
                     total: 0,
-                    counts: { principles: 2, lessons: 0, notes: 1, gameNotes: 0 },
+                    counts: { principles: 2, lessons: 0, notes: 1, coachNotes: 0, gameNotes: 0 },
                     focusCount: 0,
                     groups: [],
                     latestBackupDate: null,
@@ -857,7 +857,7 @@ test("Coach Notebook lessons tab renders board preview with move-numbered line a
                 result: {
                     entries: lessons,
                     total: lessons.length,
-                    counts: { principles: 3, lessons: 2, notes: 1, gameNotes: 0 },
+                    counts: { principles: 3, lessons: 2, notes: 1, coachNotes: 0, gameNotes: 0 },
                     focusCount: 1,
                     groups: ["Endgame", "Middlegame"],
                     latestBackupDate: "2026-11-28",
@@ -919,7 +919,7 @@ test("Analysis board More menu opens Save position to notebook dialog prefilled 
                 result: {
                     entries: [],
                     total: 0,
-                    counts: { principles: 0, lessons: 1, notes: 0, gameNotes: 0 },
+                    counts: { principles: 0, lessons: 1, notes: 0, coachNotes: 0, gameNotes: 0 },
                     focusCount: 0,
                     groups: ["Opening", "Endgame"],
                     latestBackupDate: null,
@@ -1018,7 +1018,7 @@ test("Analysis board More menu opens Game note dialog with principles and takeaw
                         },
                     ],
                     total: 1,
-                    counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
+                    counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
                     focusCount: 1,
                     groups: [],
                     latestBackupDate: null,
@@ -1124,7 +1124,7 @@ test("Coach Notebook menu shows Export as Markdown and the latest backup date", 
                 result: {
                     entries: [],
                     total: 0,
-                    counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
+                    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
                     focusCount: 0,
                     groups: [],
                     latestBackupDate: "2026-11-28",
@@ -1293,7 +1293,7 @@ test("Coach Notebook Game notes tab renders mistake tally bars and game note car
                         },
                     ],
                     total: 2,
-                    counts: { principles: 3, lessons: 2, notes: 1, gameNotes: 2 },
+                    counts: { principles: 3, lessons: 2, notes: 1, coachNotes: 0, gameNotes: 2 },
                     categories: [
                         { id: "cat-1", name: "Own candidate move missed", sortOrder: 0 },
                         { id: "cat-3", name: "Calculation error", sortOrder: 1 },
@@ -1414,7 +1414,7 @@ test("Coach Notebook Principles tab renders kept-in-N-of-M meter on focused prin
                         },
                     ],
                     total: 2,
-                    counts: { principles: 2, lessons: 1, notes: 1, gameNotes: 10 },
+                    counts: { principles: 2, lessons: 1, notes: 1, coachNotes: 0, gameNotes: 10 },
                     focusCount: 2,
                     groups: ["Calculation", "Endgame"],
                     latestBackupDate: "2026-11-28",
@@ -2145,6 +2145,139 @@ test("Coach Training Reviews view, offer line, weekly review and monthly review"
     await assertAccessible();
 
     await expect(page).toHaveScreenshot("coach-training-monthly-review.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});
+
+test("Coach Notebook Coach's notes tab shows Coach notes with mark, change list, and undo across themes", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    const coachNotes = [
+        {
+            id: "cn-1",
+            kind: "coachNote",
+            writer: "coach",
+            title: "Time trouble around move 15",
+            body: "Often spends 7–9 minutes on the first middlegame decision in 15+10 games, then rushes moves 25–35.",
+            group: "Habits",
+            source: null,
+            inFocus: false,
+            archived: false,
+            positionFen: null,
+            orientation: null,
+            lineSan: [],
+            createdAt: 1732800000000,
+            updatedAt: 1732870000000,
+        },
+        {
+            id: "cn-2",
+            kind: "coachNote",
+            writer: "coach",
+            title: "Prefers concrete calculation over general advice",
+            body: "Responds best to short tactical examples from recent rapid games.",
+            group: null,
+            source: null,
+            inFocus: false,
+            archived: false,
+            positionFen: null,
+            orientation: null,
+            lineSan: [],
+            createdAt: 1732700000000,
+            updatedAt: 1732750000000,
+        },
+    ];
+
+    const changes = [
+        {
+            id: "chg-1",
+            changedAt: 1732870000000,
+            turnId: "turn-2",
+            action: "changed",
+            entryId: "cn-1",
+            entryKind: "coachNote",
+            entryTitle: "Time trouble around move 15",
+            undone: false,
+            canUndo: true,
+        },
+        {
+            id: "chg-2",
+            changedAt: 1732750000000,
+            turnId: "turn-1",
+            action: "written",
+            entryId: "cn-2",
+            entryKind: "coachNote",
+            entryTitle: "Prefers concrete calculation over general advice",
+            undone: false,
+            canUndo: true,
+        },
+        {
+            id: "chg-3",
+            changedAt: 1732650000000,
+            turnId: "turn-0",
+            action: "archived",
+            entryId: "cn-old",
+            entryKind: "coachNote",
+            entryTitle: "Old opening note",
+            undone: true,
+            canUndo: false,
+        },
+    ];
+
+    await mockScenario({
+        commands: {
+            coach_available: { result: true },
+            notebook_list_entries: {
+                result: {
+                    entries: coachNotes,
+                    total: coachNotes.length,
+                    counts: {
+                        principles: 2,
+                        lessons: 1,
+                        notes: 1,
+                        coachNotes: coachNotes.length,
+                        gameNotes: 0,
+                    },
+                    focusCount: 1,
+                    groups: ["Habits"],
+                    latestBackupDate: "2026-11-29",
+                },
+            },
+            notebook_list_coach_changes: {
+                result: changes,
+            },
+            notebook_undo_coach_change: { result: null },
+        },
+    });
+
+    await page.goto("/coach?section=notebook&kind=coachNote");
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    await expect(page.getByTestId("notebook-tab-coachNote")).toBeVisible();
+    await expect(page.getByTestId("notebook-entry-card-cn-1")).toBeVisible();
+    await expect(page.getByTestId("notebook-coach-badge-cn-1")).toBeVisible();
+    await expect(page.getByTestId("notebook-coach-changes-list")).toBeVisible();
+    await expect(page.getByTestId("coach-change-line-chg-1")).toBeVisible();
+    await expect(page.getByTestId("coach-change-undo-chg-1")).toBeVisible();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-notebook-coach-notes.png", {
         stylePath: scrollbarFreeScreenshot,
     });
 });

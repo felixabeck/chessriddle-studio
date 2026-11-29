@@ -74,7 +74,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 vi.mock("@/routes/coach", () => ({
-  COACH_NOTEBOOK_KINDS: ["principle", "lesson", "note", "gameNote"] as const,
+  COACH_NOTEBOOK_KINDS: ["principle", "lesson", "note", "gameNote", "coachNote"] as const,
   COACH_TRAINING_VIEWS: ["week", "plan", "materials", "reviews"] as const,
   DEFAULT_COACH_TRAINING_VIEW: "week" as const,
   coachRouteSearch: (
@@ -283,7 +283,7 @@ beforeEach(() => {
   mocks.notebookListEntries.mockResolvedValue({
     entries: [],
     total: 0,
-    counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
     focusCount: 0,
     groups: [],
     latestBackupDate: null,
@@ -1843,5 +1843,23 @@ describe("CoachPage states (O9)", () => {
     expect(document.querySelector('[data-testid="training-review-dialog"]')).toBeNull();
     expect(mocks.notebookListTrainingReviews).toHaveBeenCalledTimes(2);
     expect(mocks.notebookTrainingReviewOfferFacts).toHaveBeenCalledTimes(3);
+  });
+
+  test("falls back to Notebook default tab when URL names kind=coachNote while Coach is unavailable", async () => {
+    mocks.routeSearch.mockReturnValue({ section: "notebook", kind: "coachNote" });
+    const store = createTestStore();
+
+    await renderCoach(store);
+    await act(async () => {});
+    await act(async () => {});
+
+    expect(host.querySelector('[data-testid="coach-notebook-section"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-tab-coachNote"]')).toBeNull();
+    expect(
+      host.querySelector('[data-testid="notebook-tab-principle"]')?.getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(mocks.notebookListEntries).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "principle" }),
+    );
   });
 });

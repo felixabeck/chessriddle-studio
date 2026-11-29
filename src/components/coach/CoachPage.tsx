@@ -14,6 +14,7 @@ import { notebookErrorCode, reviewCacheErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { coachRouteSearch, type CoachSection, Route } from "@/routes/coach";
+import { coachEnabledAtom } from "@/state/coachAvailability";
 import {
   addRecentFileAtom,
   backgroundReviewPausedAtom,
@@ -156,11 +157,15 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   const navigate = useNavigate();
   const today = useMemo(() => todayProp ?? localTodayCalendarDate(), [todayProp]);
   const { section: urlSection, kind: urlKind, view: urlView } = Route.useSearch();
+  const coachEnabled = useAtomValue(coachEnabledAtom);
   const [rememberedSection, setRememberedSection] = useAtom(coachSectionAtom);
   const [rememberedKind, setRememberedKind] = useAtom(coachNotebookKindAtom);
   const [rememberedTrainingView, setRememberedTrainingView] = useAtom(coachTrainingViewAtom);
   const activeSection: CoachSection = urlSection ?? rememberedSection;
-  const activeNotebookKind = urlKind ?? rememberedKind;
+  const effectiveUrlKind = !coachEnabled && urlKind === "coachNote" ? undefined : urlKind;
+  const effectiveRememberedKind =
+    !coachEnabled && rememberedKind === "coachNote" ? "principle" : rememberedKind;
+  const activeNotebookKind = effectiveUrlKind ?? effectiveRememberedKind;
   const activeTrainingView = urlView ?? rememberedTrainingView;
 
   useEffect(() => {
@@ -170,10 +175,10 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   }, [urlSection, setRememberedSection]);
 
   useEffect(() => {
-    if (urlKind) {
-      setRememberedKind(urlKind);
+    if (effectiveUrlKind) {
+      setRememberedKind(effectiveUrlKind);
     }
-  }, [urlKind, setRememberedKind]);
+  }, [effectiveUrlKind, setRememberedKind]);
 
   useEffect(() => {
     if (urlView) {

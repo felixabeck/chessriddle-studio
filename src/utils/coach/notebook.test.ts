@@ -50,6 +50,7 @@ function makeEntry(overrides: Partial<NotebookEntry> = {}): NotebookEntry {
     return {
         id: "entry-1",
         kind: "principle",
+        writer: "user",
         title: "Develop pieces",
         body: "Bring out knights before bishops.",
         group: null,

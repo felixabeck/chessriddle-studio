@@ -139,6 +139,7 @@ const SAMPLE_CATEGORIES: MistakeCategory[] = [
 const FOCUSED_PRINCIPLE: NotebookEntry = {
   id: "p-focus-1",
   kind: "principle",
+  writer: "user",
   title: "Check forcing moves",
   body: "",
   group: null,
@@ -156,7 +157,7 @@ function principlesList(entries: NotebookEntry[] = [FOCUSED_PRINCIPLE]): Noteboo
   return {
     entries,
     total: entries.length,
-    counts: { principles: entries.length, lessons: 0, notes: 0, gameNotes: 0 },
+    counts: { principles: entries.length, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
     focusCount: entries.filter((e) => e.inFocus).length,
     groups: [],
     latestBackupDate: null,

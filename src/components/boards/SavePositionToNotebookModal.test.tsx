@@ -204,6 +204,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
     const created: NotebookEntry = {
       id: "l-saved",
       kind: "lesson",
+      writer: "user",
       title: "Sicilian side line",
       body: "",
       group: null,

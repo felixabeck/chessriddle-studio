@@ -1933,7 +1933,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_list_training_reviews,
             coach::notebook::notebook_get_training_review,
             coach::notebook::notebook_earlier_monthly_ratings,
-            coach::notebook::notebook_game_note_facts_summary
+            coach::notebook::notebook_game_note_facts_summary,
+            coach::notebook::notebook_list_coach_changes,
+            coach::notebook::notebook_undo_coach_change
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -6705,6 +6707,14 @@ mod blocking_offload_scans {
             (
                 "notebook_game_note_facts_summary",
                 "sums game-note counts, takeaways by category, and principle marks for a full-date key range in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_list_coach_changes",
+                "lists Coach change log records (for one turn or newest 50) in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_undo_coach_change",
+                "undoes one Coach change log record in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (
