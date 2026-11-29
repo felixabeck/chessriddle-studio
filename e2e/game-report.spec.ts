@@ -217,6 +217,31 @@ function fitsItsField(field: Locator) {
     return field.evaluate((input: HTMLInputElement) => input.scrollWidth <= input.clientWidth);
 }
 
+/** Asserts the Scoreboard count buttons match `STORED_ANALYSIS_DOCUMENT` (1 White `?!`, 1 Black `??`). */
+async function assertEngineScoreboardCounts(panel: Locator) {
+    const table = panel.getByRole("table");
+    await expect(table.getByRole("button", { name: /^Go to (White|Black)'s next / })).toHaveCount(
+        2,
+    );
+    await expect(
+        table.getByRole("button", { name: "Go to White's next Dubious (1 total)", exact: true }),
+    ).toHaveText("1");
+    await expect(
+        table.getByRole("button", { name: "Go to Black's next Blunder (1 total)", exact: true }),
+    ).toHaveText("1");
+}
+
+/** Asserts the two separate "You" and "Engine" judgement entries on a key-moment row exactly. */
+async function assertDualJudgement(
+    moment: Locator,
+    { you, engine }: { you: string; engine: string },
+) {
+    const entries = moment.getByTestId("report-key-moment-judgements").locator(":scope > span");
+    await expect(entries).toHaveCount(2);
+    await expect(entries.nth(0).locator(":scope > span")).toHaveText(["You", you]);
+    await expect(entries.nth(1).locator(":scope > span")).toHaveText(["Engine", engine]);
+}
+
 async function assertClockAndTabContrast(page: Page) {
     const clocks = page.locator('[class*="whiteClock"], [class*="blackClock"]');
     await expect(clocks).toHaveCount(2);
@@ -516,6 +541,7 @@ test("game report: the marks choice set in Settings governs a stored review and 
         .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
         .click();
     await expect(panel.getByTestId("report-accuracy")).toHaveCount(2);
+    await assertEngineScoreboardCounts(panel);
     const storedMoments = panel.getByTestId("report-key-moment");
     await expect(storedMoments).toHaveCount(2);
     await expect(storedMoments.nth(0)).toContainText("2. Qh5?!");
@@ -533,7 +559,6 @@ test("game report: the marks choice set in Settings governs a stored review and 
     await expect(
         dialog.getByText("Writes no marks into the game.", { exact: false }),
     ).toBeVisible();
-    await capture("review-marks-setting-dialog");
     await dialogChoice.click();
     await expect(page.getByRole("option")).toHaveText([
         "Only moves I have not marked",
@@ -541,6 +566,7 @@ test("game report: the marks choice set in Settings governs a stored review and 
         "All moves",
         "None",
     ]);
+    await capture("review-marks-setting-dialog");
     await page.getByRole("option", { name: "All moves", exact: true }).click();
     await expect(dialog.getByText("your own included", { exact: false })).toBeVisible();
     await assertAccessible();
@@ -753,38 +779,26 @@ test("game report: differing player marks and an opponent blunder show both judg
         .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
         .click();
     await expect(panel.getByTestId("report-provenance")).toBeVisible();
+    await assertEngineScoreboardCounts(panel);
 
     const moments = panel.getByTestId("report-key-moment");
     await expect(moments).toHaveCount(3);
     await expect(moments.nth(0)).toContainText("1. e4");
-    await expect(moments.nth(0).getByTestId("report-key-moment-judgements")).toContainText("You");
-    await expect(moments.nth(0).getByTestId("report-key-moment-judgements")).toContainText("□");
-    await expect(moments.nth(0).getByTestId("report-key-moment-judgements")).toContainText(
-        "Engine",
-    );
-    await expect(moments.nth(0).getByTestId("report-key-moment-judgements")).toContainText(
-        "no mark",
-    );
+    await assertDualJudgement(moments.nth(0), { you: "□", engine: "no mark" });
 
     await expect(moments.nth(1)).toContainText("2. Qh5");
-    await expect(moments.nth(1).getByTestId("report-key-moment-judgements")).toContainText("!");
-    await expect(moments.nth(1).getByTestId("report-key-moment-judgements")).toContainText("?!");
+    await assertDualJudgement(moments.nth(1), { you: "!", engine: "?!" });
 
     await expect(moments.nth(2)).toContainText("3... Nf6");
-    await expect(moments.nth(2).getByTestId("report-key-moment-judgements")).toContainText("You");
-    await expect(moments.nth(2).getByTestId("report-key-moment-judgements")).toContainText(
-        "no mark",
-    );
-    await expect(moments.nth(2).getByTestId("report-key-moment-judgements")).toContainText(
-        "Engine",
-    );
-    await expect(moments.nth(2).getByTestId("report-key-moment-judgements")).toContainText("??");
+    await assertDualJudgement(moments.nth(2), { you: "no mark", engine: "??" });
     await expect(moments.nth(2).getByTestId("report-key-moment-opponent")).toHaveText("Opponent");
     await expect(moments.nth(2).getByTestId("report-key-moment-reply")).toHaveText(
         "You punished it",
     );
 
     const notation = page.locator("[data-notation-rows]");
+    await expect(notation.getByRole("button", { name: /^e4□$/ })).toBeVisible();
+    await expect(notation.getByRole("button", { name: /^[Q♕]h5!$/ })).toBeVisible();
     await expect(notation.getByRole("button", { name: /^[N♘]f6$/ })).toBeVisible();
     await expect(notation.getByRole("button", { name: /^[N♘]f6\?\?$/ })).toHaveCount(0);
 
