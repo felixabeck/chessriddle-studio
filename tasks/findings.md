@@ -31075,3 +31075,17 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 * **Proof:** a unit test in `src/platform/tauri.test.ts` calls `tauriSubscriptions.personalTurn` and asserts it listens on the generated `personalTurnEvent`; the `frontend` job of the next master Test run is green.
 * **Fixed (2026-11-29, build session coach-3-personal-coach):** 9ba02d751 tests every event subscription of `tauriSubscriptions` in one table (generated event and returned unlisten) with an exhaustiveness test that fails for an untested new subscription; `personalTurn` is covered, which lifts `tauri-ipc-platform` functions above the baseline ratio. Pre-review and three agy lenses (correctness, root-cause, tests) approved; the frontend job of the next master Test run confirms it.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"14b8ea448d0e9394c346116ca06f5ea27d987ad54da49230492975b71a74c91d","header_sha256":"0dd3c6a6bc220d32a36e57ab0721b1abc7e77f5e82e7f9c2656ec0de833054c2","header_status":"handled","input_sha256":"27f2b80c78765b588114d4269eee7584a308a09f3d51dd06c4bd6223ca616e4e","kind":"mutation-receipt","operation":"6000aa9047d11f58613807734bbc985aed166be2f22a866cd06a3f231d45b968","options":{"section":null},"request_id_sha256":null,"results":["f-20261129-07"],"target":"f-20261129-07","v":1} -->
+
+---
+
+## 2026-11-29 — filed through the inbox spool
+
+### e2e red on master: game-report-narrow report-dialog snapshot moved by the notation clock times behind the dialog
+
+* **ID:** f-20261129-08 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 46310482021
+* **Repair owner:** build session scoresheet-times on tuxedo-felix, 2026-11-29T21:25:00Z
+* **Defect:** the scoresheet times push (de3a53eda, pushed as 527a5b4b6) shows recorded clock times after each move in the notation. The `game-report.spec.ts` fixture game records clocks, and the report dialog's rounded bottom-right corner in the `game-report-narrow` project shows 5 pixels of the notation behind it, which now draws those times. The phase proof did not run the game-report specs, so `report-dialog.png` was not re-recorded.
+* **Failure scenario:** the `e2e (1/3)` job of Test run 46310482021 on 527a5b4b6 fails `game report: an empty Report tab offers the report and the dialog says what it will do` with 5 differing pixels; every later push to master meets the same red until the snapshot is re-recorded. Reproduced locally in the container.
+* **Proof:** the re-recorded `report-dialog-game-report-narrow.png` differs from the old one only in that corner; `node scripts/run-e2e-container.mjs -- --project=game-report-narrow` passes and the next master Test run's e2e jobs are green.
