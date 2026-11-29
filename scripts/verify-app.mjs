@@ -8489,7 +8489,10 @@ async function verifyGameReport(session) {
   };
   // A row starts with its move; a better line elsewhere in another row may mention ♘f6 too.
   const isNf6Row = (row) => /^\s*3\.\.\.\s*[N♘]f6/.test(row);
-  const moveQualityNags = (node) => (node?.nags ?? []).filter((nag) => nag >= 1 && nag <= 6);
+  // NAG codes of the move-quality marks, as `NAG_INFO` in src/utils/annotation.ts names them.
+  const NAG = { "!": 1, "?": 2, "!!": 3, "??": 4, "!?": 5, "?!": 6 };
+  const MOVE_QUALITY_NAGS = new Set(Object.values(NAG));
+  const moveQualityNags = (node) => (node?.nags ?? []).filter((nag) => MOVE_QUALITY_NAGS.has(nag));
   const pressKey = (key) =>
     session.call("POST", "/actions", {
       actions: [
@@ -8549,7 +8552,7 @@ async function verifyGameReport(session) {
         const stored = await storedNf6();
         return stored?.reportMarkOverridden === true ? stored : false;
       });
-      if (JSON.stringify(moveQualityNags(node)) !== "[2]")
+      if (JSON.stringify(moveQualityNags(node)) !== JSON.stringify([NAG["?"]]))
         throw new Error(`3...Nf6 nags: ${JSON.stringify(node.nags)}`);
       console.log(`  .. key moments: ${JSON.stringify(rows)}`);
     },
@@ -8603,7 +8606,9 @@ async function verifyGameReport(session) {
       await runReviewWith("All moves");
       const node = await waitFor("3...Nf6?? written again", async () => {
         const stored = await storedNf6();
-        return JSON.stringify(moveQualityNags(stored)) === "[4]" ? stored : false;
+        return JSON.stringify(moveQualityNags(stored)) === JSON.stringify([NAG["??"]])
+          ? stored
+          : false;
       });
       if (node.reportMarkOverridden !== undefined)
         throw new Error(`override survived All moves: ${JSON.stringify(node)}`);
