@@ -416,3 +416,18 @@ test("board-wood-texture: the exported board snapshot carries the wood grain, an
     // The grain covers every square, so most pixels of the board differ once it is exported on.
     expect(result.different).toBeGreaterThan(result.pixels / 2);
 });
+
+test("board-wood-texture: the switch itself shows the pointer cursor", async ({ page }) => {
+    await page.goto("/settings");
+    const woodTexture = await openBoardSettingsTab(page);
+    // The track ignores the pointer and the transparent input above it takes the hover, so the
+    // cursor is read from whatever element sits under the centre of the visible track.
+    const cursor = await woodTexture.evaluate((input) => {
+        const track = input.parentElement?.querySelector(".mantine-Switch-track");
+        if (!track) return "no track";
+        const box = track.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return hit === input ? getComputedStyle(hit).cursor : `hit ${hit?.tagName ?? "nothing"}`;
+    });
+    expect(cursor).toBe("pointer");
+});

@@ -4,6 +4,15 @@
   border-color: transparent;
 }
 
+.input {
+  /* The transparent input covers the whole switch and receives the hover, so it owns the cursor. */
+  cursor: var(--mantine-cursor-type);
+}
+
+.input:disabled {
+  cursor: not-allowed;
+}
+
 .input:checked + .track {
   background: var(--cf-primary);
   border-color: var(--cf-primary);

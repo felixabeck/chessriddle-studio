@@ -24,10 +24,6 @@ export default function SettingsSwitch({
       size="lg"
       checked={checked}
       onChange={(event) => setChecked(event.currentTarget.checked)}
-      styles={{
-        track: { cursor: "pointer", pointerEvents: "none" },
-        thumb: { pointerEvents: "none" },
-      }}
     />
   );
 }
