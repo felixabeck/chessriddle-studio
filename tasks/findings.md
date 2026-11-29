@@ -30912,7 +30912,7 @@ Fixed in 3f77d25c0 together with f-20261128-17 (same defect, same run 4618356625
 
 ### Hosted e2e red: the home-label one-line check fails at 1.06 lines because an emoji glyph is taller than the line height
 
-* **ID:** f-20261129-03 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261129-03 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 6a47abde-df83-421f-9a8e-b468a6a10cd6
 * **Impact class:** tooling
 * **CI run:** 46228784875
@@ -30924,6 +30924,9 @@ Fixed in 3f77d25c0 together with f-20261128-17 (same defect, same run 4618356625
 * **Proof:** the spec passes in `node scripts/run-e2e-container.mjs` for this test. Its subsequent master `Test` run passes `e2e`.
 * **Spotted outside diff:** yes, during the post-push CI wait for the f-20261128-19 annotation (records-only).
 * **Found by:** Claude Code, drain session 6a47abde-df83-421f-9a8e-b468a6a10cd6, 2026-11-29
+
+Already fixed at pickup. `9d7227ef7` ("test(e2e): count the home labels' lines as an integer", on origin/master) changed `e2e/workspace-tabs.spec.ts` to assert `Math.round(contentHeight / lineHeight) === 1`, which is the fix this entry names. Proof: the master `Test` runs after it passed, including e2e: 46255041464 (73549232b), 46257506152, 46261245553 and 46261534368 (5d6b9d4e0, sharded e2e jobs all success). No new change in this session.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"da590968c5a9bb6d540212e40e4803012ceefcdc8aaba1ca46200c03e69078e3","header_sha256":"2a029d210db6e508f655a1a74fe6ecfa8c9faaec2c49a0340ec2d494eece519d","header_status":"handled","input_sha256":"db82fe87e70c683968c7346ed06f38f41263ba882fe1c78d293e16c773eb0f72","kind":"mutation-receipt","operation":"db56816eed89776fb955394032199f034db61935f9d7cb6d798b8e7422118e00","options":{"section":null},"request_id_sha256":null,"results":["f-20261129-03"],"target":"f-20261129-03","v":1} -->
 
 ---
 
