@@ -787,7 +787,7 @@ impl Visitor for Importer {
     }
 
     fn header(&mut self, key: &[u8], value: RawHeader<'_>) {
-        if self.capture_provider_headers && matches!(key, b"Site" | b"Link") {
+        if self.capture_provider_headers && linked_collections::is_provider_identity_header(key) {
             self.game.provider_headers.push(b'[');
             self.game.provider_headers.extend_from_slice(key);
             self.game.provider_headers.extend_from_slice(b" \"");
@@ -13962,6 +13962,37 @@ mod exact_player_tests {
 #[cfg(test)]
 mod unlinked_account_tests {
     use super::*;
+
+    #[test]
+    fn account_import_reads_the_same_lichess_identity_as_linked_collections() {
+        let account = linked_collections::AccountIdentity::for_lichess_provider_game_id();
+        for (pgn, expected) in [
+            (
+                "[Site \"https://lichess.org/game/UkaJOAUa\"]\n[GameId \"UkaJOAUa\"]\n[White \"A\"]\n\n1. e4 *\n\n",
+                Ok(Some("UkaJOAUa")),
+            ),
+            ("[Site \"?\"]\n[GameId \"UkaJOAUa\"]\n\n1. e4 *\n\n", Ok(Some("UkaJOAUa"))),
+            (
+                "[Site \"https://lichess.org/game/UkaJOAUa\"]\n[GameId \"uqHPin8A\"]\n\n1. e4 *\n\n",
+                Err(()),
+            ),
+        ] {
+            let game = BufferedReader::new(pgn.as_bytes())
+                .read_game(&mut Importer::new(Some(&account)))
+                .unwrap()
+                .flatten()
+                .unwrap();
+            let captured = linked_collections::provider_game_id(&game.provider_headers, &account)
+                .map_err(|_| ());
+            let whole = linked_collections::provider_game_id(pgn.as_bytes(), &account).map_err(|_| ());
+            assert_eq!(
+                captured.as_ref().map(|id| id.as_deref()).map_err(|_| ()),
+                expected,
+                "{pgn}"
+            );
+            assert_eq!(captured, whole, "{pgn}");
+        }
+    }
 
     #[test]
     fn account_import_deduplicates_absent_and_legacy_placeholder_players() {

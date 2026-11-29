@@ -97,7 +97,7 @@ pub(crate) struct AccountIdentity {
 }
 
 impl AccountIdentity {
-    /// `account` is unused by `provider_game_id` for Lichess (Site/Link only).
+    /// `account` is unused by `provider_game_id` for Lichess (Site/Link/GameId only).
     pub(crate) fn for_lichess_provider_game_id() -> Self {
         Self {
             provider: "lichess".into(),
@@ -3439,17 +3439,25 @@ pub(super) fn read_snapshot<T>(
     })
 }
 
+/// The headers `provider_game_id` reads. The account importer captures exactly these, so both
+/// readers of a game's provider identity see the same input.
+pub(crate) fn is_provider_identity_header(key: &[u8]) -> bool {
+    matches!(key, b"Site" | b"Link" | b"GameId")
+}
+
 #[derive(Default)]
 struct IdentityHeaders {
     site: Option<String>,
     link: Option<String>,
+    game_id: Option<String>,
 }
 impl Visitor for IdentityHeaders {
-    type Result = (Option<String>, Option<String>);
+    type Result = (Option<String>, Option<String>, Option<String>);
     fn header(&mut self, key: &[u8], value: RawHeader<'_>) {
         match key {
             b"Site" => self.site = Some(value.decode_utf8_lossy().into_owned()),
             b"Link" => self.link = Some(value.decode_utf8_lossy().into_owned()),
+            b"GameId" => self.game_id = Some(value.decode_utf8_lossy().into_owned()),
             _ => {}
         }
     }
@@ -3457,8 +3465,12 @@ impl Visitor for IdentityHeaders {
         Skip(true)
     }
     fn end_game(&mut self) -> Self::Result {
-        (self.site.take(), self.link.take())
+        (self.site.take(), self.link.take(), self.game_id.take())
     }
+}
+
+fn is_lichess_game_id(id: &str) -> bool {
+    id.len() == 8 && id.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
 // Oversized games still expose provider headers through a bounded 1 MiB prefix.
@@ -3513,10 +3525,25 @@ pub(crate) fn provider_game_id(
     account: &AccountIdentity,
 ) -> Result<Option<String>, Error> {
     let mut headers = IdentityHeaders::default();
-    let Some((site, link)) = BufferedReader::new(bytes).read_game(&mut headers)? else {
+    let Some((site, link, game_id)) = BufferedReader::new(bytes).read_game(&mut headers)? else {
         return Ok(None);
     };
-    let mut found = None;
+    let mut found: Option<String> = None;
+    let mut record = |id: String| -> Result<(), Error> {
+        if found.as_ref().is_some_and(|prior| prior != &id) {
+            return Err(Error::Conflict(
+                "provider identity requires reconciliation".into(),
+            ));
+        }
+        found = Some(id);
+        Ok(())
+    };
+    // Lichess writes the bare id beside the Site URL; it names the same game.
+    if account.provider == "lichess" {
+        if let Some(id) = game_id.filter(|id| is_lichess_game_id(id)) {
+            record(id)?;
+        }
+    }
     for value in [site, link].into_iter().flatten() {
         let Ok(url) = reqwest::Url::parse(&value) else {
             continue;
@@ -3526,11 +3553,12 @@ pub(crate) fn provider_game_id(
         }
         let parts: Vec<_> = url.path_segments().into_iter().flatten().collect();
         let id = match (account.provider.as_str(), url.host_str(), parts.as_slice()) {
-            ("lichess", Some("lichess.org"), [id] | [id, "white" | "black"])
-                if id.len() == 8 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()) =>
-            {
-                Some((*id).to_owned())
-            }
+            // Older exports wrote `lichess.org/<id>`, current ones `lichess.org/game/<id>`.
+            (
+                "lichess",
+                Some("lichess.org"),
+                [id] | [id, "white" | "black"] | ["game", id] | ["game", id, "white" | "black"],
+            ) if is_lichess_game_id(id) => Some((*id).to_owned()),
             ("chesscom", Some("www.chess.com" | "chess.com"), ["game", "live" | "daily", id])
                 if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) =>
             {
@@ -3539,12 +3567,7 @@ pub(crate) fn provider_game_id(
             _ => None,
         };
         if let Some(id) = id {
-            if found.as_ref().is_some_and(|prior| prior != &id) {
-                return Err(Error::Conflict(
-                    "provider identity requires reconciliation".into(),
-                ));
-            }
-            found = Some(id);
+            record(id)?;
         }
     }
     Ok(found)

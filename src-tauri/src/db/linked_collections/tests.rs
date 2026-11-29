@@ -577,6 +577,112 @@ mod native_tests {
         format!("[Event \"rated rapid game\"]\n[Site \"https://lichess.org/game/{id}\"]\n[Date \"2026.10.01\"]\n[Round \"-\"]\n[White \"Player\"]\n[Black \"Opponent\"]\n[Result \"1-0\"]\n[GameId \"{id}\"]\n[UTCDate \"2026.10.01\"]\n[UTCTime \"12:00:{second:02}\"]\n[WhiteElo \"1500\"]\n[BlackElo \"1500\"]\n[Variant \"Standard\"]\n[TimeControl \"600+5\"]\n[Termination \"Normal\"]\n\n{movetext} 1-0\n\n\n")
     }
 
+    #[test]
+    fn lichess_provider_id_reads_current_and_older_export_shapes() {
+        let account = AccountIdentity::for_lichess_provider_game_id();
+        let read = |headers: &str| {
+            provider_game_id(format!("{headers}\n1. e4 *\n\n").as_bytes(), &account)
+        };
+        for headers in [
+            "[Site \"https://lichess.org/game/UkaJOAUa\"]\n[GameId \"UkaJOAUa\"]",
+            "[Site \"https://lichess.org/game/UkaJOAUa\"]",
+            "[Site \"https://lichess.org/game/UkaJOAUa/black\"]",
+            "[Site \"https://lichess.org/UkaJOAUa\"]",
+            "[Site \"https://lichess.org/UkaJOAUa/white\"]",
+            "[Site \"?\"]\n[GameId \"UkaJOAUa\"]",
+        ] {
+            assert_eq!(
+                read(headers).unwrap().as_deref(),
+                Some("UkaJOAUa"),
+                "{headers}"
+            );
+        }
+        for headers in [
+            "[Site \"https://lichess.org/game/short\"]",
+            "[Site \"https://lichess.org/tournament/UkaJOAUa\"]",
+            "[Site \"?\"]\n[GameId \"not-an-id\"]",
+        ] {
+            assert_eq!(read(headers).unwrap(), None, "{headers}");
+        }
+        assert!(matches!(
+            read("[Site \"https://lichess.org/game/UkaJOAUa\"]\n[GameId \"uqHPin8A\"]"),
+            Err(Error::Conflict(_))
+        ));
+        // GameId is Lichess's header; another provider's identity never reads it.
+        let chesscom = AccountIdentity {
+            provider: "chesscom".into(),
+            account: "player".into(),
+        };
+        assert_eq!(
+            provider_game_id(b"[GameId \"UkaJOAUa\"]\n\n1. e4 *\n\n", &chesscom).unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn lichess_receipt_advances_past_exported_games_in_the_current_site_shape() {
+        let fixture = Fixture::new();
+        // Stored under the old reading: the current shape was read as carrying no id.
+        let stored = lichess_export_game("AAAAAAAA", 0, false, ["e4", "e5", "Nf3"]);
+        fixture.create("history", &stored, WorkspaceFileType::Game);
+        let collection = fixture.list().pop().unwrap();
+        fixture.account(&collection.id, "lichess");
+        let start = NaiveDate::from_ymd_opt(2026, 10, 1)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp_millis();
+        let holds = [
+            crate::lichess::CoverageHold {
+                id: "AAAAAAAA".into(),
+                created_at_ms: start,
+                ongoing: false,
+            },
+            crate::lichess::CoverageHold {
+                id: "BBBBBBBB".into(),
+                created_at_ms: start + 1_000,
+                ongoing: false,
+            },
+        ];
+        let newer = lichess_export_game("BBBBBBBB", 1, false, ["d4", "d5", "c4"]);
+        let batch = received_batch(
+            &fixture,
+            "first.pgn",
+            &format!("{stored}{newer}"),
+            None,
+            &holds,
+        );
+        let receipt =
+            CollectionService::state(&mut fixture.service.lock(&CancellationToken::new()).unwrap())
+                .unwrap()
+                .downloads[0]
+                .clone();
+        assert_eq!(
+            receipt.through_ms,
+            start + 1_000,
+            "finished games present in the export must not hold the cursor"
+        );
+        let outcome = fixture
+            .service
+            .clone()
+            .append_batch(
+                fixture.state.pgn_path_authority.clone(),
+                Uuid::parse_str(&collection.id).unwrap(),
+                batch,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome.appended, 1);
+        let written = std::fs::read_to_string(fixture.path("history")).unwrap();
+        assert_eq!(written.matches("[Event ").count(), 2, "{written}");
+        assert_eq!(
+            fixture.list().pop().unwrap().fetch_since_ms,
+            Some((start + 1_000).to_string())
+        );
+    }
+
     #[tokio::test]
     async fn lichess_download_brings_clocks_to_stored_games_once_without_duplicates() {
         let fixture = Fixture::new();
