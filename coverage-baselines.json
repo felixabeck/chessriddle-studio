@@ -192,6 +192,7 @@
           "src/components/common/LocalImage.tsx",
           "src/components/common/PanelErrorBoundary.tsx",
           "src/components/common/ProgressButton.tsx",
+          "src/components/common/SwitchRow.tsx",
           "src/components/common/ToggleButtonGroup.tsx",
           "src/components/common/iconCatalog.ts",
           "src/components/common/wrappingButton.ts",

@@ -71,7 +71,7 @@ test("clicking a switch row's title or description flips the switch", async () =
     </SettingRow>,
   );
 
-  expect(row().hasAttribute("data-toggle-row")).toBe(true);
+  expect(row().hasAttribute("data-switch-row")).toBe(true);
   click(byText("Auto Promotion"));
   expect(store.get(flag)).toBe(true);
   click(byText("Promote to a queen"));
@@ -115,7 +115,7 @@ test("a row with any other control is not clickable", async () => {
     </SettingRow>,
   );
 
-  expect(row().hasAttribute("data-toggle-row")).toBe(false);
+  expect(row().hasAttribute("data-switch-row")).toBe(false);
   click(byText("Opacity"));
   click(row());
   expect(host!.querySelector<HTMLInputElement>("input")!.checked).toBe(false);

@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, scrollbarFreeScreenshot, test, waitForTransitionsSettled } from "./fixtures";
+import { switchRowLook } from "./switchRow";
 
 const coachCardScreenshot = fileURLToPath(new URL("./coach-card-screenshot.css", import.meta.url));
 
@@ -163,10 +164,28 @@ test("Coach page renders all four cards, shows truthful review status, preserves
         name: "Review my games in the background",
         exact: true,
     });
-    await bgReviewToggle.click();
+    // Keyboard as in Settings: Tab reaches each switch once (the row adds no stop), Space flips it.
+    await page.getByRole("button", { name: "Open Engines", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(bgReviewToggle).toBeFocused();
+    await page.keyboard.press("Space");
     await expect(statusText).toHaveText("Background review is turned off.");
-    await bgReviewToggle.click();
+    await expect(bgReviewToggle).not.toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(
+        page.getByRole("switch", { name: "Include games older than 12 months", exact: true }),
+    ).toBeFocused();
+    // The whole row flips the switch, as a Settings row does: here a click on its description.
+    const enabledDescription = page.getByText(
+        "Automatically analyze your own games with your engine while the app is open",
+        { exact: true },
+    );
+    await enabledDescription.click();
     await expect(statusText).toHaveText("No local engine installed.");
+    await expect(bgReviewToggle).toBeChecked();
+    // Pointer cursor and hover tint over the whole row, as in Settings.
+    await enabledDescription.hover();
+    expect(await switchRowLook(enabledDescription)).toEqual({ cursor: "pointer", tinted: true });
 
     // Populated Insights (with comparison deltas and repertoire departures) and Reviewed games list.
     const insightsMetrics = page.getByTestId("coach-insights-metrics");

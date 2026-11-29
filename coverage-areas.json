@@ -218,6 +218,7 @@
         "src/components/common/PanelErrorBoundary.tsx",
         "src/components/common/CatalogDownloadCard.tsx",
         "src/components/common/CheckboxRow.tsx",
+        "src/components/common/SwitchRow.tsx",
         "src/components/common/LocalImage.tsx",
         "src/components/common/ProgressButton.tsx",
         "src/components/common/GamesLoadedProgress.tsx",

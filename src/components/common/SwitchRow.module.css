@@ -1,0 +1,52 @@
+/* A switch row flips from anywhere on it. The hover tint is a layer behind the row, reaching into
+   the space around the content, so it marks the target without moving it. A list whose rows are
+   spaced differently sets --switch-row-hover-inset to fit its own gaps (Settings does). */
+.row {
+  position: relative;
+  isolation: isolate;
+  cursor: pointer;
+}
+
+.row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: var(
+    --switch-row-hover-inset,
+    calc(-1 * var(--mantine-spacing-xs) / 2) calc(-1 * var(--mantine-spacing-xs))
+  );
+  border-radius: var(--mantine-radius-sm);
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .row:hover::before {
+    background: var(--cf-primary-row-hover);
+  }
+}
+
+/* A disabled switch makes the whole row inert, not only the switch. */
+.row:has(:global(.mantine-Switch-input):disabled) {
+  cursor: default;
+}
+
+.row:has(:global(.mantine-Switch-input):disabled)::before {
+  background: none;
+}
+
+.layout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  flex-wrap: wrap;
+}
+
+.copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  /* Narrow enough that the switch stays beside its label at the 320 px window width. */
+  flex: 1 1 8rem;
+  min-width: 0;
+}

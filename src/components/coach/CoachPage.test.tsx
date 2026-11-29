@@ -611,6 +611,63 @@ describe("CoachPage states (O9)", () => {
     expect(host.textContent).toContain("Coach.YourGames.EmptySetup");
   });
 
+  test("every switch row on the page flips from anywhere on the row, and Remove only removes", async () => {
+    const store = createTestStore();
+    store.set(ownGamesIdentityAtom, {
+      excluded: [],
+      names: ["Felix"],
+      sources: [{ kind: "database", fileName: "gone.db3" }],
+    });
+    mocks.getDatabases.mockResolvedValue({
+      databases: [{ type: "success", filename: "local.db3", title: "Local DB", file: fakeDb }],
+      unread: [],
+      collections: [],
+    });
+
+    await renderCoach(store);
+
+    const textNode = (text: string) =>
+      [...host.querySelectorAll("p")].find((node) => node.textContent === text)!;
+    const localDatabase = { kind: "database", fileName: "local.db3" };
+
+    // The sources and both Review status switches are switch rows with the one shared size.
+    const switchRows = [...host.querySelectorAll<HTMLElement>("[data-switch-row]")];
+    expect(switchRows.map((row) => row.querySelector("input")!.getAttribute("aria-label"))).toEqual(
+      [
+        'Coach.YourGames.ToggleSource:{"name":"Local DB"}',
+        "Settings.BackgroundReview.Enabled",
+        "Settings.BackgroundReview.IncludeOlder",
+      ],
+    );
+    const sizes = switchRows.map((row) =>
+      row.querySelector(".mantine-Switch-root")!.getAttribute("data-size"),
+    );
+    expect(new Set(sizes)).toEqual(new Set(["lg"]));
+
+    // A click on a source's title switches it on and off.
+    await act(async () => textNode("Local DB").click());
+    expect(store.get(ownGamesIdentityAtom).sources).toContainEqual(localDatabase);
+    await act(async () => textNode("Local DB").click());
+    expect(store.get(ownGamesIdentityAtom).sources).not.toContainEqual(localDatabase);
+
+    // A missing source has no switch: its row is no switch row, and Remove only removes it.
+    const missingRow = [
+      ...host.querySelectorAll<HTMLElement>('[data-testid="coach-source-row"]'),
+    ].find((row) => row.textContent?.includes("gone.db3"))!;
+    expect(missingRow.hasAttribute("data-switch-row")).toBe(false);
+    const removeButton = [...missingRow.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Coach.YourGames.RemoveMissingSource"),
+    )!;
+    await act(async () => removeButton.click());
+    expect(store.get(ownGamesIdentityAtom).sources).toEqual([]);
+
+    // A click on a Review status description flips its setting.
+    await act(async () => textNode("Settings.BackgroundReview.Enabled.Desc").click());
+    expect(store.get(backgroundReviewSettingsAtom).enabled).toBe(false);
+    await act(async () => textNode("Settings.BackgroundReview.IncludeOlder").click());
+    expect(store.get(backgroundReviewSettingsAtom).includeOlderGames).toBe(true);
+  });
+
   test("resolveGameSourceCatalog resolves account database fallback when collections are unsupported", () => {
     const catalog = resolveGameSourceCatalog({
       collectionsSupported: false,

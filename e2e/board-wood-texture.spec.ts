@@ -12,6 +12,7 @@ import {
     goToSettings,
 } from "./fixtures";
 import type { Page, Request } from "@playwright/test";
+import { switchRowLook } from "./switchRow";
 
 const TEXTURE_URL = /^url\("[^"]*\/board\/wood4-square\.png"\)/;
 const BOARD_IMAGE_URL = /url\("[^"]*\/board\/chessriddle\.svg"\)$/;
@@ -430,4 +431,8 @@ test("board-wood-texture: the switch itself shows the pointer cursor", async ({ 
         return hit === input ? getComputedStyle(hit).cursor : `hit ${hit?.tagName ?? "nothing"}`;
     });
     expect(cursor).toBe("pointer");
+    // The Settings row around it is a switch row: pointer cursor and hover tint on its title too.
+    const title = page.getByText("Wood Texture", { exact: true }).first();
+    await title.hover();
+    expect(await switchRowLook(title)).toEqual({ cursor: "pointer", tinted: true });
 });

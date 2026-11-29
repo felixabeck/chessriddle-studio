@@ -6,7 +6,6 @@ import {
   Group,
   Paper,
   Stack,
-  Switch,
   Text,
   TextInput,
   Title,
@@ -15,6 +14,7 @@ import { AlertCircle, Plus, TriangleAlert, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
+import { SwitchRow, SwitchRowLayout } from "@/components/common/SwitchRow";
 import type { BackgroundReviewSourceStatus } from "@/state/atoms/backgroundReviewState";
 import {
   addOwnName,
@@ -290,60 +290,88 @@ export function YourGamesCard({
                   const isFailed = !isMissing && !isNotReady && status?.kind === "failed";
                   const unreadableRows =
                     status && "unreadableRows" in status ? status.unreadableRows : 0;
+                  const badges = (source.automatic || isNotReady || isMissing || isFailed) && (
+                    <>
+                      {source.automatic && (
+                        <Badge size="xs" variant="default">
+                          {t("Coach.YourGames.SourceAutomatic")}
+                        </Badge>
+                      )}
+                      {isNotReady && (
+                        <Badge size="xs" variant="default">
+                          {t("Coach.YourGames.SourceNotReady")}
+                        </Badge>
+                      )}
+                      {isMissing && (
+                        <Badge size="xs" variant="default">
+                          {t("Coach.YourGames.SourceMissing")}
+                        </Badge>
+                      )}
+                      {isFailed && (
+                        <Badge size="xs" color="danger" variant="filled">
+                          {t("Coach.YourGames.SourceFailed")}
+                        </Badge>
+                      )}
+                    </>
+                  );
+                  const statusLines = (
+                    <>
+                      {isNotReady && (
+                        <Text size="xs" c="dimmed">
+                          {t("Coach.YourGames.SourceNotReadyDesc")}
+                        </Text>
+                      )}
+                      {isMissing && (
+                        <Text size="xs" c="dimmed">
+                          {t("Coach.YourGames.SourceMissingDesc")}
+                        </Text>
+                      )}
+                      {isFailed && (
+                        <Text size="xs" c="dimmed">
+                          {t("Coach.YourGames.SourceFailedDesc")}
+                        </Text>
+                      )}
+                      {!isFailed && unreadableRows > 0 && (
+                        <Text size="xs" c="dimmed">
+                          {t("Coach.YourGames.SourceUnreadableRows", { count: unreadableRows })}
+                        </Text>
+                      )}
+                    </>
+                  );
+                  // A missing source has nothing to switch: it offers Remove in the switch's place.
+                  if (!isMissing) {
+                    return (
+                      <SwitchRow
+                        key={source.sourceId}
+                        className={classes.sourceRow}
+                        data-testid="coach-source-row"
+                        label={source.title}
+                        switchLabel={t("Coach.YourGames.ToggleSource", { name: source.title })}
+                        badges={badges}
+                        checked={source.active}
+                        onChange={(nextChecked) => {
+                          const change = source.automatic
+                            ? nextChecked
+                              ? includeGameSource
+                              : excludeGameSource
+                            : nextChecked
+                              ? markGameSource
+                              : unmarkGameSource;
+                          onChangeIdentity(change(identity, source.markedSource));
+                        }}
+                      >
+                        {statusLines}
+                      </SwitchRow>
+                    );
+                  }
                   return (
-                    <div
+                    <SwitchRowLayout
                       key={source.sourceId}
                       className={classes.sourceRow}
                       data-testid="coach-source-row"
-                    >
-                      <div className={classes.sourceInfo}>
-                        <Group gap="xs" wrap="wrap">
-                          <Text size="sm" fw={500} className="wrap-anywhere">
-                            {source.title}
-                          </Text>
-                          {source.automatic && (
-                            <Badge size="xs" variant="default">
-                              {t("Coach.YourGames.SourceAutomatic")}
-                            </Badge>
-                          )}
-                          {isNotReady && (
-                            <Badge size="xs" variant="default">
-                              {t("Coach.YourGames.SourceNotReady")}
-                            </Badge>
-                          )}
-                          {isMissing && (
-                            <Badge size="xs" variant="default">
-                              {t("Coach.YourGames.SourceMissing")}
-                            </Badge>
-                          )}
-                          {isFailed && (
-                            <Badge size="xs" color="danger" variant="filled">
-                              {t("Coach.YourGames.SourceFailed")}
-                            </Badge>
-                          )}
-                        </Group>
-                        {isNotReady && (
-                          <Text size="xs" c="dimmed">
-                            {t("Coach.YourGames.SourceNotReadyDesc")}
-                          </Text>
-                        )}
-                        {isMissing && (
-                          <Text size="xs" c="dimmed">
-                            {t("Coach.YourGames.SourceMissingDesc")}
-                          </Text>
-                        )}
-                        {isFailed && (
-                          <Text size="xs" c="dimmed">
-                            {t("Coach.YourGames.SourceFailedDesc")}
-                          </Text>
-                        )}
-                        {!isFailed && unreadableRows > 0 && (
-                          <Text size="xs" c="dimmed">
-                            {t("Coach.YourGames.SourceUnreadableRows", { count: unreadableRows })}
-                          </Text>
-                        )}
-                      </div>
-                      {isMissing ? (
+                      label={source.title}
+                      badges={badges}
+                      end={
                         <Button
                           size="xs"
                           variant="subtle"
@@ -353,27 +381,10 @@ export function YourGamesCard({
                         >
                           {t("Coach.YourGames.RemoveMissingSource")}
                         </Button>
-                      ) : (
-                        <Switch
-                          aria-label={t("Coach.YourGames.ToggleSource", { name: source.title })}
-                          onLabel={t("Common.On")}
-                          offLabel={t("Common.Off")}
-                          size="md"
-                          checked={source.active}
-                          onChange={(event) => {
-                            const nextChecked = event.currentTarget.checked;
-                            const change = source.automatic
-                              ? nextChecked
-                                ? includeGameSource
-                                : excludeGameSource
-                              : nextChecked
-                                ? markGameSource
-                                : unmarkGameSource;
-                            onChangeIdentity(change(identity, source.markedSource));
-                          }}
-                        />
-                      )}
-                    </div>
+                      }
+                    >
+                      {statusLines}
+                    </SwitchRowLayout>
                   );
                 })}
               </Stack>

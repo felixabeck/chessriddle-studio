@@ -867,3 +867,11 @@ finding ids and date.
 - **Also binding:** the tally and the principle counts use the visual language of the Insights card (entry "Coach insights are shown as bars and marks, not as number tiles" above, Felix's words there).
 - **Agent decisions inside that frame (not Felix's wording):** D1–D8 of the plan as `d-20261129-02` to `d-20261129-09`, the legality split as `d-20261129-10`, the bundle ceiling as `d-20261129-01` and later raises in `tasks/decisions.md`; plan `tasks/plans/2026-11-28-coach-2b-game-notes.md`.
 - **Date:** 2026-11-28.
+
+## 2026-11-29 — One switch row behaves the same on every page
+
+- **Question:** Felix, testing the installed app: "On this Coach General Overview page, the toggles are not like in the settings. In the settings, the whole field is clickable to switch the toggle on and off. And here this is not the case. Is this on purpose or should we reuse one toggle component that always behaves the same way on every page? I think the second approach is cleaner. What do you suggest?"
+- **Choice:** One shared switch row for the whole app (label, optional description, optional badge such as "AUTOMATIC", the switch at the end, the whole row clickable, one switch size), used by Settings and the Coach page: the game sources and the two Review status switches. The rest of the app was swept for other hand-built label-plus-switch rows; small toggles inside toolbars are not rows and stay.
+- **Felix's reason:** "I think the second approach is cleaner." To the suggestion above: "Yes, have this build with Opus".
+- **Agent decisions inside that frame (not Felix's wording):** where the shared row lives and what the sweep converted and left, in `tasks/decisions.md`.
+- **Date:** 2026-11-29.

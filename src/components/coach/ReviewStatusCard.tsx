@@ -1,6 +1,7 @@
-import { Alert, Button, Card, Group, Paper, Stack, Switch, Text, Title } from "@mantine/core";
+import { Alert, Button, Card, Group, Paper, Stack, Text, Title } from "@mantine/core";
 import { AlertCircle, Pause, Play, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { SwitchRow } from "@/components/common/SwitchRow";
 import type { BackgroundReviewState } from "@/state/atoms/backgroundReviewState";
 import type { BackgroundReviewSettings } from "@/state/backgroundReviewSettings";
 import classes from "./CoachPage.module.css";
@@ -140,47 +141,18 @@ export function ReviewStatusCard({
         )}
 
         <Stack gap="sm">
-          <div className={classes.settingRow}>
-            <div className={classes.settingLabel}>
-              <Text size="sm" fw={500}>
-                {t("Settings.BackgroundReview.Enabled")}
-              </Text>
-              <Text size="xs" c="dimmed">
-                {t("Settings.BackgroundReview.Enabled.Desc")}
-              </Text>
-            </div>
-            <Switch
-              aria-label={t("Settings.BackgroundReview.Enabled")}
-              onLabel={t("Common.On")}
-              offLabel={t("Common.Off")}
-              size="lg"
-              checked={settings.enabled}
-              onChange={(event) =>
-                onChangeSettings({ ...settings, enabled: event.currentTarget.checked })
-              }
-            />
-          </div>
-
-          <div className={classes.settingRow}>
-            <div className={classes.settingLabel}>
-              <Text size="sm" fw={500}>
-                {t("Settings.BackgroundReview.IncludeOlder")}
-              </Text>
-              <Text size="xs" c="dimmed">
-                {t("Settings.BackgroundReview.IncludeOlder.Desc")}
-              </Text>
-            </div>
-            <Switch
-              aria-label={t("Settings.BackgroundReview.IncludeOlder")}
-              onLabel={t("Common.On")}
-              offLabel={t("Common.Off")}
-              size="lg"
-              checked={settings.includeOlderGames}
-              onChange={(event) =>
-                onChangeSettings({ ...settings, includeOlderGames: event.currentTarget.checked })
-              }
-            />
-          </div>
+          <SwitchRow
+            label={t("Settings.BackgroundReview.Enabled")}
+            description={t("Settings.BackgroundReview.Enabled.Desc")}
+            checked={settings.enabled}
+            onChange={(enabled) => onChangeSettings({ ...settings, enabled })}
+          />
+          <SwitchRow
+            label={t("Settings.BackgroundReview.IncludeOlder")}
+            description={t("Settings.BackgroundReview.IncludeOlder.Desc")}
+            checked={settings.includeOlderGames}
+            onChange={(includeOlderGames) => onChangeSettings({ ...settings, includeOlderGames })}
+          />
         </Stack>
       </Stack>
     </Card>

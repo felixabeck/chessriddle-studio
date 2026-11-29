@@ -1,17 +1,14 @@
 import { Group, Text } from "@mantine/core";
-import { createContext, type MouseEvent, type ReactNode, useRef, useState } from "react";
+import { createContext, type ReactNode } from "react";
+import { SwitchRowProvider, useSwitchRow } from "@/components/common/SwitchRow";
 import classes from "./SettingsPage.module.css";
 
 export const SettingLabelContext = createContext<string | undefined>(undefined);
 
 /**
- * A row whose only control is an on/off switch hands that switch's input to the row, so a click
- * anywhere on the row flips it, as a label would. Rows with other controls never register one.
+ * One setting: title and description, its control at the end. A row whose only control is a
+ * `SettingsSwitch` becomes a switch row (`useSwitchRow`): a click anywhere on it flips the switch.
  */
-export const SettingToggleContext = createContext<
-  ((input: HTMLInputElement | null) => void) | null
->(null);
-
 export function SettingRow({
   id,
   title,
@@ -27,29 +24,17 @@ export function SettingRow({
   highlight?: boolean;
   nested?: boolean;
 }) {
-  const [toggleInput, setToggleInput] = useState<HTMLInputElement | null>(null);
-  const controlRef = useRef<HTMLDivElement>(null);
-
-  // Pointer convenience only: the switch itself stays the keyboard and screen-reader target.
-  const handleRowClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (!toggleInput) return;
-    // The switch handles its own clicks, and those bubble up here too.
-    if (controlRef.current?.contains(event.target as Node)) return;
-    // Dragging across the description to select it is not a request to flip the setting.
-    if (window.getSelection()?.isCollapsed === false) return;
-    toggleInput.click();
-  };
+  const { register, rowClassName, rowProps } = useSwitchRow();
 
   return (
     <Group
       justify="space-between"
       gap="xl"
-      className={classes.item}
+      className={rowClassName ? `${classes.item} ${rowClassName}` : classes.item}
       data-setting-id={id}
       data-highlighted={highlight || undefined}
       data-dependent={nested || undefined}
-      data-toggle-row={toggleInput ? true : undefined}
-      onClick={toggleInput ? handleRowClick : undefined}
+      {...rowProps}
     >
       <div className={classes.settingCopy}>
         <Text className={classes.settingTitle}>{title}</Text>
@@ -57,11 +42,9 @@ export function SettingRow({
           {description}
         </Text>
       </div>
-      <div ref={controlRef} className={classes.settingControl} aria-label={title}>
+      <div className={classes.settingControl} aria-label={title}>
         <SettingLabelContext.Provider value={title}>
-          <SettingToggleContext.Provider value={setToggleInput}>
-            {children}
-          </SettingToggleContext.Provider>
+          <SwitchRowProvider value={register}>{children}</SwitchRowProvider>
         </SettingLabelContext.Provider>
       </div>
     </Group>
