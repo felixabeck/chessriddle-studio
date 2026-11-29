@@ -30919,3 +30919,22 @@ Fixed in 3f77d25c0 together with f-20261128-17 (same defect, same run 4618356625
 * **Proof:** the spec passes in `node scripts/run-e2e-container.mjs` for this test. Its subsequent master `Test` run passes `e2e`.
 * **Spotted outside diff:** yes, during the post-push CI wait for the f-20261128-19 annotation (records-only).
 * **Found by:** Claude Code, drain session 6a47abde-df83-421f-9a8e-b468a6a10cd6, 2026-11-29
+
+---
+
+## 2026-11-29 — filed through the inbox spool
+
+### GameNoteDialog 30-takeaway test times out in CI's frontend job
+
+* **ID:** f-20261129-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **CI run:** 46236453887
+* **Repair owner:** Claude Code session 08599ba7 on tuxedo-atlas, 2026-11-29T07:29:57Z
+* **First red:** Test run 46236453887 on `156f8b7ca` (notification CSS fix, no Coach code), job `frontend`: `src/components/coach/GameNoteDialog.test.tsx:877` "shows a warning and does not add the requested takeaway when the note already has 30 takeaways (G2, G4)" failed with "Test timed out in 5000ms"; 12666 other tests passed. The previous run 46235516433 on `5130bf289` was green.
+* **Failure scenario:** the test renders the maximum note, 30 takeaway rows, each with a Mantine Select and an autosize Textarea. Alone it takes 1217 ms locally (the file's next slowest test is 214 ms); under the CI frontend job's full load (679 s of test time) it can exceed Vitest's 5 s default, and `pnpm ci:remote:check` then attributes the red to whichever push happened to run.
+* **Spotted outside diff:** yes, during the push of the title-less notification fix (2026-11-29).
+* **Where:** `src/components/coach/GameNoteDialog.test.tsx:877` (added in `4c379e132`/`f4f39f639`, 2026-11-29).
+* **Defect:** a deliberately heavy render test runs under the 5 s default timeout without headroom.
+* **Fix:** give this test an explicit timeout with the measured duration in a comment, following `src/utils/repertoireImport.test.ts:317`; the 30 rows are what the test checks, so the work cannot shrink.
+* **Proof:** `vitest run src/components/coach/GameNoteDialog.test.tsx` green; the next CI frontend job green.
+* **Found by:** Claude Code (Opus 5.5), notification fix push, 2026-11-29
