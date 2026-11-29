@@ -30926,7 +30926,7 @@ Fixed in 3f77d25c0 together with f-20261128-17 (same defect, same run 4618356625
 
 ### GameNoteDialog 30-takeaway test times out in CI's frontend job
 
-* **ID:** f-20261129-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261129-04 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **CI run:** 46236453887
 * **Repair owner:** Claude Code session 08599ba7 on tuxedo-atlas, 2026-11-29T07:29:57Z
@@ -30938,3 +30938,6 @@ Fixed in 3f77d25c0 together with f-20261128-17 (same defect, same run 4618356625
 * **Fix:** give this test an explicit timeout with the measured duration in a comment, following `src/utils/repertoireImport.test.ts:317`; the 30 rows are what the test checks, so the work cannot shrink.
 * **Proof:** `vitest run src/components/coach/GameNoteDialog.test.tsx` green; the next CI frontend job green.
 * **Found by:** Claude Code (Opus 5.5), notification fix push, 2026-11-29
+
+Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select + autosize Textarea each), so the work cannot shrink without losing what it checks; it now has an explicit 15_000 timeout with the measured duration in a comment, following src/utils/repertoireImport.test.ts:317. Proof: vitest run src/components/coach/GameNoteDialog.test.tsx 26/26 green (the test 1217 ms alone); lenses review-correctness, review-root-cause and review-tests (agy) APPROVED. The next CI frontend job is the remote confirmation. Rejected: raising the global testTimeout, which would hide genuinely hanging tests everywhere.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"8e7b170a18e16ed51d7b9c0c0fdc983fc33c1c4d9ff5d99691dd7ac863fc7f83","header_sha256":"8e9bf7c4ec396c06e26276daf2ddee7647507b29e0f34502c6a05b3fc4b767c8","header_status":"handled","input_sha256":"32da91a12e05b23bb0909d3d1c6a5b949ffa2ad1cbe0a4abd923359dec294cde","kind":"mutation-receipt","operation":"b61b5667d1f4506f4fb560f3784dc89797ec366c994d4f6790af45c75b42d4c5","options":{"section":null},"request_id_sha256":null,"results":["f-20261129-04"],"target":"f-20261129-04","v":1} -->
