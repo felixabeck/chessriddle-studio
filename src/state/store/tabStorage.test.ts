@@ -3380,6 +3380,93 @@ test.each([
     },
 );
 
+test("report summary judgement survives a seed/read round trip", () => {
+    const summaryWithJudgement = {
+        ...storedSummary,
+        judgement: [
+            { mainlineIndex: 1, mark: "??" as const },
+            { mainlineIndex: 4, mark: "!" as const },
+        ],
+    };
+    const tree = treeWith((state) => {
+        state.report = { inProgress: false, operationId: null, summary: summaryWithJudgement };
+    });
+    storage.seed("report-judgement", tree);
+    const read = storage.read("report-judgement")?.state as ReturnType<typeof defaultTree>;
+    expect(read.report.summary).toEqual(summaryWithJudgement);
+});
+
+test("an empty report summary judgement [] round-trips distinct from an absent judgement", () => {
+    const summaryEmptyJudgement = {
+        ...storedSummary,
+        judgement: [],
+    };
+    const tree = treeWith((state) => {
+        state.report = { inProgress: false, operationId: null, summary: summaryEmptyJudgement };
+    });
+    storage.seed("report-judgement-empty", tree);
+    const read = storage.read("report-judgement-empty")?.state as ReturnType<typeof defaultTree>;
+    expect(read.report.summary).toEqual(summaryEmptyJudgement);
+    expect(read.report.summary && "judgement" in read.report.summary).toBe(true);
+    expect(read.report.summary?.judgement).toEqual([]);
+
+    const olderTree = structuredClone(defaultTree()) as unknown as Record<string, unknown>;
+    olderTree.report = { inProgress: false, operationId: null, summary: storedSummary };
+    sessionStorage.setItem("report-judgement-absent", JSON.stringify(olderTree));
+    const readOlder = storage.read("report-judgement-absent")?.state as ReturnType<
+        typeof defaultTree
+    >;
+    expect(readOlder.report.summary).toEqual(storedSummary);
+    expect(readOlder.report.summary && "judgement" in readOlder.report.summary).toBe(false);
+});
+
+test.each([
+    { label: "non-array", judgement: "corrupt" },
+    { label: "zero index", judgement: [{ mainlineIndex: 0, mark: "??" }] },
+    { label: "negative index", judgement: [{ mainlineIndex: -1, mark: "?" }] },
+    { label: "non-integer index", judgement: [{ mainlineIndex: 1.5, mark: "?" }] },
+    { label: "index beyond MAX_TREE_DEPTH", judgement: [{ mainlineIndex: 2049, mark: "!" }] },
+    {
+        label: "repeated index",
+        judgement: [
+            { mainlineIndex: 2, mark: "?" },
+            { mainlineIndex: 2, mark: "!" },
+        ],
+    },
+    {
+        label: "decreasing index",
+        judgement: [
+            { mainlineIndex: 3, mark: "?" },
+            { mainlineIndex: 2, mark: "!" },
+        ],
+    },
+    { label: "unknown mark", judgement: [{ mainlineIndex: 1, mark: "□" }] },
+    {
+        label: "over MAX_TREE_DEPTH entries",
+        judgement: Array.from({ length: 2049 }, (_, i) => ({
+            mainlineIndex: i + 1,
+            mark: "!",
+        })),
+    },
+])(
+    "a malformed judgement list ($label) drops only judgement and keeps the rest of the summary",
+    ({ label, judgement }) => {
+        const validFacts = [{ mainlineIndex: 1, kind: "decisive" as const, betterLine: ["d4"] }];
+        const tree = structuredClone(defaultTree()) as unknown as Record<string, unknown>;
+        tree.report = {
+            inProgress: false,
+            operationId: null,
+            summary: { ...storedSummary, facts: validFacts, judgement },
+        };
+        sessionStorage.setItem(`malformed-judgement-${label}`, JSON.stringify(tree));
+        const read = storage.read(`malformed-judgement-${label}`)?.state as ReturnType<
+            typeof defaultTree
+        >;
+        expect(read.report.summary).toEqual({ ...storedSummary, facts: validFacts });
+        expect(read.report.summary && "judgement" in read.report.summary).toBe(false);
+    },
+);
+
 test("a stored report without a summary hydrates as no summary", () => {
     const tree = structuredClone(defaultTree()) as unknown as Record<string, unknown>;
     tree.report = { inProgress: false, operationId: "older" };

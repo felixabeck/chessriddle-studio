@@ -1,5 +1,5 @@
 import { warnSafely } from "@/platform/errors";
-import { ANNOTATION_INFO, MAX_NAG } from "@/utils/annotation";
+import { ANNOTATION_INFO, BASIC_ANNOTATIONS, MAX_NAG } from "@/utils/annotation";
 import { MAX_CLOCK_SECONDS } from "@/utils/clock";
 import { reportPersistError } from "@/state/persistError";
 import { coachSessionSchema, readStoredCoachSession } from "@/state/coachSession";
@@ -222,6 +222,21 @@ export const scoreSchema = z.object({
     wdl: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]).nullable(),
 });
 
+const reviewJudgementEntrySchema = z.object({
+    mainlineIndex: z.number().int().min(1).max(MAX_TREE_DEPTH),
+    mark: z.enum(BASIC_ANNOTATIONS),
+});
+
+const reviewJudgementSchema = z
+    .array(reviewJudgementEntrySchema)
+    .max(MAX_TREE_DEPTH)
+    .refine((entries) => {
+        for (let i = 1; i < entries.length; i++) {
+            if (entries[i].mainlineIndex <= entries[i - 1].mainlineIndex) return false;
+        }
+        return true;
+    });
+
 const reportSummarySchema = z
     .object({
         engine: z.string().max(PGN_TEXT_MAX),
@@ -232,13 +247,16 @@ const reportSummarySchema = z
         fingerprint: z.string().max(PGN_TEXT_MAX),
         // A malformed facts list is dropped without losing the rest of the summary.
         facts: z.array(reviewFactSchema).max(MAX_REVIEW_FACTS).optional().catch(undefined),
+        // A malformed judgement list is dropped without losing the rest of the summary; `[]` is kept.
+        judgement: reviewJudgementSchema.optional().catch(undefined),
     })
     .transform((summary) => {
-        if (summary.facts === undefined) {
-            const { facts: _dropped, ...rest } = summary;
-            return rest;
-        }
-        return summary;
+        const { facts, judgement, ...rest } = summary;
+        return {
+            ...rest,
+            ...(facts !== undefined ? { facts } : {}),
+            ...(judgement !== undefined ? { judgement } : {}),
+        };
     });
 
 function createPersistedTreeSchema() {

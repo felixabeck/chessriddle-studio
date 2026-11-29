@@ -1,8 +1,16 @@
 import { parseUci } from "chessops";
 import { INITIAL_FEN, makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { ReportPosition, Score } from "@/bindings";
+import {
+    ANNOTATION_INFO,
+    BASIC_ANNOTATIONS,
+    type BasicAnnotation,
+    MOMENT_ANNOTATIONS,
+    type MomentAnnotation,
+} from "../annotation";
+import { getMainLine, reportRootFingerprint } from "../chess";
 import { positionFromFen } from "../chessops";
 import {
     buildReviewFacts,
@@ -10,13 +18,17 @@ import {
     computeMaterialSwing,
     deriveReport,
     getMoveTimeUsage,
+    getReportOwnedMark,
+    isReportOwnedMark,
     isTimeTrouble,
     MATERIAL_SWING_MAX_PLIES,
     MATERIAL_SWING_THRESHOLD,
     MAX_GENERATED_ANALYSIS_VARIATION_PLIES,
     MAX_REVIEW_FACTS,
     MISTAKE_KINDS,
+    resolveMainlineJudgements,
     REVIEW_RULES_VERSION,
+    type ReviewJudgementEntry,
     summarizeGame,
     TIME_TROUBLE_BASE_FRACTION,
     TIME_TROUBLE_MIN_SECONDS,
@@ -865,4 +877,351 @@ test("REVIEW_RULES_VERSION pins every threshold, kind, and missing-evaluation ru
         { value: cp(0), wdl: [0, 1000, 0] },
         null,
     ]);
+});
+
+// ---- F2 & F3: Per-move judgements and key-moment rule ----
+
+describe("resolveMainlineJudgements (F2, F3)", () => {
+    const summaryFor = (root: TreeNode, judgement?: ReviewJudgementEntry[]) => ({
+        fingerprint: reportRootFingerprint(root.fen, getMainLine(root)),
+        ...(judgement !== undefined ? { judgement } : {}),
+    });
+
+    const nagFor = (mark: MomentAnnotation) => ANNOTATION_INFO[mark].nag;
+
+    test.each([
+        {
+            label: "user (white plays, user is white)",
+            userSide: "white" as const,
+            expectOpponent: false,
+        },
+        {
+            label: "opponent (white plays, user is black)",
+            userSide: "black" as const,
+            expectOpponent: true,
+        },
+        { label: "side not known (userSide is null)", userSide: null, expectOpponent: false },
+    ])(
+        "F3 table covers every engineMark x playerMark combination for $label",
+        ({ userSide, expectOpponent }) => {
+            const engineOptions: (BasicAnnotation | null)[] = [null, ...BASIC_ANNOTATIONS];
+            const playerOptions: (MomentAnnotation | null)[] = [null, ...MOMENT_ANNOTATIONS];
+
+            const opponentEngine = new Set<BasicAnnotation>(["?", "??"]);
+            const opponentPlayer = new Set<MomentAnnotation>(["?", "??", "!", "!!", "□"]);
+
+            for (const engineMark of engineOptions) {
+                for (const playerMark of playerOptions) {
+                    const [root, move1] = buildMainline(INITIAL_FEN, ["e2e4"]);
+                    if (playerMark !== null) move1.nags = [nagFor(playerMark)];
+
+                    const judgement: ReviewJudgementEntry[] =
+                        engineMark !== null ? [{ mainlineIndex: 1, mark: engineMark }] : [];
+                    const result = resolveMainlineJudgements({
+                        root,
+                        summary: summaryFor(root, judgement),
+                        userSide,
+                    });
+
+                    expect(result.summaryCurrent).toBe(true);
+                    expect(result.hasCurrentJudgement).toBe(true);
+                    expect(result.usesStandIn).toBe(false);
+                    expect(result.hasPlayerMarks).toBe(playerMark !== null);
+                    expect(result.moves).toHaveLength(1);
+
+                    const expectedKeyMoment = expectOpponent
+                        ? (engineMark !== null && opponentEngine.has(engineMark)) ||
+                          (playerMark !== null && opponentPlayer.has(playerMark))
+                        : engineMark !== null || playerMark !== null;
+
+                    expect(result.moves[0]).toEqual({
+                        mainlineIndex: 1,
+                        path: [0],
+                        halfMoves: 1,
+                        color: "white",
+                        isOpponent: expectOpponent,
+                        engineMark,
+                        engineMarkIsStandIn: false,
+                        playerMark,
+                        isKeyMoment: expectedKeyMoment,
+                    });
+                }
+            }
+        },
+    );
+
+    test("NAG 8 is read as the only-move mark □ just like NAG 7", () => {
+        const [root, move1] = buildMainline(INITIAL_FEN, ["e2e4"]);
+        move1.nags = [8];
+
+        const result = resolveMainlineJudgements({
+            root,
+            summary: summaryFor(root, []),
+            userSide: "black",
+        });
+
+        expect(result.moves[0].playerMark).toBe("□");
+        expect(result.moves[0].isKeyMoment).toBe(true);
+    });
+
+    test("report-owned marks, multiple marks, non-moment symbols, and comment-only moves", () => {
+        const [root, m1, m2, m3, m4, m5, m6] = buildMainline(INITIAL_FEN, [
+            "e2e4",
+            "e7e5",
+            "g1f3",
+            "b8c6",
+            "f1b5",
+            "a7a6",
+        ]);
+
+        // m1: report wrote ??, no player mark.
+        m1.nags = [ANNOTATION_INFO["??"].nag];
+        m1.reportMark = ANNOTATION_INFO["??"].nag;
+        expect(isReportOwnedMark(m1)).toBe(true);
+        expect(getReportOwnedMark(m1)).toBe("??");
+
+        // m2: report wrote !, player also added □ (NAG 7).
+        m2.nags = [ANNOTATION_INFO["!"].nag, 7];
+        m2.reportMark = ANNOTATION_INFO["!"].nag;
+        expect(isReportOwnedMark(m2)).toBe(true);
+
+        // m3: player put □ before ? — move-quality mark wins over □.
+        m3.nags = [7, ANNOTATION_INFO["?"].nag];
+
+        // m4: several move-quality marks (?? then !), even with reportMark naming one of them —
+        // not the node's single move-quality mark, so it is the player's and the first wins.
+        m4.nags = [ANNOTATION_INFO["??"].nag, ANNOTATION_INFO["!"].nag];
+        m4.reportMark = ANNOTATION_INFO["??"].nag;
+        expect(isReportOwnedMark(m4)).toBe(false);
+
+        // m5: stale reportMark naming another NAG — mark belongs to the player.
+        m5.nags = [ANNOTATION_INFO["?"].nag];
+        m5.reportMark = ANNOTATION_INFO["!"].nag;
+        expect(isReportOwnedMark(m5)).toBe(false);
+
+        // m6: comment + advantage symbol (+-) + novelty (N), no move-quality mark and no □.
+        m6.comment = "Interesting sideline";
+        m6.nags = [ANNOTATION_INFO["+-"].nag, ANNOTATION_INFO.N.nag];
+
+        const result = resolveMainlineJudgements({
+            root,
+            summary: summaryFor(root, [{ mainlineIndex: 1, mark: "??" }]),
+            userSide: null,
+        });
+
+        expect(result.hasPlayerMarks).toBe(true);
+        expect(result.moves.map((m) => m.playerMark)).toEqual([null, "□", "?", "??", "?", null]);
+        expect(result.moves.map((m) => m.engineMark)).toEqual(["??", null, null, null, null, null]);
+        expect(result.moves.map((m) => m.isKeyMoment)).toEqual([
+            true,
+            true,
+            true,
+            true,
+            true,
+            false,
+        ]);
+    });
+
+    test("game starting from a Black-to-move FEN derives mover colour from root-anchored halfMoves", () => {
+        const blackToMoveFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+        const [root] = buildMainline(blackToMoveFen, ["e7e5", "g1f3", "b8c6"]);
+
+        const result = resolveMainlineJudgements({
+            root,
+            summary: summaryFor(root, [
+                { mainlineIndex: 1, mark: "?!" }, // Black (opponent) -> not a key moment
+                { mainlineIndex: 2, mark: "?!" }, // White (user) -> key moment
+                { mainlineIndex: 3, mark: "?" }, // Black (opponent) -> key moment
+            ]),
+            userSide: "white",
+        });
+
+        expect(
+            result.moves.map((m) => ({
+                color: m.color,
+                isOpponent: m.isOpponent,
+                isKeyMoment: m.isKeyMoment,
+            })),
+        ).toEqual([
+            { color: "black", isOpponent: true, isKeyMoment: false },
+            { color: "white", isOpponent: false, isKeyMoment: true },
+            { color: "black", isOpponent: true, isKeyMoment: true },
+        ]);
+    });
+
+    test("a judgement with an index at or beyond the main line's length makes the whole judgement unused", () => {
+        const [root, m1] = buildMainline(INITIAL_FEN, ["e2e4", "e7e5"]);
+        // Even if a node has reportMark, an out-of-range judgement is damaged storage, not an older build.
+        m1.nags = [ANNOTATION_INFO["!"].nag];
+        m1.reportMark = ANNOTATION_INFO["!"].nag;
+
+        const result = resolveMainlineJudgements({
+            root,
+            summary: summaryFor(root, [
+                { mainlineIndex: 1, mark: "??" },
+                { mainlineIndex: 3, mark: "!" }, // mainline has 2 moves (indices 1..2); 3 is out of range
+            ]),
+            userSide: null,
+        });
+
+        expect(result.summaryCurrent).toBe(true);
+        expect(result.hasCurrentJudgement).toBe(false);
+        expect(result.usesStandIn).toBe(false);
+        expect(result.moves.map((m) => m.engineMark)).toEqual([null, null]);
+        expect(result.moves.map((m) => m.isKeyMoment)).toEqual([false, false]);
+    });
+
+    test("a main-line edit invalidates the fingerprint and makes the judgement unused", () => {
+        const [root, m1] = buildMainline(INITIAL_FEN, ["e2e4", "e7e5"]);
+        const oldSummary = summaryFor(root, [{ mainlineIndex: 1, mark: "??" }]);
+        m1.nags = [ANNOTATION_INFO["??"].nag];
+        m1.reportMark = ANNOTATION_INFO["??"].nag;
+
+        // Mutate the mainline (replace 1...e5 with 1...c5).
+        const [editedRoot, editedM1] = buildMainline(INITIAL_FEN, ["e2e4", "c7c5"]);
+        editedM1.nags = [ANNOTATION_INFO["??"].nag];
+        editedM1.reportMark = ANNOTATION_INFO["??"].nag;
+
+        const result = resolveMainlineJudgements({
+            root: editedRoot,
+            summary: oldSummary,
+            userSide: null,
+        });
+
+        expect(result.summaryCurrent).toBe(false);
+        expect(result.hasCurrentJudgement).toBe(false);
+        expect(result.usesStandIn).toBe(false);
+        expect(result.moves.map((m) => m.engineMark)).toEqual([null, null]);
+        expect(result.moves.map((m) => m.engineMarkIsStandIn)).toEqual([false, false]);
+    });
+
+    test("a current summary without judgement uses reportMark as a stand-in", () => {
+        const [root, m1, m2] = buildMainline(INITIAL_FEN, ["e2e4", "e7e5"]);
+        // m1: mark written by report -> becomes stand-in engineMark, no playerMark.
+        m1.nags = [ANNOTATION_INFO["??"].nag];
+        m1.reportMark = ANNOTATION_INFO["??"].nag;
+        // m2: mark written by user -> stays playerMark, no engineMark.
+        m2.nags = [ANNOTATION_INFO["!"].nag];
+
+        const result = resolveMainlineJudgements({
+            root,
+            summary: summaryFor(root), // judgement field absent (earlier build)
+            userSide: "white",
+        });
+
+        expect(result.summaryCurrent).toBe(true);
+        expect(result.hasCurrentJudgement).toBe(false);
+        expect(result.usesStandIn).toBe(true);
+        expect(result.hasPlayerMarks).toBe(true);
+        expect(result.moves[0]).toMatchObject({
+            engineMark: "??",
+            engineMarkIsStandIn: true,
+            playerMark: null,
+            isKeyMoment: true,
+        });
+        expect(result.moves[1]).toMatchObject({
+            engineMark: null,
+            engineMarkIsStandIn: false,
+            playerMark: "!",
+            isKeyMoment: true, // opponent's player-marked ! is a key moment
+        });
+    });
+
+    test("a current summary with empty judgement [] is a current judgement (never uses stand-in)", () => {
+        const [root, m1] = buildMainline(INITIAL_FEN, ["e2e4"]);
+        m1.nags = [ANNOTATION_INFO["?"].nag];
+        m1.reportMark = ANNOTATION_INFO["?"].nag;
+
+        const result = resolveMainlineJudgements({
+            root,
+            summary: summaryFor(root, []),
+            userSide: null,
+        });
+
+        expect(result.summaryCurrent).toBe(true);
+        expect(result.hasCurrentJudgement).toBe(true);
+        expect(result.usesStandIn).toBe(false);
+        expect(result.moves[0].engineMark).toBeNull();
+        expect(result.moves[0].engineMarkIsStandIn).toBe(false);
+    });
+
+    test.each([
+        { label: "null summary", summary: null },
+        { label: "undefined summary", summary: undefined },
+    ])(
+        "with $label, summary/judgement flags are false, engineMark is null, and player key moments still resolve",
+        ({ summary }) => {
+            const [root, m1, m2] = buildMainline(INITIAL_FEN, ["e2e4", "e7e5"]);
+            m1.nags = [ANNOTATION_INFO["?"].nag];
+            // Even a stray reportMark is not treated as an engine stand-in without a current summary.
+            m2.nags = [ANNOTATION_INFO["??"].nag];
+            m2.reportMark = ANNOTATION_INFO["??"].nag;
+
+            const result = resolveMainlineJudgements({
+                root,
+                summary,
+                userSide: "white",
+            });
+
+            expect(result.summaryCurrent).toBe(false);
+            expect(result.hasCurrentJudgement).toBe(false);
+            expect(result.usesStandIn).toBe(false);
+            expect(result.hasPlayerMarks).toBe(true);
+            expect(result.moves[0]).toMatchObject({
+                engineMark: null,
+                engineMarkIsStandIn: false,
+                playerMark: "?",
+                isKeyMoment: true,
+            });
+            expect(result.moves[1]).toMatchObject({
+                engineMark: null,
+                engineMarkIsStandIn: false,
+                playerMark: null,
+                isKeyMoment: false,
+            });
+        },
+    );
+
+    test.each([
+        {
+            label: "non-integer index",
+            judgement: [{ mainlineIndex: 1.5, mark: "?" }],
+        },
+        {
+            label: "repeated index",
+            judgement: [
+                { mainlineIndex: 1, mark: "?" },
+                { mainlineIndex: 1, mark: "!" },
+            ],
+        },
+        {
+            label: "decreasing index",
+            judgement: [
+                { mainlineIndex: 2, mark: "?" },
+                { mainlineIndex: 1, mark: "!" },
+            ],
+        },
+        {
+            label: "unknown mark",
+            judgement: [
+                { mainlineIndex: 1, mark: "??" },
+                { mainlineIndex: 2, mark: "□" as unknown as BasicAnnotation },
+            ],
+        },
+    ])(
+        "rejects a malformed judgement ($label): hasCurrentJudgement is false and every engineMark is null",
+        ({ judgement }) => {
+            const [root] = buildMainline(INITIAL_FEN, ["e2e4", "e7e5"]);
+            const result = resolveMainlineJudgements({
+                root,
+                summary: summaryFor(root, judgement as ReviewJudgementEntry[]),
+                userSide: null,
+            });
+
+            expect(result.summaryCurrent).toBe(true);
+            expect(result.hasCurrentJudgement).toBe(false);
+            expect(result.usesStandIn).toBe(false);
+            expect(result.moves.map((m) => m.engineMark)).toEqual([null, null]);
+        },
+    );
 });

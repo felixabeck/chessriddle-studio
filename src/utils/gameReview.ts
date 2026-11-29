@@ -3,11 +3,25 @@ import { normalizeMove } from "chessops/chess";
 import { makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import type { ReportPosition, Score, ScoreValue } from "@/bindings";
-import type { BasicAnnotation } from "./annotation";
+import {
+    BASIC_ANNOTATIONS,
+    type BasicAnnotation,
+    isBasicAnnotation,
+    isMistakeAnnotation,
+    MOMENT_ANNOTATIONS,
+    type MomentAnnotation,
+    nagGlyph,
+} from "./annotation";
+import { getMainLine, reportRootFingerprint } from "./chess";
 import { positionFromFen } from "./chessops";
 import { getSideTimeControlFields, type TimeControlField } from "./clock";
 import { getWinChance, judgeReport, normalizeScore, whiteWinChance } from "./score";
-import { type GameHeaders, type TreeNode, treeIteratorMainLine } from "./treeReducer";
+import {
+    type GameHeaders,
+    type ReportSummary,
+    type TreeNode,
+    treeIteratorMainLine,
+} from "./treeReducer";
 
 /**
  * Version of the review derivation rules (`judgeReport`, `classifyMistake`, `buildReviewFacts`,
@@ -86,6 +100,13 @@ export interface ReviewFact {
     kind: MistakeKind | null;
     /** Engine's better line from the position before the move, in SAN. */
     betterLine: string[];
+}
+
+/** One engine move-quality mark from a finished review, persisted in `ReportSummary.judgement`. */
+export interface ReviewJudgementEntry {
+    /** 1-based mainline index (`mainline[mainlineIndex]`). */
+    mainlineIndex: number;
+    mark: BasicAnnotation;
 }
 
 export interface PlayedUciStep {
@@ -272,7 +293,7 @@ export function buildReviewFacts(
     const facts: ReviewFact[] = [];
     for (let i = 1; i < length; i++) {
         const mark = marks[i];
-        if (mark !== "?!" && mark !== "?" && mark !== "??") continue;
+        if (!isMistakeAnnotation(mark)) continue;
         if (facts.length >= MAX_REVIEW_FACTS) break;
 
         const before = positions[i - 1];
@@ -576,5 +597,219 @@ export function getMoveTimeUsage(
         moves,
         showTimeStrip:
             moves.length > 0 && clockedMoves / moves.length >= TIME_STRIP_MIN_CLOCK_FRACTION,
+    };
+}
+
+/** NAG codes of the six move-quality marks (`!`, `?`, `!!`, `??`, `!?`, `?!`) among `nags`. */
+export function moveQualityNagCodes(nags: readonly number[]): number[] {
+    return nags.filter((code) => {
+        const glyph = nagGlyph(code);
+        return glyph !== undefined && isBasicAnnotation(glyph);
+    });
+}
+
+/**
+ * Returns the move-quality mark a game report wrote on `node`, or `null` when the node carries
+ * no report-owned move-quality mark.
+ *
+ * A move-quality mark belongs to the report iff `node.reportMark` names the node's single
+ * move-quality NAG. Any other move-quality mark belongs to the player.
+ */
+export function getReportOwnedMark(
+    node: Pick<TreeNode, "nags" | "reportMark">,
+): BasicAnnotation | null {
+    if (node.reportMark === undefined) return null;
+    const present = moveQualityNagCodes(node.nags);
+    if (present.length !== 1 || present[0] !== node.reportMark) return null;
+    const glyph = nagGlyph(node.reportMark);
+    return glyph && isBasicAnnotation(glyph) ? glyph : null;
+}
+
+/**
+ * Whether `node`'s single move-quality mark is the one a game report wrote (`reportMark` names
+ * the node's one move-quality NAG). Shared by `writeReportMarks` and `resolveMainlineJudgements`.
+ */
+export function isReportOwnedMark(node: Pick<TreeNode, "nags" | "reportMark">): boolean {
+    return getReportOwnedMark(node) !== null;
+}
+
+type KeyMomentMoverRole = "userOrUnknown" | "opponent";
+
+interface KeyMomentRuleRow {
+    engine: ReadonlySet<BasicAnnotation>;
+    player: ReadonlySet<MomentAnnotation>;
+}
+
+/**
+ * F3 key-moment inclusion table, one row per mover role.
+ * Removing `□` from a row (D9's reversal) is a one-row edit here.
+ */
+const KEY_MOMENT_RULES: Record<KeyMomentMoverRole, KeyMomentRuleRow> = {
+    userOrUnknown: {
+        engine: new Set<BasicAnnotation>(BASIC_ANNOTATIONS),
+        player: new Set<MomentAnnotation>(MOMENT_ANNOTATIONS),
+    },
+    opponent: {
+        engine: new Set<BasicAnnotation>(["?", "??"]),
+        player: new Set<MomentAnnotation>(["?", "??", "!", "!!", "□"]),
+    },
+};
+
+export interface MainlineMoveJudgement {
+    /** 1-based mainline index (`mainline[mainlineIndex]`). */
+    mainlineIndex: number;
+    /** Path to this move from `root` (`[0, 0, ...]`, length === `mainlineIndex`). */
+    path: number[];
+    halfMoves: number;
+    /** Mover colour derived from root-anchored `node.halfMoves`, never from `mainlineIndex`. */
+    color: Color;
+    /** True when `userSide` is known and this move was played by the other side. */
+    isOpponent: boolean;
+    /** Engine's mark from a current judgement, or from `reportMark` when `engineMarkIsStandIn` is true. */
+    engineMark: BasicAnnotation | null;
+    /** True when `engineMark` came from `node.reportMark` (earlier build's summary without `judgement`). */
+    engineMarkIsStandIn: boolean;
+    /** Player's own move-quality mark or `□`, excluding a mark the report wrote. */
+    playerMark: MomentAnnotation | null;
+    /** Whether this move qualifies as a key moment under the F3 table. */
+    isKeyMoment: boolean;
+}
+
+export interface MainlineJudgementsResult {
+    /** Whether `summary` exists and matches the current mainline's fingerprint. */
+    summaryCurrent: boolean;
+    /**
+     * Whether a valid `summary.judgement` is active for this mainline (present, possibly `[]`,
+     * and every index strictly increasing within `1..moves.length`).
+     */
+    hasCurrentJudgement: boolean;
+    /**
+     * Whether stand-in mode is active (a current summary from an earlier build without `judgement`,
+     * D2). Set whenever that mode applies, whether or not any node carries a `reportMark`.
+     */
+    usesStandIn: boolean;
+    /** Whether at least one mainline move carries a player's own mark (D5). */
+    hasPlayerMarks: boolean;
+    /** One entry per mainline move in game order (`mainlineIndex` 1..N). */
+    moves: MainlineMoveJudgement[];
+}
+
+export interface ResolveMainlineJudgementsInput {
+    root: TreeNode;
+    summary: Pick<ReportSummary, "fingerprint" | "judgement"> | null | undefined;
+    /** User's colour from `matchUserSide` (never board orientation), or `null` when unknown. */
+    userSide: Color | null;
+}
+
+function buildUsableJudgementMap(
+    judgement: readonly ReviewJudgementEntry[],
+    mainlineLength: number,
+): Map<number, BasicAnnotation> | null {
+    const byIndex = new Map<number, BasicAnnotation>();
+    let previousIndex = 0;
+    for (const entry of judgement) {
+        if (
+            !Number.isInteger(entry.mainlineIndex) ||
+            entry.mainlineIndex <= previousIndex ||
+            entry.mainlineIndex >= mainlineLength ||
+            !isBasicAnnotation(entry.mark)
+        ) {
+            return null;
+        }
+        previousIndex = entry.mainlineIndex;
+        byIndex.set(entry.mainlineIndex, entry.mark);
+    }
+    return byIndex;
+}
+
+function extractPlayerMark(
+    nags: readonly number[],
+    reportOwnedMark: BasicAnnotation | null,
+): MomentAnnotation | null {
+    let hasOnlyMove = false;
+    for (const code of nags) {
+        const glyph = nagGlyph(code);
+        if (!glyph) continue;
+        if (reportOwnedMark === null && isBasicAnnotation(glyph)) {
+            return glyph;
+        }
+        if (glyph === "□") {
+            hasOnlyMove = true;
+        }
+    }
+    return hasOnlyMove ? "□" : null;
+}
+
+/**
+ * Resolves the engine's mark, the player's mark, and key-moment status for every main-line move
+ * (F2, F3). Pure over the tree, the report summary, and the user's side from `matchUserSide`.
+ */
+export function resolveMainlineJudgements({
+    root,
+    summary,
+    userSide,
+}: ResolveMainlineJudgementsInput): MainlineJudgementsResult {
+    const mainline = Array.from(treeIteratorMainLine(root));
+    const summaryCurrent =
+        !!summary && summary.fingerprint === reportRootFingerprint(root.fen, getMainLine(root));
+
+    let engineMarksByIndex: Map<number, BasicAnnotation> | null = null;
+    let hasCurrentJudgement = false;
+    let usesStandIn = false;
+
+    if (summaryCurrent) {
+        if (summary.judgement !== undefined) {
+            engineMarksByIndex = buildUsableJudgementMap(summary.judgement, mainline.length);
+            hasCurrentJudgement = engineMarksByIndex !== null;
+        } else {
+            usesStandIn = true;
+        }
+    }
+
+    const moves: MainlineMoveJudgement[] = [];
+    let hasPlayerMarks = false;
+
+    for (let index = 1; index < mainline.length; index++) {
+        const { node, position } = mainline[index];
+        const color: Color = node.halfMoves % 2 === 1 ? "white" : "black";
+        const isOpponent = userSide !== null && color !== userSide;
+        const reportOwnedMark = getReportOwnedMark(node);
+
+        let engineMark: BasicAnnotation | null = null;
+        let engineMarkIsStandIn = false;
+        if (hasCurrentJudgement && engineMarksByIndex) {
+            engineMark = engineMarksByIndex.get(index) ?? null;
+        } else if (usesStandIn && reportOwnedMark !== null) {
+            engineMark = reportOwnedMark;
+            engineMarkIsStandIn = true;
+        }
+
+        const playerMark = extractPlayerMark(node.nags, reportOwnedMark);
+        if (playerMark !== null) hasPlayerMarks = true;
+
+        const rule = KEY_MOMENT_RULES[isOpponent ? "opponent" : "userOrUnknown"];
+        const isKeyMoment =
+            (engineMark !== null && rule.engine.has(engineMark)) ||
+            (playerMark !== null && rule.player.has(playerMark));
+
+        moves.push({
+            mainlineIndex: index,
+            path: position,
+            halfMoves: node.halfMoves,
+            color,
+            isOpponent,
+            engineMark,
+            engineMarkIsStandIn,
+            playerMark,
+            isKeyMoment,
+        });
+    }
+
+    return {
+        summaryCurrent,
+        hasCurrentJudgement,
+        usesStandIn,
+        hasPlayerMarks,
+        moves,
     };
 }

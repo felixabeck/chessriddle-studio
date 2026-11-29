@@ -644,6 +644,7 @@ test("applyReport writes every evaluation with its depth and records the summary
         missingEvaluations: 0,
         novelty: "notRequested",
         fingerprint: reportRootFingerprint(root.fen, getMainLine(root)),
+        judgement: [],
     });
 });
 

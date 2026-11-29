@@ -4,7 +4,7 @@ import type { NormalizedGame } from "@/bindings";
 import type { RepertoireSnapshot } from "@/state/repertoireIndex";
 import type { ReportGoMode } from "@/state/reportSettings";
 import { reviewFactSchema, scoreSchema } from "@/state/store/tabStorage";
-import { ANNOTATION_INFO, BASIC_ANNOTATIONS, type BasicAnnotation } from "@/utils/annotation";
+import { ANNOTATION_INFO, BASIC_ANNOTATIONS, isMistakeAnnotation } from "@/utils/annotation";
 import {
     type GamePhase,
     getGameStats,
@@ -474,10 +474,6 @@ function emptyMistakesByPhase(): MistakePhaseCounts {
     return { opening: 0, middlegame: 0, endgame: 0 };
 }
 
-function isMistakeMark(mark: BasicAnnotation | null | undefined): boolean {
-    return mark === "?!" || mark === "?" || mark === "??";
-}
-
 function clampAccuracy(value: number | null | undefined): number | null {
     if (typeof value !== "number" || !Number.isFinite(value)) return null;
     if (value < 0) return 0;
@@ -529,7 +525,7 @@ export function buildReviewedGameSummary(params: {
         const mover: Color = node.halfMoves % 2 === 1 ? "white" : "black";
         if (mover !== userSide) continue;
         const mark = derived.marks[index];
-        if (!isMistakeMark(mark)) continue;
+        if (!isMistakeAnnotation(mark)) continue;
         const kind = factByIndex.get(index)?.kind ?? "other";
         mistakesByKind[kind] += 1;
         const phase = phaseForPly(index, stats.phases);

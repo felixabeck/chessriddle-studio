@@ -4,7 +4,7 @@ import { INITIAL_FEN, makeCastlingFen, parseFen } from "chessops/fen";
 import type { NoveltyOutcome, Outcome, ScoresheetLayoutBlock, Score } from "@/bindings";
 import type { CoachSession } from "@/state/coachSession";
 import type { BoundedGoMode } from "@/utils/engines";
-import type { ReviewFact } from "@/utils/gameReview";
+import type { ReviewFact, ReviewJudgementEntry } from "@/utils/gameReview";
 import type { PuzzleSession } from "@/state/puzzleSession";
 import { dropInvalidEpSquare, positionFromFen } from "@/utils/chessops";
 
@@ -571,6 +571,11 @@ export interface ReportSummary {
     fingerprint: string;
     /** Review facts for mainline mistakes (`?!`, `?`, `??`), capped at `MAX_REVIEW_FACTS`. */
     facts?: ReviewFact[];
+    /**
+     * Sparse engine move-quality marks in game order (`[]` when the review found none).
+     * Absent only on summaries from earlier builds or dropped as malformed on read.
+     */
+    judgement?: ReviewJudgementEntry[];
 }
 
 export interface ReportState {

@@ -1,9 +1,10 @@
 import { produce } from "immer";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ReportPosition } from "@/bindings";
-import { ANNOTATION_INFO } from "@/utils/annotation";
+import type { ReportMarksMode } from "@/state/reportSettings";
+import { ANNOTATION_INFO, type BasicAnnotation } from "@/utils/annotation";
 import { getMainLine, reportRootFingerprint } from "@/utils/chess";
-import type { DerivedReport } from "@/utils/gameReview";
+import { type DerivedReport, resolveMainlineJudgements } from "@/utils/gameReview";
 import {
     applyDerivedReport,
     captureReportOwner,
@@ -259,6 +260,7 @@ describe("applyStoredReview", () => {
             missingEvaluations: 0,
             novelty: "notRequested",
             fingerprint,
+            judgement: [{ mainlineIndex: 1, mark: "??" }],
             facts: derived.facts,
         });
 
@@ -501,5 +503,108 @@ describe("onReportOwnerClosed and closeTreeStore listener dispatch", () => {
         expect(second).toHaveBeenCalledTimes(1);
         expect(consoleError).toHaveBeenCalledWith("Report owner close listener failed", boom);
         await expect(waiting).resolves.toBe(false);
+    });
+});
+
+describe("stored judgement in report summary (F1)", () => {
+    const makeDerivedWithMarks = (marks: (BasicAnnotation | null)[]): DerivedReport => ({
+        evaluations: marks.map((_, index) => ({
+            score: { value: { type: "cp", value: 20 - index * 10 }, wdl: null },
+            depth: 12,
+        })),
+        marks,
+        facts: [],
+        missingEvaluations: 0,
+    });
+
+    test.each(["unmarked", "all", "none"] satisfies ReportMarksMode[])(
+        "applying a review with marks mode %s writes the same sparse judgement in game order",
+        (mode) => {
+            const store = makeStore(`judgement-mode-${mode}`, ["e4", "e5", "Nf3", "Nc6"]);
+            // User already marked move 1 with !.
+            store.getState().goToMove([0]);
+            store.getState().setAnnotation("!");
+
+            const { root } = store.getState();
+            const fingerprint = reportRootFingerprint(root.fen, getMainLine(root));
+            const derived = makeDerivedWithMarks([null, "??", null, "?", "!"]);
+
+            expect(
+                store.getState().applyStoredReview(derived, {
+                    fingerprint,
+                    engine: "Stockfish 17",
+                    goMode: { t: "Time", c: 500 },
+                    marks: mode,
+                    createdAt: 42,
+                }),
+            ).toBe(true);
+
+            expect(store.getState().report.summary?.judgement).toEqual([
+                { mainlineIndex: 1, mark: "??" },
+                { mainlineIndex: 3, mark: "?" },
+                { mainlineIndex: 4, mark: "!" },
+            ]);
+        },
+    );
+
+    test("applying a review with no engine marks stores an explicit empty judgement []", () => {
+        const store = makeStore("judgement-empty", ["e4", "e5"]);
+        const { root } = store.getState();
+        const fingerprint = reportRootFingerprint(root.fen, getMainLine(root));
+        const derived = makeDerivedWithMarks([null, null, null]);
+
+        expect(
+            store.getState().applyStoredReview(derived, {
+                fingerprint,
+                engine: "Stockfish 17",
+                goMode: { t: "Time", c: 500 },
+                marks: "none",
+                createdAt: 42,
+            }),
+        ).toBe(true);
+
+        const summary = store.getState().report.summary;
+        expect(summary).toBeDefined();
+        expect(summary && "judgement" in summary).toBe(true);
+        expect(summary?.judgement).toEqual([]);
+        expect(summary && "facts" in summary).toBe(false);
+    });
+
+    test("editing the main line invalidates the summary fingerprint so the judgement is unused", () => {
+        const store = makeStore("judgement-edited", ["e4", "e5"]);
+        const { root } = store.getState();
+        const fingerprint = reportRootFingerprint(root.fen, getMainLine(root));
+        const derived = makeDerivedWithMarks([null, "??", "!"]);
+
+        expect(
+            store.getState().applyStoredReview(derived, {
+                fingerprint,
+                engine: "Stockfish 17",
+                goMode: { t: "Time", c: 500 },
+                marks: "none",
+                createdAt: 42,
+            }),
+        ).toBe(true);
+
+        const beforeEdit = resolveMainlineJudgements({
+            root: store.getState().root,
+            summary: store.getState().report.summary,
+            userSide: null,
+        });
+        expect(beforeEdit.hasCurrentJudgement).toBe(true);
+        expect(beforeEdit.moves.map((m) => m.engineMark)).toEqual(["??", "!"]);
+
+        // Append a move to the main line.
+        store.getState().goToMove([0, 0]);
+        store.getState().makeMove({ payload: "Nf3", mainline: true });
+
+        const afterEdit = resolveMainlineJudgements({
+            root: store.getState().root,
+            summary: store.getState().report.summary,
+            userSide: null,
+        });
+        expect(afterEdit.summaryCurrent).toBe(false);
+        expect(afterEdit.hasCurrentJudgement).toBe(false);
+        expect(afterEdit.moves.map((m) => m.engineMark)).toEqual([null, null, null]);
     });
 });

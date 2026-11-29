@@ -21,7 +21,13 @@ import { boundPuzzleSession } from "@/state/puzzleSession";
 import { reportPersistError } from "@/state/persistError";
 import type { ReportMarksMode } from "@/state/reportSettings";
 import { MAX_CLOCK_SECONDS } from "@/utils/clock";
-import { ANNOTATION_INFO, type Annotation, isBasicAnnotation, nagGlyph } from "@/utils/annotation";
+import {
+    ANNOTATION_INFO,
+    type Annotation,
+    isBasicAnnotation,
+    isMistakeAnnotation,
+    nagGlyph,
+} from "@/utils/annotation";
 import { getMainLine, getPGN, parseStartHeader, reportRootFingerprint } from "@/utils/chess";
 import type { RepertoireMergeResult } from "@/utils/repertoireImport";
 import { isSameMove, positionFromFen } from "@/utils/chessops";
@@ -32,8 +38,11 @@ import type { BoundedGoMode } from "@/utils/engines";
 import {
     deriveReport,
     type DerivedReport,
+    isReportOwnedMark,
     MAX_GENERATED_ANALYSIS_VARIATION_PLIES,
+    moveQualityNagCodes,
     playUciLine,
+    type ReviewJudgementEntry,
 } from "@/utils/gameReview";
 import { playSound } from "@/utils/sound";
 import { replacePgnCommentText } from "@/utils/pgnComment";
@@ -1942,21 +1951,14 @@ export type ApplyDerivedReportRequest = {
     positions?: readonly ReportPosition[];
 };
 
-/** NAG codes of the move-quality marks (`!`, `?`, `!!`, `??`, `!?`, `?!`) among `nags`. */
-function moveQualityCodes(nags: readonly number[]): number[] {
-    return nags.filter((code) => {
-        const glyph = nagGlyph(code);
-        return glyph !== undefined && isBasicAnnotation(glyph);
-    });
-}
-
 /**
  * Writes a report's move-quality marks on the main line, never on the root (index 0).
  *
  * A mark an earlier report wrote is recognised by `reportMark` still naming the move's one
- * move-quality mark. It belongs to the report, so every mode replaces it (or removes it when this
- * report has no mark for the move, or writes none at all). Any other move-quality mark is the
- * user's: `all` replaces it, `unmarked` and `none` leave the move's marks exactly as they are.
+ * move-quality mark (`isReportOwnedMark`). It belongs to the report, so every mode replaces it
+ * (or removes it when this report has no mark for the move, or writes none at all). Any other
+ * move-quality mark is the user's: `all` replaces it, `unmarked` and `none` leave the move's
+ * marks exactly as they are.
  */
 function writeReportMarks(
     mainline: readonly ListNode[],
@@ -1965,9 +1967,8 @@ function writeReportMarks(
 ) {
     mainline.forEach(({ node }, index) => {
         if (index === 0) return;
-        const present = moveQualityCodes(node.nags);
-        const fromReport =
-            node.reportMark !== undefined && present.length === 1 && present[0] === node.reportMark;
+        const present = moveQualityNagCodes(node.nags);
+        const fromReport = isReportOwnedMark(node);
         if (present.length > 0 && !fromReport && mode !== "all") {
             // The user's mark stays. A marker left behind by an edit outside `setAnnotation` goes.
             delete node.reportMark;
@@ -2040,7 +2041,7 @@ export function applyDerivedReport(
         const { positions } = request;
         mainline.forEach((_, index) => {
             const mark = derived.marks[index];
-            if (index === 0 || (mark !== "?!" && mark !== "?" && mark !== "??")) return;
+            if (index === 0 || !isMistakeAnnotation(mark)) return;
             const parent = mainline[index - 1].node;
             const line = positions[index - 1].best[0];
             const [parentPosition] = positionFromFen(parent.fen);
@@ -2055,6 +2056,14 @@ export function applyDerivedReport(
         });
     }
 
+    const judgement: ReviewJudgementEntry[] = [];
+    for (let index = 1; index < derived.marks.length; index++) {
+        const mark = derived.marks[index];
+        if (mark !== null) {
+            judgement.push({ mainlineIndex: index, mark });
+        }
+    }
+
     state.report.summary = {
         engine: request.engine,
         goMode: request.goMode,
@@ -2062,6 +2071,7 @@ export function applyDerivedReport(
         missingEvaluations: derived.missingEvaluations,
         novelty: novelty.kind,
         fingerprint: request.fingerprint,
+        judgement,
         ...(derived.facts.length > 0 ? { facts: derived.facts } : {}),
     };
     return true;

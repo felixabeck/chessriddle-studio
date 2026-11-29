@@ -122,48 +122,57 @@ type AnnotationInfo = {
     nag: number;
 };
 
+const BASIC_ANNOTATION_COLORS: Record<BasicAnnotation, AnnotationHue> = {
+    "!!": "cyan",
+    "!": "teal",
+    "!?": "lime",
+    "?!": "yellow",
+    "?": "orange",
+    "??": "red",
+};
+
 export const ANNOTATION_INFO: Record<Annotation, AnnotationInfo> = {
     "": { name: "None", color: "gray", nag: 0 },
     "!!": {
         group: "basic",
         name: "Brilliant",
         translationKey: "Brilliant",
-        color: "cyan",
+        color: BASIC_ANNOTATION_COLORS["!!"],
         nag: 3,
     },
     "!": {
         group: "basic",
         name: "Good",
         translationKey: "Good",
-        color: "teal",
+        color: BASIC_ANNOTATION_COLORS["!"],
         nag: 1,
     },
     "!?": {
         group: "basic",
         name: "Interesting",
         translationKey: "Interesting",
-        color: "lime",
+        color: BASIC_ANNOTATION_COLORS["!?"],
         nag: 5,
     },
     "?!": {
         group: "basic",
         name: "Dubious",
         translationKey: "Dubious",
-        color: "yellow",
+        color: BASIC_ANNOTATION_COLORS["?!"],
         nag: 6,
     },
     "?": {
         group: "basic",
         name: "Mistake",
         translationKey: "Mistake",
-        color: "orange",
+        color: BASIC_ANNOTATION_COLORS["?"],
         nag: 2,
     },
     "??": {
         group: "basic",
         name: "Blunder",
         translationKey: "Blunder",
-        color: "red",
+        color: BASIC_ANNOTATION_COLORS["??"],
         nag: 4,
     },
     "+-": {
@@ -237,4 +246,29 @@ export type BasicAnnotation = (typeof BASIC_ANNOTATIONS)[number];
 
 export function isBasicAnnotation(annotation: string): annotation is BasicAnnotation {
     return (BASIC_ANNOTATIONS as readonly string[]).includes(annotation);
+}
+
+/** The three mistake move-quality marks (`?!`, `?`, `??`). */
+export const MISTAKE_ANNOTATIONS = ["?!", "?", "??"] as const;
+export type MistakeAnnotation = (typeof MISTAKE_ANNOTATIONS)[number];
+
+export function isMistakeAnnotation(
+    annotation: string | null | undefined,
+): annotation is MistakeAnnotation {
+    return (
+        typeof annotation === "string" &&
+        (MISTAKE_ANNOTATIONS as readonly string[]).includes(annotation)
+    );
+}
+
+/** Move-quality mark or the only-move mark (`□`, NAG 7/8) carried on a key moment. */
+export const MOMENT_ANNOTATIONS = [...BASIC_ANNOTATIONS, "□"] as const;
+export type MomentAnnotation = (typeof MOMENT_ANNOTATIONS)[number];
+
+/**
+ * The hue of a key moment's mark (`BasicAnnotation` or `□`). `□` has no hue of its own in
+ * `ANNOTATION_INFO` and takes `!`'s hue (`teal`).
+ */
+export function momentAnnotationColor(mark: MomentAnnotation): AnnotationHue {
+    return BASIC_ANNOTATION_COLORS[mark === "□" ? "!" : mark];
 }
