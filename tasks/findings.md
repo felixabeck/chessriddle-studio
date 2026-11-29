@@ -31046,3 +31046,16 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 * **Second hosted run:** Test run 46261534368 on 5d6b9d4e0 (ledger row) concluded success; e2e (1/3) 10 m 42 s, e2e (2/3) 10 m 15 s, e2e (3/3) 7 m 34 s; margin 19 m 18 s.
 * **Re-check:** the Proof needs at least three completed master `Test` runs containing 5259655e8 (two recorded above; one more), each with three successful `e2e (n/3)` jobs whose "Running N tests" lines sum to the full suite, every shard under 30 min. Read the next master runs' shard durations (`gh run view <id> --json jobs`), record each run's per-shard durations and the margin (30 min minus the slowest shard), then close. Blocked on `hosted-e2e-shard-runs-pending` until then.
 <!-- ledger-meta {"command":"set-header","effect_lines":4,"effect_sha256":"6645aad121e823b2a770d4ea2e81b9215b57063aa7430494cf69935450e86585","header_sha256":"aa71c264ee7be57da788da2a2a835c2567489cbc2fdb99f6f29dd45e420e666e","header_status":"open","input_sha256":"2b09d3b9204b9afc59f62c4a67f9ccdbdc879c44e354c12cb4301ec45756d167","kind":"mutation-receipt","operation":"2bb17cfe48e14c5141cf30e5084963c3abeebc6be9ef9bd59b44137faede152f","options":{"headers":{"Blocked":"hosted-e2e-shard-runs-pending"},"section":null},"request_id_sha256":null,"results":["f-20261129-05"],"target":"f-20261129-05","v":1} -->
+
+---
+
+## 2026-11-29 — filed through the inbox spool
+
+### verify:app --coach-notebook still expects letter notation after moves are shown with figurines: CN5 and CN8 fail, CN9 to CN15 follow
+
+* **ID:** f-20261129-06 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Defect:** since upstream `6c7418b08` ("feat(notation): show moves with the app language's piece letters") the board and the Notebook show moves with piece figurines in the verify:app profile, but `scripts/verify-app.mjs` still waits for letter SAN: CN8 times out waiting for the takeaway move option "2. Nf3", and CN5 reports "saved lesson card missing formatted move line: 2... ♘c6 3. ♗c4 ♗c5". With the game-note dialog left open after CN8, CN11 then times out on "pinned Coach link", and CN9, CN10 and CN12 to CN15 fail as consequences.
+* **Failure scenario:** run `agent-gate pnpm build` and `pnpm verify:app --coach-notebook` on `origin/master` `fbe4a8bf9`: CN1 to CN4 and CN7 pass; CN5, CN8 to CN15 fail with the messages above (observed 2026-11-29 on both `fbe4a8bf9` and the coach-3 build on top of it, identical messages). The real-app proof of the notebook, game notes and Training flows is unavailable until the expectations follow the notation setting (either pin letter notation in the flow's profile or compare against the figurine form).
+* **Spotted outside diff:** build run coach-3-personal-coach (Coach platform step 3), final verify:app run; its new checks CN16 and CN17 pass.
+* **Proof:** `pnpm verify:app --coach-notebook` passes CN1 to CN17 on a release build.
