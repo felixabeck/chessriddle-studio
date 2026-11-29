@@ -262,6 +262,7 @@
     "Board.Arrange.RightOfTabs": "Po prawej od kart",
     "Board.Arrange.ShowAsArea": "Pokaż {{panel}} jako osobny obszar",
     "Board.Arrange.ShowTabs": "Pokaż karty",
+    "Board.Clock.Estimated": "Szacunkowo: brak zapisanego czasu dla tego ruchu",
     "Board.Clock.MoveTime": "Czas poświęcony na ten ruch",
     "Board.CopyFailed": "Nie udało się skopiować PGN do schowka.",
     "Board.Database.AddColumn": "Dodaj kolumnę",

@@ -262,6 +262,7 @@
     "Board.Arrange.RightOfTabs": "Справа от вкладок",
     "Board.Arrange.ShowAsArea": "Показать «{{panel}}» как отдельную область",
     "Board.Arrange.ShowTabs": "Показать вкладки",
+    "Board.Clock.Estimated": "Оценка: для этого хода время не записано",
     "Board.Clock.MoveTime": "Время, затраченное на этот ход",
     "Board.CopyFailed": "Не удалось скопировать PGN в буфер обмена.",
     "Board.Database.AddColumn": "Добавить столбец",

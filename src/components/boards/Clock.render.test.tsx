@@ -121,3 +121,34 @@ test("the move time and the clock reserve the width of their widest everyday for
   // The sizers are attributes drawn by CSS, never text a reader or a test would see.
   expect(host.textContent).not.toContain("59:59");
 });
+
+test("marks a carried-forward clock as estimated and says so in the tooltip", async () => {
+  const store = createTreeStore();
+  await act(async () => {
+    store.getState().setHeaders({ ...store.getState().headers, time_control: "5400+30" });
+    store.getState().makeMove({ payload: parseUci("e2e4")! });
+    store.getState().setClock(5100);
+    store.getState().makeMove({ payload: parseUci("e7e5")! });
+    store.getState().makeMove({ payload: parseUci("g1f3")! });
+  });
+
+  // White's second move has no time: 1:25:00 from move 1 is carried forward.
+  const white = await renderClock(store, "white", "black");
+  expect(white.textContent).toBe("1:25:00");
+  expect(white.hasAttribute("data-estimated")).toBe(true);
+  expect(white.getAttribute("title")).toBe(
+    "Estimated: no time recorded for this move\n90 min + 30 s per move",
+  );
+  // Black has moved untimed too: its starting time, also marked. No time spent beside either.
+  const black = await renderClock(store, "black", "black");
+  expect(black.textContent).toBe("1:30:00");
+  expect(black.hasAttribute("data-estimated")).toBe(true);
+  expect(host.querySelector("[aria-label^='Time spent']")).toBeNull();
+
+  // A recorded reading is not marked.
+  await act(async () => store.getState().setClock(5000));
+  const recorded = await renderClock(store, "white", "black");
+  expect(recorded.textContent).toBe("1:23:20");
+  expect(recorded.hasAttribute("data-estimated")).toBe(false);
+  expect(recorded.getAttribute("title")).toBe("90 min + 30 s per move");
+});

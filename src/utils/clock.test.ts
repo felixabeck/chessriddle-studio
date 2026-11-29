@@ -13,7 +13,7 @@ import {
     parseTimeControl,
     resolveTimeControl,
 } from "./clock";
-import { createNode, defaultTree, type GameHeaders } from "./treeReducer";
+import { createNode, defaultTree, type GameHeaders, type TreeNode } from "./treeReducer";
 
 function clockAfterE4(
     headers: Partial<GameHeaders>,
@@ -164,6 +164,62 @@ describe("getClockInfo", () => {
     });
 });
 
+type BuiltLine = { tree: ReturnType<typeof defaultTree>; nodes: { node: TreeNode; pos: Chess }[] };
+
+function infoAt(
+    built: BuiltLine,
+    ply: number,
+    headers: Partial<GameHeaders> = { time_control: "120+1" },
+    liveTimes: { whiteTime?: number; blackTime?: number } = {},
+) {
+    const { node, pos } = built.nodes[ply - 1];
+    return getClockInfo({
+        headers: { ...built.tree.headers, ...headers },
+        root: built.tree.root,
+        currentClock: node.clock,
+        pos,
+        position: Array(ply).fill(0),
+        ...liveTimes,
+    });
+}
+
+function playStandardMoves(count: number, clocks: (number | undefined)[], startFen?: string) {
+    const tree = defaultTree(startFen);
+    const pos = startFen ? Chess.fromSetup(parseFen(startFen).unwrap()).unwrap() : Chess.default();
+    let parent = tree.root;
+    const nodes: BuiltLine["nodes"] = [];
+    for (let i = 0; i < count; i++) {
+        const dests = pos.allDests();
+        let chosen: ReturnType<typeof parseUci> | undefined;
+        for (const [from, targets] of dests) {
+            for (const to of targets) {
+                chosen = { from, to };
+                break;
+            }
+            if (chosen) break;
+        }
+        if (!chosen) break;
+        // Repeat knight moves to avoid stalemate/checkmate across 80+ plies.
+        const knight =
+            pos.turn === "white" ? (i % 4 === 0 ? "g1f3" : "f3g1") : i % 4 === 1 ? "g8f6" : "f6g8";
+        const move = parseUci(knight)!;
+        const legalMove = pos.isLegal(move) ? move : chosen;
+        const san = knight;
+        pos.play(legalMove);
+        const node = createNode({
+            fen: makeFen(pos.toSetup()),
+            move: legalMove,
+            san,
+            halfMoves: parent.halfMoves + 1,
+            clock: clocks[i],
+        });
+        parent.children.push(node);
+        parent = node;
+        nodes.push({ node, pos: pos.clone() });
+    }
+    return { tree, nodes };
+}
+
 describe("move time spent", () => {
     // The first plies of a real 2+1 chess.com game: b3 1:59.9, d5 1:59.2, Bb2 2:00.8, Nf6 1:59.4.
     const plies: [string, number][] = [
@@ -192,21 +248,6 @@ describe("move time spent", () => {
             return { node, pos: pos.clone() };
         });
         return { tree, nodes };
-    }
-
-    function infoAt(
-        built: ReturnType<typeof line>,
-        ply: number,
-        headers: Partial<GameHeaders> = { time_control: "120+1" },
-    ) {
-        const { node, pos } = built.nodes[ply - 1];
-        return getClockInfo({
-            headers: { ...built.tree.headers, ...headers },
-            root: built.tree.root,
-            currentClock: node.clock,
-            pos,
-            position: Array(ply).fill(0),
-        });
     }
 
     test.each([
@@ -281,51 +322,6 @@ describe("move time spent", () => {
         expect(at(3).black.spent).toBe(2);
     });
 
-    function playStandardMoves(count: number, clocks: (number | undefined)[], startFen?: string) {
-        const tree = defaultTree(startFen);
-        const pos = startFen
-            ? Chess.fromSetup(parseFen(startFen).unwrap()).unwrap()
-            : Chess.default();
-        let parent = tree.root;
-        const nodes: { node: ReturnType<typeof createNode>; pos: Chess }[] = [];
-        for (let i = 0; i < count; i++) {
-            const dests = pos.allDests();
-            let chosen: ReturnType<typeof parseUci> | undefined;
-            for (const [from, targets] of dests) {
-                for (const to of targets) {
-                    chosen = { from, to };
-                    break;
-                }
-                if (chosen) break;
-            }
-            if (!chosen) break;
-            // Repeat knight moves to avoid stalemate/checkmate across 80+ plies.
-            const knight =
-                pos.turn === "white"
-                    ? i % 4 === 0
-                        ? "g1f3"
-                        : "f3g1"
-                    : i % 4 === 1
-                      ? "g8f6"
-                      : "f6g8";
-            const move = parseUci(knight)!;
-            const legalMove = pos.isLegal(move) ? move : chosen;
-            const san = knight;
-            pos.play(legalMove);
-            const node = createNode({
-                fen: makeFen(pos.toSetup()),
-                move: legalMove,
-                san,
-                halfMoves: parent.halfMoves + 1,
-                clock: clocks[i],
-            });
-            parent.children.push(node);
-            parent = node;
-            nodes.push({ node, pos: pos.clone() });
-        }
-        return { tree, nodes };
-    }
-
     test("adds the next-period bonus on completing move 40 and uses period 2 afterwards", () => {
         const clocks = Array<number | undefined>(82).fill(undefined);
         // White move 39 (ply 77), White move 40 (ply 79), White move 41 (ply 81).
@@ -355,6 +351,147 @@ describe("move time spent", () => {
         expect(infoAt(built, 2, headers).white.spent).toBe(5400 + 30 + 1800 - 2980);
         expect(infoAt(built, 3, headers).black.spent).toBe(1000 + 30 + 1800 - 2750);
         expect(infoAt(built, 4, headers).white.spent).toBe(2980 + 10 - 2950);
+    });
+});
+
+describe("carried-forward clocks", () => {
+    const scoresheetControl = { time_control: "5400+30" };
+    // A scoresheet where only some moves carry a time (milliseconds, like createNode takes them).
+    const sheet = (clocks: (number | undefined)[]) => playStandardMoves(clocks.length, clocks);
+    const at = (built: BuiltLine, ply: number, headers: Partial<GameHeaders> = scoresheetControl) =>
+        infoAt(built, ply, headers);
+
+    test("carries each side's last recorded clock across untimed moves, marked estimated", () => {
+        // White 85, Black 84, then both sides untimed for two moves.
+        const built = sheet([5_100_000, 5_040_000, undefined, undefined, undefined, undefined]);
+        expect(at(built, 3).white).toEqual({ value: 5100, estimated: true });
+        expect(at(built, 3).black).toEqual({ value: 5040 });
+        expect(at(built, 6).white).toEqual({ value: 5100, estimated: true });
+        expect(at(built, 6).black).toEqual({ value: 5040, estimated: true });
+    });
+
+    test("shows the starting time, held steady, before a side's first recorded clock", () => {
+        const built = sheet([undefined, undefined, undefined, undefined, 5_000_000]);
+        // White has moved untimed: the start, estimated. Black has not moved: the exact start.
+        expect(at(built, 1).white).toEqual({ value: 5400, estimated: true });
+        expect(at(built, 1).black).toEqual({ value: 5400 });
+        // No increment is added for the assumed instant moves.
+        expect(at(built, 4).white).toEqual({ value: 5400, estimated: true });
+        expect(at(built, 4).black).toEqual({ value: 5400, estimated: true });
+        expect(at(built, 5).white).toEqual({ value: 5000 });
+    });
+
+    test("shows nothing before the first recorded clock without a time control", () => {
+        const built = sheet([undefined, undefined, 5_000_000, undefined, undefined]);
+        expect(at(built, 2, {}).white).toEqual({ value: undefined });
+        expect(at(built, 2, {}).black).toEqual({ value: undefined });
+        expect(at(built, 4, {}).white).toEqual({ value: 5000 });
+        expect(at(built, 4, {}).black).toEqual({ value: undefined });
+        expect(at(built, 5, {}).white).toEqual({ value: 5000, estimated: true });
+    });
+
+    test("estimates nothing in a game that names its control but records no clock", () => {
+        const built = sheet([undefined, undefined, undefined]);
+        expect(at(built, 3).white).toEqual({ value: undefined });
+        expect(at(built, 3).black).toEqual({ value: undefined });
+        // After ply 1 both still show the starting time, as before estimates existed.
+        expect(at(built, 1).black).toEqual({ value: 5400 });
+        expect(at(built, 1).white).toEqual({ value: 5400 });
+        expect(at(built, 2).white).toEqual({ value: undefined });
+    });
+
+    test("never reports a time spent on a carried-forward move", () => {
+        const built = sheet([5_100_000, 5_040_000, undefined, 5_000_000]);
+        expect(at(built, 3).white).not.toHaveProperty("spent");
+        // Black's 5000 is recorded, so its move time stays: 5040 + 30 - 5000.
+        expect(at(built, 4).black).toEqual({ value: 5000, spent: 70 });
+        expect(at(built, 4).white).toEqual({ value: 5100, estimated: true });
+    });
+
+    test("carries nothing into a side line, at its first move or later in it", () => {
+        // White 85 and Black 84 on move 1, White 83:20 on move 2; then an untimed variation
+        // 2. Nc3 Nc6 instead of 2. Ng1, which would otherwise carry White's 85 and Black's 84.
+        const built = sheet([5_100_000, 5_040_000, 5_000_000]);
+        const pos = built.nodes[1].pos.clone();
+        const variation = ["b1c3", "b8c6"].map((uci, i) => {
+            const move = parseUci(uci)!;
+            pos.play(move);
+            return {
+                pos: pos.clone(),
+                node: createNode({ fen: makeFen(pos.toSetup()), move, san: uci, halfMoves: 3 + i }),
+            };
+        });
+        built.nodes[1].node.children.push(variation[0].node);
+        variation[0].node.children.push(variation[1].node);
+        const info = (index: number, position: number[]) =>
+            getClockInfo({
+                headers: { ...built.tree.headers, ...scoresheetControl },
+                root: built.tree.root,
+                currentClock: undefined,
+                pos: variation[index].pos,
+                position,
+            });
+
+        const first = info(0, [0, 0, 1]);
+        expect(first.white).toEqual({ value: undefined });
+        // Black's clock is the recorded reading on the branch point, not an estimate.
+        expect(first.black).toEqual({ value: 5040 });
+        const later = info(1, [0, 0, 1, 0]);
+        expect(later.white).toEqual({ value: undefined });
+        expect(later.black).toEqual({ value: undefined });
+    });
+
+    test("carries the latest recorded clock, not the first", () => {
+        const built = sheet([5_100_000, 5_040_000, 5_000_000, 4_900_000, undefined]);
+        expect(at(built, 5).white).toEqual({ value: 5000, estimated: true });
+    });
+
+    test("a clock recorded only in a side line enables no main-line estimate", () => {
+        const built = sheet([undefined, undefined, undefined]);
+        // A timed copy of Black's reply, as a variation (node clocks are in seconds).
+        built.nodes[0].node.children.push({ ...built.nodes[1].node, clock: 5000, children: [] });
+        expect(at(built, 3).white).toEqual({ value: undefined });
+    });
+
+    test("a live clock replaces an estimate and is never marked estimated", () => {
+        const built = sheet([5_100_000, 5_040_000, undefined]);
+        const info = infoAt(built, 3, scoresheetControl, { whiteTime: 4_000_000 });
+        expect(info.white).toEqual({ value: 4000 });
+    });
+
+    test.each([
+        { position: [], expected: 5400 },
+        { position: [0], expected: 5400 },
+        { position: [0, 0], expected: undefined },
+    ])(
+        "without a readable position shows the start only up to ply 1: $position",
+        ({ position, expected }) => {
+            const built = sheet([5_100_000, 5_040_000]);
+            const info = getClockInfo({
+                headers: { ...built.tree.headers, ...scoresheetControl },
+                root: built.tree.root,
+                currentClock: undefined,
+                pos: null,
+                position,
+            });
+            expect(info.white).toEqual({ value: expected });
+            expect(info.black).toEqual({ value: expected });
+        },
+    );
+
+    test("without a readable position a live clock still shows, in seconds", () => {
+        const built = sheet([]);
+        const info = getClockInfo({
+            headers: built.tree.headers,
+            root: built.tree.root,
+            currentClock: undefined,
+            pos: null,
+            position: [],
+            whiteTime: 60_000,
+            blackTime: 90_000,
+        });
+        expect(info.white).toEqual({ value: 60 });
+        expect(info.black).toEqual({ value: 90 });
     });
 });
 

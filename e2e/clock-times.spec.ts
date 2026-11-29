@@ -1,3 +1,4 @@
+import type { Locator, Page } from "@playwright/test";
 import type { NormalizedGame, Token } from "../src/bindings/generated";
 import {
     expect,
@@ -5,6 +6,7 @@ import {
     filesWorkspaceFixture,
     gameOpeningCommands,
     gameOpeningFixture,
+    type MockScenario,
     pgnFileCommands,
     scrollbarFreeScreenshot,
     selectFilesTreeRow,
@@ -26,10 +28,8 @@ const clockGameTokens: Token[] = [
     { type: "Outcome", value: "*" },
 ];
 
-test("Annotate clock entry shows board clocks without a tag and Info preset updates plain words and tooltips", async ({
-    page,
-    mockScenario,
-}) => {
+/** Opens the three-move clock game from the Library, without any recorded clock. */
+async function openClockGame(page: Page, mockScenario: (scenario: MockScenario) => Promise<void>) {
     await mockScenario({
         commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], {
             ...pgnFileCommands,
@@ -64,6 +64,16 @@ test("Annotate clock entry shows board clocks without a tag and Info preset upda
     await selectFilesTreeRow(page, filesWorkspaceFixture.pgnFile.name);
     await page.getByRole("button", { name: "Open game", exact: true }).click();
     await expect(page).toHaveURL("/");
+}
+
+/** The clock pill in one board bar, the hidden one included. */
+const clockPill = (bar: Locator) => bar.locator('[class*="whiteClock"], [class*="blackClock"]');
+
+test("Annotate clock entry shows board clocks without a tag and Info preset updates plain words and tooltips", async ({
+    page,
+    mockScenario,
+}) => {
+    await openClockGame(page, mockScenario);
 
     const notation = page.locator("#bottomRight");
     await page.getByRole("tab", { name: "Annotate", exact: true }).click();
@@ -94,8 +104,6 @@ test("Annotate clock entry shows board clocks without a tag and Info preset upda
     const bottomBar = page.locator('[data-board-bar="below"]');
     await topBar.getByRole("button", { name: /^Flip Board/ }).click();
     const more = topBar.getByRole("button", { name: "More actions", exact: true });
-    const clockIn = (bar: typeof topBar) =>
-        bar.locator('[class*="whiteClock"], [class*="blackClock"]');
     const positions = [];
     for (const move of ["e4", "e5", "♘f3"]) {
         await notation.getByRole("button", { name: move, exact: true }).click();
@@ -104,8 +112,8 @@ test("Annotate clock entry shows board clocks without a tag and Info preset upda
         else await expect(topBar.getByText("02:00")).toHaveCount(0);
         const [button, topClock, bottomClock] = await Promise.all([
             more.boundingBox(),
-            clockIn(topBar).boundingBox(),
-            clockIn(bottomBar).boundingBox(),
+            clockPill(topBar).boundingBox(),
+            clockPill(bottomBar).boundingBox(),
         ]);
         positions.push({ button: button!.x, clockRight: topClock!.x + topClock!.width });
         // Both pills keep one fixed width whatever they show, the hidden one included.
@@ -160,6 +168,59 @@ test("Annotate clock entry shows board clocks without a tag and Info preset upda
     await expect(topRight).toHaveScreenshot("clock-times-info-custom.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("a move without a recorded time carries the last clock forward, marked as an estimate", async ({
+    page,
+    mockScenario,
+}) => {
+    await openClockGame(page, mockScenario);
+
+    // Only White's first move gets a time; e5 and Nf3 stay untimed.
+    const notation = page.locator("#bottomRight");
+    await page.getByRole("tab", { name: "Annotate", exact: true }).click();
+    await notation.getByRole("button", { name: "e4", exact: true }).click();
+    await page.getByLabel("Clock", { exact: true }).click();
+    await page.keyboard.type("86");
+    await page.keyboard.press("Enter");
+
+    const whiteBar = page.locator('[data-board-bar="below"]');
+    const blackBar = page.locator('[data-board-bar="above"]');
+
+    await notation.getByRole("button", { name: "♘f3", exact: true }).click();
+    // White's 1:26:00 is carried to Nf3 and marked; Black has no time and no control: hidden.
+    await expect(clockPill(whiteBar)).toHaveText("1:26:00");
+    await expect(clockPill(whiteBar)).toHaveAttribute("data-estimated", "true");
+    await expect(clockPill(whiteBar)).toHaveAttribute(
+        "title",
+        "Estimated: no time recorded for this move",
+    );
+    await expect(clockPill(blackBar)).toBeHidden();
+    await expect(whiteBar.getByLabel(/^Time spent on this move/)).toHaveCount(0);
+
+    // With a time control Black's untimed moves show its starting time, also marked.
+    await page.getByRole("tab", { name: "Info", exact: true }).click();
+    await page.getByRole("textbox", { name: "Time control", exact: true }).click();
+    await page.getByRole("option", { name: "90 min + 30 s per move", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(clockPill(blackBar)).toHaveText("1:30:00");
+    await expect(clockPill(blackBar)).toHaveAttribute("data-estimated", "true");
+
+    // The recorded reading on e4 is not marked.
+    await notation.getByRole("button", { name: "e4", exact: true }).click();
+    await expect(clockPill(whiteBar)).toHaveText("1:26:00");
+    await expect(clockPill(whiteBar)).not.toHaveAttribute("data-estimated");
+    await notation.getByRole("button", { name: "♘f3", exact: true }).click();
+
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    for (const [bar, name] of [
+        [whiteBar, "clock-times-estimated-white.png"],
+        [blackBar, "clock-times-estimated-black.png"],
+    ] as const) {
+        await expect(clockPill(bar)).toHaveScreenshot(name);
+    }
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 

@@ -19,6 +19,15 @@
   box-shadow: inset 0 0 0 1.5px var(--cf-primary);
 }
 
+/* A carried-forward clock, not a recorded reading: italic digits and a 1px dashed frame 3px inside
+   the pill. Colours stay fully opaque so the digits keep 4.5:1 (DESIGN.md rules out reduced
+   opacity), and the frame sits inside the turn ring without changing the pill's size. */
+.clock[data-estimated] {
+  font-style: italic;
+  outline: 1px dashed currentColor;
+  outline-offset: -3px;
+}
+
 /* The visible text and two invisible sizer strings (data-sizer-a/-b) share one grid cell, so the
    slot is as wide as the widest of them and keeps that width while the text changes between
    moves. The text stays in flow: a rarer, wider value grows the slot instead of overlapping its

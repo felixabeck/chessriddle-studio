@@ -38,7 +38,11 @@ function Clock({
     blackTime,
   });
 
-  const { value: clock, spent } = match(color)
+  const {
+    value: clock,
+    spent,
+    estimated,
+  } = match(color)
     .with("white", () => white)
     .with("black", () => black)
     .exhaustive();
@@ -47,7 +51,10 @@ function Clock({
   const spentText = spent === undefined ? undefined : moveTime(spent);
   const clockText = clock === undefined ? "0:00" : formatClock(clock);
   const resolvedControl = resolveTimeControl(headers, color);
-  const clockTitle = resolvedControl ? formatTimeControl(resolvedControl, t) : undefined;
+  const controlText = resolvedControl ? formatTimeControl(resolvedControl, t) : undefined;
+  const clockTitle = estimated
+    ? [t("Board.Clock.Estimated"), controlText].filter(Boolean).join("\n")
+    : controlText;
 
   return (
     <Group gap={6} wrap="nowrap" align="center">
@@ -74,6 +81,7 @@ function Clock({
         className={`${classes.clock} ${color === "black" ? classes.blackClock : classes.whiteClock}`}
         title={clockTitle}
         data-active={turn === color || undefined}
+        data-estimated={estimated || undefined}
         styles={{
           root: {
             visibility: clock === undefined ? "hidden" : "visible",

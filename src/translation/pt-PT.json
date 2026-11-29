@@ -262,6 +262,7 @@
     "Board.Arrange.RightOfTabs": "À direita dos separadores",
     "Board.Arrange.ShowAsArea": "Mostrar {{panel}} como área própria",
     "Board.Arrange.ShowTabs": "Mostrar os separadores",
+    "Board.Clock.Estimated": "Estimado: não há tempo registado para este lance",
     "Board.Clock.MoveTime": "Tempo gasto neste lance",
     "Board.CopyFailed": "Não foi possível copiar o PGN para a área de transferência.",
     "Board.Database.AddColumn": "Adicionar coluna",
