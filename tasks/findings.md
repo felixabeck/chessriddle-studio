@@ -30941,3 +30941,16 @@ Fixed in 3f77d25c0 together with f-20261128-17 (same defect, same run 4618356625
 
 Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select + autosize Textarea each), so the work cannot shrink without losing what it checks; it now has an explicit 15_000 timeout with the measured duration in a comment, following src/utils/repertoireImport.test.ts:317. Proof: vitest run src/components/coach/GameNoteDialog.test.tsx 26/26 green (the test 1217 ms alone); lenses review-correctness, review-root-cause and review-tests (agy) APPROVED. The next CI frontend job is the remote confirmation. Rejected: raising the global testTimeout, which would hide genuinely hanging tests everywhere.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"8e7b170a18e16ed51d7b9c0c0fdc983fc33c1c4d9ff5d99691dd7ac863fc7f83","header_sha256":"8e9bf7c4ec396c06e26276daf2ddee7647507b29e0f34502c6a05b3fc4b767c8","header_status":"handled","input_sha256":"32da91a12e05b23bb0909d3d1c6a5b949ffa2ad1cbe0a4abd923359dec294cde","kind":"mutation-receipt","operation":"b61b5667d1f4506f4fb560f3784dc89797ec366c994d4f6790af45c75b42d4c5","options":{"section":null},"request_id_sha256":null,"results":["f-20261129-04"],"target":"f-20261129-04","v":1} -->
+
+---
+
+## 2026-11-29 — filed through the inbox spool
+
+### Two library-sync worker tests time out on a 5-second wall-clock wait when the whole native suite runs under load
+
+* **ID:** f-20261129-01 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Spotted outside diff:** observed by build run coach-2c-training (phase 1 proof after fix round 1, 2026-11-29, worktree `coach-2c-training`) while running the whole `cargo test --manifest-path src-tauri/Cargo.toml --locked --bins` suite; the diff does not touch `src-tauri/src/library_sync/**`.
+* **Failure scenario:** `library_sync::worker::tests::database_on_mode_unselected_in_cap_is_not_exported_until_reselected` and `library_sync::worker::tests::database_busy_during_scan_stays_pending_then_uploads_at_same_revision_after_clear` both panicked at `src-tauri/src/library_sync/worker.rs:2715` with "timed out waiting for state" (last snapshots `Syncing { done: 0, total: 1 }` with "Personal" still `Uploading`, and `Syncing { done: 1, total: 1 }` with "Busy DB" still `Pending`). The full suite reported 4273 passed, 2 failed. The helper `wait_for_state_for` polls the owner's snapshot against `Instant::now()` with a 5-second deadline (`wait_for_state`, `:2700`), so the outcome depends on how fast the machine schedules the worker while about 4,300 other tests run. Run alone a minute later, `cargo test --bins -- library_sync::worker::tests` passed 41 of 41 in 3.8 s. The same suite on the same machine passed in full 30 minutes earlier (4275 passed).
+* **Expected:** the worker tests must not depend on wall-clock time: drive the worker to the awaited state through an explicit signal (a state-change notification or channel from the owner, or a paused Tokio clock with `tokio::time::advance`) instead of a 5-second real deadline, so a loaded machine or CI runner cannot turn them red.
+* **Open question:** none — a test-only change. A red native suite blocks build phase proofs, the push gate's related-tests lane and CI's rust jobs.
