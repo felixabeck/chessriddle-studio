@@ -53,7 +53,7 @@ const answer: AssistantTurnUpdate = {
 
 const commands: NonNullable<MockScenario["commands"]> = {
     coach_available: { result: true },
-    coach_has_connection: { result: true },
+    coach_connection_handles: { result: ["conn-1"] },
     coach_connections: { result: [connection] },
     coach_models: { result: models },
     // The native reply arrives long after the turn's own events ended it.

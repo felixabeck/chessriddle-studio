@@ -655,6 +655,14 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             keywords: ["coach", "ai", "engine"],
             shown: facts.coachEnabled,
         },
+        {
+            id: "coach-personal",
+            category: "coach",
+            title: t("Settings.Coach.PersonalCoach"),
+            description: t("Settings.Coach.PersonalCoach.Desc"),
+            keywords: ["coach", "personal", "ai", "notebook", "privacy", "memory"],
+            shown: facts.coachEnabled,
+        },
         // Advanced
         {
             id: "restore-open-tabs",

@@ -2156,12 +2156,17 @@ test("Coach Notebook Coach's notes tab shows Coach notes with mark, change list,
     assertNoHorizontalOverflow,
 }, testInfo) => {
     await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
-    if (testInfo.project.name === "coach-page-dim") {
-        await page.addInitScript(() => {
-            localStorage.setItem("mantine-color-scheme-value", "dark");
-            localStorage.setItem("theme-variant", JSON.stringify("dim"));
-        });
-    }
+    await page.addInitScript(
+        ({ isDim }) => {
+            if (isDim) {
+                localStorage.setItem("mantine-color-scheme-value", "dark");
+                localStorage.setItem("theme-variant", JSON.stringify("dim"));
+            }
+            // Keep the Phase 1 Coach's notes snapshots focused on the Notebook view without the Phase 2 intro card.
+            localStorage.setItem("personal-coach-intro-dismissed", JSON.stringify(true));
+        },
+        { isDim: testInfo.project.name === "coach-page-dim" },
+    );
 
     const coachNotes = [
         {
@@ -2278,6 +2283,324 @@ test("Coach Notebook Coach's notes tab shows Coach notes with mark, change list,
     await assertAccessible();
 
     await expect(page).toHaveScreenshot("coach-notebook-coach-notes.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});
+
+test("Personal Coach introduction card is shown when Coach is available and personal coach is off", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    await mockScenario({
+        commands: {
+            coach_available: { result: true },
+            coach_connection_handles: { result: ["conn-1"] },
+            coach_connections: {
+                result: [
+                    {
+                        handle: "conn-1",
+                        kind: "api",
+                        label: "OpenAI",
+                        address: "https://api.openai.com/v1",
+                        hasKey: true,
+                        status: "ready",
+                    },
+                ],
+            },
+            coach_models: {
+                result: {
+                    models: [
+                        {
+                            id: "gpt-test",
+                            name: "GPT Test",
+                            effortLevels: [],
+                            defaultEffort: null,
+                            supportsTools: true,
+                        },
+                    ],
+                    truncated: false,
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach");
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    await expect(page.getByTestId("coach-intro-card")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ask the Coach" })).toHaveCount(0);
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-personal-intro.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});
+
+test("Personal Coach dock, header button, switch, scripted turn, page persistence, and analysis tab hiding", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await page.addInitScript(
+        ({ isDim }) => {
+            if (isDim) {
+                localStorage.setItem("mantine-color-scheme-value", "dark");
+                localStorage.setItem("theme-variant", JSON.stringify("dim"));
+            }
+            localStorage.setItem(
+                "own-games-identity",
+                JSON.stringify({
+                    names: ["Felix"],
+                    sources: [{ kind: "database", fileName: "my-games.db3" }],
+                }),
+            );
+            localStorage.setItem("personal-coach-notice-accepted", JSON.stringify(["conn-1"]));
+            localStorage.setItem(
+                "coach-selection",
+                JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+            );
+        },
+        { isDim: testInfo.project.name === "coach-page-dim" },
+    );
+
+    const isNarrow =
+        testInfo.project.name === "coach-page-320" || testInfo.project.name === "coach-page-scaled";
+    const rows = sampleReviewedRows();
+
+    await mockScenario({
+        commands: {
+            review_cache_query_reviewed_window: {
+                result: { rows, cut: false },
+            },
+            coach_available: { result: true },
+            coach_connection_handles: { result: ["conn-1"] },
+            coach_connections: {
+                result: [
+                    {
+                        handle: "conn-1",
+                        kind: "api",
+                        label: "OpenAI",
+                        address: "https://api.openai.com/v1",
+                        hasKey: true,
+                        status: "ready",
+                    },
+                ],
+            },
+            coach_models: {
+                result: {
+                    models: [
+                        {
+                            id: "gpt-test",
+                            name: "GPT Test",
+                            effortLevels: [],
+                            defaultEffort: null,
+                            supportsTools: true,
+                        },
+                    ],
+                    truncated: false,
+                },
+            },
+            personal_turn: {
+                result: {
+                    type: "completed",
+                    text: "Focus on your rook endgames this week and keep daily tactics steady.",
+                },
+                delay: 400,
+            },
+        },
+    });
+
+    await page.goto("/coach");
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    const askCoachBtn = page.getByRole("button", { name: "Ask the Coach" });
+    await expect(askCoachBtn).toBeVisible();
+    await askCoachBtn.click();
+
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute("data-mode", "coach");
+    await expect(page.getByTestId("dock-mode-switch")).toBeVisible();
+    if (isNarrow) {
+        await expect(panel).toHaveAttribute("data-overlay", "true");
+    } else {
+        await expect(panel).not.toHaveAttribute("data-overlay", "true");
+    }
+
+    // Scripted turn: send a question, stream activity & text events, settle on command answer.
+    const composer = panel.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("What should I focus on this week?");
+    await composer.press("Enter");
+
+    let turnId: string | undefined;
+    await expect
+        .poll(async () => {
+            const call = await page.evaluate(() =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .find(({ command }) => command === "personal_turn"),
+            );
+            turnId = (call?.args as { id?: string } | undefined)?.id;
+            return turnId;
+        })
+        .toBeTruthy();
+
+    await emitTauriEvent("personal-turn-event", {
+        turn: turnId!,
+        update: { type: "activity", source: "lookingUp", text: "endgames" },
+    });
+    await emitTauriEvent("personal-turn-event", {
+        turn: turnId!,
+        update: {
+            type: "text",
+            delta: "Focus on your rook endgames this week and keep daily tactics steady.",
+        },
+    });
+
+    await expect(panel.getByTestId("personal-coach-answer")).toContainText(
+        "Focus on your rook endgames this week",
+    );
+
+    // Populated Insights with numbers beside the dock.
+    await expect(page.getByTestId("coach-insights-metrics")).toContainText(
+        "Based on 30 reviewed games",
+    );
+
+    // Click the Coach | Assistant mode switch to Assistant and back to Coach.
+    const modeSwitch = page.getByTestId("dock-mode-switch");
+    await modeSwitch.getByRole("tab", { name: "Assistant", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-mode", "assistant");
+    await modeSwitch.getByRole("tab", { name: "Coach", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-mode", "coach");
+    await expect(panel.getByTestId("personal-coach-answer")).toContainText(
+        "Focus on your rook endgames this week",
+    );
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-personal-dock-games.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Switch to Notebook section, leave /coach and come back, then open an analysis tab.
+    if (!isNarrow) {
+        await page.getByTestId("coach-section-switch").getByText("Notebook").click();
+        await expect(panel).toBeVisible();
+        await expect(panel.getByTestId("personal-coach-answer")).toContainText(
+            "Focus on your rook endgames this week",
+        );
+
+        await page.mouse.move(10, 10);
+        await waitForTransitionsSettled(page);
+        await assertNoHorizontalOverflow();
+        await assertAccessible();
+
+        await expect(page).toHaveScreenshot("coach-personal-dock-notebook.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+
+        // Leave /coach for /library and return: dock and scripted conversation stay intact.
+        const nav = page.getByRole("navigation");
+        await nav.getByRole("link", { name: "Library", exact: true }).click();
+        await expect(page).toHaveURL(/\/library$/);
+        await expect(panel).toBeVisible();
+        await expect(panel.getByTestId("personal-coach-answer")).toContainText(
+            "Focus on your rook endgames this week",
+        );
+
+        await nav.getByRole("link", { name: "Coach", exact: true }).click();
+        await expect(page).toHaveURL(/\/coach/);
+        await expect(panel).toBeVisible();
+        await expect(panel.getByTestId("personal-coach-answer")).toContainText(
+            "Focus on your rook endgames this week",
+        );
+
+        // Open an analysis tab: Coach dock hides while open, and "Ask the Coach" selects the board's Coach panel.
+        await page.getByRole("button", { name: "New Tab", exact: true }).click();
+        await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+        await expect(page.locator("cg-board")).toBeVisible();
+        await expect(panel).toBeHidden();
+        await askCoachBtn.click();
+        await expect(panel).toBeHidden();
+        await expect(page.getByRole("tab", { name: "Coach", exact: true })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+    }
+});
+
+test("Settings AI category renders Personal coach row with connection switch", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name !== "coach-page" && testInfo.project.name !== "coach-page-320") {
+        return;
+    }
+
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted", JSON.stringify(["conn-1"]));
+    });
+
+    await mockScenario({
+        commands: {
+            coach_available: { result: true },
+            coach_connection_handles: { result: ["conn-1"] },
+            coach_connections: {
+                result: [
+                    {
+                        handle: "conn-1",
+                        kind: "api",
+                        label: "OpenAI",
+                        address: "https://api.openai.com/v1",
+                        hasKey: true,
+                        status: "ready",
+                    },
+                ],
+            },
+            coach_models: {
+                result: { models: [], truncated: false },
+            },
+        },
+    });
+
+    await page.goto("/settings?category=coach");
+    const list = page.getByTestId("personal-coach-settings-list");
+    await expect(list).toBeVisible();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-settings-personal-row.png", {
         stylePath: scrollbarFreeScreenshot,
     });
 });

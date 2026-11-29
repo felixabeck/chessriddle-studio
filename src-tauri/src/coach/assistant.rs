@@ -577,6 +577,7 @@ pub(crate) async fn run_turn(
         effort: request.effort.as_deref(),
         system: prompt::ASSISTANT_SYSTEM_PROMPT,
         tools: &tools,
+        namespace: super::backend::CHESS_TOOL_NAMESPACE,
         cancellation,
     };
     let mut executor = AssistantTools::new(&request.topics);

@@ -1,0 +1,643 @@
+//! Read-only notebook tools for the personal Coach turn (C4, phase 2).
+//!
+//! Tools: `search_notebook`, `read_notebook`, `training_log`, `reviews`.
+//! Each validates its arguments, returns an error result to the model on invalid arguments or
+//! store failures, ends the turn as [`CoachError::Cancelled`] on store cancellation, fences
+//! user-authored text as data, and bounds every tool result to 24 KiB.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde::Deserialize;
+use serde_json::json;
+
+use super::{
+    backend::{ToolCall, ToolSpec},
+    error::CoachError,
+    model_loop::ToolExecutor,
+    notebook::{
+        parse_calendar_date, GameNote, NotebookEntry, NotebookError, NotebookStore,
+        PersonalReadItem, PersonalSearchKind, TrainingMinutesSummaryQuery,
+        TrainingReviewPeriodKind, TrainingSessionNoteListQuery, MAX_COACH_READ_IDS,
+        MAX_SEARCH_CHARS,
+    },
+    personal::PersonalActivity,
+    personal_briefing::{format_session_note_line, format_training_review, ReviewFormat},
+    prompt,
+};
+
+pub(crate) const SEARCH_NOTEBOOK: &str = "search_notebook";
+pub(crate) const READ_NOTEBOOK: &str = "read_notebook";
+pub(crate) const TRAINING_LOG: &str = "training_log";
+pub(crate) const REVIEWS: &str = "reviews";
+
+/// Maximum UTF-8 byte length of any single tool result returned to the model (24 KiB, C4).
+pub(crate) const MAX_TOOL_RESULT_BYTES: usize = 24 * 1024;
+/// Maximum UTF-8 byte length of one item returned by `read_notebook` (8 KiB, C4).
+pub(crate) const MAX_READ_ITEM_BYTES: usize = 8 * 1024;
+/// Maximum hits returned by `search_notebook` (C4).
+pub(crate) const MAX_SEARCH_HITS: u32 = 20;
+/// Maximum span in days between `start_date` and `end_date` for `training_log` (C4).
+pub(crate) const MAX_TRAINING_LOG_DAYS: i64 = 92;
+/// Maximum session notes returned by `training_log` (C4).
+pub(crate) const MAX_TRAINING_LOG_SESSIONS: u32 = 100;
+/// Maximum characters of a session note's text in `training_log` (C4).
+pub(crate) const MAX_SESSION_NOTE_CHARS: usize = 300;
+/// Maximum reviews returned by `reviews` (C4).
+pub(crate) const MAX_REVIEWS_PER_CALL: u32 = 4;
+
+const RESULT_CUT_LINE: &str = "\n(Result was cut to fit the size limit.)";
+const ITEM_CUT_LINE: &str = "\n(Item was cut to fit the size limit.)";
+
+pub(crate) fn tool_specs() -> Vec<ToolSpec> {
+    vec![
+        ToolSpec {
+            name: SEARCH_NOTEBOOK,
+            description: "Search the player's notebook entries and game notes by text, optionally \
+                          filtered by kind. Returns up to 20 matching items with id, kind, title, \
+                          group and a short snippet.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Text to search for in titles, bodies, groups and game notes."
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["principle", "lesson", "note", "coachNote", "gameNote"],
+                        "description": "Optional kind filter."
+                    }
+                },
+                "required": ["query"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: READ_NOTEBOOK,
+            description:
+                "Read up to 6 notebook entries or game notes in full by their identifiers.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "ids": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "minItems": 1,
+                        "maxItems": 6,
+                        "description": "Identifiers of notebook entries or game notes to read."
+                    }
+                },
+                "required": ["ids"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: TRAINING_LOG,
+            description:
+                "Read logged training minutes per area and up to 100 session notes between \
+                          two calendar dates (YYYY-MM-DD, at most 92 days apart).",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "start_date": {
+                        "type": "string",
+                        "description": "Inclusive start date in YYYY-MM-DD format."
+                    },
+                    "end_date": {
+                        "type": "string",
+                        "description": "Inclusive end date in YYYY-MM-DD format."
+                    }
+                },
+                "required": ["start_date", "end_date"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: REVIEWS,
+            description: "Read up to 4 newest weekly or monthly training reviews with questions, \
+                          answers, ratings and facts.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "period": {
+                        "type": "string",
+                        "enum": ["week", "month"],
+                        "description": "Whether to read weekly or monthly reviews."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4,
+                        "description": "How many newest reviews to return (1 to 4, default 4)."
+                    }
+                },
+                "required": ["period"],
+                "additionalProperties": false
+            }),
+        },
+    ]
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SearchNotebookArgs {
+    query: String,
+    #[serde(default)]
+    kind: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadNotebookArgs {
+    ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TrainingLogArgs {
+    start_date: String,
+    end_date: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviewsArgs {
+    period: String,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+fn error_result(message: &str) -> String {
+    json!({ "error": message }).to_string()
+}
+
+fn truncate_bytes_with_suffix(text: &str, max_bytes: usize, suffix: &str) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    if suffix.len() >= max_bytes {
+        return String::new();
+    }
+    let body_budget = max_bytes - suffix.len();
+    let mut end = 0usize;
+    for (idx, ch) in text.char_indices() {
+        let next = idx + ch.len_utf8();
+        if next > body_budget {
+            break;
+        }
+        end = next;
+    }
+    format!("{}{suffix}", text[..end].trim_end())
+}
+
+fn bound_tool_result(tag: &str, body: &str) -> String {
+    let fenced = prompt::fenced(tag, body);
+    if fenced.len() <= MAX_TOOL_RESULT_BYTES {
+        return fenced;
+    }
+    // Re-truncate inside the fence so the closing tag is always intact and total <= 24 KiB.
+    let overhead = format!("<{tag}>\n\n</{tag}>").len() + RESULT_CUT_LINE.len();
+    let inner_budget = MAX_TOOL_RESULT_BYTES.saturating_sub(overhead);
+    // Account for possible `</tag>` defusing by shrinking if needed.
+    let mut cut = truncate_bytes_with_suffix(body, inner_budget, "");
+    loop {
+        let candidate = prompt::fenced(tag, &format!("{cut}{RESULT_CUT_LINE}"));
+        if candidate.len() <= MAX_TOOL_RESULT_BYTES || cut.is_empty() {
+            return candidate;
+        }
+        let excess = candidate.len() - MAX_TOOL_RESULT_BYTES;
+        let target = cut.len().saturating_sub(excess.max(1));
+        cut = truncate_bytes_with_suffix(&cut, target, "");
+    }
+}
+
+fn parse_search_kind(raw: &str) -> Option<PersonalSearchKind> {
+    match raw {
+        "principle" => Some(PersonalSearchKind::Principle),
+        "lesson" => Some(PersonalSearchKind::Lesson),
+        "note" => Some(PersonalSearchKind::Note),
+        "coachNote" => Some(PersonalSearchKind::CoachNote),
+        "gameNote" => Some(PersonalSearchKind::GameNote),
+        _ => None,
+    }
+}
+
+fn format_entry_full(entry: &NotebookEntry) -> String {
+    let mut lines = Vec::new();
+    lines.push(format!("ID: {}", entry.id));
+    lines.push(format!("Kind: {}", entry.kind.as_str()));
+    lines.push(format!("Title: {}", entry.title));
+    if let Some(group) = &entry.group {
+        if !group.is_empty() {
+            lines.push(format!("Group: {group}"));
+        }
+    }
+    if let Some(source) = &entry.source {
+        if !source.is_empty() {
+            lines.push(format!("Source: {source}"));
+        }
+    }
+    if entry.in_focus {
+        lines.push("In focus: yes".to_owned());
+    }
+    if entry.archived {
+        lines.push("Archived: yes".to_owned());
+    }
+    if let Some(fen) = &entry.position_fen {
+        lines.push(format!("Position FEN: {fen}"));
+    }
+    if !entry.line_san.is_empty() {
+        lines.push(format!("Line: {}", entry.line_san.join(" ")));
+    }
+    if !entry.body.trim().is_empty() {
+        lines.push(format!("Body:\n{}", entry.body.trim()));
+    }
+    truncate_bytes_with_suffix(&lines.join("\n"), MAX_READ_ITEM_BYTES, ITEM_CUT_LINE)
+}
+
+fn format_game_note_full(note: &GameNote, category_names: &HashMap<String, String>) -> String {
+    let mut lines = Vec::new();
+    lines.push(format!("ID: {}", note.analysis_key));
+    lines.push("Kind: gameNote".to_owned());
+    lines.push(format!(
+        "Game: {} vs {} ({}, {})",
+        note.white, note.black, note.result, note.date
+    ));
+    if !note.event.trim().is_empty() {
+        lines.push(format!("Event: {}", note.event.trim()));
+    }
+    if !note.conclusion.trim().is_empty() {
+        lines.push(format!("Conclusion:\n{}", note.conclusion.trim()));
+    }
+    if !note.principle_marks.is_empty() {
+        lines.push("Principle marks:".to_owned());
+        for mark in &note.principle_marks {
+            let status = if mark.kept { "kept" } else { "not kept" };
+            lines.push(format!("- {}: {status}", mark.principle_title));
+        }
+    }
+    if !note.takeaways.is_empty() {
+        lines.push("Takeaways:".to_owned());
+        for t in &note.takeaways {
+            let move_part = t
+                .move_label
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .map(|m| format!("[{m}] "))
+                .unwrap_or_default();
+            let cat_part = t
+                .category_id
+                .as_deref()
+                .and_then(|id| category_names.get(id))
+                .map(|name| format!(" ({name})"))
+                .unwrap_or_default();
+            lines.push(format!("- {move_part}{}{cat_part}", t.text.trim()));
+        }
+    }
+    truncate_bytes_with_suffix(&lines.join("\n"), MAX_READ_ITEM_BYTES, ITEM_CUT_LINE)
+}
+
+fn map_store_error(err: NotebookError) -> Result<String, CoachError> {
+    match err {
+        NotebookError::Cancelled => Err(CoachError::Cancelled),
+        NotebookError::InvalidInput => Ok(error_result("Invalid arguments for notebook query.")),
+        NotebookError::NotFound => Ok(error_result("Requested item was not found.")),
+        NotebookError::Unavailable
+        | NotebookError::Damaged
+        | NotebookError::TooNew
+        | NotebookError::Storage
+        | NotebookError::WriteFailed
+        | NotebookError::Full
+        | NotebookError::FocusLimit => {
+            log::warn!("personal_coach: tool store read failed ({err:?})");
+            Ok(error_result("The notebook store could not be read."))
+        }
+    }
+}
+
+pub(crate) struct PersonalTools {
+    notebook: Arc<NotebookStore>,
+}
+
+impl PersonalTools {
+    pub(crate) fn new(notebook: Arc<NotebookStore>) -> Self {
+        Self { notebook }
+    }
+
+    async fn run_search_notebook(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let args: SearchNotebookArgs = match serde_json::from_str(arguments) {
+            Ok(args) => args,
+            Err(_) => {
+                return Ok(error_result(
+                    "Invalid arguments: expected { query: string, kind?: string }.",
+                ))
+            }
+        };
+        let trimmed = args.query.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > MAX_SEARCH_CHARS {
+            return Ok(error_result(
+                "Invalid arguments: query must be 1 to 200 characters.",
+            ));
+        }
+        let kind = match args.kind.as_deref() {
+            None => None,
+            Some(raw) => match parse_search_kind(raw) {
+                Some(parsed) => Some(parsed),
+                None => {
+                    return Ok(error_result(
+                        "Invalid arguments: kind must be principle, lesson, note, coachNote or gameNote.",
+                    ))
+                }
+            },
+        };
+        on_activity(PersonalActivity::looking_up(Some(trimmed)));
+        match self
+            .notebook
+            .search_notebook_for_coach(trimmed.to_owned(), kind, MAX_SEARCH_HITS)
+            .await
+        {
+            Ok(hits) if hits.is_empty() => {
+                Ok("No matching entries or game notes found.".to_owned())
+            }
+            Ok(hits) => {
+                let mut lines = Vec::with_capacity(hits.len());
+                for hit in hits {
+                    let group_part = hit
+                        .group
+                        .as_deref()
+                        .filter(|g| !g.is_empty())
+                        .map(|g| format!(" [group: {g}]"))
+                        .unwrap_or_default();
+                    let archived_part = if hit.archived { " [archived]" } else { "" };
+                    let snippet = hit.snippet.trim();
+                    if snippet.is_empty() {
+                        lines.push(format!(
+                            "- [{}] ({}) {}{}{}",
+                            hit.id,
+                            hit.kind.as_str(),
+                            hit.title,
+                            group_part,
+                            archived_part
+                        ));
+                    } else {
+                        lines.push(format!(
+                            "- [{}] ({}) {}{}{}: {}",
+                            hit.id,
+                            hit.kind.as_str(),
+                            hit.title,
+                            group_part,
+                            archived_part,
+                            snippet
+                        ));
+                    }
+                }
+                Ok(bound_tool_result(
+                    "search_notebook_result",
+                    &lines.join("\n"),
+                ))
+            }
+            Err(err) => map_store_error(err),
+        }
+    }
+
+    async fn run_read_notebook(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let args: ReadNotebookArgs = match serde_json::from_str(arguments) {
+            Ok(args) => args,
+            Err(_) => {
+                return Ok(error_result(
+                    "Invalid arguments: expected { ids: string[] } with 1 to 6 identifiers.",
+                ))
+            }
+        };
+        if args.ids.is_empty() || args.ids.len() > MAX_COACH_READ_IDS {
+            return Ok(error_result(
+                "Invalid arguments: ids must contain 1 to 6 identifiers.",
+            ));
+        }
+        if args.ids.iter().any(|id| id.trim().is_empty()) {
+            return Ok(error_result("Invalid arguments: ids must be non-empty."));
+        }
+        on_activity(PersonalActivity::looking_up(None));
+        match self.notebook.read_notebook_items_for_coach(args.ids).await {
+            Ok(items) => {
+                let mut parts = Vec::with_capacity(items.len());
+                for item in items {
+                    match item {
+                        PersonalReadItem::Entry(entry) => parts.push(format_entry_full(&entry)),
+                        PersonalReadItem::GameNote {
+                            note,
+                            category_names,
+                        } => parts.push(format_game_note_full(&note, &category_names)),
+                        PersonalReadItem::NotFound(id) => {
+                            parts.push(format!("ID: {id}\nNot found."))
+                        }
+                    }
+                }
+                Ok(bound_tool_result(
+                    "read_notebook_result",
+                    &parts.join("\n\n---\n\n"),
+                ))
+            }
+            Err(err) => map_store_error(err),
+        }
+    }
+
+    async fn run_training_log(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let args: TrainingLogArgs = match serde_json::from_str(arguments) {
+            Ok(args) => args,
+            Err(_) => return Ok(error_result(
+                "Invalid arguments: expected { start_date: 'YYYY-MM-DD', end_date: 'YYYY-MM-DD' }.",
+            )),
+        };
+        let (Some(start), Some(end)) = (
+            parse_calendar_date(&args.start_date),
+            parse_calendar_date(&args.end_date),
+        ) else {
+            return Ok(error_result(
+                "Invalid arguments: start_date and end_date must be valid YYYY-MM-DD dates.",
+            ));
+        };
+        let span = (end - start).num_days();
+        if !(0..=MAX_TRAINING_LOG_DAYS).contains(&span) {
+            return Ok(error_result(
+                "Invalid arguments: end_date must be on or after start_date and at most 92 days apart.",
+            ));
+        }
+        let activity_range = format!("{} – {}", args.start_date, args.end_date);
+        on_activity(PersonalActivity::looking_up(Some(&activity_range)));
+        let (plan_state, plan_read_failed) = match self.notebook.get_training_plan().await {
+            Ok(state) => (Some(state), false),
+            Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+            Err(err) => {
+                log::warn!("personal_coach: training_log failed to read training plan ({err:?})");
+                (None, true)
+            }
+        };
+        let area_names: HashMap<String, String> = plan_state
+            .and_then(|s| s.plan)
+            .map(|p| p.areas.into_iter().map(|a| (a.id, a.name)).collect())
+            .unwrap_or_default();
+
+        let summary = match self
+            .notebook
+            .training_minutes_summary(TrainingMinutesSummaryQuery {
+                start_date: args.start_date.clone(),
+                end_date: args.end_date.clone(),
+            })
+            .await
+        {
+            Ok(summary) => summary,
+            Err(err) => return map_store_error(err),
+        };
+        let sessions = match self
+            .notebook
+            .list_session_notes(TrainingSessionNoteListQuery {
+                start_date: Some(args.start_date.clone()),
+                end_date: Some(args.end_date.clone()),
+                limit: MAX_TRAINING_LOG_SESSIONS,
+                offset: 0,
+            })
+            .await
+        {
+            Ok(result) => result,
+            Err(err) => return map_store_error(err),
+        };
+
+        let mut lines = Vec::new();
+        lines.push(format!(
+            "Period: {} to {} — {} minutes total across {} session(s).",
+            args.start_date, args.end_date, summary.total_minutes, summary.session_count
+        ));
+        if plan_read_failed {
+            lines.push(
+                "Note: the training plan could not be read, so area names are unavailable."
+                    .to_owned(),
+            );
+        }
+        for by_area in &summary.by_area {
+            let name = area_names
+                .get(&by_area.area_id)
+                .map(String::as_str)
+                .unwrap_or(&by_area.area_id);
+            lines.push(format!("- {name}: {} min", by_area.minutes));
+        }
+        if summary.without_area_minutes > 0 {
+            lines.push(format!(
+                "- Without area: {} min",
+                summary.without_area_minutes
+            ));
+        }
+        if !sessions.notes.is_empty() {
+            lines.push("Sessions:".to_owned());
+            for note in &sessions.notes {
+                let area_label = match note.area_id.as_deref() {
+                    Some(id) => area_names
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| format!("area {id}")),
+                    None => "no area".to_owned(),
+                };
+                lines.push(format_session_note_line(
+                    note,
+                    &area_label,
+                    MAX_SESSION_NOTE_CHARS,
+                ));
+            }
+            if sessions.total > sessions.notes.len() as u32 {
+                lines.push(format!(
+                    "(Showing {} of {} sessions in this period.)",
+                    sessions.notes.len(),
+                    sessions.total
+                ));
+            }
+        }
+        Ok(bound_tool_result("training_log_result", &lines.join("\n")))
+    }
+
+    async fn run_reviews(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let args: ReviewsArgs = match serde_json::from_str(arguments) {
+            Ok(args) => args,
+            Err(_) => {
+                return Ok(error_result(
+                    "Invalid arguments: expected { period: 'week' | 'month', limit?: 1..4 }.",
+                ))
+            }
+        };
+        let period_kind = match args.period.as_str() {
+            "week" => TrainingReviewPeriodKind::Week,
+            "month" => TrainingReviewPeriodKind::Month,
+            _ => {
+                return Ok(error_result(
+                    "Invalid arguments: period must be 'week' or 'month'.",
+                ))
+            }
+        };
+        let limit = args.limit.unwrap_or(MAX_REVIEWS_PER_CALL);
+        if !(1..=MAX_REVIEWS_PER_CALL).contains(&limit) {
+            return Ok(error_result(
+                "Invalid arguments: limit must be between 1 and 4.",
+            ));
+        }
+        on_activity(PersonalActivity::looking_up(None));
+        match self
+            .notebook
+            .list_training_reviews_by_kind(period_kind, limit)
+            .await
+        {
+            Ok(reviews) if reviews.is_empty() => Ok(format!(
+                "No {} reviews found.",
+                if period_kind == TrainingReviewPeriodKind::Week {
+                    "weekly"
+                } else {
+                    "monthly"
+                }
+            )),
+            Ok(reviews) => {
+                let formatted: Vec<String> = reviews
+                    .iter()
+                    .map(|r| format_training_review(r, ReviewFormat::Tool))
+                    .collect();
+                Ok(bound_tool_result(
+                    "reviews_result",
+                    &formatted.join("\n\n---\n\n"),
+                ))
+            }
+            Err(err) => map_store_error(err),
+        }
+    }
+}
+
+#[async_trait]
+impl ToolExecutor<PersonalActivity> for PersonalTools {
+    async fn execute(
+        &mut self,
+        call: &ToolCall,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        match call.name.as_str() {
+            SEARCH_NOTEBOOK => self.run_search_notebook(&call.arguments, on_activity).await,
+            READ_NOTEBOOK => self.run_read_notebook(&call.arguments, on_activity).await,
+            TRAINING_LOG => self.run_training_log(&call.arguments, on_activity).await,
+            REVIEWS => self.run_reviews(&call.arguments, on_activity).await,
+            _ => Ok(error_result("Unknown tool.")),
+        }
+    }
+}

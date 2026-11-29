@@ -56,6 +56,19 @@ pub(crate) enum Message {
     },
 }
 
+/// ChatGPT Responses API tool namespace metadata for one kind of turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ToolNamespace {
+    pub name: &'static str,
+    pub description: &'static str,
+}
+
+/// Namespace used by the board Coach, the Assistant, and scoresheet turns.
+pub(crate) const CHESS_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
+    name: "chess",
+    description: "Read-only chess tools: the engine and the reference database.",
+};
+
 pub(crate) struct RoundRequest<'a> {
     pub model: &'a str,
     /// `None` sends no effort: the provider's default applies.
@@ -63,6 +76,7 @@ pub(crate) struct RoundRequest<'a> {
     pub system: &'a str,
     pub messages: &'a [Message],
     pub tools: &'a [ToolSpec],
+    pub namespace: ToolNamespace,
 }
 
 impl RoundRequest<'_> {

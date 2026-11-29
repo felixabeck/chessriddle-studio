@@ -464,6 +464,7 @@ mod tests {
                     system: "You are a coach.",
                     messages,
                     tools,
+                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
                 },
                 &mut |text| streamed.push_str(text),
                 &CancellationToken::new(),
@@ -928,6 +929,7 @@ mod tests {
                     system: "s",
                     messages: &messages,
                     tools: &[],
+                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
                 },
                 &mut |_| {
                     let _ = seen_text.send(());
@@ -1004,6 +1006,7 @@ mod tests {
                     system: "s",
                     messages: &messages,
                     tools: &[],
+                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
                 },
                 &mut |_| {},
                 &CancellationToken::new(),

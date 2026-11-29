@@ -38,9 +38,6 @@ const ENCRYPTED_REASONING: &str = "reasoning.encrypted_content";
 /// The line some providers end the stream with, after the events.
 const DONE: &str = "[DONE]";
 
-/// The namespace the tools are declared in where a provider wants them grouped.
-const TOOL_NAMESPACE: &str = "chess";
-
 /// The sign-in providers that speak this format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PlanProvider {
@@ -94,8 +91,8 @@ fn tools(request: &RoundRequest<'_>, provider: PlanProvider) -> Vec<Value> {
             }
             vec![json!({
                 "type": "namespace",
-                "name": TOOL_NAMESPACE,
-                "description": "Read-only chess tools: the engine and the reference database.",
+                "name": request.namespace.name,
+                "description": request.namespace.description,
                 "tools": functions,
             })]
         }
@@ -738,6 +735,7 @@ mod tests {
                     system: "You are the Coach.",
                     messages,
                     tools: &tools,
+                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
                 },
                 &mut |delta| streamed.push_str(delta),
                 &CancellationToken::new(),
@@ -1235,6 +1233,7 @@ mod tests {
                     system: "",
                     messages: &question(),
                     tools: &tools,
+                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
                 },
                 &mut |_| {},
                 &CancellationToken::new(),
@@ -1261,6 +1260,7 @@ mod tests {
                     system: "",
                     messages: &question(),
                     tools: &tools,
+                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
                 },
                 &mut |_| {},
                 &cancellation,
@@ -1316,5 +1316,87 @@ mod tests {
             ask(&b, &question(), None).await.0.unwrap_err(),
             RoundFailure::new(CoachError::ProviderFailure)
         );
+    }
+
+    #[tokio::test]
+    async fn chatgpt_namespace_uses_request_namespace_for_personal_and_keeps_chess_unchanged() {
+        let (server, seen) = provider(vec![
+            Answer::Stream(vec![text_delta("Ok"), completed()]),
+            Answer::Stream(vec![text_delta("Ok"), completed()]),
+            Answer::Stream(vec![text_delta("Ok"), completed()]),
+        ]);
+        let tools = [tool()];
+        let chatgpt = backend(&server, Arc::default());
+
+        // Existing kinds (board Coach / Assistant): unchanged "chess" namespace.
+        chatgpt
+            .round(
+                RoundRequest {
+                    model: "gpt-test",
+                    effort: None,
+                    system: "You are the Coach.",
+                    messages: &question(),
+                    tools: &tools,
+                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                },
+                &mut |_| {},
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+
+        // Personal turn: "coach_notebook" namespace.
+        chatgpt
+            .round(
+                RoundRequest {
+                    model: "gpt-test",
+                    effort: None,
+                    system: "You are the personal Coach.",
+                    messages: &question(),
+                    tools: &tools,
+                    namespace: crate::coach::personal::PERSONAL_TOOL_NAMESPACE,
+                },
+                &mut |_| {},
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+
+        // Grok ignores namespace and sends flat function declarations.
+        let grok = Responses::new(
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+            server.url("/v1/responses"),
+            Arc::<Tokens>::default(),
+            PlanProvider::Grok,
+        );
+        grok.round(
+            RoundRequest {
+                model: "grok-test",
+                effort: None,
+                system: "You are the personal Coach.",
+                messages: &question(),
+                tools: &tools,
+                namespace: crate::coach::personal::PERSONAL_TOOL_NAMESPACE,
+            },
+            &mut |_| {},
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests[0].1["tools"][0]["type"], "namespace");
+        assert_eq!(requests[0].1["tools"][0]["name"], "chess");
+        assert_eq!(
+            requests[0].1["tools"][0]["description"],
+            "Read-only chess tools: the engine and the reference database."
+        );
+        assert_eq!(requests[1].1["tools"][0]["type"], "namespace");
+        assert_eq!(requests[1].1["tools"][0]["name"], "coach_notebook");
+        assert_eq!(
+            requests[1].1["tools"][0]["description"],
+            "The player's notebook and training records."
+        );
+        assert_eq!(requests[2].1["tools"][0]["type"], "function");
     }
 }

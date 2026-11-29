@@ -15,28 +15,42 @@ import {
   maxAssistantDockWidthRem,
   MIN_ASSISTANT_DOCK_WIDTH_REM,
 } from "@/state/assistantWidth";
+import type { AssistantDockMode } from "@/state/coachAvailability";
 import { roundRem } from "@/state/remPreference";
 import type { AssistantPanelProps } from "./AssistantPanel";
 import classes from "./AssistantPanel.module.css";
+import type { PersonalCoachPanelProps } from "./PersonalCoachPanel";
 
 const NARROW_OVERLAY_WIDTH_EM = 56;
 /** How far one arrow key press moves the dock handle, in rem. */
 const KEY_STEP_REM = 1.5;
 
 export type AssistantPanelLoader = () => Promise<{ default: ComponentType<AssistantPanelProps> }>;
+export type PersonalCoachPanelLoader = () => Promise<{
+  default: ComponentType<PersonalCoachPanelProps>;
+}>;
 
 const defaultPanelLoader: AssistantPanelLoader = () => import("./AssistantPanel");
+const defaultPersonalCoachLoader: PersonalCoachPanelLoader = () => import("./PersonalCoachPanel");
 
 function DockedAssistantPanel({
+  mode,
+  onModeChange,
+  showModeSwitch,
   onClose,
   createNewTab,
   openAccounts,
   openEngines,
   openSettings,
   loadPanel,
+  loadPersonalCoachPanel,
 }: AssistantPanelProps & {
+  mode: AssistantDockMode;
+  onModeChange?: (next: AssistantDockMode) => void;
+  showModeSwitch: boolean;
   onClose: () => void;
   loadPanel: AssistantPanelLoader;
+  loadPersonalCoachPanel: PersonalCoachPanelLoader;
 }) {
   const { t } = useTranslation();
   const narrow = useScaledMaxWidth(NARROW_OVERLAY_WIDTH_EM);
@@ -80,6 +94,10 @@ function DockedAssistantPanel({
     if (narrow) cancelDrag();
   }, [narrow, cancelDrag]);
 
+  const isCoach = mode === "coach";
+  const panelTitle = isCoach ? t("PersonalCoach.Title") : t("Assistant.Title");
+  const closeLabel = isCoach ? t("PersonalCoach.Close") : t("Assistant.Close");
+
   return (
     <aside
       ref={dockRef}
@@ -92,8 +110,9 @@ function DockedAssistantPanel({
               flexBasis: `${effectiveWidthRem}rem`,
             }
       }
-      aria-label={t("Assistant.Title")}
+      aria-label={panelTitle}
       data-testid="assistant-panel"
+      data-mode={mode}
       data-overlay={narrow ? "true" : undefined}
     >
       {!narrow && (
@@ -112,53 +131,107 @@ function DockedAssistantPanel({
         />
       )}
       <div className={classes.titleBar}>
-        <h2 className={classes.title}>{t("Assistant.Title")}</h2>
-        <IconAction label={t("Assistant.Close")} variant="subtle" onClick={onClose}>
+        {showModeSwitch && onModeChange ? (
+          <div
+            role="tablist"
+            aria-label={t("PersonalCoach.DockModeLabel")}
+            className={classes.modeSwitch}
+            data-testid="dock-mode-switch"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isCoach}
+              className={cx(classes.modeOption, isCoach && classes.modeOptionActive)}
+              onClick={() => onModeChange("coach")}
+            >
+              {t("PersonalCoach.Title")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isCoach}
+              className={cx(classes.modeOption, !isCoach && classes.modeOptionActive)}
+              onClick={() => onModeChange("assistant")}
+            >
+              {t("Assistant.Title")}
+            </button>
+          </div>
+        ) : (
+          <h2 className={classes.title}>{panelTitle}</h2>
+        )}
+        <IconAction label={closeLabel} variant="subtle" onClick={onClose}>
           <X size="1rem" />
         </IconAction>
       </div>
       <div className={classes.body}>
-        <RetryableLazyPanel
-          load={loadPanel}
-          panelProps={{ createNewTab, openAccounts, openEngines, openSettings }}
-          operation="assistant-panel-load"
-          logLabel="Assistant panel failed to load"
-          className={classes.fallback}
-          loadFailedText={t("Assistant.LoadFailed")}
-          retryLabel={t("Common.Retry")}
-        />
+        {isCoach ? (
+          <RetryableLazyPanel
+            key="coach"
+            load={loadPersonalCoachPanel}
+            panelProps={{ openSettings }}
+            operation="personal-coach-panel-load"
+            logLabel="Personal Coach panel failed to load"
+            className={classes.fallback}
+            loadFailedText={t("PersonalCoach.LoadFailed")}
+            retryLabel={t("Common.Retry")}
+          />
+        ) : (
+          <RetryableLazyPanel
+            key="assistant"
+            load={loadPanel}
+            panelProps={{ createNewTab, openAccounts, openEngines, openSettings }}
+            operation="assistant-panel-load"
+            logLabel="Assistant panel failed to load"
+            className={classes.fallback}
+            loadFailedText={t("Assistant.LoadFailed")}
+            retryLabel={t("Common.Retry")}
+          />
+        )}
       </div>
     </aside>
   );
 }
 
 /**
- * Lazily loads and docks the Assistant panel at the right edge of the window.
+ * Lazily loads and docks the Assistant or personal Coach panel at the right edge of the window.
  * Below a minimum window width it covers the content area with a close control.
  * A load failure renders an in-place retry message without taking the application shell down.
  */
 export function AssistantPanelHost({
   opened,
+  mode = "assistant",
+  onModeChange,
+  showModeSwitch = false,
   onClose,
   createNewTab,
   openAccounts,
   openEngines,
   openSettings,
   loadPanel = defaultPanelLoader,
+  loadPersonalCoachPanel = defaultPersonalCoachLoader,
 }: AssistantPanelProps & {
   opened: boolean;
+  mode?: AssistantDockMode;
+  onModeChange?: (next: AssistantDockMode) => void;
+  showModeSwitch?: boolean;
   onClose: () => void;
   loadPanel?: AssistantPanelLoader;
+  loadPersonalCoachPanel?: PersonalCoachPanelLoader;
 }) {
   if (!opened) return null;
   return (
     <DockedAssistantPanel
+      mode={mode}
+      onModeChange={onModeChange}
+      showModeSwitch={showModeSwitch}
       onClose={onClose}
       createNewTab={createNewTab}
       openAccounts={openAccounts}
       openEngines={openEngines}
       openSettings={openSettings}
       loadPanel={loadPanel}
+      loadPersonalCoachPanel={loadPersonalCoachPanel}
     />
   );
 }

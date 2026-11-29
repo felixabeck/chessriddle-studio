@@ -49,13 +49,14 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["librarySyncSetFileSelected", LibrarySyncCommandError],
     ["librarySyncNow", LibrarySyncCommandError],
     ["coachAvailable", CoachCommandError],
-    ["coachHasConnection", CoachCommandError],
+    ["coachConnectionHandles", CoachCommandError],
     ["coachConnections", CoachCommandError],
     ["coachSaveApiConnection", CoachCommandError],
     ["coachRemoveConnection", CoachCommandError],
     ["coachModels", CoachCommandError],
     ["coachTurn", CoachCommandError],
     ["assistantTurn", CoachCommandError],
+    ["personalTurn", CoachCommandError],
     ["coachSignInChatgpt", CoachCommandError],
     ["coachBeginGrokSignIn", CoachCommandError],
     ["coachFinishGrokSignIn", CoachCommandError],
@@ -688,6 +689,8 @@ export const tauriSubscriptions = {
         events.coachTurnEvent.listen(callback),
     assistantTurn: (callback: Parameters<typeof events.assistantTurnEvent.listen>[0]) =>
         events.assistantTurnEvent.listen(callback),
+    personalTurn: (callback: Parameters<typeof events.personalTurnEvent.listen>[0]) =>
+        events.personalTurnEvent.listen(callback),
     scoresheetPhotosDropped: (
         callback: Parameters<typeof events.scoresheetPhotosDropped.listen>[0],
     ) => events.scoresheetPhotosDropped.listen(callback),

@@ -218,3 +218,26 @@ export function createAsyncZodStorage<Input, Output>(
         },
     };
 }
+
+const MAX_NOTICE_CONNECTIONS = 64;
+const MAX_NOTICE_HANDLE_CHARS = 128;
+
+/** Creates a bounded, schema-validated per-connection notice acceptance atom. */
+export function createNoticeAcceptedAtom(key: string, options?: { getOnInit?: boolean }) {
+    return atomWithStorage<string[]>(
+        key,
+        [],
+        createZodStorage(
+            z.array(z.string().max(MAX_NOTICE_HANDLE_CHARS)).max(MAX_NOTICE_CONNECTIONS),
+            localStorage,
+        ),
+        options,
+    );
+}
+
+/** Appends a connection handle to a bounded notice-acceptance list, newest last. */
+export function withNoticeAccepted(accepted: readonly string[], connection: string) {
+    return [...accepted.filter((handle) => handle !== connection), connection].slice(
+        -MAX_NOTICE_CONNECTIONS,
+    );
+}

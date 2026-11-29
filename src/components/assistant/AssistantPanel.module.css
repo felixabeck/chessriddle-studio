@@ -55,3 +55,42 @@
 .fallback {
   padding: var(--mantine-spacing-lg) var(--mantine-spacing-md);
 }
+
+.modeSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9999px;
+  background: var(--cf-surface-inset);
+  border: 1px solid var(--cf-border);
+}
+
+.modeOption {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--mantine-color-dimmed);
+  font-family: inherit;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 0.2rem 0.65rem;
+  border-radius: 9999px;
+  cursor: pointer;
+}
+
+.modeOption:hover {
+  color: var(--cf-foreground);
+}
+
+.modeOption:focus-visible {
+  outline: 2px solid var(--cf-ring);
+  outline-offset: 1px;
+}
+
+.modeOptionActive {
+  background: var(--cf-card);
+  color: var(--cf-foreground);
+  box-shadow: var(--cf-shadow-card);
+}

@@ -108,6 +108,10 @@ pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 6;
 pub(crate) const MAX_COACH_CHANGES_LOG: usize = 500;
 /// Maximum number of Coach change log records returned in a single list query (C2, C7).
 pub(crate) const MAX_COACH_CHANGES_LIST_LIMIT: usize = 50;
+/// Maximum identifiers accepted in a single `read_notebook` tool call (C4).
+pub(crate) const MAX_COACH_READ_IDS: usize = 6;
+/// Maximum character count of a snippet returned by `search_notebook` (C4).
+pub(crate) const MAX_COACH_SEARCH_SNIPPET_CHARS: usize = 200;
 const META_DEFAULT_CATEGORIES_SEEDED: &str = "default_categories_seeded";
 const META_TRAINING_SETUP_DISMISSED: &str = "training_setup_dismissed";
 
@@ -268,7 +272,7 @@ pub(crate) enum NotebookEntryKind {
 }
 
 impl NotebookEntryKind {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Principle => "principle",
             Self::Lesson => "lesson",
@@ -806,7 +810,7 @@ pub(crate) enum TrainingReviewPeriodKind {
 }
 
 impl TrainingReviewPeriodKind {
-    fn as_db(self) -> &'static str {
+    pub(crate) fn as_db(self) -> &'static str {
         match self {
             Self::Week => "week",
             Self::Month => "month",
@@ -1063,7 +1067,7 @@ impl NotebookStore {
     }
 
     #[cfg(test)]
-    fn for_test(
+    pub(crate) fn for_test(
         app_data: AppDataDir,
         app_data_locked: bool,
         max_entries: usize,
@@ -4054,6 +4058,356 @@ impl NotebookStore {
         })
         .await
     }
+
+    /// Lists non-archived Coach's notes ordered by most recently updated first (C3 part 2).
+    pub(crate) async fn list_coach_notes_by_recency(
+        self: &Arc<Self>,
+        limit: u32,
+    ) -> Result<Vec<NotebookEntry>, NotebookError> {
+        if limit == 0 || limit > MAX_PAGE_LIMIT {
+            return Err(NotebookError::InvalidInput);
+        }
+        self.run_db(
+            "list_coach_notes_by_recency",
+            move |open, _max_entries, cancel| {
+                let mut stmt = open.connection.prepare(
+                    "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt \
+                     FROM Entries \
+                     WHERE Kind = 'coachNote' AND Archived = 0 \
+                     ORDER BY UpdatedAt DESC, Id ASC \
+                     LIMIT ?1",
+                )?;
+                let rows = stmt.query_map(params![limit], row_to_entry)?;
+                let mut entries = Vec::new();
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    entries.push(row?);
+                }
+                Ok(entries)
+            },
+        )
+        .await
+    }
+
+    /// Lists non-archived principles currently in focus, newest updated first (C3 part 4).
+    pub(crate) async fn list_focus_principles(
+        self: &Arc<Self>,
+    ) -> Result<Vec<NotebookEntry>, NotebookError> {
+        self.run_db(
+            "list_focus_principles",
+            move |open, _max_entries, cancel| {
+                let mut stmt = open.connection.prepare(
+                    "SELECT Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
+                        PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt \
+                 FROM Entries \
+                 WHERE Kind = 'principle' AND Archived = 0 AND InFocus = 1 \
+                 ORDER BY UpdatedAt DESC, Id ASC \
+                 LIMIT ?1",
+                )?;
+                let rows = stmt.query_map(params![MAX_FOCUS_PRINCIPLES as u32], row_to_entry)?;
+                let mut entries = Vec::new();
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    entries.push(row?);
+                }
+                Ok(entries)
+            },
+        )
+        .await
+    }
+
+    /// Counts active entries of each kind and all game notes (C3 part 7).
+    pub(crate) async fn count_all_kinds(
+        self: &Arc<Self>,
+    ) -> Result<NotebookKindCounts, NotebookError> {
+        self.run_db("count_all_kinds", move |open, _max_entries, cancel| {
+            count_notebook_kinds(&open.connection, false, None, cancel)
+        })
+        .await
+    }
+
+    /// Lists non-skipped training reviews of one period kind, newest first (C3 part 6, C4 `reviews`).
+    pub(crate) async fn list_training_reviews_by_kind(
+        self: &Arc<Self>,
+        period_kind: TrainingReviewPeriodKind,
+        limit: u32,
+    ) -> Result<Vec<TrainingReview>, NotebookError> {
+        if limit == 0 || limit > MAX_TRAINING_PAGE_LIMIT {
+            return Err(NotebookError::InvalidInput);
+        }
+        let kind_str = period_kind.as_db().to_owned();
+        self.run_db(
+            "list_training_reviews_by_kind",
+            move |open, _max_entries, cancel| {
+                let mut stmt = open.connection.prepare(
+                    "SELECT Id, PeriodKind, StartDate, EndDate, AnswersJson, RatingsJson, FactsJson, CreatedAt, UpdatedAt \
+                     FROM TrainingReviews \
+                     WHERE PeriodKind = ?1 AND Skipped = 0 \
+                     ORDER BY EndDate DESC, StartDate DESC, CreatedAt DESC, Id ASC \
+                     LIMIT ?2",
+                )?;
+                let rows = stmt.query_map(
+                    params![&kind_str, i64::from(limit)],
+                    row_to_training_review,
+                )?;
+                let mut reviews = Vec::new();
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    reviews.push(row?);
+                }
+                Ok(reviews)
+            },
+        )
+        .await
+    }
+
+    /// Searches notebook entries and/or game notes for the personal Coach's `search_notebook` tool (C4).
+    pub(crate) async fn search_notebook_for_coach(
+        self: &Arc<Self>,
+        search: String,
+        kind: Option<PersonalSearchKind>,
+        limit: u32,
+    ) -> Result<Vec<PersonalSearchHit>, NotebookError> {
+        if limit == 0 || limit > MAX_PAGE_LIMIT {
+            return Err(NotebookError::InvalidInput);
+        }
+        let Some(search_lower) = normalize_search(Some(&search))? else {
+            return Err(NotebookError::InvalidInput);
+        };
+        self.run_db(
+            "search_notebook_for_coach",
+            move |open, _max_entries, cancel| {
+                let conn = &open.connection;
+                let mut hits = Vec::new();
+
+                let search_entries = !matches!(kind, Some(PersonalSearchKind::GameNote));
+                let search_game_notes = matches!(kind, None | Some(PersonalSearchKind::GameNote));
+
+                if search_entries {
+                    let kind_filter: Option<&str> = match kind {
+                        Some(PersonalSearchKind::Principle) => Some("principle"),
+                        Some(PersonalSearchKind::Lesson) => Some("lesson"),
+                        Some(PersonalSearchKind::Note) => Some("note"),
+                        Some(PersonalSearchKind::CoachNote) => Some("coachNote"),
+                        Some(PersonalSearchKind::GameNote) | None => None,
+                    };
+                    let mut stmt = conn.prepare(
+                        "SELECT Id, Kind, Title, GroupName, Body, Archived, UpdatedAt \
+                         FROM Entries \
+                         WHERE (?1 IS NULL OR Kind = ?1) \
+                           AND INSTR(SearchText, ?2) > 0 \
+                         ORDER BY Archived ASC, UpdatedAt DESC, Id ASC \
+                         LIMIT ?3",
+                    )?;
+                    let rows =
+                        stmt.query_map(params![kind_filter, &search_lower, limit], |row| {
+                            let id: String = row.get(0)?;
+                            let kind_raw: String = row.get(1)?;
+                            let title: String = row.get(2)?;
+                            let group: Option<String> = row.get(3)?;
+                            let body: String = row.get(4)?;
+                            let archived: i32 = row.get(5)?;
+                            let updated_at: i64 = row.get(6)?;
+                            let parsed_kind = match kind_raw.as_str() {
+                                "principle" => PersonalSearchKind::Principle,
+                                "lesson" => PersonalSearchKind::Lesson,
+                                "note" => PersonalSearchKind::Note,
+                                "coachNote" => PersonalSearchKind::CoachNote,
+                                other => {
+                                    return Err(rusqlite::Error::FromSqlConversionFailure(
+                                        1,
+                                        rusqlite::types::Type::Text,
+                                        Box::new(std::io::Error::new(
+                                            std::io::ErrorKind::InvalidData,
+                                            format!("unknown notebook entry kind: {other}"),
+                                        )),
+                                    ));
+                                }
+                            };
+                            Ok(PersonalSearchHit {
+                                id,
+                                kind: parsed_kind,
+                                title,
+                                group,
+                                snippet: truncate_chars(&body, MAX_COACH_SEARCH_SNIPPET_CHARS),
+                                archived: archived != 0,
+                                updated_at,
+                            })
+                        })?;
+                    for row in rows {
+                        if cancel.is_cancelled() {
+                            return Err(StoreOpError::Cancelled);
+                        }
+                        hits.push(row?);
+                    }
+                }
+
+                if search_game_notes {
+                    let mut stmt = conn.prepare(
+                        "SELECT AnalysisKey, White, Black, Date, Result, Conclusion, UpdatedAt \
+                         FROM GameNotes \
+                         WHERE INSTR(SearchText, ?1) > 0 \
+                         ORDER BY UpdatedAt DESC, AnalysisKey ASC \
+                         LIMIT ?2",
+                    )?;
+                    let rows = stmt.query_map(params![&search_lower, limit], |row| {
+                        let id: String = row.get(0)?;
+                        let white: String = row.get(1)?;
+                        let black: String = row.get(2)?;
+                        let date: String = row.get(3)?;
+                        let result: String = row.get(4)?;
+                        let conclusion: String = row.get(5)?;
+                        let updated_at: i64 = row.get(6)?;
+                        let title = if date.is_empty() {
+                            format!("{white} - {black} ({result})")
+                        } else {
+                            format!("{white} - {black} ({result}, {date})")
+                        };
+                        Ok(PersonalSearchHit {
+                            id,
+                            kind: PersonalSearchKind::GameNote,
+                            title,
+                            group: None,
+                            snippet: truncate_chars(&conclusion, MAX_COACH_SEARCH_SNIPPET_CHARS),
+                            archived: false,
+                            updated_at,
+                        })
+                    })?;
+                    for row in rows {
+                        if cancel.is_cancelled() {
+                            return Err(StoreOpError::Cancelled);
+                        }
+                        hits.push(row?);
+                    }
+                }
+
+                if search_entries && search_game_notes {
+                    hits.sort_by(|a, b| {
+                        a.archived
+                            .cmp(&b.archived)
+                            .then_with(|| b.updated_at.cmp(&a.updated_at))
+                            .then_with(|| a.id.cmp(&b.id))
+                    });
+                    hits.truncate(limit as usize);
+                }
+
+                Ok(hits)
+            },
+        )
+        .await
+    }
+
+    /// Reads up to [`MAX_COACH_READ_IDS`] entries or game notes by identifier for `read_notebook` (C4).
+    pub(crate) async fn read_notebook_items_for_coach(
+        self: &Arc<Self>,
+        ids: Vec<String>,
+    ) -> Result<Vec<PersonalReadItem>, NotebookError> {
+        if ids.is_empty() || ids.len() > MAX_COACH_READ_IDS {
+            return Err(NotebookError::InvalidInput);
+        }
+        for id in &ids {
+            if !is_valid_sha256_hex(id) {
+                validate_id(id)?;
+            }
+        }
+        self.run_db(
+            "read_notebook_items_for_coach",
+            move |open, _max_entries, cancel| {
+                let conn = &open.connection;
+                let needs_categories = ids.iter().any(|id| is_valid_sha256_hex(id));
+                let category_names: std::collections::HashMap<String, String> = if needs_categories
+                {
+                    fetch_all_mistake_categories(conn, cancel)?
+                        .into_iter()
+                        .map(|cat| (cat.id, cat.name))
+                        .collect()
+                } else {
+                    std::collections::HashMap::new()
+                };
+                let mut items = Vec::with_capacity(ids.len());
+                for id in ids {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    if is_valid_sha256_hex(&id) {
+                        match fetch_game_note_by_key(conn, &id, cancel)? {
+                            Some(note) => items.push(PersonalReadItem::GameNote {
+                                note,
+                                category_names: category_names.clone(),
+                            }),
+                            None => items.push(PersonalReadItem::NotFound(id)),
+                        }
+                    } else {
+                        match fetch_entry_by_id(conn, &id)? {
+                            Some(entry) => items.push(PersonalReadItem::Entry(entry)),
+                            None => items.push(PersonalReadItem::NotFound(id)),
+                        }
+                    }
+                }
+                Ok(items)
+            },
+        )
+        .await
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PersonalSearchKind {
+    Principle,
+    Lesson,
+    Note,
+    CoachNote,
+    GameNote,
+}
+
+impl PersonalSearchKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Principle => "principle",
+            Self::Lesson => "lesson",
+            Self::Note => "note",
+            Self::CoachNote => "coachNote",
+            Self::GameNote => "gameNote",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PersonalSearchHit {
+    pub id: String,
+    pub kind: PersonalSearchKind,
+    pub title: String,
+    pub group: Option<String>,
+    pub snippet: String,
+    pub archived: bool,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum PersonalReadItem {
+    Entry(NotebookEntry),
+    GameNote {
+        note: GameNote,
+        category_names: std::collections::HashMap<String, String>,
+    },
+    NotFound(String),
+}
+
+pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
+    let mut chars = text.chars();
+    let taken: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{taken}…")
+    } else {
+        taken
+    }
 }
 
 fn map_store_run_outcome<R>(
@@ -6965,30 +7319,32 @@ pub(crate) async fn notebook_principle_counts(
 // Training plan, materials and session notes helpers and commands (T1–T4)
 // ---------------------------------------------------------------------------
 
-fn validate_calendar_date(raw: &str) -> Result<String, NotebookError> {
+/// Parses a `YYYY-MM-DD` calendar date within `[MIN_CALENDAR_YEAR, MAX_CALENDAR_YEAR]`.
+pub(crate) fn parse_calendar_date(raw: &str) -> Option<NaiveDate> {
     let bytes = raw.as_bytes();
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
-        return Err(NotebookError::InvalidInput);
+        return None;
     }
     if !bytes
         .iter()
         .enumerate()
         .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
     {
-        return Err(NotebookError::InvalidInput);
+        return None;
     }
-    let year: i32 = raw[0..4].parse().map_err(|_| NotebookError::InvalidInput)?;
-    let month: u32 = raw[5..7].parse().map_err(|_| NotebookError::InvalidInput)?;
-    let day: u32 = raw[8..10]
-        .parse()
-        .map_err(|_| NotebookError::InvalidInput)?;
+    let year: i32 = raw[0..4].parse().ok()?;
+    let month: u32 = raw[5..7].parse().ok()?;
+    let day: u32 = raw[8..10].parse().ok()?;
     if !(MIN_CALENDAR_YEAR..=MAX_CALENDAR_YEAR).contains(&year) {
-        return Err(NotebookError::InvalidInput);
+        return None;
     }
-    if NaiveDate::from_ymd_opt(year, month, day).is_none() {
-        return Err(NotebookError::InvalidInput);
-    }
-    Ok(raw.to_owned())
+    NaiveDate::from_ymd_opt(year, month, day)
+}
+
+fn validate_calendar_date(raw: &str) -> Result<String, NotebookError> {
+    parse_calendar_date(raw)
+        .map(|_| raw.to_owned())
+        .ok_or(NotebookError::InvalidInput)
 }
 
 fn validate_bounded_text(value: &str, max_bytes: usize) -> Result<(), NotebookError> {

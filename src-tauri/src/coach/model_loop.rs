@@ -10,7 +10,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     backend::{
-        Message, ModelBackend, Round, RoundFailure, RoundRequest, TextSink, ToolCall, ToolSpec,
+        Message, ModelBackend, Round, RoundFailure, RoundRequest, TextSink, ToolCall,
+        ToolNamespace, ToolSpec,
     },
     error::CoachError,
 };
@@ -47,6 +48,7 @@ pub(crate) struct ModelRounds<'a> {
     pub system: &'a str,
     /// Declared in every round, because the history refers to them.
     pub tools: &'a [ToolSpec],
+    pub namespace: ToolNamespace,
     pub cancellation: &'a CancellationToken,
 }
 
@@ -64,6 +66,7 @@ impl ModelRounds<'_> {
                     system: self.system,
                     messages,
                     tools: self.tools,
+                    namespace: self.namespace,
                 },
                 on_text,
                 self.cancellation,
@@ -230,6 +233,7 @@ mod tests {
             effort: None,
             system: "test system",
             tools: &[],
+            namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
             cancellation,
         }
     }
@@ -368,6 +372,7 @@ mod tests {
             effort: Some("high"),
             system: "assistant system prompt",
             tools: &tools,
+            namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
             cancellation: &cancellation,
         };
         let mut executor = EchoExecutor::default();

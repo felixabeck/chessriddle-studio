@@ -1,0 +1,110 @@
+import { atom } from "jotai";
+import type { CoachError, PersonalActivitySource, PersonalHistoryMessage } from "@/bindings";
+import {
+    type AiConversation,
+    boundAiConversation,
+    completedAiHistory,
+    MAX_AI_CONVERSATION_BYTES,
+    MAX_AI_CONVERSATION_MESSAGES,
+    newAiConversation,
+} from "./aiTurnController";
+import { createNoticeAcceptedAtom, withNoticeAccepted } from "./utils";
+
+/**
+ * The connections for which the user has turned on the personal coach (accepted its C1 notice).
+ * Stored separately from the board Coach's and the Assistant's notice acceptances.
+ */
+export const personalCoachNoticeAcceptedAtom = createNoticeAcceptedAtom(
+    "personal-coach-notice-accepted",
+    { getOnInit: true },
+);
+
+export const withPersonalCoachNoticeAccepted = withNoticeAccepted;
+
+export function withoutPersonalCoachNoticeAccepted(
+    accepted: readonly string[],
+    connection: string,
+): string[] {
+    return accepted.filter((handle) => handle !== connection);
+}
+
+export const MAX_PERSONAL_MESSAGES = MAX_AI_CONVERSATION_MESSAGES;
+export const MAX_PERSONAL_CONVERSATION_BYTES = MAX_AI_CONVERSATION_BYTES;
+
+export type PersonalUserMessage = {
+    id: string;
+    role: "user";
+    text: string;
+};
+
+export type PersonalAnswerMessage = {
+    id: string;
+    role: "assistant";
+    text: string;
+    state: "completed" | "cancelled" | "failed";
+    error?: CoachError;
+};
+
+export type PersonalMessage = PersonalUserMessage | PersonalAnswerMessage;
+
+export type PersonalConversation = AiConversation<PersonalMessage>;
+
+export type PersonalRunningActivity = {
+    source: PersonalActivitySource;
+    text: string | null;
+};
+
+export type PersonalRunningTurn = {
+    question: string;
+    /** The text streamed in the running round. */
+    text: string;
+    /** Current tool activity of the running personal turn, or `null`. */
+    activity: PersonalRunningActivity | null;
+    /** A stop was requested; the command has not settled yet. */
+    stopping: boolean;
+    /** The conversation the turn belonged to was discarded; it only still has to settle. */
+    orphaned: boolean;
+};
+
+export function newPersonalConversation(): PersonalConversation {
+    return newAiConversation<PersonalMessage>();
+}
+
+/** In-memory personal Coach conversation of this window. Never persisted to web storage. */
+export const personalConversationAtom = atom<PersonalConversation>(newPersonalConversation());
+
+/** The currently running personal Coach turn in this window, if any. */
+export const personalRunningTurnAtom = atom<PersonalRunningTurn | null>(null);
+
+/** Composer draft for the personal Coach, kept in window state across page/mode switches. */
+export const personalDraftAtom = atom("");
+
+function messageBytes(message: PersonalMessage): number {
+    return message.text.length * 2;
+}
+
+/** Bounds the in-memory personal conversation by dropping the oldest messages first. */
+export function boundPersonalConversation(
+    conversation: PersonalConversation,
+): PersonalConversation {
+    return boundAiConversation(
+        conversation,
+        messageBytes,
+        MAX_PERSONAL_MESSAGES,
+        MAX_PERSONAL_CONVERSATION_BYTES,
+    );
+}
+
+/**
+ * The completed exchanges sent back to the model, oldest first.
+ * Exchanges whose turn was cancelled or failed are omitted.
+ */
+export function personalHistory(conversation: PersonalConversation): PersonalHistoryMessage[] {
+    return completedAiHistory<PersonalAnswerMessage, PersonalHistoryMessage>(
+        conversation,
+        (message): message is PersonalAnswerMessage =>
+            message.role === "assistant" && message.state === "completed",
+        (user) => ({ role: "user", text: user.text }),
+        (answer) => ({ role: "assistant", text: answer.text }),
+    );
+}

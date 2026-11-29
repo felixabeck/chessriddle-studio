@@ -787,6 +787,7 @@ async fn run_scoresheet_rounds(
         effort,
         system: SYSTEM_PROMPT,
         tools: &[],
+        namespace: super::backend::CHESS_TOOL_NAMESPACE,
         cancellation,
     };
     let photo_count = photos.len();

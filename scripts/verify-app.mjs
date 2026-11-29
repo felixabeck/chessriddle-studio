@@ -11095,7 +11095,7 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
       let connectionOk = false;
       if (restartOk) {
         connectionOk = await assertion(
-          "SP-Connection coach_available and coach_has_connection are true after startup reconcile",
+          "SP-Connection coach_available is true and coach_connection_handles is non-empty after startup reconcile",
           async () => {
             const available = await invokeJsonAndWait(
               session,
@@ -11111,18 +11111,18 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
                   : `coach_available was ${JSON.stringify(available.value)}`,
               );
             }
-            const hasConnection = await invokeJsonAndWait(
+            const handles = await invokeJsonAndWait(
               session,
-              "coach_has_connection",
-              "__verifyScoresheetCoachHasConnection",
-              'window.__TAURI_INTERNALS__.invoke("coach_has_connection")',
+              "coach_connection_handles",
+              "__verifyScoresheetCoachConnectionHandles",
+              'window.__TAURI_INTERNALS__.invoke("coach_connection_handles")',
             );
-            const hasConnectionFailure = invokeJsonFailure(hasConnection);
-            if (hasConnectionFailure || hasConnection.value !== true) {
+            const handlesFailure = invokeJsonFailure(handles);
+            if (handlesFailure || !Array.isArray(handles.value) || handles.value.length === 0) {
               throw new Error(
-                hasConnectionFailure
-                  ? `coach_has_connection failed: ${hasConnectionFailure}`
-                  : `coach_has_connection was ${JSON.stringify(hasConnection.value)}`,
+                handlesFailure
+                  ? `coach_connection_handles failed: ${handlesFailure}`
+                  : `coach_connection_handles was ${JSON.stringify(handles.value)}`,
               );
             }
           },

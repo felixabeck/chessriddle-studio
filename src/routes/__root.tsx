@@ -40,12 +40,22 @@ import { focusModeAtom } from "@/state/focusMode";
 import { useHeaderReveal } from "@/hooks/useHeaderReveal";
 import {
   assistantAvailableAtom,
+  assistantDockModeAtom,
   assistantPanelOpenAtom,
   coachEnabledAtom,
+  personalCoachOnAtom,
   refreshAssistantAvailabilityAtom,
 } from "@/state/coachAvailability";
+import {
+  deriveDockFrameState,
+  fallbackDockModeIfPersonalCoachOff,
+  openAssistantDock,
+  toggleAssistantDock,
+  togglePersonalCoachDock,
+} from "@/state/dockMode";
 import { AssistantPanelHost } from "@/components/assistant/AssistantPanelHost";
 import { AssistantTurnListener } from "@/components/assistant/AssistantTurnListener";
+import { PersonalCoachTurnListener } from "@/components/assistant/PersonalCoachTurnListener";
 import { CoachTurnListener } from "@/components/panels/coach/CoachTurnListener";
 import {
   cancelQuitGate,
@@ -336,12 +346,32 @@ function RootShell() {
     });
   }, [notifyQuitError, requestQuit, t]);
 
-  const openAssistant = useCallback(() => setAssistantOpened(true), [setAssistantOpened]);
-  const toggleAssistant = useCallback(
-    () => setAssistantOpened((open) => !open),
-    [setAssistantOpened],
+  const personalCoachOn = useAtomValue(personalCoachOnAtom);
+  const [dockMode, setDockMode] = useAtom(assistantDockModeAtom);
+  const onAnalysisTab = isBoardsPath(pathname) && currentTab?.type === "analysis";
+
+  // When the personal coach is turned off for the last existing connection, fall back to Assistant.
+  useEffect(() => {
+    fallbackDockModeIfPersonalCoachOff(jotaiStore);
+  }, [personalCoachOn, dockMode, jotaiStore]);
+
+  const openAssistant = useCallback(() => openAssistantDock(jotaiStore), [jotaiStore]);
+  const toggleAssistant = useCallback(() => toggleAssistantDock(jotaiStore), [jotaiStore]);
+  const togglePersonalCoach = useCallback(
+    () =>
+      togglePersonalCoachDock(jotaiStore, {
+        onAnalysisTab,
+        activeTabId: currentTab?.value ?? null,
+      }),
+    [jotaiStore, onAnalysisTab, currentTab],
   );
   const closeAssistant = useCallback(() => setAssistantOpened(false), [setAssistantOpened]);
+  const dockFrame = deriveDockFrameState({
+    assistantOpened,
+    dockMode,
+    personalCoachOn,
+    onAnalysisTab,
+  });
 
   const menuCallbacks: AppMenuCallbacks = useMemo(
     () =>
@@ -563,6 +593,7 @@ function RootShell() {
       >
         {coachEnabled && <CoachTurnListener />}
         {coachEnabled && <AssistantTurnListener />}
+        {coachEnabled && <PersonalCoachTurnListener />}
         <BackgroundReviewHost jotaiStore={jotaiStore} />
         <AboutModal opened={aboutOpened} setOpened={setAboutOpened} />
         <ChessBaseGuide />
@@ -593,8 +624,11 @@ function RootShell() {
             showWindowControls={showWindowControls}
             onSendFeedback={menuCallbacks.sendFeedback}
             showAssistant={assistantAvailable}
-            assistantOpened={assistantOpened}
+            assistantOpened={dockFrame.assistantButtonOpened}
             onToggleAssistant={toggleAssistant}
+            showPersonalCoach={dockFrame.showPersonalCoachButton}
+            personalCoachOpened={dockFrame.personalCoachButtonOpened}
+            onTogglePersonalCoach={togglePersonalCoach}
           />
         </AppShell.Header>
         {renderResizeHandles(windowPlatform, showWindowControls) && <WindowResizeHandles />}
@@ -604,7 +638,10 @@ function RootShell() {
               <Outlet />
             </div>
             <AssistantPanelHost
-              opened={assistantOpened}
+              opened={dockFrame.dockVisible}
+              mode={dockMode}
+              onModeChange={setDockMode}
+              showModeSwitch={dockFrame.showModeSwitch}
               onClose={closeAssistant}
               createNewTab={newTab}
               openAccounts={openAccounts}

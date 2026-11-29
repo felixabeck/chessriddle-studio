@@ -1,0 +1,499 @@
+import { createStore } from "jotai";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { PersonalTurnUpdate } from "@/bindings";
+import { CoachCommandError } from "@/platform/coach";
+
+const mocks = vi.hoisted(() => ({
+    coachAvailable: vi.fn(),
+    coachConnectionHandles: vi.fn(),
+    prepareNativeRead: vi.fn(),
+    cancelNativeRead: vi.fn(),
+    personalTurn: vi.fn(),
+    reviewCacheQueryReviewedWindow: vi.fn(),
+    reviewCacheReportInvalid: vi.fn(),
+}));
+
+vi.mock("@/platform/tauri", () => ({
+    tauri: {
+        coachAvailable: mocks.coachAvailable,
+        coachConnectionHandles: mocks.coachConnectionHandles,
+        prepareNativeRead: mocks.prepareNativeRead,
+        cancelNativeRead: mocks.cancelNativeRead,
+        personalTurn: mocks.personalTurn,
+        reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
+        reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
+    },
+}));
+
+const {
+    boundPersonalConversation,
+    MAX_PERSONAL_MESSAGES,
+    personalCoachNoticeAcceptedAtom,
+    personalConversationAtom,
+    personalHistory,
+    personalRunningTurnAtom,
+    withPersonalCoachNoticeAccepted,
+    withoutPersonalCoachNoticeAccepted,
+} = await import("./personalCoach");
+const {
+    activePersonalTurnCount,
+    applyPersonalTurnEvent,
+    resetPersonalTurnForTests,
+    sendPersonalCoachMessage,
+    startNewPersonalConversation,
+    stopPersonalCoachTurn,
+} = await import("./personalCoachTurns");
+const {
+    coachConnectionHandlesAtom,
+    coachEnabledAtom,
+    personalCoachOnAtom,
+    refreshAssistantAvailabilityAtom,
+} = await import("./coachAvailability");
+const { PERSONAL_COACH_INTRO_DISMISSED_KEY, personalCoachIntroDismissedAtom } =
+    await import("./personalCoachIntro");
+
+function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+    });
+    return { promise, resolve, reject };
+}
+
+beforeEach(() => {
+    vi.resetAllMocks();
+    localStorage.clear();
+    resetPersonalTurnForTests();
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
+    mocks.prepareNativeRead.mockResolvedValue("ticket-1");
+    mocks.cancelNativeRead.mockResolvedValue(undefined);
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows: [], cut: false });
+});
+
+describe("personalCoach availability & persistence", () => {
+    test("personalCoachOnAtom is derived from acceptance intersection with existing handles", async () => {
+        const store = createStore();
+        store.sub(coachEnabledAtom, () => {});
+        await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
+
+        await store.set(refreshAssistantAvailabilityAtom);
+        expect(store.get(coachConnectionHandlesAtom)).toEqual(["conn-1"]);
+        expect(store.get(personalCoachOnAtom)).toBe(false);
+
+        // Accept conn-1 -> personal coach is on.
+        store.set(personalCoachNoticeAcceptedAtom, withPersonalCoachNoticeAccepted([], "conn-1"));
+        expect(store.get(personalCoachOnAtom)).toBe(true);
+
+        // conn-1 removed, conn-2 exists (not accepted) -> personal coach is OFF even though
+        // conn-1 remains in acceptance list (C1, S1).
+        mocks.coachConnectionHandles.mockResolvedValueOnce(["conn-2"]);
+        await store.set(refreshAssistantAvailabilityAtom);
+        expect(store.get(personalCoachOnAtom)).toBe(false);
+
+        // Removing acceptance clears it cleanly.
+        expect(withoutPersonalCoachNoticeAccepted(["conn-1", "conn-2"], "conn-1")).toEqual([
+            "conn-2",
+        ]);
+    });
+
+    test("personalCoachIntroDismissedAtom validates storage and treats absent/invalid as false", () => {
+        const store1 = createStore();
+        expect(store1.get(personalCoachIntroDismissedAtom)).toBe(false);
+
+        localStorage.setItem(PERSONAL_COACH_INTRO_DISMISSED_KEY, "not-valid-json{{{");
+        const store2 = createStore();
+        expect(store2.get(personalCoachIntroDismissedAtom)).toBe(false);
+
+        localStorage.setItem(PERSONAL_COACH_INTRO_DISMISSED_KEY, JSON.stringify("yes"));
+        const store3 = createStore();
+        expect(store3.get(personalCoachIntroDismissedAtom)).toBe(false);
+
+        store3.set(personalCoachIntroDismissedAtom, true);
+        expect(store3.get(personalCoachIntroDismissedAtom)).toBe(true);
+        const store4 = createStore();
+        store4.sub(personalCoachIntroDismissedAtom, () => {});
+        expect(store4.get(personalCoachIntroDismissedAtom)).toBe(true);
+    });
+
+    test("boundPersonalConversation enforces message count and 96 KiB byte cap, and personalHistory keeps completed exchanges only", () => {
+        const many = Array.from({ length: MAX_PERSONAL_MESSAGES + 10 }, (_, i) => ({
+            id: `m-${i}`,
+            role: "user" as const,
+            text: `msg ${i}`,
+        }));
+        const bounded = boundPersonalConversation({ id: "c1", messages: many });
+        expect(bounded.messages.length).toBe(MAX_PERSONAL_MESSAGES);
+
+        // Byte cap (96 KiB = 98,304 bytes; UTF-16 chars * 2).
+        const bigMessages = Array.from({ length: 10 }, (_, i) => ({
+            id: `big-${i}`,
+            role: "user" as const,
+            text: "x".repeat(12_000), // 24,000 bytes each -> 10 = 240,000 bytes > 98,304
+        }));
+        const byteBounded = boundPersonalConversation({ id: "c-bytes", messages: bigMessages });
+        expect(byteBounded.messages.length).toBe(4); // 4 * 24,000 = 96,000 <= 98,304
+        expect(byteBounded.messages[0].id).toBe("big-6");
+
+        const history = personalHistory({
+            id: "c2",
+            messages: [
+                { id: "u1", role: "user", text: "q1" },
+                { id: "a1", role: "assistant", text: "ans1", state: "completed" },
+                { id: "u2", role: "user", text: "q2" },
+                { id: "a2", role: "assistant", text: "partial", state: "cancelled" },
+            ],
+        });
+        expect(history).toEqual([
+            { role: "user", text: "q1" },
+            { role: "assistant", text: "ans1" },
+        ]);
+    });
+});
+
+describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
+    test("turn stays running after terminal event and ends only when command settles", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+        const cmd = deferred<PersonalTurnUpdate>();
+        let capturedTurnId = "";
+        mocks.personalTurn.mockImplementation((turnId: string) => {
+            capturedTurnId = turnId;
+            return cmd.promise;
+        });
+
+        const sendPromise = sendPersonalCoachMessage(store, {
+            question: "How is my week?",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+
+        // Stream activity and text.
+        applyPersonalTurnEvent(store, {
+            turn: capturedTurnId,
+            update: { type: "activity", source: "lookingUp", text: "tactics" },
+        });
+        expect(store.get(personalRunningTurnAtom)?.activity).toEqual({
+            source: "lookingUp",
+            text: "tactics",
+        });
+
+        applyPersonalTurnEvent(store, {
+            turn: capturedTurnId,
+            update: { type: "text", delta: "Good progress." },
+        });
+        expect(store.get(personalRunningTurnAtom)?.text).toBe("Good progress.");
+
+        // Terminal event does NOT end the personal turn (C5).
+        applyPersonalTurnEvent(store, {
+            turn: capturedTurnId,
+            update: { type: "completed", text: "Good progress." },
+        });
+        expect(store.get(personalRunningTurnAtom)).not.toBeNull();
+        expect(activePersonalTurnCount()).toBe(1);
+
+        // Command settles -> turn ends and exchange is added.
+        cmd.resolve({ type: "completed", text: "Good progress." });
+        await sendPromise;
+
+        expect(store.get(personalRunningTurnAtom)).toBeNull();
+        expect(activePersonalTurnCount()).toBe(0);
+        const msgs = store.get(personalConversationAtom).messages;
+        expect(msgs).toHaveLength(2);
+        expect(msgs[1]).toMatchObject({
+            role: "assistant",
+            text: "Good progress.",
+            state: "completed",
+        });
+    });
+
+    test("rejection keeps streamed text and ends as cancelled after Stop, failed otherwise", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+        // Case 1: Stop requested, then command rejects -> cancelled with streamed text kept.
+        const cmd1 = deferred<PersonalTurnUpdate>();
+        let turnId1 = "";
+        mocks.personalTurn.mockImplementationOnce((id: string) => {
+            turnId1 = id;
+            return cmd1.promise;
+        });
+        const p1 = sendPersonalCoachMessage(store, {
+            question: "Q1",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+        applyPersonalTurnEvent(store, {
+            turn: turnId1,
+            update: { type: "text", delta: "Partial answer" },
+        });
+        stopPersonalCoachTurn(store);
+        expect(mocks.cancelNativeRead).toHaveBeenCalledWith("ticket-1");
+        cmd1.reject(new CoachCommandError("busy"));
+        await p1;
+
+        const m1 = store.get(personalConversationAtom).messages;
+        expect(m1[1]).toMatchObject({
+            role: "assistant",
+            text: "Partial answer",
+            state: "cancelled",
+        });
+
+        // Case 2: No stop, command rejects -> failed with streamed text kept.
+        const cmd2 = deferred<PersonalTurnUpdate>();
+        let turnId2 = "";
+        mocks.personalTurn.mockImplementationOnce((id: string) => {
+            turnId2 = id;
+            return cmd2.promise;
+        });
+        const p2 = sendPersonalCoachMessage(store, {
+            question: "Q2",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+        applyPersonalTurnEvent(store, {
+            turn: turnId2,
+            update: { type: "text", delta: "Before error" },
+        });
+        cmd2.reject(new CoachCommandError("network"));
+        await p2;
+
+        const m2 = store.get(personalConversationAtom).messages;
+        expect(m2[3]).toMatchObject({
+            role: "assistant",
+            text: "Before error",
+            state: "failed",
+            error: "network",
+        });
+    });
+
+    test("Carried item 1: revoking acceptance during reservation cancels ticket and ends turn as cancelled", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+        const reserve = deferred<string>();
+        mocks.prepareNativeRead.mockReturnValueOnce(reserve.promise);
+
+        const p = sendPersonalCoachMessage(store, {
+            question: "Q",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+
+        await vi.waitFor(() => expect(mocks.prepareNativeRead).toHaveBeenCalledOnce());
+        // Revoke acceptance while reservation is in flight.
+        store.set(personalCoachNoticeAcceptedAtom, []);
+        reserve.resolve("ticket-revoked");
+        await p;
+
+        expect(mocks.cancelNativeRead).toHaveBeenCalledWith("ticket-revoked");
+        expect(mocks.personalTurn).not.toHaveBeenCalled();
+        const msgs = store.get(personalConversationAtom).messages;
+        expect(msgs[1]).toMatchObject({ state: "cancelled", text: "" });
+    });
+
+    test("New conversation cancels running turn and ignores its late answer", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+        const cmd = deferred<PersonalTurnUpdate>();
+        mocks.personalTurn.mockReturnValueOnce(cmd.promise);
+
+        const p = sendPersonalCoachMessage(store, {
+            question: "Old question",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+        startNewPersonalConversation(store);
+        expect(mocks.cancelNativeRead).toHaveBeenCalledWith("ticket-1");
+        cmd.resolve({ type: "completed", text: "Late answer" });
+        await p;
+
+        expect(store.get(personalConversationAtom).messages).toEqual([]);
+    });
+
+    test("covers prepare cancellation, acceptance revocation during prepare, prepareNativeRead failure, unknown turn events, reset event, and rejected orphaned command", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+        // 1. Cancelled window read during loadGamesDigest cancels the turn before prepareNativeRead / personalTurn.
+        mocks.reviewCacheQueryReviewedWindow.mockRejectedValueOnce(
+            Object.assign(new Error("cancelled"), { code: "cancelled" }),
+        );
+        await sendPersonalCoachMessage(store, {
+            question: "Digest cancelled",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        expect(mocks.prepareNativeRead).not.toHaveBeenCalled();
+        expect(mocks.personalTurn).not.toHaveBeenCalled();
+        expect(store.get(personalConversationAtom).messages.at(-1)).toMatchObject({
+            state: "cancelled",
+            text: "",
+        });
+
+        // 2. Revoking acceptance during prepare (loadGamesDigest) cancels before prepareNativeRead.
+        const digestWait = deferred<{ rows: never[]; cut: boolean }>();
+        mocks.reviewCacheQueryReviewedWindow.mockReturnValueOnce(digestWait.promise);
+        const pRevoke = sendPersonalCoachMessage(store, {
+            question: "Revoked during digest",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        store.set(personalCoachNoticeAcceptedAtom, []);
+        digestWait.resolve({ rows: [], cut: false });
+        await pRevoke;
+        expect(mocks.prepareNativeRead).not.toHaveBeenCalled();
+        expect(store.get(personalConversationAtom).messages.at(-1)).toMatchObject({
+            state: "cancelled",
+        });
+
+        // 3. prepareNativeRead rejection ends turn with busy.
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        mocks.prepareNativeRead.mockRejectedValueOnce(new Error("busy"));
+        await sendPersonalCoachMessage(store, {
+            question: "Busy ticket",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        expect(store.get(personalConversationAtom).messages.at(-1)).toMatchObject({
+            state: "failed",
+            error: "busy",
+        });
+
+        // 4. Unknown turn id event is ignored, reset event clears streamed text, and rejected orphaned command drops cleanly.
+        const cmd = deferred<PersonalTurnUpdate>();
+        let liveId = "";
+        mocks.personalTurn.mockImplementationOnce((id: string) => {
+            liveId = id;
+            return cmd.promise;
+        });
+        const pOrphan = sendPersonalCoachMessage(store, {
+            question: "Stream then reset then orphan",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        await vi.waitFor(() => expect(liveId).not.toBe(""));
+        applyPersonalTurnEvent(store, {
+            turn: "other-turn-id",
+            update: { type: "text", delta: "WRONG" },
+        });
+        expect(store.get(personalRunningTurnAtom)?.text).toBe("");
+
+        applyPersonalTurnEvent(store, {
+            turn: liveId,
+            update: { type: "text", delta: "First round" },
+        });
+        expect(store.get(personalRunningTurnAtom)?.text).toBe("First round");
+
+        applyPersonalTurnEvent(store, {
+            turn: liveId,
+            update: { type: "reset" },
+        });
+        expect(store.get(personalRunningTurnAtom)?.text).toBe("");
+
+        startNewPersonalConversation(store);
+        cmd.reject(new CoachCommandError("network"));
+        await pOrphan;
+        expect(store.get(personalConversationAtom).messages).toEqual([]);
+        expect(store.get(personalRunningTurnAtom)).toBeNull();
+    });
+
+    test("Decision C: unexpected throw during prepare finishes with failed answer and keeps question visible", async () => {
+        const store = createStore();
+        const { createAiTurnController } = await import("./aiTurnController");
+        type TestAnswer = {
+            id: string;
+            role: "assistant";
+            text: string;
+            state: "completed" | "failed" | "cancelled";
+            error?: string;
+        };
+        type TestRunning = {
+            question: string;
+            text: string;
+            stopping: boolean;
+            orphaned: boolean;
+        };
+        const controller = createAiTurnController<
+            { question: string },
+            void,
+            TestAnswer,
+            TestRunning,
+            { type: "done" | "failed" | "cancelled"; text: string; error?: string },
+            { type: "done" | "failed" | "cancelled"; text: string; error?: string }
+        >({
+            label: "test-prepare-throw",
+            conversationAtom: personalConversationAtom as never,
+            runningTurnAtom: personalRunningTurnAtom as never,
+            boundConversation: (c) => c,
+            createRunningTurn: (q) => ({ question: q, text: "", stopping: false, orphaned: false }),
+            prepare: async () => {
+                throw new Error("boom in prepare");
+            },
+            invokeCommand: async () => ({ type: "done", text: "ok" }),
+            endOnTerminalEvent: false,
+            isTerminalUpdate: (
+                _u,
+            ): _u is { type: "done" | "failed" | "cancelled"; text: string; error?: string } =>
+                true,
+            applyRunningEvent: (cur) => cur,
+            answerOf: (u) => ({
+                id: "a1",
+                role: "assistant",
+                text: u.text,
+                state: u.type === "done" ? "completed" : u.type,
+                error: u.error,
+            }),
+            cancelledUpdate: (text) => ({ type: "cancelled", text }),
+            busyUpdate: () => ({ type: "failed", text: "", error: "busy" }),
+            onCommandReject: ({ streamedText }) => ({
+                type: "failed",
+                text: streamedText,
+                error: "unknown",
+            }),
+        });
+
+        await controller.send(store, { question: "Keep me visible" });
+        const msgs = store.get(personalConversationAtom).messages;
+        expect(msgs).toHaveLength(2);
+        expect(msgs[0]).toMatchObject({ role: "user", text: "Keep me visible" });
+        expect(msgs[1]).toMatchObject({ role: "assistant", state: "failed", error: "unknown" });
+        expect(store.get(personalRunningTurnAtom)).toBeNull();
+    });
+});

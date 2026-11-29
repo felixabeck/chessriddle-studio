@@ -85,3 +85,20 @@ export function useScoresheetErrorMessages(): Record<CoachError, string> {
         [coach, t],
     );
 }
+
+/**
+ * One sentence per native error code for the personal Coach frame (C5).
+ * Codes whose shared Coach wording speaks of a key or of the engine get personal-coach wording.
+ */
+export function usePersonalCoachErrorMessages(): Record<CoachError, string> {
+    const { t } = useTranslation();
+    const coach = useCoachErrorMessages();
+    return useMemo(
+        () => ({
+            ...coach,
+            invalidInput: t("PersonalCoach.Error.InvalidInput"),
+            noFunctionCalling: t("PersonalCoach.Error.NoFunctionCalling"),
+        }),
+        [coach, t],
+    );
+}

@@ -17,7 +17,7 @@ import { installResizeObserverStub } from "@/tests/resizeObserver";
 const mocks = vi.hoisted(() => ({
   coachConnections: vi.fn(),
   coachModels: vi.fn(),
-  coachHasConnection: vi.fn(),
+  coachConnectionHandles: vi.fn(),
   prepareNativeRead: vi.fn(),
   cancelNativeRead: vi.fn(),
   assistantTurn: vi.fn(),
@@ -123,7 +123,7 @@ beforeEach(() => {
   mocks.pathname = "/";
   mocks.logError.mockResolvedValue(undefined);
   mocks.coachConnections.mockResolvedValue([connection]);
-  mocks.coachHasConnection.mockResolvedValue(true);
+  mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
   mocks.coachModels.mockResolvedValue({
     models: [
       { id: "gpt-4o", name: "GPT-4o", effortLevels: [], defaultEffort: null, supportsTools: true },

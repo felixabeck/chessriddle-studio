@@ -314,14 +314,14 @@ impl Connections {
         }
     }
 
-    /// Whether at least one connection exists in the registry, without reading the keyring.
-    pub(crate) async fn has_any(&self) -> Result<bool, CoachError> {
+    /// Handles of all connections in the registry, without reading the keyring.
+    pub(crate) async fn handles(&self) -> Result<Vec<CoachConnectionHandle>, CoachError> {
         let accounts = self
             .credentials
             .list()
             .await
             .map_err(storage_failure("reading the connection registry"))?;
-        Ok(!accounts.is_empty())
+        Ok(accounts.into_iter().map(|account| account.handle).collect())
     }
 
     pub(crate) async fn list(&self) -> Result<Vec<ConnectionSummary>, CoachError> {

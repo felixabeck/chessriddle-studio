@@ -15,6 +15,7 @@ import {
   effectiveCoachConnection,
   effectiveCoachSelection,
   openCoachUsage,
+  selectCoachConnection,
   type CoachConnectionsState,
   type CoachModelsState,
   type CoachSelection,
@@ -213,7 +214,7 @@ export function AiModelFields({
         value={connection}
         allowDeselect={false}
         disabled={connections.length === 0}
-        onChange={(handle) => setSelection({ connection: handle, model: null, effort: null })}
+        onChange={(handle) => setSelection(selectCoachConnection(handle))}
       />
       <Select
         size="xs"

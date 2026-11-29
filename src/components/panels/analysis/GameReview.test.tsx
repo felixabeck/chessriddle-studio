@@ -83,7 +83,7 @@ const mocks = vi.hoisted(() => ({
   getProgress: vi.fn().mockResolvedValue(null),
   getOpeningFromFens: vi.fn().mockResolvedValue(""),
   coachAvailable: vi.fn().mockResolvedValue(false),
-  coachHasConnection: vi.fn().mockResolvedValue(false),
+  coachConnectionHandles: vi.fn().mockResolvedValue([]),
   refreshRepertoireIndex: vi.fn().mockResolvedValue(undefined),
   readRepertoireIndex: vi.fn().mockReturnValue(null),
   notifyUnlessCancelled: vi.fn(),
@@ -110,7 +110,7 @@ vi.mock("@/platform/tauri", () => ({
     getProgress: mocks.getProgress,
     getOpeningFromFens: mocks.getOpeningFromFens,
     coachAvailable: mocks.coachAvailable,
-    coachHasConnection: mocks.coachHasConnection,
+    coachConnectionHandles: mocks.coachConnectionHandles,
     reviewCacheGetAnalysis: vi.fn().mockResolvedValue(null),
     reviewCacheReportInvalid: vi.fn().mockResolvedValue(null),
   },
@@ -172,7 +172,7 @@ beforeEach(() => {
   openingNameCache.clear();
   mocks.getOpeningFromFens.mockReset().mockResolvedValue("");
   mocks.coachAvailable.mockReset().mockResolvedValue(false);
-  mocks.coachHasConnection.mockReset().mockResolvedValue(false);
+  mocks.coachConnectionHandles.mockReset().mockResolvedValue([]);
   mocks.refreshRepertoireIndex.mockReset().mockResolvedValue(undefined);
   mocks.readRepertoireIndex.mockReset().mockReturnValue(null);
 });
@@ -1366,7 +1366,7 @@ test("O7 Explain action is hidden without a connection, and when available focus
 
   // Enable Coach + connection so `assistantAvailableAtom` becomes true.
   mocks.coachAvailable.mockResolvedValue(true);
-  mocks.coachHasConnection.mockResolvedValue(true);
+  mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
   // Fresh atom store so `coachAvailableAtom` reads the mocked true value.
   atoms = createAtomStore();
   // These tests read moves in English SAN; the notation setting has its own tests.

@@ -106,6 +106,7 @@ import BoardSettingsPreview from "./BoardSettingsPreview";
 import { CoachConnections } from "./coach/CoachConnections";
 import { CoachEngineSelect } from "./coach/CoachEngineSelect";
 import { CoachModelSetting } from "./coach/CoachModelSetting";
+import { PersonalCoachSettingsRow } from "./coach/PersonalCoachSettingsRow";
 import KeybindInput from "./KeybindInput";
 import LastMoveHighlightColorInput from "./LastMoveHighlightColorInput";
 import { DrawingKeybinds } from "./DrawingKeybinds";
@@ -628,6 +629,7 @@ export default function Page() {
       },
       "coach-model": () => <CoachModelSetting />,
       "coach-engine": () => <CoachEngineSelect />,
+      "coach-personal": () => <PersonalCoachSettingsRow />,
       "restore-open-tabs": () => <SettingsSwitch atom={restoreOpenTabsAtom} />,
       reload: () => <AdvancedActionButton label={t("Menu.View.Reload")} action={reloadApp} />,
       "clear-saved-data": () => (

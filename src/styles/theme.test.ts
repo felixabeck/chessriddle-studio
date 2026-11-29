@@ -143,7 +143,7 @@ describe("ChessRiddle foundation", () => {
                 .every(([name, value]) => value !== darkVars[name]),
         ).toBe(true);
         expect(overrides["--cf-background"]).toBe("hsl(30 6% 16%)");
-        expect(overrides["--cf-bar-hover"]).toBe("hsl(30 6% 45%)");
+        expect(overrides["--cf-bar-hover"]).toBe("hsl(30 6% 38%)");
         expect(overrides["--mantine-color-dark-6"]).toBe("hsl(30 6% 22%)");
         expect(overrides["--mantine-color-dark-7"]).toBe("hsl(30 6% 16%)");
         const css = dimThemeCss(theme);

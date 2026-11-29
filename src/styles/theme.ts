@@ -203,8 +203,8 @@ const dim = {
     "eval-bar-dark": "hsl(30 5% 14%)",
     interactive: "hsl(30 6% 25%)",
     "interactive-hover": "hsl(30 6% 31%)",
-    // Warm step above dim surface-inset (29%), matching dark's visible lift over inset.
-    "bar-hover": "hsl(30 6% 45%)",
+    // Warm step above dim surface-inset (29%) while keeping foreground at >= 4.5:1 (5.05:1).
+    "bar-hover": "hsl(30 6% 38%)",
     inset: "hsl(30 6% 92% / 0.08)",
 } as const;
 

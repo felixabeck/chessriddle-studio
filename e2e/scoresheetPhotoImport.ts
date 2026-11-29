@@ -75,7 +75,7 @@ export const stubScoresheetPgnTokens: Token[] = [
 export function scoresheetPhotoCommands(): NonNullable<MockScenario["commands"]> {
     return {
         coach_available: { result: true },
-        coach_has_connection: { result: true },
+        coach_connection_handles: { result: ["conn-1"] },
         coach_connections: { result: [scoresheetConnection] },
         coach_models: { result: scoresheetModels },
         scoresheet_pick_photos: {

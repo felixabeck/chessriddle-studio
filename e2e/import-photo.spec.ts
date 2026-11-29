@@ -13,7 +13,7 @@ test("import from photo shows hint without a connection", async ({ page, mockSce
     await mockScenario({
         commands: {
             coach_available: { result: true },
-            coach_has_connection: { result: false },
+            coach_connection_handles: { result: [] },
             coach_connections: { result: [] },
         },
     });
@@ -181,7 +181,7 @@ test("import from photo keeps the mode cards even below the header and shows rea
     await mockScenario({
         commands: {
             coach_available: { result: true },
-            coach_has_connection: { result: true },
+            coach_connection_handles: { result: ["conn-1"] },
             coach_connections: { result: [scoresheetConnection] },
             coach_models: { result: scoresheetModels },
             scoresheet_pick_photos: {

@@ -27,6 +27,7 @@ import {
 } from "@/state/assistantTurns";
 import { currentTabAtom, enginesAtom, referenceDbAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coach";
+import { pageKindOf } from "@/utils/coach/pageKind";
 import { AssistantTranscript } from "./AssistantTranscript";
 import { assistantLinkTargets, assistantSettingsPayload, buildAssistantTargets } from "./targets";
 import { useAssistantTargetActions } from "./useAssistantTargetActions";
@@ -63,16 +64,7 @@ export type AssistantPanelProps = {
   openSettings: () => void | Promise<unknown>;
 };
 
-export function pageKindOf(pathname: string): string {
-  if (pathname === "/") return "board";
-  if (pathname === "/library" || pathname.startsWith("/databases/")) return "library";
-  if (pathname === "/coach" || pathname.startsWith("/coach/")) return "coach";
-  if (pathname === "/engines") return "engines";
-  if (pathname === "/accounts") return "accounts";
-  if (pathname === "/settings") return "settings";
-  if (pathname === "/guide" || pathname.startsWith("/guide/")) return "guide";
-  return "other";
-}
+export { pageKindOf };
 
 function AssistantPanel({
   createNewTab,

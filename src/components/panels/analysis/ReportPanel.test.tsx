@@ -123,7 +123,7 @@ vi.mock("@/platform/tauri", () => ({
     prepareAnalysis: mocks.prepareAnalysis,
     getOpeningFromFens: vi.fn().mockResolvedValue(""),
     coachAvailable: vi.fn().mockResolvedValue(false),
-    coachHasConnection: vi.fn().mockResolvedValue(false),
+    coachConnectionHandles: vi.fn().mockResolvedValue([]),
     reviewCacheGetAnalysis: mocks.reviewCacheGetAnalysis,
     reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
   },

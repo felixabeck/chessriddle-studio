@@ -1679,13 +1679,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             library_sync::commands::library_sync_set_file_selected,
             library_sync::commands::library_sync_now,
             coach::coach_available,
-            coach::coach_has_connection,
+            coach::coach_connection_handles,
             coach::coach_connections,
             coach::coach_save_api_connection,
             coach::coach_remove_connection,
             coach::coach_models,
             coach::coach_turn,
             coach::assistant_turn,
+            coach::personal_turn,
             coach::coach_sign_in_chatgpt,
             coach::coach_begin_grok_sign_in,
             coach::coach_finish_grok_sign_in,
@@ -1950,6 +1951,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             infra::game_link::GameLinkPending,
             coach::CoachTurnEvent,
             coach::AssistantTurnEvent,
+            coach::PersonalTurnEvent,
             coach::ScoresheetPhotosDropped,
             library_sync::LibrarySyncChanged
         ));
@@ -6441,8 +6443,8 @@ mod blocking_offload_scans {
                 "reads Coach availability flag in memory only",
             ),
             (
-                "coach_has_connection",
-                "checks Coach connection store in app-data/keychain only",
+                "coach_connection_handles",
+                "lists Coach connection handles from app-data credential registry only",
             ),
             (
                 "coach_connections",
@@ -6483,6 +6485,10 @@ mod blocking_offload_scans {
             (
                 "assistant_turn",
                 "runs LLM-only Assistant turn over HTTPS; never opens Database/Puzzle/Engine roots",
+            ),
+            (
+                "personal_turn",
+                "runs personal Coach turn reading the app-data notebook store over HTTPS; never opens Database/Puzzle/Engine roots",
             ),
             (
                 "scoresheet_pick_photos",

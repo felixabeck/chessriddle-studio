@@ -5,6 +5,13 @@ import type {
     AssistantSegment,
     CoachError,
 } from "@/bindings";
+import {
+    boundAiConversation,
+    completedAiHistory,
+    MAX_AI_CONVERSATION_BYTES,
+    MAX_AI_CONVERSATION_MESSAGES,
+    newAiConversation,
+} from "./aiTurnController";
 import { createNoticeAcceptedAtom, withNoticeAccepted } from "./coach";
 import {
     assistantAvailableAtom,
@@ -24,8 +31,8 @@ export const assistantNoticeAcceptedAtom = createNoticeAcceptedAtom("assistant-n
 
 export const withAssistantNoticeAccepted = withNoticeAccepted;
 
-export const MAX_ASSISTANT_MESSAGES = 60;
-export const MAX_ASSISTANT_CONVERSATION_BYTES = 96 * 1024;
+export const MAX_ASSISTANT_MESSAGES = MAX_AI_CONVERSATION_MESSAGES;
+export const MAX_ASSISTANT_CONVERSATION_BYTES = MAX_AI_CONVERSATION_BYTES;
 
 export type AssistantUserMessage = {
     id: string;
@@ -65,7 +72,7 @@ export type AssistantRunningTurn = {
 };
 
 export function newAssistantConversation(): AssistantConversation {
-    return { id: crypto.randomUUID(), messages: [] };
+    return newAiConversation<AssistantMessage>();
 }
 
 /** In-memory conversation of this window. Never persisted to web storage. */
@@ -91,13 +98,12 @@ function messageBytes(message: AssistantMessage): number {
 export function boundAssistantConversation(
     conversation: AssistantConversation,
 ): AssistantConversation {
-    let messages = conversation.messages.slice(-MAX_ASSISTANT_MESSAGES);
-    let totalBytes = messages.reduce((sum, message) => sum + messageBytes(message), 0);
-    while (messages.length > 1 && totalBytes > MAX_ASSISTANT_CONVERSATION_BYTES) {
-        totalBytes -= messageBytes(messages[0]);
-        messages = messages.slice(1);
-    }
-    return { ...conversation, messages };
+    return boundAiConversation(
+        conversation,
+        messageBytes,
+        MAX_ASSISTANT_MESSAGES,
+        MAX_ASSISTANT_CONVERSATION_BYTES,
+    );
 }
 
 /**
@@ -105,20 +111,11 @@ export function boundAssistantConversation(
  * Exchanges whose turn was cancelled or failed are omitted.
  */
 export function assistantHistory(conversation: AssistantConversation): AssistantHistoryMessage[] {
-    const history: AssistantHistoryMessage[] = [];
-    const { messages } = conversation;
-    for (let index = 0; index + 1 < messages.length; index++) {
-        const question = messages[index];
-        const answer = messages[index + 1];
-        if (
-            question.role === "user" &&
-            answer.role === "assistant" &&
-            answer.state === "completed"
-        ) {
-            history.push({ role: "user", text: question.text });
-            history.push({ role: "assistant", text: assistantAnswerText(answer) });
-            index++;
-        }
-    }
-    return history;
+    return completedAiHistory<AssistantAnswerMessage, AssistantHistoryMessage>(
+        conversation,
+        (message): message is AssistantAnswerMessage =>
+            message.role === "assistant" && message.state === "completed",
+        (user) => ({ role: "user", text: user.text }),
+        (answer) => ({ role: "assistant", text: assistantAnswerText(answer) }),
+    );
 }

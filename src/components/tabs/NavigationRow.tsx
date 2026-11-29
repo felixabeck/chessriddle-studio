@@ -187,6 +187,9 @@ export default function NavigationRow({
   showAssistant = false,
   assistantOpened = false,
   onToggleAssistant,
+  showPersonalCoach = false,
+  personalCoachOpened = false,
+  onTogglePersonalCoach,
 }: {
   menuActions: MenuAction[];
   showWindowControls?: boolean;
@@ -194,6 +197,9 @@ export default function NavigationRow({
   showAssistant?: boolean;
   assistantOpened?: boolean;
   onToggleAssistant?: () => void;
+  showPersonalCoach?: boolean;
+  personalCoachOpened?: boolean;
+  onTogglePersonalCoach?: () => void;
 }) {
   const { t } = useTranslation();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -611,6 +617,26 @@ export default function NavigationRow({
           )}
         </div>
         <div className={classes.dragGap} data-tauri-drag-region />
+        {showPersonalCoach && onTogglePersonalCoach && (
+          <Tooltip
+            label={t("Navigation.AskCoach")}
+            disabled={!compact}
+            position="bottom"
+            openDelay={400}
+          >
+            <button
+              type="button"
+              className={classes.barAction}
+              aria-label={t("Navigation.AskCoach")}
+              aria-pressed={personalCoachOpened}
+              data-active={personalCoachOpened || undefined}
+              onClick={onTogglePersonalCoach}
+            >
+              <AiChatIcon size="0.875rem" aria-hidden />
+              <span className={classes.compactLabel}>{t("Navigation.AskCoach")}</span>
+            </button>
+          </Tooltip>
+        )}
         {showAssistant && onToggleAssistant && (
           <Tooltip
             label={t("Navigation.Assistant")}

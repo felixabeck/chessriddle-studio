@@ -46,7 +46,7 @@ const mocks = vi.hoisted(() => ({
   showPageTab: vi.fn(),
   warnSafely: vi.fn(),
   coachAvailable: vi.fn(),
-  coachHasConnection: vi.fn(),
+  coachConnectionHandles: vi.fn(),
   coachConnections: vi.fn(),
   coachModels: vi.fn(),
   scoresheetPickPhotos: vi.fn(),
@@ -79,7 +79,7 @@ vi.mock("./TabCommands", () => ({
 vi.mock("@/platform/tauri", () => ({
   tauri: {
     coachAvailable: () => mocks.coachAvailable(),
-    coachHasConnection: () => mocks.coachHasConnection(),
+    coachConnectionHandles: () => mocks.coachConnectionHandles(),
     coachConnections: () => mocks.coachConnections(),
     coachModels: (handle: string) => mocks.coachModels(handle),
     scoresheetPickPhotos: () => mocks.scoresheetPickPhotos(),
@@ -262,7 +262,7 @@ beforeEach(() => {
   mocks.dropListeners.clear();
   mocks.unlistenCount = 0;
   mocks.coachAvailable.mockResolvedValue(true);
-  mocks.coachHasConnection.mockResolvedValue(true);
+  mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
   mocks.scoresheetStorePhotos.mockImplementation(async (photos: string[]) =>
     photos.map((_, idx) => (idx + 1).toString(16).repeat(64)),
   );
@@ -301,7 +301,9 @@ async function renderPane(options?: {
   tabs?: { value: string; name: string; type: "new" | "analysis"; gameOrigin: { kind: "none" } }[];
 }) {
   mocks.coachAvailable.mockResolvedValue(true);
-  mocks.coachHasConnection.mockResolvedValue(options?.hasConnection ?? true);
+  mocks.coachConnectionHandles.mockResolvedValue(
+    (options?.hasConnection ?? true) ? ["conn-1"] : [],
+  );
   const store = createStore();
   if (options?.noticeAccepted) {
     store.set(scoresheetNoticeAcceptedAtom, options.noticeAccepted);

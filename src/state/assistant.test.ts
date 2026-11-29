@@ -4,7 +4,7 @@ import { CoachCommandError } from "@/platform/coach";
 
 const mocks = vi.hoisted(() => ({
     coachAvailable: vi.fn(),
-    coachHasConnection: vi.fn(),
+    coachConnectionHandles: vi.fn(),
     coachConnections: vi.fn(),
     logFailureSafely: vi.fn(),
 }));
@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/platform/tauri", () => ({
     tauri: {
         coachAvailable: mocks.coachAvailable,
-        coachHasConnection: mocks.coachHasConnection,
+        coachConnectionHandles: mocks.coachConnectionHandles,
         coachConnections: mocks.coachConnections,
     },
 }));
@@ -42,22 +42,22 @@ beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
     mocks.coachAvailable.mockResolvedValue(true);
-    mocks.coachHasConnection.mockResolvedValue(false);
+    mocks.coachConnectionHandles.mockResolvedValue([]);
     mocks.coachConnections.mockResolvedValue([]);
 });
 
-test("visibility asks coachHasConnection only when Coach is available, fails closed with logging, and re-asks on connection reload", async () => {
+test("visibility asks coachConnectionHandles only when Coach is available, fails closed with logging, and re-asks on connection reload", async () => {
     mocks.coachAvailable.mockResolvedValue(false);
     const disabledStore = createStore();
     disabledStore.sub(coachEnabledAtom, () => {});
     await new Promise((r) => setTimeout(r, 0));
     expect(disabledStore.get(coachEnabledAtom)).toBe(false);
     await disabledStore.set(refreshAssistantAvailabilityAtom);
-    expect(mocks.coachHasConnection).not.toHaveBeenCalled();
+    expect(mocks.coachConnectionHandles).not.toHaveBeenCalled();
     expect(disabledStore.get(assistantAvailableAtom)).toBe(false);
 
     mocks.coachAvailable.mockResolvedValue(true);
-    mocks.coachHasConnection.mockRejectedValueOnce(new CoachCommandError("storage"));
+    mocks.coachConnectionHandles.mockRejectedValueOnce(new CoachCommandError("storage"));
     const store = createStore();
     store.sub(coachEnabledAtom, () => {});
     await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
@@ -66,13 +66,13 @@ test("visibility asks coachHasConnection only when Coach is available, fails clo
     expect(store.get(assistantAvailableAtom)).toBe(false);
     expect(mocks.logFailureSafely).toHaveBeenCalledOnce();
 
-    // Connection added -> coachConnectionsAtom reloads -> re-asks coachHasConnection.
-    mocks.coachHasConnection.mockResolvedValueOnce(true);
+    // Connection added -> coachConnectionsAtom reloads -> re-asks coachConnectionHandles.
+    mocks.coachConnectionHandles.mockResolvedValueOnce(["conn-1"]);
     await store.set(coachConnectionsAtom);
     await vi.waitFor(() => expect(store.get(assistantAvailableAtom)).toBe(true));
 
     // Connection removed -> coachConnectionsAtom reloads -> re-asks and hides again.
-    mocks.coachHasConnection.mockResolvedValueOnce(false);
+    mocks.coachConnectionHandles.mockResolvedValueOnce([]);
     await store.set(coachConnectionsAtom);
     await vi.waitFor(() => expect(store.get(assistantAvailableAtom)).toBe(false));
 });

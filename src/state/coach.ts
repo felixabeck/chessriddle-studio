@@ -7,7 +7,9 @@ import { warn } from "@/platform/native";
 import { tauri } from "@/platform/tauri";
 import type { Engine, LocalEngine } from "@/utils/engines";
 import { coachEnabledAtom, refreshAssistantAvailabilityAtom } from "./coachAvailability";
-import { createZodStorage } from "./utils";
+import { createNoticeAcceptedAtom, createZodStorage, withNoticeAccepted } from "./utils";
+
+export { createNoticeAcceptedAtom, withNoticeAccepted };
 
 export { coachEnabledAtom };
 
@@ -77,7 +79,6 @@ export const coachModelsAtom = atom(
     },
 );
 
-const MAX_NOTICE_CONNECTIONS = 64;
 /** A connection handle is a UUID; the bound leaves room and keeps stored state small. */
 const MAX_HANDLE_CHARS = 64;
 /** The native bounds of a model id and an effort level. */
@@ -85,26 +86,6 @@ const MAX_MODEL_CHARS = 200;
 const MAX_EFFORT_CHARS = 32;
 /** An engine's immutable id. */
 const MAX_ENGINE_ID_CHARS = 128;
-
-/** Creates a bounded, schema-validated per-connection notice acceptance atom. */
-export function createNoticeAcceptedAtom(key: string, options?: { getOnInit?: boolean }) {
-    return atomWithStorage<string[]>(
-        key,
-        [],
-        createZodStorage(
-            z.array(z.string().max(MAX_HANDLE_CHARS)).max(MAX_NOTICE_CONNECTIONS),
-            localStorage,
-        ),
-        options,
-    );
-}
-
-/** Appends a connection handle to a bounded notice-acceptance list, newest last. */
-export function withNoticeAccepted(accepted: readonly string[], connection: string) {
-    return [...accepted.filter((handle) => handle !== connection), connection].slice(
-        -MAX_NOTICE_CONNECTIONS,
-    );
-}
 
 /**
  * The connections for which the user accepted the first-use notice (what is sent to whom). Kept
@@ -175,6 +156,11 @@ export type EffectiveCoachSelection = {
     model: ModelInfo | null;
     effort: string | null;
 };
+
+/** Builds a persisted selection for switching to `connection`, clearing model and effort. */
+export function selectCoachConnection(connection: string | null): CoachSelection {
+    return { connection, model: null, effort: null };
+}
 
 /**
  * The connection the Coach uses among the ready ones: the stored one while it exists, otherwise

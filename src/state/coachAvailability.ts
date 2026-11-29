@@ -2,6 +2,7 @@ import { atom } from "jotai";
 import { loadable } from "jotai/utils";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import { personalCoachNoticeAcceptedAtom } from "./personalCoach";
 
 /**
  * Whether this build has the Coach. Read once per document: the native switch cannot change while
@@ -22,28 +23,33 @@ export const coachEnabledAtom = atom((get) => {
     return available.state === "hasData" && available.data;
 });
 
-const assistantHasConnectionAtom = atom(false);
-const assistantHasConnectionRequestAtom = atom(0);
+/**
+ * Connection handles in the native credential registry (answered without reading the keyring).
+ * `null` until the first availability check has answered so startup never flashes the
+ * introduction card, header button, or Settings empty state prematurely.
+ */
+export const coachConnectionHandlesAtom = atom<string[] | null>(null);
+const coachConnectionHandlesRequestAtom = atom(0);
 
 /**
- * Re-checks whether at least one AI connection exists in the credential registry (no keyring read).
- * Runs only when the Coach is available; unknown or failed answers keep the Assistant entries hidden.
+ * Re-checks which AI connection handles exist in the credential registry (no keyring read).
+ * Runs only when the Coach is available; unknown or failed answers keep entries hidden.
  */
 export const refreshAssistantAvailabilityAtom = atom(null, async (get, set) => {
-    const request = get(assistantHasConnectionRequestAtom) + 1;
-    set(assistantHasConnectionRequestAtom, request);
+    const request = get(coachConnectionHandlesRequestAtom) + 1;
+    set(coachConnectionHandlesRequestAtom, request);
     if (!get(coachEnabledAtom)) {
-        set(assistantHasConnectionAtom, false);
+        set(coachConnectionHandlesAtom, null);
         return;
     }
     try {
-        const hasConnection = await tauri.coachHasConnection();
-        if (get(assistantHasConnectionRequestAtom) === request) {
-            set(assistantHasConnectionAtom, hasConnection);
+        const handles = await tauri.coachConnectionHandles();
+        if (get(coachConnectionHandlesRequestAtom) === request) {
+            set(coachConnectionHandlesAtom, handles);
         }
     } catch (cause) {
-        if (get(assistantHasConnectionRequestAtom) === request) {
-            set(assistantHasConnectionAtom, false);
+        if (get(coachConnectionHandlesRequestAtom) === request) {
+            set(coachConnectionHandlesAtom, []);
         }
         const primaryFailure = safeFailureContext(cause);
         void logFailureSafely(
@@ -56,8 +62,24 @@ export const refreshAssistantAvailabilityAtom = atom(null, async (get, set) => {
 
 /** `true` only when the Coach is available and at least one connection has been confirmed. */
 export const assistantAvailableAtom = atom(
-    (get) => get(coachEnabledAtom) && get(assistantHasConnectionAtom),
+    (get) => get(coachEnabledAtom) && (get(coachConnectionHandlesAtom)?.length ?? 0) > 0,
 );
 
-/** Whether the docked Assistant panel is open in this window (in memory only). */
+/**
+ * `true` only when the Coach is available and the personal coach notice has been accepted for
+ * at least one connection that still exists in the credential registry (C1, D16).
+ */
+export const personalCoachOnAtom = atom((get) => {
+    if (!get(coachEnabledAtom)) return false;
+    const handles = get(coachConnectionHandlesAtom);
+    if (!handles || handles.length === 0) return false;
+    const accepted = get(personalCoachNoticeAcceptedAtom);
+    return handles.some((handle) => accepted.includes(handle));
+});
+
+/** Which mode the shared right dock displays in this window (in memory only, never stored). */
+export type AssistantDockMode = "assistant" | "coach";
+export const assistantDockModeAtom = atom<AssistantDockMode>("assistant");
+
+/** Whether the docked Assistant/Coach panel is open in this window (in memory only). */
 export const assistantPanelOpenAtom = atom(false);

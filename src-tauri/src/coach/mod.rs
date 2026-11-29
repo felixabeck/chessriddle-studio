@@ -22,6 +22,9 @@ pub(crate) mod lines;
 pub(crate) mod model_loop;
 pub(crate) mod models;
 pub(crate) mod notebook;
+pub(crate) mod personal;
+pub(crate) mod personal_briefing;
+pub(crate) mod personal_tools;
 pub(crate) mod prompt;
 pub(crate) mod responses;
 pub(crate) mod review_cache;
@@ -53,6 +56,10 @@ use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::assistant::{AssistantTurnEvent, AssistantTurnInput, AssistantTurnUpdate};
 pub(crate) use self::notebook::NotebookStore;
+pub(crate) use self::personal::{
+    PersonalTurnEvent, PersonalTurnInput, PersonalTurnUpdate, MAX_PERSONAL_TURNS,
+    MAX_PERSONAL_TURN_ID_CHARS,
+};
 pub(crate) use self::review_cache::ReviewCache;
 pub(crate) use self::scoresheet::{ScoresheetGame, ScoresheetReadInput, MAX_SCORESHEET_READS};
 pub(crate) use self::scoresheet_photo::{
@@ -143,6 +150,7 @@ pub(crate) struct Coach {
     http: HttpClients,
     turns: Arc<TurnSlots>,
     assistant_turns: Arc<TurnSlots<String, MAX_ASSISTANT_TURNS>>,
+    personal_turns: Arc<TurnSlots<String, MAX_PERSONAL_TURNS>>,
     scoresheet_reads: Arc<TurnSlots<String, MAX_SCORESHEET_READS>>,
     chatgpt: Arc<ChatGpt>,
     grok: Arc<Grok>,
@@ -554,6 +562,7 @@ impl Coach {
             http,
             turns: Arc::default(),
             assistant_turns: Arc::default(),
+            personal_turns: Arc::default(),
             scoresheet_reads: Arc::default(),
             chatgpt,
             grok,
@@ -798,14 +807,14 @@ pub(crate) async fn coach_available(
     Ok(coach(&state).is_ok())
 }
 
-/// Whether the Coach is available and at least one connection exists in the credential registry,
-/// answered without reading the system keyring.
+/// Handles of all connections in the credential registry, answered without reading the system
+/// keyring. Returns an empty list when no connection exists.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn coach_has_connection(
+pub(crate) async fn coach_connection_handles(
     state: tauri::State<'_, crate::AppState>,
-) -> Result<bool, CoachError> {
-    coach(&state)?.connections.has_any().await
+) -> Result<Vec<CoachConnectionHandle>, CoachError> {
+    coach(&state)?.connections.handles().await
 }
 
 #[tauri::command]
@@ -1232,6 +1241,66 @@ async fn start_assistant_turn<R: tauri::Runtime>(
         .map_err(|_| CoachError::ProviderFailure)
 }
 
+/// Runs one personal Coach turn under a window-owned native read reservation. `id` is the
+/// renderer's turn id carried on every `PersonalTurnEvent`; `ticket` is the read reservation
+/// reserved with `prepare_native_read`. One personal turn may run per window, two in all,
+/// separate from board Coach and Assistant turn slots.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn personal_turn(
+    id: String,
+    ticket: String,
+    turn: PersonalTurnInput,
+    state: tauri::State<'_, crate::AppState>,
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<PersonalTurnUpdate, CoachError> {
+    start_personal_turn(id, ticket, turn, state.inner(), app, window.label()).await
+}
+
+async fn start_personal_turn<R: tauri::Runtime>(
+    id: String,
+    ticket: String,
+    turn: PersonalTurnInput,
+    state: &crate::AppState,
+    app: tauri::AppHandle<R>,
+    window: &str,
+) -> Result<PersonalTurnUpdate, CoachError> {
+    let coach = coach(state)?;
+    if !plain(&id, MAX_PERSONAL_TURN_ID_CHARS) {
+        return Err(CoachError::InvalidInput);
+    }
+    let personal::PersonalTurnParts {
+        connection,
+        request,
+    } = turn.into_parts()?;
+    let slot = coach.personal_turns.take_key(window.to_owned())?;
+    let operation = state
+        .operations
+        .claim_read(&ticket, window, &format!("personal_turn {id}"))
+        .map_err(|_| CoachError::Busy)?;
+    let backend = coach.backend(connection).await?;
+    let notebook = Arc::clone(&state.notebook);
+    let cancellation = operation.token();
+    let workflow = async move {
+        let _slot = slot;
+        let end = personal::drive_turn(
+            &app,
+            &id,
+            backend.as_ref(),
+            &notebook,
+            &request,
+            &cancellation,
+            TURN_DEADLINE,
+        )
+        .await;
+        Ok(end)
+    };
+    crate::infra::operations::run_native_operation(operation, "personal_turn", workflow)
+        .await
+        .map_err(|_| CoachError::ProviderFailure)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1440,7 +1509,7 @@ mod tests {
 
             assert_eq!(coach_available(app.state()).await, Ok(false));
             assert_eq!(
-                coach_has_connection(app.state()).await.unwrap_err(),
+                coach_connection_handles(app.state()).await.unwrap_err(),
                 CoachError::Unavailable
             );
             assert_eq!(
@@ -1567,6 +1636,7 @@ mod tests {
                     system: "",
                     messages: &[Message::User("Plan?".into())],
                     tools: &tools::specs(false),
+                    namespace: backend::CHESS_TOOL_NAMESPACE,
                 },
                 &mut |_| {},
                 &CancellationToken::new(),
@@ -1685,6 +1755,7 @@ mod tests {
                     system: "",
                     messages: &[Message::User("Plan?".into())],
                     tools: &tools::specs(false),
+                    namespace: backend::CHESS_TOOL_NAMESPACE,
                 },
                 &mut |_| {},
                 &CancellationToken::new(),
@@ -2504,7 +2575,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn coach_has_connection_reads_registry_without_keyring_and_reports_storage_error() {
+    async fn coach_connection_handles_reads_registry_without_keyring_and_reports_storage_error() {
         use crate::credentials::CredentialStore;
         use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -2540,21 +2611,24 @@ mod tests {
         assert!(state.coach.set(coach).is_ok());
         app.manage(state);
 
-        // Empty registry -> false, zero keyring reads.
-        assert_eq!(coach_has_connection(app.state()).await, Ok(false));
+        // Empty registry -> empty list, zero keyring reads.
+        assert_eq!(coach_connection_handles(app.state()).await, Ok(vec![]));
         assert_eq!(store.reads.load(Ordering::SeqCst), 0);
 
-        // Add one connection -> true, still zero keyring reads.
-        local_connection(
+        // Add one connection -> list with that handle, still zero keyring reads.
+        let handle = local_connection(
             app.state::<crate::AppState>().coach.get().unwrap(),
             "http://127.0.0.1:9/v1",
             Some("sk-test"),
         )
         .await;
-        assert_eq!(coach_has_connection(app.state()).await, Ok(true));
+        assert_eq!(
+            coach_connection_handles(app.state()).await,
+            Ok(vec![handle])
+        );
         assert_eq!(store.reads.load(Ordering::SeqCst), 0);
 
-        // Registry failure (unreadable/poisoned registry) -> Storage, never false.
+        // Registry failure (unreadable/poisoned registry) -> Storage, never empty list.
         let (broken_credentials, _broken_dir) = CoachCredentials::for_test(store);
         broken_credentials.poison_registry_for_test();
         let broken_coach = Coach::new(true, Arc::new(broken_credentials)).unwrap();
@@ -2563,9 +2637,169 @@ mod tests {
         assert!(broken_state.coach.set(broken_coach).is_ok());
         broken_app.manage(broken_state);
         assert_eq!(
-            coach_has_connection(broken_app.state()).await,
+            coach_connection_handles(broken_app.state()).await,
             Err(CoachError::Storage)
         );
+    }
+
+    #[tokio::test]
+    async fn personal_turn_refuses_switch_off_invalid_id_unclaimable_ticket_and_enforces_slots() {
+        let app = tauri::test::mock_app();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(tauri_specta::collect_events!(PersonalTurnEvent))
+            .mount_events(&app);
+
+        let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            connection: handle,
+            model: "gpt-test".into(),
+            effort: None,
+            history: vec![],
+            question: "How is my training?".into(),
+            language: "en-US".into(),
+            digest: personal::PersonalGamesDigest::None,
+            page: personal::PersonalPageKind::Coach,
+        };
+
+        // Switch off / uninitialized -> Unavailable.
+        for coach in [None, Some(test_coach(false))] {
+            let state = crate::AppState::default();
+            let _dir = coach.map(|(c, d)| {
+                assert!(state.coach.set(c).is_ok());
+                d
+            });
+            assert_eq!(
+                start_personal_turn(
+                    "turn-1".into(),
+                    "ticket-1".into(),
+                    sample_input(CoachConnectionHandle("conn-1".into())),
+                    &state,
+                    app.handle().clone(),
+                    "main",
+                )
+                .await,
+                Err(CoachError::Unavailable)
+            );
+        }
+
+        let (coach, _dir) = test_coach(true);
+        let handle = local_connection(&coach, "http://127.0.0.1:9/v1", Some("sk-test")).await;
+        let state = crate::AppState::default();
+        assert!(state.coach.set(coach).is_ok());
+
+        // Invalid turn id -> InvalidInput.
+        assert_eq!(
+            start_personal_turn(
+                "".into(),
+                "ticket-1".into(),
+                sample_input(handle.clone()),
+                &state,
+                app.handle().clone(),
+                "main",
+            )
+            .await,
+            Err(CoachError::InvalidInput)
+        );
+
+        // Unclaimable ticket -> Busy, and slot is freed.
+        assert_eq!(
+            start_personal_turn(
+                "turn-1".into(),
+                "no-such-ticket".into(),
+                sample_input(handle.clone()),
+                &state,
+                app.handle().clone(),
+                "main",
+            )
+            .await,
+            Err(CoachError::Busy)
+        );
+
+        // Slot pool: 1 per window, 2 overall.
+        let c = the_coach(&state);
+        let slot1 = c.personal_turns.take_key("win-1".into()).unwrap();
+        assert_eq!(
+            c.personal_turns.take_key("win-1".into()).err(),
+            Some(CoachError::Busy)
+        );
+        let slot2 = c.personal_turns.take_key("win-2".into()).unwrap();
+        assert_eq!(
+            c.personal_turns.take_key("win-3".into()).err(),
+            Some(CoachError::Busy)
+        );
+        drop(slot1);
+        drop(slot2);
+
+        // Cancelled reservation before start ends as Busy (already removed from registry).
+        let ticket = state.operations.prepare_read("main").unwrap();
+        let _ = state.operations.cancel_read(&ticket, "main");
+        assert_eq!(
+            start_personal_turn(
+                "turn-2".into(),
+                ticket,
+                sample_input(handle),
+                &state,
+                app.handle().clone(),
+                "main",
+            )
+            .await,
+            Err(CoachError::Busy)
+        );
+        // Slot is still free after failure.
+        assert!(c.personal_turns.take_key("main".into()).is_ok());
+
+        // Cancelling a reservation *during* a running turn ends the command as Cancelled and frees the slot.
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel::<()>();
+        let started_tx = Arc::new(Mutex::new(Some(started_tx)));
+        let router = Router::new().route(
+            "/v1/chat/completions",
+            axum::routing::post(move || {
+                let tx = started_tx.lock().unwrap().take();
+                async move {
+                    if let Some(tx) = tx {
+                        let _ = tx.send(());
+                    }
+                    std::future::pending::<StatusCode>().await
+                }
+            }),
+        );
+        let server = test_server::serve(router);
+        let live_handle = local_connection(c, &server.url("/v1"), Some("sk-live")).await;
+        let live_ticket = state.operations.prepare_read("main").unwrap();
+        let state_arc = Arc::new(state);
+        let state_for_turn = Arc::clone(&state_arc);
+        let app_handle = app.handle().clone();
+        let ticket_for_turn = live_ticket.clone();
+        let turn_task = tokio::spawn(async move {
+            start_personal_turn(
+                "turn-live".into(),
+                ticket_for_turn,
+                sample_input(live_handle),
+                &state_for_turn,
+                app_handle,
+                "main",
+            )
+            .await
+        });
+        tokio::time::timeout(Duration::from_secs(5), started_rx)
+            .await
+            .expect("provider request started")
+            .expect("started signal");
+        let _ = state_arc.operations.cancel_read(&live_ticket, "main");
+        let outcome = tokio::time::timeout(Duration::from_secs(5), turn_task)
+            .await
+            .expect("turn ended after cancel")
+            .expect("join ok");
+        assert_eq!(
+            outcome,
+            Ok(PersonalTurnUpdate::Cancelled {
+                text: String::new()
+            })
+        );
+        // Slot was freed when the cancelled turn ended.
+        assert!(the_coach(&state_arc)
+            .personal_turns
+            .take_key("main".into())
+            .is_ok());
     }
 
     #[tokio::test]

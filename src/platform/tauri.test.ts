@@ -19,7 +19,8 @@ const mocks = vi.hoisted(() => ({
     librarySyncSetFileSelected: vi.fn(),
     librarySyncNow: vi.fn(),
     coachAvailable: vi.fn(),
-    coachHasConnection: vi.fn(),
+    coachConnectionHandles: vi.fn(),
+    personalTurn: vi.fn(),
     coachConnections: vi.fn(),
     coachSaveApiConnection: vi.fn(),
     coachRemoveConnection: vi.fn(),
@@ -262,13 +263,14 @@ test.each([
 
 test.each([
     "coachAvailable",
-    "coachHasConnection",
+    "coachConnectionHandles",
     "coachConnections",
     "coachSaveApiConnection",
     "coachRemoveConnection",
     "coachModels",
     "coachTurn",
     "assistantTurn",
+    "personalTurn",
     "coachSignInChatgpt",
     "coachBeginGrokSignIn",
     "coachFinishGrokSignIn",
@@ -286,8 +288,8 @@ test.each([
         switch (command) {
             case "coachAvailable":
                 return tauri.coachAvailable();
-            case "coachHasConnection":
-                return tauri.coachHasConnection();
+            case "coachConnectionHandles":
+                return tauri.coachConnectionHandles();
             case "coachConnections":
                 return tauri.coachConnections();
             case "coachSaveApiConnection":
@@ -303,6 +305,8 @@ test.each([
                 return tauri.coachTurn("ticket", "tab", {} as never);
             case "assistantTurn":
                 return tauri.assistantTurn("turn-id", "ticket", {} as never);
+            case "personalTurn":
+                return tauri.personalTurn("turn-id", "ticket", {} as never);
             case "coachSignInChatgpt":
                 return tauri.coachSignInChatgpt("attempt");
             case "coachBeginGrokSignIn":
@@ -836,13 +840,14 @@ vi.mock("@/bindings/generated", () => ({
         librarySyncSetFileSelected: mocks.librarySyncSetFileSelected,
         librarySyncNow: mocks.librarySyncNow,
         coachAvailable: mocks.coachAvailable,
-        coachHasConnection: mocks.coachHasConnection,
+        coachConnectionHandles: mocks.coachConnectionHandles,
         coachConnections: mocks.coachConnections,
         coachSaveApiConnection: mocks.coachSaveApiConnection,
         coachRemoveConnection: mocks.coachRemoveConnection,
         coachModels: mocks.coachModels,
         coachTurn: mocks.coachTurn,
         assistantTurn: mocks.assistantTurn,
+        personalTurn: mocks.personalTurn,
         coachSignInChatgpt: mocks.coachSignInChatgpt,
         coachBeginGrokSignIn: mocks.coachBeginGrokSignIn,
         coachFinishGrokSignIn: mocks.coachFinishGrokSignIn,

@@ -5,12 +5,12 @@ import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jo
 import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { DatabaseHandle, NotebookError, ReviewedWindowQuery } from "@/bindings";
+import type { DatabaseHandle, NotebookError } from "@/bindings";
 import { Emoji } from "@/components/common/Emoji";
 import { emojiOf } from "@/components/common/iconCatalog";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useTabCommands } from "@/components/tabs/TabCommands";
-import { notebookErrorCode, reviewCacheErrorCode } from "@/platform/coach";
+import { notebookErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { coachRouteSearch, type CoachSection, Route } from "@/routes/coach";
@@ -36,7 +36,6 @@ import {
   type CoachInsightsResult,
   computeCoachInsights,
 } from "@/utils/coach/insights";
-import { parseStoredGameSummaryDocument } from "@/utils/coach/reviewDocuments";
 import {
   computeReviewOffers,
   type TrainingReviewOffer,
@@ -56,7 +55,9 @@ import {
   coachSectionAtom,
   coachTrainingViewAtom,
 } from "./coachPageState";
+import { CoachIntroCard } from "./CoachIntroCard";
 import { InsightsCard } from "./InsightsCard";
+import { fetchValidReviewedWindow } from "@/utils/coach/reviewedWindow";
 import { NotebookSection } from "./NotebookSection";
 import { openReviewedGame } from "./openReviewedGame";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
@@ -72,85 +73,6 @@ import { TrainingSection } from "./TrainingSection";
 import { YourGamesCard } from "./YourGamesCard";
 
 const RECENT_GAMES_HALF_COUNT = 25; // Count(25) -> up to 50 newest reviewed games (O9)
-
-type ValidatedWindowResult =
-  | {
-      status: "ok";
-      items: ReviewedGameListItem[];
-      cut: boolean;
-      reportInvalidError: string | null;
-      cacheUnavailable: boolean;
-    }
-  | { status: "cancelled" }
-  | { status: "error"; code: string; cacheUnavailable: boolean };
-
-/**
- * Shared reviewed-window query + validation + invalid-document reporting helper (O6, O8, O9).
- * Used by both the Insights and Reviewed games cards so invalid/outdated rows are reported,
- * report-invalid failures are logged with `warnSafely` and surface unavailable/storage state
- * without hiding valid rows.
- */
-async function fetchValidReviewedWindow(
-  query: ReviewedWindowQuery,
-): Promise<ValidatedWindowResult> {
-  let result;
-  try {
-    result = await tauri.reviewCacheQueryReviewedWindow(query);
-  } catch (error) {
-    const code = reviewCacheErrorCode(error);
-    if (code === "cancelled") return { status: "cancelled" };
-    return { status: "error", code, cacheUnavailable: code === "unavailable" };
-  }
-
-  const items: ReviewedGameListItem[] = [];
-  let reportInvalidError: string | null = null;
-  let cacheUnavailable = false;
-  let reportInvalidFailureCount = 0;
-  let reportInvalidFailureCode: string | null = null;
-  let stopReportingInvalid = false;
-
-  for (const row of result.rows) {
-    const parsed = parseStoredGameSummaryDocument(row.document);
-    if (parsed && parsed.state === "reviewed" && parsed.rulesVersion === REVIEW_RULES_VERSION) {
-      items.push({
-        sourceId: row.sourceId,
-        contentId: row.contentId,
-        rowNumberHint: row.rowNumberHint,
-        summary: parsed,
-      });
-    } else if (!stopReportingInvalid) {
-      try {
-        await tauri.reviewCacheReportInvalid("gameSummary", row.contentId, row.sourceId);
-      } catch (error) {
-        const code = reviewCacheErrorCode(error);
-        if (code === "cancelled") continue;
-        reportInvalidFailureCount += 1;
-        reportInvalidFailureCode = code;
-        if (code === "unavailable") {
-          cacheUnavailable = true;
-          reportInvalidError = code;
-          stopReportingInvalid = true;
-        } else if (code === "storage" && reportInvalidError === null) {
-          reportInvalidError = code;
-        }
-      }
-    }
-  }
-
-  if (reportInvalidFailureCount > 0) {
-    warnSafely(
-      `coach: failed to report ${reportInvalidFailureCount} invalid game ${reportInvalidFailureCount === 1 ? "summary" : "summaries"} (${reportInvalidFailureCode ?? "unknown"})`,
-    );
-  }
-
-  return {
-    status: "ok",
-    items,
-    cut: result.cut,
-    reportInvalidError,
-    cacheUnavailable,
-  };
-}
 
 export default function CoachPage({ today: todayProp }: { today?: CalendarDate } = {}) {
   const { t } = useTranslation();
@@ -567,6 +489,8 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
             data-testid="coach-section-switch"
           />
         </div>
+
+        <CoachIntroCard />
 
         {(reviewOffers.weekly !== null || reviewOffers.monthly !== null) &&
           !(activeSection === "training" && activeTrainingView === "reviews") && (

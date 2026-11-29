@@ -150,12 +150,12 @@ async coachAvailable() : Promise<Result<boolean, CoachError>> {
 }
 },
 /**
- * Whether the Coach is available and at least one connection exists in the credential registry,
- * answered without reading the system keyring.
+ * Handles of all connections in the credential registry, answered without reading the system
+ * keyring. Returns an empty list when no connection exists.
  */
-async coachHasConnection() : Promise<Result<boolean, CoachError>> {
+async coachConnectionHandles() : Promise<Result<CoachConnectionHandle[], CoachError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("coach_has_connection") };
+    return { status: "ok", data: await TAURI_INVOKE("coach_connection_handles") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -219,6 +219,20 @@ async coachTurn(id: string, tab: string, turn: TurnInput) : Promise<Result<TurnU
 async assistantTurn(id: string, ticket: string, turn: AssistantTurnInput) : Promise<Result<AssistantTurnUpdate, CoachError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("assistant_turn", { id, ticket, turn }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Runs one personal Coach turn under a window-owned native read reservation. `id` is the
+ * renderer's turn id carried on every `PersonalTurnEvent`; `ticket` is the read reservation
+ * reserved with `prepare_native_read`. One personal turn may run per window, two in all,
+ * separate from board Coach and Assistant turn slots.
+ */
+async personalTurn(id: string, ticket: string, turn: PersonalTurnInput) : Promise<Result<PersonalTurnUpdate, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("personal_turn", { id, ticket, turn }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2321,6 +2335,7 @@ gameLinkPending: GameLinkPending,
 gameMoveEvent: GameMoveEvent,
 gameOverEvent: GameOverEvent,
 librarySyncChanged: LibrarySyncChanged,
+personalTurnEvent: PersonalTurnEvent,
 progressEvent: ProgressEvent,
 scoresheetPhotosDropped: ScoresheetPhotosDropped
 }>({
@@ -2336,6 +2351,7 @@ gameLinkPending: "game-link-pending",
 gameMoveEvent: "game-move-event",
 gameOverEvent: "game-over-event",
 librarySyncChanged: "library-sync-changed",
+personalTurnEvent: "personal-turn-event",
 progressEvent: "progress-event",
 scoresheetPhotosDropped: "scoresheet-photos-dropped"
 })
@@ -2970,6 +2986,48 @@ export type PathOwnerFamily = "engines" | "downloadDestination" | "fileWorkspace
  */
 export type PathRef = { id: string }
 export type PendingGame = { contentId: string; priorFailedAttempts: number }
+/**
+ * Source of an activity update during a running personal Coach turn (Carried item 5).
+ */
+export type PersonalActivitySource = "lookingUp"
+/**
+ * The renderer-built games digest sent with a personal turn (C3 part 8).
+ */
+export type PersonalGamesDigest = { kind: "text"; text: string } | { kind: "none" } | { kind: "unavailable" }
+export type PersonalHistoryMessage = { role: PersonalHistoryRole; text: string }
+export type PersonalHistoryRole = "user" | "assistant"
+/**
+ * Closed enum of page kinds matching the renderer's shared `pageKindOf` (C3b).
+ */
+export type PersonalPageKind = "board" | "library" | "coach" | "engines" | "accounts" | "settings" | "guide" | "other"
+/**
+ * Broadcast to every window; the receiver keeps only the turn it is waiting for.
+ */
+export type PersonalTurnEvent = { 
+/**
+ * The turn's id, supplied by the renderer.
+ */
+turn: string; update: PersonalTurnUpdate }
+/**
+ * Everything the renderer supplies for one personal Coach turn (C5, Carried item 6).
+ */
+export type PersonalTurnInput = { connection: CoachConnectionHandle; model: string; effort?: string | null; 
+/**
+ * Earlier completed user and assistant exchanges of this window's conversation, oldest first.
+ */
+history: PersonalHistoryMessage[]; question: string; language: string; digest: PersonalGamesDigest; page: PersonalPageKind }
+/**
+ * What a running personal Coach turn tells the renderer.
+ */
+export type PersonalTurnUpdate = { type: "text"; delta: string } | 
+/**
+ * The text streamed so far is superseded by what follows.
+ */
+{ type: "reset" } | 
+/**
+ * The Coach is looking up (or, in phase 4, noting) something in the notebook.
+ */
+{ type: "activity"; source: PersonalActivitySource; text: string | null } | { type: "completed"; text: string } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }
 export type Plan = "free" | "gold"
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }
