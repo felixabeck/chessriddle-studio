@@ -802,13 +802,16 @@ mod tests {
     fn a_refused_connect_is_retried() {
         // Proven by order, not by the clock: the first attempt meets a closed port, the second
         // a listening owner. A refused connect treated as final would fail the delivery after
-        // the first. The deadline only has to outlast one slow refusal, so it is generous.
-        let fixture = owner(Intake::Queued, CONNECTION_DEADLINE);
+        // the first. Every limit is generous, so a stalled runner neither ends the delivery nor
+        // times out the connect or the answer of the second attempt.
+        let fixture = owner(Intake::Queued, Duration::from_secs(30));
         let endpoint = fixture.endpoint();
         let attempts = AtomicUsize::new(0);
         let patient = DeliveryTiming {
             deadline: Duration::from_secs(10),
-            ..FAST
+            retry_pause: FAST.retry_pause,
+            connect_timeout: Duration::from_secs(1),
+            io_timeout: Duration::from_secs(2),
         };
 
         let delivery = deliver(
