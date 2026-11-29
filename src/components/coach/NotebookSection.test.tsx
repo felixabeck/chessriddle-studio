@@ -13,7 +13,11 @@ import {
   NOTEBOOK_MAX_SOURCE_CHARS,
   NOTEBOOK_MAX_TITLE_CHARS,
 } from "@/utils/coach/notebook";
-import { coachNotebookKindAtom, coachNotebookShowArchivedAtom } from "./coachPageState";
+import {
+  coachNotebookKindAtom,
+  coachNotebookRevisionAtom,
+  coachNotebookShowArchivedAtom,
+} from "./coachPageState";
 import { moveNotationTypeAtom } from "@/state/atoms";
 
 const mocks = vi.hoisted(() => ({
@@ -2078,4 +2082,57 @@ describe("Coach's notes tab and writer badge", () => {
       expect(host.querySelector(`[data-testid="${expectedTestId}"]`)).not.toBeNull();
     },
   );
+
+  test("reloads entries and coach changes when coachNotebookRevisionAtom bumps while already on the same tab", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+
+    const initialEntry = makeEntry({
+      id: "cn-initial",
+      kind: "coachNote",
+      writer: "coach",
+      title: "Initial coach note",
+    });
+    const addedEntry = makeEntry({
+      id: "cn-new",
+      kind: "coachNote",
+      writer: "coach",
+      title: "Newly noted by Coach",
+    });
+
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [initialEntry],
+        total: 1,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 1, gameNotes: 0 },
+      }),
+    );
+    mocks.notebookListCoachChanges.mockResolvedValue([]);
+
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "coachNote");
+    await renderNotebook(store);
+    await act(async () => {});
+
+    expect(host.querySelector('[data-testid="notebook-entry-card-cn-initial"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-entry-card-cn-new"]')).toBeNull();
+    const listCallsBefore = mocks.notebookListEntries.mock.calls.length;
+    const changeCallsBefore = mocks.notebookListCoachChanges.mock.calls.length;
+
+    // Bumping coachNotebookRevisionAtom reloads both the entries list and the change log on the same tab.
+    mocks.notebookListEntries.mockResolvedValueOnce(
+      makeListResult({
+        entries: [addedEntry, initialEntry],
+        total: 2,
+        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 2, gameNotes: 0 },
+      }),
+    );
+    await act(async () => {
+      store.set(coachNotebookRevisionAtom, (n) => n + 1);
+    });
+    await act(async () => {});
+
+    expect(mocks.notebookListEntries.mock.calls.length).toBeGreaterThan(listCallsBefore);
+    expect(mocks.notebookListCoachChanges.mock.calls.length).toBeGreaterThan(changeCallsBefore);
+    expect(host.querySelector('[data-testid="notebook-entry-card-cn-new"]')).not.toBeNull();
+  });
 });

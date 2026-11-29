@@ -2287,6 +2287,42 @@ test("Coach Notebook Coach's notes tab shows Coach notes with mark, change list,
     });
 });
 
+function personalCoachMockCommands(options: { withModel?: boolean } = {}) {
+    const withModel = options.withModel ?? true;
+    return {
+        coach_available: { result: true },
+        coach_connection_handles: { result: ["conn-1"] },
+        coach_connections: {
+            result: [
+                {
+                    handle: "conn-1",
+                    kind: "api",
+                    label: "OpenAI",
+                    address: "https://api.openai.com/v1",
+                    hasKey: true,
+                    status: "ready",
+                },
+            ],
+        },
+        coach_models: {
+            result: {
+                models: withModel
+                    ? [
+                          {
+                              id: "gpt-test",
+                              name: "GPT Test",
+                              effortLevels: [],
+                              defaultEffort: null,
+                              supportsTools: true,
+                          },
+                      ]
+                    : [],
+                truncated: false,
+            },
+        },
+    };
+}
+
 test("Personal Coach introduction card is shown when Coach is available and personal coach is off", async ({
     page,
     mockScenario,
@@ -2302,36 +2338,7 @@ test("Personal Coach introduction card is shown when Coach is available and pers
     }
 
     await mockScenario({
-        commands: {
-            coach_available: { result: true },
-            coach_connection_handles: { result: ["conn-1"] },
-            coach_connections: {
-                result: [
-                    {
-                        handle: "conn-1",
-                        kind: "api",
-                        label: "OpenAI",
-                        address: "https://api.openai.com/v1",
-                        hasKey: true,
-                        status: "ready",
-                    },
-                ],
-            },
-            coach_models: {
-                result: {
-                    models: [
-                        {
-                            id: "gpt-test",
-                            name: "GPT Test",
-                            effortLevels: [],
-                            defaultEffort: null,
-                            supportsTools: true,
-                        },
-                    ],
-                    truncated: false,
-                },
-            },
-        },
+        commands: personalCoachMockCommands(),
     });
 
     await page.goto("/coach");
@@ -2388,36 +2395,9 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
 
     await mockScenario({
         commands: {
+            ...personalCoachMockCommands(),
             review_cache_query_reviewed_window: {
                 result: { rows, cut: false },
-            },
-            coach_available: { result: true },
-            coach_connection_handles: { result: ["conn-1"] },
-            coach_connections: {
-                result: [
-                    {
-                        handle: "conn-1",
-                        kind: "api",
-                        label: "OpenAI",
-                        address: "https://api.openai.com/v1",
-                        hasKey: true,
-                        status: "ready",
-                    },
-                ],
-            },
-            coach_models: {
-                result: {
-                    models: [
-                        {
-                            id: "gpt-test",
-                            name: "GPT Test",
-                            effortLevels: [],
-                            defaultEffort: null,
-                            supportsTools: true,
-                        },
-                    ],
-                    truncated: false,
-                },
             },
             personal_turn: {
                 result: {
@@ -2616,25 +2596,7 @@ test("Settings AI category renders Personal coach row with connection switch", a
     });
 
     await mockScenario({
-        commands: {
-            coach_available: { result: true },
-            coach_connection_handles: { result: ["conn-1"] },
-            coach_connections: {
-                result: [
-                    {
-                        handle: "conn-1",
-                        kind: "api",
-                        label: "OpenAI",
-                        address: "https://api.openai.com/v1",
-                        hasKey: true,
-                        status: "ready",
-                    },
-                ],
-            },
-            coach_models: {
-                result: { models: [], truncated: false },
-            },
-        },
+        commands: personalCoachMockCommands({ withModel: false }),
     });
 
     await page.goto("/settings?category=coach");
@@ -2649,4 +2611,115 @@ test("Settings AI category renders Personal coach row with connection switch", a
     await expect(page).toHaveScreenshot("coach-settings-personal-row.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+});
+
+test("Personal Coach scripted turn shows change line with Undo and Open in the dock", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name !== "coach-page" && testInfo.project.name !== "coach-page-dark") {
+        return;
+    }
+
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            personal_turn: {
+                result: {
+                    type: "completed",
+                    text: "I noted your 1900 rapid goal so we can tailor your endgame and tactics plan around it.",
+                },
+                delay: 300,
+            },
+            notebook_list_coach_changes: {
+                result: [
+                    {
+                        id: "chg-e2e-1",
+                        changedAt: 1764417600000,
+                        turnId: "turn-e2e-1",
+                        action: "written",
+                        entryId: "entry-e2e-1",
+                        entryKind: "coachNote",
+                        entryTitle: "Goal: 1900 rapid",
+                        undone: false,
+                        canUndo: true,
+                    },
+                ],
+            },
+            notebook_undo_coach_change: { result: null },
+        },
+    });
+
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach" }).click();
+
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toBeVisible();
+
+    const composer = panel.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("My goal for this year is to reach 1900 rapid.");
+    await composer.press("Enter");
+
+    let turnId: string | undefined;
+    await expect
+        .poll(async () => {
+            const call = await page.evaluate(() =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .find(({ command }) => command === "personal_turn"),
+            );
+            turnId = (call?.args as { id?: string } | undefined)?.id;
+            return turnId;
+        })
+        .toBeTruthy();
+
+    await emitTauriEvent("personal-turn-event", {
+        turn: turnId!,
+        update: { type: "activity", source: "noting", text: "Goal: 1900 rapid" },
+    });
+    await emitTauriEvent("personal-turn-event", {
+        turn: turnId!,
+        update: {
+            type: "text",
+            delta: "I noted your 1900 rapid goal so we can tailor your endgame and tactics plan around it.",
+        },
+    });
+
+    const changeLine = panel.getByTestId("coach-change-line-chg-e2e-1");
+    await expect(changeLine).toBeVisible();
+    await expect(changeLine).toContainText("Noted");
+    await expect(changeLine).toContainText("Goal: 1900 rapid");
+    await expect(panel.getByTestId("coach-change-undo-chg-e2e-1")).toBeVisible();
+    await expect(panel.getByTestId("coach-change-open-chg-e2e-1")).toBeVisible();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-personal-dock-change-line.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Undo marks the line undone, and Open navigates to Coach's notes while keeping the dock open.
+    await panel.getByTestId("coach-change-undo-chg-e2e-1").click();
+    await expect(panel.getByTestId("coach-change-status-chg-e2e-1")).toHaveText("Undone");
+
+    await panel.getByTestId("coach-change-open-chg-e2e-1").click();
+    await expect(page).toHaveURL(/\/coach\?section=notebook&kind=coachNote/);
+    await expect(panel).toBeVisible();
 });

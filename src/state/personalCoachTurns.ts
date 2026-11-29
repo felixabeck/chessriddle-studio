@@ -4,6 +4,7 @@ import type {
     PersonalTurnInput,
     PersonalTurnUpdate,
 } from "@/bindings";
+import { coachNotebookRevisionAtom } from "@/components/coach/coachPageState";
 import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/gamesDigest";
@@ -11,6 +12,7 @@ import { type Atoms, createAiTurnController } from "./aiTurnController";
 import { readPageContext } from "./pageContext";
 import {
     boundPersonalConversation,
+    type PersonalAnswerChangesState,
     type PersonalAnswerMessage,
     personalCoachNoticeAcceptedAtom,
     personalConversationAtom,
@@ -56,6 +58,75 @@ type PersonalTurnPrepared = {
     digest: GamesDigestLoadResult;
     pageText: string | undefined;
 };
+
+let nextChangeRequestToken = 0;
+const messageChangeTokens = new Map<string, number>();
+
+function updateAnswerMessage(
+    atoms: Atoms,
+    messageId: string,
+    updater: (message: PersonalAnswerMessage) => PersonalAnswerMessage,
+): boolean {
+    const conversation = atoms.get(personalConversationAtom);
+    const index = conversation.messages.findIndex(
+        (message): message is PersonalAnswerMessage =>
+            message.id === messageId && message.role === "assistant",
+    );
+    if (index === -1) return false;
+    const current = conversation.messages[index] as PersonalAnswerMessage;
+    const updated = updater(current);
+    const messages = conversation.messages.slice();
+    messages[index] = updated;
+    atoms.set(personalConversationAtom, { ...conversation, messages });
+    return true;
+}
+
+/**
+ * Loads (or retries loading) the Coach's notebook changes for one answer message (C5).
+ * Belongs to `messageId`: puts its result under that message while it is still in the
+ * conversation, drops it if the message is gone, and lets a newer request for the same message
+ * replace an older one. Both failed and cancelled store reads end in `status: "failed"`.
+ */
+export async function loadPersonalTurnChanges(
+    atoms: Atoms,
+    messageId: string,
+    turnId: string,
+): Promise<void> {
+    const token = ++nextChangeRequestToken;
+    messageChangeTokens.set(messageId, token);
+
+    const present = updateAnswerMessage(atoms, messageId, (message) => ({
+        ...message,
+        turnId,
+        changes: message.changes?.status === "loaded" ? message.changes : { status: "loading" },
+    }));
+    if (!present) {
+        if (messageChangeTokens.get(messageId) === token) {
+            messageChangeTokens.delete(messageId);
+        }
+        return;
+    }
+
+    let nextChanges: PersonalAnswerChangesState;
+    try {
+        const changes = await tauri.notebookListCoachChanges(turnId);
+        nextChanges = { status: "loaded", changes };
+    } catch {
+        // C5: Both failed and cancelled requests show the retry line, never an empty list.
+        nextChanges = { status: "failed" };
+    }
+
+    if (messageChangeTokens.get(messageId) !== token) return;
+    messageChangeTokens.delete(messageId);
+    const updated = updateAnswerMessage(atoms, messageId, (message) => ({
+        ...message,
+        turnId,
+        changes: nextChanges,
+    }));
+    if (updated && nextChanges.status === "loaded" && nextChanges.changes.length > 0) {
+        atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
+    }
+}
 
 const controller = createAiTurnController<
     PersonalSendRequest,
@@ -129,6 +200,10 @@ const controller = createAiTurnController<
         stopRequested || orphaned
             ? { type: "cancelled", text: streamedText }
             : { type: "failed", error: coachErrorCode(cause), text: streamedText },
+    // C5: Ask the notebook change log once the command has settled (fulfilled or rejected).
+    onCommandSettled: (atoms, { turnId, answer }) => {
+        void loadPersonalTurnChanges(atoms, answer.id, turnId);
+    },
 });
 
 /**
@@ -155,6 +230,7 @@ export function stopPersonalCoachTurn(atoms: Atoms): void {
 
 /** Starts a fresh personal Coach conversation. Any running turn is stopped and orphaned. */
 export function startNewPersonalConversation(atoms: Atoms): void {
+    messageChangeTokens.clear();
     controller.startNewConversation(atoms);
 }
 
@@ -165,5 +241,6 @@ export function activePersonalTurnCount(): number {
 
 /** Test seam: clears any in-flight turn reference between unit tests. */
 export function resetPersonalTurnForTests(): void {
+    messageChangeTokens.clear();
     controller.resetForTests();
 }

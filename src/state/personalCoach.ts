@@ -1,5 +1,10 @@
 import { atom } from "jotai";
-import type { CoachError, PersonalActivitySource, PersonalHistoryMessage } from "@/bindings";
+import type {
+    CoachChangeRecord,
+    CoachError,
+    PersonalActivitySource,
+    PersonalHistoryMessage,
+} from "@/bindings";
 import {
     type AiConversation,
     boundAiConversation,
@@ -37,12 +42,21 @@ export type PersonalUserMessage = {
     text: string;
 };
 
+export type PersonalAnswerChangesState =
+    | { status: "loading" }
+    | { status: "loaded"; changes: CoachChangeRecord[] }
+    | { status: "failed" };
+
 export type PersonalAnswerMessage = {
     id: string;
     role: "assistant";
     text: string;
     state: "completed" | "cancelled" | "failed";
     error?: CoachError;
+    /** Turn identifier when the native command settled, used to load or retry its changes. */
+    turnId?: string;
+    /** Coach notebook changes written during this turn (C5, C6). */
+    changes?: PersonalAnswerChangesState;
 };
 
 export type PersonalMessage = PersonalUserMessage | PersonalAnswerMessage;

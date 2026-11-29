@@ -2989,7 +2989,7 @@ export type PendingGame = { contentId: string; priorFailedAttempts: number }
 /**
  * Source of an activity update during a running personal Coach turn (Carried item 5).
  */
-export type PersonalActivitySource = "lookingUp"
+export type PersonalActivitySource = "lookingUp" | "noting"
 /**
  * The renderer-built games digest sent with a personal turn (C3 part 8).
  */
@@ -3029,7 +3029,7 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  */
 { type: "reset" } | 
 /**
- * The Coach is looking up (or, in phase 4, noting) something in the notebook.
+ * The Coach is looking up or noting something in the notebook.
  */
 { type: "activity"; source: PersonalActivitySource; text: string | null } | { type: "completed"; text: string } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }

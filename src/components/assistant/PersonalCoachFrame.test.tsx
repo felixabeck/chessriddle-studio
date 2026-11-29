@@ -3,7 +3,14 @@ import { createStore, Provider } from "jotai";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { ConnectionSummary } from "@/bindings";
+import type { CoachChangeRecord, ConnectionSummary, PersonalTurnUpdate } from "@/bindings";
+import {
+  coachNotebookKindAtom,
+  coachNotebookRevisionAtom,
+  coachNotebookShowArchivedAtom,
+  coachSectionAtom,
+} from "@/components/coach/coachPageState";
+import { NotebookCommandError } from "@/platform/coach";
 import { coachConnectionsAtom, coachSelectionAtom, selectCoachConnection } from "@/state/coach";
 import {
   assistantAvailableAtom,
@@ -20,6 +27,7 @@ import {
   personalRunningTurnAtom,
 } from "@/state/personalCoach";
 import { personalCoachIntroDismissedAtom } from "@/state/personalCoachIntro";
+import { resetPersonalTurnForTests, sendPersonalCoachMessage } from "@/state/personalCoachTurns";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -32,6 +40,8 @@ const mocks = vi.hoisted(() => ({
   prepareNativeRead: vi.fn(),
   cancelNativeRead: vi.fn(),
   personalTurn: vi.fn(),
+  notebookListCoachChanges: vi.fn(),
+  notebookUndoCoachChange: vi.fn(),
   reviewCacheQueryReviewedWindow: vi.fn(),
   navigate: vi.fn(),
 }));
@@ -45,6 +55,8 @@ vi.mock("@/platform/tauri", () => ({
     prepareNativeRead: mocks.prepareNativeRead,
     cancelNativeRead: mocks.cancelNativeRead,
     personalTurn: mocks.personalTurn,
+    notebookListCoachChanges: mocks.notebookListCoachChanges,
+    notebookUndoCoachChange: mocks.notebookUndoCoachChange,
     reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
   },
 }));
@@ -56,6 +68,7 @@ vi.mock("@/platform/native", () => ({
 }));
 
 vi.mock("@tanstack/react-router", () => ({
+  createFileRoute: () => () => ({}),
   useNavigate: () => mocks.navigate,
   useRouterState: ({ select }: { select: (s: { location: { pathname: string } }) => unknown }) =>
     select({ location: { pathname: "/coach" } }),
@@ -143,6 +156,7 @@ beforeEach(() => {
     HTMLElement.prototype.scrollTo = vi.fn();
   }
   vi.resetAllMocks();
+  resetPersonalTurnForTests();
   localStorage.clear();
   installMatchMediaStub();
   installResizeObserverStub();
@@ -154,6 +168,8 @@ beforeEach(() => {
   });
   mocks.prepareNativeRead.mockResolvedValue("ticket-1");
   mocks.cancelNativeRead.mockResolvedValue(undefined);
+  mocks.notebookListCoachChanges.mockResolvedValue([]);
+  mocks.notebookUndoCoachChange.mockResolvedValue(undefined);
   mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows: [], cut: false });
 });
 
@@ -575,5 +591,348 @@ describe("Gating, switching, error states, and shell wiring (C1, C6, C10)", () =
     await rerender(<PersonalCoachSettingsRow />, store);
     expect(el.querySelector('[data-testid="personal-coach-settings-loading"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).toBeNull();
+  });
+});
+
+function makeChange(overrides: Partial<CoachChangeRecord> = {}): CoachChangeRecord {
+  return {
+    id: "chg-1",
+    changedAt: 1732876800000,
+    turnId: "turn-1",
+    action: "written",
+    entryId: "entry-1",
+    entryKind: "coachNote",
+    entryTitle: "Goal: 1900 rapid",
+    undone: false,
+    canUndo: true,
+    ...overrides,
+  };
+}
+
+describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity (C5, C6, phase 4)", () => {
+  test("renders noting activity, change lines with undo states (running, undone, refusals, cancelled), and Open for archived entry leaving dock open", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    store.set(assistantPanelOpenAtom, true);
+    store.set(assistantDockModeAtom, "coach");
+
+    const written = makeChange({
+      id: "chg-written",
+      action: "written",
+      entryTitle: "Goal: 1900 rapid",
+    });
+    const changed = makeChange({
+      id: "chg-changed",
+      action: "changed",
+      entryKind: "principle",
+      entryTitle: "Calculate checks first",
+    });
+    const archived = makeChange({
+      id: "chg-archived",
+      action: "archived",
+      entryKind: "note",
+      entryTitle: "Old opening plan",
+    });
+    const cancelledUndo = makeChange({
+      id: "chg-cancel",
+      action: "written",
+      entryTitle: "Cancellable note",
+    });
+
+    store.set(personalRunningTurnAtom, {
+      question: "Remember my goal",
+      text: "",
+      activity: { source: "noting", text: "Goal: 1900 rapid" },
+      stopping: false,
+      orphaned: false,
+    });
+    store.set(personalConversationAtom, {
+      id: "conv-changes",
+      messages: [
+        { id: "u1", role: "user", text: "Update my notes" },
+        {
+          id: "a1",
+          role: "assistant",
+          text: "I updated your notes.",
+          state: "completed",
+          turnId: "turn-1",
+          changes: { status: "loaded", changes: [written, changed, archived, cancelledUndo] },
+        },
+      ],
+    });
+
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+
+    // Noting activity line shown while running.
+    expect(el.querySelector('[data-testid="personal-coach-running"]')?.textContent).toContain(
+      "Noting Goal: 1900 rapid",
+    );
+
+    // All change lines rendered with Noted / Changed / Archived and titles.
+    expect(
+      el.querySelector('[data-testid="coach-change-line-chg-written"]')?.textContent,
+    ).toContain("Noted");
+    expect(
+      el.querySelector('[data-testid="coach-change-line-chg-changed"]')?.textContent,
+    ).toContain("Changed");
+    expect(
+      el.querySelector('[data-testid="coach-change-line-chg-archived"]')?.textContent,
+    ).toContain("Archived");
+
+    // Undo button disabled while running, then re-reads turn changes from the log, updates
+    // personalConversationAtom through the panel handler, and bumps coachNotebookRevisionAtom.
+    let resolveUndo!: () => void;
+    mocks.notebookUndoCoachChange.mockReturnValueOnce(
+      new Promise<void>((res) => {
+        resolveUndo = res;
+      }),
+    );
+    const reloadedAfterUndo = [
+      { ...written, undone: true, canUndo: false },
+      changed,
+      archived,
+      cancelledUndo,
+    ];
+    mocks.notebookListCoachChanges.mockResolvedValueOnce(reloadedAfterUndo);
+    const revBeforeUndo = store.get(coachNotebookRevisionAtom);
+
+    const undoWritten = el.querySelector<HTMLButtonElement>(
+      '[data-testid="coach-change-undo-chg-written"]',
+    );
+    await click(undoWritten);
+    expect(undoWritten?.disabled).toBe(true);
+    await act(async () => {
+      resolveUndo();
+    });
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="coach-change-status-chg-written"]')?.textContent).toBe(
+        "Undone",
+      ),
+    );
+    await vi.waitFor(() => {
+      expect(store.get(personalConversationAtom).messages[1]).toMatchObject({
+        role: "assistant",
+        changes: {
+          status: "loaded",
+          changes: expect.arrayContaining([
+            expect.objectContaining({
+              id: "chg-written",
+              undone: true,
+              canUndo: false,
+            }),
+          ]),
+        },
+      });
+    });
+    expect(mocks.notebookListCoachChanges).toHaveBeenCalledWith("turn-1");
+    expect(store.get(coachNotebookRevisionAtom)).toBeGreaterThan(revBeforeUndo);
+
+    // Refusal: invalidInput -> "Changed in the meantime".
+    mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError("invalidInput"));
+    await click(el.querySelector('[data-testid="coach-change-undo-chg-changed"]'));
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="coach-change-status-chg-changed"]')?.textContent).toBe(
+        "Changed in the meantime",
+      ),
+    );
+
+    // Refusal: notFound -> "Nothing left to undo".
+    mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError("notFound"));
+    await click(el.querySelector('[data-testid="coach-change-undo-chg-archived"]'));
+    await vi.waitFor(() =>
+      expect(
+        el.querySelector('[data-testid="coach-change-status-chg-archived"]')?.textContent,
+      ).toBe("Nothing left to undo"),
+    );
+
+    // Cancelled undo shows no error and keeps Undo enabled.
+    mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+    await click(el.querySelector('[data-testid="coach-change-undo-chg-cancel"]'));
+    await vi.waitFor(() => {
+      const btn = el.querySelector<HTMLButtonElement>(
+        '[data-testid="coach-change-undo-chg-cancel"]',
+      );
+      expect(btn).not.toBeNull();
+      expect(btn?.disabled).toBe(false);
+    });
+    expect(el.querySelector('[data-testid="coach-change-status-chg-cancel"]')).toBeNull();
+
+    // Open on an archived entry navigates to Notebook + entryKind, enables showArchived, bumps
+    // coachNotebookRevisionAtom so an already-mounted tab reloads, and leaves dock open.
+    const revBeforeOpen = store.get(coachNotebookRevisionAtom);
+    await click(el.querySelector('[data-testid="coach-change-open-chg-archived"]'));
+    expect(store.get(coachSectionAtom)).toBe("notebook");
+    expect(store.get(coachNotebookKindAtom)).toBe("note");
+    expect(store.get(coachNotebookShowArchivedAtom)).toBe(true);
+    expect(store.get(coachNotebookRevisionAtom)).toBe(revBeforeOpen + 1);
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      to: "/coach",
+      search: { section: "notebook", kind: "note", view: undefined },
+    });
+    expect(store.get(assistantPanelOpenAtom)).toBe(true);
+    expect(store.get(assistantDockModeAtom)).toBe("coach");
+  });
+
+  test("undoing a later change of the same entry in one turn re-reads the log and restores Undo on the earlier write", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+    const writeChange = makeChange({
+      id: "chg-1-write",
+      turnId: "turn-same-entry",
+      action: "written",
+      entryId: "entry-shared",
+      entryTitle: "Goal: 1900 rapid",
+      undone: false,
+      canUndo: false,
+    });
+    const editChange = makeChange({
+      id: "chg-2-edit",
+      turnId: "turn-same-entry",
+      action: "changed",
+      entryId: "entry-shared",
+      entryTitle: "Goal: 2000 rapid",
+      undone: false,
+      canUndo: true,
+    });
+
+    store.set(personalConversationAtom, {
+      id: "conv-same-entry",
+      messages: [
+        { id: "u1", role: "user", text: "Note and refine my goal" },
+        {
+          id: "a1",
+          role: "assistant",
+          text: "Done.",
+          state: "completed",
+          turnId: "turn-same-entry",
+          changes: { status: "loaded", changes: [editChange, writeChange] },
+        },
+      ],
+    });
+
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+
+    // Before undo: only the later change has an Undo button.
+    expect(el.querySelector('[data-testid="coach-change-undo-chg-2-edit"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="coach-change-undo-chg-1-write"]')).toBeNull();
+
+    // After undoing the later change, list_coach_changes reports the earlier write as undoable again.
+    mocks.notebookListCoachChanges.mockResolvedValueOnce([
+      { ...editChange, undone: true, canUndo: false },
+      { ...writeChange, undone: false, canUndo: true },
+    ]);
+    await click(el.querySelector('[data-testid="coach-change-undo-chg-2-edit"]'));
+
+    await vi.waitFor(() => {
+      expect(el.querySelector('[data-testid="coach-change-status-chg-2-edit"]')?.textContent).toBe(
+        "Undone",
+      );
+      expect(el.querySelector('[data-testid="coach-change-undo-chg-1-write"]')).not.toBeNull();
+    });
+    expect(mocks.notebookListCoachChanges).toHaveBeenCalledWith("turn-same-entry");
+  });
+
+  test("shows retry line when changes failed to load, shows changes on cancelled/failed turns, and supports New conversation during a turn", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+    const cancelledChange = makeChange({
+      id: "chg-on-cancel",
+      entryTitle: "Saved before cancel",
+    });
+    const failedChange = makeChange({
+      id: "chg-on-fail",
+      entryTitle: "Saved before fail",
+    });
+
+    store.set(personalConversationAtom, {
+      id: "conv-retry",
+      messages: [
+        { id: "u1", role: "user", text: "Q1" },
+        {
+          id: "a1",
+          role: "assistant",
+          text: "Answer 1",
+          state: "completed",
+          turnId: "turn-retry",
+          changes: { status: "failed" },
+        },
+        { id: "u2", role: "user", text: "Q2" },
+        {
+          id: "a2",
+          role: "assistant",
+          text: "Partial",
+          state: "cancelled",
+          turnId: "turn-c",
+          changes: { status: "loaded", changes: [cancelledChange] },
+        },
+        { id: "u3", role: "user", text: "Q3" },
+        {
+          id: "a3",
+          role: "assistant",
+          text: "Before error",
+          state: "failed",
+          error: "network",
+          turnId: "turn-f",
+          changes: { status: "loaded", changes: [failedChange] },
+        },
+      ],
+    });
+
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+
+    // Failed changes load line + Retry reloads changes.
+    expect(el.querySelector('[data-testid="personal-coach-changes-error"]')).not.toBeNull();
+    const reloaded = makeChange({ id: "chg-reloaded", entryTitle: "Reloaded note" });
+    mocks.notebookListCoachChanges.mockResolvedValueOnce([reloaded]);
+    await click(el.querySelector('[data-testid="personal-coach-changes-retry"]'));
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="coach-change-line-chg-reloaded"]')).not.toBeNull(),
+    );
+
+    // Cancelled and failed turns show their changes.
+    expect(el.querySelector('[data-testid="coach-change-line-chg-on-cancel"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="coach-change-line-chg-on-fail"]')).not.toBeNull();
+
+    // New conversation during a real live turn started through sendPersonalCoachMessage
+    // cancels the reservation, orphans the running turn, and clears the conversation.
+    let resolveLiveTurn!: (update: PersonalTurnUpdate) => void;
+    mocks.personalTurn.mockReturnValueOnce(
+      new Promise<PersonalTurnUpdate>((res) => {
+        resolveLiveTurn = res;
+      }),
+    );
+    const liveTurnPromise = sendPersonalCoachMessage(store, {
+      question: "Still running",
+      connection: "conn-1",
+      model: "gpt-test",
+      effort: null,
+      language: "en-US",
+      page: "coach",
+    });
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-running"]')).not.toBeNull(),
+    );
+
+    const newConvBtn = el.querySelector<HTMLButtonElement>('button[aria-label="New conversation"]');
+    await click(newConvBtn);
+
+    expect(mocks.cancelNativeRead).toHaveBeenCalledWith("ticket-1");
+    expect(store.get(personalRunningTurnAtom)).toMatchObject({ stopping: true, orphaned: true });
+    expect(store.get(personalConversationAtom).messages).toEqual([]);
+
+    await act(async () => {
+      resolveLiveTurn({ type: "cancelled", text: "" });
+      await liveTurnPromise;
+    });
+    expect(store.get(personalConversationAtom).messages).toEqual([]);
   });
 });

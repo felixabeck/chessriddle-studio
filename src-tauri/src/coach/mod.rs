@@ -1294,6 +1294,9 @@ async fn start_personal_turn<R: tauri::Runtime>(
             TURN_DEADLINE,
         )
         .await;
+        // C5: Wait behind any store change still running when the turn ended (including on
+        // cancellation or deadline) before returning, so the renderer's change-log query sees it.
+        personal::wait_for_store(&notebook, &id).await;
         Ok(end)
     };
     crate::infra::operations::run_native_operation(operation, "personal_turn", workflow)
@@ -2801,6 +2804,158 @@ mod tests {
             .personal_turns
             .take_key("main".into())
             .is_ok());
+    }
+
+    #[tokio::test]
+    async fn start_personal_turn_waits_for_in_flight_write_at_deadline_and_keeps_answer_on_wait_fault(
+    ) {
+        use crate::coach::notebook::MAX_ENTRIES;
+        use crate::infra::path_authority::AppDataDir;
+        use axum::http::header::CONTENT_TYPE;
+
+        let app = tauri::test::mock_app();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(tauri_specta::collect_events!(PersonalTurnEvent))
+            .mount_events(&app);
+
+        let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            connection: handle,
+            model: "gpt-test".into(),
+            effort: None,
+            history: vec![],
+            question: "Remember my goal.".into(),
+            language: "en-US".into(),
+            digest: personal::PersonalGamesDigest::None,
+            page: personal::PersonalPageKind::Coach,
+            page_text: None,
+        };
+
+        // Case 1: Store write running when deadline ends start_personal_turn finishes before
+        // the command returns, so the change is immediately visible in list_coach_changes.
+        {
+            let (coach, _coach_dir) = test_coach(true);
+            let nb_dir = tempfile::tempdir().unwrap();
+            let notebook = NotebookStore::for_test(
+                AppDataDir::for_test(nb_dir.path()),
+                true,
+                MAX_ENTRIES,
+                Arc::new(|| 1_700_000_000_000),
+            );
+            let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+            let (release_tx, release_rx) = std::sync::mpsc::channel();
+            notebook.set_coach_write_gate(entered_tx, release_rx);
+
+            let tool_call_sse = concat!(
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"write_note\",\"arguments\":\"{\\\"kind\\\":\\\"coachNote\\\",\\\"title\\\":\\\"Command deadline note\\\",\\\"body\\\":\\\"Committed before return.\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+                "data: [DONE]\n\n"
+            );
+            let server = test_server::serve(Router::new().route(
+                "/v1/chat/completions",
+                axum::routing::post(move || async move {
+                    ([(CONTENT_TYPE, "text/event-stream")], tool_call_sse)
+                }),
+            ));
+            let handle = local_connection(&coach, &server.url("/v1"), Some("sk-cmd-1")).await;
+            let mut state = crate::AppState::default();
+            assert!(state.coach.set(coach).is_ok());
+            state.notebook = Arc::clone(&notebook);
+            let ticket = state.operations.prepare_read("main").unwrap();
+
+            let cmd_fut = start_personal_turn(
+                "turn-cmd-deadline".into(),
+                ticket,
+                sample_input(handle),
+                &state,
+                app.handle().clone(),
+                "main",
+            );
+            tokio::pin!(cmd_fut);
+
+            // Drive until coach_write_entry has committed and entered the store-lock gate.
+            tokio::select! {
+                res = &mut cmd_fut => panic!("command finished before write gate entered: {res:?}"),
+                res = entered_rx => res.unwrap(),
+            }
+
+            // Pause Tokio time only after the loopback HTTP round-trip has completed and the
+            // write is blocked inside the store lock, then advance past TURN_DEADLINE with zero
+            // wall-clock wait.
+            tokio::time::pause();
+            tokio::time::advance(TURN_DEADLINE + Duration::from_secs(1)).await;
+            let finished_early = tokio::select! {
+                biased;
+                _ = &mut cmd_fut => true,
+                _ = tokio::task::yield_now() => false,
+            };
+            assert!(
+                !finished_early,
+                "start_personal_turn must wait behind in-flight store write after deadline"
+            );
+
+            // Release the write; command settles as LimitExceeded and change is in the log.
+            release_tx.send(()).unwrap();
+            let outcome = cmd_fut.await;
+            tokio::time::resume();
+            assert!(matches!(
+                outcome,
+                Ok(PersonalTurnUpdate::Failed {
+                    error: CoachError::LimitExceeded,
+                    ..
+                })
+            ));
+            let changes = state
+                .notebook
+                .list_coach_changes(Some("turn-cmd-deadline".into()))
+                .await
+                .unwrap();
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].entry_title, "Command deadline note");
+        }
+
+        // Case 2: Failing store wait inside start_personal_turn leaves the command's answer unchanged.
+        {
+            let (coach, _coach_dir) = test_coach(true);
+            let nb_dir = tempfile::tempdir().unwrap();
+            let notebook = NotebookStore::for_test(
+                AppDataDir::for_test(nb_dir.path()),
+                true,
+                MAX_ENTRIES,
+                Arc::new(|| 1_700_000_000_000),
+            );
+            notebook.set_wait_fault(true);
+
+            let answer_sse = concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Steady work this week.\"},\"finish_reason\":\"stop\"}]}\n\n",
+                "data: [DONE]\n\n"
+            );
+            let server = test_server::serve(Router::new().route(
+                "/v1/chat/completions",
+                axum::routing::post(move || async move {
+                    ([(CONTENT_TYPE, "text/event-stream")], answer_sse)
+                }),
+            ));
+            let handle = local_connection(&coach, &server.url("/v1"), Some("sk-cmd-2")).await;
+            let mut state = crate::AppState::default();
+            assert!(state.coach.set(coach).is_ok());
+            state.notebook = Arc::clone(&notebook);
+            let ticket = state.operations.prepare_read("main").unwrap();
+
+            let outcome = start_personal_turn(
+                "turn-cmd-wait-fault".into(),
+                ticket,
+                sample_input(handle),
+                &state,
+                app.handle().clone(),
+                "main",
+            )
+            .await;
+            assert_eq!(
+                outcome,
+                Ok(PersonalTurnUpdate::Completed {
+                    text: "Steady work this week.".into(),
+                })
+            );
+        }
     }
 
     #[tokio::test]

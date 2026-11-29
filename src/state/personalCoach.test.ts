@@ -1,7 +1,7 @@
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { PersonalTurnUpdate } from "@/bindings";
-import { CoachCommandError } from "@/platform/coach";
+import type { CoachChangeRecord, PersonalTurnUpdate } from "@/bindings";
+import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
 
 const mocks = vi.hoisted(() => ({
     coachAvailable: vi.fn(),
@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     prepareNativeRead: vi.fn(),
     cancelNativeRead: vi.fn(),
     personalTurn: vi.fn(),
+    notebookListCoachChanges: vi.fn(),
     reviewCacheQueryReviewedWindow: vi.fn(),
     reviewCacheReportInvalid: vi.fn(),
 }));
@@ -20,6 +21,7 @@ vi.mock("@/platform/tauri", () => ({
         prepareNativeRead: mocks.prepareNativeRead,
         cancelNativeRead: mocks.cancelNativeRead,
         personalTurn: mocks.personalTurn,
+        notebookListCoachChanges: mocks.notebookListCoachChanges,
         reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
         reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
     },
@@ -38,11 +40,13 @@ const {
 const {
     activePersonalTurnCount,
     applyPersonalTurnEvent,
+    loadPersonalTurnChanges,
     resetPersonalTurnForTests,
     sendPersonalCoachMessage,
     startNewPersonalConversation,
     stopPersonalCoachTurn,
 } = await import("./personalCoachTurns");
+const { coachNotebookRevisionAtom } = await import("@/components/coach/coachPageState");
 const {
     coachConnectionHandlesAtom,
     coachEnabledAtom,
@@ -73,6 +77,7 @@ beforeEach(() => {
     mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
     mocks.prepareNativeRead.mockResolvedValue("ticket-1");
     mocks.cancelNativeRead.mockResolvedValue(undefined);
+    mocks.notebookListCoachChanges.mockResolvedValue([]);
     mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows: [], cut: false });
 });
 
@@ -560,5 +565,259 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
                 pageText: "Section: My games\nWindow: Last 30 games",
             }),
         );
+    });
+});
+
+function sampleChange(overrides: Partial<CoachChangeRecord> = {}): CoachChangeRecord {
+    return {
+        id: "chg-1",
+        changedAt: 1732876800000,
+        turnId: "turn-1",
+        action: "written",
+        entryId: "entry-1",
+        entryKind: "coachNote",
+        entryTitle: "Goal: 1900 rapid",
+        undone: false,
+        canUndo: true,
+        ...overrides,
+    };
+}
+
+describe("personalCoachTurns change log loading (C5, phase 4)", () => {
+    test("asks notebookListCoachChanges after completed, cancelled, failed and rejected turns with streamed text kept", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+        const sendOpts = (question: string) => ({
+            question,
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach" as const,
+        });
+
+        // 1. Completed turn
+        const c1 = sampleChange({ id: "chg-completed", entryTitle: "Completed note" });
+        let t1 = "";
+        mocks.personalTurn.mockImplementationOnce((id: string) => {
+            t1 = id;
+            return Promise.resolve({
+                type: "completed",
+                text: "Done.",
+            } satisfies PersonalTurnUpdate);
+        });
+        mocks.notebookListCoachChanges.mockResolvedValueOnce([c1]);
+        await sendPersonalCoachMessage(store, sendOpts("Q1"));
+        await vi.waitFor(() => {
+            const msg = store.get(personalConversationAtom).messages.at(-1);
+            expect(msg?.role === "assistant" && msg.changes?.status === "loaded").toBe(true);
+        });
+        expect(mocks.notebookListCoachChanges).toHaveBeenCalledWith(t1);
+        expect(store.get(personalConversationAtom).messages.at(-1)).toMatchObject({
+            state: "completed",
+            turnId: t1,
+            changes: { status: "loaded", changes: [c1] },
+        });
+
+        // 2. Cancelled turn
+        const c2 = sampleChange({ id: "chg-cancelled", entryTitle: "Cancelled note" });
+        let t2 = "";
+        mocks.personalTurn.mockImplementationOnce((id: string) => {
+            t2 = id;
+            return Promise.resolve({
+                type: "cancelled",
+                text: "Halfway",
+            } satisfies PersonalTurnUpdate);
+        });
+        mocks.notebookListCoachChanges.mockResolvedValueOnce([c2]);
+        await sendPersonalCoachMessage(store, sendOpts("Q2"));
+        await vi.waitFor(() => {
+            const msg = store.get(personalConversationAtom).messages.at(-1);
+            expect(msg?.role === "assistant" && msg.changes?.status === "loaded").toBe(true);
+        });
+        expect(mocks.notebookListCoachChanges).toHaveBeenCalledWith(t2);
+        expect(store.get(personalConversationAtom).messages.at(-1)).toMatchObject({
+            state: "cancelled",
+            text: "Halfway",
+            turnId: t2,
+            changes: { status: "loaded", changes: [c2] },
+        });
+
+        // 3. Failed turn
+        const c3 = sampleChange({ id: "chg-failed", entryTitle: "Failed note" });
+        let t3 = "";
+        mocks.personalTurn.mockImplementationOnce((id: string) => {
+            t3 = id;
+            return Promise.resolve({
+                type: "failed",
+                error: "network",
+                text: "Before fail",
+            } satisfies PersonalTurnUpdate);
+        });
+        mocks.notebookListCoachChanges.mockResolvedValueOnce([c3]);
+        await sendPersonalCoachMessage(store, sendOpts("Q3"));
+        await vi.waitFor(() => {
+            const msg = store.get(personalConversationAtom).messages.at(-1);
+            expect(msg?.role === "assistant" && msg.changes?.status === "loaded").toBe(true);
+        });
+        expect(mocks.notebookListCoachChanges).toHaveBeenCalledWith(t3);
+        expect(store.get(personalConversationAtom).messages.at(-1)).toMatchObject({
+            state: "failed",
+            error: "network",
+            text: "Before fail",
+            turnId: t3,
+            changes: { status: "loaded", changes: [c3] },
+        });
+
+        // 4. Rejected command (with streamed text kept)
+        const c4 = sampleChange({ id: "chg-rejected", entryTitle: "Rejected note" });
+        const cmdReject = deferred<PersonalTurnUpdate>();
+        let t4 = "";
+        mocks.personalTurn.mockImplementationOnce((id: string) => {
+            t4 = id;
+            return cmdReject.promise;
+        });
+        mocks.notebookListCoachChanges.mockResolvedValueOnce([c4]);
+        const p4 = sendPersonalCoachMessage(store, sendOpts("Q4"));
+        await vi.waitFor(() => expect(t4).not.toBe(""));
+        applyPersonalTurnEvent(store, {
+            turn: t4,
+            update: { type: "text", delta: "Streamed before reject" },
+        });
+        cmdReject.reject(new CoachCommandError("providerFailure"));
+        await p4;
+        await vi.waitFor(() => {
+            const msg = store.get(personalConversationAtom).messages.at(-1);
+            expect(msg?.role === "assistant" && msg.changes?.status === "loaded").toBe(true);
+        });
+        expect(mocks.notebookListCoachChanges).toHaveBeenCalledWith(t4);
+        expect(store.get(personalConversationAtom).messages.at(-1)).toMatchObject({
+            state: "failed",
+            error: "providerFailure",
+            text: "Streamed before reject",
+            turnId: t4,
+            changes: { status: "loaded", changes: [c4] },
+        });
+    });
+
+    test("puts changes under their own message after a later turn, drops when gone, and lets newer request replace older", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+        const changes1 = deferred<CoachChangeRecord[]>();
+        const changes2 = deferred<CoachChangeRecord[]>();
+        mocks.notebookListCoachChanges
+            .mockReturnValueOnce(changes1.promise)
+            .mockReturnValueOnce(changes2.promise);
+
+        mocks.personalTurn
+            .mockResolvedValueOnce({ type: "completed", text: "Answer 1" })
+            .mockResolvedValueOnce({ type: "completed", text: "Answer 2" });
+
+        await sendPersonalCoachMessage(store, {
+            question: "First",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        const firstAnswerId = store.get(personalConversationAtom).messages[1].id;
+
+        // Send a second turn while the first turn's changes request is still pending.
+        await sendPersonalCoachMessage(store, {
+            question: "Second",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        const secondAnswerId = store.get(personalConversationAtom).messages[3].id;
+
+        // Resolve first turn's changes after the second turn has already settled.
+        const c1 = sampleChange({ id: "chg-first", entryTitle: "First turn note" });
+        const c2 = sampleChange({ id: "chg-second", entryTitle: "Second turn note" });
+        changes1.resolve([c1]);
+        changes2.resolve([c2]);
+
+        await vi.waitFor(() => {
+            const msgs = store.get(personalConversationAtom).messages;
+            expect(msgs[1]).toMatchObject({
+                id: firstAnswerId,
+                changes: { status: "loaded", changes: [c1] },
+            });
+            expect(msgs[3]).toMatchObject({
+                id: secondAnswerId,
+                changes: { status: "loaded", changes: [c2] },
+            });
+        });
+
+        // Newer request for the same message replaces an older in-flight request.
+        const oldRetry = deferred<CoachChangeRecord[]>();
+        const newRetry = deferred<CoachChangeRecord[]>();
+        mocks.notebookListCoachChanges
+            .mockReturnValueOnce(oldRetry.promise)
+            .mockReturnValueOnce(newRetry.promise);
+
+        const pOld = loadPersonalTurnChanges(store, firstAnswerId, "turn-first");
+        const pNew = loadPersonalTurnChanges(store, firstAnswerId, "turn-first");
+        const newerChange = sampleChange({ id: "chg-newer", entryTitle: "Newer result" });
+        const staleChange = sampleChange({ id: "chg-stale", entryTitle: "Stale result" });
+        newRetry.resolve([newerChange]);
+        await pNew;
+        oldRetry.resolve([staleChange]);
+        await pOld;
+
+        expect(store.get(personalConversationAtom).messages[1]).toMatchObject({
+            id: firstAnswerId,
+            changes: { status: "loaded", changes: [newerChange] },
+        });
+
+        // Loading non-empty changes bumps coachNotebookRevisionAtom so an open Notebook tab reloads.
+        const revBefore = store.get(coachNotebookRevisionAtom);
+        mocks.notebookListCoachChanges.mockResolvedValueOnce([newerChange]);
+        await loadPersonalTurnChanges(store, firstAnswerId, "turn-first");
+        expect(store.get(coachNotebookRevisionAtom)).toBe(revBefore + 1);
+
+        // Dropped when the message is gone (New conversation).
+        const lateReq = deferred<CoachChangeRecord[]>();
+        mocks.notebookListCoachChanges.mockReturnValueOnce(lateReq.promise);
+        const pDrop = loadPersonalTurnChanges(store, firstAnswerId, "turn-first");
+        startNewPersonalConversation(store);
+        lateReq.resolve([c1]);
+        await pDrop;
+        expect(store.get(personalConversationAtom).messages).toEqual([]);
+    });
+
+    test("failed and cancelled change requests both end in status failed (with retry), never an empty list", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+        // 1. Storage failure -> status: "failed"
+        mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "Answer" });
+        mocks.notebookListCoachChanges.mockRejectedValueOnce(new NotebookCommandError("storage"));
+        await sendPersonalCoachMessage(store, {
+            question: "Q",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        await vi.waitFor(() => {
+            expect(store.get(personalConversationAtom).messages[1]).toMatchObject({
+                changes: { status: "failed" },
+            });
+        });
+
+        // 2. Cancelled request -> status: "failed" (never empty list)
+        const answerId = store.get(personalConversationAtom).messages[1].id;
+        mocks.notebookListCoachChanges.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+        await loadPersonalTurnChanges(store, answerId, "turn-cancel-req");
+        expect(store.get(personalConversationAtom).messages[1]).toMatchObject({
+            changes: { status: "failed" },
+        });
     });
 });

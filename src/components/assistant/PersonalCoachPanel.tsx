@@ -1,8 +1,16 @@
-import { Button, Stack, Text } from "@mantine/core";
-import { useRouterState } from "@tanstack/react-router";
+import { Button, Group, Stack, Text } from "@mantine/core";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
-import { memo, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { CoachChangeRecord } from "@/bindings";
+import { CoachChangeLine } from "@/components/coach/CoachChangeLine";
+import {
+  coachNotebookKindAtom,
+  coachNotebookRevisionAtom,
+  coachNotebookShowArchivedAtom,
+  coachSectionAtom,
+} from "@/components/coach/coachPageState";
 import { PersonalCoachNoticeModal } from "@/components/coach/PersonalCoachNoticeModal";
 import { AiComposer } from "@/components/panels/coach/AiComposer";
 import {
@@ -19,9 +27,11 @@ import {
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import { CoachText } from "@/components/panels/coach/CoachText";
 import { usePersonalCoachErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
+import { coachRouteSearch } from "@/routes/coach";
 import {
   type PersonalAnswerMessage,
   type PersonalMessage,
+  type PersonalRunningActivity,
   type PersonalRunningTurn,
   personalCoachNoticeAcceptedAtom,
   personalConversationAtom,
@@ -30,6 +40,7 @@ import {
   withPersonalCoachNoticeAccepted,
 } from "@/state/personalCoach";
 import {
+  loadPersonalTurnChanges,
   sendPersonalCoachMessage,
   startNewPersonalConversation,
   stopPersonalCoachTurn,
@@ -40,9 +51,21 @@ export type PersonalCoachPanelProps = {
   openSettings: () => void | Promise<unknown>;
 };
 
-const Answer = memo(function Answer({ message }: { message: PersonalAnswerMessage }) {
+const Answer = memo(function Answer({
+  message,
+  onOpenChange,
+  onChangeUndone,
+  onRetryChanges,
+}: {
+  message: PersonalAnswerMessage;
+  onOpenChange: (change: CoachChangeRecord) => void;
+  onChangeUndone: (messageId: string, turnId: string | undefined) => void;
+  onRetryChanges: (messageId: string, turnId: string) => void;
+}) {
+  const { t } = useTranslation();
   const errors = usePersonalCoachErrorMessages();
   const errorText = message.error ? errors[message.error] : undefined;
+  const loadedChanges = message.changes?.status === "loaded" ? message.changes.changes : null;
 
   return (
     <div data-testid="personal-coach-answer">
@@ -52,18 +75,67 @@ const Answer = memo(function Answer({ message }: { message: PersonalAnswerMessag
         </div>
       )}
       <AiAnswerStatus state={message.state} error={message.error} errorText={errorText} />
+      {loadedChanges && loadedChanges.length > 0 && (
+        <div className={coachClasses.changes} data-testid="personal-coach-changes">
+          {loadedChanges.map((change) => (
+            <CoachChangeLine
+              key={change.id}
+              change={change}
+              onOpen={onOpenChange}
+              onUndone={() => onChangeUndone(message.id, message.turnId)}
+            />
+          ))}
+        </div>
+      )}
+      {message.changes?.status === "failed" && (
+        <Group
+          gap="xs"
+          align="center"
+          wrap="wrap"
+          className={coachClasses.changesError}
+          data-testid="personal-coach-changes-error"
+        >
+          <Text size="xs" c="danger">
+            {t("PersonalCoach.Changes.LoadFailed")}
+          </Text>
+          {message.turnId && (
+            <Button
+              size="xs"
+              variant="subtle"
+              onClick={() => onRetryChanges(message.id, message.turnId!)}
+              data-testid="personal-coach-changes-retry"
+            >
+              {t("Common.Retry")}
+            </Button>
+          )}
+        </Group>
+      )}
     </div>
   );
 });
+
+function formatRunningActivity(
+  t: ReturnType<typeof useTranslation>["t"],
+  activity: PersonalRunningActivity,
+): string {
+  switch (activity.source) {
+    case "lookingUp":
+      return activity.text
+        ? t("PersonalCoach.LookingUpDetail", { detail: activity.text })
+        : t("PersonalCoach.LookingUp");
+    case "noting":
+      return activity.text
+        ? t("PersonalCoach.NotingDetail", { detail: activity.text })
+        : t("PersonalCoach.Noting");
+  }
+}
 
 function Running({ turn }: { turn: PersonalRunningTurn }) {
   const { t } = useTranslation();
   const activity = turn.stopping
     ? t("Coach.Stopping")
     : turn.activity
-      ? turn.activity.text
-        ? t("PersonalCoach.LookingUpDetail", { detail: turn.activity.text })
-        : t("PersonalCoach.LookingUp")
+      ? formatRunningActivity(t, turn.activity)
       : t("Coach.Thinking");
 
   return (
@@ -79,9 +151,15 @@ function Running({ turn }: { turn: PersonalRunningTurn }) {
 function PersonalTranscript({
   messages,
   running,
+  onOpenChange,
+  onChangeUndone,
+  onRetryChanges,
 }: {
   messages: readonly PersonalMessage[];
   running: PersonalRunningTurn | null;
+  onOpenChange: (change: CoachChangeRecord) => void;
+  onChangeUndone: (messageId: string, turnId: string | undefined) => void;
+  onRetryChanges: (messageId: string, turnId: string) => void;
 }) {
   return (
     <>
@@ -95,7 +173,13 @@ function PersonalTranscript({
             {message.text}
           </div>
         ) : (
-          <Answer key={message.id} message={message} />
+          <Answer
+            key={message.id}
+            message={message}
+            onOpenChange={onOpenChange}
+            onChangeUndone={onChangeUndone}
+            onRetryChanges={onRetryChanges}
+          />
         ),
       )}
       {running && !running.orphaned && <Running turn={running} />}
@@ -110,6 +194,7 @@ function PersonalTranscript({
 function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
   const { t, i18n } = useTranslation();
   const errors = usePersonalCoachErrorMessages();
+  const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const atoms = useAtomStore();
 
@@ -130,6 +215,39 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
   useEffect(() => {
     if (signInEnded) void reloadConnections();
   }, [signInEnded, reloadConnections]);
+
+  const handleOpenChange = useCallback(
+    (change: CoachChangeRecord) => {
+      atoms.set(coachSectionAtom, "notebook");
+      atoms.set(coachNotebookKindAtom, change.entryKind);
+      if (change.action === "archived" && !change.undone) {
+        atoms.set(coachNotebookShowArchivedAtom, true);
+      }
+      atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
+      void navigate({
+        to: "/coach",
+        search: coachRouteSearch("notebook", change.entryKind),
+      });
+    },
+    [atoms, navigate],
+  );
+
+  const handleChangeUndone = useCallback(
+    (messageId: string, turnId: string | undefined) => {
+      atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
+      if (turnId) {
+        void loadPersonalTurnChanges(atoms, messageId, turnId);
+      }
+    },
+    [atoms],
+  );
+
+  const handleRetryChanges = useCallback(
+    (messageId: string, turnId: string) => {
+      void loadPersonalTurnChanges(atoms, messageId, turnId);
+    },
+    [atoms],
+  );
 
   const connectionAccepted = Boolean(
     chosen.connection && accepted.includes(chosen.connection.handle),
@@ -166,9 +284,15 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
             <AiTranscriptFrame
               isEmpty={messages.length === 0 && !shownTurn}
               emptyText={t("PersonalCoach.Empty")}
-              scrollKey={`${messages.length}:${shownTurn?.text.length ?? 0}:${shownTurn?.activity?.text ?? ""}`}
+              scrollKey={`${messages.length}:${shownTurn?.text.length ?? 0}:${shownTurn?.activity?.source ?? ""}:${shownTurn?.activity?.text ?? ""}`}
             >
-              <PersonalTranscript messages={messages} running={shownTurn} />
+              <PersonalTranscript
+                messages={messages}
+                running={shownTurn}
+                onOpenChange={handleOpenChange}
+                onChangeUndone={handleChangeUndone}
+                onRetryChanges={handleRetryChanges}
+              />
             </AiTranscriptFrame>
             <AiComposer
               draft={draft}

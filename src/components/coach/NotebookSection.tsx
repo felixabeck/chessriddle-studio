@@ -58,6 +58,7 @@ import classes from "./CoachPage.module.css";
 import { CoachChangeLine } from "./CoachChangeLine";
 import type { NotebookContextItem } from "./coachPageContext";
 import {
+  coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
   coachNotebookSnapshotAtom,
   formatCalendarDate,
@@ -139,6 +140,7 @@ export function NotebookSection({
   const kind: CoachNotebookKind =
     !coachEnabled && activeKind === "coachNote" ? "principle" : activeKind;
   const [showArchived, setShowArchived] = useAtom(coachNotebookShowArchivedAtom);
+  const notebookRevision = useAtomValue(coachNotebookRevisionAtom);
   const setTabs = useSetAtom(tabsAtom);
   const jotaiStore = useJotaiStore();
   const kindDescriptionIdPrefix = useId();
@@ -305,7 +307,7 @@ export function NotebookSection({
 
   useEffect(() => {
     void fetchPage(0, false);
-  }, [fetchPage, reloadNonce]);
+  }, [fetchPage, reloadNonce, notebookRevision]);
 
   useEffect(() => {
     if (!isCoachNoteTab) {
@@ -348,7 +350,7 @@ export function NotebookSection({
           setChangesLoading(false);
         }
       });
-  }, [isCoachNoteTab, reloadNonce, changesReloadNonce]);
+  }, [isCoachNoteTab, reloadNonce, changesReloadNonce, notebookRevision]);
 
   const handleExport = useCallback(async () => {
     setExporting(true);

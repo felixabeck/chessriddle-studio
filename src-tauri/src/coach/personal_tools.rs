@@ -1,9 +1,10 @@
-//! Read-only notebook tools for the personal Coach turn (C4, phase 2).
+//! Notebook tools for the personal Coach turn (C4).
 //!
-//! Tools: `search_notebook`, `read_notebook`, `training_log`, `reviews`.
-//! Each validates its arguments, returns an error result to the model on invalid arguments or
-//! store failures, ends the turn as [`CoachError::Cancelled`] on store cancellation, fences
-//! user-authored text as data, and bounds every tool result to 24 KiB.
+//! Read tools: `search_notebook`, `read_notebook`, `training_log`, `reviews`.
+//! Write tools: `write_note`, `change_note`, `archive_note`.
+//! Each validates its arguments, returns an error result to the model on invalid arguments,
+//! refusals or store failures, ends the turn as [`CoachError::Cancelled`] on store cancellation,
+//! fences user-authored text as data, and bounds every tool result to 24 KiB.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,10 +18,11 @@ use super::{
     error::CoachError,
     model_loop::ToolExecutor,
     notebook::{
-        parse_calendar_date, GameNote, NotebookEntry, NotebookError, NotebookStore,
-        PersonalReadItem, PersonalSearchKind, TrainingMinutesSummaryQuery,
-        TrainingReviewPeriodKind, TrainingSessionNoteListQuery, MAX_COACH_READ_IDS,
-        MAX_SEARCH_CHARS,
+        parse_calendar_date, CoachChangeEntryInput, CoachWriteEntryInput, GameNote, NotebookEntry,
+        NotebookEntryKind, NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind,
+        TrainingMinutesSummaryQuery, TrainingReviewPeriodKind, TrainingSessionNoteListQuery,
+        MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_SEARCH_CHARS,
+        MAX_TITLE_CHARS,
     },
     personal::PersonalActivity,
     personal_briefing::{format_session_note_line, format_training_review, ReviewFormat},
@@ -31,6 +33,9 @@ pub(crate) const SEARCH_NOTEBOOK: &str = "search_notebook";
 pub(crate) const READ_NOTEBOOK: &str = "read_notebook";
 pub(crate) const TRAINING_LOG: &str = "training_log";
 pub(crate) const REVIEWS: &str = "reviews";
+pub(crate) const WRITE_NOTE: &str = "write_note";
+pub(crate) const CHANGE_NOTE: &str = "change_note";
+pub(crate) const ARCHIVE_NOTE: &str = "archive_note";
 
 /// Maximum UTF-8 byte length of any single tool result returned to the model (24 KiB, C4).
 pub(crate) const MAX_TOOL_RESULT_BYTES: usize = 24 * 1024;
@@ -137,6 +142,80 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                 "additionalProperties": false
             }),
         },
+        ToolSpec {
+            name: WRITE_NOTE,
+            description: "Write a new entry of the Coach's own in the player's notebook \
+                          (kind: coachNote, principle or note; lessons cannot be written). \
+                          Keep each note short and about one thing.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["coachNote", "principle", "note"],
+                        "description": "Entry kind: coachNote, principle or note."
+                    },
+                    "title": {
+                        "type": "string",
+                        "description": "Short entry title (1 to 200 characters)."
+                    },
+                    "body": {
+                        "type": "string",
+                        "description": "Plain-text entry body (up to 16 KiB)."
+                    },
+                    "group": {
+                        "type": "string",
+                        "description": "Optional group name (up to 64 characters)."
+                    }
+                },
+                "required": ["kind", "title", "body"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: CHANGE_NOTE,
+            description: "Change the title, body and optional group of an active notebook entry \
+                          that the Coach wrote and the player has not changed.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "description": "Identifier of the Coach-written entry to change."
+                    },
+                    "title": {
+                        "type": "string",
+                        "description": "Updated title (1 to 200 characters)."
+                    },
+                    "body": {
+                        "type": "string",
+                        "description": "Updated plain-text body (up to 16 KiB)."
+                    },
+                    "group": {
+                        "type": "string",
+                        "description": "Optional updated group name (up to 64 characters)."
+                    }
+                },
+                "required": ["id", "title", "body"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: ARCHIVE_NOTE,
+            description: "Archive an active notebook entry that the Coach wrote and the player \
+                          has not changed.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "description": "Identifier of the Coach-written entry to archive."
+                    }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
@@ -167,6 +246,32 @@ struct ReviewsArgs {
     period: String,
     #[serde(default)]
     limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WriteNoteArgs {
+    kind: String,
+    title: String,
+    body: String,
+    #[serde(default)]
+    group: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChangeNoteArgs {
+    id: String,
+    title: String,
+    body: String,
+    #[serde(default)]
+    group: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArchiveNoteArgs {
+    id: String,
 }
 
 fn error_result(message: &str) -> String {
@@ -317,13 +422,108 @@ fn map_store_error(err: NotebookError) -> Result<String, CoachError> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum WriteOp {
+    Create,
+    Modify,
+}
+
+fn map_write_store_error(
+    err: NotebookError,
+    op: WriteOp,
+    turn_id: &str,
+    tool: &str,
+) -> Result<String, CoachError> {
+    match err {
+        NotebookError::Cancelled => Err(CoachError::Cancelled),
+        NotebookError::Full => Ok(error_result(match op {
+            WriteOp::Create => {
+                "Refused: at most 6 notebook changes are allowed in one turn, or the notebook is full."
+            }
+            WriteOp::Modify => "Refused: at most 6 notebook changes are allowed in one turn.",
+        })),
+        NotebookError::NotFound => Ok(error_result(
+            "Refused: no notebook entry was found with that identifier.",
+        )),
+        NotebookError::InvalidInput => Ok(error_result(match op {
+            WriteOp::Create => "Refused: invalid entry kind or field exceeds notebook bounds.",
+            WriteOp::Modify => {
+                "Refused: the Coach can only change or archive an active entry that the Coach wrote and the player has not changed."
+            }
+        })),
+        NotebookError::Unavailable
+        | NotebookError::Damaged
+        | NotebookError::TooNew
+        | NotebookError::Storage
+        | NotebookError::WriteFailed
+        | NotebookError::FocusLimit => {
+            log::warn!(
+                "personal_coach: tool store write failed (turn_id={turn_id}, tool={tool}): {err:?}"
+            );
+            Ok(error_result("The notebook store could not be written."))
+        }
+    }
+}
+
+fn write_result(status: &str, entry: &NotebookEntry) -> String {
+    json!({
+        "status": status,
+        "id": entry.id,
+        "kind": entry.kind.as_str(),
+        "title": entry.title,
+    })
+    .to_string()
+}
+
+fn validate_entry_id(id: &str) -> Result<(), String> {
+    if id.is_empty()
+        || id.trim().is_empty()
+        || id.chars().count() > MAX_ID_CHARS
+        || id.chars().any(char::is_control)
+    {
+        return Err(error_result(
+            "Invalid arguments: id must be 1 to 128 characters without control characters.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_note_fields(title: &str, body: &str, group: Option<&str>) -> Result<String, String> {
+    let trimmed_title = title.trim();
+    if trimmed_title.is_empty()
+        || trimmed_title.chars().count() > MAX_TITLE_CHARS
+        || trimmed_title.chars().any(char::is_control)
+    {
+        return Err(error_result(
+            "Invalid arguments: title must be 1 to 200 characters without control characters.",
+        ));
+    }
+    if body.len() > MAX_BODY_BYTES || body.contains('\0') {
+        return Err(error_result(
+            "Invalid arguments: body must be at most 16 KiB and contain no NUL characters.",
+        ));
+    }
+    if let Some(raw_group) = group {
+        let trimmed_group = raw_group.trim();
+        if trimmed_group.chars().count() > MAX_GROUP_CHARS
+            || trimmed_group.chars().any(char::is_control)
+        {
+            return Err(error_result(
+                "Invalid arguments: group must be at most 64 characters without control characters.",
+            ));
+        }
+    }
+    Ok(trimmed_title.to_owned())
+}
+
 pub(crate) struct PersonalTools {
     notebook: Arc<NotebookStore>,
+    turn_id: String,
 }
 
 impl PersonalTools {
-    pub(crate) fn new(notebook: Arc<NotebookStore>) -> Self {
-        Self { notebook }
+    pub(crate) fn new(notebook: Arc<NotebookStore>, turn_id: String) -> Self {
+        Self { notebook, turn_id }
     }
 
     async fn run_search_notebook(
@@ -623,6 +823,119 @@ impl PersonalTools {
             Err(err) => map_store_error(err),
         }
     }
+
+    async fn run_write_note(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let args: WriteNoteArgs = match serde_json::from_str(arguments) {
+            Ok(args) => args,
+            Err(_) => {
+                return Ok(error_result(
+                    "Invalid arguments: expected { kind: 'coachNote' | 'principle' | 'note', title: string, body: string, group?: string }.",
+                ))
+            }
+        };
+        let kind = match args.kind.as_str() {
+            "coachNote" => NotebookEntryKind::CoachNote,
+            "principle" => NotebookEntryKind::Principle,
+            "note" => NotebookEntryKind::Note,
+            "lesson" => {
+                return Ok(error_result(
+                    "Refused: the Coach cannot write lessons; kind must be coachNote, principle or note.",
+                ))
+            }
+            _ => {
+                return Ok(error_result(
+                    "Invalid arguments: kind must be coachNote, principle or note.",
+                ))
+            }
+        };
+        let trimmed_title =
+            match validate_note_fields(&args.title, &args.body, args.group.as_deref()) {
+                Ok(title) => title,
+                Err(err_json) => return Ok(err_json),
+            };
+        on_activity(PersonalActivity::noting(Some(&trimmed_title)));
+        match self
+            .notebook
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: self.turn_id.clone(),
+                kind,
+                title: args.title,
+                body: args.body,
+                group: args.group,
+            })
+            .await
+        {
+            Ok(entry) => Ok(write_result("written", &entry)),
+            Err(err) => map_write_store_error(err, WriteOp::Create, &self.turn_id, WRITE_NOTE),
+        }
+    }
+
+    async fn run_change_note(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let args: ChangeNoteArgs = match serde_json::from_str(arguments) {
+            Ok(args) => args,
+            Err(_) => {
+                return Ok(error_result(
+                    "Invalid arguments: expected { id: string, title: string, body: string, group?: string }.",
+                ))
+            }
+        };
+        if let Err(err_json) = validate_entry_id(&args.id) {
+            return Ok(err_json);
+        }
+        let trimmed_title =
+            match validate_note_fields(&args.title, &args.body, args.group.as_deref()) {
+                Ok(title) => title,
+                Err(err_json) => return Ok(err_json),
+            };
+        on_activity(PersonalActivity::noting(Some(&trimmed_title)));
+        match self
+            .notebook
+            .coach_change_entry(CoachChangeEntryInput {
+                turn_id: self.turn_id.clone(),
+                id: args.id,
+                title: args.title,
+                body: args.body,
+                group: args.group,
+            })
+            .await
+        {
+            Ok(entry) => Ok(write_result("changed", &entry)),
+            Err(err) => map_write_store_error(err, WriteOp::Modify, &self.turn_id, CHANGE_NOTE),
+        }
+    }
+
+    async fn run_archive_note(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let args: ArchiveNoteArgs = match serde_json::from_str(arguments) {
+            Ok(args) => args,
+            Err(_) => {
+                return Ok(error_result("Invalid arguments: expected { id: string }."));
+            }
+        };
+        if let Err(err_json) = validate_entry_id(&args.id) {
+            return Ok(err_json);
+        }
+        on_activity(PersonalActivity::noting(None));
+        match self
+            .notebook
+            .coach_archive_entry(self.turn_id.clone(), args.id)
+            .await
+        {
+            Ok(entry) => Ok(write_result("archived", &entry)),
+            Err(err) => map_write_store_error(err, WriteOp::Modify, &self.turn_id, ARCHIVE_NOTE),
+        }
+    }
 }
 
 #[async_trait]
@@ -637,6 +950,9 @@ impl ToolExecutor<PersonalActivity> for PersonalTools {
             READ_NOTEBOOK => self.run_read_notebook(&call.arguments, on_activity).await,
             TRAINING_LOG => self.run_training_log(&call.arguments, on_activity).await,
             REVIEWS => self.run_reviews(&call.arguments, on_activity).await,
+            WRITE_NOTE => self.run_write_note(&call.arguments, on_activity).await,
+            CHANGE_NOTE => self.run_change_note(&call.arguments, on_activity).await,
+            ARCHIVE_NOTE => self.run_archive_note(&call.arguments, on_activity).await,
             _ => Ok(error_result("Unknown tool.")),
         }
     }

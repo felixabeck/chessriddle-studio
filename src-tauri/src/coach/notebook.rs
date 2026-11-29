@@ -215,7 +215,7 @@ pub(crate) const MAX_REVIEW_FACTS_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_EARLIER_MONTHLY_RATINGS: u32 = 6;
 const MIN_CALENDAR_YEAR: i32 = 1970;
 const MAX_CALENDAR_YEAR: i32 = 2199;
-const MAX_ID_CHARS: usize = 128;
+pub(crate) const MAX_ID_CHARS: usize = 128;
 
 /// Closed, path-free error vocabulary for notebook commands (N1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
@@ -364,7 +364,6 @@ pub(crate) enum CoachChangeAction {
 }
 
 impl CoachChangeAction {
-    #[allow(dead_code)] // Consumed by the personal turn's writing tools (C4, phase 4).
     fn as_str(self) -> &'static str {
         match self {
             Self::Written => "written",
@@ -405,8 +404,7 @@ pub(crate) struct CoachChangeRecord {
     pub(crate) can_undo: bool,
 }
 
-/// Input for [`NotebookStore::coach_write_entry`] (C2; consumed by phase 4's writing tools).
-#[allow(dead_code)]
+/// Input for [`NotebookStore::coach_write_entry`] (C2, C4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CoachWriteEntryInput {
     pub(crate) turn_id: String,
@@ -416,8 +414,7 @@ pub(crate) struct CoachWriteEntryInput {
     pub(crate) group: Option<String>,
 }
 
-/// Input for [`NotebookStore::coach_change_entry`] (C2; consumed by phase 4's writing tools).
-#[allow(dead_code)]
+/// Input for [`NotebookStore::coach_change_entry`] (C2, C4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CoachChangeEntryInput {
     pub(crate) turn_id: String,
@@ -1009,6 +1006,15 @@ pub(crate) struct NotebookStore {
     migration_fault: std::sync::Mutex<Option<TargetedMigrationFault>>,
     #[cfg(test)]
     coach_change_log_fault: std::sync::Mutex<bool>,
+    #[cfg(test)]
+    coach_write_gate: std::sync::Mutex<
+        Option<(
+            tokio::sync::oneshot::Sender<()>,
+            std::sync::mpsc::Receiver<()>,
+        )>,
+    >,
+    #[cfg(test)]
+    wait_fault: std::sync::Mutex<bool>,
 }
 
 impl Default for NotebookStore {
@@ -1054,6 +1060,10 @@ impl NotebookStore {
             migration_fault: std::sync::Mutex::new(None),
             #[cfg(test)]
             coach_change_log_fault: std::sync::Mutex::new(false),
+            #[cfg(test)]
+            coach_write_gate: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            wait_fault: std::sync::Mutex::new(false),
         }
     }
 
@@ -1134,6 +1144,54 @@ impl NotebookStore {
         let value = *guard;
         *guard = false;
         value
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_coach_write_gate(
+        &self,
+        entered: tokio::sync::oneshot::Sender<()>,
+        release: std::sync::mpsc::Receiver<()>,
+    ) {
+        *self.coach_write_gate.lock().unwrap() = Some((entered, release));
+    }
+
+    #[cfg(test)]
+    fn take_coach_write_gate(
+        &self,
+    ) -> Option<(
+        tokio::sync::oneshot::Sender<()>,
+        std::sync::mpsc::Receiver<()>,
+    )> {
+        self.coach_write_gate.lock().unwrap().take()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_wait_fault(&self, fail: bool) {
+        *self.wait_fault.lock().unwrap() = fail;
+    }
+
+    #[cfg(test)]
+    fn take_wait_fault(&self) -> bool {
+        let mut guard = self.wait_fault.lock().unwrap();
+        let value = *guard;
+        *guard = false;
+        value
+    }
+
+    /// Waits behind any in-flight store operation by acquiring the store's own lock once on
+    /// [`BLOCKING_GATEWAY`], governed only by the store's shutdown token (never a caller's turn
+    /// cancellation). Used after a personal Coach turn driver returns so any store change running
+    /// at cancellation or deadline finishes before the command settles (C5).
+    pub(crate) async fn wait_for_pending_operations(self: &Arc<Self>) -> Result<(), NotebookError> {
+        #[cfg(test)]
+        if self.take_wait_fault() {
+            return Err(NotebookError::Storage);
+        }
+        let outcome: Result<(), StoreRunError<NotebookError>> = self
+            .store
+            .run_locked("wait_for_pending_operations", |_inner, _cancel| Ok(()))
+            .await;
+        map_store_run_outcome(outcome)
     }
 
     fn now_ms(&self) -> i64 {
@@ -3687,7 +3745,6 @@ impl NotebookStore {
     /// Writes a new Coach-authored entry (`principle`, `note`, or `coachNote`) and records the
     /// change in `CoachChanges` in the same transaction (C2). Refuses lessons with `InvalidInput`
     /// and a 7th change in the same turn with `Full`.
-    #[allow(dead_code)] // Consumed by the personal turn's writing tools (C4, phase 4).
     pub(crate) async fn coach_write_entry(
         self: &Arc<Self>,
         input: CoachWriteEntryInput,
@@ -3710,6 +3767,8 @@ impl NotebookStore {
         let body = input.body;
         #[cfg(test)]
         let fail_log_insert = self.take_coach_change_log_fault();
+        #[cfg(test)]
+        let write_gate = self.take_coach_write_gate();
 
         self.run_db("coach_write_entry", move |open, max_entries, cancel| {
             let count: i64 =
@@ -3760,6 +3819,11 @@ impl NotebookStore {
             let entry = fetch_entry_by_id(&tx, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
+            #[cfg(test)]
+            if let Some((entered, release)) = write_gate {
+                let _ = entered.send(());
+                let _ = release.recv();
+            }
             Ok(entry)
         })
         .await
@@ -3767,7 +3831,6 @@ impl NotebookStore {
 
     /// Changes title, body, and group of an active entry the Coach wrote and the user has not
     /// changed, recording the previous values in `CoachChanges` in the same transaction (C2).
-    #[allow(dead_code)] // Consumed by the personal turn's writing tools (C4, phase 4).
     pub(crate) async fn coach_change_entry(
         self: &Arc<Self>,
         input: CoachChangeEntryInput,
@@ -3829,7 +3892,6 @@ impl NotebookStore {
 
     /// Archives an active entry the Coach wrote and the user has not changed, recording the
     /// archive in `CoachChanges` in the same transaction (C2).
-    #[allow(dead_code)] // Consumed by the personal turn's writing tools (C4, phase 4).
     pub(crate) async fn coach_archive_entry(
         self: &Arc<Self>,
         turn_id: String,
@@ -6387,7 +6449,6 @@ fn row_to_coach_change(row: &rusqlite::Row<'_>) -> rusqlite::Result<CoachChangeR
     })
 }
 
-#[allow(dead_code)] // Consumed by the personal turn's writing tools (C4, phase 4).
 struct NewCoachChange<'a> {
     change_id: &'a str,
     changed_at: i64,
@@ -6401,7 +6462,6 @@ struct NewCoachChange<'a> {
     previous_group: Option<&'a str>,
 }
 
-#[allow(dead_code)] // Consumed by the personal turn's writing tools (C4, phase 4).
 fn require_mutable_coach_entry(
     conn: &Connection,
     turn_id: &str,
@@ -6419,7 +6479,6 @@ fn require_mutable_coach_entry(
     Ok(existing)
 }
 
-#[allow(dead_code)] // Consumed by the personal turn's writing tools (C4, phase 4).
 fn record_coach_change(
     tx: &Connection,
     change: NewCoachChange<'_>,
@@ -6451,7 +6510,6 @@ fn record_coach_change(
     Ok(())
 }
 
-#[allow(dead_code)] // Consumed by the personal turn's writing tools (C4, phase 4).
 fn ensure_coach_turn_change_capacity(
     tx: &Connection,
     turn_id: &str,
@@ -6467,7 +6525,6 @@ fn ensure_coach_turn_change_capacity(
     Ok(())
 }
 
-#[allow(dead_code)] // Consumed by the personal turn's writing tools (C4, phase 4).
 fn prune_coach_changes_log(tx: &Connection) -> rusqlite::Result<()> {
     tx.execute(
         "DELETE FROM CoachChanges \

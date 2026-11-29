@@ -98,6 +98,20 @@
   padding-inline: var(--mantine-spacing-sm);
 }
 
+.changes {
+  margin-top: var(--mantine-spacing-xs);
+  margin-inline: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-radius: var(--cf-radius-md);
+  background: var(--cf-surface-inset);
+  border: 1px solid var(--cf-border-strong);
+}
+
+.changesError {
+  margin-top: var(--mantine-spacing-xs);
+  padding-inline: var(--mantine-spacing-sm);
+}
+
 /* Measured, so the model button is shortened against the composer's own width. */
 .composer {
   container-type: inline-size;

@@ -1,9 +1,11 @@
-//! One personal Coach turn (C3, C3b, C4, C5, C8 — reading only, with open-page context).
+//! One personal Coach turn (C3, C3b, C4, C5, C8).
 //!
 //! Builds the native briefing from [`NotebookStore`], attaches the bounded fenced open-page
-//! context (C3b), exposes the four read-only notebook tools (`search_notebook`, `read_notebook`,
-//! `training_log`, `reviews`), runs the shared bounded model loop and turn driver under a
-//! window-owned read reservation, and emits [`PersonalTurnEvent`].
+//! context (C3b), exposes the notebook reading and writing tools (`search_notebook`,
+//! `read_notebook`, `training_log`, `reviews`, `write_note`, `change_note`, `archive_note`),
+//! runs the shared bounded model loop and turn driver under a window-owned read reservation,
+//! waits for any in-flight store operation after the driver returns, and emits
+//! [`PersonalTurnEvent`].
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -41,7 +43,8 @@ pub(crate) const MAX_ACTIVITY_TEXT_CHARS: usize = 120;
 /// ChatGPT Responses API tool namespace for personal Coach turns (C4).
 pub(crate) const PERSONAL_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     name: "coach_notebook",
-    description: "The player's notebook and training records.",
+    description:
+        "Read the player's notebook and training records, and write or update the Coach's own notes.",
 };
 
 /// Closed enum of page kinds matching the renderer's shared `pageKindOf` (C3b).
@@ -134,6 +137,7 @@ pub(crate) struct PersonalTurnInput {
 #[serde(rename_all = "camelCase")]
 pub(crate) enum PersonalActivitySource {
     LookingUp,
+    Noting,
 }
 
 /// Progress activity carried from tools to the emitter.
@@ -151,6 +155,14 @@ impl PersonalActivity {
             text: text.and_then(sanitize_activity_text),
         }
     }
+
+    /// Builds a `Noting` activity, sanitizing and bounding its optional short text once.
+    pub(crate) fn noting(text: Option<&str>) -> Self {
+        Self {
+            source: PersonalActivitySource::Noting,
+            text: text.and_then(sanitize_activity_text),
+        }
+    }
 }
 
 /// What a running personal Coach turn tells the renderer.
@@ -162,7 +174,7 @@ pub(crate) enum PersonalTurnUpdate {
     },
     /// The text streamed so far is superseded by what follows.
     Reset,
-    /// The Coach is looking up (or, in phase 4, noting) something in the notebook.
+    /// The Coach is looking up or noting something in the notebook.
     Activity {
         source: PersonalActivitySource,
         text: Option<String>,
@@ -318,6 +330,7 @@ fn compose_user_message(
 
 /// Runs one personal Coach turn with an injectable local date `today` for deterministic tests.
 pub(crate) async fn run_turn(
+    turn_id: &str,
     backend: &dyn ModelBackend,
     notebook: &Arc<NotebookStore>,
     request: &PersonalTurnRequest,
@@ -375,7 +388,7 @@ pub(crate) async fn run_turn(
         namespace: PERSONAL_TOOL_NAMESPACE,
         cancellation,
     };
-    let mut executor = PersonalTools::new(Arc::clone(notebook));
+    let mut executor = PersonalTools::new(Arc::clone(notebook), turn_id.to_owned());
 
     match model_loop::run(&rounds, messages, &mut executor, sink).await {
         LoopOutcome::Answered { text, .. } => TurnOutcome::Completed(text),
@@ -432,6 +445,7 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
 }
 
 struct PersonalTurn<'a> {
+    turn_id: &'a str,
     backend: &'a dyn ModelBackend,
     notebook: &'a Arc<NotebookStore>,
     request: &'a PersonalTurnRequest,
@@ -443,6 +457,7 @@ struct PersonalTurn<'a> {
 impl DrivenTurn<PersonalActivity, String> for PersonalTurn<'_> {
     async fn run(self, sink: &mut dyn ProgressSink<PersonalActivity>) -> TurnOutcome<String> {
         run_turn(
+            self.turn_id,
             self.backend,
             self.notebook,
             self.request,
@@ -451,6 +466,14 @@ impl DrivenTurn<PersonalActivity, String> for PersonalTurn<'_> {
             self.cancellation,
         )
         .await
+    }
+}
+
+/// Waits behind any in-flight notebook store operation after the turn driver returns (C5).
+/// Not cut short by the turn's own cancellation; a failure is logged and leaves the answer intact.
+pub(crate) async fn wait_for_store(notebook: &Arc<NotebookStore>, turn_id: &str) {
+    if let Err(err) = notebook.wait_for_pending_operations().await {
+        log::warn!("personal_coach: post-turn store wait failed (turn_id={turn_id}): {err:?}");
     }
 }
 
@@ -467,6 +490,7 @@ pub(crate) async fn drive_turn<R: tauri::Runtime>(
 ) -> PersonalTurnUpdate {
     let emitter = AppEmitter { app, turn: turn_id };
     let turn = PersonalTurn {
+        turn_id,
         backend,
         notebook,
         request,
@@ -827,6 +851,7 @@ mod tests {
         let mut sink = RecordedSink::default();
         let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
         let outcome = run_turn(
+            "turn-open-page",
             &backend,
             &store,
             &request,
@@ -1138,7 +1163,7 @@ mod tests {
             .await
             .unwrap();
 
-        let mut tools = PersonalTools::new(Arc::clone(&store));
+        let mut tools = PersonalTools::new(Arc::clone(&store), "turn-tools-1".into());
         let mut activities = Vec::new();
 
         // 1. search_notebook valid + invalid.
@@ -1297,6 +1322,7 @@ mod tests {
         let mut sink = RecordedSink::default();
         let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
         let outcome = run_turn(
+            "turn-stream",
             &backend,
             &store,
             &base_request("How should I train?"),
@@ -1323,6 +1349,7 @@ mod tests {
         cancelled.cancel();
         let mut sink2 = RecordedSink::default();
         let outcome2 = run_turn(
+            "turn-cancelled",
             &cancel_backend,
             &store,
             &base_request("Hi"),
@@ -1584,7 +1611,7 @@ mod tests {
             .await
             .unwrap();
 
-        let mut tools = PersonalTools::new(Arc::clone(&store));
+        let mut tools = PersonalTools::new(Arc::clone(&store), "turn-tools-1".into());
 
         // 1. read_notebook triggers 8 KiB item cut AND 24 KiB total tool result cut.
         let big_read = tools
@@ -1686,7 +1713,7 @@ mod tests {
             MAX_ENTRIES,
             Arc::new(|| 1_700_000_000_000),
         );
-        let mut unavail_tools = PersonalTools::new(unavail);
+        let mut unavail_tools = PersonalTools::new(unavail, "turn-unavail".into());
         for (name, args) in [
             (SEARCH_NOTEBOOK, json!({ "query": "rook" })),
             (READ_NOTEBOOK, json!({ "ids": ["some-id"] })),
@@ -1748,6 +1775,7 @@ mod tests {
         };
         let mut sink = RecordedSink::default();
         let outcome = run_turn(
+            "turn-shutdown",
             &backend,
             &store,
             &base_request("Find my rook notes"),
@@ -1782,5 +1810,878 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err, CoachError::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn writing_tools_cover_allowed_kinds_refusals_limits_store_failures_and_cancellation() {
+        use crate::coach::notebook::{
+            CoachChangeAction, UpdateNotebookEntryInput, MAX_BODY_BYTES,
+            MAX_COACH_CHANGES_PER_TURN, MAX_GROUP_CHARS, MAX_TITLE_CHARS,
+        };
+        use crate::coach::personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE, WRITE_NOTE};
+
+        let (store, _dir) = test_notebook();
+
+        // Seed a user-authored note that the Coach must not change or archive.
+        let user_note = store
+            .create_entry(CreateNotebookEntryInput {
+                kind: NotebookEntryKind::Note,
+                title: "User note".into(),
+                body: "Written by player.".into(),
+                group: None,
+                source: None,
+                in_focus: false,
+                position_fen: None,
+                orientation: None,
+                line_san: vec![],
+            })
+            .await
+            .unwrap();
+
+        let mut tools = PersonalTools::new(Arc::clone(&store), "turn-write-1".into());
+        let mut activities = Vec::new();
+
+        // 1. write_note for every allowed kind (coachNote, principle, note) + optional group.
+        let mut created_ids = Vec::new();
+        for (kind, title, group) in [
+            ("coachNote", "Goal: 1900 rapid", Some("Goals")),
+            ("principle", "Calculate checks first", None),
+            ("note", "Endgame book chapter 3", Some("Study")),
+        ] {
+            let mut payload = json!({
+                "kind": kind,
+                "title": title,
+                "body": format!("Body for {title}"),
+            });
+            if let Some(g) = group {
+                payload["group"] = json!(g);
+            }
+            let out = tools
+                .execute(
+                    &ToolCall {
+                        id: format!("w-{kind}"),
+                        name: WRITE_NOTE.into(),
+                        arguments: payload.to_string(),
+                        extra_content: None,
+                    },
+                    &mut |a| activities.push(a),
+                )
+                .await
+                .unwrap();
+            let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(parsed["status"], "written");
+            assert_eq!(parsed["kind"], kind);
+            assert_eq!(parsed["title"], title);
+            created_ids.push(parsed["id"].as_str().unwrap().to_owned());
+        }
+        assert_eq!(activities.len(), 3);
+        assert!(activities
+            .iter()
+            .all(|a| a.source == PersonalActivitySource::Noting));
+        assert_eq!(activities[0].text.as_deref(), Some("Goal: 1900 rapid"));
+
+        // 2. write_note refused for a lesson and for invalid arguments (no activity emitted).
+        let activity_count_before = activities.len();
+        for bad_args in [
+            json!({ "kind": "lesson", "title": "Tactic", "body": "Body" }),
+            json!({ "kind": "bogus", "title": "T", "body": "B" }),
+            json!({ "kind": "note", "title": "   ", "body": "B" }),
+            json!({ "kind": "note", "title": "x".repeat(MAX_TITLE_CHARS + 1), "body": "B" }),
+            json!({ "kind": "note", "title": "T", "body": "x".repeat(MAX_BODY_BYTES + 1) }),
+            json!({ "kind": "note", "title": "T", "body": "B", "group": "g".repeat(MAX_GROUP_CHARS + 1) }),
+            json!({ "kind": "note", "title": "T", "body": "B", "extra": 1 }),
+        ] {
+            let res = tools
+                .execute(
+                    &ToolCall {
+                        id: "w-bad".into(),
+                        name: WRITE_NOTE.into(),
+                        arguments: bad_args.to_string(),
+                        extra_content: None,
+                    },
+                    &mut |a| activities.push(a),
+                )
+                .await
+                .unwrap();
+            assert!(
+                res.contains("\"error\""),
+                "expected error for {bad_args}, got {res}"
+            );
+        }
+        assert_eq!(activities.len(), activity_count_before);
+
+        // 3. change_note valid on a Coach entry, emits Noting activity.
+        let coach_note_id = created_ids[0].clone();
+        let change_out = tools
+            .execute(
+                &ToolCall {
+                    id: "c-1".into(),
+                    name: CHANGE_NOTE.into(),
+                    arguments: json!({
+                        "id": coach_note_id,
+                        "title": "Goal: 2000 rapid",
+                        "body": "Updated target.",
+                        "group": "Goals"
+                    })
+                    .to_string(),
+                    extra_content: None,
+                },
+                &mut |a| activities.push(a),
+            )
+            .await
+            .unwrap();
+        let parsed_change: serde_json::Value = serde_json::from_str(&change_out).unwrap();
+        assert_eq!(parsed_change["status"], "changed");
+        assert_eq!(parsed_change["title"], "Goal: 2000 rapid");
+        assert_eq!(
+            activities.last().unwrap(),
+            &PersonalActivity {
+                source: PersonalActivitySource::Noting,
+                text: Some("Goal: 2000 rapid".into()),
+            }
+        );
+
+        // 4. archive_note valid on a Coach entry, emits Noting activity.
+        let note_id = created_ids[2].clone();
+        let archive_out = tools
+            .execute(
+                &ToolCall {
+                    id: "a-1".into(),
+                    name: ARCHIVE_NOTE.into(),
+                    arguments: json!({ "id": note_id }).to_string(),
+                    extra_content: None,
+                },
+                &mut |a| activities.push(a),
+            )
+            .await
+            .unwrap();
+        let parsed_archive: serde_json::Value = serde_json::from_str(&archive_out).unwrap();
+        assert_eq!(parsed_archive["status"], "archived");
+        assert_eq!(
+            activities.last().unwrap(),
+            &PersonalActivity {
+                source: PersonalActivitySource::Noting,
+                text: None,
+            }
+        );
+
+        // 5. change_note & archive_note refused for user's entry and for a Coach entry the user edited.
+        let principle_id = created_ids[1].clone();
+        store
+            .update_entry(UpdateNotebookEntryInput {
+                id: principle_id.clone(),
+                title: "Calculate checks first (edited by user)".into(),
+                body: "User took ownership.".into(),
+                group: None,
+                source: None,
+                in_focus: false,
+                position_fen: None,
+                orientation: None,
+                line_san: vec![],
+            })
+            .await
+            .unwrap();
+
+        for (tool_name, args) in [
+            (
+                CHANGE_NOTE,
+                json!({ "id": user_note.id, "title": "Hijack", "body": "Nope" }),
+            ),
+            (ARCHIVE_NOTE, json!({ "id": user_note.id })),
+            (
+                CHANGE_NOTE,
+                json!({ "id": principle_id, "title": "Hijack", "body": "Nope" }),
+            ),
+            (ARCHIVE_NOTE, json!({ "id": principle_id })),
+            (
+                CHANGE_NOTE,
+                json!({ "id": "missing-id", "title": "Nope", "body": "Nope" }),
+            ),
+            (ARCHIVE_NOTE, json!({ "id": "missing-id" })),
+            (
+                CHANGE_NOTE,
+                json!({ "id": "  ", "title": "T", "body": "B" }),
+            ),
+            (ARCHIVE_NOTE, json!({ "id": "" })),
+        ] {
+            let res = tools
+                .execute(
+                    &ToolCall {
+                        id: "refuse".into(),
+                        name: tool_name.into(),
+                        arguments: args.to_string(),
+                        extra_content: None,
+                    },
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(
+                res.contains("\"error\""),
+                "expected refusal for {tool_name} {args}, got {res}"
+            );
+        }
+
+        // 6. 6th change succeeds; 7th change of the same turn is refused (NotebookError::Full).
+        // We already did 5 changes in "turn-write-1" (3 writes + 1 change + 1 archive).
+        let sixth = tools
+            .execute(
+                &ToolCall {
+                    id: "w-6".into(),
+                    name: WRITE_NOTE.into(),
+                    arguments: json!({
+                        "kind": "coachNote",
+                        "title": "Sixth change",
+                        "body": "Allowed."
+                    })
+                    .to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(
+            sixth.contains("\"written\""),
+            "6th change should succeed: {sixth}"
+        );
+
+        let seventh = tools
+            .execute(
+                &ToolCall {
+                    id: "w-7".into(),
+                    name: WRITE_NOTE.into(),
+                    arguments: json!({
+                        "kind": "coachNote",
+                        "title": "Seventh change",
+                        "body": "Must be refused."
+                    })
+                    .to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(
+            seventh.contains("\"error\""),
+            "7th change should be refused: {seventh}"
+        );
+        assert!(seventh.contains("6"));
+
+        let changes = store
+            .list_coach_changes(Some("turn-write-1".into()))
+            .await
+            .unwrap();
+        assert_eq!(changes.len(), MAX_COACH_CHANGES_PER_TURN);
+        assert!(changes
+            .iter()
+            .any(|c| c.action == CoachChangeAction::Written));
+        assert!(changes
+            .iter()
+            .any(|c| c.action == CoachChangeAction::Changed));
+        assert!(changes
+            .iter()
+            .any(|c| c.action == CoachChangeAction::Archived));
+
+        // 7. Store failure on write tools returns error result (not Err(CoachError)).
+        let dir_u = tempfile::tempdir().unwrap();
+        let unavail = NotebookStore::for_test(
+            AppDataDir::for_test(dir_u.path()),
+            false,
+            MAX_ENTRIES,
+            Arc::new(|| 1_700_000_000_000),
+        );
+        let mut unavail_tools = PersonalTools::new(unavail, "turn-unavail-w".into());
+        for (name, args) in [
+            (
+                WRITE_NOTE,
+                json!({ "kind": "coachNote", "title": "T", "body": "B" }),
+            ),
+            (
+                CHANGE_NOTE,
+                json!({ "id": "id-1", "title": "T", "body": "B" }),
+            ),
+            (ARCHIVE_NOTE, json!({ "id": "id-1" })),
+        ] {
+            let res = unavail_tools
+                .execute(
+                    &ToolCall {
+                        id: "u".into(),
+                        name: name.into(),
+                        arguments: args.to_string(),
+                        extra_content: None,
+                    },
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(
+                res.contains("\"error\""),
+                "expected error result for {name}"
+            );
+        }
+
+        // 8. Store shutdown (cancellation) during a write tool ends as CoachError::Cancelled.
+        store.shutdown().await;
+        let err = tools
+            .execute(
+                &ToolCall {
+                    id: "cancel-w".into(),
+                    name: WRITE_NOTE.into(),
+                    arguments: json!({
+                        "kind": "coachNote",
+                        "title": "After shutdown",
+                        "body": "Body"
+                    })
+                    .to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err, CoachError::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn completed_cancelled_and_failed_turns_keep_written_changes_under_their_turn_id() {
+        use crate::coach::personal_tools::WRITE_NOTE;
+
+        let (store, _dir) = test_notebook();
+        let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+
+        let write_round = |title: &str| {
+            Ok(Round {
+                text: String::new(),
+                tool_calls: vec![ToolCall {
+                    id: "w1".into(),
+                    name: WRITE_NOTE.into(),
+                    arguments: json!({
+                        "kind": "coachNote",
+                        "title": title,
+                        "body": "Recorded."
+                    })
+                    .to_string(),
+                    extra_content: None,
+                }],
+                ..Default::default()
+            })
+        };
+
+        // 1. Completed turn.
+        let completed_backend = ScriptedBackend::new(vec![
+            write_round("Completed note"),
+            Ok(Round {
+                text: "Noted your goal.".into(),
+                ..Default::default()
+            }),
+        ]);
+        let mut sink1 = RecordedSink::default();
+        let out1 = run_turn(
+            "turn-completed",
+            &completed_backend,
+            &store,
+            &base_request("Remember my goal"),
+            today,
+            &mut sink1,
+            &CancellationToken::new(),
+        )
+        .await;
+        assert_eq!(out1, TurnOutcome::Completed("Noted your goal.".into()));
+        assert_eq!(
+            store
+                .list_coach_changes(Some("turn-completed".into()))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // 2. Cancelled turn after a write (token cancelled before round 2).
+        struct CancelOnSecondRoundBackend {
+            calls: AtomicI64,
+            token: CancellationToken,
+        }
+        #[async_trait]
+        impl ModelBackend for CancelOnSecondRoundBackend {
+            async fn round(
+                &self,
+                _request: RoundRequest<'_>,
+                _on_text: &mut TextSink<'_>,
+                _cancellation: &CancellationToken,
+            ) -> Result<Round, RoundFailure> {
+                let n = self.calls.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    Ok(Round {
+                        text: String::new(),
+                        tool_calls: vec![ToolCall {
+                            id: "w-c".into(),
+                            name: WRITE_NOTE.into(),
+                            arguments: json!({
+                                "kind": "coachNote",
+                                "title": "Cancelled turn note",
+                                "body": "Kept."
+                            })
+                            .to_string(),
+                            extra_content: None,
+                        }],
+                        ..Default::default()
+                    })
+                } else {
+                    self.token.cancel();
+                    Err(RoundFailure::new(CoachError::Cancelled))
+                }
+            }
+        }
+        let cancel_token = CancellationToken::new();
+        let cancel_backend = CancelOnSecondRoundBackend {
+            calls: AtomicI64::new(0),
+            token: cancel_token.clone(),
+        };
+        let mut sink2 = RecordedSink::default();
+        let out2 = run_turn(
+            "turn-cancelled-after-write",
+            &cancel_backend,
+            &store,
+            &base_request("Remember this"),
+            today,
+            &mut sink2,
+            &cancel_token,
+        )
+        .await;
+        assert!(matches!(
+            out2,
+            TurnOutcome::Failed {
+                error: CoachError::Cancelled,
+                ..
+            }
+        ));
+        assert_eq!(
+            store
+                .list_coach_changes(Some("turn-cancelled-after-write".into()))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // 3. Failed turn after a write (provider fails on round 2).
+        let failed_backend = ScriptedBackend::new(vec![
+            write_round("Failed turn note"),
+            Err(RoundFailure::new(CoachError::Network)),
+        ]);
+        let mut sink3 = RecordedSink::default();
+        let out3 = run_turn(
+            "turn-failed-after-write",
+            &failed_backend,
+            &store,
+            &base_request("Remember this too"),
+            today,
+            &mut sink3,
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(
+            out3,
+            TurnOutcome::Failed {
+                error: CoachError::Network,
+                ..
+            }
+        ));
+        assert_eq!(
+            store
+                .list_coach_changes(Some("turn-failed-after-write".into()))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[derive(Default)]
+    struct TestPersonalEmitter {
+        seen: Mutex<Vec<PersonalTurnUpdate>>,
+    }
+
+    impl UpdateEmitter for TestPersonalEmitter {
+        type Tool = PersonalActivity;
+        type Answer = String;
+        type Update = PersonalTurnUpdate;
+
+        fn text(&self, delta: String) -> PersonalTurnUpdate {
+            PersonalTurnUpdate::Text { delta }
+        }
+        fn reset(&self) -> PersonalTurnUpdate {
+            PersonalTurnUpdate::Reset
+        }
+        fn tool(&self, activity: PersonalActivity) -> PersonalTurnUpdate {
+            PersonalTurnUpdate::Activity {
+                source: activity.source,
+                text: activity.text,
+            }
+        }
+        fn completed(&self, text: String) -> PersonalTurnUpdate {
+            PersonalTurnUpdate::Completed { text }
+        }
+        fn cancelled(&self, text: String) -> PersonalTurnUpdate {
+            PersonalTurnUpdate::Cancelled { text }
+        }
+        fn failed(&self, error: CoachError, text: String) -> PersonalTurnUpdate {
+            PersonalTurnUpdate::Failed { error, text }
+        }
+        fn emit(&self, update: PersonalTurnUpdate) {
+            self.seen.lock().unwrap().push(update);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn post_driver_store_wait_finishes_in_flight_write_on_deadline_cancellation_and_failed_wait(
+    ) {
+        use crate::coach::personal_tools::WRITE_NOTE;
+
+        // Case 1: Store change running when the deadline ends the turn finishes before command returns.
+        {
+            let (store, _dir) = test_notebook();
+            let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+            let (release_tx, release_rx) = std::sync::mpsc::channel();
+            store.set_coach_write_gate(entered_tx, release_rx);
+
+            let backend = ScriptedBackend::new(vec![Ok(Round {
+                text: "Noting now.".into(),
+                tool_calls: vec![ToolCall {
+                    id: "w-dl".into(),
+                    name: WRITE_NOTE.into(),
+                    arguments: json!({
+                        "kind": "coachNote",
+                        "title": "Deadline note",
+                        "body": "Must commit before return."
+                    })
+                    .to_string(),
+                    extra_content: None,
+                }],
+                ..Default::default()
+            })]);
+            let emitter = TestPersonalEmitter::default();
+            let cancellation = CancellationToken::new();
+            let request = base_request("Note this");
+            let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+
+            let turn_fut = {
+                let store = Arc::clone(&store);
+                let cancellation = cancellation.clone();
+                async move {
+                    let turn = PersonalTurn {
+                        turn_id: "turn-deadline-wait",
+                        backend: &backend,
+                        notebook: &store,
+                        request: &request,
+                        today,
+                        cancellation: &cancellation,
+                    };
+                    let end =
+                        driver::drive(&emitter, turn, &cancellation, Duration::from_secs(5)).await;
+                    wait_for_store(&store, "turn-deadline-wait").await;
+                    end
+                }
+            };
+            tokio::pin!(turn_fut);
+
+            // Drive until the write has entered the store lock.
+            tokio::select! {
+                _ = &mut turn_fut => panic!("turn finished before write gate entered"),
+                res = entered_rx => res.unwrap(),
+            }
+
+            // Advance virtual time past the deadline; driver drops the turn and cancels its token,
+            // then wait_for_store must still wait behind the store lock until release_tx fires.
+            tokio::time::advance(Duration::from_secs(10)).await;
+            let polled_while_blocked = tokio::select! {
+                biased;
+                _ = &mut turn_fut => true,
+                _ = tokio::task::yield_now() => false,
+            };
+            assert!(
+                !polled_while_blocked,
+                "post-driver store wait must not return while write still holds store lock"
+            );
+            assert!(cancellation.is_cancelled());
+
+            // Release the write; turn finishes and change is already in the log.
+            release_tx.send(()).unwrap();
+            let end = turn_fut.await;
+            assert!(matches!(
+                end,
+                PersonalTurnUpdate::Failed {
+                    error: CoachError::LimitExceeded,
+                    ..
+                }
+            ));
+            let changes = store
+                .list_coach_changes(Some("turn-deadline-wait".into()))
+                .await
+                .unwrap();
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].entry_title, "Deadline note");
+        }
+
+        // Case 2: Store change running when the turn is cancelled finishes before command returns,
+        // and the wait is not cut short by the turn's own cancellation.
+        {
+            let (store, _dir) = test_notebook();
+            let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+            let (release_tx, release_rx) = std::sync::mpsc::channel();
+            store.set_coach_write_gate(entered_tx, release_rx);
+
+            let backend = ScriptedBackend::new(vec![Ok(Round {
+                text: String::new(),
+                tool_calls: vec![ToolCall {
+                    id: "w-cn".into(),
+                    name: WRITE_NOTE.into(),
+                    arguments: json!({
+                        "kind": "coachNote",
+                        "title": "Cancelled wait note",
+                        "body": "Must commit before return."
+                    })
+                    .to_string(),
+                    extra_content: None,
+                }],
+                ..Default::default()
+            })]);
+            let emitter = TestPersonalEmitter::default();
+            let cancellation = CancellationToken::new();
+            let request = base_request("Note this");
+            let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+
+            let turn_fut = {
+                let store = Arc::clone(&store);
+                let cancellation = cancellation.clone();
+                async move {
+                    let turn = PersonalTurn {
+                        turn_id: "turn-cancel-wait",
+                        backend: &backend,
+                        notebook: &store,
+                        request: &request,
+                        today,
+                        cancellation: &cancellation,
+                    };
+                    let end =
+                        driver::drive(&emitter, turn, &cancellation, Duration::from_secs(60)).await;
+                    wait_for_store(&store, "turn-cancel-wait").await;
+                    end
+                }
+            };
+            tokio::pin!(turn_fut);
+
+            tokio::select! {
+                _ = &mut turn_fut => panic!("turn finished before write gate entered"),
+                res = entered_rx => res.unwrap(),
+            }
+
+            // Cancel the turn while the write is running.
+            cancellation.cancel();
+            let polled_while_blocked = tokio::select! {
+                biased;
+                _ = &mut turn_fut => true,
+                _ = tokio::task::yield_now() => false,
+            };
+            assert!(
+                !polled_while_blocked,
+                "cancelled turn must wait for in-flight write to finish"
+            );
+
+            release_tx.send(()).unwrap();
+            let end = turn_fut.await;
+            assert!(matches!(end, PersonalTurnUpdate::Cancelled { .. }));
+            let changes = store
+                .list_coach_changes(Some("turn-cancel-wait".into()))
+                .await
+                .unwrap();
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].entry_title, "Cancelled wait note");
+        }
+
+        // Case 3: A failed store wait is logged and leaves the command's answer unchanged.
+        {
+            let (store, _dir) = test_notebook();
+            store.set_wait_fault(true);
+
+            let backend = ScriptedBackend::new(vec![Ok(Round {
+                text: "All good.".into(),
+                ..Default::default()
+            })]);
+            let emitter = TestPersonalEmitter::default();
+            let cancellation = CancellationToken::new();
+            let request = base_request("Hello");
+            let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+
+            let turn = PersonalTurn {
+                turn_id: "turn-wait-fault",
+                backend: &backend,
+                notebook: &store,
+                request: &request,
+                today,
+                cancellation: &cancellation,
+            };
+            let end = driver::drive(&emitter, turn, &cancellation, Duration::from_secs(60)).await;
+            wait_for_store(&store, "turn-wait-fault").await;
+            assert_eq!(
+                end,
+                PersonalTurnUpdate::Completed {
+                    text: "All good.".into()
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn tool_specs_exposes_all_seven_tools_with_expected_schemas_and_no_lesson_write() {
+        use crate::coach::personal_tools::{
+            tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, READ_NOTEBOOK, REVIEWS, SEARCH_NOTEBOOK,
+            TRAINING_LOG, WRITE_NOTE,
+        };
+
+        let specs = tool_specs();
+        let names: Vec<&str> = specs.iter().map(|s| s.name).collect();
+        assert_eq!(
+            names,
+            vec![
+                SEARCH_NOTEBOOK,
+                READ_NOTEBOOK,
+                TRAINING_LOG,
+                REVIEWS,
+                WRITE_NOTE,
+                CHANGE_NOTE,
+                ARCHIVE_NOTE,
+            ]
+        );
+
+        for spec in &specs {
+            assert_eq!(spec.parameters["type"], "object");
+            assert_eq!(spec.parameters["additionalProperties"], false);
+        }
+
+        let by_name = |name: &str| {
+            specs
+                .iter()
+                .find(|s| s.name == name)
+                .unwrap_or_else(|| panic!("missing spec {name}"))
+        };
+
+        // write_note: required [kind, title, body], kind enum excludes "lesson".
+        let write_spec = by_name(WRITE_NOTE);
+        assert_eq!(
+            write_spec.parameters["required"],
+            json!(["kind", "title", "body"])
+        );
+        let kind_enum = write_spec.parameters["properties"]["kind"]["enum"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            kind_enum,
+            &vec![json!("coachNote"), json!("principle"), json!("note")]
+        );
+        assert!(!kind_enum.contains(&json!("lesson")));
+        assert!(write_spec.parameters["properties"].get("group").is_some());
+
+        // change_note: required [id, title, body], optional group.
+        let change_spec = by_name(CHANGE_NOTE);
+        assert_eq!(
+            change_spec.parameters["required"],
+            json!(["id", "title", "body"])
+        );
+        assert!(change_spec.parameters["properties"].get("group").is_some());
+
+        // archive_note: required [id].
+        let archive_spec = by_name(ARCHIVE_NOTE);
+        assert_eq!(archive_spec.parameters["required"], json!(["id"]));
+    }
+
+    #[tokio::test]
+    async fn writing_tools_validate_control_chars_nul_bytes_and_id_bounds_as_invalid_arguments() {
+        use crate::coach::notebook::MAX_ID_CHARS;
+        use crate::coach::personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE, WRITE_NOTE};
+
+        let (store, _dir) = test_notebook();
+        let mut tools = PersonalTools::new(Arc::clone(&store), "turn-val".into());
+
+        // Seed a valid Coach-owned entry so any bad field reaches validation, not ownership refusal.
+        let created = tools
+            .execute(
+                &ToolCall {
+                    id: "seed".into(),
+                    name: WRITE_NOTE.into(),
+                    arguments: json!({
+                        "kind": "coachNote",
+                        "title": "Valid title",
+                        "body": "Valid body"
+                    })
+                    .to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        let entry_id = serde_json::from_str::<serde_json::Value>(&created).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let bad_cases = [
+            (
+                WRITE_NOTE,
+                json!({ "kind": "coachNote", "title": "Bad\ntitle", "body": "Body" }),
+            ),
+            (
+                WRITE_NOTE,
+                json!({ "kind": "coachNote", "title": "Title", "body": "Has\0nul" }),
+            ),
+            (
+                WRITE_NOTE,
+                json!({ "kind": "coachNote", "title": "Title", "body": "Body", "group": "G\t1" }),
+            ),
+            (
+                CHANGE_NOTE,
+                json!({ "id": entry_id, "title": "Bad\ttitle", "body": "Body" }),
+            ),
+            (
+                CHANGE_NOTE,
+                json!({ "id": entry_id, "title": "Title", "body": "Has\0nul" }),
+            ),
+            (
+                CHANGE_NOTE,
+                json!({ "id": entry_id, "title": "Title", "body": "Body", "group": "Bad\ngroup" }),
+            ),
+            (
+                CHANGE_NOTE,
+                json!({ "id": "a".repeat(MAX_ID_CHARS + 1), "title": "T", "body": "B" }),
+            ),
+            (
+                CHANGE_NOTE,
+                json!({ "id": "bad\nid", "title": "T", "body": "B" }),
+            ),
+            (ARCHIVE_NOTE, json!({ "id": "a".repeat(MAX_ID_CHARS + 1) })),
+            (ARCHIVE_NOTE, json!({ "id": "bad\tid" })),
+        ];
+
+        for (tool_name, args) in bad_cases {
+            let res = tools
+                .execute(
+                    &ToolCall {
+                        id: "bad-val".into(),
+                        name: tool_name.into(),
+                        arguments: args.to_string(),
+                        extra_content: None,
+                    },
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(
+                res.contains("Invalid arguments:"),
+                "expected Invalid arguments reason for {tool_name} {args}, got {res}"
+            );
+        }
     }
 }

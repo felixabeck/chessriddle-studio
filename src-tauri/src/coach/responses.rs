@@ -1395,7 +1395,7 @@ mod tests {
         assert_eq!(requests[1].1["tools"][0]["name"], "coach_notebook");
         assert_eq!(
             requests[1].1["tools"][0]["description"],
-            "The player's notebook and training records."
+            crate::coach::personal::PERSONAL_TOOL_NAMESPACE.description
         );
         assert_eq!(requests[2].1["tools"][0]["type"], "function");
     }

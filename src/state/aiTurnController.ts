@@ -127,6 +127,11 @@ export type AiTurnControllerConfig<
         stopRequested: boolean;
         orphaned: boolean;
     }) => TTerminal;
+    /**
+     * Optional hook called right after the native command has settled (fulfilled or rejected)
+     * and its answer has been appended to the active conversation (C5).
+     */
+    onCommandSettled?: (atoms: Atoms, args: { turnId: string; answer: TAnswer }) => void;
 };
 
 export function createAiTurnController<
@@ -155,9 +160,9 @@ export function createAiTurnController<
         cancelTicket(active.ticket);
     }
 
-    function appendExchange(atoms: Atoms, active: ActiveAiTurn, answer: TAnswer) {
+    function appendExchange(atoms: Atoms, active: ActiveAiTurn, answer: TAnswer): boolean {
         const conversation = atoms.get(config.conversationAtom);
-        if (active.orphaned || conversation.id !== active.conversationId) return;
+        if (active.orphaned || conversation.id !== active.conversationId) return false;
         const userMessage: AiUserMessage = {
             id: crypto.randomUUID(),
             role: "user",
@@ -170,13 +175,21 @@ export function createAiTurnController<
                 messages: [...conversation.messages, userMessage, answer],
             }),
         );
+        return true;
     }
 
-    function finish(atoms: Atoms, active: ActiveAiTurn, update: TTerminal) {
+    function finish(atoms: Atoms, active: ActiveAiTurn, update: TTerminal, commandSettled = false) {
         if (activeTurn !== active) return;
         activeTurn = null;
         publish(atoms, () => null);
-        appendExchange(atoms, active, config.answerOf(update));
+        const answer = config.answerOf(update);
+        const appended = appendExchange(atoms, active, answer);
+        if (commandSettled && appended) {
+            config.onCommandSettled?.(atoms, {
+                turnId: active.turnId,
+                answer,
+            });
+        }
     }
 
     async function send(atoms: Atoms, request: TRequest): Promise<void> {
@@ -264,7 +277,7 @@ export function createAiTurnController<
                 prepared,
             });
             if (activeTurn === active && config.isTerminalUpdate(terminal)) {
-                finish(atoms, active, terminal);
+                finish(atoms, active, terminal, true);
             }
         } catch (cause) {
             const streamedText = atoms.get(config.runningTurnAtom)?.text ?? "";
@@ -282,6 +295,7 @@ export function createAiTurnController<
                         stopRequested: wasStopRequested,
                         orphaned: wasOrphaned,
                     }),
+                    true,
                 );
             }
         }

@@ -33,7 +33,7 @@ export type CoachChangeLineProps = {
   change: CoachChangeRecord;
   /** Formatted timestamp shown beside the line (used by the Notebook's change list). */
   timestamp?: string;
-  /** Optional "Open" action handler (added by the Coach frame in phase 4). */
+  /** Optional "Open" action handler (wired by the personal Coach panel). */
   onOpen?: (change: CoachChangeRecord) => void;
   /** Called after undo succeeds so the host can reload entries and change lists. */
   onUndone?: (change: CoachChangeRecord) => void;

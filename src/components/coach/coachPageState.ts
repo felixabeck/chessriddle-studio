@@ -35,6 +35,12 @@ export const coachNotebookKindAtom = atom<CoachNotebookKind>("principle");
 export const coachNotebookShowArchivedAtom = atom<boolean>(false);
 
 /**
+ * Session-only revision counter bumped whenever the personal Coach changes or undoes notebook
+ * entries, or when "Open" targets the Notebook, so an already-mounted NotebookSection reloads.
+ */
+export const coachNotebookRevisionAtom = atom<number>(0);
+
+/**
  * Session-only active view tab in the Coach Training section (T5).
  */
 export const coachTrainingViewAtom = atom<CoachTrainingView>(DEFAULT_COACH_TRAINING_VIEW);
