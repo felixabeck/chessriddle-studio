@@ -31082,10 +31082,12 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 
 ### e2e red on master: game-report-narrow report-dialog snapshot moved by the notation clock times behind the dialog
 
-* **ID:** f-20261129-08 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261129-08 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 46310482021
 * **Repair owner:** build session scoresheet-times on tuxedo-felix, 2026-11-29T21:25:00Z
 * **Defect:** the scoresheet times push (de3a53eda, pushed as 527a5b4b6) shows recorded clock times after each move in the notation. The `game-report.spec.ts` fixture game records clocks, and the report dialog's rounded bottom-right corner in the `game-report-narrow` project shows 5 pixels of the notation behind it, which now draws those times. The phase proof did not run the game-report specs, so `report-dialog.png` was not re-recorded.
 * **Failure scenario:** the `e2e (1/3)` job of Test run 46310482021 on 527a5b4b6 fails `game report: an empty Report tab offers the report and the dialog says what it will do` with 5 differing pixels; every later push to master meets the same red until the snapshot is re-recorded. Reproduced locally in the container.
 * **Proof:** the re-recorded `report-dialog-game-report-narrow.png` differs from the old one only in that corner; `node scripts/run-e2e-container.mjs -- --project=game-report-narrow` passes and the next master Test run's e2e jobs are green.
+* **Fixed (2026-11-29, build session scoresheet-times):** 74729671c re-records the narrow report-dialog snapshot; its 37 changed pixels are all in the dialog's bottom-right corner, where the notation with its new clock times shows through. `node scripts/run-e2e-container.mjs -- --project=game-report-narrow` passes 10/10. One Grok review-tests lens APPROVED the repair.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1cd64a2077d755e21227c98434104d23f96a42f06fb686873aeac457b4a932c6","header_sha256":"e6b3da6c3ece001d0f166579b627f378dfc09f5d8f231158f40434d09aafc8c0","header_status":"handled","input_sha256":"aa4dd4b59909b8dae6da4161c82498fca9e58046feaa13e0d78571733de475b5","kind":"mutation-receipt","operation":"c7309ad1c2825614bfc1790685c978ebf28ef1241012477e95d70fd79f856c60","options":{"section":null},"request_id_sha256":null,"results":["f-20261129-08"],"target":"f-20261129-08","v":1} -->
