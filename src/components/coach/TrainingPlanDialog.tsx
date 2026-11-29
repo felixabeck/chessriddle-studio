@@ -10,7 +10,15 @@ import {
   Textarea,
   TextInput,
 } from "@mantine/core";
-import { AlertCircle, ChevronDown, ChevronUp, Info, Plus, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  Info,
+  Plus,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingPlan } from "@/bindings";
@@ -19,11 +27,12 @@ import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import {
+  isCoachProposalSuggestion,
   type PlanAreaDraftRow,
   type PlanAreaFieldError,
+  type PlanEditorSuggestion,
   type PlanQuestionDraftRow,
   type PlanQuestionFieldError,
-  type StartingPlanSuggestion,
   TRAINING_MAX_AREA_NAME_CHARS,
   TRAINING_MAX_AREAS,
   TRAINING_MAX_REVIEW_QUESTION_CHARS,
@@ -182,16 +191,36 @@ function QuestionListEditor({
   );
 }
 
+function serializePlanDraftSnapshot(fields: {
+  goal: string;
+  note: string;
+  firstWeekday: number;
+  areas: readonly PlanAreaDraftRow[];
+  weeklyQuestions: readonly PlanQuestionDraftRow[];
+  monthlyQuestions: readonly PlanQuestionDraftRow[];
+}): string {
+  return JSON.stringify({
+    goal: fields.goal,
+    note: fields.note,
+    firstWeekday: fields.firstWeekday,
+    areas: fields.areas.map((a) => [a.id, a.name, a.weeklyTargetText]),
+    weeklyQuestions: fields.weeklyQuestions.map((q) => q.text),
+    monthlyQuestions: fields.monthlyQuestions.map((q) => q.text),
+  });
+}
+
 export function TrainingPlanDialog({
   opened,
   initialPlan,
   suggestion,
+  onDirtyChange,
   onClose,
   onSaved,
 }: {
   opened: boolean;
   initialPlan: TrainingPlan | null;
-  suggestion: StartingPlanSuggestion | null;
+  suggestion: PlanEditorSuggestion | null;
+  onDirtyChange?: (dirty: boolean) => void;
   onClose: () => void;
   onSaved: (saved: TrainingPlan) => void;
 }) {
@@ -211,69 +240,105 @@ export function TrainingPlanDialog({
 
   const openedRef = useRef(opened);
   openedRef.current = opened;
+  const initialSnapshotRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!opened) return;
-    if (suggestion) {
-      setGoal("");
-      setNote("");
-      setFirstWeekday(1);
-      setAreas(
-        suggestion.areas.map((a) => ({
-          key: makeKey("area"),
-          id: null,
-          name: a.name,
-          weeklyTargetText: String(a.weeklyTargetMinutes),
-        })),
-      );
-      setWeeklyQuestions(
-        suggestion.weeklyQuestions.map((text) => ({
-          key: makeKey("wq"),
-          text,
-        })),
-      );
-      setMonthlyQuestions(
-        suggestion.monthlyQuestions.map((text) => ({
-          key: makeKey("mq"),
-          text,
-        })),
-      );
-    } else if (initialPlan) {
-      setGoal(initialPlan.goal);
-      setNote(initialPlan.note);
-      setFirstWeekday(initialPlan.firstWeekday);
-      setAreas(
-        initialPlan.areas.map((a) => ({
-          key: makeKey("area"),
-          id: a.id,
-          name: a.name,
-          weeklyTargetText: a.weeklyTargetMinutes === null ? "" : String(a.weeklyTargetMinutes),
-        })),
-      );
-      setWeeklyQuestions(
-        initialPlan.weeklyQuestions.map((q) => ({
-          key: makeKey("wq"),
-          text: q.text,
-        })),
-      );
-      setMonthlyQuestions(
-        initialPlan.monthlyQuestions.map((q) => ({
-          key: makeKey("mq"),
-          text: q.text,
-        })),
-      );
-    } else {
-      setGoal("");
-      setNote("");
-      setFirstWeekday(1);
-      setAreas([]);
-      setWeeklyQuestions([]);
-      setMonthlyQuestions([]);
+    if (!opened) {
+      initialSnapshotRef.current = null;
+      onDirtyChange?.(false);
+      return;
     }
+    const source = isCoachProposalSuggestion(suggestion)
+      ? {
+          goal: suggestion.goal,
+          note: suggestion.note,
+          firstWeekday: suggestion.firstWeekday,
+          areas: suggestion.areas,
+          weeklyQuestions: suggestion.weeklyQuestions,
+          monthlyQuestions: suggestion.monthlyQuestions,
+        }
+      : suggestion
+        ? {
+            goal: "",
+            note: "",
+            firstWeekday: 1,
+            areas: suggestion.areas.map((a) => ({
+              id: null,
+              name: a.name,
+              weeklyTargetMinutes: a.weeklyTargetMinutes,
+            })),
+            weeklyQuestions: suggestion.weeklyQuestions,
+            monthlyQuestions: suggestion.monthlyQuestions,
+          }
+        : initialPlan
+          ? {
+              goal: initialPlan.goal,
+              note: initialPlan.note,
+              firstWeekday: initialPlan.firstWeekday,
+              areas: initialPlan.areas,
+              weeklyQuestions: initialPlan.weeklyQuestions.map((q) => q.text),
+              monthlyQuestions: initialPlan.monthlyQuestions.map((q) => q.text),
+            }
+          : {
+              goal: "",
+              note: "",
+              firstWeekday: 1,
+              areas: [] as Array<{
+                id: string | null;
+                name: string;
+                weeklyTargetMinutes: number | null;
+              }>,
+              weeklyQuestions: [] as string[],
+              monthlyQuestions: [] as string[],
+            };
+
+    const nextAreas: PlanAreaDraftRow[] = source.areas.map((a) => ({
+      key: makeKey("area"),
+      id: a.id,
+      name: a.name,
+      weeklyTargetText: a.weeklyTargetMinutes === null ? "" : String(a.weeklyTargetMinutes),
+    }));
+    const nextWeeklyQuestions: PlanQuestionDraftRow[] = source.weeklyQuestions.map((text) => ({
+      key: makeKey("wq"),
+      text,
+    }));
+    const nextMonthlyQuestions: PlanQuestionDraftRow[] = source.monthlyQuestions.map((text) => ({
+      key: makeKey("mq"),
+      text,
+    }));
+
+    setGoal(source.goal);
+    setNote(source.note);
+    setFirstWeekday(source.firstWeekday);
+    setAreas(nextAreas);
+    setWeeklyQuestions(nextWeeklyQuestions);
+    setMonthlyQuestions(nextMonthlyQuestions);
+    initialSnapshotRef.current = serializePlanDraftSnapshot({
+      goal: source.goal,
+      note: source.note,
+      firstWeekday: source.firstWeekday,
+      areas: nextAreas,
+      weeklyQuestions: nextWeeklyQuestions,
+      monthlyQuestions: nextMonthlyQuestions,
+    });
+    onDirtyChange?.(false);
     setFieldErrors(EMPTY_ERRORS);
     setSubmitError(null);
     setSubmitting(false);
-  }, [opened, initialPlan, suggestion]);
+  }, [opened, initialPlan, suggestion, onDirtyChange]);
+
+  useEffect(() => {
+    if (!opened || initialSnapshotRef.current === null) return;
+    const currentSnapshot = serializePlanDraftSnapshot({
+      goal,
+      note,
+      firstWeekday,
+      areas,
+      weeklyQuestions,
+      monthlyQuestions,
+    });
+    onDirtyChange?.(currentSnapshot !== initialSnapshotRef.current);
+  }, [opened, goal, note, firstWeekday, areas, weeklyQuestions, monthlyQuestions, onDirtyChange]);
 
   const moveRow = <T,>(list: T[], index: number, delta: -1 | 1): T[] => {
     const target = index + delta;
@@ -375,7 +440,24 @@ export function TrainingPlanDialog({
             data-testid="training-plan-suggestion-banner"
           >
             <Text size="sm">
-              {t("Coach.Training.Suggestion.Banner", { hours: suggestion.hoursPerWeek })}
+              {isCoachProposalSuggestion(suggestion)
+                ? t("PersonalCoach.Proposal.EditorBanner")
+                : t("Coach.Training.Suggestion.Banner", { hours: suggestion.hoursPerWeek })}
+            </Text>
+          </Alert>
+        )}
+
+        {isCoachProposalSuggestion(suggestion) && suggestion.leftOutAreaNames.length > 0 && (
+          <Alert
+            color="warning"
+            variant="light"
+            icon={<TriangleAlert size="1rem" />}
+            data-testid="training-plan-left-out-areas"
+          >
+            <Text size="sm">
+              {t("PersonalCoach.Proposal.LeftOutAreas", {
+                areas: suggestion.leftOutAreaNames.join(", "),
+              })}
             </Text>
           </Alert>
         )}

@@ -2,8 +2,10 @@ import { atom } from "jotai";
 import type {
     CoachChangeRecord,
     CoachError,
+    NotebookError,
     PersonalActivitySource,
     PersonalHistoryMessage,
+    PersonalPlanProposal,
 } from "@/bindings";
 import {
     type AiConversation,
@@ -57,7 +59,17 @@ export type PersonalAnswerMessage = {
     turnId?: string;
     /** Coach notebook changes written during this turn (C5, C6). */
     changes?: PersonalAnswerChangesState;
+    /** Optional training plan proposed by the Coach during this turn (C4, C6). */
+    planProposal?: PersonalPlanProposal | null;
 };
+
+/** Result of checking whether the Coach has any non-archived note about the player (C6). */
+export type PersonalCoachSetupCheckState =
+    | { status: "idle" }
+    | { status: "checking" }
+    | { status: "needsSetup" }
+    | { status: "hasNotes" }
+    | { status: "error"; code: NotebookError };
 
 export type PersonalMessage = PersonalUserMessage | PersonalAnswerMessage;
 
@@ -92,6 +104,12 @@ export const personalRunningTurnAtom = atom<PersonalRunningTurn | null>(null);
 
 /** Composer draft for the personal Coach, kept in window state across page/mode switches. */
 export const personalDraftAtom = atom("");
+
+/**
+ * In-memory setup-offer check state for the personal Coach (C6).
+ * Re-checked on panel mount, on every new conversation, and after each turn.
+ */
+export const personalSetupCheckAtom = atom<PersonalCoachSetupCheckState>({ status: "idle" });
 
 function messageBytes(message: PersonalMessage): number {
     return message.text.length * 2;

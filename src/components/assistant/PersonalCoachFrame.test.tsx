@@ -3,12 +3,22 @@ import { createStore, Provider } from "jotai";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { CoachChangeRecord, ConnectionSummary, PersonalTurnUpdate } from "@/bindings";
+import type {
+  CoachChangeRecord,
+  ConnectionSummary,
+  PersonalPlanProposal,
+  PersonalTurnUpdate,
+  TrainingPlan,
+  TrainingPlanState,
+} from "@/bindings";
 import {
   coachNotebookKindAtom,
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
   coachSectionAtom,
+  coachTrainingViewAtom,
+  planProposalReviewRequestAtom,
+  resetPlanProposalRequestTimerForTests,
 } from "@/components/coach/coachPageState";
 import { NotebookCommandError } from "@/platform/coach";
 import { coachConnectionsAtom, coachSelectionAtom, selectCoachConnection } from "@/state/coach";
@@ -42,6 +52,8 @@ const mocks = vi.hoisted(() => ({
   personalTurn: vi.fn(),
   notebookListCoachChanges: vi.fn(),
   notebookUndoCoachChange: vi.fn(),
+  notebookListEntries: vi.fn(),
+  notebookGetTrainingPlan: vi.fn(),
   reviewCacheQueryReviewedWindow: vi.fn(),
   navigate: vi.fn(),
 }));
@@ -57,6 +69,8 @@ vi.mock("@/platform/tauri", () => ({
     personalTurn: mocks.personalTurn,
     notebookListCoachChanges: mocks.notebookListCoachChanges,
     notebookUndoCoachChange: mocks.notebookUndoCoachChange,
+    notebookListEntries: mocks.notebookListEntries,
+    notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
     reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
   },
 }));
@@ -157,6 +171,7 @@ beforeEach(() => {
   }
   vi.resetAllMocks();
   resetPersonalTurnForTests();
+  resetPlanProposalRequestTimerForTests();
   localStorage.clear();
   installMatchMediaStub();
   installResizeObserverStub();
@@ -170,6 +185,11 @@ beforeEach(() => {
   mocks.cancelNativeRead.mockResolvedValue(undefined);
   mocks.notebookListCoachChanges.mockResolvedValue([]);
   mocks.notebookUndoCoachChange.mockResolvedValue(undefined);
+  mocks.notebookListEntries.mockResolvedValue({ entries: [], total: 1 });
+  mocks.notebookGetTrainingPlan.mockResolvedValue({
+    plan: null,
+    setupDismissed: false,
+  } satisfies TrainingPlanState);
   mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows: [], cut: false });
 });
 
@@ -934,5 +954,272 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
       await liveTurnPromise;
     });
     expect(store.get(personalConversationAtom).messages).toEqual([]);
+  });
+});
+
+describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () => {
+  const sampleProposal: PersonalPlanProposal = {
+    goal: "Reach 1950 rapid",
+    note: "Keep Sundays light.",
+    areas: [
+      { name: "Tactics", weeklyTargetMinutes: 120 },
+      { name: "Endgames", weeklyTargetMinutes: 60 },
+      { name: "Openings", weeklyTargetMinutes: null },
+    ],
+    weeklyQuestions: ["What worked?"],
+    monthlyQuestions: ["What improved?"],
+  };
+
+  const sampleExistingPlan: TrainingPlan = {
+    goal: "Reach 1800",
+    note: "",
+    firstWeekday: 7,
+    areas: [
+      { id: "a-tactics", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
+      { id: "a-old", name: "Blitz review", weeklyTargetMinutes: 30, sortOrder: 1 },
+    ],
+    weeklyQuestions: [],
+    monthlyQuestions: [],
+    createdAt: 1000,
+    updatedAt: 2000,
+  };
+
+  test("proposal card loads current plan, places request and navigates to Training, and shows retry on failure without placing anything", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    store.set(personalConversationAtom, {
+      id: "conv-prop",
+      messages: [
+        { id: "u1", role: "user", text: "Suggest a training plan" },
+        {
+          id: "a1",
+          role: "assistant",
+          text: "Here is a proposed plan.",
+          state: "completed",
+          planProposal: sampleProposal,
+        },
+      ],
+    });
+
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+
+    const card = el.querySelector('[data-testid="personal-coach-plan-proposal"]');
+    expect(card).not.toBeNull();
+    expect(card!.textContent).toContain("Tactics");
+    expect(card!.textContent).toContain("120 min / week");
+    expect(card!.textContent).toContain("Endgames");
+    expect(card!.textContent).toContain("60 min / week");
+    expect(card!.textContent).toContain("Openings");
+    // Visual bar marks rendered for areas with weekly minutes.
+    expect(card!.querySelectorAll("[data-bar-fill]").length).toBe(2);
+
+    // Failed load shows error + Retry, places nothing, and does not navigate.
+    mocks.notebookGetTrainingPlan.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await click(el.querySelector('[data-testid="personal-coach-proposal-review"]'));
+
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-proposal-error"]')).not.toBeNull(),
+    );
+    expect(store.get(planProposalReviewRequestAtom)).toBeNull();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+
+    // Retry succeeds -> places window request with proposal + loaded plan and navigates to Training.
+    mocks.notebookGetTrainingPlan.mockResolvedValueOnce({
+      plan: sampleExistingPlan,
+      setupDismissed: false,
+    } satisfies TrainingPlanState);
+    await click(el.querySelector('[data-testid="personal-coach-proposal-retry"]'));
+
+    await vi.waitFor(() => expect(store.get(planProposalReviewRequestAtom)).not.toBeNull());
+    const placed = store.get(planProposalReviewRequestAtom);
+    expect(placed?.proposal).toEqual(sampleProposal);
+    expect(placed?.loadedPlan).toEqual(sampleExistingPlan);
+    expect(store.get(coachSectionAtom)).toBe("training");
+    expect(store.get(coachTrainingViewAtom)).toBe("plan");
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      to: "/coach",
+      search: { section: "training", kind: undefined, view: "plan" },
+    });
+  });
+
+  test("setup offer is shown only when Coach has no non-archived notes and a question can be sent, and sends the fixed message", async () => {
+    mocks.notebookListEntries.mockResolvedValue({ entries: [], total: 0 });
+    mocks.personalTurn.mockResolvedValue({ type: "completed", text: "Let's get started!" });
+
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-setup-button"]')).not.toBeNull(),
+    );
+
+    await click(el.querySelector('[data-testid="personal-coach-setup-button"]'));
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+    const sentInput = mocks.personalTurn.mock.calls[0][2] as { question: string };
+    expect(sentInput.question).toBe(translations["PersonalCoach.Setup.FirstMessage"]);
+  });
+
+  test("setup offer is hidden when Coach already has notes, when no model is chosen, or when the store is damaged/failed", async () => {
+    // Case 1: Coach already has notes -> no setup button, no error line.
+    mocks.notebookListEntries.mockResolvedValueOnce({ entries: [], total: 2 });
+    const store1 = createStore();
+    await store1.set(coachConnectionsAtom);
+    store1.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store1.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+    const el1 = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store1);
+    await vi.waitFor(() => expect(mocks.notebookListEntries).toHaveBeenCalledOnce());
+    expect(el1.querySelector('[data-testid="personal-coach-setup-button"]')).toBeNull();
+    expect(el1.querySelector('[data-testid="personal-coach-setup-error"]')).toBeNull();
+
+    // Case 2: No notes, but no model chosen (cannot send a question) -> no setup button.
+    await act(async () => {
+      root!.unmount();
+    });
+    container!.remove();
+    mocks.notebookListEntries.mockResolvedValueOnce({ entries: [], total: 0 });
+    mocks.coachModels.mockResolvedValueOnce({ models: [] });
+    const store2 = createStore();
+    await store2.set(coachConnectionsAtom);
+    store2.set(coachSelectionAtom, { connection: "conn-1", model: null, effort: null });
+    store2.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+    const el2 = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store2);
+    await vi.waitFor(() => expect(mocks.notebookListEntries).toHaveBeenCalledTimes(2));
+    expect(el2.querySelector('[data-testid="personal-coach-setup-button"]')).toBeNull();
+
+    // Case 3: Damaged store -> one-line error, no setup button.
+    await act(async () => {
+      root!.unmount();
+    });
+    container!.remove();
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    mocks.coachModels.mockResolvedValueOnce({
+      models: [{ id: "gpt-test", name: "GPT Test", effortLevels: [], defaultEffort: null }],
+    });
+    const store3 = createStore();
+    await store3.set(coachConnectionsAtom);
+    store3.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store3.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+    const el3 = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store3);
+    await vi.waitFor(() =>
+      expect(el3.querySelector('[data-testid="personal-coach-setup-error"]')).not.toBeNull(),
+    );
+    expect(el3.querySelector('[data-testid="personal-coach-setup-button"]')).toBeNull();
+    expect(el3.querySelector('[data-testid="personal-coach-setup-error"]')!.textContent).toBe(
+      translations["Coach.Notebook.Error.Damaged"],
+    );
+  });
+
+  test("proposal card ignores a late plan load after retry or unmount and shows nothing on cancelled load", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    store.set(personalConversationAtom, {
+      id: "conv-prop-guards",
+      messages: [
+        { id: "u1", role: "user", text: "Suggest a training plan" },
+        {
+          id: "a1",
+          role: "assistant",
+          text: "Here is a proposed plan.",
+          state: "completed",
+          planProposal: sampleProposal,
+        },
+      ],
+    });
+
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+
+    // 1. Cancelled load shows no error, places no request, and does not navigate.
+    mocks.notebookGetTrainingPlan.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+    await click(el.querySelector('[data-testid="personal-coach-proposal-review"]'));
+    await vi.waitFor(() => expect(mocks.notebookGetTrainingPlan).toHaveBeenCalledTimes(1));
+    expect(el.querySelector('[data-testid="personal-coach-proposal-error"]')).toBeNull();
+    expect(store.get(planProposalReviewRequestAtom)).toBeNull();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+
+    // 2. Unmount guard: start a deferred plan load and unmount before it resolves;
+    // the late resolution places no request and does not navigate.
+    let resolveUnmounted!: (state: TrainingPlanState) => void;
+    mocks.notebookGetTrainingPlan.mockReturnValueOnce(
+      new Promise<TrainingPlanState>((res) => {
+        resolveUnmounted = res;
+      }),
+    );
+
+    const reviewBtn = el.querySelector<HTMLButtonElement>(
+      '[data-testid="personal-coach-proposal-review"]',
+    );
+    await click(reviewBtn);
+    await vi.waitFor(() => expect(mocks.notebookGetTrainingPlan).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      root!.unmount();
+    });
+    container!.remove();
+    root = null;
+    container = null;
+
+    await act(async () => {
+      resolveUnmounted({ plan: sampleExistingPlan, setupDismissed: false });
+      await Promise.resolve();
+    });
+    expect(store.get(planProposalReviewRequestAtom)).toBeNull();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+
+    // 3. Token guard: re-mount and trigger two overlapping loads (rapid double-click
+    // before loading commits); the second resolves first and the late first load is ignored.
+    let resolveSlow!: (state: TrainingPlanState) => void;
+    let resolveFast!: (state: TrainingPlanState) => void;
+    mocks.notebookGetTrainingPlan.mockReset();
+    mocks.notebookGetTrainingPlan
+      .mockReturnValueOnce(
+        new Promise<TrainingPlanState>((res) => {
+          resolveSlow = res;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise<TrainingPlanState>((res) => {
+          resolveFast = res;
+        }),
+      );
+
+    const el2 = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    const reviewBtn2 = el2.querySelector<HTMLButtonElement>(
+      '[data-testid="personal-coach-proposal-review"]',
+    )!;
+    await act(async () => {
+      reviewBtn2.click();
+      reviewBtn2.click();
+      await Promise.resolve();
+    });
+    expect(mocks.notebookGetTrainingPlan).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveFast({ plan: sampleExistingPlan, setupDismissed: false });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mocks.navigate).toHaveBeenCalledTimes(1);
+    expect(store.get(planProposalReviewRequestAtom)?.loadedPlan).toEqual(sampleExistingPlan);
+
+    // Earlier slow call (#1) resolves late with a different (null) plan -> ignored by token guard!
+    await act(async () => {
+      resolveSlow({ plan: null, setupDismissed: false });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mocks.navigate).toHaveBeenCalledTimes(1);
+    expect(store.get(planProposalReviewRequestAtom)?.loadedPlan).toEqual(sampleExistingPlan);
   });
 });

@@ -2953,6 +2953,7 @@ mod tests {
                 outcome,
                 Ok(PersonalTurnUpdate::Completed {
                     text: "Steady work this week.".into(),
+                    plan_proposal: None,
                 })
             );
         }

@@ -2,11 +2,12 @@
 //!
 //! Read tools: `search_notebook`, `read_notebook`, `training_log`, `reviews`.
 //! Write tools: `write_note`, `change_note`, `archive_note`.
+//! Proposal tool: `propose_plan` (stores nothing; attaches a validated proposal to the answer).
 //! Each validates its arguments, returns an error result to the model on invalid arguments,
 //! refusals or store failures, ends the turn as [`CoachError::Cancelled`] on store cancellation,
 //! fences user-authored text as data, and bounds every tool result to 24 KiB.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -21,10 +22,12 @@ use super::{
         parse_calendar_date, CoachChangeEntryInput, CoachWriteEntryInput, GameNote, NotebookEntry,
         NotebookEntryKind, NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind,
         TrainingMinutesSummaryQuery, TrainingReviewPeriodKind, TrainingSessionNoteListQuery,
-        MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_SEARCH_CHARS,
-        MAX_TITLE_CHARS,
+        MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_PLAN_GOAL_BYTES,
+        MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_QUESTION_CHARS,
+        MAX_SEARCH_CHARS, MAX_TITLE_CHARS, MAX_TRAINING_AREAS, MAX_TRAINING_AREA_NAME_CHARS,
+        MAX_WEEKLY_TARGET_MINUTES,
     },
-    personal::PersonalActivity,
+    personal::{PersonalActivity, PersonalPlanProposal, ProposedTrainingArea},
     personal_briefing::{format_session_note_line, format_training_review, ReviewFormat},
     prompt,
 };
@@ -36,6 +39,7 @@ pub(crate) const REVIEWS: &str = "reviews";
 pub(crate) const WRITE_NOTE: &str = "write_note";
 pub(crate) const CHANGE_NOTE: &str = "change_note";
 pub(crate) const ARCHIVE_NOTE: &str = "archive_note";
+pub(crate) const PROPOSE_PLAN: &str = "propose_plan";
 
 /// Maximum UTF-8 byte length of any single tool result returned to the model (24 KiB, C4).
 pub(crate) const MAX_TOOL_RESULT_BYTES: usize = 24 * 1024;
@@ -216,6 +220,60 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                 "additionalProperties": false
             }),
         },
+        ToolSpec {
+            name: PROPOSE_PLAN,
+            description: "Propose a training plan for the player to review in the plan editor. \
+                          Stores nothing; the player decides whether to edit and save it. \
+                          A later valid call in the same turn replaces the earlier proposal.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "goal": {
+                        "type": "string",
+                        "description": "Optional training goal (up to 2 KiB)."
+                    },
+                    "note": {
+                        "type": "string",
+                        "description": "Optional plan note (up to 4 KiB)."
+                    },
+                    "areas": {
+                        "type": "array",
+                        "maxItems": MAX_TRAINING_AREAS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "description": "Unique training area name (1 to 64 characters)."
+                                },
+                                "weekly_target_minutes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": MAX_WEEKLY_TARGET_MINUTES,
+                                    "description": "Optional weekly target in minutes (0 to 10080)."
+                                }
+                            },
+                            "required": ["name"],
+                            "additionalProperties": false
+                        },
+                        "description": "Up to 12 training areas with optional weekly minute targets."
+                    },
+                    "weekly_questions": {
+                        "type": "array",
+                        "maxItems": MAX_REVIEW_QUESTIONS_PER_PERIOD,
+                        "items": { "type": "string" },
+                        "description": "Up to 8 weekly review questions (1 to 200 characters each)."
+                    },
+                    "monthly_questions": {
+                        "type": "array",
+                        "maxItems": MAX_REVIEW_QUESTIONS_PER_PERIOD,
+                        "items": { "type": "string" },
+                        "description": "Up to 8 monthly review questions (1 to 200 characters each)."
+                    }
+                },
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
@@ -272,6 +330,29 @@ struct ChangeNoteArgs {
 #[serde(deny_unknown_fields)]
 struct ArchiveNoteArgs {
     id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProposePlanAreaArgs {
+    name: String,
+    #[serde(default)]
+    weekly_target_minutes: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProposePlanArgs {
+    #[serde(default)]
+    goal: String,
+    #[serde(default)]
+    note: String,
+    #[serde(default)]
+    areas: Vec<ProposePlanAreaArgs>,
+    #[serde(default)]
+    weekly_questions: Vec<String>,
+    #[serde(default)]
+    monthly_questions: Vec<String>,
 }
 
 fn error_result(message: &str) -> String {
@@ -516,14 +597,103 @@ fn validate_note_fields(title: &str, body: &str, group: Option<&str>) -> Result<
     Ok(trimmed_title.to_owned())
 }
 
+fn validate_review_questions(questions: Vec<String>) -> Result<Vec<String>, String> {
+    let mut validated = Vec::with_capacity(questions.len());
+    for question in questions {
+        let trimmed = question.trim();
+        if trimmed.is_empty()
+            || trimmed.chars().count() > MAX_REVIEW_QUESTION_CHARS
+            || trimmed.chars().any(char::is_control)
+        {
+            return Err(error_result(
+                "Invalid arguments: each review question must be 1 to 200 characters without control characters.",
+            ));
+        }
+        validated.push(trimmed.to_owned());
+    }
+    Ok(validated)
+}
+
+fn validate_plan_proposal(args: ProposePlanArgs) -> Result<PersonalPlanProposal, String> {
+    if args.goal.len() > MAX_PLAN_GOAL_BYTES || args.goal.contains('\0') {
+        return Err(error_result(
+            "Invalid arguments: goal must be at most 2 KiB and contain no NUL characters.",
+        ));
+    }
+    if args.note.len() > MAX_PLAN_NOTE_BYTES || args.note.contains('\0') {
+        return Err(error_result(
+            "Invalid arguments: note must be at most 4 KiB and contain no NUL characters.",
+        ));
+    }
+    if args.areas.len() > MAX_TRAINING_AREAS {
+        return Err(error_result(
+            "Invalid arguments: at most 12 training areas are allowed.",
+        ));
+    }
+    let mut seen_names = HashSet::new();
+    let mut areas = Vec::with_capacity(args.areas.len());
+    for area in args.areas {
+        let trimmed = area.name.trim();
+        if trimmed.is_empty()
+            || trimmed.chars().count() > MAX_TRAINING_AREA_NAME_CHARS
+            || trimmed.chars().any(char::is_control)
+        {
+            return Err(error_result(
+                "Invalid arguments: area name must be 1 to 64 characters without control characters.",
+            ));
+        }
+        if !seen_names.insert(trimmed.to_lowercase()) {
+            return Err(error_result(
+                "Invalid arguments: area names must be unique (case-insensitive).",
+            ));
+        }
+        if let Some(target) = area.weekly_target_minutes {
+            if target > MAX_WEEKLY_TARGET_MINUTES {
+                return Err(error_result(
+                    "Invalid arguments: weekly_target_minutes must be between 0 and 10080.",
+                ));
+            }
+        }
+        areas.push(ProposedTrainingArea {
+            name: trimmed.to_owned(),
+            weekly_target_minutes: area.weekly_target_minutes,
+        });
+    }
+    if args.weekly_questions.len() > MAX_REVIEW_QUESTIONS_PER_PERIOD
+        || args.monthly_questions.len() > MAX_REVIEW_QUESTIONS_PER_PERIOD
+    {
+        return Err(error_result(
+            "Invalid arguments: at most 8 weekly and 8 monthly review questions are allowed.",
+        ));
+    }
+    let weekly_questions = validate_review_questions(args.weekly_questions)?;
+    let monthly_questions = validate_review_questions(args.monthly_questions)?;
+    Ok(PersonalPlanProposal {
+        goal: args.goal,
+        note: args.note,
+        areas,
+        weekly_questions,
+        monthly_questions,
+    })
+}
+
 pub(crate) struct PersonalTools {
     notebook: Arc<NotebookStore>,
     turn_id: String,
+    plan_proposal: Option<PersonalPlanProposal>,
 }
 
 impl PersonalTools {
     pub(crate) fn new(notebook: Arc<NotebookStore>, turn_id: String) -> Self {
-        Self { notebook, turn_id }
+        Self {
+            notebook,
+            turn_id,
+            plan_proposal: None,
+        }
+    }
+
+    pub(crate) fn into_plan_proposal(self) -> Option<PersonalPlanProposal> {
+        self.plan_proposal
     }
 
     async fn run_search_notebook(
@@ -936,6 +1106,32 @@ impl PersonalTools {
             Err(err) => map_write_store_error(err, WriteOp::Modify, &self.turn_id, ARCHIVE_NOTE),
         }
     }
+
+    fn run_propose_plan(&mut self, arguments: &str) -> Result<String, CoachError> {
+        let args: ProposePlanArgs = match serde_json::from_str(arguments) {
+            Ok(args) => args,
+            Err(_) => {
+                return Ok(error_result(
+                    "Invalid arguments: expected { goal?, note?, areas?: [{ name, weekly_target_minutes? }], weekly_questions?, monthly_questions? }.",
+                ))
+            }
+        };
+        let proposal = match validate_plan_proposal(args) {
+            Ok(proposal) => proposal,
+            Err(err_json) => return Ok(err_json),
+        };
+        let areas = proposal.areas.len();
+        let weekly_questions = proposal.weekly_questions.len();
+        let monthly_questions = proposal.monthly_questions.len();
+        self.plan_proposal = Some(proposal);
+        Ok(json!({
+            "status": "proposed",
+            "areas": areas,
+            "weekly_questions": weekly_questions,
+            "monthly_questions": monthly_questions,
+        })
+        .to_string())
+    }
 }
 
 #[async_trait]
@@ -953,6 +1149,7 @@ impl ToolExecutor<PersonalActivity> for PersonalTools {
             WRITE_NOTE => self.run_write_note(&call.arguments, on_activity).await,
             CHANGE_NOTE => self.run_change_note(&call.arguments, on_activity).await,
             ARCHIVE_NOTE => self.run_archive_note(&call.arguments, on_activity).await,
+            PROPOSE_PLAN => self.run_propose_plan(&call.arguments),
             _ => Ok(error_result("Unknown tool.")),
         }
     }

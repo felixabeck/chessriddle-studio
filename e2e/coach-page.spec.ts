@@ -2723,3 +2723,185 @@ test("Personal Coach scripted turn shows change line with Undo and Open in the d
     await expect(page).toHaveURL(/\/coach\?section=notebook&kind=coachNote/);
     await expect(panel).toBeVisible();
 });
+
+test("Personal Coach empty dock shows setup offer when Coach has no notes and sends the fixed setup message", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name !== "coach-page" && testInfo.project.name !== "coach-page-dark") {
+        return;
+    }
+
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            notebook_list_entries: { result: { entries: [], total: 0 } },
+            personal_turn: {
+                result: {
+                    type: "completed",
+                    text: "Welcome! What chess goal would you like to work toward first?",
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach" }).click();
+
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toBeVisible();
+    const setupButton = panel.getByTestId("personal-coach-setup-button");
+    await expect(setupButton).toBeVisible();
+    await expect(setupButton).toHaveText("Set up the Coach");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-personal-dock-setup.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Clicking "Set up the Coach" sends the fixed first message.
+    await setupButton.click();
+    await expect(panel.getByTestId("personal-coach-answer")).toContainText(
+        "What chess goal would you like to work toward first?",
+    );
+    const sentQuestion = await page.evaluate(() => {
+        const call = window.__E2E_TAURI__
+            .invocations()
+            .find(({ command }) => command === "personal_turn");
+        return (call?.args as { turn?: { question?: string } } | undefined)?.turn?.question;
+    });
+    expect(sentQuestion).toBe("I’d like to set up my Coach. Ask me what you need to know.");
+});
+
+test("Personal Coach scripted turn shows plan proposal card and opens Training plan editor with left-out areas", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name !== "coach-page" && testInfo.project.name !== "coach-page-dark") {
+        return;
+    }
+
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+
+    const existingPlan = {
+        goal: "Reach 1800 rapid",
+        note: "Two rapid games on weekends.",
+        firstWeekday: 7,
+        areas: [
+            { id: "area-tactics", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
+            { id: "area-openings", name: "Openings", weeklyTargetMinutes: 60, sortOrder: 1 },
+        ],
+        weeklyQuestions: [{ id: "wq-1", text: "What went well?", sortOrder: 0 }],
+        monthlyQuestions: [{ id: "mq-1", text: "What improved?", sortOrder: 0 }],
+        createdAt: 1764000000000,
+        updatedAt: 1764100000000,
+    };
+
+    const proposal = {
+        goal: "Reach 1950 rapid with sharper endgame technique",
+        note: "Keep Sundays light and review every rapid game.",
+        areas: [
+            { name: "Tactics", weeklyTargetMinutes: 120 },
+            { name: "Rook endgames", weeklyTargetMinutes: 90 },
+            { name: "Own games", weeklyTargetMinutes: 60 },
+        ],
+        weeklyQuestions: ["Which endgame motif gave me trouble?", "Did I review my rapid games?"],
+        monthlyQuestions: ["Where did my accuracy improve most?"],
+    };
+
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            notebook_list_entries: { result: { entries: [], total: 1 } },
+            notebook_get_training_plan: {
+                result: { plan: existingPlan, setupDismissed: false },
+            },
+            personal_turn: {
+                result: {
+                    type: "completed",
+                    text: "Here is a focused training plan built around your endgame and tactical goals.",
+                    planProposal: proposal,
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach" }).click();
+
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toBeVisible();
+
+    const composer = panel.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("Please suggest a training plan for 1950 rapid.");
+    await composer.press("Enter");
+
+    const proposalCard = panel.getByTestId("personal-coach-plan-proposal");
+    await expect(proposalCard).toBeVisible();
+    await expect(proposalCard).toContainText("Tactics");
+    await expect(proposalCard).toContainText("120 min / week");
+    await expect(proposalCard).toContainText("Rook endgames");
+    await expect(proposalCard).toContainText("90 min / week");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-personal-dock-proposal.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Click "Review this plan" -> navigates to Training and opens plan editor with left-out areas warning.
+    await proposalCard.getByTestId("personal-coach-proposal-review").click();
+    await expect(page).toHaveURL(/\/coach\?section=training&view=plan/);
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("training-plan-suggestion-banner")).toBeVisible();
+    const leftOut = dialog.getByTestId("training-plan-left-out-areas");
+    await expect(leftOut).toBeVisible();
+    await expect(leftOut).toContainText("Openings");
+
+    // Nothing has been saved yet.
+    const saveCalls = await page.evaluate(
+        () =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter(({ command }) => command === "notebook_save_training_plan").length,
+    );
+    expect(saveCalls).toBe(0);
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(dialog).toHaveScreenshot("coach-training-proposal-editor.png");
+});

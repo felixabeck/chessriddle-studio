@@ -5,7 +5,7 @@ import type {
     PersonalTurnUpdate,
 } from "@/bindings";
 import { coachNotebookRevisionAtom } from "@/components/coach/coachPageState";
-import { coachErrorCode } from "@/platform/coach";
+import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/gamesDigest";
 import { type Atoms, createAiTurnController } from "./aiTurnController";
@@ -19,6 +19,7 @@ import {
     personalHistory,
     type PersonalRunningTurn,
     personalRunningTurnAtom,
+    personalSetupCheckAtom,
 } from "./personalCoach";
 
 type TerminalUpdate = Extract<PersonalTurnUpdate, { type: "completed" | "cancelled" | "failed" }>;
@@ -46,7 +47,11 @@ function answerOf(update: TerminalUpdate): PersonalAnswerMessage {
         text: update.text,
     };
     if (update.type === "completed") {
-        return { ...base, state: "completed" };
+        return {
+            ...base,
+            state: "completed",
+            ...(update.planProposal ? { planProposal: update.planProposal } : {}),
+        };
     }
     if (update.type === "cancelled") {
         return { ...base, state: "cancelled" };
@@ -61,6 +66,39 @@ type PersonalTurnPrepared = {
 
 let nextChangeRequestToken = 0;
 const messageChangeTokens = new Map<string, number>();
+let nextSetupCheckToken = 0;
+
+/**
+ * Checks whether the Coach has any non-archived Coach's note in the notebook (C6).
+ * Carries a monotonic token so a late answer changes nothing. A cancelled check resets to
+ * `"idle"` (shows nothing and offers no setup); any other error records `{ status: "error", code }`.
+ */
+export async function checkPersonalCoachSetup(atoms: Atoms): Promise<void> {
+    const token = ++nextSetupCheckToken;
+    atoms.set(personalSetupCheckAtom, { status: "checking" });
+    try {
+        const result = await tauri.notebookListEntries({
+            kind: "coachNote",
+            includeArchived: false,
+            search: null,
+            limit: 1,
+            offset: 0,
+        });
+        if (token !== nextSetupCheckToken) return;
+        atoms.set(
+            personalSetupCheckAtom,
+            result.total === 0 ? { status: "needsSetup" } : { status: "hasNotes" },
+        );
+    } catch (cause) {
+        if (token !== nextSetupCheckToken) return;
+        const code = notebookErrorCode(cause);
+        if (code === "cancelled") {
+            atoms.set(personalSetupCheckAtom, { status: "idle" });
+            return;
+        }
+        atoms.set(personalSetupCheckAtom, { status: "error", code });
+    }
+}
 
 function updateAnswerMessage(
     atoms: Atoms,
@@ -200,9 +238,13 @@ const controller = createAiTurnController<
         stopRequested || orphaned
             ? { type: "cancelled", text: streamedText }
             : { type: "failed", error: coachErrorCode(cause), text: streamedText },
-    // C5: Ask the notebook change log once the command has settled (fulfilled or rejected).
-    onCommandSettled: (atoms, { turnId, answer }) => {
-        void loadPersonalTurnChanges(atoms, answer.id, turnId);
+    // C5 / C6: Ask the notebook change log for appended answers, and always re-check setup status
+    // when the command settles (even if orphaned, since an in-flight turn may have written a note).
+    onCommandSettled: (atoms, { turnId, answer, appended }) => {
+        if (appended) {
+            void loadPersonalTurnChanges(atoms, answer.id, turnId);
+        }
+        void checkPersonalCoachSetup(atoms);
     },
 });
 
@@ -232,6 +274,7 @@ export function stopPersonalCoachTurn(atoms: Atoms): void {
 export function startNewPersonalConversation(atoms: Atoms): void {
     messageChangeTokens.clear();
     controller.startNewConversation(atoms);
+    void checkPersonalCoachSetup(atoms);
 }
 
 /** Test seam: whether a personal Coach turn is currently active. */
@@ -242,5 +285,6 @@ export function activePersonalTurnCount(): number {
 /** Test seam: clears any in-flight turn reference between unit tests. */
 export function resetPersonalTurnForTests(): void {
     messageChangeTokens.clear();
+    nextSetupCheckToken += 1;
     controller.resetForTests();
 }

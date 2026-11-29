@@ -112,6 +112,17 @@
   padding-inline: var(--mantine-spacing-sm);
 }
 
+.proposalCard {
+  margin-top: var(--mantine-spacing-xs);
+  margin-inline: var(--mantine-spacing-sm);
+}
+
+.proposalAreaRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 /* Measured, so the model button is shortened against the composer's own width. */
 .composer {
   container-type: inline-size;

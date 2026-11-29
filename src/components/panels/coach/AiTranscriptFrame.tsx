@@ -13,11 +13,14 @@ import classes from "./CoachPanel.module.css";
 export function AiTranscriptFrame({
   isEmpty,
   emptyText,
+  emptyContent,
   scrollKey,
   children,
 }: {
   isEmpty: boolean;
-  emptyText: string;
+  emptyText?: string;
+  /** Optional custom empty-state content; defaults to `emptyText`. */
+  emptyContent?: ReactNode;
   scrollKey: string | number;
   children: ReactNode;
 }) {
@@ -29,9 +32,11 @@ export function AiTranscriptFrame({
   return (
     <ScrollArea className={classes.transcript} viewportRef={viewport}>
       {isEmpty ? (
-        <Text className={classes.empty} c="dimmed">
-          {emptyText}
-        </Text>
+        (emptyContent ?? (
+          <Text className={classes.empty} c="dimmed">
+            {emptyText}
+          </Text>
+        ))
       ) : (
         <div className={classes.messages}>{children}</div>
       )}

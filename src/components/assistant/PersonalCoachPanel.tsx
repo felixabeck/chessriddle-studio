@@ -3,15 +3,23 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { CoachChangeRecord } from "@/bindings";
+import type {
+  CoachChangeRecord,
+  NotebookError,
+  PersonalPlanProposal,
+  TrainingPlan,
+} from "@/bindings";
 import { CoachChangeLine } from "@/components/coach/CoachChangeLine";
 import {
   coachNotebookKindAtom,
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
   coachSectionAtom,
+  coachTrainingViewAtom,
+  placePlanProposalReviewRequest,
 } from "@/components/coach/coachPageState";
 import { PersonalCoachNoticeModal } from "@/components/coach/PersonalCoachNoticeModal";
+import { PersonalPlanProposalCard } from "@/components/coach/PersonalPlanProposalCard";
 import { AiComposer } from "@/components/panels/coach/AiComposer";
 import {
   AiConnectionGate,
@@ -37,9 +45,11 @@ import {
   personalConversationAtom,
   personalDraftAtom,
   personalRunningTurnAtom,
+  personalSetupCheckAtom,
   withPersonalCoachNoticeAccepted,
 } from "@/state/personalCoach";
 import {
+  checkPersonalCoachSetup,
   loadPersonalTurnChanges,
   sendPersonalCoachMessage,
   startNewPersonalConversation,
@@ -51,16 +61,31 @@ export type PersonalCoachPanelProps = {
   openSettings: () => void | Promise<unknown>;
 };
 
+function formatSetupError(t: ReturnType<typeof useTranslation>["t"], code: NotebookError): string {
+  switch (code) {
+    case "damaged":
+      return t("Coach.Notebook.Error.Damaged");
+    case "tooNew":
+      return t("Coach.Notebook.Error.TooNew");
+    case "unavailable":
+      return t("Coach.Notebook.Error.Unavailable");
+    default:
+      return t("PersonalCoach.Setup.CheckFailed");
+  }
+}
+
 const Answer = memo(function Answer({
   message,
   onOpenChange,
   onChangeUndone,
   onRetryChanges,
+  onReviewProposal,
 }: {
   message: PersonalAnswerMessage;
   onOpenChange: (change: CoachChangeRecord) => void;
   onChangeUndone: (messageId: string, turnId: string | undefined) => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
+  onReviewProposal: (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) => void;
 }) {
   const { t } = useTranslation();
   const errors = usePersonalCoachErrorMessages();
@@ -110,6 +135,12 @@ const Answer = memo(function Answer({
           )}
         </Group>
       )}
+      {message.planProposal && (
+        <PersonalPlanProposalCard
+          proposal={message.planProposal}
+          onReviewReady={onReviewProposal}
+        />
+      )}
     </div>
   );
 });
@@ -154,12 +185,14 @@ function PersonalTranscript({
   onOpenChange,
   onChangeUndone,
   onRetryChanges,
+  onReviewProposal,
 }: {
   messages: readonly PersonalMessage[];
   running: PersonalRunningTurn | null;
   onOpenChange: (change: CoachChangeRecord) => void;
   onChangeUndone: (messageId: string, turnId: string | undefined) => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
+  onReviewProposal: (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) => void;
 }) {
   return (
     <>
@@ -179,6 +212,7 @@ function PersonalTranscript({
             onOpenChange={onOpenChange}
             onChangeUndone={onChangeUndone}
             onRetryChanges={onRetryChanges}
+            onReviewProposal={onReviewProposal}
           />
         ),
       )}
@@ -200,6 +234,7 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
 
   const conversation = useAtomValue(personalConversationAtom);
   const running = useAtomValue(personalRunningTurnAtom);
+  const setupCheck = useAtomValue(personalSetupCheckAtom);
   const [draft, setDraft] = useAtom(personalDraftAtom);
   const [accepted, setAccepted] = useAtom(personalCoachNoticeAcceptedAtom);
   const [noticeOpen, setNoticeOpen] = useState(false);
@@ -238,6 +273,7 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
       if (turnId) {
         void loadPersonalTurnChanges(atoms, messageId, turnId);
       }
+      void checkPersonalCoachSetup(atoms);
     },
     [atoms],
   );
@@ -249,18 +285,35 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
     [atoms],
   );
 
+  const handleReviewProposal = useCallback(
+    (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) => {
+      placePlanProposalReviewRequest(atoms, proposal, loadedPlan);
+      atoms.set(coachSectionAtom, "training");
+      atoms.set(coachTrainingViewAtom, "plan");
+      void navigate({
+        to: "/coach",
+        search: coachRouteSearch("training", undefined, "plan"),
+      });
+    },
+    [atoms, navigate],
+  );
+
   const connectionAccepted = Boolean(
     chosen.connection && accepted.includes(chosen.connection.handle),
   );
+  useEffect(() => {
+    if (!connectionAccepted) return;
+    void checkPersonalCoachSetup(atoms);
+  }, [atoms, connectionAccepted]);
+
   const question = draft.trim();
   const ready = Boolean(chosen.connection && chosen.model && connectionAccepted);
   const missingChoice = aiSelectionHint(modelSelection, errors, t);
 
-  const submit = () => {
-    if (!ready || running || question === "" || !chosen.connection || !chosen.model) return;
-    setDraft("");
+  const sendMessageText = (text: string) => {
+    if (!ready || running || text === "" || !chosen.connection || !chosen.model) return;
     void sendPersonalCoachMessage(atoms, {
-      question,
+      question: text,
       connection: chosen.connection.handle,
       model: chosen.model.id,
       effort: chosen.effort,
@@ -268,6 +321,36 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
       page: pageKindOf(pathname),
     });
   };
+
+  const submit = () => {
+    if (!ready || running || question === "") return;
+    setDraft("");
+    sendMessageText(question);
+  };
+
+  const canOfferSetup = setupCheck.status === "needsSetup" && ready && !running;
+  const emptyContent = (
+    <Stack gap="sm" className={coachClasses.empty} data-testid="personal-coach-empty">
+      <Text c="dimmed">{t("PersonalCoach.Empty")}</Text>
+      {canOfferSetup && (
+        <div>
+          <Button
+            size="sm"
+            variant="filled"
+            onClick={() => sendMessageText(t("PersonalCoach.Setup.FirstMessage"))}
+            data-testid="personal-coach-setup-button"
+          >
+            {t("PersonalCoach.Setup.Button")}
+          </Button>
+        </div>
+      )}
+      {setupCheck.status === "error" && (
+        <Text size="xs" c="danger" data-testid="personal-coach-setup-error">
+          {formatSetupError(t, setupCheck.code)}
+        </Text>
+      )}
+    </Stack>
+  );
 
   return (
     <AiConnectionGate
@@ -283,7 +366,7 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
           <>
             <AiTranscriptFrame
               isEmpty={messages.length === 0 && !shownTurn}
-              emptyText={t("PersonalCoach.Empty")}
+              emptyContent={emptyContent}
               scrollKey={`${messages.length}:${shownTurn?.text.length ?? 0}:${shownTurn?.activity?.source ?? ""}:${shownTurn?.activity?.text ?? ""}`}
             >
               <PersonalTranscript
@@ -292,6 +375,7 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
                 onOpenChange={handleOpenChange}
                 onChangeUndone={handleChangeUndone}
                 onRetryChanges={handleRetryChanges}
+                onReviewProposal={handleReviewProposal}
               />
             </AiTranscriptFrame>
             <AiComposer

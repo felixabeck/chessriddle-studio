@@ -128,10 +128,14 @@ export type AiTurnControllerConfig<
         orphaned: boolean;
     }) => TTerminal;
     /**
-     * Optional hook called right after the native command has settled (fulfilled or rejected)
-     * and its answer has been appended to the active conversation (C5).
+     * Optional hook called right after the native command has settled (fulfilled or rejected).
+     * `appended` is `true` when the answer was added to the active conversation, and `false` if
+     * the turn had been orphaned or its conversation replaced (C5, C6).
      */
-    onCommandSettled?: (atoms: Atoms, args: { turnId: string; answer: TAnswer }) => void;
+    onCommandSettled?: (
+        atoms: Atoms,
+        args: { turnId: string; answer: TAnswer; appended: boolean },
+    ) => void;
 };
 
 export function createAiTurnController<
@@ -184,10 +188,11 @@ export function createAiTurnController<
         publish(atoms, () => null);
         const answer = config.answerOf(update);
         const appended = appendExchange(atoms, active, answer);
-        if (commandSettled && appended) {
+        if (commandSettled) {
             config.onCommandSettled?.(atoms, {
                 turnId: active.turnId,
                 answer,
+                appended,
             });
         }
     }

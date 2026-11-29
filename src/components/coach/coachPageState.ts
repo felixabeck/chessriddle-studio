@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
-import { atom } from "jotai";
-import type { NotebookError } from "@/bindings";
+import { atom, type createStore } from "jotai";
+import type { NotebookError, PersonalPlanProposal, TrainingPlan } from "@/bindings";
 import type { CoachNotebookKind, CoachSection, CoachTrainingView } from "@/routes/coach";
 import { DEFAULT_COACH_TRAINING_VIEW } from "@/routes/coach";
 import {
@@ -117,6 +117,83 @@ const DEFAULT_COACH_TRAINING_SNAPSHOT: CoachTrainingSnapshot = {
 export const coachTrainingSnapshotAtom = atom<CoachTrainingSnapshot>(
     DEFAULT_COACH_TRAINING_SNAPSHOT,
 );
+
+/** Maximum lifetime of a plan proposal review request before it is dropped (C6). */
+export const PLAN_PROPOSAL_REQUEST_MAX_AGE_MS = 30_000;
+
+/**
+ * Transient window-level request from the personal Coach's proposal card to the Training section
+ * (C6). Never persisted; at most one request exists at a time.
+ */
+export type PlanProposalReviewRequest = {
+    id: string;
+    proposal: PersonalPlanProposal;
+    loadedPlan: TrainingPlan | null;
+    createdAt: number;
+};
+
+export const planProposalReviewRequestAtom = atom<PlanProposalReviewRequest | null>(null);
+
+let activePlanProposalDropTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearPlanProposalDropTimer(): void {
+    if (activePlanProposalDropTimer !== null) {
+        clearTimeout(activePlanProposalDropTimer);
+        activePlanProposalDropTimer = null;
+    }
+}
+
+type AtomsStore = Pick<ReturnType<typeof createStore>, "get" | "set">;
+
+/**
+ * Places a transient window-level request for the Training section to open `proposal` against
+ * `loadedPlan` (C6). Replaces any earlier pending request and drops itself automatically if not
+ * consumed within `PLAN_PROPOSAL_REQUEST_MAX_AGE_MS` (30 s).
+ */
+export function placePlanProposalReviewRequest(
+    atoms: AtomsStore,
+    proposal: PersonalPlanProposal,
+    loadedPlan: TrainingPlan | null,
+): PlanProposalReviewRequest {
+    clearPlanProposalDropTimer();
+    const request: PlanProposalReviewRequest = {
+        id: crypto.randomUUID(),
+        proposal,
+        loadedPlan,
+        createdAt: Date.now(),
+    };
+    atoms.set(planProposalReviewRequestAtom, request);
+    activePlanProposalDropTimer = setTimeout(() => {
+        activePlanProposalDropTimer = null;
+        const current = atoms.get(planProposalReviewRequestAtom);
+        if (current?.id === request.id) {
+            atoms.set(planProposalReviewRequestAtom, null);
+        }
+    }, PLAN_PROPOSAL_REQUEST_MAX_AGE_MS);
+    return request;
+}
+
+/**
+ * Consumes the pending plan proposal review request at most once (C6).
+ * Returns `null` if no request is pending or if its 30-second lifetime has elapsed.
+ */
+export function consumePlanProposalReviewRequest(
+    atoms: AtomsStore,
+): PlanProposalReviewRequest | null {
+    const current = atoms.get(planProposalReviewRequestAtom);
+    if (!current) return null;
+    clearPlanProposalDropTimer();
+    atoms.set(planProposalReviewRequestAtom, null);
+    if (Date.now() - current.createdAt >= PLAN_PROPOSAL_REQUEST_MAX_AGE_MS) {
+        return null;
+    }
+    return current;
+}
+
+/** Test seam: clears any scheduled plan proposal expiry timer between unit tests. */
+export function resetPlanProposalRequestTimerForTests(): void {
+    clearPlanProposalDropTimer();
+}
 
 /**
  * Readable translated name for a mistake kind, delegating the six `MISTAKE_KINDS`

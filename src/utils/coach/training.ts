@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import type { PersonalPlanProposal, TrainingPlan } from "@/bindings";
 import { charCount, hasControlChars, utf8ByteLength } from "@/utils/coach/notebook";
 import { isValidCalendarDate } from "@/utils/coach/week";
 
@@ -33,6 +34,93 @@ export type StartingPlanSuggestion = {
     weeklyQuestions: string[];
     monthlyQuestions: string[];
 };
+
+export type SuggestedPlanArea = {
+    id: string | null;
+    name: string;
+    weeklyTargetMinutes: number | null;
+};
+
+/**
+ * A personal Coach plan proposal mapped onto the plan editor (C6, Contract check item 2).
+ * Carries goal, note, matched area identifiers, existing first weekday (or Monday),
+ * and the names of existing areas left out by the proposal.
+ */
+export type CoachPlanProposalSuggestion = {
+    kind: "coachProposal";
+    goal: string;
+    note: string;
+    firstWeekday: number;
+    areas: SuggestedPlanArea[];
+    weeklyQuestions: string[];
+    monthlyQuestions: string[];
+    leftOutAreaNames: string[];
+};
+
+/**
+ * Widened suggestion input accepted by `TrainingPlanDialog`: either step 2c's starting
+ * suggestion or a personal Coach plan proposal (Contract check item 2).
+ */
+export type PlanEditorSuggestion = StartingPlanSuggestion | CoachPlanProposalSuggestion;
+
+export function isCoachProposalSuggestion(
+    suggestion: PlanEditorSuggestion | null | undefined,
+): suggestion is CoachPlanProposalSuggestion {
+    return Boolean(suggestion && "kind" in suggestion && suggestion.kind === "coachProposal");
+}
+
+/**
+ * Maps a personal Coach `PersonalPlanProposal` onto a `CoachPlanProposalSuggestion` against the
+ * loaded existing plan (C6):
+ * - Keeps the existing plan's `firstWeekday`, or defaults to Monday (`1`) without a plan.
+ * - Any proposed area whose name equals an existing area's (case-insensitive) keeps that area's
+ *   identifier so its logged session notes stay attached.
+ * - Collects the names of existing areas left out by the proposal so the editor can warn before
+ *   the user saves.
+ */
+export function mapProposalToEditorSuggestion(
+    proposal: PersonalPlanProposal,
+    existingPlan: TrainingPlan | null,
+): CoachPlanProposalSuggestion {
+    const existingByLower = new Map<string, { id: string; name: string }>();
+    for (const area of existingPlan?.areas ?? []) {
+        const key = area.name.trim().toLowerCase();
+        if (!existingByLower.has(key)) {
+            existingByLower.set(key, { id: area.id, name: area.name });
+        }
+    }
+
+    const matchedIds = new Set<string>();
+    const areas: SuggestedPlanArea[] = proposal.areas.map((proposed) => {
+        const key = proposed.name.trim().toLowerCase();
+        const existing = existingByLower.get(key);
+        let id: string | null = null;
+        if (existing && !matchedIds.has(existing.id)) {
+            id = existing.id;
+            matchedIds.add(existing.id);
+        }
+        return {
+            id,
+            name: proposed.name,
+            weeklyTargetMinutes: proposed.weeklyTargetMinutes ?? null,
+        };
+    });
+
+    const leftOutAreaNames = (existingPlan?.areas ?? [])
+        .filter((area) => !matchedIds.has(area.id))
+        .map((area) => area.name);
+
+    return {
+        kind: "coachProposal",
+        goal: proposal.goal,
+        note: proposal.note,
+        firstWeekday: existingPlan ? existingPlan.firstWeekday : 1,
+        areas,
+        weeklyQuestions: [...proposal.weeklyQuestions],
+        monthlyQuestions: [...proposal.monthlyQuestions],
+        leftOutAreaNames,
+    };
+}
 
 const SUGGESTION_WEIGHTS = [3, 3, 2, 2] as const;
 

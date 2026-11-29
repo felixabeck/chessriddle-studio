@@ -2,7 +2,8 @@
 //!
 //! Builds the native briefing from [`NotebookStore`], attaches the bounded fenced open-page
 //! context (C3b), exposes the notebook reading and writing tools (`search_notebook`,
-//! `read_notebook`, `training_log`, `reviews`, `write_note`, `change_note`, `archive_note`),
+//! `read_notebook`, `training_log`, `reviews`, `write_note`, `change_note`, `archive_note`)
+//! and `propose_plan`,
 //! runs the shared bounded model loop and turn driver under a window-owned read reservation,
 //! waits for any in-flight store operation after the driver returns, and emits
 //! [`PersonalTurnEvent`].
@@ -165,6 +166,33 @@ impl PersonalActivity {
     }
 }
 
+/// One area of a training plan proposed by the personal Coach (C4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProposedTrainingArea {
+    pub name: String,
+    pub weekly_target_minutes: Option<u32>,
+}
+
+/// A training plan proposed by the personal Coach during a turn (C4, C6).
+/// Stored nowhere natively; attached to [`PersonalTurnUpdate::Completed`] for review in the plan editor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PersonalPlanProposal {
+    pub goal: String,
+    pub note: String,
+    pub areas: Vec<ProposedTrainingArea>,
+    pub weekly_questions: Vec<String>,
+    pub monthly_questions: Vec<String>,
+}
+
+/// Completed answer of a personal Coach turn: prose plus an optional plan proposal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PersonalAnswer {
+    pub text: String,
+    pub plan_proposal: Option<PersonalPlanProposal>,
+}
+
 /// What a running personal Coach turn tells the renderer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -179,8 +207,12 @@ pub(crate) enum PersonalTurnUpdate {
         source: PersonalActivitySource,
         text: Option<String>,
     },
+    #[serde(rename_all = "camelCase")]
     Completed {
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        plan_proposal: Option<PersonalPlanProposal>,
     },
     Cancelled {
         text: String,
@@ -337,7 +369,7 @@ pub(crate) async fn run_turn(
     today: NaiveDate,
     sink: &mut dyn ProgressSink<PersonalActivity>,
     cancellation: &CancellationToken,
-) -> TurnOutcome<String> {
+) -> TurnOutcome<PersonalAnswer> {
     if cancellation.is_cancelled() {
         return TurnOutcome::Failed {
             error: CoachError::Cancelled,
@@ -391,7 +423,10 @@ pub(crate) async fn run_turn(
     let mut executor = PersonalTools::new(Arc::clone(notebook), turn_id.to_owned());
 
     match model_loop::run(&rounds, messages, &mut executor, sink).await {
-        LoopOutcome::Answered { text, .. } => TurnOutcome::Completed(text),
+        LoopOutcome::Answered { text, .. } => TurnOutcome::Completed(PersonalAnswer {
+            text,
+            plan_proposal: executor.into_plan_proposal(),
+        }),
         LoopOutcome::Failed { error, text } => TurnOutcome::Failed { error, text },
     }
 }
@@ -403,7 +438,7 @@ struct AppEmitter<'a, R: tauri::Runtime> {
 
 impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
     type Tool = PersonalActivity;
-    type Answer = String;
+    type Answer = PersonalAnswer;
     type Update = PersonalTurnUpdate;
 
     fn text(&self, delta: String) -> PersonalTurnUpdate {
@@ -421,8 +456,11 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
         }
     }
 
-    fn completed(&self, text: String) -> PersonalTurnUpdate {
-        PersonalTurnUpdate::Completed { text }
+    fn completed(&self, answer: PersonalAnswer) -> PersonalTurnUpdate {
+        PersonalTurnUpdate::Completed {
+            text: answer.text,
+            plan_proposal: answer.plan_proposal,
+        }
     }
 
     fn cancelled(&self, text: String) -> PersonalTurnUpdate {
@@ -454,8 +492,11 @@ struct PersonalTurn<'a> {
 }
 
 #[async_trait]
-impl DrivenTurn<PersonalActivity, String> for PersonalTurn<'_> {
-    async fn run(self, sink: &mut dyn ProgressSink<PersonalActivity>) -> TurnOutcome<String> {
+impl DrivenTurn<PersonalActivity, PersonalAnswer> for PersonalTurn<'_> {
+    async fn run(
+        self,
+        sink: &mut dyn ProgressSink<PersonalActivity>,
+    ) -> TurnOutcome<PersonalAnswer> {
         run_turn(
             self.turn_id,
             self.backend,
@@ -862,7 +903,10 @@ mod tests {
         .await;
         assert_eq!(
             outcome,
-            TurnOutcome::Completed("Your accuracy looks strong.".into())
+            TurnOutcome::Completed(PersonalAnswer {
+                text: "Your accuracy looks strong.".into(),
+                plan_proposal: None,
+            })
         );
 
         let seen = backend.seen_messages.lock().unwrap();
@@ -1331,7 +1375,13 @@ mod tests {
             &CancellationToken::new(),
         )
         .await;
-        assert_eq!(outcome, TurnOutcome::Completed("Here is my advice.".into()));
+        assert_eq!(
+            outcome,
+            TurnOutcome::Completed(PersonalAnswer {
+                text: "Here is my advice.".into(),
+                plan_proposal: None,
+            })
+        );
         assert_eq!(sink.resets, 1);
         assert_eq!(sink.activities.len(), 1);
         assert_eq!(
@@ -2188,7 +2238,13 @@ mod tests {
             &CancellationToken::new(),
         )
         .await;
-        assert_eq!(out1, TurnOutcome::Completed("Noted your goal.".into()));
+        assert_eq!(
+            out1,
+            TurnOutcome::Completed(PersonalAnswer {
+                text: "Noted your goal.".into(),
+                plan_proposal: None,
+            })
+        );
         assert_eq!(
             store
                 .list_coach_changes(Some("turn-completed".into()))
@@ -2306,7 +2362,7 @@ mod tests {
 
     impl UpdateEmitter for TestPersonalEmitter {
         type Tool = PersonalActivity;
-        type Answer = String;
+        type Answer = PersonalAnswer;
         type Update = PersonalTurnUpdate;
 
         fn text(&self, delta: String) -> PersonalTurnUpdate {
@@ -2321,8 +2377,11 @@ mod tests {
                 text: activity.text,
             }
         }
-        fn completed(&self, text: String) -> PersonalTurnUpdate {
-            PersonalTurnUpdate::Completed { text }
+        fn completed(&self, answer: PersonalAnswer) -> PersonalTurnUpdate {
+            PersonalTurnUpdate::Completed {
+                text: answer.text,
+                plan_proposal: answer.plan_proposal,
+            }
         }
         fn cancelled(&self, text: String) -> PersonalTurnUpdate {
             PersonalTurnUpdate::Cancelled { text }
@@ -2528,17 +2587,18 @@ mod tests {
             assert_eq!(
                 end,
                 PersonalTurnUpdate::Completed {
-                    text: "All good.".into()
+                    text: "All good.".into(),
+                    plan_proposal: None,
                 }
             );
         }
     }
 
     #[test]
-    fn tool_specs_exposes_all_seven_tools_with_expected_schemas_and_no_lesson_write() {
+    fn tool_specs_exposes_all_eight_tools_with_expected_schemas_and_no_lesson_write() {
         use crate::coach::personal_tools::{
-            tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, READ_NOTEBOOK, REVIEWS, SEARCH_NOTEBOOK,
-            TRAINING_LOG, WRITE_NOTE,
+            tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, PROPOSE_PLAN, READ_NOTEBOOK, REVIEWS,
+            SEARCH_NOTEBOOK, TRAINING_LOG, WRITE_NOTE,
         };
 
         let specs = tool_specs();
@@ -2553,6 +2613,7 @@ mod tests {
                 WRITE_NOTE,
                 CHANGE_NOTE,
                 ARCHIVE_NOTE,
+                PROPOSE_PLAN,
             ]
         );
 
@@ -2683,5 +2744,287 @@ mod tests {
                 "expected Invalid arguments reason for {tool_name} {args}, got {res}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn propose_plan_valid_attaches_to_completed_stores_nothing_and_later_valid_call_replaces_it(
+    ) {
+        use crate::coach::personal_tools::PROPOSE_PLAN;
+
+        let (store, _dir) = test_notebook();
+        let backend = ScriptedBackend::new(vec![
+            // Round 1: first valid proposal
+            Ok(Round {
+                text: String::new(),
+                tool_calls: vec![ToolCall {
+                    id: "call-1".into(),
+                    name: PROPOSE_PLAN.into(),
+                    arguments: json!({
+                        "goal": "First goal",
+                        "note": "First note",
+                        "areas": [
+                            { "name": "Tactics", "weekly_target_minutes": 90 }
+                        ],
+                        "weekly_questions": ["What went well?"],
+                        "monthly_questions": ["What improved?"]
+                    })
+                    .to_string(),
+                    extra_content: None,
+                }],
+                ..Round::default()
+            }),
+            // Round 2: later valid proposal replaces the first, then an invalid call leaves the second intact
+            Ok(Round {
+                text: String::new(),
+                tool_calls: vec![
+                    ToolCall {
+                        id: "call-2".into(),
+                        name: PROPOSE_PLAN.into(),
+                        arguments: json!({
+                            "goal": "Reach 1900 rapid",
+                            "note": "Keep Sundays light.",
+                            "areas": [
+                                { "name": "Tactics", "weekly_target_minutes": 120 },
+                                { "name": "Endgames" }
+                            ],
+                            "weekly_questions": ["What worked this week?", "What felt hard?"],
+                            "monthly_questions": ["Which pattern improved most?"]
+                        })
+                        .to_string(),
+                        extra_content: None,
+                    },
+                    ToolCall {
+                        id: "call-3".into(),
+                        name: PROPOSE_PLAN.into(),
+                        arguments: json!({
+                            "areas": [{ "name": "   " }]
+                        })
+                        .to_string(),
+                        extra_content: None,
+                    },
+                ],
+                ..Round::default()
+            }),
+            // Round 3: final answer
+            Ok(Round {
+                text: "Here is your proposed training plan.".into(),
+                tool_calls: vec![],
+                ..Round::default()
+            }),
+        ]);
+
+        let mut sink = RecordedSink::default();
+        let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+        let outcome = run_turn(
+            "turn-propose",
+            &backend,
+            &store,
+            &base_request("Please propose a plan"),
+            today,
+            &mut sink,
+            &CancellationToken::new(),
+        )
+        .await;
+
+        let expected_proposal = PersonalPlanProposal {
+            goal: "Reach 1900 rapid".into(),
+            note: "Keep Sundays light.".into(),
+            areas: vec![
+                ProposedTrainingArea {
+                    name: "Tactics".into(),
+                    weekly_target_minutes: Some(120),
+                },
+                ProposedTrainingArea {
+                    name: "Endgames".into(),
+                    weekly_target_minutes: None,
+                },
+            ],
+            weekly_questions: vec!["What worked this week?".into(), "What felt hard?".into()],
+            monthly_questions: vec!["Which pattern improved most?".into()],
+        };
+
+        assert_eq!(
+            outcome,
+            TurnOutcome::Completed(PersonalAnswer {
+                text: "Here is your proposed training plan.".into(),
+                plan_proposal: Some(expected_proposal),
+            })
+        );
+
+        // Nothing is stored in the notebook by propose_plan.
+        let plan_state = store.get_training_plan().await.unwrap();
+        assert!(plan_state.plan.is_none());
+        assert!(store
+            .list_coach_changes(Some("turn-propose".into()))
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn propose_plan_rejects_all_out_of_bounds_and_malformed_arguments() {
+        use crate::coach::notebook::{
+            MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD,
+            MAX_REVIEW_QUESTION_CHARS, MAX_TRAINING_AREAS, MAX_TRAINING_AREA_NAME_CHARS,
+            MAX_WEEKLY_TARGET_MINUTES,
+        };
+        use crate::coach::personal_tools::PROPOSE_PLAN;
+
+        let (store, _dir) = test_notebook();
+        let mut tools = PersonalTools::new(Arc::clone(&store), "turn-propose-bad".into());
+
+        let too_many_areas: Vec<_> = (0..=MAX_TRAINING_AREAS)
+            .map(|i| json!({ "name": format!("Area {i}") }))
+            .collect();
+        let too_many_questions: Vec<_> = (0..=MAX_REVIEW_QUESTIONS_PER_PERIOD)
+            .map(|i| format!("Question {i}?"))
+            .collect();
+
+        let bad_cases = vec![
+            json!({ "unknownField": true }),
+            json!({ "goal": "a".repeat(MAX_PLAN_GOAL_BYTES + 1) }),
+            json!({ "goal": "has\0nul" }),
+            json!({ "note": "b".repeat(MAX_PLAN_NOTE_BYTES + 1) }),
+            json!({ "note": "has\0nul" }),
+            json!({ "areas": too_many_areas }),
+            json!({ "areas": [{ "name": "   " }] }),
+            json!({ "areas": [{ "name": "x".repeat(MAX_TRAINING_AREA_NAME_CHARS + 1) }] }),
+            json!({ "areas": [{ "name": "Bad\nname" }] }),
+            json!({ "areas": [{ "name": "Tactics" }, { "name": "tactics" }] }),
+            json!({ "areas": [{ "name": "Tactics", "weekly_target_minutes": MAX_WEEKLY_TARGET_MINUTES + 1 }] }),
+            json!({ "weekly_questions": too_many_questions }),
+            json!({ "monthly_questions": too_many_questions }),
+            json!({ "weekly_questions": ["   "] }),
+            json!({ "weekly_questions": ["q".repeat(MAX_REVIEW_QUESTION_CHARS + 1)] }),
+            json!({ "weekly_questions": ["Bad\tquestion"] }),
+            json!({ "monthly_questions": ["Bad\nquestion"] }),
+        ];
+
+        for args in bad_cases {
+            let res = tools
+                .execute(
+                    &ToolCall {
+                        id: "bad-prop".into(),
+                        name: PROPOSE_PLAN.into(),
+                        arguments: args.to_string(),
+                        extra_content: None,
+                    },
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(
+                res.contains("Invalid arguments:"),
+                "expected Invalid arguments for {args}, got {res}"
+            );
+        }
+
+        assert!(tools.into_plan_proposal().is_none());
+    }
+
+    #[tokio::test]
+    async fn drive_turn_with_propose_plan_emits_completed_with_camel_case_plan_proposal() {
+        use crate::coach::personal_tools::PROPOSE_PLAN;
+        use tauri::Listener;
+
+        let (store, _dir) = test_notebook();
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                text: String::new(),
+                tool_calls: vec![ToolCall {
+                    id: "call-emit".into(),
+                    name: PROPOSE_PLAN.into(),
+                    arguments: json!({
+                        "goal": "Reach 1950 rapid",
+                        "note": "Keep Sundays light.",
+                        "areas": [
+                            { "name": "Tactics", "weekly_target_minutes": 120 },
+                            { "name": "Endgames" }
+                        ],
+                        "weekly_questions": ["What worked?"],
+                        "monthly_questions": ["What improved?"]
+                    })
+                    .to_string(),
+                    extra_content: None,
+                }],
+                ..Round::default()
+            }),
+            Ok(Round {
+                text: "Here is your plan.".into(),
+                tool_calls: vec![],
+                ..Round::default()
+            }),
+        ]);
+
+        let app = tauri::test::mock_app();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(tauri_specta::collect_events!(PersonalTurnEvent))
+            .mount_events(&app);
+        let emitted = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let emitted_sink = Arc::clone(&emitted);
+        app.listen_any(PersonalTurnEvent::NAME, move |event| {
+            let value = serde_json::from_str(event.payload()).expect("JSON event");
+            emitted_sink.lock().unwrap().push(value);
+        });
+
+        let request = base_request("Propose a plan");
+        let cancellation = CancellationToken::new();
+        let update = drive_turn(
+            app.handle(),
+            "turn-drive-propose",
+            &backend,
+            &store,
+            &request,
+            &cancellation,
+            Duration::from_secs(60),
+        )
+        .await;
+
+        let expected = PersonalPlanProposal {
+            goal: "Reach 1950 rapid".into(),
+            note: "Keep Sundays light.".into(),
+            areas: vec![
+                ProposedTrainingArea {
+                    name: "Tactics".into(),
+                    weekly_target_minutes: Some(120),
+                },
+                ProposedTrainingArea {
+                    name: "Endgames".into(),
+                    weekly_target_minutes: None,
+                },
+            ],
+            weekly_questions: vec!["What worked?".into()],
+            monthly_questions: vec!["What improved?".into()],
+        };
+        assert_eq!(
+            update,
+            PersonalTurnUpdate::Completed {
+                text: "Here is your plan.".into(),
+                plan_proposal: Some(expected),
+            }
+        );
+
+        let events = emitted.lock().unwrap();
+        let completed_event = events
+            .iter()
+            .find(|e| e["turn"] == "turn-drive-propose" && e["update"]["type"] == "completed")
+            .expect("expected emitted completed PersonalTurnEvent");
+        let wire = &completed_event["update"];
+        assert_eq!(wire["type"], "completed");
+        assert_eq!(wire["text"], "Here is your plan.");
+        assert_eq!(wire["planProposal"]["goal"], "Reach 1950 rapid");
+        assert_eq!(wire["planProposal"]["note"], "Keep Sundays light.");
+        assert_eq!(wire["planProposal"]["areas"][0]["name"], "Tactics");
+        assert_eq!(wire["planProposal"]["areas"][0]["weeklyTargetMinutes"], 120);
+        assert_eq!(wire["planProposal"]["areas"][1]["name"], "Endgames");
+        assert!(wire["planProposal"]["areas"][1]["weeklyTargetMinutes"].is_null());
+        assert_eq!(
+            wire["planProposal"]["weeklyQuestions"],
+            json!(["What worked?"])
+        );
+        assert_eq!(
+            wire["planProposal"]["monthlyQuestions"],
+            json!(["What improved?"])
+        );
     }
 }

@@ -1,20 +1,24 @@
-import { Button, Stack, Tabs } from "@mantine/core";
-import { useSetAtom } from "jotai";
+import { Button, Group, Stack, Tabs, Text } from "@mantine/core";
+import { useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingPlan, TrainingReview, TrainingSessionNote } from "@/bindings";
+import { AppModal } from "@/components/common/AppModal";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import type { CoachTrainingView } from "@/routes/coach";
-import type { StartingPlanSuggestion } from "@/utils/coach/training";
+import { mapProposalToEditorSuggestion, type PlanEditorSuggestion } from "@/utils/coach/training";
 import type { TrainingReviewOffer, TrainingReviewOffers } from "@/utils/coach/trainingReview";
 import { type CalendarDate, localTodayCalendarDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import {
   coachTrainingSnapshotAtom,
+  consumePlanProposalReviewRequest,
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
+  type PlanProposalReviewRequest,
+  planProposalReviewRequestAtom,
 } from "./coachPageState";
 import { NotebookStoreFatalCard } from "./NotebookStoreFatalCard";
 import { TrainingMaterialsView } from "./TrainingMaterialsView";
@@ -54,6 +58,7 @@ export function TrainingSection({
   onOfferInputsChanged?: () => void;
 }) {
   const { t } = useTranslation();
+  const atoms = useAtomStore();
   const today = useMemo(() => todayProp ?? localTodayCalendarDate(), [todayProp]);
 
   const [storeFatal, setStoreFatal] = useState<NotebookStoreFatalState | null>(null);
@@ -70,8 +75,38 @@ export function TrainingSection({
 
   const [planDialog, setPlanDialog] = useState<{
     opened: boolean;
-    suggestion: StartingPlanSuggestion | null;
+    suggestion: PlanEditorSuggestion | null;
+    /** Loaded existing plan from a Coach proposal request, used for dialog title before section load finishes. */
+    initialPlanOverride?: TrainingPlan | null;
   }>({ opened: false, suggestion: null });
+
+  const planDialogDirtyRef = useRef(false);
+  const handlePlanDialogDirtyChange = useCallback((dirty: boolean) => {
+    planDialogDirtyRef.current = dirty;
+  }, []);
+  const [pendingProposalReplace, setPendingProposalReplace] =
+    useState<PlanProposalReviewRequest | null>(null);
+  const incomingProposalRequest = useAtomValue(planProposalReviewRequestAtom);
+
+  const openProposalInDialog = useCallback((request: PlanProposalReviewRequest) => {
+    const mapped = mapProposalToEditorSuggestion(request.proposal, request.loadedPlan);
+    setPlanDialog({
+      opened: true,
+      suggestion: mapped,
+      initialPlanOverride: request.loadedPlan,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!incomingProposalRequest) return;
+    const consumed = consumePlanProposalReviewRequest(atoms);
+    if (!consumed) return;
+    if (planDialog.opened && planDialogDirtyRef.current) {
+      setPendingProposalReplace(consumed);
+      return;
+    }
+    openProposalInDialog(consumed);
+  }, [atoms, incomingProposalRequest, openProposalInDialog, planDialog.opened]);
 
   const [sessionDialog, setSessionDialog] = useState<
     | { opened: false }
@@ -305,8 +340,11 @@ export function TrainingSection({
 
       <TrainingPlanDialog
         opened={planDialog.opened}
-        initialPlan={plan}
+        initialPlan={
+          planDialog.initialPlanOverride !== undefined ? planDialog.initialPlanOverride : plan
+        }
         suggestion={planDialog.suggestion}
+        onDirtyChange={handlePlanDialogDirtyChange}
         onClose={() => setPlanDialog({ opened: false, suggestion: null })}
         onSaved={(saved) => {
           const wasInitial = showInitialSetup;
@@ -319,6 +357,39 @@ export function TrainingSection({
           onOfferInputsChanged?.();
         }}
       />
+
+      <AppModal
+        opened={pendingProposalReplace !== null}
+        onClose={() => setPendingProposalReplace(null)}
+        title={t("PersonalCoach.Proposal.ReplaceUnsavedTitle")}
+        size="sm"
+        centered
+      >
+        <Stack gap="md" data-testid="training-plan-replace-confirm">
+          <Text size="sm">{t("PersonalCoach.Proposal.ReplaceUnsavedBody")}</Text>
+          <Group justify="flex-end" gap="sm">
+            <Button
+              variant="default"
+              onClick={() => setPendingProposalReplace(null)}
+              data-testid="training-plan-replace-cancel"
+            >
+              {t("PersonalCoach.Proposal.KeepUnsaved")}
+            </Button>
+            <Button
+              variant="filled"
+              onClick={() => {
+                if (pendingProposalReplace) {
+                  openProposalInDialog(pendingProposalReplace);
+                }
+                setPendingProposalReplace(null);
+              }}
+              data-testid="training-plan-replace-confirm-button"
+            >
+              {t("PersonalCoach.Proposal.ReplaceWithSuggestion")}
+            </Button>
+          </Group>
+        </Stack>
+      </AppModal>
 
       <TrainingSessionNoteDialog
         opened={sessionDialog.opened}

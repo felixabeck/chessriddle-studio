@@ -3001,6 +3001,11 @@ export type PersonalHistoryRole = "user" | "assistant"
  */
 export type PersonalPageKind = "board" | "library" | "coach" | "engines" | "accounts" | "settings" | "guide" | "other"
 /**
+ * A training plan proposed by the personal Coach during a turn (C4, C6).
+ * Stored nowhere natively; attached to [`PersonalTurnUpdate::Completed`] for review in the plan editor.
+ */
+export type PersonalPlanProposal = { goal: string; note: string; areas: ProposedTrainingArea[]; weeklyQuestions: string[]; monthlyQuestions: string[] }
+/**
  * Broadcast to every window; the receiver keeps only the turn it is waiting for.
  */
 export type PersonalTurnEvent = { 
@@ -3031,7 +3036,7 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
 /**
  * The Coach is looking up or noting something in the notebook.
  */
-{ type: "activity"; source: PersonalActivitySource; text: string | null } | { type: "completed"; text: string } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
+{ type: "activity"; source: PersonalActivitySource; text: string | null } | { type: "completed"; text: string; planProposal?: PersonalPlanProposal | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }
 export type Plan = "free" | "gold"
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }
@@ -3100,6 +3105,10 @@ export type PrincipleFocusCount = { principleId: string; kept: number; rated: nu
 export type ProgressEvent = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; cleared: boolean; count?: number | null; failure?: ErrorPayload | null }
 export type ProgressItem = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; count?: number | null; failure?: ErrorPayload | null }
 export type ProgressState = "running" | "succeeded" | "failed" | "cancelled"
+/**
+ * One area of a training plan proposed by the personal Coach (C4).
+ */
+export type ProposedTrainingArea = { name: string; weeklyTargetMinutes: number | null }
 export type PublicChessComRequest = { kind: "account"; player: string } | { kind: "profile"; player: string } | { kind: "game"; game_type: string; game_id: string }
 export type PublicLichessRequest = { kind: "account"; username: string } | { kind: "cloud_eval"; fen: string; multi_pv: number } | { kind: "game"; game_id: string } | { kind: "tablebase"; fen: string } | { kind: "fide"; query: string }
 export type PutGameSummaryInput = { sourceId: string; contentId: string; state: GameSummaryState; rulesVersion: number; dateKey: string | null; gameTime: string | null; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null; rowNumberHint: number; failedAttempts: number; document: string }

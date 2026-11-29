@@ -3,6 +3,8 @@ import { describe, expect, test } from "vitest";
 import {
     buildStartingPlanSuggestion,
     hasTrainingMaterialDraftErrors,
+    isCoachProposalSuggestion,
+    mapProposalToEditorSuggestion,
     parseExternalMaterialLocation,
     TRAINING_MAX_AREA_NAME_CHARS,
     TRAINING_MAX_AREAS,
@@ -266,5 +268,58 @@ describe("validateTrainingSessionNoteDraft", () => {
                 text: "",
             }).errors.minutes,
         ).toBe("minutesOutOfRange");
+    });
+});
+
+describe("mapProposalToEditorSuggestion", () => {
+    test("keeps matching area identifiers case-insensitively, keeps first weekday, and names left-out areas", () => {
+        const proposal = {
+            goal: "Reach 1950 rapid",
+            note: "Keep Sundays light.",
+            areas: [
+                { name: "tactics", weeklyTargetMinutes: 120 },
+                { name: "Rook endgames", weeklyTargetMinutes: 60 },
+                { name: "Game review", weeklyTargetMinutes: null },
+            ],
+            weeklyQuestions: ["What worked?"],
+            monthlyQuestions: ["What improved?"],
+        };
+
+        // Against an existing plan: matching area keeps its id, firstWeekday is preserved,
+        // and unmatched existing areas are listed in leftOutAreaNames.
+        const existingPlan = {
+            goal: "Old goal",
+            note: "Old note",
+            firstWeekday: 7, // Sunday
+            areas: [
+                { id: "area-tactics", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
+                { id: "area-openings", name: "Openings", weeklyTargetMinutes: 60, sortOrder: 1 },
+                { id: "area-endgames", name: "Endgames", weeklyTargetMinutes: null, sortOrder: 2 },
+            ],
+            weeklyQuestions: [],
+            monthlyQuestions: [],
+            createdAt: 1000,
+            updatedAt: 2000,
+        };
+
+        const mapped = mapProposalToEditorSuggestion(proposal, existingPlan);
+        expect(isCoachProposalSuggestion(mapped)).toBe(true);
+        expect(mapped.goal).toBe("Reach 1950 rapid");
+        expect(mapped.note).toBe("Keep Sundays light.");
+        expect(mapped.firstWeekday).toBe(7);
+        expect(mapped.areas).toEqual([
+            { id: "area-tactics", name: "tactics", weeklyTargetMinutes: 120 },
+            { id: null, name: "Rook endgames", weeklyTargetMinutes: 60 },
+            { id: null, name: "Game review", weeklyTargetMinutes: null },
+        ]);
+        expect(mapped.weeklyQuestions).toEqual(["What worked?"]);
+        expect(mapped.monthlyQuestions).toEqual(["What improved?"]);
+        expect(mapped.leftOutAreaNames).toEqual(["Openings", "Endgames"]);
+
+        // Without an existing plan: defaults to Monday (1), all area ids null, no left-out areas.
+        const withoutExisting = mapProposalToEditorSuggestion(proposal, null);
+        expect(withoutExisting.firstWeekday).toBe(1);
+        expect(withoutExisting.areas.every((a) => a.id === null)).toBe(true);
+        expect(withoutExisting.leftOutAreaNames).toEqual([]);
     });
 });

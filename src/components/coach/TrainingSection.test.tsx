@@ -34,6 +34,10 @@ import {
   coachTrainingShowFinishedMaterialsAtom,
   coachTrainingViewAtom,
   formatCalendarDateRange,
+  PLAN_PROPOSAL_REQUEST_MAX_AGE_MS,
+  placePlanProposalReviewRequest,
+  planProposalReviewRequestAtom,
+  resetPlanProposalRequestTimerForTests,
 } from "./coachPageState";
 
 const mocks = vi.hoisted(() => ({
@@ -2093,5 +2097,235 @@ describe("TrainingSection", () => {
 
     expect(mocks.notebookStartEmpty).toHaveBeenCalledTimes(1);
     expect(onOfferInputsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  test("consumes a plan proposal request once, opens editor with mapped ids, first weekday and left-out areas, and stores nothing until save", async () => {
+    resetPlanProposalRequestTimerForTests();
+    const existingPlan = makePlan({
+      firstWeekday: 7,
+      areas: [
+        { id: "area-tactics", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
+        { id: "area-openings", name: "Openings", weeklyTargetMinutes: 60, sortOrder: 1 },
+      ],
+    });
+    mocks.notebookGetTrainingPlan.mockResolvedValue({
+      plan: existingPlan,
+      setupDismissed: false,
+    } satisfies TrainingPlanState);
+
+    const store = createStore();
+    placePlanProposalReviewRequest(
+      store,
+      {
+        goal: "Reach 1950 rapid",
+        note: "Rest on Sundays.",
+        areas: [
+          { name: "tactics", weeklyTargetMinutes: 120 },
+          { name: "Endgames", weeklyTargetMinutes: 60 },
+        ],
+        weeklyQuestions: ["What worked?"],
+        monthlyQuestions: ["What improved?"],
+      },
+      existingPlan,
+    );
+
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <Provider store={store}>
+            <TrainingSection activeView="plan" onViewChange={vi.fn()} today="2026-11-29" />
+          </Provider>
+        </MantineProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Request consumed once and cleared from atom.
+    expect(store.get(planProposalReviewRequestAtom)).toBeNull();
+    // Nothing saved yet.
+    expect(mocks.notebookSaveTrainingPlan).not.toHaveBeenCalled();
+
+    // Dialog opened with suggestion banner, left-out areas warning, and mapped values.
+    expect(document.querySelector('[data-testid="training-plan-dialog"]')).not.toBeNull();
+    expect(
+      document.querySelector('[data-testid="training-plan-suggestion-banner"]')!.textContent,
+    ).toContain("PersonalCoach.Proposal.EditorBanner");
+    const leftOut = document.querySelector('[data-testid="training-plan-left-out-areas"]');
+    expect(leftOut).not.toBeNull();
+    expect(leftOut!.textContent).toContain("Openings");
+
+    // Save -> preserves matched area id ("area-tactics") and existing firstWeekday (7).
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-plan-save-button"]') as HTMLButtonElement
+      ).click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mocks.notebookSaveTrainingPlan).toHaveBeenCalledWith({
+      goal: "Reach 1950 rapid",
+      note: "Rest on Sundays.",
+      firstWeekday: 7,
+      areas: [
+        { id: "area-tactics", name: "tactics", weeklyTargetMinutes: 120 },
+        { id: null, name: "Endgames", weeklyTargetMinutes: 60 },
+      ],
+      weeklyQuestions: ["What worked?"],
+      monthlyQuestions: ["What improved?"],
+    });
+  });
+
+  test("drops an expired plan proposal request, replaces an unmodified open editor without asking, and asks before replacing unsaved changes", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000);
+      resetPlanProposalRequestTimerForTests();
+      const existingPlan = makePlan();
+      mocks.notebookGetTrainingPlan.mockResolvedValue({
+        plan: existingPlan,
+        setupDismissed: false,
+      } satisfies TrainingPlanState);
+
+      const store = createStore();
+      // 1. Expired request (> 30s old) is dropped without opening the dialog.
+      placePlanProposalReviewRequest(
+        store,
+        {
+          goal: "Expired proposal",
+          note: "",
+          areas: [{ name: "Tactics", weeklyTargetMinutes: 60 }],
+          weeklyQuestions: [],
+          monthlyQuestions: [],
+        },
+        existingPlan,
+      );
+      vi.setSystemTime(1_000 + PLAN_PROPOSAL_REQUEST_MAX_AGE_MS);
+
+      await act(async () => {
+        root.render(
+          <MantineProvider env="test">
+            <Provider store={store}>
+              <TrainingSection activeView="plan" onViewChange={vi.fn()} today="2026-11-29" />
+            </Provider>
+          </MantineProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(store.get(planProposalReviewRequestAtom)).toBeNull();
+      expect(document.querySelector('[data-testid="training-plan-dialog"]')).toBeNull();
+
+      // 2. Open the editor without modifying anything, then deliver a proposal -> replaces directly without asking.
+      await act(async () => {
+        const editBtn = container.querySelector(
+          '[data-testid="training-plan-edit-button"]',
+        ) as HTMLButtonElement;
+        editBtn.click();
+        await Promise.resolve();
+      });
+      expect(document.querySelector('[data-testid="training-plan-dialog"]')).not.toBeNull();
+
+      vi.setSystemTime(50_000);
+      await act(async () => {
+        placePlanProposalReviewRequest(
+          store,
+          {
+            goal: "Unmodified replacement goal",
+            note: "",
+            areas: [{ name: "Tactics", weeklyTargetMinutes: 100 }],
+            weeklyQuestions: [],
+            monthlyQuestions: [],
+          },
+          existingPlan,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(document.querySelector('[data-testid="training-plan-replace-confirm"]')).toBeNull();
+      expect(
+        (document.querySelector('[data-testid="training-plan-goal-input"]') as HTMLTextAreaElement)
+          .value,
+      ).toBe("Unmodified replacement goal");
+
+      // 3. Make an unsaved edit -> next proposal asks once before replacing.
+      const goalInput = document.querySelector(
+        '[data-testid="training-plan-goal-input"]',
+      ) as HTMLTextAreaElement;
+      await act(async () => {
+        setInputValue(goalInput, "My unsaved goal");
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        placePlanProposalReviewRequest(
+          store,
+          {
+            goal: "Proposed replacement goal",
+            note: "",
+            areas: [{ name: "Tactics", weeklyTargetMinutes: 150 }],
+            weeklyQuestions: [],
+            monthlyQuestions: [],
+          },
+          existingPlan,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(
+        document.querySelector('[data-testid="training-plan-replace-confirm"]'),
+      ).not.toBeNull();
+      // Refusal drops the request and keeps the user's unsaved goal.
+      await act(async () => {
+        (
+          document.querySelector(
+            '[data-testid="training-plan-replace-cancel"]',
+          ) as HTMLButtonElement
+        ).click();
+        await Promise.resolve();
+      });
+      expect(document.querySelector('[data-testid="training-plan-replace-confirm"]')).toBeNull();
+      expect(
+        (document.querySelector('[data-testid="training-plan-goal-input"]') as HTMLTextAreaElement)
+          .value,
+      ).toBe("My unsaved goal");
+
+      // 4. Another proposal arrives and user confirms -> replaces the draft.
+      await act(async () => {
+        placePlanProposalReviewRequest(
+          store,
+          {
+            goal: "Accepted replacement goal",
+            note: "",
+            areas: [{ name: "Tactics", weeklyTargetMinutes: 180 }],
+            weeklyQuestions: [],
+            monthlyQuestions: [],
+          },
+          existingPlan,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(
+        document.querySelector('[data-testid="training-plan-replace-confirm"]'),
+      ).not.toBeNull();
+      await act(async () => {
+        (
+          document.querySelector(
+            '[data-testid="training-plan-replace-confirm-button"]',
+          ) as HTMLButtonElement
+        ).click();
+        await Promise.resolve();
+      });
+      expect(
+        (document.querySelector('[data-testid="training-plan-goal-input"]') as HTMLTextAreaElement)
+          .value,
+      ).toBe("Accepted replacement goal");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

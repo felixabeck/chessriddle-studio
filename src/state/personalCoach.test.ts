@@ -1,6 +1,11 @@
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { CoachChangeRecord, PersonalTurnUpdate } from "@/bindings";
+import type {
+    CoachChangeRecord,
+    NotebookListResult,
+    PersonalPlanProposal,
+    PersonalTurnUpdate,
+} from "@/bindings";
 import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
 
 const mocks = vi.hoisted(() => ({
@@ -10,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     cancelNativeRead: vi.fn(),
     personalTurn: vi.fn(),
     notebookListCoachChanges: vi.fn(),
+    notebookListEntries: vi.fn(),
     reviewCacheQueryReviewedWindow: vi.fn(),
     reviewCacheReportInvalid: vi.fn(),
 }));
@@ -22,6 +28,7 @@ vi.mock("@/platform/tauri", () => ({
         cancelNativeRead: mocks.cancelNativeRead,
         personalTurn: mocks.personalTurn,
         notebookListCoachChanges: mocks.notebookListCoachChanges,
+        notebookListEntries: mocks.notebookListEntries,
         reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
         reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
     },
@@ -34,19 +41,28 @@ const {
     personalConversationAtom,
     personalHistory,
     personalRunningTurnAtom,
+    personalSetupCheckAtom,
     withPersonalCoachNoticeAccepted,
     withoutPersonalCoachNoticeAccepted,
 } = await import("./personalCoach");
 const {
     activePersonalTurnCount,
     applyPersonalTurnEvent,
+    checkPersonalCoachSetup,
     loadPersonalTurnChanges,
     resetPersonalTurnForTests,
     sendPersonalCoachMessage,
     startNewPersonalConversation,
     stopPersonalCoachTurn,
 } = await import("./personalCoachTurns");
-const { coachNotebookRevisionAtom } = await import("@/components/coach/coachPageState");
+const {
+    coachNotebookRevisionAtom,
+    consumePlanProposalReviewRequest,
+    PLAN_PROPOSAL_REQUEST_MAX_AGE_MS,
+    placePlanProposalReviewRequest,
+    planProposalReviewRequestAtom,
+    resetPlanProposalRequestTimerForTests,
+} = await import("@/components/coach/coachPageState");
 const {
     coachConnectionHandlesAtom,
     coachEnabledAtom,
@@ -57,6 +73,17 @@ const { PERSONAL_COACH_INTRO_DISMISSED_KEY, personalCoachIntroDismissedAtom } =
     await import("./personalCoachIntro");
 const { clearPageContextRegistryForTests, registerPageContextProvider } =
     await import("./pageContext");
+
+function makeNotebookListResult(total: number): NotebookListResult {
+    return {
+        entries: [],
+        total,
+        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0, coachNotes: total },
+        focusCount: 0,
+        groups: [],
+        latestBackupDate: null,
+    };
+}
 
 function deferred<T>() {
     let resolve!: (value: T) => void;
@@ -72,12 +99,14 @@ beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
     resetPersonalTurnForTests();
+    resetPlanProposalRequestTimerForTests();
     clearPageContextRegistryForTests();
     mocks.coachAvailable.mockResolvedValue(true);
     mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
     mocks.prepareNativeRead.mockResolvedValue("ticket-1");
     mocks.cancelNativeRead.mockResolvedValue(undefined);
     mocks.notebookListCoachChanges.mockResolvedValue([]);
+    mocks.notebookListEntries.mockResolvedValue(makeNotebookListResult(0));
     mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows: [], cut: false });
 });
 
@@ -819,5 +848,167 @@ describe("personalCoachTurns change log loading (C5, phase 4)", () => {
         expect(store.get(personalConversationAtom).messages[1]).toMatchObject({
             changes: { status: "failed" },
         });
+    });
+
+    test("completed turn attaches planProposal to the answer message and re-checks setup", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+        const proposal: PersonalPlanProposal = {
+            goal: "Reach 1900",
+            note: "Focus on endgames",
+            areas: [{ name: "Endgames", weeklyTargetMinutes: 90 }],
+            weeklyQuestions: ["What worked?"],
+            monthlyQuestions: ["What improved?"],
+        };
+        mocks.personalTurn.mockResolvedValueOnce({
+            type: "completed",
+            text: "Here is a plan.",
+            planProposal: proposal,
+        });
+        mocks.notebookListEntries.mockResolvedValueOnce(makeNotebookListResult(1));
+
+        await sendPersonalCoachMessage(store, {
+            question: "Propose a plan",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+
+        expect(store.get(personalConversationAtom).messages[1]).toMatchObject({
+            role: "assistant",
+            state: "completed",
+            text: "Here is a plan.",
+            planProposal: proposal,
+        });
+        await vi.waitFor(() => {
+            expect(store.get(personalSetupCheckAtom)).toEqual({ status: "hasNotes" });
+        });
+    });
+
+    test("setup check runs again on new conversation, ignores stale answers, and offers no setup on cancel or error", async () => {
+        const store = createStore();
+
+        const firstCheck = deferred<NotebookListResult>();
+        const secondCheck = deferred<NotebookListResult>();
+        mocks.notebookListEntries
+            .mockReturnValueOnce(firstCheck.promise)
+            .mockReturnValueOnce(secondCheck.promise);
+
+        const p1 = checkPersonalCoachSetup(store);
+        expect(store.get(personalSetupCheckAtom)).toEqual({ status: "checking" });
+
+        // Starting a new conversation triggers a fresh check, invalidating the first.
+        startNewPersonalConversation(store);
+        expect(mocks.notebookListEntries).toHaveBeenCalledTimes(2);
+        expect(mocks.notebookListEntries).toHaveBeenLastCalledWith({
+            kind: "coachNote",
+            includeArchived: false,
+            search: null,
+            limit: 1,
+            offset: 0,
+        });
+
+        // Second check resolves with no notes -> needsSetup.
+        secondCheck.resolve(makeNotebookListResult(0));
+        await vi.waitFor(() => {
+            expect(store.get(personalSetupCheckAtom)).toEqual({ status: "needsSetup" });
+        });
+
+        // Late answer from first check says hasNotes -> ignored!
+        firstCheck.resolve(makeNotebookListResult(5));
+        await p1;
+        expect(store.get(personalSetupCheckAtom)).toEqual({ status: "needsSetup" });
+
+        // Cancelled check resets to idle (shows nothing, offers no setup).
+        mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+        await checkPersonalCoachSetup(store);
+        expect(store.get(personalSetupCheckAtom)).toEqual({ status: "idle" });
+
+        // Damaged store records error code (shows one line, offers no setup).
+        mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+        await checkPersonalCoachSetup(store);
+        expect(store.get(personalSetupCheckAtom)).toEqual({ status: "error", code: "damaged" });
+    });
+
+    test("setup check runs again when an orphaned turn settles so a note written in flight clears the setup offer", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+        const turnDeferred = deferred<PersonalTurnUpdate>();
+        mocks.personalTurn.mockReturnValueOnce(turnDeferred.promise);
+        // 1st notebookListEntries (from startNewPersonalConversation): still 0 notes while turn is in flight.
+        // 2nd notebookListEntries (from orphaned turn settling): now 1 note exists.
+        mocks.notebookListEntries
+            .mockResolvedValueOnce(makeNotebookListResult(0))
+            .mockResolvedValueOnce(makeNotebookListResult(1));
+
+        const turnPromise = sendPersonalCoachMessage(store, {
+            question: "Note my 1900 goal",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+
+        // Start a new conversation while the turn is running -> orphans the turn and checks setup (still 0).
+        startNewPersonalConversation(store);
+        await vi.waitFor(() => {
+            expect(store.get(personalSetupCheckAtom)).toEqual({ status: "needsSetup" });
+        });
+
+        // Orphaned turn settles after writing a note -> does NOT append or load changes,
+        // but DOES re-run checkPersonalCoachSetup so needsSetup becomes hasNotes.
+        turnDeferred.resolve({ type: "cancelled", text: "" });
+        await turnPromise;
+
+        expect(store.get(personalConversationAtom).messages).toEqual([]);
+        expect(mocks.notebookListCoachChanges).not.toHaveBeenCalled();
+        await vi.waitFor(() => {
+            expect(store.get(personalSetupCheckAtom)).toEqual({ status: "hasNotes" });
+        });
+    });
+
+    test("plan proposal review request is consumed once and dropped after its 30s lifetime", () => {
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(1_000);
+            const store = createStore();
+            const proposal: PersonalPlanProposal = {
+                goal: "Improve tactics",
+                note: "",
+                areas: [{ name: "Tactics", weeklyTargetMinutes: 60 }],
+                weeklyQuestions: [],
+                monthlyQuestions: [],
+            };
+
+            // 1. Consumed once, cancelling its scheduled drop timer.
+            const placed = placePlanProposalReviewRequest(store, proposal, null);
+            expect(store.get(planProposalReviewRequestAtom)).toEqual(placed);
+
+            vi.advanceTimersByTime(4_000);
+            const firstConsume = consumePlanProposalReviewRequest(store);
+            expect(firstConsume).toEqual(placed);
+            expect(store.get(planProposalReviewRequestAtom)).toBeNull();
+            expect(consumePlanProposalReviewRequest(store)).toBeNull();
+
+            // 2. Dropped automatically when the 30s timer fires before consumption.
+            placePlanProposalReviewRequest(store, proposal, null);
+            expect(store.get(planProposalReviewRequestAtom)).not.toBeNull();
+            vi.advanceTimersByTime(PLAN_PROPOSAL_REQUEST_MAX_AGE_MS);
+            expect(store.get(planProposalReviewRequestAtom)).toBeNull();
+
+            // 3. Dropped on consumption if 30s already elapsed according to system clock.
+            const placed3 = placePlanProposalReviewRequest(store, proposal, null);
+            vi.setSystemTime(placed3.createdAt + PLAN_PROPOSAL_REQUEST_MAX_AGE_MS);
+            expect(consumePlanProposalReviewRequest(store)).toBeNull();
+            expect(store.get(planProposalReviewRequestAtom)).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
