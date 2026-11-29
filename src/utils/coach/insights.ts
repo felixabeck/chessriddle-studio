@@ -11,18 +11,18 @@ import {
 } from "./reviewDocuments";
 
 export type InsightsWindow = "last30" | "last100" | "last12Months";
-export type InsightsTimeClassFilter = "all" | ReviewTimeClass;
 export type InsightsSideFilter = "all" | Color;
 
 export interface InsightsFilters {
     window: InsightsWindow;
-    timeClass: InsightsTimeClassFilter;
+    /** Time controls a game must have one of; empty means every game, with or without one. */
+    timeClasses: readonly ReviewTimeClass[];
     side: InsightsSideFilter;
 }
 
 export const DEFAULT_INSIGHTS_FILTERS: InsightsFilters = {
     window: "last30",
-    timeClass: "all",
+    timeClasses: [],
     side: "all",
 };
 
@@ -40,9 +40,18 @@ export interface RepertoireDeparture {
     count: number;
 }
 
+export interface AccuracyTrendPoint {
+    /** Mean accuracy of the point's games. */
+    accuracy: number;
+    gameCount: number;
+    /** Oldest and newest `YYYYMMDD` date among the point's games; null when none is dated. */
+    firstDateKey: string | null;
+    lastDateKey: string | null;
+}
+
 export interface AccuracyTrend {
-    /** Mean accuracy per point, oldest first. */
-    points: number[];
+    /** One entry per point, oldest first. */
+    points: AccuracyTrendPoint[];
     /** Whether a point averages several consecutive games rather than standing for one game. */
     averaged: boolean;
 }
@@ -126,14 +135,14 @@ export function buildInsightsWindowQuery(
     now: Date = new Date(),
     rulesVersion: number = REVIEW_RULES_VERSION,
 ): ReviewedWindowQuery {
-    const timeClass = filters.timeClass === "all" ? null : filters.timeClass;
+    const timeClasses = [...filters.timeClasses];
     const userSide = filters.side === "all" ? null : filters.side;
 
     if (filters.window === "last30") {
         return {
             rulesVersion,
             mode: { kind: "count", count: 30 },
-            timeClass,
+            timeClasses,
             userSide,
         };
     }
@@ -141,7 +150,7 @@ export function buildInsightsWindowQuery(
         return {
             rulesVersion,
             mode: { kind: "count", count: 100 },
-            timeClass,
+            timeClasses,
             userSide,
         };
     }
@@ -153,9 +162,44 @@ export function buildInsightsWindowQuery(
             startDateKey: bounds.previousStartKey,
             endDateKey: bounds.currentEndKey,
         },
-        timeClass,
+        timeClasses,
         userSide,
     };
+}
+
+/** Steps, in percentage points, the trend's value lines may be apart; 5 is the finest. */
+const ACCURACY_SCALE_STEPS = [5, 10, 20, 25, 50] as const;
+
+export interface AccuracyScale {
+    low: number;
+    high: number;
+    /** Labelled value lines from `low` to `high`, two or three of them. */
+    lines: number[];
+}
+
+/**
+ * Value range for the accuracy trend: round percentage lines around the data, at most two steps
+ * apart, so a point's height can be read from the labels. The finest step is 5 percentage points,
+ * so differences of a point or two never fill the plot's whole height.
+ */
+export function computeAccuracyScale(values: readonly number[]): AccuracyScale {
+    const lowest = Math.min(...values);
+    const highest = Math.max(...values);
+    for (const step of ACCURACY_SCALE_STEPS) {
+        let low = Math.floor(lowest / step) * step;
+        let high = Math.ceil(highest / step) * step;
+        if (low === high) {
+            if (high + step <= 100) high += step;
+            else low -= step;
+        }
+        if ((high - low) / step <= 2) {
+            const lines: number[] = [];
+            for (let line = low; line <= high; line += step) lines.push(line);
+            return { low, high, lines };
+        }
+    }
+    // Unreachable for values within 0..100: a 50-point step spans them in two steps.
+    return { low: 0, high: 100, lines: [0, 50, 100] };
 }
 
 function meanOrNull(sum: number, count: number): number | null {
@@ -169,21 +213,30 @@ function meanOrNull(sum: number, count: number): number | null {
  * shows the direction instead of the game-to-game scatter.
  */
 function computeAccuracyTrend(summaries: readonly ReviewedGameSummaryDocument[]): AccuracyTrend {
-    const oldestFirst: number[] = [];
+    const oldestFirst: { accuracy: number; dateKey: string | null }[] = [];
     for (const summary of summaries) {
-        if (summary.accuracy !== null) oldestFirst.push(summary.accuracy);
+        if (summary.accuracy !== null) {
+            oldestFirst.push({ accuracy: summary.accuracy, dateKey: summary.dateKey });
+        }
     }
     oldestFirst.reverse();
 
     const gameCount = oldestFirst.length;
     const pointCount = Math.min(gameCount, MAX_ACCURACY_TREND_POINTS);
-    const points: number[] = [];
+    const points: AccuracyTrendPoint[] = [];
     for (let point = 0; point < pointCount; point += 1) {
         const run = oldestFirst.slice(
             Math.floor((point * gameCount) / pointCount),
             Math.floor(((point + 1) * gameCount) / pointCount),
         );
-        points.push(run.reduce((sum, value) => sum + value, 0) / run.length);
+        // Compared as strings: `YYYYMMDD` keys sort like the dates they name.
+        const dateKeys = run.flatMap((game) => (game.dateKey ? [game.dateKey] : [])).sort();
+        points.push({
+            accuracy: run.reduce((sum, game) => sum + game.accuracy, 0) / run.length,
+            gameCount: run.length,
+            firstDateKey: dateKeys[0] ?? null,
+            lastDateKey: dateKeys[dateKeys.length - 1] ?? null,
+        });
     }
     return { points, averaged: gameCount > pointCount };
 }
@@ -316,7 +369,10 @@ export function computeCoachInsights(params: {
     const { summaries, filters, cut, now = new Date() } = params;
 
     const matching = summaries.filter((summary) => {
-        if (filters.timeClass !== "all" && summary.timeClass !== filters.timeClass) {
+        if (
+            filters.timeClasses.length > 0 &&
+            (summary.timeClass === null || !filters.timeClasses.includes(summary.timeClass))
+        ) {
             return false;
         }
         if (filters.side !== "all" && summary.userSide !== filters.side) {

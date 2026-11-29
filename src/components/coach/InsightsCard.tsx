@@ -1,20 +1,34 @@
-import { Alert, Button, Card, Group, Paper, Stack, Text, Title } from "@mantine/core";
+import {
+  Alert,
+  Button,
+  Card,
+  CheckIcon,
+  Combobox,
+  Group,
+  InputBase,
+  Paper,
+  Stack,
+  Text,
+  Title,
+  useCombobox,
+} from "@mantine/core";
 import type { TFunction } from "i18next";
 import { AlertCircle } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import SettingsSelect from "@/components/settings/SettingsSelect";
+import inputClasses from "@/styles/Input.module.css";
 import type { GamePhase } from "@/utils/chess";
 import {
   type CoachInsightsResult,
   computeMetricDelta,
   type InsightsFilters,
   type InsightsSideFilter,
-  type InsightsTimeClassFilter,
   type InsightsWindow,
   type InsightsWindowMetrics,
 } from "@/utils/coach/insights";
 import { MISTAKE_KINDS } from "@/utils/gameReview";
+import type { ReviewTimeClass } from "@/utils/timeControl";
 import classes from "./CoachPage.module.css";
 import { formatCoachMistakeKind } from "./coachPageState";
 import marks from "./InsightsCard.module.css";
@@ -429,6 +443,97 @@ function InsightsMetrics({
   );
 }
 
+/** Value of the list's first option, "All", which clears the ticked time controls. */
+const ALL_TIME_CLASSES = "\0all";
+
+/**
+ * The Time control filter: any combination of time controls, none ticked meaning all. It is built
+ * the way Mantine Select builds itself (a read-only input trigger with button keys), so it looks,
+ * opens and answers keys like the Window and Color drop-downs beside it, but its list stays open
+ * while options are ticked and starts with "All". Ticked options carry `aria-checked`, because
+ * Mantine moves `aria-selected` along with the keyboard highlight.
+ */
+function TimeClassFilter({
+  label,
+  allLabel,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  allLabel: string;
+  /** In display order. */
+  options: readonly { value: ReviewTimeClass; label: string }[];
+  value: readonly ReviewTimeClass[];
+  onChange: (next: ReviewTimeClass[]) => void;
+}) {
+  const combobox = useCombobox({
+    onDropdownClose: () => combobox.resetSelectedOption(),
+    onDropdownOpen: () => combobox.updateSelectedOptionIndex("active"),
+  });
+
+  // Ticked options are named and reported in display order, whatever order they were ticked in.
+  const ticked = options.filter((option) => value.includes(option.value));
+  const summary = ticked.length === 0 ? allLabel : ticked.map((option) => option.label).join(", ");
+  const isTimeClass = (submitted: string): submitted is ReviewTimeClass =>
+    options.some((option) => option.value === submitted);
+
+  return (
+    <Combobox
+      store={combobox}
+      onOptionSubmit={(submitted) => {
+        if (!isTimeClass(submitted)) {
+          onChange([]);
+          return;
+        }
+        const next = value.includes(submitted)
+          ? value.filter((entry) => entry !== submitted)
+          : [...value, submitted];
+        onChange(
+          options.filter((option) => next.includes(option.value)).map((option) => option.value),
+        );
+      }}
+    >
+      <Combobox.Target targetType="button" autoComplete="off">
+        <InputBase
+          readOnly
+          pointer
+          aria-label={label}
+          title={summary}
+          value={summary}
+          classNames={{ input: inputClasses.trigger }}
+          rightSection={<Combobox.Chevron />}
+          rightSectionPointerEvents="none"
+          onClick={() => combobox.toggleDropdown()}
+          // Options keep the focus on the input while clicked, so blurring means leaving the filter.
+          onBlur={() => combobox.closeDropdown()}
+        />
+      </Combobox.Target>
+      <Combobox.Dropdown>
+        <Combobox.Options aria-label={label} aria-multiselectable>
+          {[{ value: ALL_TIME_CLASSES, label: allLabel }, ...options].map((option) => {
+            const checked = isTimeClass(option.value)
+              ? value.includes(option.value)
+              : ticked.length === 0;
+            return (
+              <Combobox.Option
+                key={option.value}
+                value={option.value}
+                active={checked}
+                aria-checked={checked}
+                className={Combobox.classes.optionsDropdownOption}
+              >
+                {checked && <CheckIcon className={Combobox.classes.optionsDropdownCheckIcon} />}
+                <span>{option.label}</span>
+              </Combobox.Option>
+            );
+          })}
+        </Combobox.Options>
+      </Combobox.Dropdown>
+    </Combobox>
+  );
+}
+
 export function InsightsCard({
   filters,
   onChangeFilters,
@@ -445,8 +550,7 @@ export function InsightsCard({
     { value: "last12Months", label: t("Coach.Filters.Window.Last12Months") },
   ];
 
-  const timeClassOptions: { value: InsightsTimeClassFilter; label: string }[] = [
-    { value: "all", label: t("Coach.Filters.TimeClass.All") },
+  const timeClassOptions: { value: ReviewTimeClass; label: string }[] = [
     { value: "classical", label: t("Coach.Filters.TimeClass.Classical") },
     { value: "rapid", label: t("Coach.Filters.TimeClass.Rapid") },
     { value: "blitz", label: t("Coach.Filters.TimeClass.Blitz") },
@@ -496,22 +600,12 @@ export function InsightsCard({
             <Text size="xs" fw={500} c="dimmed">
               {t("Coach.Filters.TimeClassLabel")}
             </Text>
-            <SettingsSelect
-              aria-label={t("Coach.Filters.TimeClassLabel")}
-              allowDeselect={false}
-              data={timeClassOptions}
-              value={filters.timeClass}
-              onChange={(val) => {
-                if (
-                  val === "all" ||
-                  val === "classical" ||
-                  val === "rapid" ||
-                  val === "blitz" ||
-                  val === "bullet"
-                ) {
-                  onChangeFilters({ ...filters, timeClass: val });
-                }
-              }}
+            <TimeClassFilter
+              label={t("Coach.Filters.TimeClassLabel")}
+              allLabel={t("Coach.Filters.TimeClass.All")}
+              options={timeClassOptions}
+              value={filters.timeClasses}
+              onChange={(timeClasses) => onChangeFilters({ ...filters, timeClasses })}
             />
           </Stack>
 

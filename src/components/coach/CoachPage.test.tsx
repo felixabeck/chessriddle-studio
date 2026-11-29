@@ -90,6 +90,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, unknown>) =>
       params ? `${key}:${JSON.stringify(params)}` : key,
+    i18n: { language: "en-US" },
   }),
 }));
 
@@ -1155,6 +1156,37 @@ describe("CoachPage states (O9)", () => {
 
     expect(store.get(coachInsightsFiltersAtom).side).toBe("black");
 
+    // Tick Classical and Rapid in the Time control filter: the list stays open between ticks,
+    // the trigger names both, and the native query receives the combination.
+    const timeTrigger = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Coach.Filters.TimeClassLabel"]',
+    )!;
+    expect(timeTrigger.value).toBe("Coach.Filters.TimeClass.All");
+    await act(async () => {
+      timeTrigger.click();
+    });
+    const timeOption = (label: string) =>
+      [...document.querySelectorAll('[role="option"]')].find(
+        (el) => el.textContent === label,
+      ) as HTMLElement;
+    mocks.reviewCacheQueryReviewedWindow.mockClear();
+    await act(async () => {
+      timeOption("Coach.Filters.TimeClass.Rapid").click();
+    });
+    await act(async () => {
+      timeOption("Coach.Filters.TimeClass.Classical").click();
+    });
+    await act(async () => {});
+    expect(store.get(coachInsightsFiltersAtom).timeClasses).toEqual(["classical", "rapid"]);
+    expect(timeTrigger.value).toBe(
+      "Coach.Filters.TimeClass.Classical, Coach.Filters.TimeClass.Rapid",
+    );
+    expect(mocks.reviewCacheQueryReviewedWindow).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeClasses: ["classical", "rapid"], userSide: "black" }),
+    );
+    expect(timeOption("Coach.Filters.TimeClass.Rapid").getAttribute("aria-checked")).toBe("true");
+    expect(timeOption("Coach.Filters.TimeClass.All").getAttribute("aria-checked")).toBe("false");
+
     // Survives unmount/remount without persisting to storage
     const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
     await act(async () => root.unmount());
@@ -1163,7 +1195,7 @@ describe("CoachPage states (O9)", () => {
 
     await renderCoach(store);
     expect(mocks.reviewCacheQueryReviewedWindow).toHaveBeenCalledWith(
-      expect.objectContaining({ userSide: "black" }),
+      expect.objectContaining({ userSide: "black", timeClasses: ["classical", "rapid"] }),
     );
     expect(setItemSpy).not.toHaveBeenCalled();
     setItemSpy.mockRestore();

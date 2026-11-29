@@ -45,6 +45,34 @@ export function formatCoachMistakeKind(t: TFunction, kind: MistakeKind | "other"
     return formatMistakeKind(t, kind);
 }
 
+/**
+ * A calendar date given as `YYYY-MM-DD` or `YYYYMMDD`, formatted in the interface language as a
+ * medium date. A review date key marks an unknown month or day as `00` (`computeReviewDateKey`):
+ * an unknown day prints the month and year, an unknown month the year alone. The date is read and
+ * printed in UTC, so no time zone can move it by a day. Anything else, or a language `Intl`
+ * rejects, comes back unchanged.
+ */
+export function formatCalendarDate(date: string, locale: string | undefined): string {
+    const match = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(date);
+    if (!match) return date;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const options: Intl.DateTimeFormatOptions =
+        month === 0
+            ? { year: "numeric" }
+            : day === 0
+              ? { year: "numeric", month: "short" }
+              : { dateStyle: "medium" };
+    try {
+        return new Intl.DateTimeFormat(locale || undefined, { ...options, timeZone: "UTC" }).format(
+            new Date(Date.UTC(year, Math.max(month, 1) - 1, Math.max(day, 1))),
+        );
+    } catch {
+        return date;
+    }
+}
+
 /** Readable translated name for a review time class. */
 export function formatReviewTimeClass(t: TFunction, timeClass: ReviewTimeClass): string {
     switch (timeClass) {

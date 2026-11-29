@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
     buildInsightsWindowQuery,
     computeCoachInsights,
+    computeAccuracyScale,
     computeMetricDelta,
     computeTwelveMonthBounds,
     DEFAULT_INSIGHTS_FILTERS,
@@ -53,24 +54,24 @@ describe("buildInsightsWindowQuery & computeTwelveMonthBounds", () => {
     test("builds Count(30), Count(100), and DateRange(24 months) queries with filters", () => {
         const now = new Date(2026, 10, 28); // 2026-11-28
         expect(
-            buildInsightsWindowQuery({ window: "last30", timeClass: "all", side: "all" }, now, 1),
+            buildInsightsWindowQuery({ window: "last30", timeClasses: [], side: "all" }, now, 1),
         ).toEqual({
             rulesVersion: 1,
             mode: { kind: "count", count: 30 },
-            timeClass: null,
+            timeClasses: [],
             userSide: null,
         });
 
         expect(
             buildInsightsWindowQuery(
-                { window: "last100", timeClass: "rapid", side: "black" },
+                { window: "last100", timeClasses: ["rapid"], side: "black" },
                 now,
                 2,
             ),
         ).toEqual({
             rulesVersion: 2,
             mode: { kind: "count", count: 100 },
-            timeClass: "rapid",
+            timeClasses: ["rapid"],
             userSide: "black",
         });
 
@@ -84,7 +85,7 @@ describe("buildInsightsWindowQuery & computeTwelveMonthBounds", () => {
 
         expect(
             buildInsightsWindowQuery(
-                { window: "last12Months", timeClass: "classical", side: "white" },
+                { window: "last12Months", timeClasses: ["classical"], side: "white" },
                 now,
                 1,
             ),
@@ -95,7 +96,7 @@ describe("buildInsightsWindowQuery & computeTwelveMonthBounds", () => {
                 startDateKey: "20241128",
                 endDateKey: "20261128",
             },
-            timeClass: "classical",
+            timeClasses: ["classical"],
             userSide: "white",
         });
     });
@@ -130,14 +131,14 @@ describe("computeCoachInsights", () => {
 
         const allResult = computeCoachInsights({
             summaries,
-            filters: { window: "last30", timeClass: "all", side: "all" },
+            filters: { window: "last30", timeClasses: [], side: "all" },
             cut: false,
         });
         expect(allResult.current?.gameCount).toBe(15);
 
         const blitzOnly = computeCoachInsights({
             summaries,
-            filters: { window: "last30", timeClass: "blitz", side: "all" },
+            filters: { window: "last30", timeClasses: ["blitz"], side: "all" },
             cut: false,
         });
         expect(blitzOnly.current?.gameCount).toBe(5);
@@ -145,7 +146,7 @@ describe("computeCoachInsights", () => {
 
         const blackOnly = computeCoachInsights({
             summaries,
-            filters: { window: "last30", timeClass: "all", side: "black" },
+            filters: { window: "last30", timeClasses: [], side: "black" },
             cut: false,
         });
         expect(blackOnly.current?.gameCount).toBe(5);
@@ -153,11 +154,49 @@ describe("computeCoachInsights", () => {
 
         const classicalOnly = computeCoachInsights({
             summaries,
-            filters: { window: "last30", timeClass: "classical", side: "all" },
+            filters: { window: "last30", timeClasses: ["classical"], side: "all" },
             cut: false,
         });
         expect(classicalOnly.hasEnoughGames).toBe(false);
         expect(classicalOnly.currentGameCount).toBe(0);
+
+        // A combination keeps games of any ticked class and still leaves out unclassified ones.
+        const blitzOrRapid = computeCoachInsights({
+            summaries,
+            filters: { window: "last30", timeClasses: ["blitz", "rapid"], side: "all" },
+            cut: false,
+        });
+        expect(blitzOrRapid.current?.gameCount).toBe(10);
+        expect(blitzOrRapid.current?.accuracy).toBeCloseTo(78, 5);
+
+        const everyClass = computeCoachInsights({
+            summaries,
+            filters: {
+                window: "last30",
+                timeClasses: ["bullet", "blitz", "rapid", "classical"],
+                side: "all",
+            },
+            cut: false,
+        });
+        expect(everyClass.current?.gameCount).toBe(10);
+    });
+
+    test("last N counts only games of the ticked time controls", () => {
+        // Newest first: rapid, blitz, rapid, blitz, ... so every other game is rapid.
+        const summaries = Array.from({ length: 80 }, (_, i) =>
+            makeSummary({
+                timeClass: i % 2 === 0 ? "rapid" : "blitz",
+                accuracy: i % 2 === 0 ? 70 : 90,
+            }),
+        );
+        const result = computeCoachInsights({
+            summaries,
+            filters: { window: "last30", timeClasses: ["rapid"], side: "all" },
+            cut: false,
+        });
+        expect(result.currentGameCount).toBe(30);
+        expect(result.previousGameCount).toBe(10);
+        expect(result.current?.accuracy).toBeCloseTo(70, 5);
     });
 
     test("computes accuracy, mistakes by kind and phase, time trouble shares, and top 5 repertoire departures", () => {
@@ -262,10 +301,13 @@ describe("computeCoachInsights", () => {
             cut: false,
         });
 
-        expect(result.current?.accuracyTrend).toEqual({
-            points: [50, 60, 70, 80, 90],
-            averaged: false,
-        });
+        expect(result.current?.accuracyTrend.averaged).toBe(false);
+        expect(result.current?.accuracyTrend.points.map((point) => point.accuracy)).toEqual([
+            50, 60, 70, 80, 90,
+        ]);
+        expect(result.current?.accuracyTrend.points.map((point) => point.gameCount)).toEqual([
+            1, 1, 1, 1, 1,
+        ]);
     });
 
     test("accuracy trend averages runs of consecutive games once a window exceeds the point limit", () => {
@@ -281,13 +323,71 @@ describe("computeCoachInsights", () => {
         expect(trend.averaged).toBe(true);
         expect(trend.points).toHaveLength(MAX_ACCURACY_TREND_POINTS);
         // Oldest run is games 0 and 1, the next one games 2, 3 and 4, the newest games 22 to 24.
-        expect(trend.points[0]).toBeCloseTo(0.5, 5);
-        expect(trend.points[1]).toBeCloseTo(3, 5);
-        expect(trend.points.at(-1)).toBeCloseTo(23, 5);
-        // The run sizes add up to every game: the weighted mean of the points is the plain mean.
+        expect(trend.points[0].accuracy).toBeCloseTo(0.5, 5);
+        expect(trend.points[1].accuracy).toBeCloseTo(3, 5);
+        expect(trend.points.at(-1)?.accuracy).toBeCloseTo(23, 5);
+        // Each point names how many games it averages; together they are every game.
         const sizes = [2, 3, 2, 3, 2, 3, 2, 3, 2, 3];
-        const total = trend.points.reduce((sum, point, i) => sum + point * sizes[i], 0);
+        expect(trend.points.map((point) => point.gameCount)).toEqual(sizes);
+        const total = trend.points.reduce(
+            (sum, point) => sum + point.accuracy * point.gameCount,
+            0,
+        );
         expect(total / 25).toBeCloseTo(12, 5);
+    });
+
+    test("accuracy trend points carry the oldest and newest date of their games", () => {
+        // 12 games newest first, one per day from 2026-11-12 back to 2026-11-02; the oldest game
+        // has no date. Ten points over 12 games: runs start at games 0, 1, 2, 3, 4, 6, 7, 8, 9, 10.
+        const summaries = Array.from({ length: 12 }, (_, i) =>
+            makeSummary({ dateKey: i === 11 ? null : `202611${String(12 - i).padStart(2, "0")}` }),
+        );
+        const points = computeCoachInsights({
+            summaries,
+            filters: DEFAULT_INSIGHTS_FILTERS,
+            cut: false,
+        }).current!.accuracyTrend.points;
+
+        expect(points).toHaveLength(MAX_ACCURACY_TREND_POINTS);
+        // The oldest point is the undated game alone.
+        expect(points[0]).toMatchObject({ gameCount: 1, firstDateKey: null, lastDateKey: null });
+        expect(points[1]).toMatchObject({
+            gameCount: 1,
+            firstDateKey: "20261102",
+            lastDateKey: "20261102",
+        });
+        expect(points[4]).toMatchObject({
+            gameCount: 2,
+            firstDateKey: "20261105",
+            lastDateKey: "20261106",
+        });
+        expect(points.at(-1)).toMatchObject({
+            gameCount: 2,
+            firstDateKey: "20261111",
+            lastDateKey: "20261112",
+        });
+
+        // Within a point, the dates are ordered whatever order its games arrived in.
+        const wide = computeCoachInsights({
+            summaries: Array.from({ length: 20 }, (_, i) =>
+                makeSummary({
+                    dateKey: `202611${String(i % 2 === 0 ? 20 - i : i).padStart(2, "0")}`,
+                }),
+            ),
+            filters: DEFAULT_INSIGHTS_FILTERS,
+            cut: false,
+        }).current!.accuracyTrend.points;
+        for (const point of wide) {
+            expect(point.gameCount).toBe(2);
+            expect(point.firstDateKey! <= point.lastDateKey!).toBe(true);
+        }
+
+        const undated = computeCoachInsights({
+            summaries: Array.from({ length: 5 }, () => makeSummary({ dateKey: null })),
+            filters: DEFAULT_INSIGHTS_FILTERS,
+            cut: false,
+        }).current!.accuracyTrend.points;
+        expect(undated[0]).toMatchObject({ firstDateKey: null, lastDateKey: null });
     });
 
     test("handles games without clocks by returning null time-trouble shares", () => {
@@ -313,7 +413,7 @@ describe("computeCoachInsights", () => {
 
         const withComparison = computeCoachInsights({
             summaries: [...currentGames, ...prevGamesFull],
-            filters: { window: "last30", timeClass: "all", side: "all" },
+            filters: { window: "last30", timeClasses: [], side: "all" },
             cut: false,
         });
         expect(withComparison.showComparison).toBe(true);
@@ -327,7 +427,7 @@ describe("computeCoachInsights", () => {
 
         const cutResult = computeCoachInsights({
             summaries: [...currentGames, ...prevGamesFull],
-            filters: { window: "last30", timeClass: "all", side: "all" },
+            filters: { window: "last30", timeClasses: [], side: "all" },
             cut: true,
         });
         expect(cutResult.showComparison).toBe(false);
@@ -341,7 +441,7 @@ describe("computeCoachInsights", () => {
 
         const shortPrev = computeCoachInsights({
             summaries: [...currentGames, ...prevGamesShort],
-            filters: { window: "last30", timeClass: "all", side: "all" },
+            filters: { window: "last30", timeClasses: [], side: "all" },
             cut: false,
         });
         expect(shortPrev.showComparison).toBe(false);
@@ -360,7 +460,7 @@ describe("computeCoachInsights", () => {
 
         const result = computeCoachInsights({
             summaries: [...currentDated, ...previousDated, ...tooOld, ...undated],
-            filters: { window: "last12Months", timeClass: "all", side: "all" },
+            filters: { window: "last12Months", timeClasses: [], side: "all" },
             cut: false,
             now,
         });
@@ -371,5 +471,38 @@ describe("computeCoachInsights", () => {
         expect(result.previous?.gameCount).toBe(10);
         expect(result.current?.accuracy).toBeCloseTo(84, 5);
         expect(result.previous?.accuracy).toBeCloseTo(79, 5);
+    });
+});
+
+describe("computeAccuracyScale", () => {
+    test("puts two or three round lines around the data, at least 5 points apart", () => {
+        expect(computeAccuracyScale([74, 78])).toEqual({ low: 70, high: 80, lines: [70, 75, 80] });
+        expect(computeAccuracyScale([72, 81])).toEqual({ low: 70, high: 90, lines: [70, 80, 90] });
+        // A difference of under a point does not fill the plot.
+        expect(computeAccuracyScale([75.2, 75.6])).toEqual({ low: 75, high: 80, lines: [75, 80] });
+        expect(computeAccuracyScale([40, 75])).toEqual({ low: 40, high: 80, lines: [40, 60, 80] });
+        expect(computeAccuracyScale([30, 72])).toEqual({ low: 25, high: 75, lines: [25, 50, 75] });
+        expect(computeAccuracyScale([40, 95])).toEqual({ low: 0, high: 100, lines: [0, 50, 100] });
+    });
+
+    test("widens a flat line by one step, downwards at the top of the scale", () => {
+        expect(computeAccuracyScale([80, 80])).toEqual({ low: 80, high: 85, lines: [80, 85] });
+        expect(computeAccuracyScale([100, 100])).toEqual({ low: 95, high: 100, lines: [95, 100] });
+        expect(computeAccuracyScale([0, 0])).toEqual({ low: 0, high: 5, lines: [0, 5] });
+    });
+
+    test("every value lies within the scale", () => {
+        for (const values of [
+            [12.3, 97.8],
+            [55, 56, 61],
+            [99.9, 0.1],
+            [33, 34],
+        ]) {
+            const { low, high } = computeAccuracyScale(values);
+            for (const value of values) {
+                expect(value).toBeGreaterThanOrEqual(low);
+                expect(value).toBeLessThanOrEqual(high);
+            }
+        }
     });
 });

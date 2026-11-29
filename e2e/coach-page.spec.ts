@@ -235,10 +235,18 @@ test("Coach page renders all four cards, shows truthful review status, preserves
     await page.getByRole("heading", { name: "Insights", exact: true }).scrollIntoViewIfNeeded();
 
     // Drive filter selects, navigate away to Library and back to Coach, and verify choices survive.
+    // Time control takes any combination: the list stays open while options are ticked.
     const timeControlSelect = page.getByRole("textbox", { name: "Time control", exact: true });
+    await expect(timeControlSelect).toHaveValue("All");
     await timeControlSelect.click();
     await page.getByRole("option", { name: "Rapid", exact: true }).click();
-    await expect(timeControlSelect).toHaveValue("Rapid");
+    await page.getByRole("option", { name: "Classical", exact: true }).click();
+    await expect(page.getByRole("option", { name: "All", exact: true })).toHaveAttribute(
+        "aria-checked",
+        "false",
+    );
+    await page.keyboard.press("Escape");
+    await expect(timeControlSelect).toHaveValue("Classical, Rapid");
 
     const colorSelect = page.getByRole("textbox", { name: "Color", exact: true });
     await colorSelect.click();
@@ -252,9 +260,147 @@ test("Coach page renders all four cards, shows truthful review status, preserves
     await coachLink.click();
     await expect(page).toHaveURL(/\/coach$/);
     await expect(page.getByRole("textbox", { name: "Time control", exact: true })).toHaveValue(
-        "Rapid",
+        "Classical, Rapid",
     );
     await expect(page.getByRole("textbox", { name: "Color", exact: true })).toHaveValue("White");
+});
+
+test("Coach Insights trend shows a point's values on hover and by keyboard, and Time control takes a combination", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "own-games-identity",
+            JSON.stringify({
+                names: ["Felix"],
+                sources: [{ kind: "database", fileName: "my-games.db3" }],
+            }),
+        );
+    });
+    // Newest first by date, the order the native query returns, so the time axis and the points'
+    // dates read as they do with real data.
+    const rows = sampleReviewedRows().sort(
+        (a, b) => Number(JSON.parse(b.document).dateKey) - Number(JSON.parse(a.document).dateKey),
+    );
+    await mockScenario({
+        commands: {
+            review_cache_query_reviewed_window: { result: { rows, cut: false } },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("navigation").getByRole("link", { name: "Coach", exact: true }).click();
+    await expect(page.getByTestId("coach-insights-metrics")).toBeVisible();
+
+    const trend = page.getByTestId("coach-insights-trend");
+    await trend.scrollIntoViewIfNeeded();
+    const tip = page.getByTestId("coach-insights-trend-tip");
+    await expect(tip).toHaveCount(0);
+
+    if (testInfo.project.name === "coach-page-dark") {
+        const headlineSection = page
+            .getByTestId("coach-insights-metrics")
+            .locator("section")
+            .first();
+        await headlineSection.scrollIntoViewIfNeeded();
+        await waitForTransitionsSettled(page);
+        await expect(headlineSection).toHaveScreenshot("coach-insights-trend-axes.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+
+    // Keyboard: focusing the plot shows the newest point; ArrowLeft moves one point back.
+    const plotGroup = trend.getByRole("group");
+    // Settle the pointer and any tooltip it opened, so Axe never measures a half-faded one.
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await plotGroup.focus();
+    await expect(tip).toBeVisible();
+    await expect(tip).toContainText("3 games");
+    await expect(tip).toContainText("Nov 28, 2026");
+    await assertAccessible();
+    await page.keyboard.press("Home");
+    await expect(tip).toContainText("Nov 4, 2026");
+    await page.keyboard.press("ArrowRight");
+    await expect(tip).not.toContainText("Nov 4, 2026");
+    await expect(tip).toContainText("3 games");
+    await plotGroup.blur();
+    await expect(tip).toHaveCount(0);
+
+    // Every point is also in a text list, oldest first.
+    await expect(trend.locator("ol > li")).toHaveCount(10);
+
+    // Pointer: hovering the plot shows the nearest point with its accuracy, games and dates.
+    // The section is scrolled into view first, so its screenshot does not scroll it away from
+    // under the pointer.
+    const headline = page.getByTestId("coach-insights-metrics").locator("section").first();
+    await headline.scrollIntoViewIfNeeded();
+    const plot = page.getByTestId("coach-insights-trend-plot");
+    const box = await plot.boundingBox();
+    if (!box) throw new Error("trend plot has no box");
+    await page.mouse.move(box.x + box.width * 0.45, box.y + box.height / 2);
+    await expect(tip).toBeVisible();
+    await expect(tip).toContainText(/\d+\.\d%/);
+    await expect(tip).toContainText("games");
+    await expect(tip).toContainText("2026");
+    await assertNoHorizontalOverflow();
+    await waitForTransitionsSettled(page);
+    if (testInfo.project.name === "coach-page") {
+        await expect(
+            page.getByTestId("coach-insights-metrics").locator("section").first(),
+        ).toHaveScreenshot("coach-insights-trend-hover.png", {
+            // Without the card stylesheet: it unclamps the page scroller, which moves the plot
+            // away from under the pointer and ends the hover. The section fits the viewport.
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+    await page.mouse.move(5, 5);
+    await expect(tip).toHaveCount(0);
+
+    // Time control: tick Classical and Rapid, then read the combination in the closed trigger.
+    const timeControl = page.getByRole("textbox", { name: "Time control", exact: true });
+    await timeControl.click();
+    await page.getByRole("option", { name: "Classical", exact: true }).click();
+    await page.getByRole("option", { name: "Rapid", exact: true }).click();
+    await expect(page.getByRole("option", { name: "Classical", exact: true })).toHaveAttribute(
+        "aria-checked",
+        "true",
+    );
+    await expect(timeControl).toHaveValue("Classical, Rapid");
+    await assertAccessible();
+    // 22 of the 42 sample games are classical or rapid, and all of them fit the last 30.
+    await expect(page.getByTestId("coach-insights-metrics")).toContainText(
+        "Based on 22 reviewed games",
+    );
+    await assertNoHorizontalOverflow();
+    await waitForTransitionsSettled(page);
+    if (testInfo.project.name === "coach-page") {
+        await expect(page).toHaveScreenshot("coach-insights-timecontrol-combination.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+
+    // Keyboard on the closed trigger: Escape closes, ArrowDown reopens on the first ticked option
+    // (Classical), and Enter unticks it.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await timeControl.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(timeControl).toHaveValue("Rapid");
+    await expect(page.getByTestId("coach-insights-metrics")).toContainText(
+        "Based on 11 reviewed games",
+    );
 });
 
 test("Coach page shows reviewing status with players, date, progress, and header activity mark", async ({

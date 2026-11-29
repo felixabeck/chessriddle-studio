@@ -223,7 +223,9 @@ pub(crate) enum ReviewedWindowMode {
 pub(crate) struct ReviewedWindowQuery {
     pub(crate) rules_version: u32,
     pub(crate) mode: ReviewedWindowMode,
-    pub(crate) time_class: Option<ReviewTimeClass>,
+    /// Time classes a row must have one of; empty matches every row, including rows without a
+    /// time class. Repeated entries are harmless.
+    pub(crate) time_classes: Vec<ReviewTimeClass>,
     pub(crate) user_side: Option<ReviewUserSide>,
 }
 
@@ -795,7 +797,16 @@ impl ReviewCache {
         self.run_db("query_reviewed_window", move |open, bounds, cancel| {
             let effective_limit = limit.min(bounds.max_window_rows);
             let fetch_limit = effective_limit.saturating_add(1) as i64;
-            let tc = query.time_class.map(ReviewTimeClass::as_str);
+            // One slot per class, in a fixed order, so the statement stays static and a repeated
+            // or reordered list selects the same rows. All slots NULL means no filter.
+            let tc = [
+                ReviewTimeClass::Bullet,
+                ReviewTimeClass::Blitz,
+                ReviewTimeClass::Rapid,
+                ReviewTimeClass::Classical,
+            ]
+            .map(|class| query.time_classes.contains(&class).then_some(class.as_str()));
+            let tc_filtered = tc.iter().any(Option::is_some);
             let side = query.user_side.map(ReviewUserSide::as_str);
 
             let (start_date, end_date) = match &query.mode {
@@ -812,16 +823,20 @@ impl ReviewCache {
                  WHERE State = 'reviewed' \
                    AND RulesVersion = ?1 \
                    AND UnseenPasses = 0 \
-                   AND (?2 IS NULL OR TimeClass = ?2) \
-                   AND (?3 IS NULL OR UserSide = ?3) \
-                   AND (?4 IS NULL OR (DateKey IS NOT NULL AND DateKey >= ?4 AND DateKey <= ?5)) \
+                   AND (?2 = 0 OR TimeClass IN (?3, ?4, ?5, ?6)) \
+                   AND (?7 IS NULL OR UserSide = ?7) \
+                   AND (?8 IS NULL OR (DateKey IS NOT NULL AND DateKey >= ?8 AND DateKey <= ?9)) \
                  ORDER BY (DateKey IS NULL) ASC, DateKey DESC, (GameTime IS NULL) ASC, GameTime DESC, SourceId ASC, ContentId ASC \
-                 LIMIT ?6",
+                 LIMIT ?10",
             )?;
             let mapped = stmt.query_map(
                 params![
                     query.rules_version,
-                    tc,
+                    tc_filtered,
+                    tc[0],
+                    tc[1],
+                    tc[2],
+                    tc[3],
                     side,
                     start_date,
                     end_date,
@@ -1741,7 +1756,7 @@ mod tests {
             .query_reviewed_window(ReviewedWindowQuery {
                 rules_version: 2,
                 mode: ReviewedWindowMode::Count { count: 10 },
-                time_class: None,
+                time_classes: Vec::new(),
                 user_side: None,
             })
             .await
@@ -1763,7 +1778,7 @@ mod tests {
             .query_reviewed_window(ReviewedWindowQuery {
                 rules_version: 2,
                 mode: ReviewedWindowMode::Count { count: 10 },
-                time_class: None,
+                time_classes: Vec::new(),
                 user_side: None,
             })
             .await
@@ -1792,7 +1807,7 @@ mod tests {
             cache.query_reviewed_window(ReviewedWindowQuery {
                 rules_version: 2,
                 mode: ReviewedWindowMode::Count { count: 10 },
-                time_class: None,
+                time_classes: Vec::new(),
                 user_side: None,
             })
         };
@@ -1882,7 +1897,7 @@ mod tests {
             .query_reviewed_window(ReviewedWindowQuery {
                 rules_version: 1,
                 mode: ReviewedWindowMode::Count { count: 10 },
-                time_class: None,
+                time_classes: Vec::new(),
                 user_side: None,
             })
             .await
@@ -1959,7 +1974,7 @@ mod tests {
             .query_reviewed_window(ReviewedWindowQuery {
                 rules_version: 1,
                 mode: ReviewedWindowMode::Count { count: 10 },
-                time_class: None,
+                time_classes: Vec::new(),
                 user_side: None,
             })
             .await
@@ -2091,7 +2106,7 @@ mod tests {
             .query_reviewed_window(ReviewedWindowQuery {
                 rules_version: 1,
                 mode: ReviewedWindowMode::Count { count: 2 },
-                time_class: None,
+                time_classes: Vec::new(),
                 user_side: None,
             })
             .await
@@ -2114,7 +2129,7 @@ mod tests {
             .query_reviewed_window(ReviewedWindowQuery {
                 rules_version: 1,
                 mode: ReviewedWindowMode::Count { count: 1 }, // 2 * 1 = 2 <= max_window_rows
-                time_class: Some(ReviewTimeClass::Blitz),
+                time_classes: vec![ReviewTimeClass::Blitz],
                 user_side: Some(ReviewUserSide::White),
             })
             .await
@@ -2134,7 +2149,7 @@ mod tests {
             .query_reviewed_window(ReviewedWindowQuery {
                 rules_version: 1,
                 mode: ReviewedWindowMode::Count { count: 2 },
-                time_class: Some(ReviewTimeClass::Blitz),
+                time_classes: vec![ReviewTimeClass::Blitz],
                 user_side: Some(ReviewUserSide::White),
             })
             .await
@@ -2157,7 +2172,7 @@ mod tests {
                     start_date_key: "20260101".into(),
                     end_date_key: "20261231".into(),
                 },
-                time_class: Some(ReviewTimeClass::Blitz),
+                time_classes: vec![ReviewTimeClass::Blitz],
                 user_side: Some(ReviewUserSide::White),
             })
             .await
@@ -2196,13 +2211,118 @@ mod tests {
                     start_date_key: "20260101".into(),
                     end_date_key: "20261231".into(),
                 },
-                time_class: None,
+                time_classes: Vec::new(),
                 user_side: None,
             })
             .await
             .unwrap();
         assert!(dated_cut.cut);
         assert_eq!(dated_cut.rows.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn window_query_filters_by_a_combination_of_time_classes_before_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        // Newest first: classical, blitz, rapid, bullet, no time class, rapid.
+        let rows = [
+            ("20261128", Some(ReviewTimeClass::Classical)),
+            ("20261127", Some(ReviewTimeClass::Blitz)),
+            ("20261126", Some(ReviewTimeClass::Rapid)),
+            ("20261125", Some(ReviewTimeClass::Bullet)),
+            ("20261124", None),
+            ("20261123", Some(ReviewTimeClass::Rapid)),
+        ];
+        for (index, (date_key, time_class)) in rows.iter().enumerate() {
+            cache
+                .put_game_summary(sample_summary(
+                    "s",
+                    hex_key_num(index + 1),
+                    GameSummaryState::Reviewed,
+                    1,
+                    Some(date_key),
+                    None,
+                    *time_class,
+                    Some(ReviewUserSide::White),
+                    index as u32 + 1,
+                    0,
+                ))
+                .await
+                .unwrap();
+        }
+        let query = |count: u32, time_classes: Vec<ReviewTimeClass>| {
+            let cache = Arc::clone(&cache);
+            async move {
+                cache
+                    .query_reviewed_window(ReviewedWindowQuery {
+                        rules_version: 1,
+                        mode: ReviewedWindowMode::Count { count },
+                        time_classes,
+                        user_side: None,
+                    })
+                    .await
+                    .unwrap()
+                    .rows
+                    .into_iter()
+                    .map(|row| row.content_id)
+                    .collect::<Vec<_>>()
+            }
+        };
+
+        // Count(1) asks for 2 rows: the newest two of classical or rapid, skipping the blitz
+        // game between them, so "last N" counts only games of the chosen time controls.
+        let classical_rapid = vec![hex_key_num(1), hex_key_num(3)];
+        assert_eq!(
+            query(1, vec![ReviewTimeClass::Classical, ReviewTimeClass::Rapid]).await,
+            classical_rapid
+        );
+        // Order and repetition do not change the selection.
+        assert_eq!(
+            query(
+                1,
+                vec![
+                    ReviewTimeClass::Rapid,
+                    ReviewTimeClass::Classical,
+                    ReviewTimeClass::Rapid
+                ]
+            )
+            .await,
+            classical_rapid
+        );
+        // One class behaves as the former single filter.
+        assert_eq!(
+            query(3, vec![ReviewTimeClass::Rapid]).await,
+            vec![hex_key_num(3), hex_key_num(6)]
+        );
+        // Empty means every row, including the one without a time class.
+        assert_eq!(
+            query(3, Vec::new()).await,
+            (1..=6).map(hex_key_num).collect::<Vec<_>>()
+        );
+        // All four classes named still leave out the row without a time class.
+        assert_eq!(
+            query(
+                3,
+                vec![
+                    ReviewTimeClass::Bullet,
+                    ReviewTimeClass::Blitz,
+                    ReviewTimeClass::Rapid,
+                    ReviewTimeClass::Classical
+                ]
+            )
+            .await,
+            vec![
+                hex_key_num(1),
+                hex_key_num(2),
+                hex_key_num(3),
+                hex_key_num(4),
+                hex_key_num(6)
+            ]
+        );
     }
 
     #[tokio::test]

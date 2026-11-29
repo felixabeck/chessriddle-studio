@@ -8774,7 +8774,7 @@ async function verifyCoachReview(session) {
         query: {
           rulesVersion: COACH_REVIEW_RULES_VERSION,
           mode: { kind: "count", count: 1 },
-          timeClass: null,
+          timeClasses: [],
           userSide: null,
         },
       });

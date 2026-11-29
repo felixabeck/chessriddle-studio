@@ -306,7 +306,7 @@ export default function CoachPage() {
     void fetchValidReviewedWindow({
       rulesVersion: REVIEW_RULES_VERSION,
       mode: { kind: "count", count: RECENT_GAMES_HALF_COUNT },
-      timeClass: null,
+      timeClasses: [],
       userSide: null,
     }).then((outcome) => {
       if (cancelled) return;

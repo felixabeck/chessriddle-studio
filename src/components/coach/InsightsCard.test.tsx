@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import {
+  type AccuracyTrendPoint,
   type CoachInsightsResult,
   DEFAULT_INSIGHTS_FILTERS,
+  type InsightsFilters,
   type InsightsWindowMetrics,
 } from "@/utils/coach/insights";
 import { InsightsCard } from "./InsightsCard";
@@ -15,6 +17,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, unknown>) =>
       params ? `${key}:${JSON.stringify(params)}` : key,
+    i18n: { language: "en-US" },
   }),
 }));
 
@@ -22,11 +25,21 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
 installResizeObserverStub();
 
+/** Trend points of three games each, on consecutive days from 2026-11-01. */
+function makePoints(accuracies: number[], gameCount = 3): AccuracyTrendPoint[] {
+  return accuracies.map((accuracy, index) => ({
+    accuracy,
+    gameCount,
+    firstDateKey: `202611${String(index * 3 + 1).padStart(2, "0")}`,
+    lastDateKey: `202611${String(index * 3 + 3).padStart(2, "0")}`,
+  }));
+}
+
 function makeMetrics(overrides: Partial<InsightsWindowMetrics> = {}): InsightsWindowMetrics {
   return {
     gameCount: 30,
     accuracy: 83.2,
-    accuracyTrend: { points: [84, 78, 88, 81], averaged: true },
+    accuracyTrend: { points: makePoints([84, 78, 88, 81]), averaged: true },
     phaseAccuracy: { opening: 92.9, middlegame: 82.1, endgame: 87.6 },
     mistakesPerGameByKind: {
       allowsMate: 0.13,
@@ -76,13 +89,17 @@ function makeInsights(
 let host: HTMLDivElement;
 let root: Root;
 
-async function renderCard(insights: CoachInsightsResult) {
+async function renderCard(
+  insights: CoachInsightsResult,
+  filters: InsightsFilters = DEFAULT_INSIGHTS_FILTERS,
+  onChangeFilters: (next: InsightsFilters) => void = () => {},
+) {
   await act(async () => {
     root.render(
       <MantineProvider env="test">
         <InsightsCard
-          filters={DEFAULT_INSIGHTS_FILTERS}
-          onChangeFilters={() => {}}
+          filters={filters}
+          onChangeFilters={onChangeFilters}
           insights={insights}
           loading={false}
           error={null}
@@ -97,6 +114,50 @@ function byTestId(testId: string): HTMLElement {
   const element = host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
   if (!element) throw new Error(`missing ${testId}`);
   return element;
+}
+
+async function press(target: HTMLElement, key: string) {
+  await act(async () => {
+    // Mantine's combobox reads `code`, the chart reads `key`; a real key press carries both.
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true }),
+    );
+  });
+}
+
+function readAxis(trend: HTMLElement): string[] {
+  const axis = trend.querySelector('[role="group"]')?.lastElementChild;
+  return [...(axis?.children ?? [])].map((label) => label.textContent ?? "");
+}
+
+function readPointList(trend: HTMLElement): string[] {
+  return [...trend.querySelectorAll("ol > li")].map((item) => item.textContent ?? "");
+}
+
+function readTip(trend: HTMLElement): string[] | null {
+  const tip = trend.querySelector('[data-testid="coach-insights-trend-tip"]');
+  return tip ? [...tip.children].map((line) => line.textContent ?? "") : null;
+}
+
+function readTipLeft(trend: HTMLElement): string | undefined {
+  return trend.querySelector<HTMLElement>('[data-testid="coach-insights-trend-tip"]')?.style.left;
+}
+
+function range(start: string, end: string): string {
+  return `Coach.Insights.TrendDateRange:${JSON.stringify({ start, end })}`;
+}
+
+function pointText(dates: string, accuracy: string, count: number): string {
+  const games = `Coach.Insights.TrendPointGames:${JSON.stringify({ count })}`;
+  return `Coach.Insights.TrendPoint:${JSON.stringify({ dates, accuracy, games })}`;
+}
+
+function point(start: string, end: string, accuracy: string, count: number): string {
+  return pointText(range(start, end), accuracy, count);
+}
+
+function single(date: string, accuracy: string, count: number): string {
+  return pointText(date, accuracy, count);
 }
 
 /** Direction, judgement and spoken text of the change mark inside `scope`, or nulls without one. */
@@ -364,37 +425,216 @@ describe("InsightsCard", () => {
     ]);
   });
 
-  test("the accuracy trend draws higher accuracy higher, ends in a dot on the newest point, and carries its values as text", async () => {
-    // Points 84, 78, 88, 81: the lowest sits at the bottom inset (y 90), the highest at the top (y 10).
+  test("the accuracy trend draws higher accuracy higher on a labelled scale, ends in a dot on the newest point, and carries its values as text", async () => {
+    // Points 84, 78, 88, 81 lie between 70% and 90%: three value lines 10 points apart.
     await renderCard(makeInsights(makeMetrics()));
 
-    const trend = host.querySelector('[data-testid="coach-insights-trend"]');
-    expect(trend?.querySelector("path")?.getAttribute("d")).toBe(
-      "M0.00 42.00 L33.33 90.00 L66.67 10.00 L100.00 66.00",
+    const trend = byTestId("coach-insights-trend");
+    expect(trend.querySelector("path")?.getAttribute("d")).toBe(
+      "M0.00 30.00 L33.33 60.00 L66.67 10.00 L100.00 45.00",
     );
-    expect(trend?.querySelector<HTMLElement>('[role="img"] > span')?.style.top).toBe("66%");
-    expect(trend?.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
+    const scale = [...trend.querySelectorAll<HTMLElement>('[aria-hidden="true"] > span')].filter(
+      (label) => label.textContent?.endsWith("%"),
+    );
+    expect(scale.map((label) => [label.textContent, label.style.top])).toEqual([
+      ["70%", "100%"],
+      ["80%", "50%"],
+      ["90%", "0%"],
+    ]);
+    // The time axis names the oldest game's date at the left end and the newest at the right.
+    expect(readAxis(trend)).toEqual(["Nov 1, 2026", "Nov 12, 2026"]);
+    const group = trend.querySelector('[role="group"]');
+    expect(group?.getAttribute("aria-label")).toBe(
       'Coach.Insights.TrendLabel:{"first":"84.0%","last":"81.0%","lowest":"78.0%","highest":"88.0%"}',
     );
-    expect(trend?.textContent).toContain("Coach.Insights.TrendPerGroup");
+    expect(group?.getAttribute("tabindex")).toBe("0");
+    // Every point is in a list read by assistive technology, oldest first.
+    expect(readPointList(trend)).toEqual([
+      point("Nov 1, 2026", "Nov 3, 2026", "84.0%", 3),
+      point("Nov 4, 2026", "Nov 6, 2026", "78.0%", 3),
+      point("Nov 7, 2026", "Nov 9, 2026", "88.0%", 3),
+      point("Nov 10, 2026", "Nov 12, 2026", "81.0%", 3),
+    ]);
+    expect(trend.textContent).toContain("Coach.Insights.TrendPerGroup");
+    // Nothing is pointed at yet.
+    expect(trend.querySelector('[data-testid="coach-insights-trend-tip"]')).toBeNull();
   });
 
-  test("the accuracy trend says when a point is one game, stays flat for equal points, and needs two points", async () => {
+  test("focusing the trend shows the newest point, and the arrow keys walk the points", async () => {
+    await renderCard(makeInsights(makeMetrics()));
+    const trend = byTestId("coach-insights-trend");
+    const group = trend.querySelector<HTMLElement>('[role="group"]')!;
+
+    await act(async () => group.focus());
+    expect(readTip(trend)).toEqual([
+      "81.0%",
+      'Coach.Insights.TrendPointGames:{"count":3}',
+      range("Nov 10, 2026", "Nov 12, 2026"),
+    ]);
+    expect(readTipLeft(trend)).toBe("100%");
+
+    await press(group, "ArrowLeft");
+    expect(readTip(trend)?.[0]).toBe("88.0%");
+    // The point reached by keyboard is also announced to assistive technology.
+    expect(trend.querySelector('[aria-live="polite"]')?.textContent).toBe(
+      point("Nov 7, 2026", "Nov 9, 2026", "88.0%", 3),
+    );
+    await press(group, "Home");
+    expect(readTip(trend)?.[0]).toBe("84.0%");
+    await press(group, "ArrowLeft"); // stays on the oldest point
+    expect(readTip(trend)?.[0]).toBe("84.0%");
+    await press(group, "ArrowRight");
+    expect(readTip(trend)?.[0]).toBe("78.0%");
+    expect(readTipLeft(trend)).toBe("33.33333333333333%");
+    await press(group, "End");
+    expect(readTip(trend)?.[0]).toBe("81.0%");
+
+    await act(async () => group.blur());
+    expect(trend.querySelector('[data-testid="coach-insights-trend-tip"]')).toBeNull();
+  });
+
+  test("pointing at the trend shows the point nearest the pointer along the time axis", async () => {
+    await renderCard(makeInsights(makeMetrics()));
+    const trend = byTestId("coach-insights-trend");
+    const plot = byTestId("coach-insights-trend-plot");
+    plot.getBoundingClientRect = () => ({ left: 100, width: 300 }) as DOMRect;
+    const group = trend.querySelector<HTMLElement>('[role="group"]')!;
+
+    // Points sit at 100, 200, 300 and 400 px; 240 px is nearest the second.
+    await act(async () => {
+      group.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 240 }));
+    });
+    expect(readTip(trend)?.[0]).toBe("78.0%");
+    expect(readTipLeft(trend)).toBe("33.33333333333333%");
+    await act(async () => {
+      group.dispatchEvent(
+        new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body }),
+      );
+    });
+    expect(trend.querySelector('[data-testid="coach-insights-trend-tip"]')).toBeNull();
+  });
+
+  test("pressing a point of an unfocused trend keeps that point when the focus follows", async () => {
+    await renderCard(makeInsights(makeMetrics()));
+    const trend = byTestId("coach-insights-trend");
+    byTestId("coach-insights-trend-plot").getBoundingClientRect = () =>
+      ({ left: 100, width: 300 }) as DOMRect;
+    const group = trend.querySelector<HTMLElement>('[role="group"]')!;
+
+    // The browser focuses the pressed element right after pointerdown, before React re-renders.
+    await act(async () => {
+      group.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 105 }));
+      group.focus();
+    });
+    expect(readTip(trend)?.[0]).toBe("84.0%");
+  });
+
+  test("the accuracy trend says when a point is one game, keeps its axes with few points, and needs two points", async () => {
     await renderCard(
-      makeInsights(makeMetrics({ accuracyTrend: { points: [80, 80, 80], averaged: false } })),
+      makeInsights(
+        makeMetrics({
+          accuracyTrend: {
+            points: [
+              { accuracy: 80, gameCount: 1, firstDateKey: null, lastDateKey: null },
+              { accuracy: 80, gameCount: 1, firstDateKey: "20261120", lastDateKey: "20261120" },
+              { accuracy: 80, gameCount: 1, firstDateKey: "20261128", lastDateKey: "20261128" },
+            ],
+            averaged: false,
+          },
+        }),
+      ),
     );
-    const flat = host.querySelector('[data-testid="coach-insights-trend"]');
-    expect(flat?.textContent).toContain("Coach.Insights.TrendPerGame");
-    expect(flat?.querySelector("path")?.getAttribute("d")).toBe(
-      "M0.00 50.00 L50.00 50.00 L100.00 50.00",
+    const flat = byTestId("coach-insights-trend");
+    expect(flat.textContent).toContain("Coach.Insights.TrendPerGame");
+    // A flat line at 80% sits on the lower of two lines 5 points apart.
+    expect(flat.querySelector("path")?.getAttribute("d")).toBe(
+      "M0.00 100.00 L50.00 100.00 L100.00 100.00",
     );
-    expect(flat?.querySelector<HTMLElement>('[role="img"] > span')?.style.top).toBe("50%");
+    // An undated oldest game leaves the left end of the time axis empty and says so per point.
+    expect(readAxis(flat)).toEqual(["", "Nov 28, 2026"]);
+    expect(readPointList(flat)).toEqual([
+      pointText("Coach.Insights.TrendNoDate", "80.0%", 1),
+      single("Nov 20, 2026", "80.0%", 1),
+      single("Nov 28, 2026", "80.0%", 1),
+    ]);
 
     // A single point is no trend.
     await renderCard(
-      makeInsights(makeMetrics({ accuracyTrend: { points: [80], averaged: false } })),
+      makeInsights(makeMetrics({ accuracyTrend: { points: makePoints([80]), averaged: false } })),
     );
     expect(host.querySelector('[data-testid="coach-insights-trend"]')).toBeNull();
+  });
+
+  test("the time control filter ticks any combination and names it, with All clearing it", async () => {
+    const onChange = vi.fn();
+    await renderCard(
+      makeInsights(makeMetrics()),
+      { ...DEFAULT_INSIGHTS_FILTERS, timeClasses: ["rapid", "classical"] },
+      onChange,
+    );
+    const trigger = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Coach.Filters.TimeClassLabel"]',
+    )!;
+    // Display order, not tick order.
+    expect(trigger.value).toBe("Coach.Filters.TimeClass.Classical, Coach.Filters.TimeClass.Rapid");
+    expect(trigger.getAttribute("title")).toBe(trigger.value);
+
+    await act(async () => trigger.click());
+    // Dropdowns of earlier tests can linger in the document; read this filter's list only.
+    const listbox = document.querySelector<HTMLElement>(
+      '[role="listbox"][aria-label="Coach.Filters.TimeClassLabel"]',
+    )!;
+    expect(listbox.getAttribute("aria-multiselectable")).toBe("true");
+    const options = [...listbox.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(
+      options.map((option) => [option.textContent, option.getAttribute("aria-checked")]),
+    ).toEqual([
+      ["Coach.Filters.TimeClass.All", "false"],
+      ["Coach.Filters.TimeClass.Classical", "true"],
+      ["Coach.Filters.TimeClass.Rapid", "true"],
+      ["Coach.Filters.TimeClass.Blitz", "false"],
+      ["Coach.Filters.TimeClass.Bullet", "false"],
+    ]);
+
+    await act(async () => options[3].click()); // tick Blitz
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeClasses: ["classical", "rapid", "blitz"] }),
+    );
+    await act(async () => options[1].click()); // untick Classical
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ timeClasses: ["rapid"] }));
+    await act(async () => options[0].click()); // All
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ timeClasses: [] }));
+    // The list stays open while ticking.
+    expect(listbox.isConnected).toBe(true);
+  });
+
+  test("the time control filter opens and ticks by keyboard and closes when the focus leaves", async () => {
+    // Mantine scrolls the highlighted option into view; jsdom has no layout to scroll.
+    Element.prototype.scrollIntoView = () => {};
+    const onChange = vi.fn();
+    await renderCard(makeInsights(makeMetrics()), DEFAULT_INSIGHTS_FILTERS, onChange);
+    const trigger = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Coach.Filters.TimeClassLabel"]',
+    )!;
+    expect(trigger.value).toBe("Coach.Filters.TimeClass.All");
+    const openList = () =>
+      document.querySelector('[role="listbox"][aria-label="Coach.Filters.TimeClassLabel"]');
+
+    await act(async () => trigger.focus());
+    await press(trigger, "Space"); // opens, like the Select beside it
+    expect(openList()?.parentElement?.style.display).not.toBe("none");
+    await press(trigger, "ArrowDown"); // from All to Classical
+    await press(trigger, "Enter");
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeClasses: ["classical"] }),
+    );
+
+    expect(document.activeElement).toBe(trigger);
+    expect(openList()?.parentElement?.style.display).not.toBe("none");
+    await act(async () => trigger.blur());
+    // Mantine keeps a closed dropdown mounted and hides it.
+    expect(openList()?.parentElement?.style.display).toBe("none");
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
   test("a phase without accuracy prints a dash and draws no bar, and a lone phase is not singled out", async () => {

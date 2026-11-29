@@ -376,7 +376,7 @@ test.each([
                 return tauri.reviewCacheQueryReviewedWindow({
                     rulesVersion: 1,
                     mode: { kind: "count", count: 30 },
-                    timeClass: null,
+                    timeClasses: [],
                     userSide: null,
                 });
         }

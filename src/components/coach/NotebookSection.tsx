@@ -55,6 +55,7 @@ import type { TreeState } from "@/utils/treeReducer";
 import classes from "./CoachPage.module.css";
 import {
   coachNotebookShowArchivedAtom,
+  formatCalendarDate,
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
 } from "./coachPageState";
@@ -95,22 +96,6 @@ function formatNotebookSearchError(
       return t("Coach.Notebook.Validation.SearchTooLong", { max: NOTEBOOK_MAX_SEARCH_CHARS });
     case "searchInvalid":
       return t("Coach.Notebook.Validation.SearchInvalid");
-  }
-}
-
-function formatBackupDate(isoDate: string, locale: string | undefined): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!match) return isoDate;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  try {
-    return new Intl.DateTimeFormat(locale || undefined, {
-      dateStyle: "medium",
-      timeZone: "UTC",
-    }).format(new Date(Date.UTC(year, month - 1, day)));
-  } catch {
-    return isoDate;
   }
 }
 
@@ -643,7 +628,7 @@ export function NotebookSection({
                     data-testid="notebook-recover-restore"
                   >
                     {t("Coach.Notebook.Recovery.RestoreBackup", {
-                      date: formatBackupDate(restorableBackupDate, i18n?.language),
+                      date: formatCalendarDate(restorableBackupDate, i18n?.language),
                     })}
                   </Button>
                 )}
@@ -869,7 +854,7 @@ export function NotebookSection({
                     <Menu.Label data-testid="notebook-menu-backup-date">
                       {latestBackupDate
                         ? t("Coach.Notebook.Menu.LatestBackup", {
-                            date: formatBackupDate(latestBackupDate, i18n?.language),
+                            date: formatCalendarDate(latestBackupDate, i18n?.language),
                           })
                         : t("Coach.Notebook.Menu.NoBackupYet")}
                     </Menu.Label>

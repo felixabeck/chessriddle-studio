@@ -2892,7 +2892,12 @@ export type ReviewedWindowMode =
  * Matching reviewed rows with `start_date_key <= DateKey <= end_date_key` (dated rows only).
  */
 { kind: "dateRange"; startDateKey: string; endDateKey: string }
-export type ReviewedWindowQuery = { rulesVersion: number; mode: ReviewedWindowMode; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null }
+export type ReviewedWindowQuery = { rulesVersion: number; mode: ReviewedWindowMode; 
+/**
+ * Time classes a row must have one of; empty matches every row, including rows without a
+ * time class. Repeated entries are harmless.
+ */
+timeClasses: ReviewTimeClass[]; userSide: ReviewUserSide | null }
 export type ReviewedWindowResult = { rows: ReviewedSummaryRow[]; cut: boolean }
 export type RootFailure = "changed" | "missing" | "unusable" | "permission" | "too-large" | "interrupted-move"
 export type SampleOrder = "elo" | "date"
