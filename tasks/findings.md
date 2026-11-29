@@ -4168,6 +4168,40 @@ records why the checker was built rather than the gap annotated onto `f-20260830
 * **Observation (2026-10-09, drain native-proof repair):** the first release run with the corrected NAG selectors stopped after the practice migration/rating scenario and stale-file rewrite, before the NAG assertions. The driver output included `corrupted double-linked list`, connection refusal and incomplete-message errors, followed by `AbortError: This operation was aborted`, exit 1. Full log and completion are in `/tmp/build-a51461c5-317b-40c0-8297-ab16a2fc6904/phase-2-evidence/gate-phase2-green.vH3gwe/`. This is the same diagnostic already recorded here, including earlier off-screen harness occurrences, but this run did not capture a stack and does not independently establish its cause. The failed run is not positive proof. No driver workaround, acceleration change or reversal of the recorded decision is proposed.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"8d23a9f348afa4c4f7a9dbc5c04c5c5dddfd029d89a8bfbc8a84f7475881b040","input_sha256":"818f9bbfb58550f63a352a4d3509ffeea980e6c4431b894448ff45b43666450f","kind":"mutation-receipt","operation":"281af689b5c45bae9574c603259df8eec409011af11542ca4783c22e4f913ebb","options":{"section":null},"request_id_sha256":null,"results":["f-20260830-50"],"target":"f-20260830-50","v":1} -->
 
+* **Update, 2026-11-29 — now near-daily in the installed app, a second (EGL) variant, and already known upstream.**
+  `coredumpctl list` shows six `WebKitWebProcess` exit-time heap-corruption cores in five days:
+  2026-11-25 14:00 (1906988, SIGABRT), 11-26 09:13 (2783386, SIGSEGV), 11-27 09:51 (1158668,
+  SIGSEGV), 11-28 11:00 (2381364, SIGSEGV), 11-29 06:54 (1492753, SIGSEGV), 11-29 12:19 (3607207,
+  SIGABRT). All six are the **installed release app on the real session**: `WAYLAND_DISPLAY=wayland-0`,
+  no `TAURI_AUTOMATION`, `WEBKIT_INSPECTOR_SERVER` or `npm_lifecycle_event` in the core environment,
+  and the cores carry `tauri://localhost` and `chessriddle-studio` strings. Stack versions are now
+  WebKitGTK 2.52.6-0ubuntu0.24.04.1 and Mesa 26.1.6-1~24.04-tux1; neither update fixed it.
+* **Two crash paths, both inside `exit()` → `__run_exit_handlers`:** only 3607207 matches the original
+  stack (`libwebkit2gtk-4.1` exit handler → `libgbm.so.1` → `dri_gbm.so` → `libgallium` → `free`).
+  Four (2783386, 1158668, 2381364, 1492753) die in `_dl_fini` → `libEGL.so.1 + 0x38d3` → `free`, and
+  1906988 in an `libEGL_mesa.so.0` exit handler → `drmFreeDevice` → `free`. So the defect is Mesa
+  EGL/GBM teardown in general, not only the GBM path.
+* **Correction to "Considered and rejected":** the claim that `WEBKIT_DISABLE_DMABUF_RENDERER=1`
+  "would make the abort impossible" no longer holds as stated. It removes the GBM path, but five of
+  the six recent cores are in EGL display teardown, which WebKit still runs with that variable set
+  (not measured, since there is no on-demand reproducer). The workaround would cost accelerated
+  compositing for every Linux user and probably not stop most occurrences. It stays not applied.
+* **Upstream already has it:** Fedora ABRT reports show the same teardown path (`~GBMDevice` →
+  `gbm_device_destroy` → `dri_destroy`, WebKitWebProcess SIGSEGV) on stock Mesa and webkit2gtk4.1
+  2.52.3: https://bugzilla.redhat.com/show_bug.cgi?id=2478138,
+  https://bugzilla.redhat.com/show_bug.cgi?id=2464924,
+  https://bugzilla.redhat.com/show_bug.cgi?id=2481565. So it is not specific to the TUXEDO Mesa
+  rebuild, and filing our own upstream report would duplicate them.
+* **Impact unchanged:** post-exit only, no Studio frame, no data at risk; 50–90 MB of core per
+  occurrence (systemd-coredump caps its own storage). **No action in this repository.** The fix
+  arrives with a WebKitGTK or Mesa update; after such an update, recheck with
+  `coredumpctl list | grep WebKitWebProcess` and close this finding once exit-time cores stop.
+* **Unrelated core, not this finding:** 2026-11-28 11:10 (3880391, SIGBUS) is a web process started
+  from an AppImage (`././/lib/...`), crashing on the main run loop rather than in `exit()`,
+  unsymbolised.
+* **Also updated by:** Claude, 2026-11-29, on Felix's request to check whether the finding is current.
+<!-- ledger-meta {"command":"annotate","effect_lines":32,"effect_sha256":"d30d50d4e9ae4b58874373adbf39bd4c03ce3ab353f9fe91cdac624be6c03857","input_sha256":"4ad0eb2e3ff08cda9cdedc69587ab874bd62fc1fd2b364b0dc8d43ce2eefd85f","kind":"mutation-receipt","operation":"6d653860b43bd59bb4f53075cf9d43c90b8e045c65b32af238276a8dcb3205b3","options":{"section":null},"request_id_sha256":null,"results":["f-20260830-50"],"target":"f-20260830-50","v":1} -->
+
 ---
 
 ## 2026-08-30 — filed through the inbox spool
