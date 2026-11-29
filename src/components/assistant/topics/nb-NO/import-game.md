@@ -2,7 +2,7 @@
 id: import-game
 title: Importere et parti
 summary: Importer et parti fra en PGN-fil, innlimt PGN-tekst, en Lichess- eller Chess.com-URL, en FEN-stilling eller bilder eller PDF-skanninger av et håndskrevet noteringsskjema.
-source: 4907163f2c575078
+source: b57128a02cbbe85e
 ---
 
 For å importere et parti eller en stilling åpner du [[page:new-tab]] og klikker {{label:Home.Card.ImportGame.Button}} for å åpne dialogen {{label:Home.Card.ImportGame.Title}}. Du kan også åpne en PGN-fil direkte fra {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (eller hurtigtasten {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Når AI-funksjoner er tilgjengelige, kan du også gå rett til å lese et noteringsskjema: klikk {{label:Import.PhotoGame}} ved siden av {{label:Databases.NewGame}} i detaljene til en database i [[page:library]], eller velg {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (eller snarveien {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
@@ -20,6 +20,7 @@ Slik importerer du med **{{label:Import.FromPhoto}}**:
 - Velg KI-tilkobling og en modell som kan lese bilder med modellknappen eller i [[setting:coach-model]] ({{label:Settings.Coach.Model}}).
 - Klikk {{label:Scoresheet.Read.Button}} for å starte. Før første avlesning på en tilkobling forklarer {{label:Scoresheet.Notice.Title}} at de valgte bildene (inkludert spillernavn og alt annet som står på skjemaet) sendes til den leverandøren, at metadata som kameraplassering fjernes først, og at ingen andre data sendes.
 - Studio kontrollerer hvert trekk mot vanlige sjakkregler fra utgangsstillingen og åpner partiet i en ny ulagret analysefane med panelet {{label:Board.Tabs.Photo}} ved siden av brettet.
+- Klokketider skrevet ved siden av trekkene leses også og vises etter hvert trekk i notasjonen. Står det en tidskontroll på skjemaet, fyller Studio den inn. Mens du kontrollerer, viser {{label:Board.Tabs.Photo}}-panelet partiets {{label:GameInfo.TimeControl}}; en tidskontroll du velger der, brukes også for neste skjema som ikke har noen.
 - Usikre eller rettede trekk markeres som usikre i notasjonen. Gå gjennom dem i {{label:Board.Tabs.Photo}}-panelet og klikk {{label:Scoresheet.MarkAsChecked}} etter hvert som du bekrefter hvert trekk. Hvis du retter et trekk underveis eller vil fortsette etter et stopp-punkt, klikker du {{label:Scoresheet.ContinueWithSheet}} for å spille inn de neste lovlige trekkene fra skjemaet. Markeringene blir værende til hvert trekk er rettet eller markert som kontrollert, og {{label:Board.Tabs.Photo}}-panelet kan dras ut av fanene og plasseres som de andre panelene.
 - Lagre partiet i en fil eller database med vanlig lagring ({{label:Menu.File}} -> {{label:Common.Save}}, lagre-knappen eller {{label:Board.Database.Save}}). Et parti som startes med {{label:Import.PhotoGame}} i en database, lagres rett i den databasen.
 - Studio lagrer bildene på denne datamaskinen så snart partiet er importert. Når du lagrer partiet i en PGN-fil eller en database, beholder det en referanse til dem, slik at {{label:Board.Tabs.Photo}}-panelet viser dem igjen hver gang partiet åpnes. Bilder lastes aldri opp, og biblioteksynkroniseringen sender dem ikke.

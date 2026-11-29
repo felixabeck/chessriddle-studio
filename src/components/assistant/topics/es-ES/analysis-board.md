@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tablero de análisis, variantes, comentarios y flechas
 summary: Introduce jugadas, edita posiciones, gestiona variantes, escribe comentarios, añade anotaciones y dibuja flechas en el tablero.
-source: f49e0c9098ffc5cf
+source: 730ee4da58c433a6
 ---
 
 Abre un tablero de análisis desde [[page:new-tab]] haciendo clic en {{label:Home.Card.AnalysisBoard.Title}} o abriendo una partida o repertorio guardado desde [[page:library]].
@@ -16,7 +16,7 @@ La barra superior sobre el tablero ofrece acciones de tablero:
 - {{label:Board.Action.More}}: abre el menú con {{label:Board.Action.NewAnalysis}} (sustituye el tablero por uno vacío en la misma pestaña; si la partida tiene cambios sin guardar, se te pregunta antes), {{label:Board.Database.Save}} (guarda la partida en un archivo de la biblioteca o en una base de datos), {{label:Board.Action.TakeSnapshot}} (guarda una imagen del tablero actual) y {{label:Board.Action.EditPosition}} (configura una posición personalizada colocando piezas o editando el FEN).
 - Deshacer, rehacer y borrar flechas o casillas resaltadas (cuando [[setting:erase-drawables]] está desactivado) usan sus atajos de teclado en [[settings-category:keybinds]].
 
-Jugar una jugada distinta desde una posición anterior crea una variante. Haz clic derecho sobre cualquier jugada en la notación para usar {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} o {{label:Notation.MarkGameEndHere}}. Usa el botón del ojo en el encabezado de la notación para {{label:Notation.HideMoves}}, y el menú {{label:Notation.ViewOptions}} para alternar {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowDiagrams}} y {{label:Notation.ShowVariations}}.
+Jugar una jugada distinta desde una posición anterior crea una variante. Haz clic derecho sobre cualquier jugada en la notación para usar {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} o {{label:Notation.MarkGameEndHere}}. Usa el botón del ojo en el encabezado de la notación para {{label:Notation.HideMoves}}, y el menú {{label:Notation.ViewOptions}} para alternar {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowDiagrams}} y {{label:Notation.ShowVariations}}. Mientras {{label:Notation.ShowClockTimes}} está activado, cada jugada con un tiempo de reloj registrado muestra ese tiempo tras la jugada.
 
 Para anotar jugadas y escribir comentarios, abre la pestaña {{label:Board.Tabs.Annotate}}. Haz clic en un símbolo de calidad de jugada (o pulsa las teclas del 1 al 6) para alternar `!!`, `!`, `!?`, `?!`, `?` o `??`, o haz clic en {{label:Annotate.ShowMore}} para ver símbolos de evaluación y posicionales. Debajo de los símbolos, usa el editor de texto enriquecido para escribir comentarios con formato y activar diagramas integrados en el tablero.
 

@@ -2,7 +2,7 @@
 id: import-game
 title: 匯入對局
 summary: 從 PGN 檔案、貼上的 PGN 文字、Lichess 或 Chess.com 網址、FEN 局面，或手寫紀錄紙的照片或 PDF 掃描檔匯入對局。
-source: 4907163f2c575078
+source: b57128a02cbbe85e
 ---
 
 若要匯入對局或局面，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.ImportGame.Button}} 以開啟 {{label:Home.Card.ImportGame.Title}} 對話方塊。您也可以透過 {{label:Menu.File}} -> {{label:Menu.File.OpenFile}}（或 {{label:Settings.Keybinds.Actions.OPEN_FILE}} 快捷鍵）直接開啟 PGN 檔案。如果 AI 功能可用，你也可以直接讀取記錄紙：在 [[page:library]] 的資料庫詳細資訊中點選 {{label:Databases.NewGame}} 旁邊的 {{label:Import.PhotoGame}}，或選擇 {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}}（或使用 {{label:Settings.Keybinds.Actions.PHOTO_GAME}} 快捷鍵）。
@@ -20,6 +20,7 @@ source: 4907163f2c575078
 - 透過模型按鈕或在 [[setting:coach-model]]（{{label:Settings.Coach.Model}}）中選擇 AI 連線與支援影像的模型。
 - 點擊 {{label:Scoresheet.Read.Button}} 開始辨識。在某個連線上首次讀取前，{{label:Scoresheet.Notice.Title}} 會說明所選照片（包含棋手姓名與紀錄紙上書寫的其他內容）會傳送給該供應商，相機位置等中繼資料會先被移除，且不會傳送其他任何資料。
 - Studio 會依標準西洋棋規則從初始局面檢查每一步棋，並在新的未儲存分析分頁中開啟對局，棋盤旁附有 {{label:Board.Tabs.Photo}} 面板。
+- 著法旁寫下的時鐘時間也會被辨識，並在棋譜中顯示在每步著法之後。如果記錄表上寫有用時規則，Studio 會自動填入。審核期間，{{label:Board.Tabs.Photo}} 面板顯示對局的 {{label:GameInfo.TimeControl}}；在那裡選擇的用時規則也會用於下一張未寫明用時規則的記錄表。
 - 存疑或經過修正的著法會在棋譜中標記為不確定。在 {{label:Board.Tabs.Photo}} 面板中逐一查看，並在核對後點擊 {{label:Scoresheet.MarkAsChecked}}。若您在中途修正了著法或從中斷處繼續，可點擊 {{label:Scoresheet.ContinueWithSheet}} 自動重演紀錄紙上的後續合法著法。標記會一直保留，直到每一步棋被修正或標記為已核對為止；{{label:Board.Tabs.Photo}} 面板也可以像其他面板一樣從分頁中拖出並擺放。
 - 使用一般儲存流程（{{label:Menu.File}} -> {{label:Common.Save}}、儲存按鈕或 {{label:Board.Database.Save}}）將對局儲存到檔案或資料庫。在資料庫中透過 {{label:Import.PhotoGame}} 開始的對局會直接儲存到該資料庫。
 - 對局一經匯入，Studio 就會將照片儲存在這台電腦上。當您將對局儲存到 PGN 檔案或資料庫時，對局會保留對照片的參照，因此每次開啟該對局時，{{label:Board.Tabs.Photo}} 面板都會再次顯示這些照片。照片絕不會上傳，棋庫同步也不會傳送它們。

@@ -2,7 +2,7 @@
 id: analysis-board
 title: Доска анализа, варианты, комментарии и стрелки
 summary: Ввод ходов, редактирование позиций, работа с вариантами, написание комментариев, добавление аннотаций и рисование стрелок на доске.
-source: f49e0c9098ffc5cf
+source: 730ee4da58c433a6
 ---
 
 Откройте доску анализа со страницы [[page:new-tab]], нажав {{label:Home.Card.AnalysisBoard.Title}}, или открыв сохранённую партию либо репертуар из [[page:library]].
@@ -16,7 +16,7 @@ source: f49e0c9098ffc5cf
 - {{label:Board.Action.More}}: открывает меню с пунктами {{label:Board.Action.NewAnalysis}} (заменить доску пустой в той же вкладке; если в партии есть несохранённые изменения, сначала появится вопрос), {{label:Board.Database.Save}} (сохранить партию в файл библиотеки или в базу данных), {{label:Board.Action.TakeSnapshot}} (сохранить изображение текущей доски) и {{label:Board.Action.EditPosition}} (задать произвольную позицию, расставив фигуры или отредактировав FEN).
 - Отмена, повтор и очистка нарисованных стрелок и выделения полей (если выключен параметр [[setting:erase-drawables]]) работают через сочетания клавиш в [[settings-category:keybinds]].
 
-Если сделать другой ход из более ранней позиции, создаётся вариант. Щёлкните правой кнопкой мыши по любому ходу в нотации, чтобы выбрать {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} или {{label:Notation.MarkGameEndHere}}. Используйте кнопку-глаз в заголовке нотации для {{label:Notation.HideMoves}}, а меню {{label:Notation.ViewOptions}} — для переключения {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowDiagrams}} и {{label:Notation.ShowVariations}}.
+Если сделать другой ход из более ранней позиции, создаётся вариант. Щёлкните правой кнопкой мыши по любому ходу в нотации, чтобы выбрать {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} или {{label:Notation.MarkGameEndHere}}. Используйте кнопку-глаз в заголовке нотации для {{label:Notation.HideMoves}}, а меню {{label:Notation.ViewOptions}} — для переключения {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowDiagrams}} и {{label:Notation.ShowVariations}}. Пока включено {{label:Notation.ShowClockTimes}}, у каждого хода с записанным временем на часах это время показано после хода.
 
 Чтобы добавлять аннотации к ходам и писать комментарии, откройте вкладку {{label:Board.Tabs.Annotate}}. Нажмите на символ оценки хода (или клавиши от 1 до 6), чтобы переключить `!!`, `!`, `!?`, `?!`, `?` или `??`, либо нажмите {{label:Annotate.ShowMore}} для символов оценки позиции. Под символами расположен текстовый редактор для форматированных комментариев и добавления встроенных диаграмм доски.
 
