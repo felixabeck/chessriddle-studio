@@ -5,10 +5,10 @@ import { useTranslation } from "react-i18next";
 import { AppModal } from "@/components/common/AppModal";
 import { notebookErrorCode } from "@/platform/coach";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
-import { formatTrainingErrorMessage, type TrainingFullKind } from "./trainingErrors";
+import { formatTrainingErrorMessage } from "./trainingErrors";
 
 /**
- * Shared single-confirmation delete modal for Training views (materials, session notes).
+ * Shared single-confirmation delete modal for Training views (materials, session notes, reviews).
  * Owns deleting state, mounted guard, cancellation ignore, store-fatal routing after
  * clearing the target, and error notification formatting.
  */
@@ -17,7 +17,6 @@ export function TrainingDeleteConfirmModal<T>({
   onClearTarget,
   title,
   confirmMessage,
-  fullKind,
   dialogTestId,
   confirmTestId,
   onDelete,
@@ -28,7 +27,6 @@ export function TrainingDeleteConfirmModal<T>({
   onClearTarget: () => void;
   title: string;
   confirmMessage: string;
-  fullKind: TrainingFullKind;
   dialogTestId: string;
   confirmTestId: string;
   onDelete: (item: T) => Promise<unknown>;
@@ -63,7 +61,7 @@ export function TrainingDeleteConfirmModal<T>({
         onStoreFatal(code);
         return;
       }
-      const message = formatTrainingErrorMessage(t, code, fullKind);
+      const message = formatTrainingErrorMessage(t, code);
       notifications.show({
         color: "danger",
         message,

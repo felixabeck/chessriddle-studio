@@ -12,6 +12,7 @@ import type {
 import { NotebookCommandError, ReviewCacheCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
+import { formatCalendarDateRange } from "./coachPageState";
 import { TrainingReviewDialog, type TrainingReviewDialogTarget } from "./TrainingReviewDialog";
 import { IDLE_SKIPPING_OFFERS } from "./TrainingReviewOfferList";
 import { TrainingReviewsView } from "./TrainingReviewsView";
@@ -776,7 +777,7 @@ describe("TrainingReviewDialog", () => {
 
     // Verify period, Block 1 bar/target tick, Block 2 zero-games sentence, Block 3 note count & category bars (item 19).
     expect(document.querySelector('[data-testid="training-review-period"]')?.textContent).toBe(
-      "2026-10-01 – 2026-10-31",
+      formatCalendarDateRange("2026-10-01", "2026-10-31", undefined),
     );
     const area0Fill = document.querySelector(
       '[data-testid="training-review-facts-training-area-0"] [data-bar-fill]',
@@ -962,6 +963,69 @@ describe("TrainingReviewDialog", () => {
     expect(stored.training.totalMinutes).toBe(45);
     expect(stored.ownGames.mistakesByKind.losesMaterial).toBe(1);
     expect(stored.gameNotes.noteCount).toBe(1);
+  });
+
+  test("requests the three fact blocks with exact arguments for both a week and a month (item 6a)", async () => {
+    const renderCreate = async (offer: {
+      periodKind: "week" | "month";
+      startDate: string;
+      endDate: string;
+    }) => {
+      await act(async () => {
+        root.render(
+          <MantineProvider env="test">
+            <TrainingReviewDialog
+              target={{ mode: "create", offer }}
+              onClose={vi.fn()}
+              onSaved={vi.fn()}
+            />
+          </MantineProvider>,
+        );
+      });
+      await flush();
+    };
+
+    // Weekly review
+    await renderCreate({
+      periodKind: "week",
+      startDate: "2026-11-16",
+      endDate: "2026-11-22",
+    });
+    expect(mocks.notebookTrainingMinutesSummary).toHaveBeenLastCalledWith({
+      startDate: "2026-11-16",
+      endDate: "2026-11-22",
+    });
+    expect(mocks.reviewCacheQueryReviewedWindow).toHaveBeenLastCalledWith({
+      rulesVersion: REVIEW_RULES_VERSION,
+      mode: { kind: "dateRange", startDateKey: "20261116", endDateKey: "20261122" },
+      timeClasses: [],
+      userSide: null,
+    });
+    expect(mocks.notebookGameNoteFactsSummary).toHaveBeenLastCalledWith({
+      startDateKey: "20261116",
+      endDateKey: "20261122",
+    });
+
+    // Monthly review
+    await renderCreate({
+      periodKind: "month",
+      startDate: "2026-10-01",
+      endDate: "2026-10-31",
+    });
+    expect(mocks.notebookTrainingMinutesSummary).toHaveBeenLastCalledWith({
+      startDate: "2026-10-01",
+      endDate: "2026-10-31",
+    });
+    expect(mocks.reviewCacheQueryReviewedWindow).toHaveBeenLastCalledWith({
+      rulesVersion: REVIEW_RULES_VERSION,
+      mode: { kind: "dateRange", startDateKey: "20261001", endDateKey: "20261031" },
+      timeClasses: [],
+      userSide: null,
+    });
+    expect(mocks.notebookGameNoteFactsSummary).toHaveBeenLastCalledWith({
+      startDateKey: "20261001",
+      endDateKey: "20261031",
+    });
   });
 });
 

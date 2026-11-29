@@ -147,6 +147,7 @@ export function TrainingSection({
         onRecovered={() => {
           setStoreFatal(null);
           setReloadNonce((n) => n + 1);
+          onOfferInputsChanged?.();
         }}
       />
     );

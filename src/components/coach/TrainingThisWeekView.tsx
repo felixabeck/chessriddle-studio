@@ -14,7 +14,12 @@ import { tauri } from "@/platform/tauri";
 import { TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
 import { type CalendarDate, shiftWeek, weekOfDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
-import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
+import {
+  formatCalendarDate,
+  formatCalendarDateRange,
+  isNotebookStoreFatalError,
+  type NotebookStoreFatalState,
+} from "./coachPageState";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { TrainingMinutesRows } from "./TrainingMinutesRows";
@@ -47,7 +52,7 @@ export function TrainingThisWeekView({
   onEditSession: (note: TrainingSessionNote) => void;
   onSessionDeleted?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [weekOffset, setWeekOffset] = useState(0);
   const [localReload, setLocalReload] = useState(0);
 
@@ -189,7 +194,7 @@ export function TrainingThisWeekView({
           <ChevronLeft size="1rem" strokeWidth={2} aria-hidden />
         </IconAction>
         <Text size="sm" fw={600} className={classes.tabular} data-testid="training-week-range">
-          {`${weekRange.startDate} – ${weekRange.endDate}`}
+          {formatCalendarDateRange(weekRange.startDate, weekRange.endDate, i18n?.language)}
         </Text>
         <IconAction
           variant="default"
@@ -298,7 +303,7 @@ export function TrainingThisWeekView({
                       <div className={classes.notebookCardTitleBlock}>
                         <Group gap="xs" wrap="wrap">
                           <Text size="sm" fw={600} className={classes.tabular}>
-                            {note.date}
+                            {formatCalendarDate(note.date, i18n?.language)}
                           </Text>
                           <Badge size="sm" variant="light" color="gray" className={classes.tabular}>
                             {t("Coach.Training.Week.Minutes", { minutes: note.minutes })}
@@ -372,7 +377,6 @@ export function TrainingThisWeekView({
         onClearTarget={() => setDeleteTarget(null)}
         title={t("Coach.Training.SessionDialog.DeleteTitle")}
         confirmMessage={t("Coach.Training.SessionDialog.DeleteConfirm")}
-        fullKind="sessionNotes"
         dialogTestId="training-session-delete-dialog"
         confirmTestId="training-session-confirm-delete"
         onDelete={(note) => tauri.notebookDeleteSessionNote(note.id)}

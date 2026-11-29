@@ -130,17 +130,11 @@ const TREND_PLOT_INSET = 10;
  */
 export function CoachTrendPlot({
   points,
-  tone = "accuracy",
-  compact = false,
   ariaLabel,
-  className,
   "data-testid": testId,
 }: {
   points: readonly number[];
-  tone?: CoachMarkTone;
-  compact?: boolean;
   ariaLabel: string;
-  className?: string;
   "data-testid"?: string;
 }) {
   const finitePoints = points.filter((value) => Number.isFinite(value));
@@ -162,27 +156,16 @@ export function CoachTrendPlot({
     .join(" ");
 
   return (
-    <div
-      className={className ? `${classes.trendPlot} ${className}` : classes.trendPlot}
-      data-compact={compact || undefined}
-      data-testid={testId}
-      role="img"
-      aria-label={ariaLabel}
-    >
+    <div className={classes.trendPlot} data-testid={testId} role="img" aria-label={ariaLabel}>
       <svg
         className={classes.trendSvg}
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
         aria-hidden="true"
       >
-        <path className={classes.trendLine} data-tone={tone} d={path} />
+        <path className={classes.trendLine} d={path} />
       </svg>
-      <span
-        className={classes.trendDot}
-        data-tone={tone}
-        style={{ top: `${yOf(last)}%` }}
-        aria-hidden="true"
-      />
+      <span className={classes.trendDot} style={{ top: `${yOf(last)}%` }} aria-hidden="true" />
     </div>
   );
 }

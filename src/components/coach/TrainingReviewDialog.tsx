@@ -49,6 +49,7 @@ import { dateKeyOfCalendarDate } from "@/utils/coach/week";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import { CoachTrendPlot } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
+import { formatCalendarDateRange } from "./coachPageState";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { type FactBlockState, TrainingReviewFactsView } from "./TrainingReviewFactsView";
 
@@ -110,7 +111,7 @@ export function TrainingReviewDialog({
   onClose: () => void;
   onSaved: (saved: TrainingReview) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const opened = target !== null;
 
   const [headerLoading, setHeaderLoading] = useState(false);
@@ -485,7 +486,7 @@ export function TrainingReviewDialog({
             className={classes.tabular}
             data-testid="training-review-period"
           >
-            {`${startDate} – ${endDate}`}
+            {formatCalendarDateRange(startDate, endDate, i18n?.language)}
           </Text>
         )}
 
@@ -670,8 +671,6 @@ export function TrainingReviewDialog({
                         >
                           <CoachTrendPlot
                             points={earlierValues}
-                            tone="neutral"
-                            compact
                             ariaLabel={t("Coach.Training.Review.RatingHistoryLabel", {
                               label: row.label.trim(),
                               values: earlierValues.join(", "),

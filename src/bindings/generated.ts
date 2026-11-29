@@ -2882,11 +2882,11 @@ export type NotebookError =
  */
 "invalidInput" | 
 /**
- * The referenced entry, game note, or mistake category id does not exist.
+ * The referenced entry, game note, mistake category, training material, session note, or review id does not exist.
  */
 "notFound" | 
 /**
- * A notebook capacity limit was reached (5,000 entries, 5,000 game notes, or 16 mistake categories).
+ * A notebook capacity limit was reached (5,000 entries, 5,000 game notes, 16 mistake categories, 500 materials, 20,000 session notes, or 1,000 reviews).
  */
 "full" | 
 /**

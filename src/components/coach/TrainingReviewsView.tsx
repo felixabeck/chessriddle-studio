@@ -13,7 +13,11 @@ import {
   type TrainingReviewOffers,
 } from "@/utils/coach/trainingReview";
 import classes from "./CoachPage.module.css";
-import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
+import {
+  formatCalendarDateRange,
+  isNotebookStoreFatalError,
+  type NotebookStoreFatalState,
+} from "./coachPageState";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { TrainingReviewFactsView } from "./TrainingReviewFactsView";
@@ -40,7 +44,7 @@ export function TrainingReviewsView({
   reloadKey: number;
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [reviews, setReviews] = useState<TrainingReview[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -212,7 +216,11 @@ export function TrainingReviewsView({
                             : t("Coach.Training.Review.Kind.Week")}
                         </Badge>
                         <Text size="sm" fw={600} className={classes.tabular}>
-                          {`${review.startDate} – ${review.endDate}`}
+                          {formatCalendarDateRange(
+                            review.startDate,
+                            review.endDate,
+                            i18n?.language,
+                          )}
                         </Text>
                       </Group>
                     </div>
@@ -323,7 +331,6 @@ export function TrainingReviewsView({
         onClearTarget={() => setDeleteTarget(null)}
         title={t("Coach.Training.Review.DeleteTitle")}
         confirmMessage={t("Coach.Training.Review.DeleteConfirm")}
-        fullKind="reviews"
         dialogTestId="training-review-delete-dialog"
         confirmTestId="training-review-confirm-delete"
         onDelete={(review) => tauri.notebookDeleteTrainingReview(review.id)}

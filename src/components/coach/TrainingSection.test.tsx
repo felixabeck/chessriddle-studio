@@ -30,7 +30,11 @@ import {
   TRAINING_MAX_SESSION_TEXT_BYTES,
   TRAINING_MAX_WEEKLY_TARGET_MINUTES,
 } from "@/utils/coach/training";
-import { coachTrainingShowFinishedMaterialsAtom, coachTrainingViewAtom } from "./coachPageState";
+import {
+  coachTrainingShowFinishedMaterialsAtom,
+  coachTrainingViewAtom,
+  formatCalendarDateRange,
+} from "./coachPageState";
 
 const mocks = vi.hoisted(() => ({
   notificationsShow: vi.fn(),
@@ -1181,7 +1185,7 @@ describe("TrainingSection", () => {
     await renderTraining("week");
 
     expect(container.querySelector('[data-testid="training-week-range"]')?.textContent).toBe(
-      "2026-11-23 – 2026-11-29",
+      formatCalendarDateRange("2026-11-23", "2026-11-29", undefined),
     );
     expect(
       container.querySelector('[data-testid="training-week-session-count"]')?.textContent,
@@ -1301,14 +1305,14 @@ describe("TrainingSection", () => {
       (container.querySelector('[data-testid="training-week-prev"]') as HTMLButtonElement).click();
     });
     expect(container.querySelector('[data-testid="training-week-range"]')?.textContent).toBe(
-      "2026-11-16 – 2026-11-22",
+      formatCalendarDateRange("2026-11-16", "2026-11-22", undefined),
     );
 
     await act(async () => {
       (container.querySelector('[data-testid="training-week-next"]') as HTMLButtonElement).click();
     });
     expect(container.querySelector('[data-testid="training-week-range"]')?.textContent).toBe(
-      "2026-11-23 – 2026-11-29",
+      formatCalendarDateRange("2026-11-23", "2026-11-29", undefined),
     );
 
     await act(async () => {
@@ -2047,6 +2051,47 @@ describe("TrainingSection", () => {
     });
 
     expect(mocks.notebookDeleteSessionNote).toHaveBeenCalledWith("sn-del-1");
+    expect(onOfferInputsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  test("recovering from a damaged store refreshes review offers (item 5, 6c)", async () => {
+    mocks.notebookGetTrainingPlan
+      .mockRejectedValueOnce(new NotebookCommandError("damaged"))
+      .mockResolvedValue({ plan: null, setupDismissed: true });
+    mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
+    mocks.notebookStartEmpty.mockResolvedValue(undefined);
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(makeMinutesSummary());
+    mocks.notebookListSessionNotes.mockResolvedValue(makeSessionNotesResult());
+
+    const onOfferInputsChanged = vi.fn();
+    const store = createStore();
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <Provider store={store}>
+            <TrainingSection
+              activeView="week"
+              onViewChange={vi.fn()}
+              today="2026-11-29"
+              onOfferInputsChanged={onOfferInputsChanged}
+            />
+          </Provider>
+        </MantineProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="notebook-recover-empty"]') as HTMLButtonElement
+      ).click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mocks.notebookStartEmpty).toHaveBeenCalledTimes(1);
     expect(onOfferInputsChanged).toHaveBeenCalledTimes(1);
   });
 });

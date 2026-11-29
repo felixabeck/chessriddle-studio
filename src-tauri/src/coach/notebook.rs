@@ -1,7 +1,9 @@
 //! Coach notebook store (`coach/notebook.db3`).
 //!
 //! Stores user-authored principles, lessons, notes, game notes (with takeaways and principle
-//! marks), and mistake categories in a single descriptor-bound SQLite file inside the private
+//! marks), mistake categories, and Training records (one training plan with areas and review
+//! questions, up to 500 materials, up to 20,000 session notes, and up to 1,000 weekly/monthly
+//! review records, written or skipped) in a single descriptor-bound SQLite file inside the private
 //! app-owned `coach` root (`0o700` on Unix), with Markdown export, rotating daily backups before
 //! the first validated write of each local calendar day, and explicit user-driven recovery from a
 //! damaged file.
@@ -196,9 +198,9 @@ pub(crate) enum NotebookError {
     TooNew,
     /// An argument failed validation (bounds, empty title, focus on non-principle/archived).
     InvalidInput,
-    /// The referenced entry, game note, or mistake category id does not exist.
+    /// The referenced entry, game note, mistake category, training material, session note, or review id does not exist.
     NotFound,
-    /// A notebook capacity limit was reached (5,000 entries, 5,000 game notes, or 16 mistake categories).
+    /// A notebook capacity limit was reached (5,000 entries, 5,000 game notes, 16 mistake categories, 500 materials, 20,000 session notes, or 1,000 reviews).
     Full,
     /// At most five principles may be in focus at the same time.
     FocusLimit,
@@ -3058,11 +3060,8 @@ impl NotebookStore {
         self: &Arc<Self>,
         query: TrainingMinutesSummaryQuery,
     ) -> Result<TrainingMinutesSummary, NotebookError> {
-        let start_date = validate_calendar_date(&query.start_date)?;
-        let end_date = validate_calendar_date(&query.end_date)?;
-        if start_date > end_date {
-            return Err(NotebookError::InvalidInput);
-        }
+        let (start_date, end_date) =
+            validate_calendar_date_range(&query.start_date, &query.end_date)?;
 
         self.run_db(
             "training_minutes_summary",

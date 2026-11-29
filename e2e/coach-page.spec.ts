@@ -1792,7 +1792,7 @@ test("Coach Training This week view renders neutral marks, logged sessions, empt
     }
 
     await expect(page.getByTestId("training-week-summary")).toBeVisible();
-    await expect(page.getByTestId("training-week-range")).toHaveText("2026-11-23 – 2026-11-29");
+    await expect(page.getByTestId("training-week-range")).toHaveText(/Nov 23.*29, 2026/);
     await expect(page.getByTestId("training-session-note-card")).toHaveCount(3);
     await expect(
         page.getByTestId("training-week-area-area-1").locator('[data-tone="neutral"]'),
@@ -1845,7 +1845,7 @@ test("Coach Training This week empty state renders one sentence when no notes ar
 
     await page.goto("/coach?section=training");
 
-    await expect(page.getByTestId("training-week-range")).toHaveText("2026-11-23 – 2026-11-29");
+    await expect(page.getByTestId("training-week-range")).toHaveText(/Nov 23.*29, 2026/);
     await expect(page.getByTestId("training-week-empty-notes")).toBeVisible();
 
     await page.mouse.move(10, 10);

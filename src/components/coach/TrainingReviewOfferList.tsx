@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TrainingReviewPeriodKind } from "@/bindings";
 import type { TrainingReviewOffer, TrainingReviewOffers } from "@/utils/coach/trainingReview";
 import classes from "./CoachPage.module.css";
+import { formatCalendarDateRange } from "./coachPageState";
 
 export type SkippingOfferState = Readonly<Record<TrainingReviewPeriodKind, boolean>>;
 
@@ -33,7 +34,7 @@ export function TrainingReviewOfferList({
   dimText?: boolean;
   testIdPrefix: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const list: TrainingReviewOffer[] = [];
   if (offers.weekly) list.push(offers.weekly);
   if (offers.monthly) list.push(offers.monthly);
@@ -43,6 +44,7 @@ export function TrainingReviewOfferList({
       {list.map((offer) => {
         const isWeek = offer.periodKind === "week";
         const busy = skippingByKind[offer.periodKind];
+        const range = formatCalendarDateRange(offer.startDate, offer.endDate, i18n?.language);
         return (
           <div
             key={`${offer.periodKind}-${offer.startDate}`}
@@ -51,12 +53,8 @@ export function TrainingReviewOfferList({
           >
             <Text size="sm" c={dimText ? "dimmed" : undefined} className={classes.tabular}>
               {isWeek
-                ? t("Coach.Training.Review.OfferWeekText", {
-                    range: `${offer.startDate} – ${offer.endDate}`,
-                  })
-                : t("Coach.Training.Review.OfferMonthText", {
-                    range: `${offer.startDate} – ${offer.endDate}`,
-                  })}
+                ? t("Coach.Training.Review.OfferWeekText", { range })
+                : t("Coach.Training.Review.OfferMonthText", { range })}
             </Text>
             <Group gap="xs">
               <Button

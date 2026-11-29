@@ -391,7 +391,6 @@ export function TrainingMaterialsView({
         confirmMessage={t("Coach.Training.Materials.DeleteConfirm", {
           title: deleteTarget?.title ?? "",
         })}
-        fullKind="materials"
         dialogTestId="training-material-delete-dialog"
         confirmTestId="training-material-confirm-delete"
         onDelete={(material) => tauri.notebookDeleteMaterial(material.id)}

@@ -58,6 +58,7 @@ const mocks = vi.hoisted(() => ({
   notebookGetTrainingPlan: vi.fn(),
   notebookListMaterials: vi.fn(),
   notebookTrainingReviewOfferFacts: vi.fn(),
+  notebookCreateTrainingReview: vi.fn(),
   notebookSkipTrainingReview: vi.fn(),
   notebookListTrainingReviews: vi.fn(),
   notebookTrainingMinutesSummary: vi.fn(),
@@ -123,6 +124,7 @@ vi.mock("@/platform/tauri", () => ({
     notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
     notebookListMaterials: mocks.notebookListMaterials,
     notebookTrainingReviewOfferFacts: mocks.notebookTrainingReviewOfferFacts,
+    notebookCreateTrainingReview: mocks.notebookCreateTrainingReview,
     notebookSkipTrainingReview: mocks.notebookSkipTrainingReview,
     notebookListTrainingReviews: mocks.notebookListTrainingReviews,
     notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
@@ -1724,5 +1726,122 @@ describe("CoachPage states (O9)", () => {
 
     expect(host.querySelector('[data-testid="coach-review-offer-bar"]')).toBeNull();
     expect(host.querySelector('[data-testid="training-reviews-offers"]')).not.toBeNull();
+  });
+
+  test("clicking top offer bar 'Review last week' opens dialog, and saving closes it, reloads Reviews list and refreshes offers (item 6b)", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: null, setupDismissed: true });
+    mocks.notebookTrainingReviewOfferFacts
+      .mockResolvedValueOnce({
+        planExists: true,
+        firstWeekday: 1,
+        newestWeeklyEndDate: null,
+        newestMonthlyEndDate: null,
+        hasWeekSessionNote: false,
+        hasMonthSessionNote: false,
+      })
+      .mockResolvedValueOnce({
+        planExists: true,
+        firstWeekday: 1,
+        newestWeeklyEndDate: "2026-11-22",
+        newestMonthlyEndDate: null,
+        hasWeekSessionNote: false,
+        hasMonthSessionNote: false,
+      })
+      .mockResolvedValue({
+        planExists: true,
+        firstWeekday: 1,
+        newestWeeklyEndDate: "2026-11-22",
+        newestMonthlyEndDate: "2026-10-31",
+        hasWeekSessionNote: false,
+        hasMonthSessionNote: false,
+      });
+    mocks.notebookCreateTrainingReview.mockResolvedValue({
+      id: "rev-saved-1",
+      periodKind: "week",
+      startDate: "2026-11-16",
+      endDate: "2026-11-22",
+      answers: [],
+      ratings: [],
+      factsJson: null,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    mocks.notebookListTrainingReviews.mockResolvedValue({ reviews: [], total: 0 });
+
+    const flushAll = async () => {
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    };
+
+    const store = createTestStore();
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <Provider store={store}>
+            <CoachPage today="2026-11-29" />
+          </Provider>
+        </MantineProvider>,
+      );
+    });
+    await flushAll();
+
+    // 1. Click top offer bar's "Review last week" -> dialog opens.
+    expect(mocks.notebookTrainingReviewOfferFacts).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-review-offer-start-week"]') as HTMLButtonElement
+      ).click();
+    });
+    await flushAll();
+    expect(document.querySelector('[data-testid="training-review-dialog"]')).not.toBeNull();
+
+    // Save -> closes dialog and asks for offers again.
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-review-save-button"]') as HTMLButtonElement
+      ).click();
+    });
+    await flushAll();
+    expect(mocks.notebookCreateTrainingReview).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-testid="training-review-dialog"]')).toBeNull();
+    expect(mocks.notebookTrainingReviewOfferFacts).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('[data-testid="coach-review-offer-week"]')).toBeNull();
+
+    // 2. Switch to Training -> Reviews (list loads once), open monthly review, save -> reloads list AND refreshes offers.
+    mocks.routeSearch.mockReturnValue({ section: "training", view: "reviews" });
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <Provider store={store}>
+            <CoachPage today="2026-11-29" />
+          </Provider>
+        </MantineProvider>,
+      );
+    });
+    await flushAll();
+    expect(mocks.notebookListTrainingReviews).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      (
+        host.querySelector(
+          '[data-testid="training-reviews-offer-start-month"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    await flushAll();
+    expect(document.querySelector('[data-testid="training-review-dialog"]')).not.toBeNull();
+
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-review-save-button"]') as HTMLButtonElement
+      ).click();
+    });
+    await flushAll();
+    expect(document.querySelector('[data-testid="training-review-dialog"]')).toBeNull();
+    expect(mocks.notebookListTrainingReviews).toHaveBeenCalledTimes(2);
+    expect(mocks.notebookTrainingReviewOfferFacts).toHaveBeenCalledTimes(3);
   });
 });
