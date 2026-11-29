@@ -379,7 +379,7 @@ fn open_bound_connection(
     Ok(lifetime.wrap(connection))
 }
 
-fn validate_schema_and_integrity(
+pub(crate) fn validate_schema_and_integrity(
     connection: &Connection,
     expected_version: i32,
     required_tables: &[&str],

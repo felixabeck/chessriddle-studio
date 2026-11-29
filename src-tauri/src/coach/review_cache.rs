@@ -19,13 +19,14 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 #[cfg(test)]
-use crate::{coach::sqlite_store::StoreLifecycle, db::sqlite_cancellation};
+use crate::coach::sqlite_store::StoreLifecycle;
 use crate::{
     coach::sqlite_store::{
         create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
-        CoachSqliteStore, OpenOutcome, StoreOpError, StoreRunError,
+        validate_schema_and_integrity, CoachSqliteStore, OpenExistingError, OpenOutcome,
+        StoreOpError, StoreRunError,
     },
-    db::bound_sqlite::BoundConnection,
+    db::{bound_sqlite::BoundConnection, sqlite_cancellation},
     error::Error,
     infra::{
         fs::entry_identity_at,
@@ -42,7 +43,35 @@ const CACHE_SIDE_FILES: &[&str] = &[
     "reviews.db3-journal",
 ];
 const CACHE_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION_V1: i32 = 1;
+/// Tables a version-1 file must hold before it migrates (kept apart from
+/// [`CACHE_REQUIRED_TABLES`], which names the tables of [`SCHEMA_VERSION`]).
+const CACHE_V1_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
+/// Version 2 adds the player's rating, the opponent's rating and the platform per game (step 3c).
+const V2_ADDITIONS_SQL: &str = "ALTER TABLE GameSummaries ADD COLUMN UserRating INTEGER; \
+     ALTER TABLE GameSummaries ADD COLUMN OpponentRating INTEGER; \
+     ALTER TABLE GameSummaries ADD COLUMN Platform TEXT;";
+
+/// One in-place cache migration from `from_version` to `to_version`, run as one transaction.
+///
+/// The cache is rebuildable, so a step takes no backup: a failed step without cancellation falls
+/// back to the reset of an incompatible cache. Later steps append one entry each.
+struct CacheMigrationStep {
+    from_version: i32,
+    to_version: i32,
+    /// Tables a file at `from_version` must hold before the step runs.
+    from_required_tables: &'static [&'static str],
+    additions_sql: &'static str,
+}
+
+/// Ordered migration table of the review cache; the last entry ends at [`SCHEMA_VERSION`].
+const CACHE_MIGRATION_STEPS: &[CacheMigrationStep] = &[CacheMigrationStep {
+    from_version: SCHEMA_VERSION_V1,
+    to_version: SCHEMA_VERSION,
+    from_required_tables: CACHE_V1_REQUIRED_TABLES,
+    additions_sql: V2_ADDITIONS_SQL,
+}];
 /// Maximum failed attempts before a game stops being offered again until `rules_version` changes (O7).
 const MAX_FAILED_ATTEMPTS: u32 = 2;
 /// Number of consecutive complete listings missing a game before its summary is deleted (O7).
@@ -66,6 +95,8 @@ pub(crate) const MAX_SOURCE_ID_BYTES: usize = 512;
 pub(crate) const MAX_GAME_TIME_BYTES: usize = 32;
 /// Maximum rows returned by a native reviewed-window query (O8).
 pub(crate) const MAX_WINDOW_QUERY_ROWS: usize = 5_000;
+/// Highest game rating the cache accepts; the lowest is 1. Anything else is "no rating".
+pub(crate) const MAX_GAME_RATING: u32 = 4_000;
 
 const SHA256_HEX_LEN: usize = 64;
 const DATE_KEY_LEN: usize = 8;
@@ -154,6 +185,36 @@ impl ReviewUserSide {
     }
 }
 
+/// Where a game was played, derived by the renderer from the game's `Site` header. The raw `Site`
+/// text is never stored or sent; these three values are its only spelling on both sides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum ReviewPlatform {
+    Lichess,
+    Chesscom,
+    /// Over the board or another site.
+    Other,
+}
+
+impl ReviewPlatform {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Lichess => "lichess",
+            Self::Chesscom => "chesscom",
+            Self::Other => "other",
+        }
+    }
+
+    fn from_stored(value: &str) -> Option<Self> {
+        match value {
+            "lichess" => Some(Self::Lichess),
+            "chesscom" => Some(Self::Chesscom),
+            "other" => Some(Self::Other),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum InvalidDocumentKind {
@@ -166,6 +227,9 @@ pub(crate) enum InvalidDocumentKind {
 pub(crate) struct SeenGameInput {
     pub(crate) content_id: String,
     pub(crate) row_number: u32,
+    pub(crate) user_rating: Option<u32>,
+    pub(crate) opponent_rating: Option<u32>,
+    pub(crate) platform: ReviewPlatform,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -203,6 +267,9 @@ pub(crate) struct PutGameSummaryInput {
     pub(crate) row_number_hint: u32,
     pub(crate) failed_attempts: u32,
     pub(crate) document: String,
+    pub(crate) user_rating: Option<u32>,
+    pub(crate) opponent_rating: Option<u32>,
+    pub(crate) platform: ReviewPlatform,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -236,6 +303,18 @@ pub(crate) struct ReviewedSummaryRow {
     pub(crate) content_id: String,
     pub(crate) row_number_hint: u32,
     pub(crate) document: String,
+    /// The player's rating; an optional key, absent when unknown or stored out of range.
+    #[specta(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) user_rating: Option<u32>,
+    /// The opponent's rating; an optional key, absent when unknown or stored out of range.
+    #[specta(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) opponent_rating: Option<u32>,
+    /// The platform; an optional key, absent when not yet known or stored as an unknown text.
+    #[specta(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) platform: Option<ReviewPlatform>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -389,14 +468,21 @@ impl ReviewCache {
         if seen.len() > MAX_RECONCILE_SEEN {
             return Err(ReviewCacheError::TooLarge);
         }
-        let mut unique_seen: HashMap<String, u32> = HashMap::with_capacity(seen.len());
+        let mut unique_seen: HashMap<String, (u32, ListedGameFacts)> =
+            HashMap::with_capacity(seen.len());
         let mut ordered_ids: Vec<String> = Vec::with_capacity(seen.len());
         for item in seen {
             if !is_valid_sha256_hex(&item.content_id) || item.row_number == 0 {
                 return Err(ReviewCacheError::InvalidInput);
             }
+            validate_game_ratings(item.user_rating, item.opponent_rating)?;
+            let facts = ListedGameFacts {
+                user_rating: item.user_rating,
+                opponent_rating: item.opponent_rating,
+                platform: item.platform,
+            };
             if unique_seen
-                .insert(item.content_id.clone(), item.row_number)
+                .insert(item.content_id.clone(), (item.row_number, facts))
                 .is_none()
             {
                 ordered_ids.push(item.content_id);
@@ -405,10 +491,11 @@ impl ReviewCache {
 
         self.run_db("reconcile_source", move |open, _bounds, cancel| {
             let tx = open.connection.unchecked_transaction()?;
-            let mut existing: HashMap<String, (String, u32, u32, u32)> = HashMap::new();
+            let mut existing: HashMap<String, (String, u32, u32, u32, StoredGameFacts)> = HashMap::new();
             {
                 let mut stmt = tx.prepare(
-                    "SELECT ContentId, State, RulesVersion, FailedAttempts, RowNumberHint \
+                    "SELECT ContentId, State, RulesVersion, FailedAttempts, RowNumberHint, \
+                            UserRating, OpponentRating, Platform \
                      FROM GameSummaries WHERE SourceId = ?1",
                 )?;
                 let rows = stmt.query_map(params![&source_id], |row| {
@@ -418,37 +505,46 @@ impl ReviewCache {
                         row.get::<_, u32>(2)?,
                         row.get::<_, u32>(3)?,
                         row.get::<_, u32>(4)?,
+                        read_game_facts(row, 5)?,
                     ))
                 })?;
                 for row in rows {
                     if cancel.is_cancelled() {
                         return Err(DbOpError::Cancelled);
                     }
-                    let (cid, state, rv, attempts, row_hint) = row?;
-                    existing.insert(cid, (state, rv, attempts, row_hint));
+                    let (cid, state, rv, attempts, row_hint, facts) = row?;
+                    existing.insert(cid, (state, rv, attempts, row_hint, facts));
                 }
             }
 
             let mut pending = Vec::new();
             let mut seen_set: HashSet<&str> = HashSet::with_capacity(ordered_ids.len());
             {
+                // One statement for the hint, the unseen counter and the game facts: it runs when
+                // the hint changed, the listing is complete, or the stored facts differ from the
+                // listing's, so an unchanged row of an incomplete listing is not written.
                 let mut update_seen = tx.prepare(
                     "UPDATE GameSummaries \
-                     SET RowNumberHint = ?1, UnseenPasses = CASE WHEN ?2 THEN 0 ELSE UnseenPasses END \
-                     WHERE SourceId = ?3 AND ContentId = ?4",
+                     SET RowNumberHint = ?1, UnseenPasses = CASE WHEN ?2 THEN 0 ELSE UnseenPasses END, \
+                         UserRating = ?3, OpponentRating = ?4, Platform = ?5 \
+                     WHERE SourceId = ?6 AND ContentId = ?7",
                 )?;
                 for content_id in &ordered_ids {
                     if cancel.is_cancelled() {
                         return Err(DbOpError::Cancelled);
                     }
                     seen_set.insert(content_id.as_str());
-                    let row_number = unique_seen[content_id];
+                    let (row_number, facts) = unique_seen[content_id];
                     match existing.get(content_id) {
-                        Some((state, stored_rv, attempts, stored_hint)) => {
-                            if *stored_hint != row_number || listing_complete {
+                        Some((state, stored_rv, attempts, stored_hint, stored_facts)) => {
+                            if *stored_hint != row_number || listing_complete || !facts.is_stored_as(*stored_facts)
+                            {
                                 update_seen.execute(params![
                                     row_number,
                                     listing_complete,
+                                    facts.user_rating,
+                                    facts.opponent_rating,
+                                    facts.platform.as_str(),
                                     &source_id,
                                     content_id
                                 ])?;
@@ -652,6 +748,7 @@ impl ReviewCache {
                 }
             }
         }
+        validate_game_ratings(input.user_rating, input.opponent_rating)?;
         let max_bytes = self.bounds.max_game_summary_bytes;
         if input.document.len() > max_bytes {
             return Err(ReviewCacheError::TooLarge);
@@ -664,8 +761,9 @@ impl ReviewCache {
             tx.execute(
                 "INSERT INTO GameSummaries ( \
                     SourceId, ContentId, State, RulesVersion, DateKey, GameTime, TimeClass, \
-                    UserSide, RowNumberHint, FailedAttempts, UnseenPasses, Document, UpdatedAt \
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12) \
+                    UserSide, RowNumberHint, FailedAttempts, UnseenPasses, Document, UpdatedAt, \
+                    UserRating, OpponentRating, Platform \
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?14, ?15) \
                  ON CONFLICT(SourceId, ContentId) DO UPDATE SET \
                     State = excluded.State, \
                     RulesVersion = excluded.RulesVersion, \
@@ -677,7 +775,10 @@ impl ReviewCache {
                     FailedAttempts = excluded.FailedAttempts, \
                     UnseenPasses = 0, \
                     Document = excluded.Document, \
-                    UpdatedAt = excluded.UpdatedAt",
+                    UpdatedAt = excluded.UpdatedAt, \
+                    UserRating = excluded.UserRating, \
+                    OpponentRating = excluded.OpponentRating, \
+                    Platform = excluded.Platform",
                 params![
                     &input.source_id,
                     &input.content_id,
@@ -691,6 +792,9 @@ impl ReviewCache {
                     input.failed_attempts,
                     &input.document,
                     seq,
+                    input.user_rating,
+                    input.opponent_rating,
+                    input.platform.as_str(),
                 ],
             )?;
 
@@ -818,7 +922,8 @@ impl ReviewCache {
             };
 
             let mut stmt = open.connection.prepare(
-                "SELECT SourceId, ContentId, RowNumberHint, Document \
+                "SELECT SourceId, ContentId, RowNumberHint, Document, \
+                        UserRating, OpponentRating, Platform \
                  FROM GameSummaries \
                  WHERE State = 'reviewed' \
                    AND RulesVersion = ?1 \
@@ -843,11 +948,15 @@ impl ReviewCache {
                     fetch_limit
                 ],
                 |row| {
+                    let facts = read_game_facts(row, 4)?;
                     Ok(ReviewedSummaryRow {
                         source_id: row.get(0)?,
                         content_id: row.get(1)?,
                         row_number_hint: row.get(2)?,
                         document: row.get(3)?,
+                        user_rating: facts.user_rating,
+                        opponent_rating: facts.opponent_rating,
+                        platform: facts.platform,
                     })
                 },
             )?;
@@ -932,6 +1041,78 @@ fn validate_rules_version(rules_version: u32) -> Result<(), ReviewCacheError> {
     Ok(())
 }
 
+/// The player's rating, the opponent's rating and the platform of one game as a listing names
+/// them: the platform is always known there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ListedGameFacts {
+    user_rating: Option<u32>,
+    opponent_rating: Option<u32>,
+    platform: ReviewPlatform,
+}
+
+/// The same three values as read from a row: a column may hold nothing usable (a row from
+/// before step 3c, or a hand-edited value), so the platform is optional too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct StoredGameFacts {
+    user_rating: Option<u32>,
+    opponent_rating: Option<u32>,
+    platform: Option<ReviewPlatform>,
+}
+
+impl ListedGameFacts {
+    /// Whether `stored` already holds exactly these values (then reconcile need not write them).
+    fn is_stored_as(self, stored: StoredGameFacts) -> bool {
+        stored.user_rating == self.user_rating
+            && stored.opponent_rating == self.opponent_rating
+            && stored.platform == Some(self.platform)
+    }
+}
+
+/// Boundary guard for renderer input: a rating outside `1..=MAX_GAME_RATING` is refused (the
+/// renderer maps such values to null before sending).
+fn validate_game_ratings(
+    user_rating: Option<u32>,
+    opponent_rating: Option<u32>,
+) -> Result<(), ReviewCacheError> {
+    for rating in [user_rating, opponent_rating].into_iter().flatten() {
+        if !is_valid_game_rating(i64::from(rating)) {
+            return Err(ReviewCacheError::InvalidInput);
+        }
+    }
+    Ok(())
+}
+
+fn is_valid_game_rating(value: i64) -> bool {
+    (1..=i64::from(MAX_GAME_RATING)).contains(&value)
+}
+
+/// Reads `UserRating`, `OpponentRating` and `Platform` from columns `index..index + 3`. A stored
+/// rating outside `1..=MAX_GAME_RATING`, a non-integer, or an unknown platform text reads as none,
+/// never as an error, so a hand-edited cache cannot fail a window read.
+fn read_game_facts(
+    row: &rusqlite::Row<'_>,
+    index: usize,
+) -> Result<StoredGameFacts, rusqlite::Error> {
+    use rusqlite::types::ValueRef;
+    let rating = |offset: usize| -> Result<Option<u32>, rusqlite::Error> {
+        Ok(match row.get_ref(index + offset)? {
+            ValueRef::Integer(value) if is_valid_game_rating(value) => u32::try_from(value).ok(),
+            _ => None,
+        })
+    };
+    let platform = match row.get_ref(index + 2)? {
+        ValueRef::Text(bytes) => std::str::from_utf8(bytes)
+            .ok()
+            .and_then(ReviewPlatform::from_stored),
+        _ => None,
+    };
+    Ok(StoredGameFacts {
+        user_rating: rating(0)?,
+        opponent_rating: rating(1)?,
+        platform,
+    })
+}
+
 pub(crate) fn is_valid_sha256_hex(value: &str) -> bool {
     value.len() == SHA256_HEX_LEN
         && value
@@ -965,7 +1146,7 @@ pub(crate) fn is_valid_date_key(value: &str) -> bool {
 
 fn open_or_recreate_cache(
     app_data: &AppDataDir,
-    _cancel: &CancellationToken,
+    cancel: &CancellationToken,
 ) -> OpenOutcome<OpenCache> {
     let dir = match open_coach_dir(app_data) {
         Ok(dir) => dir,
@@ -981,9 +1162,12 @@ fn open_or_recreate_cache(
     };
 
     if existing {
-        match open_existing_cache(&dir) {
-            Ok(open) => return OpenOutcome::Opened(open),
-            Err(reason) => {
+        match open_existing_cache(&dir, cancel) {
+            ExistingCacheOpen::Opened(open) => return OpenOutcome::Opened(open),
+            // A cancelled migration keeps the file at its last committed version; the store stays
+            // closed and the next operation opens (and migrates on from) there.
+            ExistingCacheOpen::Cancelled => return OpenOutcome::Cancelled,
+            ExistingCacheOpen::Failed(reason) => {
                 log::warn!("review cache: resetting invalid or incompatible cache: {reason}");
                 // All handles from `open_existing_cache` are already dropped before removal.
                 if let Err(remove_err) = remove_cache_files(&dir) {
@@ -999,15 +1183,145 @@ fn open_or_recreate_cache(
     }
 }
 
-fn open_existing_cache(dir: &AuthorizedDir) -> Result<OpenCache, String> {
+/// Result of opening an existing cache file. Every handle is dropped before `Failed` returns, so
+/// the caller's reset can remove the files.
+enum ExistingCacheOpen {
+    Opened(OpenCache),
+    Cancelled,
+    Failed(String),
+}
+
+fn open_existing_cache(dir: &AuthorizedDir, cancel: &CancellationToken) -> ExistingCacheOpen {
+    match open_existing_and_validate(dir, CACHE_FILE_NAME, SCHEMA_VERSION, CACHE_REQUIRED_TABLES) {
+        Ok(connection) => match read_next_seq(&connection) {
+            Ok(next_seq) => ExistingCacheOpen::Opened(OpenCache {
+                connection,
+                next_seq,
+            }),
+            Err(reason) => ExistingCacheOpen::Failed(reason),
+        },
+        Err(OpenExistingError::WrongVersion { found, .. })
+            if CACHE_MIGRATION_STEPS
+                .iter()
+                .any(|step| step.from_version == found) =>
+        {
+            migrate_cache_from(
+                dir,
+                found,
+                CACHE_MIGRATION_STEPS,
+                cancel,
+                #[cfg(test)]
+                None,
+            )
+        }
+        // A version without a step (such as 0), a newer version, a failed integrity or table
+        // check: today's reset.
+        Err(error) => ExistingCacheOpen::Failed(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CacheMigrationFault {
+    /// Sets the cancellation token after the last step committed, before the final check.
+    CancelAfterLastCommit,
+    /// As `CancelAfterLastCommit`, and the final check then fails.
+    CancelAndFailCheckAfterLastCommit,
+}
+
+/// Migrates the cache file from version `found` through every step of `steps` in place, on one
+/// connection, and keeps that connection.
+///
+/// The file is opened once at `found` (version, integrity and the old version's tables checked
+/// first, runtime pragmas applied). Each step is one transaction that applies its SQL and sets
+/// `user_version`; a rolled-back step leaves the file at the last committed version. After the
+/// last commit the same connection is checked at the reached version and `read_next_seq` runs, as
+/// a plain open of such a file would. A failure while the cancellation token is set answers
+/// `Cancelled` (the file is kept); any other failure answers `Failed` (the caller resets).
+fn migrate_cache_from(
+    dir: &AuthorizedDir,
+    found: i32,
+    steps: &[CacheMigrationStep],
+    cancel: &CancellationToken,
+    #[cfg(test)] fault: Option<CacheMigrationFault>,
+) -> ExistingCacheOpen {
+    let Some(first) = steps.iter().find(|step| step.from_version == found) else {
+        return ExistingCacheOpen::Failed(format!("no migration from cache version {found}"));
+    };
+    if cancel.is_cancelled() {
+        return ExistingCacheOpen::Cancelled;
+    }
     let connection =
-        open_existing_and_validate(dir, CACHE_FILE_NAME, SCHEMA_VERSION, CACHE_REQUIRED_TABLES)
-            .map_err(|error| error.to_string())?;
-    let next_seq = read_next_seq(&connection)?;
-    Ok(OpenCache {
-        connection,
-        next_seq,
-    })
+        match open_existing_and_validate(dir, CACHE_FILE_NAME, found, first.from_required_tables) {
+            Ok(connection) => connection,
+            Err(_) if cancel.is_cancelled() => return ExistingCacheOpen::Cancelled,
+            Err(error) => {
+                return ExistingCacheOpen::Failed(format!(
+                    "version {found} cache validation failed: {error}"
+                ))
+            }
+        };
+
+    let mut version = found;
+    while let Some(step) = steps.iter().find(|step| step.from_version == version) {
+        if cancel.is_cancelled() {
+            return ExistingCacheOpen::Cancelled;
+        }
+        let result: Result<(), Error> =
+            sqlite_cancellation::with_sqlite_cancellation(cancel, || {
+                let tx = connection.unchecked_transaction().map_err(|error| {
+                    Error::Conflict(format!("migration tx begin failed: {error}"))
+                })?;
+                tx.execute_batch(step.additions_sql).map_err(|error| {
+                    Error::Conflict(format!("migration schema batch failed: {error}"))
+                })?;
+                tx.execute_batch(&format!("PRAGMA user_version = {};", step.to_version))
+                    .map_err(|error| {
+                        Error::Conflict(format!("migration user_version update failed: {error}"))
+                    })?;
+                tx.commit().map_err(|error| {
+                    Error::Conflict(format!("migration tx commit failed: {error}"))
+                })?;
+                Ok::<(), Error>(())
+            });
+        match result {
+            Ok(()) => {}
+            Err(Error::Cancellation) => return ExistingCacheOpen::Cancelled,
+            Err(_) if cancel.is_cancelled() => return ExistingCacheOpen::Cancelled,
+            Err(error) => {
+                return ExistingCacheOpen::Failed(format!(
+                    "cache migration v{}->v{} failed: {error}",
+                    step.from_version, step.to_version
+                ))
+            }
+        }
+        version = step.to_version;
+    }
+
+    #[cfg(test)]
+    if fault.is_some() {
+        cancel.cancel();
+    }
+    let checked = validate_schema_and_integrity(&connection, version, CACHE_REQUIRED_TABLES)
+        .map_err(|error| error.to_string())
+        .and_then(|()| read_next_seq(&connection));
+    #[cfg(test)]
+    let checked = match fault {
+        Some(CacheMigrationFault::CancelAndFailCheckAfterLastCommit) => {
+            checked.and(Err("injected check failure".to_string()))
+        }
+        _ => checked,
+    };
+    match checked {
+        Ok(next_seq) => ExistingCacheOpen::Opened(OpenCache {
+            connection,
+            next_seq,
+        }),
+        Err(_) if cancel.is_cancelled() => ExistingCacheOpen::Cancelled,
+        Err(reason) => {
+            ExistingCacheOpen::Failed(format!("migrated cache at version {version}: {reason}"))
+        }
+    }
 }
 
 fn remove_cache_files(dir: &AuthorizedDir) -> Result<(), String> {
@@ -1060,6 +1374,9 @@ fn create_fresh_cache(dir: &AuthorizedDir) -> Result<OpenCache, String> {
              UnseenPasses INTEGER NOT NULL, \
              Document TEXT NOT NULL, \
              UpdatedAt INTEGER NOT NULL, \
+             UserRating INTEGER, \
+             OpponentRating INTEGER, \
+             Platform TEXT, \
              PRIMARY KEY (SourceId, ContentId) \
          ); \
          CREATE INDEX GameSummariesUpdatedAt ON GameSummaries(UpdatedAt, SourceId, ContentId); \
@@ -1222,6 +1539,9 @@ mod tests {
             row_number_hint,
             failed_attempts,
             document: format!("{{\"state\":\"{}\"}}", state.as_str()),
+            user_rating: None,
+            opponent_rating: None,
+            platform: ReviewPlatform::Other,
         }
     }
 
@@ -1521,14 +1841,23 @@ mod tests {
                     SeenGameInput {
                         content_id: s1.clone(),
                         row_number: 1,
+                        user_rating: None,
+                        opponent_rating: None,
+                        platform: ReviewPlatform::Other,
                     },
                     SeenGameInput {
                         content_id: s2.clone(),
                         row_number: 2,
+                        user_rating: None,
+                        opponent_rating: None,
+                        platform: ReviewPlatform::Other,
                     },
                     SeenGameInput {
                         content_id: s3.clone(),
                         row_number: 3,
+                        user_rating: None,
+                        opponent_rating: None,
+                        platform: ReviewPlatform::Other,
                     },
                 ],
                 false,
@@ -1594,6 +1923,9 @@ mod tests {
                 vec![SeenGameInput {
                     content_id: cid.clone(),
                     row_number: 1,
+                    user_rating: None,
+                    opponent_rating: None,
+                    platform: ReviewPlatform::Other,
                 }],
                 false,
             )
@@ -1707,26 +2039,44 @@ mod tests {
                     SeenGameInput {
                         content_id: unknown.clone(),
                         row_number: 1,
+                        user_rating: None,
+                        opponent_rating: None,
+                        platform: ReviewPlatform::Other,
                     },
                     SeenGameInput {
                         content_id: failed_one.clone(),
                         row_number: 2,
+                        user_rating: None,
+                        opponent_rating: None,
+                        platform: ReviewPlatform::Other,
                     },
                     SeenGameInput {
                         content_id: failed_two.clone(),
                         row_number: 3,
+                        user_rating: None,
+                        opponent_rating: None,
+                        platform: ReviewPlatform::Other,
                     },
                     SeenGameInput {
                         content_id: skipped.clone(),
                         row_number: 4,
+                        user_rating: None,
+                        opponent_rating: None,
+                        platform: ReviewPlatform::Other,
                     },
                     SeenGameInput {
                         content_id: reviewed.clone(),
                         row_number: 99,
+                        user_rating: None,
+                        opponent_rating: None,
+                        platform: ReviewPlatform::Other,
                     },
                     SeenGameInput {
                         content_id: old_rules.clone(),
                         row_number: 6,
+                        user_rating: None,
+                        opponent_rating: None,
+                        platform: ReviewPlatform::Other,
                     },
                 ],
                 false,
@@ -1798,6 +2148,9 @@ mod tests {
                 vec![SeenGameInput {
                     content_id: reviewed.clone(),
                     row_number: 100,
+                    user_rating: None,
+                    opponent_rating: None,
+                    platform: ReviewPlatform::Other,
                 }],
                 true,
             )
@@ -1818,6 +2171,9 @@ mod tests {
                 vec![SeenGameInput {
                     content_id: reviewed.clone(),
                     row_number: 100,
+                    user_rating: None,
+                    opponent_rating: None,
+                    platform: ReviewPlatform::Other,
                 }],
                 true,
             )
@@ -1955,6 +2311,9 @@ mod tests {
                 vec![SeenGameInput {
                     content_id: with_clocks.clone(),
                     row_number: 1,
+                    user_rating: None,
+                    opponent_rating: None,
+                    platform: ReviewPlatform::Other,
                 }],
                 true,
             )
@@ -2490,5 +2849,872 @@ mod tests {
             .reconcile_source(exact_multibyte_db, 1, vec![], true)
             .await
             .is_ok());
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Step 3c: schema version 2, the migration table, and the game facts.
+    // -----------------------------------------------------------------------------------------
+
+    /// The version-1 schema exactly as `create_fresh_cache` wrote it before step 3c.
+    const V1_SCHEMA_FIXTURE: &str = "CREATE TABLE Analyses ( \
+             AnalysisKey TEXT PRIMARY KEY NOT NULL, \
+             RulesVersion INTEGER NOT NULL, \
+             Document TEXT NOT NULL, \
+             UpdatedAt INTEGER NOT NULL \
+         ); \
+         CREATE INDEX AnalysesUpdatedAt ON Analyses(UpdatedAt, AnalysisKey); \
+         CREATE TABLE GameSummaries ( \
+             SourceId TEXT NOT NULL, \
+             ContentId TEXT NOT NULL, \
+             State TEXT NOT NULL, \
+             RulesVersion INTEGER NOT NULL, \
+             DateKey TEXT, \
+             GameTime TEXT, \
+             TimeClass TEXT, \
+             UserSide TEXT, \
+             RowNumberHint INTEGER NOT NULL, \
+             FailedAttempts INTEGER NOT NULL, \
+             UnseenPasses INTEGER NOT NULL, \
+             Document TEXT NOT NULL, \
+             UpdatedAt INTEGER NOT NULL, \
+             PRIMARY KEY (SourceId, ContentId) \
+         ); \
+         CREATE INDEX GameSummariesUpdatedAt ON GameSummaries(UpdatedAt, SourceId, ContentId); \
+         CREATE INDEX GameSummariesReviewedOrder \
+             ON GameSummaries(State, TimeClass, UserSide, DateKey DESC, GameTime DESC, SourceId, ContentId); \
+         PRAGMA user_version = 1;";
+
+    /// Writes a version-1 cache with one analysis and three summaries (reviewed, skipped, failed)
+    /// of source `src`, content ids `hex_key('1')`, `hex_key('2')`, `hex_key('3')`.
+    fn write_v1_cache(app_data_root: &std::path::Path) -> std::path::PathBuf {
+        let coach_dir = app_data_root.join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join("reviews.db3");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(V1_SCHEMA_FIXTURE).unwrap();
+        conn.execute(
+            "INSERT INTO Analyses VALUES (?1, 1, '{\"accuracy\":12.3}', 7)",
+            params![hex_key('a')],
+        )
+        .unwrap();
+        for (n, (cid, state, attempts)) in [
+            (hex_key('1'), "reviewed", 0),
+            (hex_key('2'), "skipped", 0),
+            (hex_key('3'), "failed", 2),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            conn.execute(
+                "INSERT INTO GameSummaries VALUES ('src', ?1, ?2, 1, '20261120', NULL, 'blitz', \
+                 'white', ?3, ?4, 0, ?5, ?6)",
+                params![
+                    cid,
+                    state,
+                    n as u32 + 1,
+                    attempts,
+                    format!("{{\"doc\":{n}}}"),
+                    n as i64 + 1
+                ],
+            )
+            .unwrap();
+        }
+        db_path
+    }
+
+    fn user_version(db_path: &std::path::Path) -> i32 {
+        Connection::open(db_path)
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    type StoredFacts = (Option<i64>, Option<i64>, Option<String>);
+
+    fn stored_facts(db_path: &std::path::Path, content_id: &str) -> StoredFacts {
+        Connection::open(db_path)
+            .unwrap()
+            .query_row(
+                "SELECT UserRating, OpponentRating, Platform FROM GameSummaries WHERE ContentId = ?1",
+                params![content_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+    }
+
+    fn summary_count(db_path: &std::path::Path) -> i64 {
+        Connection::open(db_path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM GameSummaries", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    fn seen_with(
+        content_id: String,
+        row_number: u32,
+        user_rating: Option<u32>,
+        opponent_rating: Option<u32>,
+        platform: ReviewPlatform,
+    ) -> SeenGameInput {
+        SeenGameInput {
+            content_id,
+            row_number,
+            user_rating,
+            opponent_rating,
+            platform,
+        }
+    }
+
+    fn test_dir(root: &std::path::Path) -> AuthorizedDir {
+        open_coach_dir(&AppDataDir::for_test(root)).unwrap()
+    }
+
+    #[test]
+    fn migration_table_is_ordered_and_ends_at_the_schema_version() {
+        let mut version = SCHEMA_VERSION_V1;
+        for step in CACHE_MIGRATION_STEPS {
+            assert_eq!(step.from_version, version);
+            assert!(step.to_version > step.from_version);
+            version = step.to_version;
+        }
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[tokio::test]
+    async fn version_1_cache_migrates_in_place_keeping_every_row_without_a_rerun() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = write_v1_cache(dir.path());
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        // The analysis survives at rules version 1 (no engine re-run needed).
+        assert_eq!(
+            cache.get_analysis(hex_key('a'), 1).await.unwrap(),
+            Some("{\"accuracy\":12.3}".into())
+        );
+        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(summary_count(&db_path), 3);
+        for cid in [hex_key('1'), hex_key('2'), hex_key('3')] {
+            assert_eq!(stored_facts(&db_path, &cid), (None, None, None));
+        }
+        // The reviewed row is still in the window, with no facts yet.
+        let window = cache
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 1,
+                mode: ReviewedWindowMode::Count { count: 10 },
+                time_classes: vec![],
+                user_side: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(window.rows.len(), 1);
+        assert_eq!(window.rows[0].document, "{\"doc\":0}");
+        assert_eq!(window.rows[0].user_rating, None);
+        assert_eq!(window.rows[0].platform, None);
+        // A reconcile at the current rules version right after the migration offers nothing for
+        // the reviewed and skipped rows (the failed row has used up its attempts).
+        let rec = cache
+            .reconcile_source(
+                "src".into(),
+                1,
+                vec![
+                    seen_with(
+                        hex_key('1'),
+                        1,
+                        Some(1850),
+                        Some(1900),
+                        ReviewPlatform::Lichess,
+                    ),
+                    seen_with(hex_key('2'), 2, None, None, ReviewPlatform::Other),
+                    seen_with(hex_key('3'), 3, None, None, ReviewPlatform::Other),
+                ],
+                false,
+            )
+            .await
+            .unwrap();
+        assert!(rec.pending.is_empty(), "{:?}", rec.pending);
+        assert_eq!(rec.counts.reviewed, 1);
+        // The next_seq continues after the stored rows.
+        cache
+            .put_analysis(hex_key('b'), 1, "{}".into())
+            .await
+            .unwrap();
+        let updated_at: i64 = Connection::open(&db_path)
+            .unwrap()
+            .query_row(
+                "SELECT UpdatedAt FROM Analyses WHERE AnalysisKey = ?1",
+                params![hex_key('b')],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(updated_at > 7);
+        cache.shutdown().await;
+        drop(cache);
+
+        // A second open is a plain open of a version-2 file: no step runs (the open at version 2
+        // succeeds directly), nothing is reset.
+        let dir_handle = test_dir(dir.path());
+        assert!(matches!(
+            open_existing_cache(&dir_handle, &CancellationToken::new()),
+            ExistingCacheOpen::Opened(_)
+        ));
+        assert!(open_existing_and_validate(
+            &dir_handle,
+            CACHE_FILE_NAME,
+            SCHEMA_VERSION,
+            CACHE_REQUIRED_TABLES
+        )
+        .is_ok());
+        assert_eq!(
+            stored_facts(&db_path, &hex_key('1')),
+            (Some(1850), Some(1900), Some("lichess".into()))
+        );
+    }
+
+    #[test]
+    fn the_migration_keeps_its_connection_and_runs_a_chain_on_it() {
+        const V3_TEST_SQL: &str = "CREATE TABLE GameSheets (Id INTEGER PRIMARY KEY);";
+        let steps = [
+            CacheMigrationStep {
+                from_version: 1,
+                to_version: 2,
+                from_required_tables: CACHE_V1_REQUIRED_TABLES,
+                additions_sql: V2_ADDITIONS_SQL,
+            },
+            CacheMigrationStep {
+                from_version: 2,
+                to_version: 3,
+                from_required_tables: CACHE_REQUIRED_TABLES,
+                additions_sql: V3_TEST_SQL,
+            },
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = write_v1_cache(dir.path());
+        let ExistingCacheOpen::Opened(open) = migrate_cache_from(
+            &test_dir(dir.path()),
+            1,
+            &steps,
+            &CancellationToken::new(),
+            None,
+        ) else {
+            panic!("chain migration did not open");
+        };
+        // Asserted on the returned, kept connection.
+        let version: i32 = open
+            .connection
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 3);
+        let sheets: i64 = open
+            .connection
+            .query_row("SELECT COUNT(*) FROM GameSheets", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(sheets, 0);
+        let rating: Option<i64> = open
+            .connection
+            .query_row(
+                "SELECT UserRating FROM GameSummaries WHERE ContentId = ?1",
+                params![hex_key('1')],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rating, None);
+        let journal: String = open
+            .connection
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(journal, "delete");
+        assert_eq!(open.next_seq, 8);
+        drop(open);
+        assert_eq!(user_version(&db_path), 3);
+    }
+
+    #[test]
+    fn a_failed_check_or_seq_read_after_the_last_commit_resets_or_answers_cancelled() {
+        // The step drops a required table, so the in-place check at version 2 fails.
+        let check_fails = [CacheMigrationStep {
+            from_version: 1,
+            to_version: 2,
+            from_required_tables: CACHE_V1_REQUIRED_TABLES,
+            additions_sql: "DROP TABLE Analyses;",
+        }];
+        // The step renames a column `read_next_seq` reads; the check passes, the read fails.
+        let seq_fails = [CacheMigrationStep {
+            from_version: 1,
+            to_version: 2,
+            from_required_tables: CACHE_V1_REQUIRED_TABLES,
+            additions_sql: "ALTER TABLE Analyses RENAME COLUMN UpdatedAt TO Stamp;",
+        }];
+        for steps in [&check_fails[..], &seq_fails[..]] {
+            // Without the token: failed, so the caller resets.
+            let dir = tempfile::tempdir().unwrap();
+            write_v1_cache(dir.path());
+            assert!(matches!(
+                migrate_cache_from(
+                    &test_dir(dir.path()),
+                    1,
+                    steps,
+                    &CancellationToken::new(),
+                    None
+                ),
+                ExistingCacheOpen::Failed(_)
+            ));
+            // With the token set after the last commit: cancelled, and the file is kept at the
+            // reached version with its rows.
+            let dir = tempfile::tempdir().unwrap();
+            let db_path = write_v1_cache(dir.path());
+            assert!(matches!(
+                migrate_cache_from(
+                    &test_dir(dir.path()),
+                    1,
+                    steps,
+                    &CancellationToken::new(),
+                    Some(CacheMigrationFault::CancelAfterLastCommit)
+                ),
+                ExistingCacheOpen::Cancelled
+            ));
+            assert_eq!(user_version(&db_path), 2);
+            assert_eq!(summary_count(&db_path), 3);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cancellation_after_the_last_commit_leaves_a_file_the_next_operation_opens_plainly() {
+        // The token set after the last commit with a passing check: the migrated connection is
+        // still the open's result (the store keeps it).
+        let dir = tempfile::tempdir().unwrap();
+        write_v1_cache(dir.path());
+        assert!(matches!(
+            migrate_cache_from(
+                &test_dir(dir.path()),
+                1,
+                CACHE_MIGRATION_STEPS,
+                &CancellationToken::new(),
+                Some(CacheMigrationFault::CancelAfterLastCommit)
+            ),
+            ExistingCacheOpen::Opened(_)
+        ));
+
+        // The token set after the last commit and the check failing: cancelled, the version-2
+        // file stays, and the next operation opens it plainly with every row.
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = write_v1_cache(dir.path());
+        assert!(matches!(
+            migrate_cache_from(
+                &test_dir(dir.path()),
+                1,
+                CACHE_MIGRATION_STEPS,
+                &CancellationToken::new(),
+                Some(CacheMigrationFault::CancelAndFailCheckAfterLastCommit)
+            ),
+            ExistingCacheOpen::Cancelled
+        ));
+        assert_eq!(user_version(&db_path), 2);
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        assert_eq!(
+            cache.get_analysis(hex_key('a'), 1).await.unwrap(),
+            Some("{\"accuracy\":12.3}".into())
+        );
+        assert_eq!(summary_count(&db_path), 3);
+        assert_eq!(user_version(&db_path), 2);
+    }
+
+    #[tokio::test]
+    async fn a_failing_step_without_cancellation_resets_the_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = write_v1_cache(dir.path());
+        // A version-1 file that already has one of the new columns: the step's ALTER fails.
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch("ALTER TABLE GameSummaries ADD COLUMN Platform TEXT;")
+            .unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        // The reset removed the file (no handle kept it) and created a fresh version-2 cache.
+        assert_eq!(cache.get_analysis(hex_key('a'), 1).await.unwrap(), None);
+        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(summary_count(&db_path), 0);
+        assert_eq!(cache.lock_inner().consecutive_failures, 0);
+        assert!(!cache.lock_inner().closed);
+    }
+
+    #[tokio::test]
+    async fn a_cancellation_before_or_during_a_step_keeps_the_version_1_file() {
+        // Before the step: the token is already set.
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = write_v1_cache(dir.path());
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        assert!(matches!(
+            migrate_cache_from(
+                &test_dir(dir.path()),
+                1,
+                CACHE_MIGRATION_STEPS,
+                &cancel,
+                None
+            ),
+            ExistingCacheOpen::Cancelled
+        ));
+        assert_eq!(user_version(&db_path), 1);
+        assert_eq!(summary_count(&db_path), 3);
+
+        // During the step's transaction: SQLite's progress callback cancels mid-statement.
+        let cancel = CancellationToken::new();
+        let checkpoints = sqlite_cancellation::cancel_on_scoped_callback(cancel.clone(), 1);
+        let outcome = migrate_cache_from(
+            &test_dir(dir.path()),
+            1,
+            CACHE_MIGRATION_STEPS,
+            &cancel,
+            None,
+        );
+        assert!(checkpoints.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+        assert!(matches!(outcome, ExistingCacheOpen::Cancelled));
+        sqlite_cancellation::set_callback_hook(|| {});
+        assert_eq!(user_version(&db_path), 1);
+        assert_eq!(summary_count(&db_path), 3);
+        assert_eq!(
+            stored_columns(&db_path),
+            13,
+            "the rolled-back step added no column"
+        );
+
+        // The next operation migrates it.
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        assert_eq!(
+            cache.get_analysis(hex_key('a'), 1).await.unwrap(),
+            Some("{\"accuracy\":12.3}".into())
+        );
+        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(summary_count(&db_path), 3);
+    }
+
+    fn stored_columns(db_path: &std::path::Path) -> i64 {
+        Connection::open(db_path)
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('GameSummaries')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_open_through_the_store_answers_cancelled_and_keeps_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = write_v1_cache(dir.path());
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        let outcome = cache
+            .store
+            .run::<(), std::convert::Infallible, _, _>(
+                "cancelled_open",
+                |app_data, _cancel| {
+                    let cancel = CancellationToken::new();
+                    cancel.cancel();
+                    open_or_recreate_cache(app_data, &cancel)
+                },
+                |_, _| Ok(()),
+            )
+            .await;
+        assert!(matches!(outcome, Err(StoreRunError::Cancelled)));
+        assert_eq!(user_version(&db_path), 1);
+        assert_eq!(summary_count(&db_path), 3);
+        assert!(!cache.lock_inner().closed);
+        // The store opens (and migrates) on the next operation.
+        assert_eq!(
+            cache.get_analysis(hex_key('a'), 1).await.unwrap(),
+            Some("{\"accuracy\":12.3}".into())
+        );
+        assert_eq!(user_version(&db_path), 2);
+    }
+
+    #[tokio::test]
+    async fn a_version_0_cache_still_resets() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = write_v1_cache(dir.path());
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch("PRAGMA user_version = 0;")
+            .unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        assert_eq!(cache.get_analysis(hex_key('a'), 1).await.unwrap(), None);
+        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(summary_count(&db_path), 0);
+    }
+
+    #[tokio::test]
+    async fn reconcile_writes_game_facts_for_seen_rows_only_when_needed() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        let db_path = dir.path().join("coach").join("reviews.db3");
+        for (n, ch) in ['1', '2', '3'].into_iter().enumerate() {
+            cache
+                .put_game_summary(sample_summary(
+                    "src",
+                    hex_key(ch),
+                    GameSummaryState::Reviewed,
+                    1,
+                    Some("20261120"),
+                    None,
+                    None,
+                    None,
+                    n as u32 + 1,
+                    0,
+                ))
+                .await
+                .unwrap();
+        }
+        // Count every update of a summary row.
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE UpdateLog (ContentId TEXT); \
+                 CREATE TRIGGER LogUpdates AFTER UPDATE ON GameSummaries \
+                 BEGIN INSERT INTO UpdateLog VALUES (new.ContentId); END;",
+            )
+            .unwrap();
+        let updates = |cid: &str| -> i64 {
+            Connection::open(&db_path)
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM UpdateLog WHERE ContentId = ?1",
+                    params![cid],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+
+        // Incomplete listing, same hints: rows 1 and 2 get their facts; row 3 is not listed.
+        cache
+            .reconcile_source(
+                "src".into(),
+                1,
+                vec![
+                    seen_with(
+                        hex_key('1'),
+                        1,
+                        Some(1850),
+                        Some(2010),
+                        ReviewPlatform::Lichess,
+                    ),
+                    seen_with(hex_key('2'), 2, None, Some(1500), ReviewPlatform::Chesscom),
+                ],
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            stored_facts(&db_path, &hex_key('1')),
+            (Some(1850), Some(2010), Some("lichess".into()))
+        );
+        assert_eq!(
+            stored_facts(&db_path, &hex_key('2')),
+            (None, Some(1500), Some("chesscom".into()))
+        );
+        // The unseen row keeps what put stored (no listing reached it).
+        assert_eq!(
+            stored_facts(&db_path, &hex_key('3')),
+            (None, None, Some("other".into()))
+        );
+        assert_eq!(updates(&hex_key('1')), 1);
+
+        // The same incomplete listing again: nothing is written for the unchanged rows.
+        cache
+            .reconcile_source(
+                "src".into(),
+                1,
+                vec![
+                    seen_with(
+                        hex_key('1'),
+                        1,
+                        Some(1850),
+                        Some(2010),
+                        ReviewPlatform::Lichess,
+                    ),
+                    seen_with(hex_key('2'), 2, None, Some(1500), ReviewPlatform::Chesscom),
+                ],
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(updates(&hex_key('1')), 1);
+        assert_eq!(updates(&hex_key('2')), 1);
+
+        // A corrected rating header is written, also on an incomplete listing.
+        cache
+            .reconcile_source(
+                "src".into(),
+                1,
+                vec![seen_with(
+                    hex_key('1'),
+                    1,
+                    Some(1870),
+                    Some(2010),
+                    ReviewPlatform::Lichess,
+                )],
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            stored_facts(&db_path, &hex_key('1')),
+            (Some(1870), Some(2010), Some("lichess".into()))
+        );
+        assert_eq!(updates(&hex_key('1')), 2);
+
+        // Ratings outside 1..=MAX_GAME_RATING are refused at the boundary.
+        for bad in [0, MAX_GAME_RATING + 1] {
+            for (user, opponent) in [(Some(bad), None), (None, Some(bad))] {
+                assert_eq!(
+                    cache
+                        .reconcile_source(
+                            "src".into(),
+                            1,
+                            vec![seen_with(
+                                hex_key('1'),
+                                1,
+                                user,
+                                opponent,
+                                ReviewPlatform::Other
+                            )],
+                            false,
+                        )
+                        .await,
+                    Err(ReviewCacheError::InvalidInput)
+                );
+            }
+        }
+        // The bounds themselves are accepted.
+        cache
+            .reconcile_source(
+                "src".into(),
+                1,
+                vec![seen_with(
+                    hex_key('1'),
+                    1,
+                    Some(1),
+                    Some(MAX_GAME_RATING),
+                    ReviewPlatform::Other,
+                )],
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            stored_facts(&db_path, &hex_key('1')),
+            (Some(1), Some(4000), Some("other".into()))
+        );
+    }
+
+    #[tokio::test]
+    async fn put_stores_game_facts_at_every_state_and_window_rows_return_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        let db_path = dir.path().join("coach").join("reviews.db3");
+        let with_facts = |mut input: PutGameSummaryInput,
+                          user: Option<u32>,
+                          opponent: Option<u32>,
+                          platform: ReviewPlatform| {
+            input.user_rating = user;
+            input.opponent_rating = opponent;
+            input.platform = platform;
+            input
+        };
+        for (ch, state, attempts) in [
+            ('1', GameSummaryState::Reviewed, 0),
+            ('2', GameSummaryState::Skipped, 0),
+            ('3', GameSummaryState::Failed, 1),
+        ] {
+            cache
+                .put_game_summary(with_facts(
+                    sample_summary(
+                        "src",
+                        hex_key(ch),
+                        state,
+                        1,
+                        Some("20261120"),
+                        None,
+                        None,
+                        None,
+                        1,
+                        attempts,
+                    ),
+                    Some(1700),
+                    Some(1650),
+                    ReviewPlatform::Chesscom,
+                ))
+                .await
+                .unwrap();
+            assert_eq!(
+                stored_facts(&db_path, &hex_key(ch)),
+                (Some(1700), Some(1650), Some("chesscom".into()))
+            );
+        }
+        // A rewrite of the same row stores the current values.
+        cache
+            .put_game_summary(with_facts(
+                sample_summary(
+                    "src",
+                    hex_key('1'),
+                    GameSummaryState::Reviewed,
+                    1,
+                    Some("20261120"),
+                    None,
+                    None,
+                    None,
+                    1,
+                    0,
+                ),
+                None,
+                Some(1999),
+                ReviewPlatform::Lichess,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            stored_facts(&db_path, &hex_key('1')),
+            (None, Some(1999), Some("lichess".into()))
+        );
+        // Put refuses out-of-range ratings.
+        for bad in [0, MAX_GAME_RATING + 1] {
+            assert_eq!(
+                cache
+                    .put_game_summary(with_facts(
+                        sample_summary(
+                            "src",
+                            hex_key('1'),
+                            GameSummaryState::Reviewed,
+                            1,
+                            None,
+                            None,
+                            None,
+                            None,
+                            1,
+                            0,
+                        ),
+                        Some(bad),
+                        None,
+                        ReviewPlatform::Other,
+                    ))
+                    .await,
+                Err(ReviewCacheError::InvalidInput)
+            );
+        }
+
+        let query = ReviewedWindowQuery {
+            rules_version: 1,
+            mode: ReviewedWindowMode::Count { count: 10 },
+            time_classes: vec![],
+            user_side: None,
+        };
+        let window = cache.query_reviewed_window(query.clone()).await.unwrap();
+        assert_eq!(window.rows.len(), 1);
+        assert_eq!(window.rows[0].user_rating, None);
+        assert_eq!(window.rows[0].opponent_rating, Some(1999));
+        assert_eq!(window.rows[0].platform, Some(ReviewPlatform::Lichess));
+        let wire = serde_json::to_value(&window.rows[0]).unwrap();
+        assert_eq!(wire["opponentRating"], 1999);
+        assert_eq!(wire["platform"], "lichess");
+        assert!(
+            wire.get("userRating").is_none(),
+            "absent facts are absent keys"
+        );
+
+        // A hand-edited cache: out-of-range ratings, a text rating and an unknown platform read
+        // as none, and the window read still succeeds.
+        for (user, opponent, platform) in [
+            ("-1", "0", "'Lichess'"),
+            ("5000", "'abc'", "'chess.com'"),
+            ("1850.5", "NULL", "42"),
+        ] {
+            Connection::open(&db_path)
+                .unwrap()
+                .execute_batch(&format!(
+                    "UPDATE GameSummaries SET UserRating = {user}, OpponentRating = {opponent}, \
+                     Platform = {platform} WHERE ContentId = '{}';",
+                    hex_key('1')
+                ))
+                .unwrap();
+            let window = cache.query_reviewed_window(query.clone()).await.unwrap();
+            assert_eq!(window.rows.len(), 1);
+            assert_eq!(window.rows[0].user_rating, None);
+            assert_eq!(window.rows[0].opponent_rating, None);
+            assert_eq!(window.rows[0].platform, None);
+        }
+        // Reconcile reads the same tolerant values and repairs the row.
+        cache
+            .reconcile_source(
+                "src".into(),
+                1,
+                vec![seen_with(
+                    hex_key('1'),
+                    1,
+                    Some(1850),
+                    None,
+                    ReviewPlatform::Lichess,
+                )],
+                false,
+            )
+            .await
+            .unwrap();
+        let window = cache.query_reviewed_window(query).await.unwrap();
+        assert_eq!(window.rows[0].user_rating, Some(1850));
+        assert_eq!(window.rows[0].platform, Some(ReviewPlatform::Lichess));
+    }
+
+    #[test]
+    fn platform_wire_spelling_is_lowercase() {
+        assert_eq!(
+            serde_json::to_value(ReviewPlatform::Chesscom).unwrap(),
+            "chesscom"
+        );
+        assert_eq!(
+            serde_json::to_value(ReviewPlatform::Lichess).unwrap(),
+            "lichess"
+        );
+        assert_eq!(
+            serde_json::to_value(ReviewPlatform::Other).unwrap(),
+            "other"
+        );
+        for platform in [
+            ReviewPlatform::Lichess,
+            ReviewPlatform::Chesscom,
+            ReviewPlatform::Other,
+        ] {
+            assert_eq!(
+                ReviewPlatform::from_stored(platform.as_str()),
+                Some(platform)
+            );
+        }
     }
 }

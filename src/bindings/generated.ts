@@ -3121,7 +3121,7 @@ export type ProgressState = "running" | "succeeded" | "failed" | "cancelled"
 export type ProposedTrainingArea = { name: string; weeklyTargetMinutes: number | null }
 export type PublicChessComRequest = { kind: "account"; player: string } | { kind: "profile"; player: string } | { kind: "game"; game_type: string; game_id: string }
 export type PublicLichessRequest = { kind: "account"; username: string } | { kind: "cloud_eval"; fen: string; multi_pv: number } | { kind: "game"; game_id: string } | { kind: "tablebase"; fen: string } | { kind: "fide"; query: string }
-export type PutGameSummaryInput = { sourceId: string; contentId: string; state: GameSummaryState; rulesVersion: number; dateKey: string | null; gameTime: string | null; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null; rowNumberHint: number; failedAttempts: number; document: string }
+export type PutGameSummaryInput = { sourceId: string; contentId: string; state: GameSummaryState; rulesVersion: number; dateKey: string | null; gameTime: string | null; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null; rowNumberHint: number; failedAttempts: number; document: string; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform }
 export type Puzzle = { id: number; fen: string; moves: string; rating: number; rating_deviation: number; popularity: number; nb_plays: number }
 export type PuzzleDatabaseInfo = { title: string; description: string; puzzleCount: number; storageSize: bigint; path: PathRef }
 export type PuzzleRootDescriptor = { root: PuzzleRootHandle; displayName: string }
@@ -3173,9 +3173,30 @@ export type ReviewCacheError =
  * The operation was cancelled.
  */
 "cancelled"
+/**
+ * Where a game was played, derived by the renderer from the game's `Site` header. The raw `Site`
+ * text is never stored or sent; these three values are its only spelling on both sides.
+ */
+export type ReviewPlatform = "lichess" | "chesscom" | 
+/**
+ * Over the board or another site.
+ */
+"other"
 export type ReviewTimeClass = "bullet" | "blitz" | "rapid" | "classical"
 export type ReviewUserSide = "white" | "black"
-export type ReviewedSummaryRow = { sourceId: string; contentId: string; rowNumberHint: number; document: string }
+export type ReviewedSummaryRow = { sourceId: string; contentId: string; rowNumberHint: number; document: string; 
+/**
+ * The player's rating; an optional key, absent when unknown or stored out of range.
+ */
+userRating?: number | null; 
+/**
+ * The opponent's rating; an optional key, absent when unknown or stored out of range.
+ */
+opponentRating?: number | null; 
+/**
+ * The platform; an optional key, absent when not yet known or stored as an unknown text.
+ */
+platform?: ReviewPlatform | null }
 export type ReviewedWindowMode = 
 /**
  * Newest `2 * count` matching reviewed rows (capped at `MAX_WINDOW_QUERY_ROWS`).
@@ -3246,7 +3267,7 @@ export type ScoresheetPhotoBatch = { photos: ScoresheetPhoto[]; skipped: number;
 export type ScoresheetPhotosDropped = { drop: string }
 export type ScoresheetReadInput = { connection: CoachConnectionHandle; model: string; effort?: string | null; photos: string[] }
 export type ScoresheetStop = { ply: number; tokens: string[]; clocks?: (number | null)[] | null }
-export type SeenGameInput = { contentId: string; rowNumber: number }
+export type SeenGameInput = { contentId: string; rowNumber: number; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform }
 export type Segment = { type: "text"; text: string } | 
 /**
  * A line that is legal from the turn position, in the library's SAN with its engine moves.

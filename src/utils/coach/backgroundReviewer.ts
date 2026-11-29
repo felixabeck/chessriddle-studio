@@ -10,6 +10,7 @@ import type {
     QueryResponse,
     ReconcileSourceResult,
     ReviewCacheCounts,
+    SeenGameInput,
 } from "@/bindings";
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
 import { ReviewCacheCommandError, reviewCacheErrorCode } from "@/platform/coach";
@@ -84,6 +85,7 @@ import {
     MIN_REVIEW_MAINLINE_PLIES,
     parseUsableStoredAnalysis,
 } from "./reviewDocuments";
+import { reviewGameFacts } from "./reviewGameFacts";
 
 export const BACKGROUND_REVIEW_TAB = "background-review";
 export const BACKGROUND_ANALYSIS_GO_MODE: ReportGoMode = { t: "Time", c: 500 };
@@ -141,7 +143,7 @@ export interface BackgroundReviewerNative {
     reconcileSource(
         sourceId: string,
         rulesVersion: number,
-        seen: { contentId: string; rowNumber: number }[],
+        seen: SeenGameInput[],
         listingComplete: boolean,
     ): Promise<ReconcileSourceResult>;
     pruneSources(activeSourceIds: string[], rulesVersion: number): Promise<ReviewCacheCounts>;
@@ -966,6 +968,7 @@ export class BackgroundReviewer {
                     listing.ownGames.map((g) => ({
                         contentId: g.contentId,
                         rowNumber: g.rowNumber,
+                        ...reviewGameFacts(g.game, g.userSide),
                     })),
                     listing.listingComplete,
                 );
@@ -1179,6 +1182,7 @@ export class BackgroundReviewer {
             rowNumberHint: item.rowNumber,
             failedAttempts: attempts,
             document: JSON.stringify(failedDoc),
+            ...reviewGameFacts(item.game, item.userSide),
         };
         try {
             const counts = await this.native.putGameSummary(input);
@@ -1323,6 +1327,7 @@ export class BackgroundReviewer {
                     rowNumberHint: item.rowNumber,
                     failedAttempts: 0,
                     document: skippedJson,
+                    ...reviewGameFacts(loaded, item.userSide),
                 });
                 if (!this.isTokenCurrent(token)) return { status: "stop" };
                 this.updateState(
@@ -1539,6 +1544,7 @@ export class BackgroundReviewer {
                 rowNumberHint: item.rowNumber,
                 failedAttempts: 0,
                 document: JSON.stringify(summaryDoc),
+                ...reviewGameFacts(loaded, item.userSide),
             });
             if (!this.isTokenCurrent(token)) return { status: "stop" };
             this.updateState({ reviewedCount: counts.reviewed, failedCount: counts.failed }, token);

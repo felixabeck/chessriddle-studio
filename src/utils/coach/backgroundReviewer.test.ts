@@ -14,6 +14,7 @@ import type {
     ReconcileSourceResult,
     ReportPosition,
     ReviewCacheCounts,
+    SeenGameInput,
 } from "@/bindings";
 import { ReviewCacheCommandError } from "@/platform/coach";
 import {
@@ -307,7 +308,7 @@ class FakeHarness {
         async (
             sourceId: string,
             rulesVersion: number,
-            seen: { contentId: string; rowNumber: number }[],
+            seen: SeenGameInput[],
             listingComplete: boolean,
         ): Promise<ReconcileSourceResult> => {
             this.events.push(`reconcile:${sourceId}:complete=${listingComplete}`);
@@ -661,6 +662,70 @@ describe("BackgroundReviewer (O7)", () => {
 
         expect(h.analyzeGameMock).not.toHaveBeenCalled();
         expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+        await driver.dispose();
+    });
+
+    test("the listing and every put site carry both ratings and the platform", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [
+            // Reviewed: the player has White on Lichess.
+            makeGame(1, { white_elo: 1850, black_elo: 2010, site: "https://lichess.org/abcd1234" }),
+            // Skipped (too short): the player has Black on Chess.com.
+            makeGame(2, {
+                white: "Opponent",
+                black: "Felix",
+                white_elo: 1600,
+                black_elo: 1500,
+                site: "Chess.com INT blitz",
+                moves: SHORT_4_PLY_MOVES,
+                ply_count: 4,
+            }),
+            // Failed (unparsable): ratings outside the bound become null, a club is "other".
+            makeGame(3, {
+                white_elo: 0,
+                black_elo: 5000,
+                site: "Club Night",
+                moves: "1. INVALID_MOVE",
+            }),
+        ]);
+
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+
+        const [, , seen] = h.reconcileSourceMock.mock.calls[0];
+        expect(
+            seen.map(({ rowNumber, userRating, opponentRating, platform }) => ({
+                rowNumber,
+                userRating,
+                opponentRating,
+                platform,
+            })),
+        ).toEqual([
+            { rowNumber: 1, userRating: 1850, opponentRating: 2010, platform: "lichess" },
+            { rowNumber: 2, userRating: 1500, opponentRating: 1600, platform: "chesscom" },
+            { rowNumber: 3, userRating: null, opponentRating: null, platform: "other" },
+        ]);
+        const puts = h.putGameSummaryMock.mock.calls.map(([input]) => input);
+        const byState = (state: string) => puts.find((input) => input.state === state);
+        expect(byState("reviewed")).toMatchObject({
+            rowNumberHint: 1,
+            userRating: 1850,
+            opponentRating: 2010,
+            platform: "lichess",
+        });
+        expect(byState("skipped")).toMatchObject({
+            rowNumberHint: 2,
+            userRating: 1500,
+            opponentRating: 1600,
+            platform: "chesscom",
+        });
+        expect(byState("failed")).toMatchObject({
+            rowNumberHint: 3,
+            userRating: null,
+            opponentRating: null,
+            platform: "other",
+        });
         await driver.dispose();
     });
 

@@ -398,6 +398,9 @@ test.each([
                     rowNumberHint: 1,
                     failedAttempts: 0,
                     document: "{}",
+                    userRating: null,
+                    opponentRating: null,
+                    platform: "other",
                 });
             case "reviewCacheReportInvalid":
                 return tauri.reviewCacheReportInvalid("analysis", key, null);
