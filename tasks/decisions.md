@@ -16316,3 +16316,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Own games and tactics get the larger shares as a common starting point; the Coach of step 3 can tailor it. Reversal path: change the split or texts in the suggestion module; stored plans are unaffected.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"1059ab526a75a3e298823b1e45c1abd110d2460a54d6b3033f586cbaed52ff91","input_sha256":"e74582ef54f406f1b85b834bed80d7dbb811e693ac2a6a4f61267e6b2c730546","kind":"mutation-receipt","operation":"8e96c42e7cfe6c1eecf1e0abdee0921f32146888c59ce1be54ca5c623c020d48","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-15"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-16 — Who owns the Coach's weekly and monthly review questions?
+
+* **Question:** Coach step 2c (D4): which questions does a weekly or monthly review ask?
+* **Governs:** -
+* **Chosen:** The user's own two ordered lists in the plan. Only the starting suggestion fills them with three plain questions per period; a user who starts with their own plan has none and the review shows one "Notes" field.
+* **Rejected:** Fixed questions built into Studio.
+* **Reason:** The plan belongs to the user (Felix: "I just want to offer the platform to do this"). Reversal path: offer the suggestion's questions in the plan editor as an optional fill.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"0eb1015df7bac82910cb83c94c23d0d4cd9d32606f3442670c1682362e3cb0a5","input_sha256":"d6d57e1ee23644ac3b1616a62bc3700394f95189258bf322d62f9b5f579995d4","kind":"mutation-receipt","operation":"6928be960138331b7bb2228334bd48a9c64be8039dff5fcbdd859f0d5f1f5a15","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-16"],"target":"decisions-ledger","v":1} -->
