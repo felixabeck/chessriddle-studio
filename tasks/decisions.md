@@ -16705,3 +16705,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Feature growth ordered by Felix on 2026-11-29 (quotes in `docs/context/PRODUCT-DECISIONS.md`), measured with the procedure of d-20261127-31; supersedes the total ceiling of d-20261129-45. Reversal path: tighten `limits.total` in `bundle-budgets.json` against a future smaller production measurement.
 * **Decided by:** Claude Code autonomously, direct run coach-notebook-n1 started by the orchestrating session. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7acb9b95f26882faea1d5966c46b82e263662431564fbfb5eee5995f90486f55","input_sha256":"7eb4f21de179ea0f30b9bbf86ba0b2c1085f80fddb7c3a46a77c40b384296633","kind":"mutation-receipt","operation":"3301692ddd23e78c71ab9e3948ebb31741bb0aa69d5c7d584d7521e98ef3dc66","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-68"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-69 — Does the only-move mark rule of d-20261129-38 (D9) stand after Felix's answer?
+
+* **Question:** d-20261129-38 (D9) built the player's own only-move mark `□` as a key moment for both sides while the engine never adds one, and recorded it as awaiting Felix. On 2026-11-29 Felix answered: "Yes, let's try it this way." and named his worry: "what I fear is that the number of critical moments gets inflated". Does the rule stand?
+* **Governs:** -
+* **Chosen:** It stands as a trial, unchanged: the player's own `!`, `!!` and `□` on an opponent's move count as key moments, the player's own `□` on their moves too, and the engine never adds `□`. No code changes. The confirmation and the worry are recorded with Felix's words in `docs/context/PRODUCT-DECISIONS.md` (entry "Coach platform step 3b"), MANDATE item 6 there moved out of "Awaiting Felix".
+* **Rejected:** Narrowing the rule now (Felix asked to try it); counting an engine-found only move (the engine never marks `□`).
+* **Reason:** Felix's confirmation as a trial. Reversal path: if the key moments grow too many in practice, drop `□` from the opponent's key moments or from both sides in the key-moment selection of d-20261129-38 (D9).
+* **Decided by:** Felix (trial), recorded by Claude Code in direct run coach-notebook-n1. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d0b027b70e2b5d9cfb3f9a045dee7a18d07724878b7fc2996ae082a726e2a952","input_sha256":"e52233506fde8431486662314915d5d6dfb81fa9bf4ee6039d8250a4e90ead03","kind":"mutation-receipt","operation":"61d24bdbe92b33c51d9188973206cb6760c55ee6f1f3cf4b380ef86d19bf3c45","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-69"],"target":"decisions-ledger","v":1} -->
