@@ -16145,3 +16145,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** A side line is a thought about the game; the takeaway belongs to the moment in the game it came from, and only mainline moments can be reopened from the stored main line. Reversal path: store a side-line path with its own replay rule.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"ad4bf276ce18da693c650e95dcb6c26f98214a5b1da3007a1951c80b1deb80e5","input_sha256":"e57f3f41aeb7a79a01b7dff33234c756f49d2e4e46b6d9434f421349624f4a6f","kind":"mutation-receipt","operation":"5a984d49e610a0fa9121de4b319ba0625e1a22e3efa9bf22a9acd7ad0cdbb1a0","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-06"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-07 — Is a Coach game note written into the game?
+
+* **Question:** Coach step 2b (D6): should the game note also land in the game's PGN as comments?
+* **Governs:** -
+* **Chosen:** No. The note lives in the notebook; the game, its file, its database and the tab's unsaved state never change through it.
+* **Rejected:** Writing the conclusion or takeaways into the game as comments.
+* **Reason:** The player's own comments stay the place for thoughts move by move; the note is the summary beside them, and nothing the user wrote is overwritten. Reversal path: an explicit "copy into the game" action in a later step.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c8c4dddb19d0e1359911050c1449e3d2bfbbca1cd8039c6152dc0ba096cddabf","input_sha256":"beac17e01e488b03c9eb5a19bfe91c48ba431570dbd00cb5acf8793532108f7b","kind":"mutation-receipt","operation":"f0b44ad5a188b4ee93c438eea3b9edd95506a3938cb070b16ec4bdfc918f898e","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-07"],"target":"decisions-ledger","v":1} -->
