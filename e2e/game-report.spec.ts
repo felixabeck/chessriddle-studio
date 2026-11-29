@@ -123,6 +123,7 @@ async function openReportTab(
         keepStorage,
         moveNags,
         ownNames,
+        reportMarks,
     }: {
         engine: boolean;
         analyzeDelay?: number;
@@ -133,6 +134,8 @@ async function openReportTab(
         moveNags?: Record<number, string[]>;
         /** Optional own player names to seed in `own-games-identity`. */
         ownNames?: string[];
+        /** Optional stored `report-settings.marks` mode to seed before opening. */
+        reportMarks?: "unmarked" | "unannotated" | "all" | "none";
     },
 ) {
     if (test.info().project.name === "game-report-dim") {
@@ -147,6 +150,11 @@ async function openReportTab(
                 JSON.stringify({ names, sources: [], excluded: [] }),
             );
         }, ownNames);
+    }
+    if (reportMarks) {
+        await page.addInitScript((marks: string) => {
+            localStorage.setItem("report-settings", JSON.stringify({ marks }));
+        }, reportMarks);
     }
     if (engine)
         await seedAnalysisEngines(page, [
@@ -485,6 +493,7 @@ test("game report: the marks choice set in Settings governs a stored review and 
         "All moves",
         "None",
     ]);
+    await capture("review-marks-setting-open");
     await page
         .getByRole("option", { name: "Only in games I have not annotated", exact: true })
         .click();
@@ -727,15 +736,18 @@ test("game report: differing player marks and an opponent blunder show both judg
     page,
     mockScenario,
     assertAccessible,
+    capture,
 }) => {
     const projectName = test.info().project.name;
     // Weiss is the user; White marked 1. e4□ and 2. Qh5! while the engine marks 2. Qh5?! and
-    // Black's 3... Nf6?? (which White punished with 4. Qxf7#).
+    // Black's 3... Nf6?? (which White punished with 4. Qxf7#). With marks set to "None", 3... Nf6
+    // stays unmarked in the notation while the Review panel still lists it.
     const panel = await openReportTab(page, mockScenario, {
         engine: false,
         storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
         ownNames: ["Weiss"],
         moveNags: { 0: ["$7"], 2: ["$1"] },
+        reportMarks: "none",
     });
     await panel
         .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
@@ -759,10 +771,22 @@ test("game report: differing player marks and an opponent blunder show both judg
     await expect(moments.nth(1).getByTestId("report-key-moment-judgements")).toContainText("?!");
 
     await expect(moments.nth(2)).toContainText("3... Nf6");
+    await expect(moments.nth(2).getByTestId("report-key-moment-judgements")).toContainText("You");
+    await expect(moments.nth(2).getByTestId("report-key-moment-judgements")).toContainText(
+        "no mark",
+    );
+    await expect(moments.nth(2).getByTestId("report-key-moment-judgements")).toContainText(
+        "Engine",
+    );
+    await expect(moments.nth(2).getByTestId("report-key-moment-judgements")).toContainText("??");
     await expect(moments.nth(2).getByTestId("report-key-moment-opponent")).toHaveText("Opponent");
     await expect(moments.nth(2).getByTestId("report-key-moment-reply")).toHaveText(
         "You punished it",
     );
+
+    const notation = page.locator("[data-notation-rows]");
+    await expect(notation.getByRole("button", { name: /^[N♘]f6$/ })).toBeVisible();
+    await expect(notation.getByRole("button", { name: /^[N♘]f6\?\?$/ })).toHaveCount(0);
 
     await assertReportHasNoHorizontalOverflow(panel);
     await page.mouse.move(0, 0);
@@ -784,5 +808,6 @@ test("game report: differing player marks and an opponent blunder show both judg
             stylePath: scrollbarFreeScreenshot,
         });
     }
+    await capture("review-key-moments-dual-none");
     await assertAccessible();
 });

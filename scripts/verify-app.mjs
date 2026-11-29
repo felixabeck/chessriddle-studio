@@ -8465,6 +8465,66 @@ async function verifyGameReport(session) {
       console.log(`  .. game report key moments screenshot: ${momentsPath}`);
     });
   }
+  const startedNone = await assertion(
+    "GR7 a second review with Mark moves set to None runs and updates summary.createdAt",
+    async () => {
+      if (!finished) throw new Error("GR3 report did not finish");
+      const firstSummaryCreatedAt = await waitFor(
+        "the first review's summary.createdAt in tab storage",
+        async () => {
+          const snapshot = await readActiveTabTree(session);
+          const createdAt = snapshot.tree?.report?.summary?.createdAt;
+          return typeof createdAt === "number" ? createdAt : false;
+        },
+      );
+      await clickButton(session, "Regenerate");
+      await waitForDialogShown(session);
+      await selectMantineOption(
+        session,
+        { label: "Mark moves", inDialog: true },
+        "None",
+        "Mark moves",
+      );
+      const analyze = await reachableStableCoordinates(session, "Analyze", inDialog("Analyze"));
+      await clickAt(session, analyze.x, analyze.y);
+      await waitFor("the Generate report dialog to close", () =>
+        session.execute(`return !document.querySelector('[role="dialog"]')`),
+      );
+      await waitFor(
+        `second review summary.createdAt newer than ${firstSummaryCreatedAt}`,
+        async () => {
+          const snapshot = await readActiveTabTree(session);
+          const createdAt = snapshot.tree?.report?.summary?.createdAt;
+          return typeof createdAt === "number" && createdAt > firstSummaryCreatedAt
+            ? createdAt
+            : false;
+        },
+        { timeoutMs: GAME_REPORT_TIMEOUT_MS, everyMs: 500 },
+      );
+    },
+  );
+  const { finished: noneFinished } = await verifyReportPanelAssertions(session, {
+    timeoutMs: GAME_REPORT_TIMEOUT_MS,
+    everyMs: 500,
+    started: startedNone,
+    notStartedMessage: "GR7 second review did not apply",
+    provenanceLabel: "GR8 the second review provenance renders after summary.createdAt advances",
+    accuracyLabel: "GR9 both sides show an accuracy card after the None review",
+    momentsLabel: "GR10 the key moments still list Nf6?? after the None review",
+    matchMoments: (rows) => rows.some((row) => row.includes("Nf6") && row.includes("??")),
+    momentsError: "key moments missing Nf6?? after None review",
+  });
+  await assertion("GR11 the notation move Nf6 shows no mark after the None review", async () => {
+    if (!noneFinished) throw new Error("GR8 second review did not finish");
+    await waitFor("notation move Nf6 to render without a mark", async () => {
+      const buttons = await session.execute(
+        `return [...document.querySelectorAll('[data-notation-rows] button')].map((button) => button.textContent.trim())`,
+      );
+      const hasPlainNf6 = buttons.some((text) => /^[N♘]f6$/.test(text));
+      const hasMarkedNf6 = buttons.some((text) => /^[N♘]f6.*[!?□]/.test(text));
+      return hasPlainNf6 && !hasMarkedNf6;
+    });
+  });
 }
 
 export const COACH_REVIEW_PLAYER_NAME = "Coach Verify Player";
@@ -9140,17 +9200,23 @@ export function evaluateCoachNotebookGameNotesView({
   }
 }
 
-async function selectMantineOption(session, inputSelector, optionLabel, label) {
-  const inputPoint = await reachableStableCoordinates(
-    session,
-    `${label} input`,
-    `document.querySelector(${JSON.stringify(inputSelector)})`,
-  );
+async function selectMantineOption(session, inputTarget, optionLabel, label) {
+  const inputExpr =
+    typeof inputTarget === "string"
+      ? `document.querySelector(${JSON.stringify(inputTarget)})`
+      : `(() => {
+          const scope = ${inputTarget.inDialog ? "document.querySelector('[role=\"dialog\"]')" : "document"};
+          const fieldLabel = [...(scope?.querySelectorAll("label") ?? [])].find(
+            (node) => node.textContent.trim() === ${JSON.stringify(inputTarget.label)},
+          );
+          return fieldLabel ? document.getElementById(fieldLabel.htmlFor) : null;
+        })()`;
+  const inputPoint = await reachableStableCoordinates(session, `${label} input`, inputExpr);
   await clickAt(session, inputPoint.x, inputPoint.y);
 
   const visibleOptionExpr = `
     (() => {
-      const input = document.querySelector(${JSON.stringify(inputSelector)});
+      const input = ${inputExpr};
       const listboxId = input?.getAttribute('aria-controls');
       const root = (listboxId && document.getElementById(listboxId)) || document;
       return [...root.querySelectorAll('[role="option"]')].find(node => {
@@ -9170,7 +9236,7 @@ async function selectMantineOption(session, inputSelector, optionLabel, label) {
 
   await waitFor(`${label} selected "${optionLabel}"`, () =>
     session.execute(`
-      const input = document.querySelector(${JSON.stringify(inputSelector)});
+      const input = ${inputExpr};
       const openOption = ${visibleOptionExpr};
       return input?.value === ${JSON.stringify(optionLabel)} && !openOption;
     `),

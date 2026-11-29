@@ -2,7 +2,7 @@
 id: game-report
 title: 对局复盘与报告
 summary: 使用本地引擎分析对局，查看准确率、评估与用时图表、开局与开局库提示，以及棋盘上的关键时刻。
-source: c9f84083f39b0562
+source: 96253d9e260953f0
 ---
 
 对局报告会使用本地国际象棋引擎分析主变中的每一步棋，并将结果整理为引导式对局复盘。
@@ -12,7 +12,7 @@ source: c9f84083f39b0562
 在 {{label:Board.Analysis.GenerateReport}} 对话框中：
 - 选择一个本地 {{label:Common.Engine}}。如果尚未安装引擎，可在 [[page:engines]] 中添加。
 - 设置每步棋的搜索限制（深度、时间或节点数）。
-- 在 {{label:Board.Analysis.MarkMoves}} 中选择主线上的哪些着法获得着法质量符号（`!!`、`!`、`!?`、`?!`、`?`、`??`）：{{label:Settings.ReviewMarks.Unmarked}} 保留你自己添加的标记，{{label:Settings.ReviewMarks.All}} 也会替换它们，{{label:Settings.ReviewMarks.None}} 不写入任何标记。评估在任何情况下都会保存。同一选项也在 [[setting:review-marks]] 中，并且在显示已保存的复盘时同样适用。着法质量行、图表和 {{label:Board.Analysis.Report.KeyMoments}} 显示对局中已有的标记；复盘没有写入的标记不会出现在那里。
+- 在 {{label:Board.Analysis.MarkMoves}} 中选择主线上的哪些着法获得着法质量符号（`!!`、`!`、`!?`、`?!`、`?`、`??`）：{{label:Settings.ReviewMarks.Unmarked}} 保留你自己添加的标记，{{label:Settings.ReviewMarks.Unannotated}} 仅标记你未加注释的对局（只要对局包含你的任何注释或符号，就算已注释对局），{{label:Settings.ReviewMarks.All}} 也会替换你的标记，{{label:Settings.ReviewMarks.None}} 不写入任何标记。复盘写入的标记只在保存并重新打开对局前能与你的标记区分；之后对局中的所有标记都会算作你的标记。评估在任何情况下都会保存，而且无论对局中写入了什么，{{label:Board.Analysis.Report}} 都会显示引擎的发现。同一选项也在 [[setting:review-marks]] 中，并且在显示已保存的复盘时同样适用。
 - 开启 {{label:Board.Analysis.ShowVariations}}，在棋谱中插入更佳着法的变着。
 - 开启 {{label:Board.Analysis.AnnotateNovelties}}，用 `N` 标出离开参考数据库的第一步棋。此选项需要在 [[page:library]] 中选择已准备好的参考数据库。
 - 点击 {{label:Board.Analysis.Analyze}} 开始分析。
@@ -25,7 +25,7 @@ source: c9f84083f39b0562
 - 一张汇总记分牌，包含棋手姓名与等级分、作为核心数字的 {{label:Board.Analysis.Accuracy}}、{{label:Board.Analysis.Report.AverageLoss}}、各阶段准确率以及六行着法质量统计（零值会变暗）。点击非零数字可跳转到对应着法，鼠标悬停或键盘聚焦任意指标标签都会显示其含义说明。
 - 带零线的 {{label:Board.Analysis.Report.Evaluation}} 图表，悬停或键盘聚焦时会显示说明。将指针悬停在图表中的某步棋上，可查看该步的评估和双方的胜率；引擎提供时还会显示和棋概率。当至少半数着法带有时钟时间时，图表下方会出现 {{label:Board.Analysis.Report.TimeUsage}} 条；点击任意柱条即可跳转到该步棋。
 - 开局与开局库区块，显示开局名称、新着（`N`，如有）以及仅针对你这一方的开局库提示——通过将棋手姓名与 [[page:accounts]] 中已连接的 Lichess、Chess.com 或别名账号匹配来确定你的一方；若都不匹配，则以棋盘下方的一方为准（翻转棋盘会改变该方）。它会指出你在哪一步离开了开局库（点击可带着箭头聚焦该局面），或你一直遵循到哪一步。如果未能完整读取开局库文件，则只显示一行柔和提示：{{label:Board.Analysis.Report.RepertoireIncomplete}}
-- {{label:Board.Analysis.Report.KeyMoments}}：点击任意一行即可跳转到该步之前的局面，使棋盘上的两条箭头（实际着法与更佳着法）都从该格出发。使用 {{label:Board.Analysis.Report.PreviousMoment}} 和 {{label:Board.Analysis.Report.NextMoment}} 逐步浏览，或按 {{label:Board.Analysis.Report.FilterBoth}}、{{label:Board.Analysis.Report.FilterWhite}} 或 {{label:Board.Analysis.Report.FilterBlack}} 筛选。关键时刻还会显示 {{label:Board.Analysis.Report.Tag.TurningPoint}} 或 {{label:Board.Analysis.Report.Tag.TimeTrouble}} 等标签，并在引擎变着能够证明时标出失误类型。
-- 在 `?!`、`?` 和 `??` 时刻上，点击 {{label:Board.Analysis.Report.Explain}} 可聚焦该局面并打开 {{label:Board.Tabs.Coach}}，附带关于该时刻的问题。未配置 AI 连接时，此按钮会隐藏。
+- {{label:Board.Analysis.Report.KeyMoments}}：列出引擎的发现以及你自己标记的着法（你自己的唯一着法标记 `□` 也算；只有注释的着法不算关键时刻）。在你标记过的对局中，当你的标记与引擎不同时，该行会用 {{label:Board.Analysis.Report.JudgementYou}} 和 {{label:Board.Analysis.Report.JudgementEngine}} 同时显示两者。你的一方仅通过棋手姓名识别（不同于开局库提示，后者在姓名不匹配时会回退到棋盘下方的一方）。对手的着法仅在引擎给出失误或漏着（`?` 或 `??`）或带有你自己的 `?`、`??`、`!`、`!!` 或 `□` 时出现，并标有 {{label:Board.Analysis.Report.Tag.Opponent}} 以及你是否抓住了机会。只要复盘仍为当前结果，六行着法质量统计、点击数量跳转和图表都会遵循复盘自身的标记（图表会标记每个关键时刻）。点击任意一行即可跳转到该步之前的局面，使棋盘上的两条箭头（实际着法与更佳着法）都从该格出发。使用 {{label:Board.Analysis.Report.PreviousMoment}} 和 {{label:Board.Analysis.Report.NextMoment}} 逐步浏览，或按 {{label:Board.Analysis.Report.FilterBoth}}、{{label:Board.Analysis.Report.FilterWhite}} 或 {{label:Board.Analysis.Report.FilterBlack}} 筛选。关键时刻还会显示 {{label:Board.Analysis.Report.Tag.TurningPoint}} 或 {{label:Board.Analysis.Report.Tag.TimeTrouble}} 等标签，并在引擎变着能够证明时标出失误类型。
+- 在你自己的 `?!`、`?` 和 `??` 时刻上，以及仅在对手的 `?` 或 `??` 时刻上，点击 {{label:Board.Analysis.Report.Explain}} 可聚焦该局面并打开 {{label:Board.Tabs.Coach}}，附带关于该时刻的问题。未配置 AI 连接时，此按钮会隐藏。
 
 如果你之后修改了棋局，请使用 {{label:Board.Analysis.GenerateReport}} 或 {{label:Board.Analysis.Report.Regenerate}} 重新生成报告以更新复盘内容。
