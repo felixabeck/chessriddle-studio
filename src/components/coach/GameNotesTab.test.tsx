@@ -1039,4 +1039,61 @@ describe("Principles tab counts (G5, G7, Contract-check difference 4)", () => {
       host.querySelector('[data-testid="notebook-principle-count-p-1"]')!.textContent,
     ).toContain('"kept":9,"rated":10');
   });
+
+  test("switching to Game notes with Show archived enabled passes includeArchived so tab badges stay the same (L4)", async () => {
+    mocks.notebookListEntries.mockImplementation((query: { includeArchived: boolean }) =>
+      Promise.resolve({
+        entries: [],
+        total: 0,
+        counts: {
+          principles: query.includeArchived ? 4 : 1,
+          lessons: 2,
+          notes: 3,
+          gameNotes: 2,
+        },
+        focusCount: 0,
+        groups: [],
+        latestBackupDate: null,
+      }),
+    );
+    mocks.notebookListGameNotes.mockImplementation((query: { includeArchived: boolean }) =>
+      Promise.resolve(
+        makeGameNotesList({
+          counts: {
+            principles: query.includeArchived ? 4 : 1,
+            lessons: 2,
+            notes: 3,
+            gameNotes: 2,
+          },
+        }),
+      ),
+    );
+
+    await renderSection("principle");
+
+    // Toggle "Show archived" on -> principles badge becomes 4
+    const showArchivedSwitch = host.querySelector<HTMLInputElement>(
+      '[data-testid="notebook-show-archived"]',
+    )!;
+    await act(async () => {
+      showArchivedSwitch.click();
+    });
+    expect(host.querySelector('[data-testid="notebook-tab-principle"]')?.textContent).toContain(
+      "4",
+    );
+
+    // Switch to Game notes tab -> notebookListGameNotes receives includeArchived: true and badge stays 4
+    const gameNotesTab = host.querySelector<HTMLButtonElement>(
+      '[data-testid="notebook-tab-gameNote"]',
+    )!;
+    await act(async () => {
+      gameNotesTab.click();
+    });
+    expect(mocks.notebookListGameNotes).toHaveBeenCalledWith(
+      expect.objectContaining({ includeArchived: true }),
+    );
+    expect(host.querySelector('[data-testid="notebook-tab-principle"]')?.textContent).toContain(
+      "4",
+    );
+  });
 });

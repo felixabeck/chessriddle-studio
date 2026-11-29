@@ -759,6 +759,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "Удалить вывод",
     "Coach.Notebook.GameNote.SearchPlaceholder": "Поиск по игрокам, выводам и заметкам",
     "Coach.Notebook.GameNote.ShowBoard": "Показать доску",
+    "Coach.Notebook.GameNote.SnapshotFailed": "Не удалось прочитать эту партию с доски.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "Для этой начальной позиции нельзя записать заметку о партии.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "В этой заметке уже {{max}} выводов, поэтому ход не добавлен.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "Этот ход больше не в главной линии, поэтому он не добавлен.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "Текст вывода",

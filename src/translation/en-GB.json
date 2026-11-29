@@ -741,6 +741,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "Remove takeaway",
     "Coach.Notebook.GameNote.SearchPlaceholder": "Search players, conclusions, and takeaways",
     "Coach.Notebook.GameNote.ShowBoard": "Show board",
+    "Coach.Notebook.GameNote.SnapshotFailed": "Could not read this game from the board.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "A game note cannot be written for this starting position.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "This note already has {{max}} takeaways, so the move was not added.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "This move is no longer on the main line, so it was not added.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "Takeaway text",

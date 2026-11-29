@@ -741,6 +741,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "Erkenntnis entfernen",
     "Coach.Notebook.GameNote.SearchPlaceholder": "Spieler, Fazit und Erkenntnisse durchsuchen",
     "Coach.Notebook.GameNote.ShowBoard": "Brett zeigen",
+    "Coach.Notebook.GameNote.SnapshotFailed": "Die Partie konnte nicht vom Brett gelesen werden.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "Für diese Ausgangsstellung kann keine Partienotiz geschrieben werden.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "Diese Notiz hat bereits {{max}} Erkenntnisse, daher wurde der Zug nicht hinzugefügt.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "Dieser Zug liegt nicht mehr in der Hauptvariante und wurde nicht hinzugefügt.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "Text der Erkenntnis",

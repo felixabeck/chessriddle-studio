@@ -741,6 +741,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "Çıkarımı kaldır",
     "Coach.Notebook.GameNote.SearchPlaceholder": "Oyuncuları, sonuçları ve çıkarımları ara",
     "Coach.Notebook.GameNote.ShowBoard": "Tahtayı göster",
+    "Coach.Notebook.GameNote.SnapshotFailed": "Bu oyun tahtadan okunamadı.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "Bu başlangıç konumu için oyun notu yazılamaz.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "Bu notta zaten {{max}} çıkarım var, bu yüzden hamle eklenmedi.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "Bu hamle artık ana varyantta değil, bu yüzden eklenmedi.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "Çıkarım metni",

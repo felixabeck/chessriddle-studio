@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import type { NotebookEntry } from "@/bindings";
 import { getMainLine } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
-import { computeAnalysisKey } from "@/utils/coach/reviewDocuments";
+import { computeAnalysisKey, computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
 import { createNode, defaultTree, type TreeNode } from "@/utils/treeReducer";
 import {
     buildGameNoteAnalysisTree,
@@ -37,6 +37,7 @@ import {
     prepareNotebookDraft,
     replayLessonLine,
     resolveTakeawayRequest,
+    sameGamePosition,
     sanitizeGameNoteResult,
     validateGameNoteDraft,
     validateLessonLine,
@@ -472,8 +473,16 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
         const t = ((key: string, params?: Record<string, unknown>) =>
             params ? `${key}:${JSON.stringify(params)}` : key) as unknown as TFunction;
 
+        const fenBeforeSecond = tree.root.children[0].fen;
+
         // First move of the game (15... Bd7, movesBefore === 0) from move menu -> empty text.
-        expect(resolveTakeawayRequest(snapshot.mainlineMoves, { path: [0] }, t)).toEqual({
+        expect(
+            resolveTakeawayRequest(
+                snapshot.mainlineMoves,
+                { path: [0], moveSan: "Bd7", beforeFen: blackAt15 },
+                t,
+            ),
+        ).toEqual({
             movesBefore: 0,
             positionFen: blackAt15,
             moveSan: "Bd7",
@@ -484,12 +493,12 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
         // Review panel with better move on second move (16. a3, movesBefore === 1).
         const second = resolveTakeawayRequest(
             snapshot.mainlineMoves,
-            { path: [0, 0], reviewBetterSan: "dxc5" },
+            { path: [0, 0], moveSan: "a3", beforeFen: fenBeforeSecond, reviewBetterSan: "dxc5" },
             t,
         );
         expect(second).toEqual({
             movesBefore: 1,
-            positionFen: tree.root.children[0].fen,
+            positionFen: fenBeforeSecond,
             moveSan: "a3",
             moveLabel: "16. a3",
             text: 'Board.Analysis.Report.NoteText:{"move":"16. a3","better":"dxc5"}',
@@ -497,7 +506,11 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
 
         // Review panel with null better move -> played-move-only text.
         expect(
-            resolveTakeawayRequest(snapshot.mainlineMoves, { path: [0], reviewBetterSan: null }, t),
+            resolveTakeawayRequest(
+                snapshot.mainlineMoves,
+                { path: [0], moveSan: "Bd7", beforeFen: blackAt15, reviewBetterSan: null },
+                t,
+            ),
         ).toMatchObject({
             movesBefore: 0,
             moveLabel: "15... Bd7",
@@ -505,11 +518,214 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
         });
 
         // Root, side lines, and out-of-range paths return null.
-        expect(resolveTakeawayRequest(snapshot.mainlineMoves, { path: [] }, t)).toBeNull();
-        expect(resolveTakeawayRequest(snapshot.mainlineMoves, { path: [1] }, t)).toBeNull();
-        expect(resolveTakeawayRequest(snapshot.mainlineMoves, { path: [0, 1] }, t)).toBeNull();
-        expect(resolveTakeawayRequest(snapshot.mainlineMoves, { path: [0, 0, 0] }, t)).toBeNull();
+        expect(
+            resolveTakeawayRequest(
+                snapshot.mainlineMoves,
+                { path: [], moveSan: "Bd7", beforeFen: blackAt15 },
+                t,
+            ),
+        ).toBeNull();
+        expect(
+            resolveTakeawayRequest(
+                snapshot.mainlineMoves,
+                { path: [1], moveSan: "Bd7", beforeFen: blackAt15 },
+                t,
+            ),
+        ).toBeNull();
+        expect(
+            resolveTakeawayRequest(
+                snapshot.mainlineMoves,
+                { path: [0, 1], moveSan: "a3", beforeFen: fenBeforeSecond },
+                t,
+            ),
+        ).toBeNull();
+        expect(
+            resolveTakeawayRequest(
+                snapshot.mainlineMoves,
+                { path: [0, 0, 0], moveSan: "Rc8", beforeFen: fenBeforeSecond },
+                t,
+            ),
+        ).toBeNull();
+
+        // Changed SAN or changed position before the move at the same path returns null (L2).
+        expect(
+            resolveTakeawayRequest(
+                snapshot.mainlineMoves,
+                { path: [0], moveSan: "b6", beforeFen: blackAt15 },
+                t,
+            ),
+        ).toBeNull();
+        expect(
+            resolveTakeawayRequest(
+                snapshot.mainlineMoves,
+                {
+                    path: [0],
+                    moveSan: "Bd7",
+                    beforeFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                },
+                t,
+            ),
+        ).toBeNull();
     });
+
+    test.each([
+        ["superfluous castling rights", "4k3/8/8/8/8/8/4P3/4K3 w K - 0 1"],
+        ["4-field FEN", "4k3/8/8/8/8/8/4P3/4K3 w - -"],
+    ])(
+        "non-canonical start FEN (%s) round-trips through snapshot, save payload, and reopened analysis tab with the same analysis key (L1)",
+        async (_label, nonCanonicalStartFen) => {
+            const tree = defaultTree(nonCanonicalStartFen);
+            const validated = validateLessonPosition(nonCanonicalStartFen);
+            expect(validated.status).toBe("ok");
+            const replayed = replayLessonLine(
+                validated.status === "ok" ? validated.position : undefined!,
+                ["e4", "Ke7"],
+            );
+            expect(replayed.ok).toBe(true);
+            if (!replayed.ok) return;
+            let parent = tree.root;
+            for (const step of replayed.steps) {
+                const child = createNode({
+                    fen: step.fenAfter,
+                    move: step.move,
+                    san: step.san,
+                    halfMoves: parent.halfMoves + 1,
+                });
+                parent.children.push(child);
+                parent = child;
+            }
+
+            const snapshot = await buildGameNoteSnapshotFromTree(tree);
+            expect(snapshot).not.toBeNull();
+            expect(snapshot!.startFen).toBe(nonCanonicalStartFen);
+
+            const draft = validateGameNoteDraft({
+                snapshot: snapshot!,
+                conclusion: "Endgame study",
+                principleMarks: [],
+                takeaways: [],
+            });
+            expect(draft.payload).toBeDefined();
+            expect(draft.payload!.startFen).toBe(nonCanonicalStartFen);
+
+            const reopened = buildGameNoteAnalysisTree(draft.payload!);
+            expect(reopened).not.toBeNull();
+            expect(reopened!.root.fen).toBe(nonCanonicalStartFen);
+            const reopenedKey = await computeAnalysisKeyFromRoot(reopened!.root);
+            expect(reopenedKey).toBe(snapshot!.analysisKey);
+        },
+    );
+
+    test.each([
+        ["superfluous castling rights", "4k3/8/8/8/8/8/4P3/4K3 w K - 0 1", ["e4", "Ke7"]],
+        [
+            "Shredder-FEN Chess960",
+            "brkbqrnn/pppppppp/8/8/8/8/PPPPPPPP/BRKBQRNN w FBfb - 0 1",
+            ["e4", "e5"],
+        ],
+    ] as const)(
+        "sameGamePosition, buildTakeawayAnalysisTree, and resolveTakeawayRequest handle non-canonical start (%s) at movesBefore 0 and 1 (M1)",
+        async (_label, rawStartFen, moves) => {
+            const tree = defaultTree(rawStartFen);
+            const validated = validateLessonPosition(rawStartFen);
+            expect(validated.status).toBe("ok");
+            if (validated.status !== "ok") return;
+            const replayed = replayLessonLine(validated.position, moves);
+            expect(replayed.ok).toBe(true);
+            if (!replayed.ok) return;
+            let parent = tree.root;
+            for (const step of replayed.steps) {
+                const child = createNode({
+                    fen: step.fenAfter,
+                    move: step.move,
+                    san: step.san,
+                    halfMoves: parent.halfMoves + 1,
+                });
+                parent.children.push(child);
+                parent = child;
+            }
+
+            const snapshot = (await buildGameNoteSnapshotFromTree(tree))!;
+            expect(snapshot).not.toBeNull();
+            const draft = validateGameNoteDraft({
+                snapshot,
+                conclusion: "Study",
+                principleMarks: [],
+                takeaways: [
+                    {
+                        localId: "t0",
+                        movesBefore: 0,
+                        positionFen: snapshot.mainlineMoves[0].positionFen,
+                        moveSan: snapshot.mainlineMoves[0].moveSan,
+                        moveLabel: snapshot.mainlineMoves[0].moveLabel,
+                        categoryId: null,
+                        text: "First move takeaway",
+                    },
+                    {
+                        localId: "t1",
+                        movesBefore: 1,
+                        positionFen: snapshot.mainlineMoves[1].positionFen,
+                        moveSan: snapshot.mainlineMoves[1].moveSan,
+                        moveLabel: snapshot.mainlineMoves[1].moveLabel,
+                        categoryId: null,
+                        text: "Second move takeaway",
+                    },
+                ],
+            });
+            expect(draft.payload).toBeDefined();
+            const storedNote = draft.payload!;
+
+            // Takeaway at movesBefore 0 opens the full game at root (position [])
+            const expectedUciLine = getMainLine(tree.root);
+            const opened0 = buildTakeawayAnalysisTree(storedNote, storedNote.takeaways[0]);
+            expect(opened0).not.toBeNull();
+            expect(opened0!.position).toEqual([]);
+            expect(getMainLine(opened0!.root)).toEqual(expectedUciLine);
+
+            // Takeaway at movesBefore 1 opens the full game at [0]
+            const opened1 = buildTakeawayAnalysisTree(storedNote, storedNote.takeaways[1]);
+            expect(opened1).not.toBeNull();
+            expect(opened1!.position).toEqual([0]);
+            expect(getMainLine(opened1!.root)).toEqual(expectedUciLine);
+
+            // A genuinely different position at movesBefore 0 falls back to the solo position
+            const otherFen = "8/8/8/4k3/8/8/4K3/8 w - - 0 1";
+            const fallback = buildTakeawayAnalysisTree(storedNote, {
+                movesBefore: 0,
+                positionFen: otherFen,
+            });
+            expect(fallback).not.toBeNull();
+            expect(fallback!.position).toEqual([]);
+            expect(getMainLine(fallback!.root)).toEqual([]);
+            expect(sameGamePosition(fallback!.root.fen, otherFen)).toBe(true);
+
+            // resolveTakeawayRequest accepts a raw non-canonical beforeFen when canonical snapshot moves are compared
+            const t = ((key: string) => key) as unknown as TFunction;
+            const resolved = resolveTakeawayRequest(
+                snapshot.mainlineMoves,
+                {
+                    path: [0],
+                    moveSan: moves[0],
+                    beforeFen: rawStartFen,
+                },
+                t,
+            );
+            expect(resolved).not.toBeNull();
+            expect(resolved!.movesBefore).toBe(0);
+            expect(resolved!.moveSan).toBe(moves[0]);
+
+            // And still refuses a genuinely different beforeFen or unparseable FEN
+            expect(
+                resolveTakeawayRequest(
+                    snapshot.mainlineMoves,
+                    { path: [0], moveSan: moves[0], beforeFen: otherFen },
+                    t,
+                ),
+            ).toBeNull();
+            expect(sameGamePosition(rawStartFen, "not a fen")).toBe(false);
+            expect(sameGamePosition("not a fen", rawStartFen)).toBe(false);
+        },
+    );
 
     test("buildGameNoteSnapshotFromTree matches step 1 analysis key and omits mainline above 600 moves", async () => {
         const empty = defaultTree();

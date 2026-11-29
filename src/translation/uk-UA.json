@@ -759,6 +759,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "Видалити висновок",
     "Coach.Notebook.GameNote.SearchPlaceholder": "Пошук за гравцями, висновками та нотатками",
     "Coach.Notebook.GameNote.ShowBoard": "Показати дошку",
+    "Coach.Notebook.GameNote.SnapshotFailed": "Не вдалося прочитати цю партію з дошки.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "Для цієї початкової позиції не можна записати нотатку про партію.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "У цій нотатці вже є {{max}} висновків, тому хід не додано.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "Цей хід більше не в головній лінії, тому його не додано.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "Текст висновку",

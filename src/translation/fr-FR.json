@@ -750,6 +750,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "Supprimer le point clé",
     "Coach.Notebook.GameNote.SearchPlaceholder": "Rechercher joueurs, conclusions et points clés",
     "Coach.Notebook.GameNote.ShowBoard": "Afficher l’échiquier",
+    "Coach.Notebook.GameNote.SnapshotFailed": "Impossible de lire cette partie depuis l’échiquier.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "Impossible d’écrire une note de partie pour cette position initiale.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "Cette note contient déjà {{max}} points clés ; le coup n’a pas été ajouté.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "Ce coup n’est plus dans la ligne principale et n’a pas été ajouté.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "Texte du point clé",

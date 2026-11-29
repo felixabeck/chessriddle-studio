@@ -677,15 +677,29 @@ export function buildKeyMomentNoteText(
 }
 
 /**
+ * Compares two FENs by canonicalising both through the board's setup validation
+ * (`validateLessonPosition`) and comparing their board states (`getBoardState`).
+ * Returns `false` when either FEN is not accepted by the board.
+ */
+export function sameGamePosition(fenA: string, fenB: string): boolean {
+    const a = validateLessonPosition(fenA);
+    if (a.status !== "ok") return false;
+    const b = validateLessonPosition(fenB);
+    if (b.status !== "ok") return false;
+    return getBoardState(a.fen) === getBoardState(b.fen);
+}
+
+/**
  * Resolves a lightweight takeaway request against a board snapshot's `mainlineMoves`. Returns
- * `null` for the root, any side-line path, or an out-of-range / beyond-bound path.
+ * `null` for the root, any side-line path, an out-of-range / beyond-bound path, or when the
+ * mainline move at `path` no longer matches the clicked move's SAN and preceding position.
  */
 export function resolveTakeawayRequest(
     mainlineMoves: readonly GameNoteMainlineMoveOption[],
     request: GameNoteTakeawayRequest,
     t: TFunction,
 ): GameNotePendingTakeaway | null {
-    const { path, reviewBetterSan } = request;
+    const { path, moveSan, beforeFen, reviewBetterSan } = request;
     if (
         path.length === 0 ||
         path.length - 1 > GAME_NOTE_MAX_MOVES_BEFORE ||
@@ -695,6 +709,9 @@ export function resolveTakeawayRequest(
     }
     const option = mainlineMoves[path.length - 1];
     if (!option) return null;
+    if (option.moveSan !== moveSan || !sameGamePosition(option.positionFen, beforeFen)) {
+        return null;
+    }
     const text =
         reviewBetterSan !== undefined
             ? buildKeyMomentNoteText(t, option.moveLabel, reviewBetterSan)
@@ -718,6 +735,7 @@ export async function buildGameNoteSnapshotFromTree(state: {
     if (posCheck.status !== "ok") {
         return null;
     }
+    const rawStartFen = state.root.fen.trim();
     const analysisKey = await computeAnalysisKeyFromRoot(state.root);
 
     const mainlineMoves: GameNoteMainlineMoveOption[] = [];
@@ -754,7 +772,7 @@ export async function buildGameNoteSnapshotFromTree(state: {
         result: cutGameMetaField(state.headers.result ?? "*"),
         event: cutGameMetaField(state.headers.event ?? ""),
         mainlinePlies: mainline.length,
-        startFen: posCheck.fen,
+        startFen: rawStartFen,
         orientation: state.headers.orientation === "black" ? "black" : "white",
         mainlineSan,
         mainlineMoves,
@@ -937,7 +955,7 @@ export function validateGameNoteDraft(args: {
             result: cutGameMetaField(snapshot.result),
             event: cutGameMetaField(snapshot.event),
             mainlinePlies: snapshot.mainlinePlies,
-            startFen: posCheck.fen,
+            startFen: snapshot.startFen.trim(),
             orientation: snapshot.orientation,
             mainlineSan: snapshot.mainlineSan,
             conclusion,
@@ -978,7 +996,7 @@ export function buildGameNoteAnalysisTree(
     const replay = replayLessonLine(validated.position, note.mainlineSan);
     if (!replay.ok) return null;
 
-    const tree = defaultTree(validated.fen);
+    const tree = defaultTree(note.startFen);
     tree.headers.white = note.white || "?";
     tree.headers.black = note.black || "?";
     tree.headers.date = note.date || undefined;
@@ -1022,7 +1040,7 @@ export function buildTakeawayAnalysisTree(
                 }
                 cursor = next;
             }
-            if (walked && getBoardState(cursor.fen) === getBoardState(takeawayPos.fen)) {
+            if (walked && sameGamePosition(cursor.fen, takeawayPos.fen)) {
                 gameTree.position = Array<number>(takeaway.movesBefore).fill(0);
                 return gameTree;
             }

@@ -750,6 +750,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "Remover lição",
     "Coach.Notebook.GameNote.SearchPlaceholder": "Pesquisar jogadores, conclusões e lições",
     "Coach.Notebook.GameNote.ShowBoard": "Mostrar tabuleiro",
+    "Coach.Notebook.GameNote.SnapshotFailed": "Não foi possível ler esta partida a partir do tabuleiro.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "Não é possível escrever uma nota de partida para esta posição inicial.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "Esta nota já tem {{max}} conclusões, pelo que o lance não foi adicionado.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "Este lance já não está na linha principal, pelo que não foi adicionado.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "Texto da lição",

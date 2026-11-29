@@ -732,6 +732,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "移除要点",
     "Coach.Notebook.GameNote.SearchPlaceholder": "搜索棋手、总结和要点",
     "Coach.Notebook.GameNote.ShowBoard": "显示棋盘",
+    "Coach.Notebook.GameNote.SnapshotFailed": "无法从棋盘读取此对局。",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "无法为此初始局面编写对局笔记。",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "此笔记已有 {{max}} 条要点，因此未添加该着法。",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "该着法已不在主变中，因此未添加。",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "要点内容",

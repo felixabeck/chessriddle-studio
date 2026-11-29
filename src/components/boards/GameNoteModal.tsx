@@ -1,7 +1,12 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { GameNoteDialog, type InitialTakeawayNotice } from "@/components/coach/GameNoteDialog";
+import {
+  GameNoteDialog,
+  type GameNoteSnapshotError,
+  type InitialTakeawayNotice,
+} from "@/components/coach/GameNoteDialog";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { safeFailureContext, warnSafely } from "@/platform/errors";
 import type { GameNoteOpenRequest, GameNotePendingTakeaway } from "@/state/atoms/boardPanels";
 import {
   buildGameNoteSnapshotFromTree,
@@ -17,7 +22,7 @@ type SnapshotState =
       initialTakeaway?: GameNotePendingTakeaway;
       initialTakeawayNotice?: InitialTakeawayNotice;
     }
-  | { status: "error" };
+  | { status: "error"; reason: GameNoteSnapshotError };
 
 export default function GameNoteModal({
   opened,
@@ -50,7 +55,7 @@ export default function GameNoteModal({
       .then((built) => {
         if (tokenRef.current !== token) return;
         if (built === null) {
-          setSnapshotState({ status: "error" });
+          setSnapshotState({ status: "error", reason: "unsupportedBoard" });
           return;
         }
         let initialTakeaway: GameNotePendingTakeaway | undefined;
@@ -70,9 +75,12 @@ export default function GameNoteModal({
           initialTakeawayNotice,
         });
       })
-      .catch(() => {
+      .catch((error) => {
         if (tokenRef.current !== token) return;
-        setSnapshotState({ status: "error" });
+        warnSafely(
+          `GameNoteModal: failed to build game note snapshot (${safeFailureContext(error).message})`,
+        );
+        setSnapshotState({ status: "error", reason: "snapshotFailed" });
       });
   }, [store]);
 
@@ -94,7 +102,7 @@ export default function GameNoteModal({
       opened={opened}
       snapshot={snapshotState.status === "ready" ? snapshotState.snapshot : null}
       snapshotLoading={snapshotState.status === "loading"}
-      snapshotError={snapshotState.status === "error"}
+      snapshotError={snapshotState.status === "error" ? snapshotState.reason : null}
       onRetrySnapshot={loadSnapshot}
       initialTakeaway={snapshotState.status === "ready" ? snapshotState.initialTakeaway : undefined}
       initialTakeawayNotice={

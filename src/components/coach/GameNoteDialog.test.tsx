@@ -16,6 +16,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
+  warnSafely: vi.fn(),
   notebookListEntries: vi.fn(),
   notebookListMistakeCategories: vi.fn(),
   notebookCreateMistakeCategory: vi.fn(),
@@ -25,6 +26,11 @@ const mocks = vi.hoisted(() => ({
   notebookGetGameNote: vi.fn(),
   notebookSaveGameNote: vi.fn(),
   notebookDeleteGameNote: vi.fn(),
+}));
+
+vi.mock("@/platform/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/errors")>()),
+  warnSafely: mocks.warnSafely,
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -243,9 +249,12 @@ describe("GameNoteDialog", () => {
     expect(document.querySelector('[data-testid="game-note-save"]')).not.toBeNull();
   });
 
-  test.each(["damaged", "tooNew"] as const)(
-    "%s state shows named error without retry and links to Notebook",
-    async (code) => {
+  test.each([
+    ["damaged", "Coach.Notebook.Error.Damaged", "Coach.Notebook.Error.TooNew"],
+    ["tooNew", "Coach.Notebook.Error.TooNew", "Coach.Notebook.Error.Damaged"],
+  ] as const)(
+    "%s state shows its distinct named error without retry and links to Notebook (L10)",
+    async (code, expectedKey, otherKey) => {
       mocks.notebookGetGameNote.mockRejectedValueOnce(new NotebookCommandError(code));
       const onClose = vi.fn();
 
@@ -258,7 +267,10 @@ describe("GameNoteDialog", () => {
       });
       await flushMicrotasks();
 
-      expect(document.querySelector('[data-testid="game-note-load-error"]')).not.toBeNull();
+      const errorEl = document.querySelector('[data-testid="game-note-load-error"]');
+      expect(errorEl).not.toBeNull();
+      expect(errorEl?.textContent).toContain(expectedKey);
+      expect(errorEl?.textContent).not.toContain(otherKey);
       expect(document.querySelector('[data-testid="game-note-retry"]')).toBeNull();
       const link = document.querySelector<HTMLButtonElement>(
         '[data-testid="game-note-open-notebook-link"]',
@@ -512,13 +524,18 @@ describe("GameNoteDialog", () => {
     expect(document.querySelector('[data-testid="game-note-conclusion"]')).toBeNull();
     expect(document.querySelector('[data-testid="game-note-save"]')).toBeNull();
 
-    // Null snapshot resolves to load error with no Save
+    // Null snapshot (board position cannot be noted) shows its own message, no retry, no warnSafely
     pendingSnap.resolve(null);
     await flushMicrotasks();
-    expect(document.querySelector('[data-testid="game-note-load-error"]')).not.toBeNull();
+    const nullErrorEl = document.querySelector('[data-testid="game-note-load-error"]');
+    expect(nullErrorEl).not.toBeNull();
+    expect(nullErrorEl?.textContent).toContain("Coach.Notebook.GameNote.SnapshotUnsupported");
+    expect(nullErrorEl?.textContent).not.toContain("Coach.Notebook.Error.InvalidInput");
+    expect(document.querySelector('[data-testid="game-note-retry"]')).toBeNull();
     expect(document.querySelector('[data-testid="game-note-save"]')).toBeNull();
+    expect(mocks.warnSafely).not.toHaveBeenCalled();
 
-    // Rejected snapshot is caught (no unhandled rejection) and shows load error with no Save
+    // Rejected snapshot is caught, logged with warnSafely, shows its own message with Retry and no Save
     snapSpy.mockRejectedValueOnce(new Error("crypto failed"));
     await act(async () => {
       root.render(
@@ -530,8 +547,13 @@ describe("GameNoteDialog", () => {
       );
     });
     await flushMicrotasks();
-    expect(document.querySelector('[data-testid="game-note-load-error"]')).not.toBeNull();
+    const rejectErrorEl = document.querySelector('[data-testid="game-note-load-error"]');
+    expect(rejectErrorEl).not.toBeNull();
+    expect(rejectErrorEl?.textContent).toContain("Coach.Notebook.GameNote.SnapshotFailed");
+    expect(rejectErrorEl?.textContent).not.toContain("Coach.Notebook.Error.InvalidInput");
+    expect(document.querySelector('[data-testid="game-note-retry"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="game-note-save"]')).toBeNull();
+    expect(mocks.warnSafely).toHaveBeenCalledTimes(1);
 
     snapSpy.mockRestore();
   });
@@ -739,7 +761,15 @@ describe("GameNoteDialog", () => {
           <TreeStateContext.Provider value={treeStore}>
             <GameNoteModal
               opened
-              request={{ id: "req-review", takeaway: { path: [0], reviewBetterSan: "c4" } }}
+              request={{
+                id: "req-review",
+                takeaway: {
+                  path: [0],
+                  moveSan: "Bd7",
+                  beforeFen: blackAt15,
+                  reviewBetterSan: "c4",
+                },
+              }}
               onClose={onClose1}
             />
           </TreeStateContext.Provider>
@@ -791,7 +821,14 @@ describe("GameNoteDialog", () => {
           <TreeStateContext.Provider value={treeStore}>
             <GameNoteModal
               opened
-              request={{ id: "req-menu", takeaway: { path: [0, 0] } }}
+              request={{
+                id: "req-menu",
+                takeaway: {
+                  path: [0, 0],
+                  moveSan: "a3",
+                  beforeFen: tree.root.children[0].fen,
+                },
+              }}
               onClose={onClose2}
             />
           </TreeStateContext.Provider>
@@ -896,7 +933,53 @@ describe("GameNoteDialog", () => {
               opened
               request={{
                 id: "req-stale",
-                takeaway: { path: [0, 0, 0, 0], reviewBetterSan: "Nf3" },
+                takeaway: {
+                  path: [0, 0, 0, 0],
+                  moveSan: "Nf3",
+                  beforeFen: START_FEN,
+                  reviewBetterSan: "Nf3",
+                },
+              }}
+              onClose={vi.fn()}
+            />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="game-note-takeaway-warning"]')).not.toBeNull();
+    });
+
+    expect(document.querySelectorAll('[data-testid^="game-note-takeaway-text-"]')).toHaveLength(0);
+    expect(
+      document.querySelector('[data-testid="game-note-takeaway-warning"]')?.textContent,
+    ).toContain("Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable");
+  });
+
+  test("shows move unavailable warning and adds no takeaway when the move at the requested path changed between click and resolve (L2)", async () => {
+    const tree = buildLessonAnalysisTree({
+      positionFen: START_FEN,
+      orientation: "white",
+      lineSan: ["d4", "d5"],
+    })!;
+    const treeStore = createTreeStore();
+    treeStore.setState({ root: tree.root, headers: tree.headers, dirty: false });
+
+    // Request was anchored to 1. e4 at [0], but the mainline now plays 1. d4 at [0].
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal
+              opened
+              request={{
+                id: "req-changed-move",
+                takeaway: {
+                  path: [0],
+                  moveSan: "e4",
+                  beforeFen: START_FEN,
+                  reviewBetterSan: "c4",
+                },
               }}
               onClose={vi.fn()}
             />
@@ -932,7 +1015,12 @@ describe("GameNoteDialog", () => {
               opened
               request={{
                 id: "req-review-null-better",
-                takeaway: { path: [0], reviewBetterSan: null },
+                takeaway: {
+                  path: [0],
+                  moveSan: "e4",
+                  beforeFen: START_FEN,
+                  reviewBetterSan: null,
+                },
               }}
               onClose={vi.fn()}
             />
@@ -958,7 +1046,14 @@ describe("GameNoteDialog", () => {
           <TreeStateContext.Provider value={treeStore}>
             <GameNoteModal
               opened
-              request={{ id: "req-menu-no-review", takeaway: { path: [0, 0] } }}
+              request={{
+                id: "req-menu-no-review",
+                takeaway: {
+                  path: [0, 0],
+                  moveSan: "e5",
+                  beforeFen: tree.root.children[0].fen,
+                },
+              }}
               onClose={vi.fn()}
             />
           </TreeStateContext.Provider>
@@ -1022,7 +1117,15 @@ describe("GameNoteDialog", () => {
           <TreeStateContext.Provider value={treeStore}>
             <GameNoteModal
               opened
-              request={{ id: "req-add-middle", takeaway: { path: [0, 0], reviewBetterSan: "c5" } }}
+              request={{
+                id: "req-add-middle",
+                takeaway: {
+                  path: [0, 0],
+                  moveSan: "e5",
+                  beforeFen: fenBeforeE5,
+                  reviewBetterSan: "c5",
+                },
+              }}
               onClose={onClose}
             />
           </TreeStateContext.Provider>
@@ -1282,6 +1385,65 @@ describe("MistakeCategoriesDialog", () => {
         takeaways: [expect.objectContaining({ categoryId: null })],
       }),
     );
+  });
+
+  test("deleting a category in MistakeCategoriesDialog updates the unsaved baseline so closing without own edits does not prompt (L3)", async () => {
+    mocks.notebookGetGameNote.mockResolvedValueOnce(makeExistingNote());
+    mocks.notebookListMistakeCategories
+      .mockResolvedValueOnce(SAMPLE_CATEGORIES)
+      .mockResolvedValueOnce(SAMPLE_CATEGORIES)
+      .mockResolvedValueOnce([SAMPLE_CATEGORIES[1]]);
+    mocks.notebookDeleteMistakeCategory.mockResolvedValueOnce(undefined);
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={onClose} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="game-note-manage-categories"]')!
+        .click();
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="mistake-category-remove-c1"]')).not.toBeNull();
+    });
+
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="mistake-category-remove-c1"]')!
+        .click();
+    });
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="mistake-category-remove-yes-c1"]')!
+        .click();
+    });
+    await flushMicrotasks();
+
+    // Close categories dialog
+    const closeBtns = Array.from(document.querySelectorAll("button")).filter(
+      (b) => b.textContent === "Common.Close",
+    );
+    await act(async () => {
+      closeBtns[closeBtns.length - 1]!.click();
+    });
+    await flushMicrotasks();
+
+    // Closing GameNoteDialog without own edits closes directly with no discard prompt
+    const cancelBtn = Array.from(document.querySelectorAll("button")).find(
+      (b) => b.textContent === "Common.Cancel",
+    )!;
+    await act(async () => {
+      cancelBtn.click();
+    });
+    expect(document.querySelector('[data-testid="game-note-discard-confirm"]')).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   test("cancelled load keeps MistakeCategoriesDialog unavailable with no controls (F2)", async () => {

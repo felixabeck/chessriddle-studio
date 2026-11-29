@@ -1455,6 +1455,8 @@ test("G4 Review panel Note action opens game note request with prefilled takeawa
   expect(firstReq).not.toBeNull();
   expect(firstReq!.takeaway).toEqual({
     path: [0],
+    moveSan: "Bd7",
+    beforeFen: rootBefore.fen,
     reviewBetterSan: "c4",
   });
   expect(store.getState().root).toBe(rootBefore);
@@ -1468,6 +1470,8 @@ test("G4 Review panel Note action opens game note request with prefilled takeawa
   expect(secondReq!.id).not.toBe(firstReq!.id);
   expect(secondReq!.takeaway).toEqual({
     path: [0, 0],
+    moveSan: "a3",
+    beforeFen: rootBefore.children[0].fen,
     reviewBetterSan: null,
   });
   expect(store.getState().dirty).toBe(false);

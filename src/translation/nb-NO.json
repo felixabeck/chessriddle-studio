@@ -741,6 +741,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "Fjern lærdom",
     "Coach.Notebook.GameNote.SearchPlaceholder": "Søk i spillere, konklusjoner og lærdommer",
     "Coach.Notebook.GameNote.ShowBoard": "Vis brett",
+    "Coach.Notebook.GameNote.SnapshotFailed": "Kunne ikke lese dette partiet fra brettet.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "Det kan ikke skrives et partinotat for denne utgangsstillingen.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "Dette notatet har allerede {{max}} læringspunkter, så trekket ble ikke lagt til.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "Dette trekket er ikke lenger i hovedlinjen, så det ble ikke lagt til.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "Tekst for lærdom",

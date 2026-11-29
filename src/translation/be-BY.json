@@ -759,6 +759,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "Выдаліць выснову",
     "Coach.Notebook.GameNote.SearchPlaceholder": "Пошук па гульцах, высновах і нататках",
     "Coach.Notebook.GameNote.ShowBoard": "Паказаць дошку",
+    "Coach.Notebook.GameNote.SnapshotFailed": "Не ўдалося прачытаць гэтую партыю з дошкі.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "Для гэтай пачатковай пазіцыі нельга запісаць нататку пра партыю.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "У гэтай нататцы ўжо {{max}} высноў, таму ход не дададзены.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "Гэты ход больш не ў галоўнай лініі, таму ён не дададзены.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "Тэкст высновы",

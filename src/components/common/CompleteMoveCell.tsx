@@ -508,9 +508,14 @@ function OpenMoveMenu({
                 : undefined,
             addTakeaway: canAddTakeawayForMove(currentTab?.type, path)
               ? () => {
+                  const beforeNode = getNodeAtPath(root, path.slice(0, -1));
                   setGameNoteRequest({
                     id: crypto.randomUUID(),
-                    takeaway: { path: [...path] },
+                    takeaway: {
+                      path: [...path],
+                      moveSan: move,
+                      beforeFen: beforeNode.fen,
+                    },
                   });
                 }
               : undefined,

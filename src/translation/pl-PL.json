@@ -759,6 +759,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "Usuń wniosek",
     "Coach.Notebook.GameNote.SearchPlaceholder": "Szukaj graczy, wniosków i spostrzeżeń",
     "Coach.Notebook.GameNote.ShowBoard": "Pokaż szachownicę",
+    "Coach.Notebook.GameNote.SnapshotFailed": "Nie udało się odczytać tej partii z szachownicy.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "Nie można zapisać notatki z partii dla tej pozycji początkowej.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "Ta notatka ma już {{max}} wniosków, więc ruch nie został dodany.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "Ten ruch nie należy już do wariantu głównego, więc nie został dodany.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "Treść wniosku",

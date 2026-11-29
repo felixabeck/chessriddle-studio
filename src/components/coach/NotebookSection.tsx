@@ -33,7 +33,7 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { notebookErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
-import type { CoachNotebookKind } from "@/routes/coach";
+import { COACH_NOTEBOOK_KINDS, type CoachNotebookKind } from "@/routes/coach";
 import { tabsAtom } from "@/state/atoms";
 import {
   buildGameNoteAnalysisTree,
@@ -176,8 +176,8 @@ export function NotebookSection({
   const searchError = validateNotebookSearch(search);
   const isGameNoteTab = kind === "gameNote";
   const currentQueryKey = useMemo(
-    () => JSON.stringify([kind, isGameNoteTab ? false : showArchived, trimmedSearch]),
-    [isGameNoteTab, kind, showArchived, trimmedSearch],
+    () => JSON.stringify([kind, showArchived, trimmedSearch]),
+    [kind, showArchived, trimmedSearch],
   );
 
   const fetchPage = useCallback(
@@ -203,6 +203,7 @@ export function NotebookSection({
       try {
         if (kind === "gameNote") {
           const result = await tauri.notebookListGameNotes({
+            includeArchived: showArchived,
             search: trimmedSearch === "" ? null : trimmedSearch,
             limit: GAME_NOTE_PAGE_SIZE,
             offset,
@@ -221,9 +222,9 @@ export function NotebookSection({
             principles: result.counts.principles,
             lessons: result.counts.lessons,
             notes: result.counts.notes,
-            gameNotes: result.counts.gameNotes ?? result.total,
+            gameNotes: result.counts.gameNotes,
           });
-          setCategories(result.categories ?? []);
+          setCategories(result.categories);
           setLatestBackupDate(result.latestBackupDate ?? null);
         } else {
           const result = await tauri.notebookListEntries({
@@ -247,7 +248,7 @@ export function NotebookSection({
             principles: result.counts.principles,
             lessons: result.counts.lessons,
             notes: result.counts.notes,
-            gameNotes: result.counts.gameNotes ?? 0,
+            gameNotes: result.counts.gameNotes,
           });
           setFocusCount(result.focusCount);
           setGroups(result.groups);
@@ -659,8 +660,7 @@ export function NotebookSection({
   const hasQueryResult = isGameNoteTab
     ? loadedGameNotes?.queryKey === currentQueryKey
     : loadedPage?.queryKey === currentQueryKey;
-  const totalAcrossKinds =
-    counts.principles + counts.lessons + counts.notes + (counts.gameNotes ?? 0);
+  const totalAcrossKinds = counts.principles + counts.lessons + counts.notes + counts.gameNotes;
   const isWholeNotebookEmpty =
     !isGameNoteTab &&
     hasQueryResult &&
@@ -785,7 +785,7 @@ export function NotebookSection({
                 color="gray"
                 className={`${classes.tabular} ${classes.notebookTabBadge}`}
               >
-                {counts.gameNotes ?? 0}
+                {counts.gameNotes}
               </Badge>
             </span>
           </Tabs.Tab>
@@ -1119,13 +1119,11 @@ export function NotebookSection({
               )}
           </Stack>
         </Tabs.Panel>
-        {(["principle", "lesson", "note", "gameNote"] as const)
-          .filter((tabKind) => tabKind !== kind)
-          .map((tabKind) => (
-            <Tabs.Panel key={tabKind} value={tabKind}>
-              {null}
-            </Tabs.Panel>
-          ))}
+        {COACH_NOTEBOOK_KINDS.filter((tabKind) => tabKind !== kind).map((tabKind) => (
+          <Tabs.Panel key={tabKind} value={tabKind}>
+            {null}
+          </Tabs.Panel>
+        ))}
       </Tabs>
 
       <NotebookEntryDialog

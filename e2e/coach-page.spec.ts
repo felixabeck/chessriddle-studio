@@ -453,7 +453,7 @@ test("Coach Notebook section shows populated principles with focus and groups, a
                 result: {
                     entries,
                     total: entries.length,
-                    counts: { principles: 3, lessons: 2, notes: 1 },
+                    counts: { principles: 3, lessons: 2, notes: 1, gameNotes: 0 },
                     focusCount: 1,
                     groups: ["Calculation", "Endgame"],
                     latestBackupDate: "2026-11-28",
@@ -579,7 +579,7 @@ test("Coach Notebook lessons tab renders board preview with move-numbered line a
                 result: {
                     entries: lessons,
                     total: lessons.length,
-                    counts: { principles: 3, lessons: 2, notes: 1 },
+                    counts: { principles: 3, lessons: 2, notes: 1, gameNotes: 0 },
                     focusCount: 1,
                     groups: ["Endgame", "Middlegame"],
                     latestBackupDate: "2026-11-28",
@@ -641,7 +641,7 @@ test("Analysis board More menu opens Save position to notebook dialog prefilled 
                 result: {
                     entries: [],
                     total: 0,
-                    counts: { principles: 0, lessons: 1, notes: 0 },
+                    counts: { principles: 0, lessons: 1, notes: 0, gameNotes: 0 },
                     focusCount: 0,
                     groups: ["Opening", "Endgame"],
                     latestBackupDate: null,
@@ -711,17 +711,10 @@ test("Analysis board More menu opens Game note dialog with principles and takeaw
     assertAccessible,
     assertNoHorizontalOverflow,
 }, testInfo) => {
-    const isDim = testInfo.project.name === "coach-page-dim";
-    const isScaled = testInfo.project.name === "coach-page-scaled";
-    if (isDim) {
+    if (testInfo.project.name === "coach-page-dim") {
         await page.addInitScript(() => {
             localStorage.setItem("mantine-color-scheme-value", "dark");
             localStorage.setItem("theme-variant", JSON.stringify("dim"));
-        });
-    }
-    if (isScaled) {
-        await page.addInitScript(() => {
-            localStorage.setItem("font-size", JSON.stringify(150));
         });
     }
 
@@ -747,7 +740,7 @@ test("Analysis board More menu opens Game note dialog with principles and takeaw
                         },
                     ],
                     total: 1,
-                    counts: { principles: 1, lessons: 0, notes: 0 },
+                    counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
                     focusCount: 1,
                     groups: [],
                     latestBackupDate: null,
@@ -793,6 +786,16 @@ test("Analysis board More menu opens Game note dialog with principles and takeaw
     });
 
     await page.goto("/");
+
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
     await page.getByRole("button", { name: /^Analysis Board$/ }).click();
     const board = page.locator("cg-board");
     await expect(board).toBeVisible();
@@ -843,7 +846,7 @@ test("Coach Notebook menu shows Export as Markdown and the latest backup date", 
                 result: {
                     entries: [],
                     total: 0,
-                    counts: { principles: 0, lessons: 0, notes: 0 },
+                    counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
                     focusCount: 0,
                     groups: [],
                     latestBackupDate: "2026-11-28",

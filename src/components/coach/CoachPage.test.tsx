@@ -60,6 +60,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 vi.mock("@/routes/coach", () => ({
+  COACH_NOTEBOOK_KINDS: ["principle", "lesson", "note", "gameNote"] as const,
   coachRouteSearch: (section: "games" | "notebook", kind?: "principle" | "lesson" | "note") => ({
     section: section === "games" ? undefined : section,
     kind: section === "notebook" ? kind : undefined,
@@ -251,7 +252,7 @@ beforeEach(() => {
   mocks.notebookListEntries.mockResolvedValue({
     entries: [],
     total: 0,
-    counts: { principles: 0, lessons: 0, notes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
     focusCount: 0,
     groups: [],
     latestBackupDate: null,

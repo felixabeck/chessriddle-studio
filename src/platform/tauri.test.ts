@@ -514,6 +514,7 @@ test.each([
                 return tauri.notebookDeleteGameNote(key);
             case "notebookListGameNotes":
                 return tauri.notebookListGameNotes({
+                    includeArchived: false,
                     search: null,
                     limit: 50,
                     offset: 0,

@@ -110,6 +110,10 @@ export { canAddTakeawayForMove, GAME_NOTE_MAX_TAKEAWAY_MOVES_BEFORE } from "./ga
 export interface GameNoteTakeawayRequest {
     /** Mainline path of the target move (`[0, ..., 0]`). */
     path: number[];
+    /** Played move in SAN from the clicked node. */
+    moveSan: string;
+    /** FEN of the position before the clicked move. */
+    beforeFen: string;
     /**
      * When opened from the Review panel's "Note" action, prefill the takeaway text with the
      * played move and (when non-null) this better move SAN. Omitted for the move context menu

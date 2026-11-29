@@ -1,9 +1,10 @@
 //! Coach notebook store (`coach/notebook.db3`).
 //!
-//! Stores user-authored principles, lessons, and notes in a single descriptor-bound SQLite file
-//! inside the private app-owned `coach` root (`0o700` on Unix), with Markdown export, rotating
-//! daily backups before the first validated write of each local calendar day, and explicit
-//! user-driven recovery from a damaged file.
+//! Stores user-authored principles, lessons, notes, game notes (with takeaways and principle
+//! marks), and mistake categories in a single descriptor-bound SQLite file inside the private
+//! app-owned `coach` root (`0o700` on Unix), with Markdown export, rotating daily backups before
+//! the first validated write of each local calendar day, and explicit user-driven recovery from a
+//! damaged file.
 //! Unlike the rebuildable review cache, nothing in this module ever removes, renames, or
 //! overwrites `notebook.db3` on its own: an unopenable or corrupt file puts the store in
 //! `Damaged` and a newer `user_version` puts it in `TooNew`, leaving the file byte-identical.
@@ -148,8 +149,8 @@ impl fmt::Display for NotebookError {
             Self::Damaged => f.write_str("notebook file is damaged"),
             Self::TooNew => f.write_str("notebook requires a newer version"),
             Self::InvalidInput => f.write_str("invalid notebook input"),
-            Self::NotFound => f.write_str("notebook entry not found"),
-            Self::Full => f.write_str("notebook entry limit reached"),
+            Self::NotFound => f.write_str("notebook item not found"),
+            Self::Full => f.write_str("notebook limit reached"),
             Self::FocusLimit => f.write_str("principle focus limit reached"),
             Self::Storage => f.write_str("notebook storage failure"),
             Self::WriteFailed => f.write_str("notebook export write failed"),
@@ -359,6 +360,7 @@ pub(crate) struct SaveGameNoteInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GameNoteListQuery {
+    pub(crate) include_archived: bool,
     pub(crate) search: Option<String>,
     pub(crate) limit: u32,
     pub(crate) offset: u32,
@@ -1712,7 +1714,7 @@ impl NotebookStore {
             let conn = &open.connection;
             let search_param = search_lower.as_deref();
 
-            let counts = count_notebook_kinds(conn, false, search_param, cancel)?;
+            let counts = count_notebook_kinds(conn, query.include_archived, search_param, cancel)?;
             let total = counts.game_notes;
             let categories = fetch_all_mistake_categories(conn, cancel)?;
 
@@ -2121,11 +2123,7 @@ fn migrate_notebook_v1_to_v2(
         // Overwrite any leftover .tmp file.
         remove_file_if_present(&backups_dir, tmp_os);
 
-        let created = create_regular_at(backups_dir.descriptor(), tmp_os).and_then(|(file, _)| {
-            file.sync_all().map_err(Error::from)?;
-            drop(file);
-            backups_dir.descriptor().sync_all().map_err(Error::from)
-        });
+        let created = create_and_sync_regular_file(&backups_dir, tmp_os);
         if let Err(error) = created {
             remove_file_if_present(&backups_dir, tmp_os);
             return OpenOutcome::Unavailable(format!(
@@ -2196,26 +2194,18 @@ fn migrate_notebook_v1_to_v2(
                     "injected migration backup rename failure",
                 ))))
             } else {
-                entry_identity_at(backups_dir.descriptor(), tmp_os, false).and_then(|identity| {
-                    backups_dir.rename_entry_into_child(
-                        tmp_os,
-                        identity,
-                        false,
-                        &backups_dir,
-                        OsStr::new(MIGRATION_V2_BACKUP_NAME),
-                    )
-                })
-            }
-            #[cfg(not(test))]
-            entry_identity_at(backups_dir.descriptor(), tmp_os, false).and_then(|identity| {
-                backups_dir.rename_entry_into_child(
-                    tmp_os,
-                    identity,
-                    false,
+                rename_identified_regular_file(
                     &backups_dir,
+                    tmp_os,
                     OsStr::new(MIGRATION_V2_BACKUP_NAME),
                 )
-            })
+            }
+            #[cfg(not(test))]
+            rename_identified_regular_file(
+                &backups_dir,
+                tmp_os,
+                OsStr::new(MIGRATION_V2_BACKUP_NAME),
+            )
         };
         match rename_result {
             Ok(AtomicFileOutcome::DurableCommit) => {}
@@ -2475,6 +2465,22 @@ fn find_newest_valid_backup(
     Ok(None)
 }
 
+fn create_and_sync_regular_file(dir: &AuthorizedDir, name: &OsStr) -> Result<(), Error> {
+    let (file, _) = create_regular_at(dir.descriptor(), name)?;
+    file.sync_all().map_err(Error::from)?;
+    drop(file);
+    dir.descriptor().sync_all().map_err(Error::from)
+}
+
+fn rename_identified_regular_file(
+    dir: &AuthorizedDir,
+    src: &OsStr,
+    dst: &OsStr,
+) -> Result<AtomicFileOutcome, Error> {
+    let identity = entry_identity_at(dir.descriptor(), src, false)?;
+    dir.rename_entry_into_child(src, identity, false, dir, dst)
+}
+
 fn remove_file_if_present(dir: &AuthorizedDir, leaf: &OsStr) {
     if let Ok(identity) = entry_identity_at(dir.descriptor(), leaf, false) {
         let _ = dir.remove_leaf_identified_pair(leaf, identity);
@@ -2515,12 +2521,7 @@ fn maybe_run_daily_backup(open: &mut OpenNotebook, today: NaiveDate, cancel: &Ca
 
     let tmp_name = format!(".notebook-backup-{}.tmp", Uuid::new_v4());
     let tmp_os = OsStr::new(&tmp_name);
-    let created = create_regular_at(backups_dir.descriptor(), tmp_os).and_then(|(file, _)| {
-        file.sync_all().map_err(Error::from)?;
-        drop(file);
-        backups_dir.descriptor().sync_all().map_err(Error::from)
-    });
-    if let Err(error) = created {
+    if let Err(error) = create_and_sync_regular_file(&backups_dir, tmp_os) {
         remove_file_if_present(&backups_dir, tmp_os);
         log::warn!("notebook: daily backup failed (category=create, date={date_label}): {error}");
         return;
@@ -2536,15 +2537,7 @@ fn maybe_run_daily_backup(open: &mut OpenNotebook, today: NaiveDate, cancel: &Ca
     }
 
     let rename_result =
-        entry_identity_at(backups_dir.descriptor(), tmp_os, false).and_then(|identity| {
-            backups_dir.rename_entry_into_child(
-                tmp_os,
-                identity,
-                false,
-                &backups_dir,
-                OsStr::new(&target_name),
-            )
-        });
+        rename_identified_regular_file(&backups_dir, tmp_os, OsStr::new(&target_name));
     match rename_result {
         Ok(AtomicFileOutcome::DurableCommit) => {}
         Ok(AtomicFileOutcome::CommittedDurabilityUncertain(error)) => {
@@ -2789,18 +2782,8 @@ fn copy_backup_to_notebook(
     if cancel.is_cancelled() {
         return Err(RecoveryInstallError::Cancelled);
     }
-    let (file, _) = create_regular_at(coach_dir.descriptor(), OsStr::new(NOTEBOOK_FILE_NAME))
-        .map_err(|error| {
-            RecoveryInstallError::Storage(format!(
-                "could not create restored notebook file: {error}"
-            ))
-        })?;
-    file.sync_all().map_err(|error| {
-        RecoveryInstallError::Storage(format!("could not sync restored notebook file: {error}"))
-    })?;
-    drop(file);
-    coach_dir.descriptor().sync_all().map_err(|error| {
-        RecoveryInstallError::Storage(format!("could not sync coach dir: {error}"))
+    create_and_sync_regular_file(coach_dir, OsStr::new(NOTEBOOK_FILE_NAME)).map_err(|error| {
+        RecoveryInstallError::Storage(format!("could not create restored notebook file: {error}"))
     })?;
 
     #[cfg(test)]
@@ -6564,6 +6547,7 @@ mod tests {
         assert_eq!(
             store
                 .list_game_notes(GameNoteListQuery {
+                    include_archived: false,
                     search: None,
                     limit: 0,
                     offset: 0,
@@ -6574,6 +6558,7 @@ mod tests {
         assert_eq!(
             store
                 .list_game_notes(GameNoteListQuery {
+                    include_archived: false,
                     search: None,
                     limit: MAX_GAME_NOTES_PAGE_LIMIT + 1,
                     offset: 0,
@@ -6584,6 +6569,7 @@ mod tests {
         assert_eq!(
             store
                 .list_game_notes(GameNoteListQuery {
+                    include_archived: false,
                     search: Some("a".repeat(MAX_SEARCH_CHARS + 1)),
                     limit: 10,
                     offset: 0,
@@ -6633,6 +6619,7 @@ mod tests {
         // Page 1 of size 2: newest date first, then updated_at desc, undated last
         let page1 = store
             .list_game_notes(GameNoteListQuery {
+                include_archived: false,
                 search: None,
                 limit: 2,
                 offset: 0,
@@ -6653,6 +6640,7 @@ mod tests {
         // Page 2 of size 2: older dated note, then undated note last
         let page2 = store
             .list_game_notes(GameNoteListQuery {
+                include_archived: false,
                 search: None,
                 limit: 2,
                 offset: 2,
@@ -6672,6 +6660,7 @@ mod tests {
         // Search matches player name, conclusion, and takeaway text case-insensitively
         let by_name = store
             .list_game_notes(GameNoteListQuery {
+                include_archived: false,
                 search: Some("ALICE".into()),
                 limit: 50,
                 offset: 0,
@@ -6683,6 +6672,7 @@ mod tests {
 
         let by_takeaway = store
             .list_game_notes(GameNoteListQuery {
+                include_archived: false,
                 search: Some("ROOK LIFT".into()),
                 limit: 50,
                 offset: 0,
@@ -6699,6 +6689,7 @@ mod tests {
             .unwrap();
         let with_cats = store
             .list_game_notes(GameNoteListQuery {
+                include_archived: false,
                 search: None,
                 limit: 50,
                 offset: 0,
@@ -7046,5 +7037,137 @@ mod tests {
         assert!(md.contains(
             "Position (FEN): `rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1`"
         ));
+    }
+
+    #[tokio::test]
+    async fn list_game_notes_respects_include_archived_for_kind_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let active = store
+            .create_entry(CreateNotebookEntryInput {
+                kind: NotebookEntryKind::Principle,
+                title: "Active principle".into(),
+                body: String::new(),
+                group: None,
+                source: None,
+                in_focus: false,
+                position_fen: None,
+                orientation: None,
+                line_san: vec![],
+            })
+            .await
+            .unwrap();
+        let archived = store
+            .create_entry(CreateNotebookEntryInput {
+                kind: NotebookEntryKind::Principle,
+                title: "Archived principle".into(),
+                body: String::new(),
+                group: None,
+                source: None,
+                in_focus: false,
+                position_fen: None,
+                orientation: None,
+                line_san: vec![],
+            })
+            .await
+            .unwrap();
+        store.set_entry_archived(archived.id, true).await.unwrap();
+        let _ = active;
+
+        store
+            .save_game_note(sample_game_note_input(sample_analysis_key("aa")))
+            .await
+            .unwrap();
+
+        let without_archived = store
+            .list_game_notes(GameNoteListQuery {
+                include_archived: false,
+                search: None,
+                limit: 50,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(without_archived.counts.principles, 1);
+        assert_eq!(without_archived.counts.game_notes, 1);
+        assert_eq!(without_archived.total, 1);
+
+        let with_archived = store
+            .list_game_notes(GameNoteListQuery {
+                include_archived: true,
+                search: None,
+                limit: 50,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(with_archived.counts.principles, 2);
+        assert_eq!(with_archived.counts.game_notes, 1);
+        assert_eq!(with_archived.total, 1);
+    }
+
+    #[tokio::test]
+    async fn rename_category_keeps_id_takeaways_and_tally_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let cats = store
+            .list_mistake_categories(vec!["Calculation error".into(), "Evaluation error".into()])
+            .await
+            .unwrap();
+        let calc_id = cats[0].id.clone();
+
+        let key = sample_analysis_key("ee");
+        let mut input = sample_game_note_input(key.clone());
+        input.takeaways = vec![
+            SaveGameNoteTakeawayInput {
+                moves_before: Some(0),
+                position_fen: Some(
+                    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+                ),
+                move_san: Some("e4".into()),
+                move_label: Some("1. e4".into()),
+                category_id: Some(calc_id.clone()),
+                text: "First calculation miss".into(),
+            },
+            SaveGameNoteTakeawayInput {
+                moves_before: None,
+                position_fen: None,
+                move_san: None,
+                move_label: None,
+                category_id: Some(calc_id.clone()),
+                text: "Second calculation miss".into(),
+            },
+        ];
+        store.save_game_note(input).await.unwrap();
+
+        let tally_before = store.mistake_tally(MistakeTallyWindow::All).await.unwrap();
+        assert_eq!(tally_before.category_totals, vec![2, 0]);
+        assert_eq!(tally_before.rows[0].category_counts, vec![2, 0]);
+
+        let renamed = store
+            .rename_mistake_category(calc_id.clone(), "Tactical miscalculation".into())
+            .await
+            .unwrap();
+        assert_eq!(renamed.id, calc_id);
+        assert_eq!(renamed.name, "Tactical miscalculation");
+
+        let note = store.get_game_note(key).await.unwrap().unwrap();
+        assert_eq!(note.takeaways.len(), 2);
+        assert_eq!(
+            note.takeaways[0].category_id.as_deref(),
+            Some(calc_id.as_str())
+        );
+        assert_eq!(
+            note.takeaways[1].category_id.as_deref(),
+            Some(calc_id.as_str())
+        );
+
+        let tally_after = store.mistake_tally(MistakeTallyWindow::All).await.unwrap();
+        assert_eq!(tally_after.categories[0].id, calc_id);
+        assert_eq!(tally_after.categories[0].name, "Tactical miscalculation");
+        assert_eq!(tally_after.category_totals, vec![2, 0]);
+        assert_eq!(tally_after.rows[0].category_counts, vec![2, 0]);
     }
 }

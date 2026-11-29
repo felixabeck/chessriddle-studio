@@ -750,6 +750,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "Rimuovi spunto",
     "Coach.Notebook.GameNote.SearchPlaceholder": "Cerca giocatori, conclusioni e spunti",
     "Coach.Notebook.GameNote.ShowBoard": "Mostra scacchiera",
+    "Coach.Notebook.GameNote.SnapshotFailed": "Impossibile leggere questa partita dalla scacchiera.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "Non è possibile scrivere una nota di partita per questa posizione iniziale.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "Questa nota ha già {{max}} spunti, quindi la mossa non è stata aggiunta.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "Questa mossa non è più nella linea principale, quindi non è stata aggiunta.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "Testo dello spunto",

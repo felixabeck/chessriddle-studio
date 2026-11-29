@@ -1978,7 +1978,7 @@ test("G4 move context menu offers Add takeaway only on mainline moves of an anal
   // 1. Analysis board: mainline moves have "Add takeaway"; side-line move does not.
   await renderCells("workspace", "analysis");
 
-  // First mainline move (15... Bd7): light request carrying path [0].
+  // First mainline move (15... Bd7): anchored request carrying path [0], moveSan and beforeFen.
   await openMenuOn("Bd7");
   expect(menuLabels()).toContain("Coach.Notebook.GameNote.AddTakeaway");
   await act(async () => {
@@ -1989,12 +1989,16 @@ test("G4 move context menu offers Add takeaway only on mainline moves of an anal
   expect(setGameNoteRequest).toHaveBeenCalledTimes(1);
   expect(setGameNoteRequest.mock.calls[0][0]).toEqual({
     id: expect.any(String),
-    takeaway: { path: [0] },
+    takeaway: {
+      path: [0],
+      moveSan: "Bd7",
+      beforeFen: treeRoot.fen,
+    },
   });
   expect(store.getState().root).toBe(treeRoot);
   expect(store.getState().dirty).toBe(false);
 
-  // Second mainline move (16. a3): light request carrying path [0, 0].
+  // Second mainline move (16. a3): anchored request carrying path [0, 0], moveSan and beforeFen.
   await openMenuOn("a3");
   await act(async () => {
     [...host.querySelectorAll<HTMLButtonElement>('[data-menu-item="true"]')]
@@ -2004,7 +2008,11 @@ test("G4 move context menu offers Add takeaway only on mainline moves of an anal
   expect(setGameNoteRequest).toHaveBeenCalledTimes(2);
   expect(setGameNoteRequest.mock.calls[1][0]).toEqual({
     id: expect.any(String),
-    takeaway: { path: [0, 0] },
+    takeaway: {
+      path: [0, 0],
+      moveSan: "a3",
+      beforeFen: treeRoot.children[0].fen,
+    },
   });
   expect(store.getState().dirty).toBe(false);
 

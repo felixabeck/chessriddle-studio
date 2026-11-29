@@ -385,6 +385,8 @@ function ReportPanel() {
         id: crypto.randomUUID(),
         takeaway: {
           path: [...item.moment.path],
+          moveSan: item.moment.san,
+          beforeFen: item.beforeFen,
           reviewBetterSan: item.betterLine[0] ?? null,
         },
       });

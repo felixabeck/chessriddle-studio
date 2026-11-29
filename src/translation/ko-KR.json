@@ -732,6 +732,8 @@
     "Coach.Notebook.GameNote.RemoveTakeaway": "교훈 삭제",
     "Coach.Notebook.GameNote.SearchPlaceholder": "선수, 결론, 핵심 내용 검색",
     "Coach.Notebook.GameNote.ShowBoard": "보드 보기",
+    "Coach.Notebook.GameNote.SnapshotFailed": "보드에서 이 게임을 읽을 수 없습니다.",
+    "Coach.Notebook.GameNote.SnapshotUnsupported": "이 시작 포지션에는 게임 노트를 작성할 수 없습니다.",
     "Coach.Notebook.GameNote.TakeawaySkippedFull": "이 메모에는 이미 {{max}}개의 핵심 내용이 있어 수가 추가되지 않았습니다.",
     "Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable": "이 수는 더 이상 주 수순에 없어 추가되지 않았습니다.",
     "Coach.Notebook.GameNote.TakeawayTextLabel": "교훈 내용",

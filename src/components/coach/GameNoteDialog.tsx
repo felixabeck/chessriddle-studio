@@ -104,13 +104,27 @@ function serializeDraftState(
 
 export type InitialTakeawayNotice = "moveUnavailable";
 
+export type GameNoteSnapshotError = "unsupportedBoard" | "snapshotFailed";
+
 type TakeawayWarning = InitialTakeawayNotice | "takeawaysFull";
+
+type DraftBaseline = {
+  conclusion: string;
+  principleRatings: Record<string, PrincipleRating>;
+  takeaways: GameNoteTakeawayDraft[];
+};
+
+const EMPTY_BASELINE: DraftBaseline = {
+  conclusion: "",
+  principleRatings: {},
+  takeaways: [],
+};
 
 export interface GameNoteDialogProps {
   opened: boolean;
   snapshot: GameNoteBoardSnapshot | null;
   snapshotLoading?: boolean;
-  snapshotError?: boolean;
+  snapshotError?: GameNoteSnapshotError | null;
   onRetrySnapshot?: () => void;
   initialTakeaway?: GameNotePendingTakeaway;
   initialTakeawayNotice?: InitialTakeawayNotice;
@@ -124,7 +138,7 @@ export function GameNoteDialog({
   opened,
   snapshot,
   snapshotLoading = false,
-  snapshotError = false,
+  snapshotError = null,
   onRetrySnapshot,
   initialTakeaway,
   initialTakeawayNotice,
@@ -146,7 +160,7 @@ export function GameNoteDialog({
   const [conclusion, setConclusion] = useState("");
   const [principleRatings, setPrincipleRatings] = useState<Record<string, PrincipleRating>>({});
   const [takeaways, setTakeaways] = useState<GameNoteTakeawayDraft[]>([]);
-  const [initialSerialized, setInitialSerialized] = useState("");
+  const [baseline, setBaseline] = useState<DraftBaseline>(EMPTY_BASELINE);
 
   const [validation, setValidation] = useState<GameNoteDraftValidation | null>(null);
   const [emptyNoteHint, setEmptyNoteHint] = useState(false);
@@ -221,8 +235,6 @@ export function GameNoteDialog({
         text: item.text,
       }));
 
-      const baselineSerialized = serializeDraftState(nextConclusion, nextRatings, baseTakeaways);
-
       const nextTakeaways = [...baseTakeaways];
       let nextWarning: TakeawayWarning | null = initialTakeawayNotice ?? null;
       if (initialTakeaway) {
@@ -245,7 +257,11 @@ export function GameNoteDialog({
       setPrincipleRatings(nextRatings);
       setTakeaways(nextTakeaways);
       setInitialTakeawayWarning(nextWarning);
-      setInitialSerialized(baselineSerialized);
+      setBaseline({
+        conclusion: nextConclusion,
+        principleRatings: nextRatings,
+        takeaways: baseTakeaways,
+      });
       setLoaded(true);
       setLoading(false);
     } catch (error) {
@@ -280,11 +296,15 @@ export function GameNoteDialog({
       if (!openedRef.current || catReloadTokenRef.current !== token) return;
       setCategories(reloaded);
       const validIds = new Set(reloaded.map((c) => c.id));
-      setTakeaways((prev) =>
-        prev.map((item) =>
+      const clearRemoved = (items: readonly GameNoteTakeawayDraft[]) =>
+        items.map((item) =>
           item.categoryId && !validIds.has(item.categoryId) ? { ...item, categoryId: null } : item,
-        ),
-      );
+        );
+      setTakeaways((prev) => clearRemoved(prev));
+      setBaseline((prev) => ({
+        ...prev,
+        takeaways: clearRemoved(prev.takeaways),
+      }));
     } catch (error) {
       if (!openedRef.current || catReloadTokenRef.current !== token) return;
       const code = notebookErrorCode(error);
@@ -315,10 +335,13 @@ export function GameNoteDialog({
     return rows;
   }, [focusedPrinciples, existingNote]);
 
-  const effectiveLoadError: NotebookError | null = snapshotError ? "invalidInput" : loadError;
-  const isReady =
-    !effectiveLoadError && !snapshotLoading && !loading && loaded && snapshot !== null;
+  const hasLoadError = snapshotError !== null || loadError !== null;
+  const isReady = !hasLoadError && !snapshotLoading && !loading && loaded && snapshot !== null;
 
+  const initialSerialized = useMemo(
+    () => serializeDraftState(baseline.conclusion, baseline.principleRatings, baseline.takeaways),
+    [baseline],
+  );
   const currentSerialized = useMemo(
     () => serializeDraftState(conclusion, principleRatings, takeaways),
     [conclusion, principleRatings, takeaways],
@@ -454,7 +477,18 @@ export function GameNoteDialog({
     }
   };
 
-  const isTerminalStoreState = effectiveLoadError === "damaged" || effectiveLoadError === "tooNew";
+  const isTerminalStoreState = loadError === "damaged" || loadError === "tooNew";
+  const canRetryLoad =
+    !isTerminalStoreState &&
+    (snapshotError === null || (snapshotError === "snapshotFailed" && Boolean(onRetrySnapshot)));
+  const loadErrorMessage =
+    snapshotError === "unsupportedBoard"
+      ? t("Coach.Notebook.GameNote.SnapshotUnsupported")
+      : snapshotError === "snapshotFailed"
+        ? t("Coach.Notebook.GameNote.SnapshotFailed")
+        : loadError
+          ? formatNotebookErrorMessage(t, loadError)
+          : "";
   const showDifferentGameHint = Boolean(
     existingNote && snapshot && gameNoteHeadersDiffer(existingNote, snapshot),
   );
@@ -470,7 +504,7 @@ export function GameNoteDialog({
     : "";
 
   const handleRetryLoad = () => {
-    if (snapshotError && onRetrySnapshot) {
+    if (snapshotError !== null && onRetrySnapshot) {
       onRetrySnapshot();
     } else {
       void loadData();
@@ -494,11 +528,11 @@ export function GameNoteDialog({
             </Text>
           )}
 
-          {effectiveLoadError && (
+          {hasLoadError && (
             <Stack gap="sm" data-testid="game-note-load-error">
               <Alert color="danger" variant="light" icon={<AlertCircle size="1rem" />}>
                 <Stack gap="xs">
-                  <Text size="sm">{formatNotebookErrorMessage(t, effectiveLoadError)}</Text>
+                  <Text size="sm">{loadErrorMessage}</Text>
                   {isTerminalStoreState && (
                     <Anchor
                       component="button"
@@ -523,7 +557,7 @@ export function GameNoteDialog({
                 <Button variant="default" onClick={onClose}>
                   {t("Common.Close")}
                 </Button>
-                {!isTerminalStoreState && (!snapshotError || onRetrySnapshot) && (
+                {canRetryLoad && (
                   <Button onClick={handleRetryLoad} data-testid="game-note-retry">
                     {t("Common.Retry")}
                   </Button>
@@ -532,7 +566,7 @@ export function GameNoteDialog({
             </Stack>
           )}
 
-          {!effectiveLoadError && !isReady && (
+          {!hasLoadError && !isReady && (
             <Text size="sm" c="dimmed" data-testid="game-note-loading">
               {t("Common.Loading")}
             </Text>
