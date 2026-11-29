@@ -927,7 +927,6 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
 
                     expect(result.summaryCurrent).toBe(true);
                     expect(result.hasCurrentJudgement).toBe(true);
-                    expect(result.usesStandIn).toBe(false);
                     expect(result.hasPlayerMarks).toBe(playerMark !== null);
                     expect(result.moves).toHaveLength(1);
 
@@ -943,7 +942,6 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
                         color: "white",
                         isOpponent: expectOpponent,
                         engineMark,
-                        engineMarkIsStandIn: false,
                         playerMark,
                         isKeyMoment: expectedKeyMoment,
                     });
@@ -1068,7 +1066,6 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
 
         expect(result.summaryCurrent).toBe(true);
         expect(result.hasCurrentJudgement).toBe(false);
-        expect(result.usesStandIn).toBe(false);
         expect(result.moves.map((m) => m.engineMark)).toEqual([null, null]);
         expect(result.moves.map((m) => m.isKeyMoment)).toEqual([false, false]);
     });
@@ -1092,9 +1089,7 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
 
         expect(result.summaryCurrent).toBe(false);
         expect(result.hasCurrentJudgement).toBe(false);
-        expect(result.usesStandIn).toBe(false);
         expect(result.moves.map((m) => m.engineMark)).toEqual([null, null]);
-        expect(result.moves.map((m) => m.engineMarkIsStandIn)).toEqual([false, false]);
     });
 
     test("a current summary without judgement uses reportMark as a stand-in", () => {
@@ -1113,17 +1108,14 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
 
         expect(result.summaryCurrent).toBe(true);
         expect(result.hasCurrentJudgement).toBe(false);
-        expect(result.usesStandIn).toBe(true);
         expect(result.hasPlayerMarks).toBe(true);
         expect(result.moves[0]).toMatchObject({
             engineMark: "??",
-            engineMarkIsStandIn: true,
             playerMark: null,
             isKeyMoment: true,
         });
         expect(result.moves[1]).toMatchObject({
             engineMark: null,
-            engineMarkIsStandIn: false,
             playerMark: "!",
             isKeyMoment: true, // opponent's player-marked ! is a key moment
         });
@@ -1142,9 +1134,7 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
 
         expect(result.summaryCurrent).toBe(true);
         expect(result.hasCurrentJudgement).toBe(true);
-        expect(result.usesStandIn).toBe(false);
         expect(result.moves[0].engineMark).toBeNull();
-        expect(result.moves[0].engineMarkIsStandIn).toBe(false);
     });
 
     test.each([
@@ -1167,17 +1157,14 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
 
             expect(result.summaryCurrent).toBe(false);
             expect(result.hasCurrentJudgement).toBe(false);
-            expect(result.usesStandIn).toBe(false);
             expect(result.hasPlayerMarks).toBe(true);
             expect(result.moves[0]).toMatchObject({
                 engineMark: null,
-                engineMarkIsStandIn: false,
                 playerMark: "?",
                 isKeyMoment: true,
             });
             expect(result.moves[1]).toMatchObject({
                 engineMark: null,
-                engineMarkIsStandIn: false,
                 playerMark: null,
                 isKeyMoment: false,
             });
@@ -1222,7 +1209,6 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
 
             expect(result.summaryCurrent).toBe(true);
             expect(result.hasCurrentJudgement).toBe(false);
-            expect(result.usesStandIn).toBe(false);
             expect(result.moves.map((m) => m.engineMark)).toEqual([null, null]);
         },
     );

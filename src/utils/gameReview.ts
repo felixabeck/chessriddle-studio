@@ -709,10 +709,11 @@ export interface MainlineMoveJudgement {
     color: Color;
     /** True when `userSide` is known and this move was played by the other side. */
     isOpponent: boolean;
-    /** Engine's mark from a current judgement, or from `reportMark` when `engineMarkIsStandIn` is true. */
+    /**
+     * Engine's mark from a current judgement, or from `reportMark` when `summaryCurrent` is true
+     * and `summary.judgement` is absent (stand-in for an earlier build's summary).
+     */
     engineMark: BasicAnnotation | null;
-    /** True when `engineMark` came from `node.reportMark` (earlier build's summary without `judgement`). */
-    engineMarkIsStandIn: boolean;
     /** Player's own move-quality mark or `□`, excluding a mark the report wrote. */
     playerMark: MomentAnnotation | null;
     /** Whether this move qualifies as a key moment under the F3 table. */
@@ -727,11 +728,6 @@ export interface MainlineJudgementsResult {
      * and every index strictly increasing within `1..moves.length`).
      */
     hasCurrentJudgement: boolean;
-    /**
-     * Whether stand-in mode is active (a current summary from an earlier build without `judgement`,
-     * D2). Set whenever that mode applies, whether or not any node carries a `reportMark`.
-     */
-    usesStandIn: boolean;
     /** Whether at least one mainline move carries a player's own mark (D5). */
     hasPlayerMarks: boolean;
     /** One entry per mainline move in game order (`mainlineIndex` 1..N). */
@@ -820,12 +816,10 @@ export function resolveMainlineJudgements({
         const reportOwnedMark = getReportOwnedMark(node);
 
         let engineMark: BasicAnnotation | null = null;
-        let engineMarkIsStandIn = false;
         if (hasCurrentJudgement && engineMarksByIndex) {
             engineMark = engineMarksByIndex.get(index) ?? null;
         } else if (usesStandIn && reportOwnedMark !== null) {
             engineMark = reportOwnedMark;
-            engineMarkIsStandIn = true;
         }
 
         const playerMark = extractPlayerMark(node.nags, reportOwnedMark);
@@ -843,7 +837,6 @@ export function resolveMainlineJudgements({
             color,
             isOpponent,
             engineMark,
-            engineMarkIsStandIn,
             playerMark,
             isKeyMoment,
         });
@@ -852,7 +845,6 @@ export function resolveMainlineJudgements({
     return {
         summaryCurrent,
         hasCurrentJudgement,
-        usesStandIn,
         hasPlayerMarks,
         moves,
     };

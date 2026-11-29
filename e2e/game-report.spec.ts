@@ -511,6 +511,10 @@ test("game report: the marks choice set in Settings governs a stored review and 
     await expect(storedMoments).toHaveCount(2);
     await expect(storedMoments.nth(0)).toContainText("2. Qh5?!");
     await expect(storedMoments.nth(1)).toContainText("3... Nf6??");
+    const notation = page.locator("[data-notation-rows]");
+    await expect(notation.getByRole("button", { name: /^[Q♕]h5$/ })).toBeVisible();
+    await expect(notation.getByRole("button", { name: /^[N♘]f6$/ })).toBeVisible();
+    await expect(notation.getByRole("button", { name: /[!?]/ })).toHaveCount(0);
 
     // The dialog shows the same stored choice; a report run with "All moves" writes the marks.
     await panel.getByRole("button", { name: "Regenerate", exact: true }).click();
@@ -536,6 +540,8 @@ test("game report: the marks choice set in Settings governs a stored review and 
     const moments = panel.getByTestId("report-key-moment");
     await expect(moments).toHaveCount(2);
     await expect(moments.nth(1)).toContainText("3... Nf6??");
+    await expect(notation.getByRole("button", { name: /^[Q♕]h5\?!$/ })).toBeVisible();
+    await expect(notation.getByRole("button", { name: /^[N♘]f6\?\?$/ })).toBeVisible();
     await assertReportHasNoHorizontalOverflow(panel);
 
     // The dialog stored the choice when the report started.
