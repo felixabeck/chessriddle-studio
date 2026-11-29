@@ -916,6 +916,9 @@ test("game report: changing and then removing a review mark in the notation upda
     await expect(notation.getByRole("button", { name: /^[N♘]f6\?$/ })).toBeVisible();
     await expect(moments).toHaveCount(2);
     await assertDualJudgement(moments.nth(1), { you: "?", engine: "??" });
+    // 2. Qh5?! carries the review's mark untouched: one mark, no "You … Engine …".
+    await expect(moments.nth(0)).toContainText("2. ♕h5?!");
+    await expect(moments.nth(0).getByTestId("report-key-moment-judgements")).toHaveCount(0);
     await page.mouse.move(0, 0);
     await shot("report-key-moments-flow-changed");
 

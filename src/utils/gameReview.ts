@@ -797,6 +797,12 @@ export interface MainlineMoveJudgement {
      */
     override: ReportMarkOverride | null;
     /**
+     * Whether the move carries the review's own mark untouched (`getReportMarkState` is
+     * `"report"`): the player left it standing, so it is not a disagreement with the engine and
+     * not a move the player left unmarked.
+     */
+    reviewMarkStands: boolean;
+    /**
      * The marks through which this move qualifies as a key moment under the F3 table (engine
      * first), empty when it does not qualify. Lets a list filter, for example, moves that are key
      * moments only through an inaccuracy.
@@ -932,6 +938,7 @@ export function resolveMainlineJudgements({
             engineMark,
             playerMark,
             override,
+            reviewMarkStands: markState === "report",
             keyMomentReasons,
             isKeyMoment: keyMomentReasons.length > 0,
         });

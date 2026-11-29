@@ -65,6 +65,11 @@ export interface KeyMomentItem {
   engineMark: BasicAnnotation | null;
   /** Player's own move-quality mark or `□`, excluding a mark the report wrote. */
   playerMark: MomentAnnotation | null;
+  /**
+   * Whether the move carries the review's own mark untouched: the row shows that one mark, never
+   * "You … Engine …".
+   */
+  reviewMarkStands: boolean;
   /** True when the user's side is known and this move was played by the opponent. */
   isOpponent: boolean;
   /** User's reply outcome after an opponent's mistake or blunder, or `null`. */
@@ -179,6 +184,7 @@ export function buildKeyMomentItems({
       after: movedNode.score,
       engineMark: move.engineMark,
       playerMark: move.playerMark,
+      reviewMarkStands: move.reviewMarkStands,
       isOpponent: move.isOpponent,
       replyOutcome,
       beforePath,
@@ -497,7 +503,10 @@ export function KeyMoments({
             const isHighlighted = chartHoveredPath !== null && equal(chartHoveredPath, item.path);
             const primaryMark = item.engineMark ?? item.playerMark;
             const markHue = primaryMark ? momentAnnotationColor(primaryMark) : "gray";
-            const showBothJudgements = showJudgementLabels && item.engineMark !== item.playerMark;
+            // A review mark the player left standing is accepted: one mark, no "You … Engine …"
+            // (d-20261130-15).
+            const showBothJudgements =
+              showJudgementLabels && !item.reviewMarkStands && item.engineMark !== item.playerMark;
             const formattedBetter = formatBetterLine(item.betterLine, item.halfMoves, formatSan);
             const hasMeta =
               showBothJudgements ||

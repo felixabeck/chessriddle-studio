@@ -8554,6 +8554,10 @@ async function verifyGameReport(session) {
       });
       if (JSON.stringify(moveQualityNags(node)) !== JSON.stringify([NAG["?"]]))
         throw new Error(`3...Nf6 nags: ${JSON.stringify(node.nags)}`);
+      // Every other row carries the review's mark untouched: one mark, no "You … Engine …".
+      const untouched = rows.filter((row) => !isNf6Row(row));
+      if (untouched.some((row) => /\bEngine\b|no mark/.test(row)))
+        throw new Error(`an untouched review mark shows both judgements: ${JSON.stringify(rows)}`);
       console.log(`  .. key moments: ${JSON.stringify(rows)}`);
     },
   );

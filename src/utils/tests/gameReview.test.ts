@@ -1024,6 +1024,7 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
                         engineMark,
                         playerMark,
                         override: null,
+                        reviewMarkStands: false,
                         keyMomentReasons: expectedReasons,
                         isKeyMoment: expectedReasons.length > 0,
                     });
@@ -1176,6 +1177,8 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
             });
             const [move] = result.moves;
             expect(move.override).toBe(override);
+            // Only case A and G (the review's mark left standing) are accepted review marks.
+            expect(move.reviewMarkStands).toBe(marker === "report");
             // The engine's judgement stays visible on the row in every case.
             expect(move.engineMark).toBe(engine);
             expect(move.isKeyMoment).toBe(keyMoment[side.index]);
