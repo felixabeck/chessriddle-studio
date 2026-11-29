@@ -31053,12 +31053,15 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 
 ### verify:app --coach-notebook still expects letter notation after moves are shown with figurines: CN5 and CN8 fail, CN9 to CN15 follow
 
-* **ID:** f-20261129-06 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261129-06 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Defect:** since upstream `6c7418b08` ("feat(notation): show moves with the app language's piece letters") the board and the Notebook show moves with piece figurines in the verify:app profile, but `scripts/verify-app.mjs` still waits for letter SAN: CN8 times out waiting for the takeaway move option "2. Nf3", and CN5 reports "saved lesson card missing formatted move line: 2... ♘c6 3. ♗c4 ♗c5". With the game-note dialog left open after CN8, CN11 then times out on "pinned Coach link", and CN9, CN10 and CN12 to CN15 fail as consequences.
 * **Failure scenario:** run `agent-gate pnpm build` and `pnpm verify:app --coach-notebook` on `origin/master` `fbe4a8bf9`: CN1 to CN4 and CN7 pass; CN5, CN8 to CN15 fail with the messages above (observed 2026-11-29 on both `fbe4a8bf9` and the coach-3 build on top of it, identical messages). The real-app proof of the notebook, game notes and Training flows is unavailable until the expectations follow the notation setting (either pin letter notation in the flow's profile or compare against the figurine form).
 * **Spotted outside diff:** build run coach-3-personal-coach (Coach platform step 3), final verify:app run; its new checks CN16 and CN17 pass.
 * **Proof:** `pnpm verify:app --coach-notebook` passes CN1 to CN17 on a release build.
+* **Fixed in:** `6254ec6a1` (direct run coach-notebook-n1). Cause: the flow wrote expected moves in letter SAN while the app shows piece figurines since `6c7418b08`. One helper, `shownMoveText` in `scripts/verify-app.mjs`, now converts every expected move (CN5 lesson line, CN8 takeaway move options, CN9/CN10 takeaway cards, and the practice fixture's figurine form that already did this by hand); `scripts/app-driver-tests.mjs` tests the helper and has a negative case for a letter-SAN line.
+* **Proof:** `agent-gate pnpm build` then `pnpm verify:app --coach-notebook` on the release build of `6254ec6a1`'s tree: CN1 to CN5 and CN7 to CN18 pass (17 checks, exit 0); `node --test scripts/app-driver-tests.mjs` 47/47.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"1dfad4a416c868471668e1f7a18fb8207edaf88643517f2332cb5afafb27ac76","header_sha256":"ad156e8d660dd0ae27db26fefc8a24dc46fdf62c50650585493de1d9c74aab57","header_status":"handled","input_sha256":"c53089de19b8a7d82ded7f6c757d67e3c4fcf6209bc97e241db0a035d90d3dde","kind":"mutation-receipt","operation":"a5eaa30b0582a334d43f19ee669a6ff0ae8914059d56421ec8d4280ff2edcf52","options":{"section":null},"request_id_sha256":null,"results":["f-20261129-06"],"target":"f-20261129-06","v":1} -->
 
 ---
 
