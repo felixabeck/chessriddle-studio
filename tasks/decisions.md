@@ -16286,3 +16286,13 @@ Former private decision identifier: d-20261029-14
 * **Reversal path:** delete both telemetry steps, the script and the job `permissions:` block in `test.yml`, and the push-skill exception, when f-20261128-19 closes on telemetry evidence.
 * **Decided by:** Claude drain session 954a2394-101c-47f0-88ca-e262e7595bdb (plan e5eee374, reviewed 7 rounds on agy), full auto, 2026-11-29 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"3f4cafd3fb7bc31261734aa88e22cdb582be6a2b5b6c83974f871a69f650c37a","input_sha256":"46220897b6223236b86816a4859ddb662307a189de0f96e19ae397e52f0c6b4c","kind":"mutation-receipt","operation":"d03bd7f5aa4fc46a4da3603a51d5b9a1d5ce56900eca388bbb2f502a8d352e40","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-33"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-13 — What shape does a Coach training plan take?
+
+* **Question:** Coach step 2c (plan `tasks/plans/2026-11-28-coach-2c-training.md`, D1) keeps the player's training plan in Studio. Is it a schedule by weekday or a list of what is trained with time per week?
+* **Governs:** -
+* **Chosen:** Areas the user names, each with an optional weekly target in minutes; a goal and a free note for the user's own rules (rest days, fixed slots); the weekday the week starts on; the user's own review questions for week and month. Nothing is enforced and no state is called a failure.
+* **Rejected:** A calendar or schedule by weekday (a method, not what every plan has; Felix: rest days are "decided by the user").
+* **Reason:** Areas and time are what every plan has; the note keeps the rest in the user's words. Reversal path: add an optional weekday column to areas and a view that uses it; stored plans stay valid.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d36c124a15e283a0c4edf6c37ccb67727577dfdd4a52da45ae9e8333bd8fc05b","input_sha256":"e8d068fe9d6f4bedf15d8d47ff1c3d3f9bcaf7ee4f71c46c3692a226396c790a","kind":"mutation-receipt","operation":"d56e6740b7037846e508d16295d954b707fe284dd9f1c8ebbd432fa6f67e9842","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-13"],"target":"decisions-ledger","v":1} -->
