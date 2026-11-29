@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach i połączenia AI
 summary: Połącz dostawcę AI lub model lokalny, aby włączyć Coach na tablicy analizy oraz Assistant.
-source: e3cd2c920609bcfa
+source: ee66b5cecdae442e
 ---
 
 Połączenia AI zasilają zarówno Coach (na tablicy analizy), jak i Assistant. Zarządzaj swoimi połączeniami w [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -25,9 +25,9 @@ Aby używać Coach na tablicy analizy:
 - Na ciągi ruchów w odpowiedziach Coach można najechać kursorem lub kliknąć je, aby podejrzeć na miniszachownicy bez zmieniania partii. Kliknij {{label:Coach.InsertLine}} obok wariantu, aby wstawić go jako wariant.
 
 Aby korzystać ze swojego osobistego Coach:
-- Twój osobisty Coach zna Twój plan treningowy, notatnik, dziennik i przeglądy treningu oraz przeanalizowane partie, i rozmawia z Tobą o treningu, partiach i postępach.
+- Twój osobisty Coach zna Twój plan treningowy i materiały, notatnik, dziennik i przeglądy treningu oraz przeanalizowane partie, i rozmawia z Tobą o treningu, partiach i postępach. Jako Twój ranking bierze najnowszą partię z rankingiem dla każdego serwisu i tempa spośród przeanalizowanych partii, które czyta, każdą z datą tej partii, więc stary ranking widać jako stary. O każdym materiale treningowym wie, jaki ma tytuł, rodzaj, obszar i notatkę, czy go ukończyłeś i ile czasu z nim zapisałeś, nigdy nie zna jego lokalizacji i nie może otworzyć samego materiału.
 - Włączaj go dla każdego połączenia AI przyciskiem {{label:PersonalCoach.TurnOn}} na karcie powitalnej na stronie [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) lub w trybie {{label:PersonalCoach.Title}} panelu bocznego. Wyłączaj go dla wybranego połączenia w [[settings-category:coach]] ({{label:Settings.AI}}) → [[setting:coach-personal]] ({{label:Settings.Coach.PersonalCoach}}).
-- Przed włączeniem Studio wyświetla informację o tym, co każde pytanie wysyła do dostawcy tego połączenia: Twoje pytanie i bieżącą rozmowę; notatki Coach; Twój plan treningowy; zasady w centrum uwagi; dziennik i przeglądy treningu; wpisy z notatnika i notatki do partii sprawdzane przez Coach; podsumowanie przeanalizowanych partii z datami, wynikami i nazwiskami przeciwników; oraz zawartość otwartej strony. Studio informuje Coach o tym, co pokazuje otwarta strona przy każdym pytaniu.
+- Przed włączeniem Studio wyświetla informację o tym, co każde pytanie wysyła do dostawcy tego połączenia: Twoje pytanie i bieżącą rozmowę; notatki Coach; Twój plan treningowy; zasady w centrum uwagi; dziennik i przeglądy treningu wraz z materiałem każdej sesji; Twoje materiały treningowe z notatkami, informacją, czy są ukończone, i czasem poświęconym każdemu z nich; wpisy z notatnika i notatki do partii sprawdzane przez Coach; podsumowanie przeanalizowanych partii z datami, wynikami, nazwiskami przeciwników, rankingami obu graczy i informacją, czy partia została rozegrana na Lichess, na Chess.com czy gdzie indziej, wraz z Twoim najnowszym rankingiem dla każdego serwisu i tempa; oraz zawartość otwartej strony. Studio informuje Coach o tym, co pokazuje otwarta strona przy każdym pytaniu.
 - Po włączeniu kliknij {{label:Navigation.AskCoach}} w nagłówku, aby otworzyć panel boczny w trybie {{label:PersonalCoach.Title}} obok każdej strony niebędącej analizą (przełącznik u góry zmienia {{label:PersonalCoach.Title}} i {{label:Assistant.Title}}), lub otwórz [[page:coach]] ({{label:SideBar.Coach}}). Na tablicy analizy {{label:Navigation.AskCoach}} otwiera panel {{label:Board.Tabs.Coach}} tablicy, który odpowiada o pozycji.
 - Coach zapisuje notatki w [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) na karcie {{label:Coach.Notebook.Tab.CoachNotes}}, oznaczone jako „{{label:Coach.Notebook.Badge.WrittenByCoach}}”. Kliknij {{label:Coach.Notebook.Changes.Action.Undo}} pod odpowiedzią lub w {{label:Coach.Notebook.Tab.CoachNotes}}, aby cofnąć zmianę.
 - Proponuje tylko plany treningowe, które otwierasz przez {{label:PersonalCoach.Proposal.Review}} w [[page:coach-training]] ({{label:Coach.Section.Training}}) i zapisujesz samodzielnie. Rozmowa nie jest zachowywana po zamknięciu okna.

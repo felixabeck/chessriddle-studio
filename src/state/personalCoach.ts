@@ -18,11 +18,18 @@ import {
 import { createNoticeAcceptedAtom, withNoticeAccepted } from "./utils";
 
 /**
+ * Storage key of the personal coach's notice acceptances. Step 3c's notice names the ratings and
+ * the training materials it newly sends, so it has a new key and a connection that accepted the
+ * earlier text is asked once more; the earlier key is left unread.
+ */
+export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY = "personal-coach-notice-accepted-v2";
+
+/**
  * The connections for which the user has turned on the personal coach (accepted its C1 notice).
  * Stored separately from the board Coach's and the Assistant's notice acceptances.
  */
 export const personalCoachNoticeAcceptedAtom = createNoticeAcceptedAtom(
-    "personal-coach-notice-accepted",
+    PERSONAL_COACH_NOTICE_ACCEPTED_KEY,
     { getOnInit: true },
 );
 

@@ -8747,25 +8747,109 @@ function formatPgnDateDaysAgo(now, daysAgo) {
   return `${year}.${month}.${day}`;
 }
 
+/** Seed games carry both ratings and a Lichess `Site`, so the cache's game facts can be checked. */
 export function buildCoachReviewSeedGames(now = new Date()) {
   return COACH_REVIEW_SEED_LINES.map((spec, index) => {
     const white = spec.userIsWhite ? COACH_REVIEW_PLAYER_NAME : spec.opponent;
     const black = spec.userIsWhite ? spec.opponent : COACH_REVIEW_PLAYER_NAME;
     const date = formatPgnDateDaysAgo(now, index + 1);
+    const userRating = 1800 + index * 10;
+    const opponentRating = 1900 + index * 10;
     const pgn = [
       `[Event "Coach Verify ${index + 1}"]`,
-      `[Site "Local"]`,
+      `[Site "https://lichess.org/verify${index + 1}"]`,
       `[Date "${date}"]`,
       `[White "${white}"]`,
       `[Black "${black}"]`,
       `[Result "${spec.result}"]`,
+      `[WhiteElo "${spec.userIsWhite ? userRating : opponentRating}"]`,
+      `[BlackElo "${spec.userIsWhite ? opponentRating : userRating}"]`,
       `[TimeControl "600+5"]`,
       "",
       `${spec.moves} ${spec.result}`,
       "",
     ].join("\n");
-    return { white, black, opponent: spec.opponent, date, result: spec.result, pgn };
+    return {
+      white,
+      black,
+      opponent: spec.opponent,
+      date,
+      result: spec.result,
+      userRating,
+      opponentRating,
+      pgn,
+    };
   });
+}
+
+/**
+ * Checks that every reviewed window row of the seeded games carries the player's and the
+ * opponent's rating of its seed game and the `lichess` platform (step 3c).
+ */
+export function assertCoachReviewGameFacts(rows, seedGames) {
+  if (!Array.isArray(rows) || rows.length < seedGames.length) {
+    throw new Error(`expected ${seedGames.length} reviewed rows, got ${JSON.stringify(rows)}`);
+  }
+  for (const row of rows) {
+    const summary = JSON.parse(row.document);
+    const opponent = summary.userSide === "white" ? summary.black : summary.white;
+    const seed = seedGames.find((game) => game.opponent === opponent);
+    if (!seed) throw new Error(`reviewed row for unknown opponent ${opponent}`);
+    if (
+      row.userRating !== seed.userRating ||
+      row.opponentRating !== seed.opponentRating ||
+      row.platform !== "lichess"
+    ) {
+      throw new Error(
+        `row for ${opponent} carries ${JSON.stringify({ userRating: row.userRating, opponentRating: row.opponentRating, platform: row.platform })}, expected ${seed.userRating}/${seed.opponentRating}/lichess`,
+      );
+    }
+  }
+}
+
+/** The distinctive accuracy CR7 stores in a version-1 cache; the engine does not produce it here. */
+export const COACH_REVIEW_SEEDED_ACCURACY = 12.3;
+
+/**
+ * Turns a version-2 review cache back into a version-1 file (the three step-3c columns dropped,
+ * `user_version` 1) and gives the summary `contentId` the distinctive accuracy, so the next start
+ * proves an in-place migration: a reset would re-review the game and show the engine's value.
+ */
+export function downgradeReviewCacheToVersion1(databasePath, contentId) {
+  const database = new DatabaseSync(databasePath);
+  try {
+    const changed = database
+      .prepare(
+        "UPDATE GameSummaries SET Document = json_set(Document, '$.accuracy', ?) WHERE ContentId = ?",
+      )
+      .run(COACH_REVIEW_SEEDED_ACCURACY, contentId);
+    if (Number(changed.changes) !== 1) {
+      throw new Error(`expected one summary row for ${contentId}, changed ${changed.changes}`);
+    }
+    database.exec(
+      "ALTER TABLE GameSummaries DROP COLUMN UserRating; " +
+        "ALTER TABLE GameSummaries DROP COLUMN OpponentRating; " +
+        "ALTER TABLE GameSummaries DROP COLUMN Platform; " +
+        "PRAGMA user_version = 1;",
+    );
+  } finally {
+    database.close();
+  }
+}
+
+/** Reads `user_version` and whether the step-3c columns exist in a review cache file. */
+export function readReviewCacheSchema(databasePath) {
+  const database = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    const version = database.prepare("PRAGMA user_version").get().user_version;
+    const columns = database
+      .prepare("SELECT name FROM pragma_table_info('GameSummaries')")
+      .all()
+      .map((row) => row.name);
+    return { version, columns };
+  } finally {
+    database.close();
+  }
 }
 
 export function assertStoredReviewWithoutNewAnalysis({
@@ -8833,8 +8917,38 @@ async function fillInput(session, selector, text) {
   await session.call("POST", `/element/${elementId}/value`, { text });
 }
 
+/** Waits until the Coach page's background reviewer finished a pass over `expectedCount` games. */
+async function waitForCoachReviewPass(session, label, expectedCount) {
+  await waitFor(
+    label,
+    async () => {
+      const state = await session.execute(`
+        const rows = document.querySelectorAll('[data-testid="coach-reviewed-game-row"]');
+        const metrics = document.querySelector('[data-testid="coach-insights-metrics"]');
+        const statusText = document.querySelector('[data-testid="coach-review-status-text"]')?.textContent?.trim() ?? '';
+        const cacheUnavailableText = document.querySelector('[data-testid="coach-cache-unavailable"]')?.textContent?.trim() ?? '';
+        const texts = [...document.querySelectorAll('[data-testid="coach-page"] p, [data-testid="coach-page"] span')]
+          .map(el => el.textContent?.trim() ?? '');
+        const reviewedCountText = texts.find(text => /\bgames? reviewed$/i.test(text)) ?? '';
+        const failedCountText = texts.find(text => /could not be reviewed/i.test(text)) ?? '';
+        return {
+          rowCount: rows.length,
+          hasMetrics: !!metrics,
+          statusText,
+          cacheUnavailableText,
+          reviewedCountText,
+          failedCountText,
+        };
+      `);
+      return evaluateCoachReviewPollState(state, expectedCount);
+    },
+    { timeoutMs: COACH_REVIEW_TIMEOUT_MS, everyMs: 1_000 },
+  );
+}
+
 // CR checks run after FE1-FE8 installed Stockfish through the real catalog download.
-async function verifyCoachReview(session) {
+// CR6-CR8 (step 3c) need the profile directory and replace the session once (`onSessionChange`).
+async function verifyCoachReview(session, { profileDirectory, onSessionChange } = {}) {
   await session.call("POST", "/window/rect", { width: 1400, height: 1000 });
   const seedGames = buildCoachReviewSeedGames();
   const seedPgn = seedGames.map((game) => game.pgn).join("\n");
@@ -8915,30 +9029,10 @@ async function verifyCoachReview(session) {
     "CR3 background reviewer reviews the seeded games and populates summary rows and insights",
     async () => {
       if (!configured) throw new Error("CR2 Coach page was not configured");
-      await waitFor(
+      await waitForCoachReviewPass(
+        session,
         "background reviewer finishes reviewing seeded games and insights appear",
-        async () => {
-          const state = await session.execute(`
-            const rows = document.querySelectorAll('[data-testid="coach-reviewed-game-row"]');
-            const metrics = document.querySelector('[data-testid="coach-insights-metrics"]');
-            const statusText = document.querySelector('[data-testid="coach-review-status-text"]')?.textContent?.trim() ?? '';
-            const cacheUnavailableText = document.querySelector('[data-testid="coach-cache-unavailable"]')?.textContent?.trim() ?? '';
-            const texts = [...document.querySelectorAll('[data-testid="coach-page"] p, [data-testid="coach-page"] span')]
-              .map(el => el.textContent?.trim() ?? '');
-            const reviewedCountText = texts.find(text => /\bgames? reviewed$/i.test(text)) ?? '';
-            const failedCountText = texts.find(text => /could not be reviewed/i.test(text)) ?? '';
-            return {
-              rowCount: rows.length,
-              hasMetrics: !!metrics,
-              statusText,
-              cacheUnavailableText,
-              reviewedCountText,
-              failedCountText,
-            };
-          `);
-          return evaluateCoachReviewPollState(state, seedGames.length);
-        },
-        { timeoutMs: COACH_REVIEW_TIMEOUT_MS, everyMs: 1_000 },
+        seedGames.length,
       );
 
       const pageCheck = await session.execute(`
@@ -9063,6 +9157,100 @@ async function verifyCoachReview(session) {
       );
     },
   );
+
+  const windowQuery = {
+    query: {
+      rulesVersion: COACH_REVIEW_RULES_VERSION,
+      mode: { kind: "count", count: 50 },
+      timeClasses: [],
+      userSide: null,
+    },
+  };
+  const factsChecked = await assertion(
+    "CR6 the cache rows of the seeded games carry both ratings and the lichess platform",
+    async () => {
+      if (!reviewed) throw new Error("CR3 background review did not finish");
+      const windowResult = await invoke("review_cache_query_reviewed_window", windowQuery);
+      assertCoachReviewGameFacts(windowResult?.rows, seedGames);
+      console.log(`  .. ${windowResult.rows.length} rows carry ratings and platform`);
+    },
+  );
+
+  if (!profileDirectory || !onSessionChange) return session;
+  const cachePath = join(profileDirectory, ".local/share/com.chessriddle.studio/coach/reviews.db3");
+  let seededContentId = null;
+  let seededOpponent = null;
+  const restarted = await assertion(
+    "CR7 a version-1 cache with a distinctive stored accuracy is put in place and the application starts again",
+    async () => {
+      if (!factsChecked) throw new Error("CR6 did not pass");
+      const windowResult = await invoke("review_cache_query_reviewed_window", windowQuery);
+      const newest = windowResult.rows[0];
+      const summary = JSON.parse(newest.document);
+      seededContentId = newest.contentId;
+      seededOpponent = summary.userSide === "white" ? summary.black : summary.white;
+      const closed = await closeApplicationThroughTitlebar(session, "coach-review cache downgrade");
+      if (!closed.gone || closed.survivors.length > 0) {
+        throw new Error(`processes survived close: ${closed.survivors.join(", ")}`);
+      }
+      await session.quit().catch(() => undefined);
+      downgradeReviewCacheToVersion1(cachePath, seededContentId);
+      const downgraded = readReviewCacheSchema(cachePath);
+      if (downgraded.version !== 1 || downgraded.columns.includes("Platform")) {
+        throw new Error(`cache was not turned into version 1: ${JSON.stringify(downgraded)}`);
+      }
+      session = await Session.open(APP_BINARY);
+      onSessionChange(session);
+      await waitFor("renderer to expose Tauri after the restart", () =>
+        session.execute("return typeof window.__TAURI_INTERNALS__ === 'object'").catch(() => false),
+      );
+      console.log(`  .. seeded accuracy ${COACH_REVIEW_SEEDED_ACCURACY} for ${seededOpponent}`);
+    },
+  );
+
+  await assertion(
+    "CR8 the version-1 cache was migrated in place: the seeded accuracy is still shown after the pass and the pass filled ratings and platform again",
+    async () => {
+      if (!restarted) throw new Error("CR7 did not restart the application");
+      await session.call("POST", "/window/rect", { width: 1400, height: 1000 });
+      await goToCoach(session);
+      await waitForCoachReviewPass(
+        session,
+        "background reviewer finishes its pass after the migration",
+        seedGames.length,
+      );
+      const rows = await session.execute(
+        `return [...document.querySelectorAll('[data-testid="coach-reviewed-game-row"]')].map(row => row.innerText.replace(/\\s+/g, ' '))`,
+      );
+      const seededRow = rows.find((row) => row.includes(seededOpponent));
+      if (!seededRow?.includes(`${COACH_REVIEW_SEEDED_ACCURACY.toFixed(1)}%`)) {
+        throw new Error(
+          `the row of ${seededOpponent} does not show the seeded accuracy (a reset re-reviewed it?): ${JSON.stringify(rows)}`,
+        );
+      }
+      const schema = readReviewCacheSchema(cachePath);
+      if (
+        schema.version !== 2 ||
+        !["UserRating", "OpponentRating", "Platform"].every((column) =>
+          schema.columns.includes(column),
+        )
+      ) {
+        throw new Error(
+          `cache is not at version 2 with the new columns: ${JSON.stringify(schema)}`,
+        );
+      }
+      const windowResult = await invoke("review_cache_query_reviewed_window", windowQuery);
+      assertCoachReviewGameFacts(windowResult?.rows, seedGames);
+      const seededSummary = JSON.parse(
+        windowResult.rows.find((row) => row.contentId === seededContentId)?.document ?? "null",
+      );
+      if (seededSummary?.accuracy !== COACH_REVIEW_SEEDED_ACCURACY) {
+        throw new Error(`stored accuracy changed: ${JSON.stringify(seededSummary)}`);
+      }
+      console.log(`  .. ${seededOpponent}: ${seededRow}`);
+    },
+  );
+  return session;
 }
 
 export const COACH_NOTEBOOK_PRINCIPLE = {
@@ -11982,13 +12170,20 @@ async function main() {
     } else if (coachNotebookOnly) {
       await verifyCoachNotebook();
     } else if (fallbackEngineInstallOnly || gameReportOnly || coachReviewOnly) {
-      const fallbackSession = await Session.open(APP_BINARY);
+      let fallbackSession = await Session.open(APP_BINARY);
       try {
         await verifyFallbackEngineInstall(fallbackSession, {
           screenshot: fallbackEngineInstallOnly,
         });
         if (gameReportOnly) await verifyGameReport(fallbackSession);
-        if (coachReviewOnly) await verifyCoachReview(fallbackSession);
+        if (coachReviewOnly) {
+          await verifyCoachReview(fallbackSession, {
+            profileDirectory,
+            onSessionChange: (next) => {
+              fallbackSession = next;
+            },
+          });
+        }
       } finally {
         await fallbackSession.quit();
       }

@@ -26,6 +26,10 @@ import {
   assertPrivateSecretServiceIsolation,
   assertStoredReviewWithoutNewAnalysis,
   buildCoachReviewSeedGames,
+  assertCoachReviewGameFacts,
+  COACH_REVIEW_SEEDED_ACCURACY,
+  downgradeReviewCacheToVersion1,
+  readReviewCacheSchema,
   createScoresheetTestPng,
   createSinceOpenLogReader,
   evaluateCoachNotebookCoachNotesTab,
@@ -1456,6 +1460,94 @@ test("coach-review seed games provide at least 6 recent legal own games within 1
       assert.ok(move, `illegal move ${san} in coach-review fixture`);
       position.play(move);
     }
+  }
+});
+
+test("coach-review seed games carry both ratings and a Lichess Site", () => {
+  const games = buildCoachReviewSeedGames(new Date("2026-11-28T12:00:00.000Z"));
+  for (const game of games) {
+    assert.match(game.pgn, /^\[Site "https:\/\/lichess\.org\/verify\d+"\]$/mu);
+    const userIsWhite = game.white === COACH_REVIEW_PLAYER_NAME;
+    const whiteElo = Number(/\[WhiteElo "(\d+)"\]/u.exec(game.pgn)[1]);
+    const blackElo = Number(/\[BlackElo "(\d+)"\]/u.exec(game.pgn)[1]);
+    assert.equal(userIsWhite ? whiteElo : blackElo, game.userRating);
+    assert.equal(userIsWhite ? blackElo : whiteElo, game.opponentRating);
+    // Both inside 1..=MAX_GAME_RATING (4,000), so the cache accepts them.
+    for (const rating of [game.userRating, game.opponentRating]) {
+      assert.ok(Number.isInteger(rating) && rating >= 1 && rating <= 4000, `rating ${rating}`);
+    }
+  }
+});
+
+test("assertCoachReviewGameFacts accepts matching rows and refuses each kind of mismatch", () => {
+  const games = buildCoachReviewSeedGames(new Date("2026-11-28T12:00:00.000Z"));
+  const rowFor = (game, overrides = {}) => ({
+    contentId: "0".repeat(64),
+    document: JSON.stringify({
+      userSide: game.white === COACH_REVIEW_PLAYER_NAME ? "white" : "black",
+      white: game.white,
+      black: game.black,
+    }),
+    userRating: game.userRating,
+    opponentRating: game.opponentRating,
+    platform: "lichess",
+    ...overrides,
+  });
+  const rows = games.map((game) => rowFor(game));
+  assert.doesNotThrow(() => assertCoachReviewGameFacts(rows, games));
+  assert.throws(
+    () => assertCoachReviewGameFacts(rows.slice(1), games),
+    /expected 6 reviewed rows/u,
+  );
+  assert.throws(() => assertCoachReviewGameFacts(undefined, games), /expected 6 reviewed rows/u);
+  for (const overrides of [
+    { userRating: games[0].userRating + 1 },
+    { opponentRating: undefined },
+    { platform: "other" },
+  ]) {
+    const broken = [rowFor(games[0], overrides), ...rows.slice(1)];
+    assert.throws(() => assertCoachReviewGameFacts(broken, games), /expected \d+\/\d+\/lichess/u);
+  }
+  const stranger = rowFor({ ...games[0], white: COACH_REVIEW_PLAYER_NAME, black: "Stranger" });
+  assert.throws(
+    () => assertCoachReviewGameFacts([stranger, ...rows.slice(1)], games),
+    /unknown opponent Stranger/u,
+  );
+});
+
+test("downgradeReviewCacheToVersion1 drops the step-3c columns, sets version 1 and seeds the accuracy", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const directory = await mkdtemp(join(tmpdir(), "coach-cache-downgrade-"));
+  try {
+    const path = join(directory, "reviews.db3");
+    const database = new DatabaseSync(path);
+    database.exec(
+      "CREATE TABLE Analyses (AnalysisKey TEXT PRIMARY KEY NOT NULL, RulesVersion INTEGER NOT NULL, Document TEXT NOT NULL, UpdatedAt INTEGER NOT NULL); " +
+        "CREATE TABLE GameSummaries (SourceId TEXT NOT NULL, ContentId TEXT NOT NULL, State TEXT NOT NULL, RulesVersion INTEGER NOT NULL, DateKey TEXT, GameTime TEXT, TimeClass TEXT, UserSide TEXT, RowNumberHint INTEGER NOT NULL, FailedAttempts INTEGER NOT NULL, UnseenPasses INTEGER NOT NULL, Document TEXT NOT NULL, UpdatedAt INTEGER NOT NULL, UserRating INTEGER, OpponentRating INTEGER, Platform TEXT, PRIMARY KEY (SourceId, ContentId)); " +
+        "INSERT INTO GameSummaries VALUES ('s', 'a', 'reviewed', 1, NULL, NULL, NULL, 'white', 1, 0, 0, '{\"accuracy\":81.5}', 1, 1850, 1900, 'lichess'); " +
+        "PRAGMA user_version = 2;",
+    );
+    database.close();
+    assert.deepEqual(readReviewCacheSchema(path).version, 2);
+    assert.throws(
+      () => downgradeReviewCacheToVersion1(path, "missing"),
+      /expected one summary row/u,
+    );
+    downgradeReviewCacheToVersion1(path, "a");
+    const schema = readReviewCacheSchema(path);
+    assert.equal(schema.version, 1);
+    assert.deepEqual(
+      ["UserRating", "OpponentRating", "Platform"].filter((column) =>
+        schema.columns.includes(column),
+      ),
+      [],
+    );
+    const check = new DatabaseSync(path, { readOnly: true });
+    const document = JSON.parse(check.prepare("SELECT Document FROM GameSummaries").get().Document);
+    check.close();
+    assert.equal(document.accuracy, COACH_REVIEW_SEEDED_ACCURACY);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });
 

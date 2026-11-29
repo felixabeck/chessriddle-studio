@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 및 AI 연결
 summary: 분석 보드의 Coach와 Assistant를 활성화하기 위해 AI 공급자 또는 로컬 모델 연결하기.
-source: e3cd2c920609bcfa
+source: ee66b5cecdae442e
 ---
 
 AI 연결은 분석 보드의 Coach와 Assistant 모두에 사용됩니다. [[settings-category:coach]] ({{label:Settings.AI}})에서 연결을 관리하세요.
@@ -25,9 +25,9 @@ AI 연결은 분석 보드의 Coach와 Assistant 모두에 사용됩니다. [[se
 - Coach 응답의 수순에 마우스를 올리거나 클릭하면 대국을 바꾸지 않고 미니 보드에서 미리 볼 수 있습니다. 수순 옆의 {{label:Coach.InsertLine}}을(를) 클릭하면 변형 수순으로 삽입됩니다.
 
 개인 Coach를 사용하려면:
-- 개인 Coach는 훈련 계획, 노트북, 훈련 기록과 회고, 검토한 대국을 알고 있으며 훈련, 대국, 성장에 관해 함께 이야기합니다.
+- 개인 Coach는 훈련 계획과 자료, 노트북, 훈련 기록과 회고, 검토한 대국을 알고 있으며 훈련, 대국, 성장에 관해 함께 이야기합니다. 레이팅은 읽어 들인 검토 대국 중 사이트와 시간 제한별로 가장 최근의 레이팅 대국을 그 대국의 날짜와 함께 사용하므로 오래된 레이팅은 오래된 것으로 보입니다. 각 훈련 자료에 대해서는 제목, 종류, 영역, 메모, 완료 여부와 기록한 시간을 알지만 위치는 절대 알지 못하며 자료 자체를 열 수는 없습니다.
 - [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}})의 소개 카드나 사이드 패널의 {{label:PersonalCoach.Title}} 모드에서 {{label:PersonalCoach.TurnOn}}을(를) 눌러 AI 연결별로 켜세요. [[settings-category:coach]] ({{label:Settings.AI}}) → [[setting:coach-personal]] ({{label:Settings.Coach.PersonalCoach}})에서 연결별로 끌 수 있습니다.
-- 켜기 전에 Studio는 각 질문이 해당 연결 공급자에게 보내는 항목(질문과 현재 대화, Coach의 노트, 훈련 계획, 집중 원칙, 훈련 기록 및 회고, Coach가 조회하는 노트북 항목과 대국 노트, 날짜·결과·상대 이름이 포함된 검토 대국 요약, 열려 있는 페이지가 보여 주는 내용)을 안내합니다. Studio는 매 질문마다 열려 있는 페이지의 내용을 Coach에게 알립니다.
+- 켜기 전에 Studio는 각 질문이 해당 연결 공급자에게 보내는 항목(질문과 현재 대화, Coach의 노트, 훈련 계획, 집중 원칙, 세션별 자료가 포함된 훈련 기록 및 회고, 메모·완료 여부·기록된 시간이 포함된 훈련 자료, Coach가 조회하는 노트북 항목과 대국 노트, 날짜·결과·상대 이름·양쪽 레이팅·대국 장소(Lichess, Chess.com 또는 기타)와 사이트 및 시간 제한별 최신 레이팅이 포함된 검토 대국 요약, 열려 있는 페이지가 보여 주는 내용)을 안내합니다. Studio는 매 질문마다 열려 있는 페이지의 내용을 Coach에게 알립니다.
 - 켜고 나면 상단 바의 {{label:Navigation.AskCoach}}을(를) 클릭해 분석 보드가 아닌 모든 페이지 옆에서 사이드 패널을 {{label:PersonalCoach.Title}} 모드로 열거나(상단 전환기로 {{label:PersonalCoach.Title}}와(과) {{label:Assistant.Title}}를 전환), [[page:coach]] ({{label:SideBar.Coach}})를 여세요. 분석 보드에서는 {{label:Navigation.AskCoach}}이(가) 포지션에 답하는 보드의 {{label:Board.Tabs.Coach}} 패널을 엽니다.
 - Coach는 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})의 {{label:Coach.Notebook.Tab.CoachNotes}} 탭에 "{{label:Coach.Notebook.Badge.WrittenByCoach}}" 표시와 함께 노트를 기록합니다. 답변 아래나 {{label:Coach.Notebook.Tab.CoachNotes}}에서 {{label:Coach.Notebook.Changes.Action.Undo}}을(를) 클릭해 변경을 되돌릴 수 있습니다.
 - 훈련 계획은 제안만 하며, 답변 아래의 {{label:PersonalCoach.Proposal.Review}}을(를) 누르면 [[page:coach-training]] ({{label:Coach.Section.Training}})에서 열려 직접 저장할 수 있습니다. 대화는 창을 닫으면 보관되지 않습니다.

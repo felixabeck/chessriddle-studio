@@ -1,0 +1,55 @@
+import { createStore } from "jotai";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import enUS from "@/translation/en-US.json";
+
+vi.mock("@/platform/tauri", () => ({ tauri: {} }));
+
+const OLD_KEY = "personal-coach-notice-accepted";
+const NEW_KEY = "personal-coach-notice-accepted-v2";
+
+/** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
+async function loadPersonalCoachAfterRestart() {
+    vi.resetModules();
+    return import("./personalCoach");
+}
+
+beforeEach(() => {
+    localStorage.clear();
+});
+
+describe("personal coach notice acceptance (step 3c)", () => {
+    test("an acceptance stored under the earlier key is not read", async () => {
+        localStorage.setItem(OLD_KEY, JSON.stringify(["conn-1"]));
+        const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
+            await loadPersonalCoachAfterRestart();
+        expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(NEW_KEY);
+        expect(createStore().get(personalCoachNoticeAcceptedAtom)).toEqual([]);
+    });
+
+    test("an acceptance under the new key is read, and a new acceptance is stored under it", async () => {
+        localStorage.setItem(NEW_KEY, JSON.stringify(["conn-1"]));
+        const { personalCoachNoticeAcceptedAtom, withPersonalCoachNoticeAccepted } =
+            await loadPersonalCoachAfterRestart();
+        const store = createStore();
+        expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]);
+        store.set(
+            personalCoachNoticeAcceptedAtom,
+            withPersonalCoachNoticeAccepted(store.get(personalCoachNoticeAcceptedAtom), "conn-2"),
+        );
+        expect(JSON.parse(localStorage.getItem(NEW_KEY)!)).toEqual(["conn-1", "conn-2"]);
+        expect(localStorage.getItem(OLD_KEY)).toBeNull();
+    });
+
+    test("the notice names the ratings and the training materials it sends, and the introduction names both", () => {
+        const notice = enUS.translation["PersonalCoach.Notice.Body"];
+        expect(notice).toContain("your training materials with their notes");
+        expect(notice).toContain("the time logged with it");
+        expect(notice).toContain("with the material of each session");
+        expect(notice).toContain("both players' ratings");
+        expect(notice).toContain("on Lichess, on Chess.com or elsewhere");
+        expect(notice).toContain("your newest rating for each site and time control");
+        const intro = enUS.translation["PersonalCoach.Intro.Body"];
+        expect(intro).toContain("training plan and materials");
+        expect(intro).toContain("with their ratings");
+    });
+});

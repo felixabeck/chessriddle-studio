@@ -478,6 +478,22 @@ describe("help topics", () => {
         });
     });
 
+    test("the Guide says how the personal Coach reads ratings and materials and repeats the notice list", () => {
+        const aiConnections = englishTopicSources["./topics/ai-connections.md"];
+        expect(aiConnections).toContain(
+            "For your rating it uses the newest rated game of each site and time control among the reviewed games it reads, each with the date of that game, so an old rating shows as old.",
+        );
+        expect(aiConnections).toContain(
+            "Of each training material it knows the title, kind, area, note, whether you finished it and the time you logged with it, never its location",
+        );
+        expect(aiConnections).toContain(
+            "your training materials with their notes, whether each is finished and the time logged with it",
+        );
+        expect(aiConnections).toContain(
+            "both players' ratings and whether a game was played on Lichess, on Chess.com or elsewhere, with your newest rating for each site and time control",
+        );
+    });
+
     test("the Guide names every way to start a game from a scoresheet photo", () => {
         const importGame = englishTopicSources["./topics/import-game.md"];
         for (const label of [
