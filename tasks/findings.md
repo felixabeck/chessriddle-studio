@@ -30699,7 +30699,7 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 
 ### Game-link handoff retry test is flaky on Windows CI: only one attempt before the deadline
 
-* **ID:** f-20261128-12 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261128-12 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 46139578453
 * **First red:** Test run 46139578453 on `35b0a08ae`, job `rust-windows-test`.
@@ -30711,6 +30711,9 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Found by:** Claude Code (Opus 5.5), repertoire-colour push, 2026-11-28
 * **Recurred 2026-11-28:** Test run 46168073854 on `2924919d4` (docs/ledger-only push of f-20261127-04), job `rust-windows-test`, same panic at `src\infra\game_link_handoff.rs:796` (`attempts.load(Ordering::SeqCst) > 1`); every other job of that run green. **CI run:** 46168073854
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"a5c26d71f530bd2d435152b8b388905623a6bed6afc5ce2292879df0791e1b60","input_sha256":"d9dd45d4565554117bc631b930694e32781a91529013e6e0bd4ed2cd8cb536af","kind":"mutation-receipt","operation":"072007684393afa4672776a8f6f13c67476dc2cc0e7d44baf6cbbf8bbe8fa8ae","options":{"section":null},"request_id_sha256":null,"results":["f-20261128-12"],"target":"f-20261128-12","v":1} -->
+
+* **Handled 2026-11-29 (drain, inline):** commit 378e2ba2c. The closed-port `attempts > 1` count raced the 600 ms test deadline, since one connect to port 1 on a loaded Windows runner can use most of it. The new test `a_refused_connect_is_retried` proves the retry by order instead. Attempt 1 hits closed port 1 and attempt 2 hits a live owner, under a 10 s deadline, and the test asserts Accepted, exactly 2 attempts, and the link received once. The old test (renamed `a_missing_endpoint_is_retried_until_the_deadline_and_a_closed_port_fails`) keeps the deadline loop for a missing endpoint and the failure category for a closed port. Proof: the module's 18 tests pass locally. Making a refused connect final in `deliver` turns only the new test red. review-correctness and review-root-cause both APPROVE. The root-cause lens read std's Windows `connect_timeout` (non-blocking connect plus select with the caller's limit) and found no production defect: the production 3 s / 250 ms timing is unaffected. Rejected: lengthening the FAST deadline, because that is still a wall-clock race and makes the Linux run spin far longer. Rejected: an injectable connector, because it adds a production seam for a test only. The Windows CI run of this push is the remaining confirmation.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0ed93a85c681db89d27e8c47567368c6c489a870833c62e54093b1dbe2808955","header_sha256":"d0da27889a81f41d7a240b3c3bcf9448b67b3bea93cbf994cd4f45a333ff300b","header_status":"handled","input_sha256":"a757340bdf29138ff72f4782c11abd96968672e04f0407b6106a72d68d5e00d7","kind":"mutation-receipt","operation":"79d7477714b5833e035f3076ae59166a80a573dfd99441bf7bab3e8bb0d6ce4d","options":{"section":null},"request_id_sha256":null,"results":["f-20261128-12"],"target":"f-20261128-12","v":1} -->
 
 ---
 
