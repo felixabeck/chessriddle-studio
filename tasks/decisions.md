@@ -16296,3 +16296,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Areas and time are what every plan has; the note keeps the rest in the user's words. Reversal path: add an optional weekday column to areas and a view that uses it; stored plans stay valid.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d36c124a15e283a0c4edf6c37ccb67727577dfdd4a52da45ae9e8333bd8fc05b","input_sha256":"e8d068fe9d6f4bedf15d8d47ff1c3d3f9bcaf7ee4f71c46c3692a226396c790a","kind":"mutation-receipt","operation":"d56e6740b7037846e508d16295d954b707fe284dd9f1c8ebbd432fa6f67e9842","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-13"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-14 — How is training time recorded in the Coach?
+
+* **Question:** Coach step 2c (D2): Felix said counting time in Studio alone is not enough. Should Studio measure training time, or should the player log it?
+* **Governs:** -
+* **Chosen:** Time is logged by hand, in minutes, in a session note (date, minutes, optional area and material, text) that also covers training outside Studio.
+* **Rejected:** Measuring time automatically inside Studio (sees only part of the training; two ways of logging are harder to understand than one).
+* **Reason:** One way of logging works for every session wherever it took place. Reversal path: a later step may prefill a session note from a finished practice run without changing the stored notes.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"3fde78b3a7eb76efca7ccb4b2d6bc64b39b217c0b0fb18250bebfeaca1d86183","input_sha256":"ea934f8de5a04be414c48f6ef41d24dd94a846db636b7a3c4f2bbd91a2dc69e5","kind":"mutation-receipt","operation":"ab8b1675a6077da438f9b8668786b9e0535bec9332d5c1ec4a95be9a747316aa","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-14"],"target":"decisions-ledger","v":1} -->
