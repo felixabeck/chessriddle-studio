@@ -4,13 +4,13 @@ import { Provider, createStore as createAtomStore } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Score } from "@/bindings";
+import type { ReportPosition, Score } from "@/bindings";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
-import { buildExplainQuestion, type KeyMomentItem } from "./KeyMoments";
+import { buildExplainQuestion, buildKeyMomentItems, type KeyMomentItem } from "./KeyMoments";
 import { buildKeyMomentNoteText } from "@/utils/coach/notebook";
 import { Scoreboard } from "./Scoreboard";
 import ReportPanel from "./ReportPanel";
@@ -21,6 +21,7 @@ import {
   disposeTabAtoms,
   fileWorkspaceAtom,
   gameNoteRequestFamily,
+  ownGamesIdentityAtom,
   reviewFocusFamily,
   sessionsAtom,
   tabFamily,
@@ -32,13 +33,18 @@ import {
   refreshAssistantAvailabilityAtom,
 } from "@/state/coachAvailability";
 import type { RepertoireSnapshot } from "@/state/repertoireIndex";
+import type { MomentAnnotation } from "@/utils/annotation";
 import {
   type AnnotationCounts,
   type GameStats,
   getMainLine,
   reportRootFingerprint,
 } from "@/utils/chess";
-import { getMoveTimeUsage } from "@/utils/gameReview";
+import {
+  type DerivedReport,
+  getMoveTimeUsage,
+  resolveMainlineJudgements,
+} from "@/utils/gameReview";
 import { formatScore } from "@/utils/score";
 import { defaultTree, getBoardState } from "@/utils/treeReducer";
 
@@ -59,7 +65,11 @@ const mocks = vi.hoisted(() => ({
       return `${key}:${String(options.move)}:${String(options.played)}:${String(options.repertoire)}:${String(options.file)}`;
     }
     if ("before" in options && "after" in options) {
-      return `${key}:${String(options.move)}:${String(options.kind ?? "")}:${String(options.before)}:${String(options.after)}`;
+      const marks =
+        "playerMark" in options || "engineMark" in options
+          ? `:${String(options.playerMark ?? "")}:${String(options.engineMark ?? "")}`
+          : "";
+      return `${key}:${String(options.move)}:${String(options.kind ?? "")}:${String(options.before)}:${String(options.after)}${marks}`;
     }
     if ("better" in options && "move" in options) {
       return `${key}:${String(options.move)}:${String(options.better)}`;
@@ -80,6 +90,7 @@ const mocks = vi.hoisted(() => ({
     isAnalysing: boolean;
     highlightedMovePath?: number[] | null;
     onHoverMove?: (movePath: number[] | null) => void;
+    momentMarks?: ReadonlyMap<number, MomentAnnotation>;
   },
 }));
 
@@ -121,6 +132,7 @@ vi.mock("@/components/common/EvalChart", () => ({
     isAnalysing: boolean;
     highlightedMovePath?: number[] | null;
     onHoverMove?: (movePath: number[] | null) => void;
+    momentMarks?: ReadonlyMap<number, MomentAnnotation>;
   }) => {
     mocks.chartProps = props;
     return <div data-testid="mock-eval-chart" />;
@@ -296,7 +308,6 @@ test("Scoreboard omits Middlegame and Endgame rows when only Opening phase exist
   const stats: GameStats = {
     white: { accuracy: 92.5, acpl: 12.4, annotations: zeroCounts },
     black: { accuracy: 88.0, acpl: 24.1, annotations: zeroCounts },
-    keyMoments: [],
     scoredPositions: 4,
     phases: { middlegamePly: null, endgamePly: null },
     phaseAccuracy: {
@@ -568,12 +579,18 @@ const phase2To5FiniteKeys = [
   "Board.Analysis.Report.Explain",
   "Board.Analysis.Report.ExplainQuestion.Ask",
   "Board.Analysis.Report.ExplainQuestion.AskWithBetter",
+  "Board.Analysis.Report.ExplainQuestion.DisagreedEngineMistake",
+  "Board.Analysis.Report.ExplainQuestion.OpponentEngineMistake",
+  "Board.Analysis.Report.ExplainQuestion.OpponentPlayerMistake",
   "Board.Analysis.Report.ExplainQuestion.Played",
   "Board.Analysis.Report.ExplainQuestion.PlayedWithKind",
+  "Board.Analysis.Report.ExplainQuestion.PlayerOnlyMistake",
   "Board.Analysis.Report.FilterBlack",
   "Board.Analysis.Report.FilterBoth",
   "Board.Analysis.Report.FilterSide",
   "Board.Analysis.Report.FilterWhite",
+  "Board.Analysis.Report.JudgementEngine",
+  "Board.Analysis.Report.JudgementYou",
   "Board.Analysis.Report.Metric",
   "Board.Analysis.Report.MistakeKind.AllowsMate",
   "Board.Analysis.Report.MistakeKind.Decisive",
@@ -582,7 +599,10 @@ const phase2To5FiniteKeys = [
   "Board.Analysis.Report.MistakeKind.MissesMaterial",
   "Board.Analysis.Report.MistakeKind.MissesWin",
   "Board.Analysis.Report.NextMoment",
+  "Board.Analysis.Report.NoMark",
   "Board.Analysis.Report.NoMomentsForSide",
+  "Board.Analysis.Report.NoMomentsNoneFound",
+  "Board.Analysis.Report.NoMomentsNoReview",
   "Board.Analysis.Report.Novelty",
   "Board.Analysis.Report.Opening",
   "Board.Analysis.Report.PreviousMoment",
@@ -591,6 +611,8 @@ const phase2To5FiniteKeys = [
   "Board.Analysis.Report.RepertoireFollowed",
   "Board.Analysis.Report.RepertoireIncomplete",
   "Board.Analysis.Report.RepertoireLeft",
+  "Board.Analysis.Report.ReplyMissed",
+  "Board.Analysis.Report.ReplyPunished",
   "Board.Analysis.Report.Summary.BalancedAgainBlack",
   "Board.Analysis.Report.Summary.BalancedAgainWhite",
   "Board.Analysis.Report.Summary.StayedBalanced",
@@ -598,6 +620,7 @@ const phase2To5FiniteKeys = [
   "Board.Analysis.Report.Summary.TookLeadWhite",
   "Board.Analysis.Report.Summary.TurnedGameBlack",
   "Board.Analysis.Report.Summary.TurnedGameWhite",
+  "Board.Analysis.Report.Tag.Opponent",
   "Board.Analysis.Report.Tag.TimeTrouble",
   "Board.Analysis.Report.Tag.TurningPoint",
   "Board.Analysis.Report.TimeBarLabel",
@@ -1013,6 +1036,8 @@ test.each(Object.entries(catalogues))(
           before: "-0.50",
           after: "+M1",
           better: "g6 4. Qf3",
+          playerMark: "?",
+          engineMark: "??",
         }),
       }).toEqual({
         key,
@@ -1349,17 +1374,17 @@ test("O7 Explain action is hidden without a connection, and when available focus
 test("O7 buildExplainQuestion handles missing mistakeKind, empty betterLine, missing evals, and formatted evals", () => {
   const t = mocks.t as unknown as TFunction;
   const baseItem: KeyMomentItem = {
-    moment: {
-      path: [0, 0, 0],
-      halfMoves: 3,
-      san: "Qh5",
-      annotation: "?!",
-      before: null,
-      after: null,
-      betterMove: null,
-    },
+    path: [0, 0, 0],
     mainlineIndex: 3,
+    halfMoves: 3,
+    san: "Qh5",
     color: "white",
+    before: null,
+    after: null,
+    engineMark: "?!",
+    playerMark: null,
+    isOpponent: false,
+    replyOutcome: null,
     beforePath: [0, 0],
     beforeFen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
     mistakeKind: null,
@@ -1383,7 +1408,8 @@ test("O7 buildExplainQuestion handles missing mistakeKind, empty betterLine, mis
   const afterScore: Score = { value: { type: "mate", value: 1 }, wdl: null };
   const full = buildExplainQuestion(t, {
     ...baseItem,
-    moment: { ...baseItem.moment, before: beforeScore, after: afterScore },
+    before: beforeScore,
+    after: afterScore,
     mistakeKind: "allowsMate",
     betterLine: ["Nf3", "Nc6"],
   });
@@ -1496,4 +1522,768 @@ test("G4 buildKeyMomentNoteText formats played and better move with real en-US s
   });
   expect(buildKeyMomentNoteText(i18n.t, "2. Qh5", "Nf3")).toBe("Played 2. Qh5; better was Nf3.");
   expect(buildKeyMomentNoteText(i18n.t, "3... Nf6", null)).toBe("Played 3... Nf6.");
+});
+
+async function enableCoachConnection() {
+  mocks.coachAvailable.mockResolvedValue(true);
+  mocks.coachHasConnection.mockResolvedValue(true);
+  atoms.set(tabFamily("tab-1"), "report");
+  atoms.get(coachEnabledAtom);
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await act(async () => {
+    await atoms.set(refreshAssistantAvailabilityAtom);
+  });
+}
+
+function scholarsMateDerivedReport(): DerivedReport {
+  return {
+    evaluations: [
+      { score: cp(20), depth: 18 },
+      { score: cp(25), depth: 18 },
+      { score: cp(30), depth: 18 },
+      { score: cp(-60), depth: 18 },
+      { score: cp(-40), depth: 18 },
+      { score: cp(-50), depth: 18 },
+      { score: { value: { type: "mate", value: 1 }, wdl: null }, depth: 18 },
+      { score: null, depth: null },
+    ],
+    marks: [null, null, null, "?!", null, null, "??", null],
+    facts: [
+      { mainlineIndex: 3, kind: "decisive", betterLine: ["Nf3", "Nc6"] },
+      { mainlineIndex: 6, kind: "allowsMate", betterLine: ["g6", "Qf3"] },
+    ],
+    missingEvaluations: 0,
+  };
+}
+
+test.each(["applyReport", "applyStoredReview"] as const)(
+  "F3/F5 gap: %s with mode 'none' lists engine key moments, counts, chart map and jump without touching node nags",
+  async (method) => {
+    store
+      .getState()
+      .makeMoves({ payload: ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"], mainline: true });
+    store.getState().goToStart();
+    const fingerprint = reportRootFingerprint(
+      store.getState().root.fen,
+      getMainLine(store.getState().root),
+    );
+    const derived = scholarsMateDerivedReport();
+
+    let applied = false;
+    if (method === "applyReport") {
+      const positions: ReportPosition[] = derived.evaluations.map((entry, idx) => ({
+        best:
+          entry.score && entry.score.value.type !== "dtz"
+            ? [
+                {
+                  depth: entry.depth ?? 18,
+                  multipv: 1,
+                  nodes: 1000n,
+                  nps: 1000n,
+                  score: { value: entry.score.value, wdl: entry.score.wdl },
+                  sanMoves: [],
+                  uciMoves: idx === 2 ? ["g1f3", "b8c6"] : idx === 5 ? ["g7g6", "h5f3"] : [],
+                },
+              ]
+            : [],
+        terminal: idx === 7 ? "checkmate" : null,
+        isSacrifice: false,
+      }));
+      store.getState().setReportOperationId("op-1");
+      applied = store.getState().applyReport(
+        { positions, novelty: { kind: "notRequested" } },
+        {
+          operationId: "op-1",
+          fingerprint,
+          engine: "Stockfish 17",
+          goMode: { t: "Time", c: 500 },
+          marks: "none",
+          lines: false,
+          createdAt: Date.UTC(2026, 10, 20),
+        },
+      );
+    } else {
+      applied = store.getState().applyStoredReview(derived, {
+        fingerprint,
+        engine: "Stockfish 17",
+        goMode: { t: "Time", c: 500 },
+        marks: "none",
+        createdAt: Date.UTC(2026, 10, 20),
+      });
+    }
+    expect(applied).toBe(true);
+
+    // Every mainline node's nags remain empty.
+    let cursor = store.getState().root;
+    while (cursor.children.length > 0) {
+      cursor = cursor.children[0];
+      expect(cursor.nags).toEqual([]);
+    }
+
+    await renderReport();
+
+    const rows = [...host.querySelectorAll<HTMLLIElement>('[data-testid="report-key-moment"]')];
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain("2. Qh5?!");
+    expect(rows[1].textContent).toContain("3... Nf6??");
+    // Unmarked game -> no judgement labels.
+    expect(host.querySelectorAll('[data-testid="report-key-moment-judgements"]')).toHaveLength(0);
+
+    // Chart receives the exact key-moment map.
+    expect(mocks.chartProps?.momentMarks).toEqual(
+      new Map<number, MomentAnnotation>([
+        [3, "?!"],
+        [6, "??"],
+      ]),
+    );
+
+    // Scoreboard counts reflect engine marks and jump works despite empty nags.
+    const whiteJump = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Board.Analysis.NextAnnotationByWhite"]',
+    )!;
+    expect(whiteJump.textContent).toBe("1");
+    await act(async () => whiteJump.click());
+    expect(store.getState().position).toEqual([0, 0, 0]);
+
+    const blackJump = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Board.Analysis.NextAnnotationByBlack"]',
+    )!;
+    expect(blackJump.textContent).toBe("1");
+    await act(async () => blackJump.click());
+    expect(store.getState().position).toEqual([0, 0, 0, 0, 0, 0]);
+  },
+);
+
+test("F3/F4/F5: empty judgement [] with a player's ? labels the row, offers Explain, and shows 0 engine counts", async () => {
+  await enableCoachConnection();
+  store.getState().makeMoves({ payload: ["e4", "e5"], mainline: true });
+  store.setState((state) => {
+    const e4 = state.root.children[0];
+    const e5 = e4.children[0];
+    const updatedRoot = {
+      ...state.root,
+      score: cp(20),
+      children: [{ ...e4, nags: [2], score: cp(20), children: [{ ...e5, score: cp(20) }] }],
+    };
+    return {
+      root: updatedRoot,
+      report: {
+        ...state.report,
+        summary: {
+          engine: "Stockfish 17",
+          goMode: { t: "Time" as const, c: 500 },
+          createdAt: Date.UTC(2026, 10, 27),
+          missingEvaluations: 0,
+          novelty: "notRequested" as const,
+          fingerprint: reportRootFingerprint(updatedRoot.fen, getMainLine(updatedRoot)),
+          judgement: [],
+        },
+      },
+    };
+  });
+
+  await renderReport();
+
+  const rows = [...host.querySelectorAll<HTMLLIElement>('[data-testid="report-key-moment"]')];
+  expect(rows).toHaveLength(1);
+  expect(
+    rows[0].querySelector('[data-testid="report-key-moment-judgements"]')?.textContent,
+  ).toContain("Board.Analysis.Report.JudgementYou?");
+  expect(
+    rows[0].querySelector('[data-testid="report-key-moment-judgements"]')?.textContent,
+  ).toContain("Board.Analysis.Report.JudgementEngineBoard.Analysis.Report.NoMark");
+  // Explain is offered and sends variant (4) PlayerOnlyMistake.
+  const explainBtn = [...rows[0].querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent === "Board.Analysis.Report.Explain",
+  )!;
+  expect(explainBtn).toBeDefined();
+  await act(async () => explainBtn.click());
+  expect(atoms.get(coachExplainRequestFamily("tab-1"))?.question).toContain(
+    "Board.Analysis.Report.ExplainQuestion.PlayerOnlyMistake",
+  );
+
+  // Scoreboard counts are all 0 (no clickable jump buttons).
+  expect(
+    host.querySelectorAll('button[aria-label="Board.Analysis.NextAnnotationByWhite"]'),
+  ).toHaveLength(0);
+  expect(
+    host.querySelectorAll('button[aria-label="Board.Analysis.NextAnnotationByBlack"]'),
+  ).toHaveLength(0);
+});
+
+test("F3/F4/F5: earlier build's current summary (no judgement field) uses stand-in with one mark, no labels/reply, today's Explain, facts, and notation counts", async () => {
+  await enableCoachConnection();
+  atoms.set(ownGamesIdentityAtom, { names: ["Alice"], sources: [], excluded: [] });
+  store
+    .getState()
+    .makeMoves({ payload: ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"], mainline: true });
+  store.setState((state) => {
+    const e4 = state.root.children[0];
+    const e5 = e4.children[0];
+    const qh5 = e5.children[0];
+    const nc6 = qh5.children[0];
+    const bc4 = nc6.children[0];
+    const nf6 = bc4.children[0];
+    const qxf7 = nf6.children[0];
+    const updatedRoot = {
+      ...state.root,
+      score: cp(20),
+      children: [
+        {
+          ...e4,
+          score: cp(20),
+          children: [
+            {
+              ...e5,
+              score: cp(25),
+              children: [
+                {
+                  ...qh5,
+                  nags: [6],
+                  reportMark: 6,
+                  score: cp(-60),
+                  children: [
+                    {
+                      ...nc6,
+                      score: cp(-40),
+                      children: [
+                        {
+                          ...bc4,
+                          score: cp(-50),
+                          children: [
+                            {
+                              ...nf6,
+                              nags: [4],
+                              reportMark: 4,
+                              score: { value: { type: "mate" as const, value: 1 }, wdl: null },
+                              children: [{ ...qxf7, score: null }],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    return {
+      headers: { ...state.headers, white: "Alice", black: "Bob" },
+      root: updatedRoot,
+      report: {
+        ...state.report,
+        summary: {
+          engine: "Stockfish 17",
+          goMode: { t: "Time" as const, c: 500 },
+          createdAt: Date.UTC(2026, 10, 27),
+          missingEvaluations: 0,
+          novelty: "notRequested" as const,
+          fingerprint: reportRootFingerprint(updatedRoot.fen, getMainLine(updatedRoot)),
+          facts: [
+            { mainlineIndex: 3, kind: "decisive" as const, betterLine: ["Nf3", "Nc6"] },
+            { mainlineIndex: 6, kind: "allowsMate" as const, betterLine: ["g6", "Qf3"] },
+          ],
+        },
+      },
+    };
+  });
+
+  await renderReport();
+
+  const rows = [...host.querySelectorAll<HTMLLIElement>('[data-testid="report-key-moment"]')];
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toContain("2. Qh5?!");
+  expect(rows[0].textContent).toContain("Board.Analysis.Report.MistakeKind.Decisive");
+  expect(rows[1].textContent).toContain("3... Nf6??");
+  expect(rows[1].textContent).toContain("Board.Analysis.Report.MistakeKind.AllowsMate");
+  // No judgement labels and no reply statement on earlier build's summary.
+  expect(host.querySelectorAll('[data-testid="report-key-moment-judgements"]')).toHaveLength(0);
+  expect(host.querySelectorAll('[data-testid="report-key-moment-reply"]')).toHaveLength(0);
+  // Opponent tag still appears because userSide is White.
+  expect(rows[1].querySelector('[data-testid="report-key-moment-opponent"]')).not.toBeNull();
+
+  // Explain uses today's PlayedWithKind question (not the new opponent variant).
+  const explainBtn = [...rows[1].querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent === "Board.Analysis.Report.Explain",
+  )!;
+  await act(async () => explainBtn.click());
+  expect(atoms.get(coachExplainRequestFamily("tab-1"))?.question).toContain(
+    "Board.Analysis.Report.ExplainQuestion.PlayedWithKind",
+  );
+
+  // Scoreboard counts come from notation as today.
+  expect(
+    host.querySelector('button[aria-label="Board.Analysis.NextAnnotationByWhite"]')?.textContent,
+  ).toBe("1");
+  expect(
+    host.querySelector('button[aria-label="Board.Analysis.NextAnnotationByBlack"]')?.textContent,
+  ).toBe("1");
+});
+
+test("F4: opponent checkmating reply says punished, missed reply says missed, and opponent ?!/! hides Explain", async () => {
+  await enableCoachConnection();
+  atoms.set(ownGamesIdentityAtom, { names: ["Alice"], sources: [], excluded: [] });
+  // 1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6?? 4. Qxf7#
+  store
+    .getState()
+    .makeMoves({ payload: ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"], mainline: true });
+  store.setState((state) => {
+    const e4 = state.root.children[0];
+    const e5 = e4.children[0];
+    const qh5 = e5.children[0];
+    const nc6 = qh5.children[0];
+    const bc4 = nc6.children[0];
+    const nf6 = bc4.children[0];
+    const qxf7 = nf6.children[0];
+    const updatedRoot = {
+      ...state.root,
+      score: cp(20),
+      children: [
+        {
+          ...e4,
+          score: cp(20),
+          children: [
+            {
+              ...e5,
+              nags: [1], // Opponent move: player marked ! while engine marked ?! -> key moment via player !, Explain NOT offered!
+              score: cp(25),
+              children: [
+                {
+                  ...qh5,
+                  nags: [2], // User move: player marked ? while engine marked ?! -> differing labels
+                  score: cp(-60),
+                  children: [
+                    {
+                      ...nc6,
+                      score: cp(200), // Opponent mistake ?; White's reply 3. Bc4 marked ? by engine -> missed!
+                      children: [
+                        {
+                          ...bc4,
+                          score: cp(-50),
+                          children: [
+                            {
+                              ...nf6,
+                              score: { value: { type: "mate" as const, value: 1 }, wdl: null },
+                              children: [{ ...qxf7, score: null }], // Checkmate reply -> punished!
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    return {
+      headers: { ...state.headers, white: "Alice", black: "Bob" },
+      root: updatedRoot,
+      report: {
+        ...state.report,
+        summary: {
+          engine: "Stockfish 17",
+          goMode: { t: "Time" as const, c: 500 },
+          createdAt: Date.UTC(2026, 10, 27),
+          missingEvaluations: 0,
+          novelty: "notRequested" as const,
+          fingerprint: reportRootFingerprint(updatedRoot.fen, getMainLine(updatedRoot)),
+          judgement: [
+            { mainlineIndex: 2, mark: "?!" as const },
+            { mainlineIndex: 3, mark: "?!" as const },
+            { mainlineIndex: 4, mark: "?" as const },
+            { mainlineIndex: 5, mark: "?" as const },
+            { mainlineIndex: 6, mark: "??" as const },
+          ],
+        },
+      },
+    };
+  });
+
+  await renderReport();
+
+  const rows = [...host.querySelectorAll<HTMLLIElement>('[data-testid="report-key-moment"]')];
+  // Rows: 1...e5 (player !, engine ?!), 2.Qh5 (player ?, engine ?!), 2...Nc6 (engine ?, reply 3.Bc4 ?), 3.Bc4 (engine ?), 3...Nf6 (engine ??, reply 4.Qxf7#).
+  expect(rows).toHaveLength(5);
+
+  // Row 0: 1...e5 opponent row with engine ?! and player ! -> Opponent tag, differing marks, NO reply, NO Explain.
+  expect(rows[0].querySelector('[data-testid="report-key-moment-opponent"]')).not.toBeNull();
+  expect(rows[0].querySelector('[data-testid="report-key-moment-reply"]')).toBeNull();
+  expect(
+    [...rows[0].querySelectorAll("button")].filter(
+      (b) => b.textContent === "Board.Analysis.Report.Explain",
+    ),
+  ).toHaveLength(0);
+
+  // Row 2: 2...Nc6 opponent ? followed by White's ? -> "You missed it".
+  expect(rows[2].querySelector('[data-testid="report-key-moment-reply"]')?.textContent).toBe(
+    "Board.Analysis.Report.ReplyMissed",
+  );
+
+  // Row 4: 3...Nf6 opponent ?? followed by 4.Qxf7# (null score checkmate) -> "You punished it".
+  expect(rows[4].querySelector('[data-testid="report-key-moment-reply"]')?.textContent).toBe(
+    "Board.Analysis.Report.ReplyPunished",
+  );
+});
+
+test("F4: buildExplainQuestion selects the four new variants in fixed order when hasCurrentJudgement is true", () => {
+  const t = mocks.t as unknown as TFunction;
+  const base: KeyMomentItem = {
+    path: [0, 0, 0],
+    mainlineIndex: 3,
+    halfMoves: 3,
+    san: "Qh5",
+    color: "white",
+    before: cp(20),
+    after: cp(-60),
+    engineMark: null,
+    playerMark: null,
+    isOpponent: false,
+    replyOutcome: null,
+    beforePath: [0, 0],
+    beforeFen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+    mistakeKind: null,
+    betterLine: ["Nf3"],
+    betterChildPath: null,
+    isTurningPoint: false,
+    inTimeTrouble: false,
+  };
+
+  // (1) Opponent row whose engine's mark is ? or ?? (whatever the player's mark).
+  const v1 = buildExplainQuestion(
+    t,
+    { ...base, isOpponent: true, engineMark: "??", playerMark: "!" },
+    true,
+  );
+  expect(v1).toContain("Board.Analysis.Report.ExplainQuestion.OpponentEngineMistake:2. Qh5:");
+  expect(v1).not.toContain("2. Qh5??");
+
+  // (2) Opponent row whose engine's mark is not ?/?? while player marked ?/??.
+  const v2 = buildExplainQuestion(
+    t,
+    { ...base, isOpponent: true, engineMark: null, playerMark: "?" },
+    true,
+  );
+  expect(v2).toContain("Board.Analysis.Report.ExplainQuestion.OpponentPlayerMistake:2. Qh5:");
+  expect(v2).toContain(":?:Board.Analysis.Report.NoMark");
+
+  // (3) User/unknown move where player set a mark differing from engine's mistake mark.
+  const v3 = buildExplainQuestion(
+    t,
+    { ...base, isOpponent: false, engineMark: "?!", playerMark: "!" },
+    true,
+  );
+  expect(v3).toContain("Board.Analysis.Report.ExplainQuestion.DisagreedEngineMistake:2. Qh5:");
+  expect(v3).toContain(":!:?!");
+  expect(v3).toContain("Board.Analysis.Report.ExplainQuestion.AskWithBetter:Nf3");
+
+  // (4) User/unknown move where player marked a mistake and engine sees none.
+  const v4 = buildExplainQuestion(
+    t,
+    { ...base, isOpponent: false, engineMark: null, playerMark: "?" },
+    true,
+  );
+  expect(v4).toContain("Board.Analysis.Report.ExplainQuestion.PlayerOnlyMistake:2. Qh5:");
+  expect(v4).toContain(":?:Board.Analysis.Report.NoMark");
+
+  // Fallback: agreeing marks -> today's question.
+  const fallback = buildExplainQuestion(
+    t,
+    { ...base, isOpponent: false, engineMark: "?", playerMark: "?" },
+    true,
+  );
+  expect(fallback).toContain("Board.Analysis.Report.ExplainQuestion.Played:2. Qh5?:");
+});
+
+test("F4 empty states: no review names NoMomentsNoReview; current empty review names NoMomentsNoneFound", async () => {
+  store.getState().makeMoves({ payload: ["e4", "e5"], mainline: true });
+  await renderReport();
+
+  expect(host.querySelector('[data-testid="report-key-moments-empty"]')?.textContent).toBe(
+    "Board.Analysis.Report.NoMomentsNoReview",
+  );
+  // No side filter or walkthrough buttons when empty.
+  expect(host.querySelector('input[type="radio"][value="white"]')).toBeNull();
+
+  // Apply a current summary with empty judgement and no player marks.
+  await act(async () => {
+    store.setState((state) => ({
+      report: {
+        ...state.report,
+        summary: {
+          engine: "Stockfish 17",
+          goMode: { t: "Time" as const, c: 500 },
+          createdAt: Date.UTC(2026, 10, 27),
+          missingEvaluations: 0,
+          novelty: "notRequested" as const,
+          fingerprint: reportRootFingerprint(state.root.fen, getMainLine(state.root)),
+          judgement: [],
+        },
+      },
+    }));
+  });
+
+  expect(host.querySelector('[data-testid="report-key-moments-empty"]')?.textContent).toBe(
+    "Board.Analysis.Report.NoMomentsNoneFound",
+  );
+  expect(host.querySelector('input[type="radio"][value="white"]')).toBeNull();
+});
+
+test("F3/D3: unmatched player names with board turned to Black tag no row Opponent and still list White's inaccuracies", async () => {
+  atoms.set(ownGamesIdentityAtom, { names: ["UnrelatedPlayer"], sources: [], excluded: [] });
+  store.getState().makeMoves({ payload: ["e4", "e5", "Qh5"], mainline: true });
+  store.setState((state) => ({
+    headers: { ...state.headers, white: "Weiss", black: "Schwarz", orientation: "black" as const },
+    report: {
+      ...state.report,
+      summary: {
+        engine: "Stockfish 17",
+        goMode: { t: "Time" as const, c: 500 },
+        createdAt: Date.UTC(2026, 10, 27),
+        missingEvaluations: 0,
+        novelty: "notRequested" as const,
+        fingerprint: reportRootFingerprint(state.root.fen, getMainLine(state.root)),
+        judgement: [{ mainlineIndex: 3, mark: "?!" as const }],
+      },
+    },
+  }));
+
+  await renderReport();
+
+  const rows = [...host.querySelectorAll<HTMLLIElement>('[data-testid="report-key-moment"]')];
+  expect(rows).toHaveLength(1);
+  expect(rows[0].textContent).toContain("2. Qh5?!");
+  expect(rows[0].querySelector('[data-testid="report-key-moment-opponent"]')).toBeNull();
+});
+
+test("buildKeyMomentItems treats a promoted report line as the played move, not the better move", () => {
+  store.getState().makeMoves({ payload: ["d4"], mainline: true });
+  store.getState().goToStart();
+  store.getState().makeMoves({ payload: ["Nf3"] });
+  store.setState((state) => {
+    const [d4, nf3] = state.root.children;
+    return {
+      root: {
+        ...state.root,
+        score: cp(20),
+        children: [
+          { ...d4, reportLine: true, score: cp(-500), nags: [4] },
+          { ...nf3, reportLine: true },
+        ],
+      },
+    };
+  });
+
+  const rootNode = store.getState().root;
+  const judgements = resolveMainlineJudgements({ root: rootNode, summary: null, userSide: null });
+  const items = buildKeyMomentItems({
+    root: rootNode,
+    judgements,
+    facts: undefined,
+    gameSummary: null,
+    timeUsage: { moves: [], showTimeStrip: false },
+  });
+  expect(items).toHaveLength(1);
+  expect(items[0]).toMatchObject({ san: "d4", betterLine: ["Nf3"] });
+
+  const withoutSibling = { ...rootNode, children: [rootNode.children[0]] };
+  const itemsNoSibling = buildKeyMomentItems({
+    root: withoutSibling,
+    judgements: resolveMainlineJudgements({ root: withoutSibling, summary: null, userSide: null }),
+    facts: undefined,
+    gameSummary: null,
+    timeUsage: { moves: [], showTimeStrip: false },
+  });
+  expect(itemsNoSibling[0].betterLine).toEqual([]);
+});
+
+test("F4/F5: current judgement Explain offering matrix, agreeing marks without labels, and player-only chart marks", async () => {
+  await enableCoachConnection();
+  atoms.set(ownGamesIdentityAtom, { names: ["Alice"], sources: [], excluded: [] });
+  // 12 plies: White (Alice) is user, Black (Bob) is opponent.
+  store.getState().makeMoves({
+    payload: ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Nf3", "d6", "d3", "Be7", "O-O", "O-O"],
+    mainline: true,
+  });
+
+  // Assign player marks by 1-based mainline index:
+  // 2 (1...e5, opp): !     | 5 (3.Bc4, user): ?    | 7 (4.Nf3, user): ?
+  // 8 (4...d6, opp): ?     | 9 (5.d3, user): □     | 10 (5...Be7, opp): ??
+  // 11 (6.O-O, user): ?
+  const playerNagsByPly = new Map<number, number[]>([
+    [2, [1]],
+    [5, [2]],
+    [7, [2]],
+    [8, [2]],
+    [9, [7]],
+    [10, [4]],
+    [11, [2]],
+  ]);
+  store.setState((state) => {
+    const cloneWithScores = (node: typeof state.root, ply: number): typeof state.root => ({
+      ...node,
+      score: cp(10),
+      nags: playerNagsByPly.get(ply) ?? [],
+      children: node.children.map((child, idx) =>
+        idx === 0 ? cloneWithScores(child, ply + 1) : child,
+      ),
+    });
+    const updatedRoot = cloneWithScores(state.root, 0);
+    return {
+      headers: { ...state.headers, white: "Alice", black: "Bob" },
+      root: updatedRoot,
+      report: {
+        ...state.report,
+        summary: {
+          engine: "Stockfish 17",
+          goMode: { t: "Time" as const, c: 500 },
+          createdAt: Date.UTC(2026, 10, 27),
+          missingEvaluations: 0,
+          novelty: "notRequested" as const,
+          fingerprint: reportRootFingerprint(updatedRoot.fen, getMainLine(updatedRoot)),
+          judgement: [
+            { mainlineIndex: 1, mark: "!" as const }, // user engine ! only -> no Explain
+            { mainlineIndex: 2, mark: "?!" as const }, // opp engine ?! + player ! -> no Explain
+            { mainlineIndex: 3, mark: "?!" as const }, // user engine ?! only -> Explain
+            { mainlineIndex: 4, mark: "?" as const }, // opp engine ? -> Explain
+            { mainlineIndex: 6, mark: "??" as const }, // opp engine ?? -> Explain
+            { mainlineIndex: 7, mark: "?" as const }, // user engine ? + player ? -> agree, no labels, Explain
+            { mainlineIndex: 10, mark: "?!" as const }, // opp engine ?! + player ?? -> Explain (variant 2)
+            { mainlineIndex: 11, mark: "!" as const }, // user engine ! + player ? -> Explain (variant 4)
+          ],
+        },
+      },
+    };
+  });
+
+  await renderReport();
+
+  const rows = [...host.querySelectorAll<HTMLLIElement>('[data-testid="report-key-moment"]')];
+  expect(rows).toHaveLength(11);
+
+  const findExplain = (row: HTMLLIElement) =>
+    [...row.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent === "Board.Analysis.Report.Explain",
+    );
+
+  // Row 0 (ply 1, 1. e4, user engine ! only): Explain NOT rendered.
+  expect(rows[0].textContent).toContain("1. e4");
+  expect(findExplain(rows[0])).toBeUndefined();
+
+  // Row 1 (ply 2, 1... e5, opp engine ?! + player !): Explain NOT rendered.
+  expect(rows[1].textContent).toContain("1... e5");
+  expect(findExplain(rows[1])).toBeUndefined();
+
+  // Row 2 (ply 3, 2. Qh5, user engine ?! only): Explain IS rendered.
+  expect(rows[2].textContent).toContain("2. Qh5");
+  expect(findExplain(rows[2])).toBeDefined();
+
+  // Row 3 (ply 4, 2... Nc6, opp engine ?): Explain IS rendered.
+  expect(rows[3].textContent).toContain("2... Nc6");
+  expect(findExplain(rows[3])).toBeDefined();
+
+  // Row 4 (ply 5, 3. Bc4, user player ? only): Explain IS rendered.
+  expect(rows[4].textContent).toContain("3. Bc4");
+  expect(findExplain(rows[4])).toBeDefined();
+
+  // Row 5 (ply 6, 3... Nf6, opp engine ??): Explain IS rendered.
+  expect(rows[5].textContent).toContain("3... Nf6");
+  expect(findExplain(rows[5])).toBeDefined();
+
+  // Row 6 (ply 7, 4. Nf3, user engine ? and player ? agree): one plain mark, NO You/Engine labels, Explain IS rendered.
+  expect(rows[6].textContent).toContain("4. Nf3?");
+  expect(rows[6].querySelector('[data-testid="report-key-moment-judgements"]')).toBeNull();
+  expect(findExplain(rows[6])).toBeDefined();
+
+  // Row 7 (ply 8, 4... d6, opp engine null + player ?): Explain IS rendered.
+  expect(rows[7].textContent).toContain("4... d6");
+  expect(findExplain(rows[7])).toBeDefined();
+
+  // Row 8 (ply 9, 5. d3, user player □ only): Explain NOT rendered.
+  expect(rows[8].textContent).toContain("5. d3");
+  expect(findExplain(rows[8])).toBeUndefined();
+
+  // Row 9 (ply 10, 5... Be7, opp engine ?! + player ??): Explain IS rendered and uses variant 2.
+  expect(rows[9].textContent).toContain("5... Be7");
+  const oppDisagreeExplain = findExplain(rows[9]);
+  expect(oppDisagreeExplain).toBeDefined();
+  await act(async () => oppDisagreeExplain!.click());
+  expect(atoms.get(coachExplainRequestFamily("tab-1"))?.question).toContain(
+    "Board.Analysis.Report.ExplainQuestion.OpponentPlayerMistake:5... Be7:",
+  );
+  expect(atoms.get(coachExplainRequestFamily("tab-1"))?.question).toContain(":??:?!");
+
+  // Row 10 (ply 11, 6. O-O, user engine ! + player ?): Explain IS rendered and uses variant 4.
+  expect(rows[10].textContent).toContain("6. O-O");
+  const userDisagreeExplain = findExplain(rows[10]);
+  expect(userDisagreeExplain).toBeDefined();
+  await act(async () => userDisagreeExplain!.click());
+  expect(atoms.get(coachExplainRequestFamily("tab-1"))?.question).toContain(
+    "Board.Analysis.Report.ExplainQuestion.PlayerOnlyMistake:6. O-O:",
+  );
+  expect(atoms.get(coachExplainRequestFamily("tab-1"))?.question).toContain(":?:!");
+
+  // EvalChart momentMarks map carries both engine marks and player-only key moments (? and □).
+  expect(mocks.chartProps?.momentMarks).toEqual(
+    new Map<number, MomentAnnotation>([
+      [1, "!"],
+      [2, "?!"],
+      [3, "?!"],
+      [4, "?"],
+      [5, "?"],
+      [6, "??"],
+      [7, "?"],
+      [8, "?"],
+      [9, "□"],
+      [10, "?!"],
+      [11, "!"],
+    ]),
+  );
+});
+
+test("F5: clicking a Scoreboard count with two engine marks of the same type for one side steps through both moves", async () => {
+  store.getState().makeMoves({ payload: ["e4", "e5", "Qh5", "Nc6", "Bc4"], mainline: true });
+  store.getState().goToStart();
+  store.setState((state) => ({
+    report: {
+      ...state.report,
+      summary: {
+        engine: "Stockfish 17",
+        goMode: { t: "Time" as const, c: 500 },
+        createdAt: Date.UTC(2026, 10, 27),
+        missingEvaluations: 0,
+        novelty: "notRequested" as const,
+        fingerprint: reportRootFingerprint(state.root.fen, getMainLine(state.root)),
+        judgement: [
+          { mainlineIndex: 1, mark: "?" as const },
+          { mainlineIndex: 5, mark: "?" as const },
+        ],
+      },
+    },
+  }));
+
+  await renderReport();
+
+  const whiteMistakeBtn = host.querySelector<HTMLButtonElement>(
+    'button[aria-label="Board.Analysis.NextAnnotationByWhite"]',
+  )!;
+  expect(whiteMistakeBtn.textContent).toBe("2");
+
+  // Steps through ply 1 (1. e4), ply 5 (3. Bc4), and wraps back to ply 1.
+  await act(async () => whiteMistakeBtn.click());
+  expect(store.getState().position).toEqual([0]);
+
+  await act(async () => whiteMistakeBtn.click());
+  expect(store.getState().position).toEqual([0, 0, 0, 0, 0]);
+
+  await act(async () => whiteMistakeBtn.click());
+  expect(store.getState().position).toEqual([0]);
 });

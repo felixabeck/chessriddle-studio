@@ -17,6 +17,7 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useProgress } from "@/hooks/useProgress";
 import {
   coachExplainRequestFamily,
+  effectiveOwnNamesAtom,
   gameNoteRequestFamily,
   matchesReviewFocus,
   reportModalOpenFamily,
@@ -24,8 +25,10 @@ import {
   reviewFocusFamily,
 } from "@/state/atoms";
 import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { matchUserSide } from "@/state/ownGamesIdentity";
 import { selectStripTab } from "@/state/stripTab";
-import { getGameStats, getMainLine, reportRootFingerprint } from "@/utils/chess";
+import type { BasicAnnotation, MomentAnnotation } from "@/utils/annotation";
+import { emptyCounts, getGameStats, getMainLine, reportRootFingerprint } from "@/utils/chess";
 import {
   parseUsableStoredAnalysis,
   sha256Hex,
@@ -35,6 +38,7 @@ import { formatMoveNumber } from "@/utils/format";
 import {
   type GameSummary,
   getMoveTimeUsage,
+  resolveMainlineJudgements,
   REVIEW_RULES_VERSION,
   type SummaryMoveRef,
   summarizeGame,
@@ -70,6 +74,7 @@ function ReportPanel() {
   const ownerTabId = useOwnerTabId();
   const atomStore = useAtomStore();
   const assistantAvailable = useAtomValue(assistantAvailableAtom);
+  const ownNames = useAtomValue(effectiveOwnNamesAtom);
 
   const store = useContext(TreeStateContext)!;
   const root = useStore(store, (s) => s.root);
@@ -305,17 +310,80 @@ function ReportPanel() {
     }
   }, [activeStoredOffer, applyStoredReview, atomStore, store]);
 
+  const userSide = useMemo(
+    () => matchUserSide(headers.white, headers.black, ownNames),
+    [headers.white, headers.black, ownNames],
+  );
+
+  const judgements = useMemo(
+    () => resolveMainlineJudgements({ root, summary, userSide }),
+    [root, summary, userSide],
+  );
+
   const momentItems = useMemo(
     () =>
       buildKeyMomentItems({
         root,
-        moments: stats.keyMoments,
+        judgements,
         facts: summary?.facts,
-        summaryCurrent,
         gameSummary,
         timeUsage,
       }),
-    [root, stats.keyMoments, summary?.facts, summaryCurrent, gameSummary, timeUsage],
+    [root, judgements, summary?.facts, gameSummary, timeUsage],
+  );
+
+  const chartMomentMarks = useMemo(() => {
+    const map = new Map<number, MomentAnnotation>();
+    for (const item of momentItems) {
+      const mark = item.engineMark ?? item.playerMark;
+      if (mark) map.set(item.mainlineIndex, mark);
+    }
+    return map;
+  }, [momentItems]);
+
+  const engineCountsAndIndices = useMemo(() => {
+    if (!judgements.hasCurrentJudgement) return null;
+    const counts = { white: emptyCounts(), black: emptyCounts() };
+    const indices = {
+      white: new Map<BasicAnnotation, number[]>(),
+      black: new Map<BasicAnnotation, number[]>(),
+    };
+    for (const move of judgements.moves) {
+      if (!move.engineMark) continue;
+      counts[move.color][move.engineMark] += 1;
+      const sideMap = indices[move.color];
+      const list = sideMap.get(move.engineMark);
+      if (list) {
+        list.push(move.mainlineIndex);
+      } else {
+        sideMap.set(move.engineMark, [move.mainlineIndex]);
+      }
+    }
+    return { counts, indices };
+  }, [judgements]);
+
+  const scoreboardStats = useMemo(() => {
+    if (!engineCountsAndIndices) return stats;
+    return {
+      ...stats,
+      white: { ...stats.white, annotations: engineCountsAndIndices.counts.white },
+      black: { ...stats.black, annotations: engineCountsAndIndices.counts.black },
+    };
+  }, [engineCountsAndIndices, stats]);
+
+  const handleGoToAnnotation = useCallback(
+    (annotation: BasicAnnotation, color: "white" | "black") => {
+      if (engineCountsAndIndices) {
+        goToAnnotation(
+          annotation,
+          color,
+          engineCountsAndIndices.indices[color].get(annotation) ?? [],
+        );
+      } else {
+        goToAnnotation(annotation, color);
+      }
+    },
+    [engineCountsAndIndices, goToAnnotation],
   );
 
   const summaryCreatedAt = summary?.createdAt ?? null;
@@ -330,10 +398,7 @@ function ReportPanel() {
 
   const focusedMomentPath = useMemo(() => {
     if (!activeReviewFocus) return null;
-    return (
-      momentItems.find((item) => equal(item.beforePath, activeReviewFocus.path))?.moment.path ??
-      null
-    );
+    return momentItems.find((item) => equal(item.beforePath, activeReviewFocus.path))?.path ?? null;
   }, [activeReviewFocus, momentItems]);
 
   const focusReviewPosition = useCallback(
@@ -357,7 +422,7 @@ function ReportPanel() {
       focusReviewPosition({
         beforePath: item.beforePath,
         beforeFen: item.beforeFen,
-        playedSan: item.moment.san,
+        playedSan: item.san,
         betterSan: item.betterLine[0] ?? null,
       });
     },
@@ -373,11 +438,19 @@ function ReportPanel() {
         documentId: current.documentId,
         fen: item.beforeFen,
         clickedAt: Date.now(),
-        question: buildExplainQuestion(t, item),
+        question: buildExplainQuestion(t, item, judgements.hasCurrentJudgement),
       });
       selectStripTab(atomStore, ownerTabId, "coach");
     },
-    [atomStore, explainRequestAtom, focusMoment, ownerTabId, store, t],
+    [
+      atomStore,
+      explainRequestAtom,
+      focusMoment,
+      judgements.hasCurrentJudgement,
+      ownerTabId,
+      store,
+      t,
+    ],
   );
 
   const noteMoment = useCallback(
@@ -385,8 +458,8 @@ function ReportPanel() {
       atomStore.set(gameNoteRequestAtom, {
         id: crypto.randomUUID(),
         takeaway: {
-          path: [...item.moment.path],
-          moveSan: item.moment.san,
+          path: [...item.path],
+          moveSan: item.san,
           beforeFen: item.beforeFen,
           reviewBetterSan: item.betterLine[0] ?? null,
         },
@@ -484,7 +557,11 @@ function ReportPanel() {
           )}
 
           <div className={classes.overviewGrid}>
-            <Scoreboard stats={stats} headers={headers} goToAnnotation={goToAnnotation} />
+            <Scoreboard
+              stats={scoreboardStats}
+              headers={headers}
+              goToAnnotation={handleGoToAnnotation}
+            />
 
             <Paper withBorder p="md">
               {stats.scoredPositions === 0 && !inProgress ? (
@@ -507,6 +584,7 @@ function ReportPanel() {
                     isAnalysing={inProgress}
                     highlightedMovePath={hoveredMomentPath ?? focusedMomentPath}
                     onHoverMove={setChartHoveredPath}
+                    momentMarks={chartMomentMarks}
                   />
                   <TimeStrip
                     usage={timeUsage}
@@ -528,20 +606,21 @@ function ReportPanel() {
             onFocusPosition={focusReviewPosition}
           />
 
-          {momentItems.length > 0 && (
-            <KeyMoments
-              items={momentItems}
-              focusedBeforePath={activeReviewFocus?.path ?? null}
-              chartHoveredPath={chartHoveredPath}
-              canExplain={assistantAvailable}
-              tabType={currentTab?.type}
-              onSelectMoment={focusMoment}
-              onSelectBetterLine={goToMove}
-              onExplainMoment={explainMoment}
-              onNoteMoment={noteMoment}
-              onHoverMoment={setHoveredMomentPath}
-            />
-          )}
+          <KeyMoments
+            items={momentItems}
+            summaryCurrent={judgements.summaryCurrent}
+            hasCurrentJudgement={judgements.hasCurrentJudgement}
+            showJudgementLabels={judgements.hasPlayerMarks && judgements.hasCurrentJudgement}
+            focusedBeforePath={activeReviewFocus?.path ?? null}
+            chartHoveredPath={chartHoveredPath}
+            canExplain={assistantAvailable}
+            tabType={currentTab?.type}
+            onSelectMoment={focusMoment}
+            onSelectBetterLine={goToMove}
+            onExplainMoment={explainMoment}
+            onNoteMoment={noteMoment}
+            onHoverMoment={setHoveredMomentPath}
+          />
         </div>
       </div>
     </div>

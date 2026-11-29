@@ -1007,26 +1007,11 @@ export type SideStats = {
     annotations: AnnotationCounts;
 };
 
-/** A mainline move carrying one of the six move-quality marks. */
-export type KeyMoment = {
-    /** Mainline path of the move's node. */
-    path: number[];
-    halfMoves: number;
-    san: string;
-    annotation: BasicAnnotation;
-    /** Saved evaluations (White-relative) before and after the move. */
-    before: Score | null;
-    after: Score | null;
-    /** The first move of the report's better line at this point, when the tree has one. */
-    betterMove: string | null;
-};
-
 export type GamePhase = "opening" | "middlegame" | "endgame";
 
 export type PhaseAccuracy = Record<GamePhase, number | null>;
 
 export type GameStats = ColorMap<SideStats> & {
-    keyMoments: KeyMoment[];
     /** Mainline positions, the root included, with a saved evaluation. */
     scoredPositions: number;
     /** Mainline phase boundaries, computed once for both the scoreboard and the chart. */
@@ -1035,7 +1020,7 @@ export type GameStats = ColorMap<SideStats> & {
     phaseAccuracy: ColorMap<PhaseAccuracy>;
 };
 
-function emptyCounts(): AnnotationCounts {
+export function emptyCounts(): AnnotationCounts {
     return { "??": 0, "?": 0, "?!": 0, "!!": 0, "!": 0, "!?": 0 };
 }
 
@@ -1103,16 +1088,14 @@ export function phaseForPly(ply: number, phases: GamePhases): GamePhase {
 }
 
 /**
- * Everything the Report tab shows, from one walk over the mainline: per-side accuracy and ACPL,
- * per-phase accuracy, the per-side counts of the six move-quality marks, and the key moments. It
- * reads the saved evaluation (`node.score`), never the live engine; a standard start position
- * without one counts as +0.15.
+ * Per-side accuracy, ACPL, per-phase accuracy and notation-mark counts from one walk over the
+ * mainline. Reads the saved evaluation (`node.score`), never the live engine; a standard start
+ * position without one counts as +0.15.
  */
 export function getGameStats(root: TreeNode): GameStats {
     const annotations: ColorMap<AnnotationCounts> = { white: emptyCounts(), black: emptyCounts() };
     const cplosses: ColorMap<number[]> = { white: [], black: [] };
     const accuracies: ColorMap<{ accuracy: number; move: number }[]> = { white: [], black: [] };
-    const keyMoments: KeyMoment[] = [];
     const boards: Chess[] = [];
     const [rootBoard] = positionFromFen(root.fen);
     if (rootBoard) boards.push(rootBoard);
@@ -1124,35 +1107,17 @@ export function getGameStats(root: TreeNode): GameStats {
     let parentScore = rootScore;
     let scoredPositions = root.score ? 1 : 0;
     let node = root;
-    const path: number[] = [];
     while (node.children.length > 0) {
-        const parent = node;
         node = node.children[0];
-        path.push(0);
         const [board] = positionFromFen(node.fen);
         if (board) boards.push(board);
         const color: Color = node.halfMoves % 2 === 1 ? "white" : "black";
         const score = node.score;
-        let marked: BasicAnnotation | undefined;
         for (const code of node.nags) {
             const annotation = nagGlyph(code);
             if (annotation && isBasicAnnotation(annotation)) {
                 annotations[color][annotation]++;
-                marked ??= annotation;
             }
-        }
-        if (marked) {
-            keyMoments.push({
-                path: [...path],
-                halfMoves: node.halfMoves,
-                san: node.san ?? "",
-                annotation: marked,
-                before: parentScore,
-                after: score,
-                // A promoted report line keeps its marker at children[0]: it is the played move,
-                // so the better move is a report line beside it.
-                betterMove: parent.children.slice(1).find((child) => child.reportLine)?.san ?? null,
-            });
         }
         if (parentScore && score) {
             cplosses[color].push(getCPLoss(parentScore.value, score.value, color));
@@ -1197,7 +1162,6 @@ export function getGameStats(root: TreeNode): GameStats {
     return {
         white: side("white"),
         black: side("black"),
-        keyMoments,
         scoredPositions,
         phases,
         phaseAccuracy: { white: sidePhases("white"), black: sidePhases("black") },

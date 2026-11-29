@@ -7,6 +7,7 @@ import {
     BASIC_ANNOTATIONS,
     type BasicAnnotation,
     isBasicAnnotation,
+    isMajorMistakeAnnotation,
     isMistakeAnnotation,
     MOMENT_ANNOTATIONS,
     type MomentAnnotation,
@@ -812,4 +813,51 @@ export function resolveMainlineJudgements({
         hasPlayerMarks,
         moves,
     };
+}
+
+/** User's reply outcome after an opponent's mistake (`?`) or blunder (`??`) (F4, D4). */
+export type OpponentReplyOutcome = "punished" | "missed";
+
+export interface ClassifyOpponentReplyInput {
+    /** Whether a current judgement exists (never true for an earlier build's stand-in). */
+    hasCurrentJudgement: boolean;
+    /** Whether the move being judged was played by the opponent. */
+    isOpponent: boolean;
+    /** Engine's mark on the opponent's move. */
+    engineMark: BasicAnnotation | null;
+    /** Position immediately before the user's reply (the opponent's move node). */
+    beforeReply: Pick<TreeNode, "score" | "fen"> | null;
+    /** Position immediately after the user's reply (the next main-line move node). */
+    afterReply: Pick<TreeNode, "score" | "fen"> | null;
+    /** Engine's mark on the user's reply, or `null` when unmarked. */
+    replyEngineMark: BasicAnnotation | null;
+}
+
+/**
+ * Classifies the user's reply to an opponent's mistake or blunder (F4, D4).
+ * Single home of the three-outcome rule (D4's reversal changes only this function):
+ * - `"missed"` when the engine marks the reply `?` or `??`;
+ * - `"punished"` when the engine gives the reply no mistake mark;
+ * - `null` when the reply is `?!`, absent, lacks a judgement basis, or no current judgement exists.
+ */
+export function classifyOpponentReply({
+    hasCurrentJudgement,
+    isOpponent,
+    engineMark,
+    beforeReply,
+    afterReply,
+    replyEngineMark,
+}: ClassifyOpponentReplyInput): OpponentReplyOutcome | null {
+    if (!hasCurrentJudgement || !isOpponent) return null;
+    if (!isMajorMistakeAnnotation(engineMark)) return null;
+    if (!beforeReply || !afterReply) return null;
+    if (
+        whiteWinChance(beforeReply.score, beforeReply.fen) === null ||
+        whiteWinChance(afterReply.score, afterReply.fen) === null
+    ) {
+        return null;
+    }
+    if (isMajorMistakeAnnotation(replyEngineMark)) return "missed";
+    if (replyEngineMark === "?!") return null;
+    return "punished";
 }

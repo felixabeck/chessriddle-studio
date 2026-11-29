@@ -261,6 +261,13 @@ export function isMistakeAnnotation(
     );
 }
 
+/** Mistake or blunder move-quality marks (`?`, `??`). */
+export function isMajorMistakeAnnotation(
+    annotation: string | null | undefined,
+): annotation is "?" | "??" {
+    return annotation === "?" || annotation === "??";
+}
+
 /** Move-quality mark or the only-move mark (`□`, NAG 7/8) carried on a key moment. */
 export const MOMENT_ANNOTATIONS = [...BASIC_ANNOTATIONS, "□"] as const;
 export type MomentAnnotation = (typeof MOMENT_ANNOTATIONS)[number];

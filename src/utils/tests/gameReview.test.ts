@@ -15,6 +15,7 @@ import { positionFromFen } from "../chessops";
 import {
     buildReviewFacts,
     classifyMistake,
+    classifyOpponentReply,
     computeMaterialSwing,
     deriveReport,
     getMoveTimeUsage,
@@ -1224,4 +1225,142 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
             expect(result.moves.map((m) => m.engineMark)).toEqual([null, null]);
         },
     );
+});
+
+describe("classifyOpponentReply (F4, D4)", () => {
+    const scoredBefore = {
+        score: { value: { type: "cp" as const, value: 250 }, wdl: null },
+        fen: INITIAL_FEN,
+    };
+    const scoredAfter = {
+        score: { value: { type: "cp" as const, value: 300 }, wdl: null },
+        fen: INITIAL_FEN,
+    };
+
+    test("returns punished when engine gives the reply no mistake mark, missed for ?/??, and null for ?!", () => {
+        for (const replyEngineMark of [null, "!", "!!", "!?"] as const) {
+            expect(
+                classifyOpponentReply({
+                    hasCurrentJudgement: true,
+                    isOpponent: true,
+                    engineMark: "??",
+                    beforeReply: scoredBefore,
+                    afterReply: scoredAfter,
+                    replyEngineMark,
+                }),
+            ).toBe("punished");
+        }
+        for (const replyEngineMark of ["?", "??"] as const) {
+            expect(
+                classifyOpponentReply({
+                    hasCurrentJudgement: true,
+                    isOpponent: true,
+                    engineMark: "?",
+                    beforeReply: scoredBefore,
+                    afterReply: scoredAfter,
+                    replyEngineMark,
+                }),
+            ).toBe("missed");
+        }
+        expect(
+            classifyOpponentReply({
+                hasCurrentJudgement: true,
+                isOpponent: true,
+                engineMark: "??",
+                beforeReply: scoredBefore,
+                afterReply: scoredAfter,
+                replyEngineMark: "?!",
+            }),
+        ).toBeNull();
+    });
+
+    test("returns punished on a checkmating reply with null score (3...Nf6?? 4.Qxf7#)", () => {
+        const nodes = buildMainline(INITIAL_FEN, [
+            "e2e4",
+            "e7e5",
+            "d1h5",
+            "b8c6",
+            "f1c4",
+            "g8f6",
+            "h5f7",
+        ]);
+        const afterNf6 = nodes[6];
+        const afterQxf7 = nodes[7];
+        afterNf6.score = { value: { type: "mate", value: 1 }, wdl: null };
+        afterQxf7.score = null;
+
+        expect(
+            classifyOpponentReply({
+                hasCurrentJudgement: true,
+                isOpponent: true,
+                engineMark: "??",
+                beforeReply: afterNf6,
+                afterReply: afterQxf7,
+                replyEngineMark: null,
+            }),
+        ).toBe("punished");
+    });
+
+    test("returns null without a current judgement, for user moves, non-? / ?? opponent marks, missing reply, or missing judgement basis", () => {
+        expect(
+            classifyOpponentReply({
+                hasCurrentJudgement: false,
+                isOpponent: true,
+                engineMark: "??",
+                beforeReply: scoredBefore,
+                afterReply: scoredAfter,
+                replyEngineMark: null,
+            }),
+        ).toBeNull();
+        expect(
+            classifyOpponentReply({
+                hasCurrentJudgement: true,
+                isOpponent: false,
+                engineMark: "??",
+                beforeReply: scoredBefore,
+                afterReply: scoredAfter,
+                replyEngineMark: null,
+            }),
+        ).toBeNull();
+        expect(
+            classifyOpponentReply({
+                hasCurrentJudgement: true,
+                isOpponent: true,
+                engineMark: "?!",
+                beforeReply: scoredBefore,
+                afterReply: scoredAfter,
+                replyEngineMark: null,
+            }),
+        ).toBeNull();
+        expect(
+            classifyOpponentReply({
+                hasCurrentJudgement: true,
+                isOpponent: true,
+                engineMark: "??",
+                beforeReply: scoredBefore,
+                afterReply: null,
+                replyEngineMark: null,
+            }),
+        ).toBeNull();
+        expect(
+            classifyOpponentReply({
+                hasCurrentJudgement: true,
+                isOpponent: true,
+                engineMark: "??",
+                beforeReply: { score: null, fen: INITIAL_FEN },
+                afterReply: scoredAfter,
+                replyEngineMark: null,
+            }),
+        ).toBeNull();
+        expect(
+            classifyOpponentReply({
+                hasCurrentJudgement: true,
+                isOpponent: true,
+                engineMark: "??",
+                beforeReply: scoredBefore,
+                afterReply: { score: null, fen: INITIAL_FEN },
+                replyEngineMark: null,
+            }),
+        ).toBeNull();
+    });
 });

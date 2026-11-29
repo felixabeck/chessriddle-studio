@@ -152,8 +152,18 @@ export interface TreeStoreState extends TreeState {
      */
     goToNextOpenVariation: () => void;
 
-    /** During a practice drill, does nothing unless its target is on practicePath up to and including the card (a prefix of practicePath; d-20260923-04/-05). */
-    goToAnnotation: (annotation: Annotation, color: "white" | "black") => void;
+    /**
+     * Jumps forward (wrapping) to the next move of `color` matching `annotation`, or—when
+     * `mainlineIndices` is provided—ignores `annotation` and matches a main-line move by 1-based
+     * index membership in `mainlineIndices` and mover parity (`halfMoves % 2`); an empty list or
+     * no matching move does nothing. During a practice drill, does nothing unless its target is on
+     * practicePath up to and including the card (a prefix of practicePath; d-20260923-04/-05).
+     */
+    goToAnnotation: (
+        annotation: Annotation,
+        color: "white" | "black",
+        mainlineIndices?: readonly number[],
+    ) => void;
 
     makeMove: (args: {
         payload: string | Move;
@@ -667,9 +677,14 @@ function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationAction
             }));
         },
 
-        goToAnnotation: (annotation, color) =>
+        goToAnnotation: (annotation, color, mainlineIndices) =>
             set(
                 produce((state) => {
+                    if (mainlineIndices !== undefined && mainlineIndices.length === 0) {
+                        return;
+                    }
+                    const indexSet =
+                        mainlineIndices !== undefined ? new Set(mainlineIndices) : null;
                     const colorN = color === "white" ? 1 : 0;
 
                     let p: number[] = [...state.position];
@@ -685,10 +700,14 @@ function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationAction
 
                         node = getNodeAtPath(state.root, p);
 
-                        if (
-                            node.nags.some((code) => nagGlyph(code) === annotation) &&
-                            node.halfMoves % 2 === colorN
-                        ) {
+                        const matches =
+                            indexSet !== null
+                                ? p.length > 0 &&
+                                  p.every((step) => step === 0) &&
+                                  indexSet.has(p.length)
+                                : node.nags.some((code) => nagGlyph(code) === annotation);
+
+                        if (matches && node.halfMoves % 2 === colorN) {
                             moveCursorWithinDrill(state, p);
                             return;
                         }

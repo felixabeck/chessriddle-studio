@@ -1,24 +1,35 @@
 import { Button, Group, Paper, SegmentedControl, Stack, Text, UnstyledButton } from "@mantine/core";
 import type { Color } from "chessops";
+import { INITIAL_FEN } from "chessops/fen";
 import cx from "clsx";
 import equal from "fast-deep-equal";
 import type { TFunction } from "i18next";
 import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import { type CSSProperties, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { Score } from "@/bindings";
 import { AiChatIcon } from "@/components/common/iconCatalog";
 import { canAddTakeawayForMove } from "@/state/atoms";
-import { ANNOTATION_INFO, annotationTextColor, type BasicAnnotation } from "@/utils/annotation";
-import type { KeyMoment } from "@/utils/chess";
+import {
+  annotationTextColor,
+  type BasicAnnotation,
+  isMajorMistakeAnnotation,
+  isMistakeAnnotation,
+  type MomentAnnotation,
+  momentAnnotationColor,
+} from "@/utils/annotation";
 import { formatMoveNumber } from "@/utils/format";
 import {
+  classifyOpponentReply,
   formatMistakeKind,
   type GameSummary,
   type GameTimeUsage,
+  type MainlineJudgementsResult,
   type MistakeKind,
+  type OpponentReplyOutcome,
   type ReviewFact,
 } from "@/utils/gameReview";
-import { formatScore } from "@/utils/score";
+import { formatScore, INITIAL_SCORE } from "@/utils/score";
 import type { TreeNode } from "@/utils/treeReducer";
 import classes from "./AnalysisPanel.module.css";
 import { ExplainedLabel } from "./ExplainedLabel";
@@ -28,11 +39,25 @@ const NO_VALUE = "–";
 export type SideFilter = "both" | "white" | "black";
 
 export interface KeyMomentItem {
-  moment: KeyMoment;
-  /** 1-based mainline index (`moment.path.length`). */
+  /** Mainline path of the move's node (`[0, ...]`, length === `mainlineIndex`). */
+  path: number[];
+  /** 1-based mainline index (`mainline[mainlineIndex]`). */
   mainlineIndex: number;
-  /** Mover colour derived from root-anchored `moment.halfMoves` (never `path.length % 2`). */
+  halfMoves: number;
+  san: string;
+  /** Mover colour derived from root-anchored `halfMoves` (never `path.length % 2`). */
   color: Color;
+  /** Saved evaluations (White-relative) before and after the move. */
+  before: Score | null;
+  after: Score | null;
+  /** Engine's mark from a current judgement, or from `reportMark` in stand-in mode. */
+  engineMark: BasicAnnotation | null;
+  /** Player's own move-quality mark or `□`, excluding a mark the report wrote. */
+  playerMark: MomentAnnotation | null;
+  /** True when the user's side is known and this move was played by the opponent. */
+  isOpponent: boolean;
+  /** User's reply outcome after an opponent's mistake or blunder, or `null`. */
+  replyOutcome: OpponentReplyOutcome | null;
   /** Path to the position before the move (D4). */
   beforePath: number[];
   /** Full FEN of the position before the move. */
@@ -49,26 +74,20 @@ export interface KeyMomentItem {
   inTimeTrouble: boolean;
 }
 
-function isMistakeAnnotation(annotation: BasicAnnotation): boolean {
-  return annotation === "?!" || annotation === "?" || annotation === "??";
-}
-
 /**
- * Joins `getGameStats`'s key moments with the mainline nodes, current review facts (O1), turning
- * point (O3) and time trouble (O4).
+ * Joins `resolveMainlineJudgements`'s key moments with the mainline nodes, current review facts
+ * (F3), opponent reply statements (F4), turning point (O3) and time trouble (O4).
  */
 export function buildKeyMomentItems({
   root,
-  moments,
+  judgements,
   facts,
-  summaryCurrent,
   gameSummary,
   timeUsage,
 }: {
   root: TreeNode;
-  moments: readonly KeyMoment[];
+  judgements: MainlineJudgementsResult;
   facts: readonly ReviewFact[] | undefined;
-  summaryCurrent: boolean;
   gameSummary: GameSummary | null;
   timeUsage: GameTimeUsage;
 }): KeyMomentItem[] {
@@ -80,7 +99,7 @@ export function buildKeyMomentItems({
   }
 
   const factsByIndex = new Map<number, ReviewFact>();
-  if (summaryCurrent && facts) {
+  if (judgements.summaryCurrent && facts) {
     for (const fact of facts) {
       factsByIndex.set(fact.mainlineIndex, fact);
     }
@@ -91,40 +110,68 @@ export function buildKeyMomentItems({
     timeTroubleByIndex.set(entry.mainlineIndex, entry.inTimeTrouble);
   }
 
+  const rootScore = root.score ?? (root.fen === INITIAL_FEN ? INITIAL_SCORE : null);
   const items: KeyMomentItem[] = [];
-  for (const moment of moments) {
-    const mainlineIndex = moment.path.length;
-    const beforeNode = mainlineNodes[mainlineIndex - 1];
-    if (!beforeNode) continue;
+  for (const move of judgements.moves) {
+    if (!move.isKeyMoment) continue;
 
-    const beforePath = moment.path.slice(0, -1);
-    const color: Color = moment.halfMoves % 2 === 1 ? "white" : "black";
-    const fact =
-      summaryCurrent && isMistakeAnnotation(moment.annotation)
-        ? (factsByIndex.get(mainlineIndex) ?? null)
-        : null;
+    const beforeNode = mainlineNodes[move.mainlineIndex - 1];
+    const movedNode = mainlineNodes[move.mainlineIndex];
+    if (!beforeNode || !movedNode) continue;
+
+    const beforePath = move.path.slice(0, -1);
+    const beforeScore = move.mainlineIndex === 1 ? rootScore : beforeNode.score;
+    const lookupFact = judgements.hasCurrentJudgement
+      ? isMistakeAnnotation(move.engineMark)
+      : judgements.summaryCurrent && isMistakeAnnotation(move.engineMark ?? move.playerMark);
+    const fact = lookupFact ? (factsByIndex.get(move.mainlineIndex) ?? null) : null;
+
+    // A promoted report line keeps its marker at children[0]: it is the played move,
+    // so the better move is a report line beside it.
+    const reportSiblingBetterMove =
+      beforeNode.children.slice(1).find((child) => child.reportLine)?.san ?? null;
     const betterLine =
       fact && fact.betterLine.length > 0
         ? fact.betterLine
-        : moment.betterMove
-          ? [moment.betterMove]
+        : reportSiblingBetterMove
+          ? [reportSiblingBetterMove]
           : [];
     const firstBetter = betterLine[0] ?? null;
     const betterChildIndex = firstBetter
       ? beforeNode.children.findIndex((child) => child.san === firstBetter)
       : -1;
 
+    const nextMove = judgements.moves[move.mainlineIndex];
+    const afterReplyNode = mainlineNodes[move.mainlineIndex + 1] ?? null;
+    const replyOutcome = classifyOpponentReply({
+      hasCurrentJudgement: judgements.hasCurrentJudgement,
+      isOpponent: move.isOpponent,
+      engineMark: move.engineMark,
+      beforeReply: movedNode,
+      afterReply: afterReplyNode,
+      replyEngineMark:
+        nextMove && nextMove.mainlineIndex === move.mainlineIndex + 1 ? nextMove.engineMark : null,
+    });
+
     items.push({
-      moment,
-      mainlineIndex,
-      color,
+      path: move.path,
+      mainlineIndex: move.mainlineIndex,
+      halfMoves: move.halfMoves,
+      san: movedNode.san ?? "",
+      color: move.color,
+      before: beforeScore,
+      after: movedNode.score,
+      engineMark: move.engineMark,
+      playerMark: move.playerMark,
+      isOpponent: move.isOpponent,
+      replyOutcome,
       beforePath,
       beforeFen: beforeNode.fen,
       mistakeKind: fact?.kind ?? null,
       betterLine,
       betterChildPath: betterChildIndex >= 0 ? [...beforePath, betterChildIndex] : null,
-      isTurningPoint: gameSummary?.turningPoint === mainlineIndex,
-      inTimeTrouble: timeTroubleByIndex.get(mainlineIndex) ?? false,
+      isTurningPoint: gameSummary?.turningPoint === move.mainlineIndex,
+      inTimeTrouble: timeTroubleByIndex.get(move.mainlineIndex) ?? false,
     });
   }
   return items;
@@ -144,15 +191,95 @@ function formatBetterLine(betterLine: readonly string[], startHalfMoves: number)
   return parts.join(" ");
 }
 
+/** Whether the Explain action is offered on `item` under the F4 rule. */
+function canExplainKeyMoment(item: KeyMomentItem, hasCurrentJudgement: boolean): boolean {
+  if (!hasCurrentJudgement) {
+    return isMistakeAnnotation(item.engineMark ?? item.playerMark);
+  }
+  if (item.isOpponent) {
+    return isMajorMistakeAnnotation(item.engineMark) || isMajorMistakeAnnotation(item.playerMark);
+  }
+  return isMistakeAnnotation(item.engineMark) || isMistakeAnnotation(item.playerMark);
+}
+
 /**
- * Builds the translated Coach explanation question for a marked key moment (O7).
+ * Builds the translated Coach explanation question for a key moment (F4, O7).
  * Uses literal keys so i18next extraction retains every sentence variant.
  */
-export function buildExplainQuestion(t: TFunction, item: KeyMomentItem): string {
-  const { moment } = item;
-  const move = `${formatMoveNumber(moment.halfMoves)} ${moment.san}${moment.annotation}`;
-  const before = moment.before ? formatScore(moment.before.value) : NO_VALUE;
-  const after = moment.after ? formatScore(moment.after.value) : NO_VALUE;
+export function buildExplainQuestion(
+  t: TFunction,
+  item: KeyMomentItem,
+  hasCurrentJudgement = false,
+): string {
+  const plainMove = `${formatMoveNumber(item.halfMoves)} ${item.san}`;
+  const before = item.before ? formatScore(item.before.value) : NO_VALUE;
+  const after = item.after ? formatScore(item.after.value) : NO_VALUE;
+  const better = formatBetterLine(item.betterLine, item.halfMoves);
+  const ask = better
+    ? t("Board.Analysis.Report.ExplainQuestion.AskWithBetter", { better })
+    : t("Board.Analysis.Report.ExplainQuestion.Ask");
+
+  if (hasCurrentJudgement) {
+    // (1) Opponent row whose engine's mark is `?` or `??`, whatever the player's mark.
+    if (item.isOpponent && isMajorMistakeAnnotation(item.engineMark)) {
+      return t("Board.Analysis.Report.ExplainQuestion.OpponentEngineMistake", {
+        move: plainMove,
+        engineMark: item.engineMark,
+        before,
+        after,
+      });
+    }
+
+    // (2) Opponent row whose engine's mark is not `?`/`??` while the player marked it `?`/`??`.
+    if (
+      item.isOpponent &&
+      !isMajorMistakeAnnotation(item.engineMark) &&
+      isMajorMistakeAnnotation(item.playerMark)
+    ) {
+      return t("Board.Analysis.Report.ExplainQuestion.OpponentPlayerMistake", {
+        move: plainMove,
+        playerMark: item.playerMark,
+        engineMark: item.engineMark ?? t("Board.Analysis.Report.NoMark"),
+        before,
+        after,
+      });
+    }
+
+    // (3) User's (or unknown-side) move where player set a mark differing from engine's mistake mark.
+    if (
+      !item.isOpponent &&
+      item.playerMark !== null &&
+      item.playerMark !== item.engineMark &&
+      isMistakeAnnotation(item.engineMark)
+    ) {
+      const lead = t("Board.Analysis.Report.ExplainQuestion.DisagreedEngineMistake", {
+        move: plainMove,
+        playerMark: item.playerMark,
+        engineMark: item.engineMark,
+        before,
+        after,
+      });
+      return `${lead} ${ask}`;
+    }
+
+    // (4) User's (or unknown-side) move where player marked a mistake and engine sees none.
+    if (
+      !item.isOpponent &&
+      isMistakeAnnotation(item.playerMark) &&
+      !isMistakeAnnotation(item.engineMark)
+    ) {
+      return t("Board.Analysis.Report.ExplainQuestion.PlayerOnlyMistake", {
+        move: plainMove,
+        playerMark: item.playerMark,
+        engineMark: item.engineMark ?? t("Board.Analysis.Report.NoMark"),
+        before,
+        after,
+      });
+    }
+  }
+
+  const singleMark = item.engineMark ?? item.playerMark ?? "";
+  const move = `${plainMove}${singleMark}`;
   const played = item.mistakeKind
     ? t("Board.Analysis.Report.ExplainQuestion.PlayedWithKind", {
         move,
@@ -165,15 +292,14 @@ export function buildExplainQuestion(t: TFunction, item: KeyMomentItem): string 
         before,
         after,
       });
-  const better = formatBetterLine(item.betterLine, moment.halfMoves);
-  const ask = better
-    ? t("Board.Analysis.Report.ExplainQuestion.AskWithBetter", { better })
-    : t("Board.Analysis.Report.ExplainQuestion.Ask");
   return `${played} ${ask}`;
 }
 
 interface KeyMomentsProps {
   items: readonly KeyMomentItem[];
+  summaryCurrent: boolean;
+  hasCurrentJudgement: boolean;
+  showJudgementLabels: boolean;
   focusedBeforePath: number[] | null;
   chartHoveredPath: number[] | null;
   canExplain?: boolean;
@@ -185,9 +311,12 @@ interface KeyMomentsProps {
   onHoverMoment: (movePath: number[] | null) => void;
 }
 
-/** Marked mainline moves in game order with side filter and board walkthrough (O5). */
+/** Key mainline moves in game order with side filter, dual judgements and board walkthrough (F4, O5). */
 export function KeyMoments({
   items,
+  summaryCurrent,
+  hasCurrentJudgement,
+  showJudgementLabels,
   focusedBeforePath,
   chartHoveredPath,
   canExplain = false,
@@ -231,7 +360,22 @@ export function KeyMoments({
     }
   };
 
-  const formatEval = (score: KeyMoment["before"]) => (score ? formatScore(score.value) : NO_VALUE);
+  const formatEval = (score: Score | null) => (score ? formatScore(score.value) : NO_VALUE);
+
+  if (items.length === 0) {
+    return (
+      <Paper withBorder p="md">
+        <Text fw={600} id="report-key-moments" mb="xs">
+          {t("Board.Analysis.Report.KeyMoments")}
+        </Text>
+        <Text fz="sm" c="dimmed" data-testid="report-key-moments-empty">
+          {summaryCurrent
+            ? t("Board.Analysis.Report.NoMomentsNoneFound")
+            : t("Board.Analysis.Report.NoMomentsNoReview")}
+        </Text>
+      </Paper>
+    );
+  }
 
   return (
     <Paper withBorder p="md">
@@ -293,20 +437,28 @@ export function KeyMoments({
           className={classes.keyMoments}
         >
           {filteredItems.map((item) => {
-            const { moment } = item;
             const isCurrent =
               focusedBeforePath !== null && equal(focusedBeforePath, item.beforePath);
-            const isHighlighted = chartHoveredPath !== null && equal(chartHoveredPath, moment.path);
-            const markHue = ANNOTATION_INFO[moment.annotation].color;
-            const formattedBetter = formatBetterLine(item.betterLine, moment.halfMoves);
-            const hasMeta = item.mistakeKind !== null || item.isTurningPoint || item.inTimeTrouble;
+            const isHighlighted = chartHoveredPath !== null && equal(chartHoveredPath, item.path);
+            const primaryMark = item.engineMark ?? item.playerMark;
+            const markHue = primaryMark ? momentAnnotationColor(primaryMark) : "gray";
+            const showBothJudgements = showJudgementLabels && item.engineMark !== item.playerMark;
+            const formattedBetter = formatBetterLine(item.betterLine, item.halfMoves);
+            const hasMeta =
+              showBothJudgements ||
+              item.isOpponent ||
+              item.replyOutcome !== null ||
+              item.mistakeKind !== null ||
+              item.isTurningPoint ||
+              item.inTimeTrouble;
             const showExplain =
-              Boolean(canExplain && onExplainMoment) && isMistakeAnnotation(moment.annotation);
-            const showNote = Boolean(onNoteMoment) && canAddTakeawayForMove(tabType, moment.path);
+              Boolean(canExplain && onExplainMoment) &&
+              canExplainKeyMoment(item, hasCurrentJudgement);
+            const showNote = Boolean(onNoteMoment) && canAddTakeawayForMove(tabType, item.path);
 
             return (
               <li
-                key={moment.halfMoves}
+                key={item.halfMoves}
                 className={cx(
                   classes.keyMomentRow,
                   isCurrent && classes.keyMomentCurrent,
@@ -321,9 +473,9 @@ export function KeyMoments({
                 data-testid="report-key-moment"
                 data-current={isCurrent || undefined}
                 data-highlighted={isHighlighted || undefined}
-                onMouseEnter={() => onHoverMoment(moment.path)}
+                onMouseEnter={() => onHoverMoment(item.path)}
                 onMouseLeave={() => onHoverMoment(null)}
-                onFocus={() => onHoverMoment(moment.path)}
+                onFocus={() => onHoverMoment(item.path)}
                 onBlur={(event) => {
                   if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
                     onHoverMoment(null);
@@ -337,17 +489,82 @@ export function KeyMoments({
                   onClick={() => onSelectMoment(item)}
                 >
                   <span className={classes.keyMomentNumber}>
-                    {formatMoveNumber(moment.halfMoves)}{" "}
+                    {formatMoveNumber(item.halfMoves)}{" "}
                   </span>
                   <span className={classes.keyMomentMove}>
-                    {moment.san}
-                    <span style={{ color: annotationTextColor(markHue) }}>{moment.annotation}</span>
+                    {item.san}
+                    {!showBothJudgements && primaryMark && (
+                      <span style={{ color: annotationTextColor(markHue) }}>{primaryMark}</span>
+                    )}
                   </span>
                   <span className={classes.evalChange}>
-                    {formatEval(moment.before)} → {formatEval(moment.after)}
+                    {formatEval(item.before)} → {formatEval(item.after)}
                   </span>
                   {hasMeta && (
                     <span className={classes.keyMomentMeta}>
+                      {showBothJudgements && (
+                        <span
+                          className={classes.judgementPair}
+                          data-testid="report-key-moment-judgements"
+                        >
+                          {(
+                            [
+                              {
+                                key: "you",
+                                label: t("Board.Analysis.Report.JudgementYou"),
+                                mark: item.playerMark,
+                              },
+                              {
+                                key: "engine",
+                                label: t("Board.Analysis.Report.JudgementEngine"),
+                                mark: item.engineMark,
+                              },
+                            ] as const
+                          ).map(({ key, label, mark }) => (
+                            <span key={key} className={classes.judgementEntry}>
+                              <span className={classes.judgementLabel}>{label}</span>
+                              {mark ? (
+                                <span
+                                  className={classes.judgementMark}
+                                  style={{
+                                    color: annotationTextColor(momentAnnotationColor(mark)),
+                                  }}
+                                >
+                                  {mark}
+                                </span>
+                              ) : (
+                                <span className={classes.judgementNone}>
+                                  {t("Board.Analysis.Report.NoMark")}
+                                </span>
+                              )}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                      {item.isOpponent && (
+                        <span
+                          className={classes.momentTag}
+                          data-testid="report-key-moment-opponent"
+                        >
+                          {t("Board.Analysis.Report.Tag.Opponent")}
+                        </span>
+                      )}
+                      {item.replyOutcome === "punished" && (
+                        <span
+                          className={classes.replyStatement}
+                          data-testid="report-key-moment-reply"
+                        >
+                          {t("Board.Analysis.Report.ReplyPunished")}
+                        </span>
+                      )}
+                      {item.replyOutcome === "missed" && (
+                        <span
+                          className={cx(classes.replyStatement, classes.replyMissed)}
+                          data-testid="report-key-moment-reply"
+                        >
+                          {t("Board.Analysis.Report.ReplyMissed")}
+                        </span>
+                      )}
                       {item.mistakeKind && (
                         <span className={classes.mistakeKind}>
                           {formatMistakeKind(t, item.mistakeKind)}

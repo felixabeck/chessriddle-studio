@@ -3,6 +3,7 @@ import { shippedCatalogues } from "@/tests/catalogues";
 import {
     ANNOTATION_INFO,
     BASIC_ANNOTATIONS,
+    isMajorMistakeAnnotation,
     isMistakeAnnotation,
     momentAnnotationColor,
 } from "../annotation";
@@ -33,6 +34,15 @@ test("isMistakeAnnotation matches only ?!, ?, and ??", () => {
 
     for (const nonMistake of ["!", "!!", "!?", "□", "+-", "", "unknown", null, undefined]) {
         expect(isMistakeAnnotation(nonMistake)).toBe(false);
+    }
+});
+
+test("isMajorMistakeAnnotation matches only ? and ??", () => {
+    expect(isMajorMistakeAnnotation("?")).toBe(true);
+    expect(isMajorMistakeAnnotation("??")).toBe(true);
+
+    for (const other of ["?!", "!", "!!", "!?", "□", "+-", "", "unknown", null, undefined]) {
+        expect(isMajorMistakeAnnotation(other)).toBe(false);
     }
 });
 

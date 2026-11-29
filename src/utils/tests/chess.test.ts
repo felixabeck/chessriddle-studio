@@ -1055,7 +1055,7 @@ test("the first moves of a game share its opening volatility window", () => {
     expect(getGameStats(root).white.accuracy).toBeCloseTo(60.0516, 3);
 });
 
-test("game stats list the marked mainline moves as key moments in game order", () => {
+test("game stats count scored mainline positions including root", () => {
     const root = defaultTree().root;
     root.score = cpScore(20);
     const ply1 = addMainlineMove(root, "e4");
@@ -1068,50 +1068,16 @@ test("game stats list the marked mainline moves as key moments in game order", (
     const ply4 = addMainlineMove(ply3, "g5");
     ply4.score = cpScore(900);
     ply4.nags = [4, 146];
-    // A variation's marks are not key moments.
+    // A variation's marks are not counted on the main line.
     const side = addMainlineMove(ply3, "e5");
     side.nags = [4];
     side.reportLine = true;
 
-    expect(getGameStats(root).keyMoments).toEqual([
-        {
-            path: [0, 0],
-            halfMoves: 2,
-            san: "f6",
-            annotation: "?!",
-            before: cpScore(15),
-            after: cpScore(120),
-            betterMove: null,
-        },
-        {
-            path: [0, 0, 0, 0],
-            halfMoves: 4,
-            san: "g5",
-            annotation: "??",
-            before: cpScore(110),
-            after: cpScore(900),
-            betterMove: "e5",
-        },
-    ]);
-    expect(getGameStats(defaultTree().root).keyMoments).toEqual([]);
-    expect(getGameStats(root).scoredPositions).toBe(5);
-});
-
-test("a promoted report line is the played move, not the key moment's better move", () => {
-    const root = defaultTree().root;
-    root.score = cpScore(20);
-    // An earlier report's line 1.d4, promoted to the main line, then marked by a new report.
-    const promoted = addMainlineMove(root, "d4");
-    promoted.reportLine = true;
-    promoted.score = cpScore(-500);
-    promoted.nags = [4];
-    const line = addMainlineMove(root, "Nf3");
-    line.reportLine = true;
-    const [moment] = getGameStats(root).keyMoments;
-    expect(moment).toMatchObject({ san: "d4", betterMove: "Nf3" });
-
-    root.children.pop();
-    expect(getGameStats(root).keyMoments[0].betterMove).toBeNull();
+    const stats = getGameStats(root);
+    expect(stats.scoredPositions).toBe(5);
+    expect(stats.black.annotations["?!"]).toBe(1);
+    expect(stats.black.annotations["??"]).toBe(1);
+    expect(getGameStats(defaultTree().root).scoredPositions).toBe(0);
 });
 
 test("getGameStats computes per-phase accuracy and returns null for phases without scored moves", () => {

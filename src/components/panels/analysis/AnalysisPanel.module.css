@@ -397,6 +397,45 @@
   color: var(--cf-annotation-red-text);
 }
 
+.judgementPair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.judgementEntry {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.judgementLabel {
+  color: var(--mantine-color-dimmed);
+  font-weight: 500;
+}
+
+.judgementMark {
+  font-weight: 700;
+}
+
+.judgementNone {
+  color: var(--mantine-color-dimmed);
+}
+
+.replyStatement {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  color: var(--cf-annotation-teal-text);
+  white-space: nowrap;
+}
+
+.replyMissed {
+  color: var(--cf-annotation-red-text);
+}
+
 .figure {
   font-variant-numeric: tabular-nums;
 }

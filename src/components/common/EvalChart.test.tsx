@@ -7,6 +7,7 @@ import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { catalogueI18n } from "@/tests/catalogues";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
+import type { MomentAnnotation } from "@/utils/annotation";
 import { formatScore, getWinChance } from "@/utils/score";
 import EvalChart from "./EvalChart";
 import { TreeStateContext } from "./TreeStateContext";
@@ -154,6 +155,7 @@ afterEach(async () => {
 async function renderChart(props?: {
   highlightedMovePath?: number[] | null;
   onHoverMove?: (movePath: number[] | null) => void;
+  momentMarks?: ReadonlyMap<number, MomentAnnotation>;
 }) {
   await act(async () =>
     root.render(
@@ -419,4 +421,70 @@ test("an unscored checkmate says so and shows no chances", async () => {
   await renderChart();
   // The label follows the substituted FEN's side to move, hence "2...".
   expect(tooltipLines()).toEqual(["2... f3", "Common.Checkmate"]);
+});
+
+test("momentMarks drives dots and tooltip marks even with empty nags, colours □ as !, and omits dots for marked moves outside the map", async () => {
+  // 1. e4 carries NAG [1] (!) in the tree; 1... e5 carries empty nags []; 2. d4 carries empty nags [].
+  store.getState().makeMove({ payload: "d4" });
+  const score = cpScore(30);
+  store.setState((state) => {
+    const first = state.root.children[0];
+    const second = first.children[0];
+    const third = second.children[0];
+    return {
+      root: {
+        ...state.root,
+        score,
+        children: [
+          {
+            ...first,
+            score,
+            nags: [1], // Marked in notation, but NOT in momentMarks -> no dot!
+            children: [
+              {
+                ...second,
+                score,
+                nags: [], // Empty nags, in momentMarks as "??" -> red dot!
+                children: [
+                  {
+                    ...third,
+                    score,
+                    nags: [], // Empty nags, in momentMarks as "□" -> teal dot (same as !)!
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+  });
+
+  const momentMarks = new Map<number, MomentAnnotation>([
+    [2, "??"],
+    [3, "□"],
+  ]);
+
+  chartMock.tooltipIndex = 0;
+  await renderChart({ momentMarks });
+
+  // Move 1 (1. e4) is outside momentMarks: no dot and no mark in tooltip title despite nags: [1].
+  expect(host.querySelectorAll('[data-point="1. e4"] circle')).toHaveLength(0);
+  expect(tooltipLines()[0]).toBe("1. e4");
+
+  // Move 2 (1... e5) is in momentMarks as "??": red dot (2 layers) and red tooltip title.
+  const e5Circles = [...host.querySelectorAll('[data-point="1... e5??"] circle')];
+  expect(e5Circles).toHaveLength(2);
+  expect(e5Circles[0].getAttribute("fill")).toBe("var(--mantine-color-red-7)");
+  chartMock.tooltipIndex = 1;
+  await renderChart({ momentMarks: new Map(momentMarks) });
+  expect(tooltipLines()[0]).toBe("1... e5??");
+
+  // Move 3 (2. d4) is in momentMarks as "□": teal dot (!'s colour) and tooltip title "2. d4□".
+  const d4Circles = [...host.querySelectorAll('[data-point="2. d4□"] circle')];
+  expect(d4Circles).toHaveLength(2);
+  expect(d4Circles[0].getAttribute("fill")).toBe("var(--mantine-color-teal-7)");
+  chartMock.tooltipIndex = 2;
+  await renderChart({ momentMarks: new Map(momentMarks) });
+  expect(tooltipLines()[0]).toBe("2. d4□");
 });

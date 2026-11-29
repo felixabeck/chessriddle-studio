@@ -11,6 +11,8 @@ import {
   annotationTextColor,
   formatNagGlyphs,
   isBasicAnnotation,
+  type MomentAnnotation,
+  momentAnnotationColor,
   nagGlyphs,
 } from "@/utils/annotation";
 import type { AnnotationHue } from "@/styles/theme";
@@ -31,6 +33,11 @@ interface EvalChartProps {
   isAnalysing: boolean;
   highlightedMovePath?: number[] | null;
   onHoverMove?: (movePath: number[] | null) => void;
+  /**
+   * Optional map from 1-based mainline index to the key moment's display mark (F5).
+   * When provided, drives dots, tooltip titles and colours instead of `node.nags`.
+   */
+  momentMarks?: ReadonlyMap<number, MomentAnnotation>;
 }
 
 type DataPoint = {
@@ -44,7 +51,7 @@ type DataPoint = {
   yValue: number | "none";
   movePath: number[];
   color: AnnotationHue | "gray";
-  annotation?: string;
+  hasDot: boolean;
 };
 
 /** Engine WDL values are per mille. */
@@ -76,7 +83,12 @@ function getYValue(node: TreeNode): number | undefined {
   return undefined;
 }
 
-function EvalChart({ isAnalysing, highlightedMovePath = null, onHoverMove }: EvalChartProps) {
+function EvalChart({
+  isAnalysing,
+  highlightedMovePath = null,
+  onHoverMove,
+  momentMarks,
+}: EvalChartProps) {
   const { t, i18n } = useTranslation();
 
   const store = useContext(TreeStateContext)!;
@@ -112,7 +124,6 @@ function EvalChart({ isAnalysing, highlightedMovePath = null, onHoverMove }: Eva
     const formatPercent = (value: number, scale: number) => percent.format(value / scale);
     return nodes.map((currentNode) => {
       const node = currentNode.node;
-      const annotations = nagGlyphs(node.nags);
       const [pos] = positionFromFen(node.fen);
       const score = displayedScore(node);
       const terminalText = () => {
@@ -141,19 +152,34 @@ function EvalChart({ isAnalysing, highlightedMovePath = null, onHoverMove }: Eva
           }),
         ];
       };
+      const moveLabel = `${Math.ceil(node.halfMoves / 2)}.${pos?.turn === "black" ? "" : ".."} ${node.san}`;
+      let name: string;
+      let color: AnnotationHue | "gray";
+      let hasDot: boolean;
+      if (momentMarks !== undefined) {
+        const mark = momentMarks.get(currentNode.position.length);
+        name = mark ? `${moveLabel}${mark}` : moveLabel;
+        color = mark ? momentAnnotationColor(mark) : "gray";
+        hasDot = mark !== undefined;
+      } else {
+        const annotations = nagGlyphs(node.nags);
+        name = `${moveLabel}${formatNagGlyphs(annotations)}`;
+        color = ANNOTATION_INFO[annotations[0]]?.color || "gray";
+        hasDot = Boolean(annotations[0] && isBasicAnnotation(annotations[0]));
+      }
       return {
-        name: `${Math.ceil(node.halfMoves / 2)}.${pos?.turn === "black" ? "" : ".."} ${node.san}${formatNagGlyphs(annotations)}`,
+        name,
         cpText: score
           ? `${t("Board.Analysis.Advantage")}: ${formatScore(score.value)}`
           : terminalText(),
         yValue: getYValue(node) ?? "none",
         movePath: currentNode.position,
-        color: ANNOTATION_INFO[annotations[0]]?.color || "gray",
-        annotation: annotations[0],
+        color,
+        hasDot,
         winChanceLines: winChanceLines(),
       };
     });
-  }, [nodes, t, i18n.language]);
+  }, [nodes, momentMarks, t, i18n.language]);
 
   const reportHoveredMove = useCallback(
     (nextPath: number[] | null) => {
@@ -330,9 +356,8 @@ function CustomDot(props: {
   // Recharts hands a gap point an undefined coordinate; a circle there would sit at the edge.
   if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
   const isHighlighted = highlightedName !== undefined && payload.name === highlightedName;
-  const hasBasicMark = payload.annotation && isBasicAnnotation(payload.annotation);
-  if (!hasBasicMark && !isHighlighted) return null;
-  const fill = hasBasicMark ? `var(--mantine-color-${payload.color}-7)` : "var(--cf-primary)";
+  if (!payload.hasDot && !isHighlighted) return null;
+  const fill = payload.hasDot ? `var(--mantine-color-${payload.color}-7)` : "var(--cf-primary)";
   return (
     <circle
       cx={cx}

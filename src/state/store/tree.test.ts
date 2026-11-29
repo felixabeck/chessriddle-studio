@@ -855,6 +855,43 @@ test("goToAnnotation finds annotations while continuing from a variation", () =>
     expect(store.getState().position).toEqual([0, 1, 0]);
 });
 
+test("goToAnnotation with mainlineIndices jumps by index membership and parity, wraps, and ignores side lines and out-of-range indices", () => {
+    const tree = defaultTree();
+    const m1 = addMove(tree.root, "e2e4"); // ply 1 (white)
+    const m2 = addMove(m1, "e7e5"); // ply 2 (black)
+    const m3 = addMove(m2, "d1h5"); // ply 3 (white)
+    addMove(m3, "b8c6"); // ply 4 (black)
+    // Add a side line at move 2 (1...c5 2.Nf3) with no mainline indices.
+    const side1 = addMove(m1, "c7c5");
+    addMove(side1, "g1f3");
+    // No node carries any NAG.
+    const store = createTreeStore(undefined, tree);
+
+    // From root, jumps to ply 1 then ply 3 then wraps back to ply 1.
+    store.getState().goToAnnotation("?!", "white", [1, 3, 99, 0]);
+    expect(store.getState().position).toEqual([0]);
+
+    store.getState().goToAnnotation("?!", "white", [1, 3, 99, 0]);
+    expect(store.getState().position).toEqual([0, 0, 0]);
+
+    store.getState().goToAnnotation("?!", "white", [1, 3, 99, 0]);
+    expect(store.getState().position).toEqual([0]);
+
+    // From a cursor inside a side line [0, 1], walks down the side line then wraps to mainline and lands on ply 3.
+    store.getState().goToMove([0, 1]);
+    store.getState().goToAnnotation("?!", "white", [3]);
+    expect(store.getState().position).toEqual([0, 0, 0]);
+
+    // Empty list or mismatched mover parity leaves cursor unchanged.
+    store.getState().goToMove([0, 0]);
+    store.getState().goToAnnotation("?!", "white", []);
+    expect(store.getState().position).toEqual([0, 0]);
+    store.getState().goToAnnotation("?!", "black", [1, 3]);
+    expect(store.getState().position).toEqual([0, 0]);
+    store.getState().goToAnnotation("?!", "white", [99]);
+    expect(store.getState().position).toEqual([0, 0]);
+});
+
 test("appendMove checks repetition along the mainline append path", () => {
     const store = createTreeStore();
     for (const uci of ["g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1"]) {

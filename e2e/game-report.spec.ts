@@ -35,6 +35,12 @@ const POPULATED_SNAPSHOT_PROJECTS = new Set([
     "game-report-dim",
 ]);
 
+const DUAL_JUDGEMENT_SNAPSHOT_PROJECTS = new Set([
+    "game-report-wide",
+    "game-report-320",
+    "game-report-dark",
+]);
+
 function line(uciMoves: string[], score: { type: "cp" | "mate"; value: number }, multipv = 1) {
     return {
         depth: 18,
@@ -115,18 +121,32 @@ async function openReportTab(
         analyzeDelay,
         storedAnalysisJson,
         keepStorage,
+        moveNags,
+        ownNames,
     }: {
         engine: boolean;
         analyzeDelay?: number;
         storedAnalysisJson?: string;
         /** Keep what the test stored before, such as a choice made in Settings. */
         keepStorage?: boolean;
+        /** Optional PGN NAG tokens (e.g. `"$1"`, `"$7"`) keyed by 0-based ply index in `GAME`. */
+        moveNags?: Record<number, string[]>;
+        /** Optional own player names to seed in `own-games-identity`. */
+        ownNames?: string[];
     },
 ) {
     if (test.info().project.name === "game-report-dim") {
         await page.addInitScript(() => {
             localStorage.setItem("theme-variant", JSON.stringify("dim"));
         });
+    }
+    if (ownNames) {
+        await page.addInitScript((names: string[]) => {
+            localStorage.setItem(
+                "own-games-identity",
+                JSON.stringify({ names, sources: [], excluded: [] }),
+            );
+        }, ownNames);
     }
     if (engine)
         await seedAnalysisEngines(page, [
@@ -153,8 +173,9 @@ async function openReportTab(
                     { type: "Header", value: { tag: "BlackElo", value: "1810" } },
                     { type: "Header", value: { tag: "TimeControl", value: "300+3" } },
                     { type: "Header", value: { tag: "Result", value: "1-0" } },
-                    ...GAME.flatMap(({ san, clk }) => [
+                    ...GAME.flatMap(({ san, clk }, index) => [
                         { type: "San", value: san },
+                        ...(moveNags?.[index] ?? []).map((value) => ({ type: "Nag", value })),
                         { type: "Comment", value: clk },
                     ]),
                     { type: "Outcome", value: "1-0" },
@@ -466,7 +487,8 @@ test("game report: the marks choice set in Settings governs a stored review and 
     await page.getByRole("option", { name: "None", exact: true }).click();
     await expect(choice).toHaveValue("None");
 
-    // "Show the review from ..." follows the stored choice: evaluations, but no marks.
+    // "Show the review from ..." follows the stored choice: no marks written to notation,
+    // while the Review panel still shows the engine's key moments from the review's judgement.
     const panel = await openReportTab(page, mockScenario, {
         engine: true,
         storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
@@ -476,7 +498,10 @@ test("game report: the marks choice set in Settings governs a stored review and 
         .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
         .click();
     await expect(panel.getByTestId("report-accuracy")).toHaveCount(2);
-    await expect(panel.getByTestId("report-key-moment")).toHaveCount(0);
+    const storedMoments = panel.getByTestId("report-key-moment");
+    await expect(storedMoments).toHaveCount(2);
+    await expect(storedMoments.nth(0)).toContainText("2. Qh5?!");
+    await expect(storedMoments.nth(1)).toContainText("3... Nf6??");
 
     // The dialog shows the same stored choice; a report run with "All moves" writes the marks.
     await panel.getByRole("button", { name: "Regenerate", exact: true }).click();
@@ -660,4 +685,68 @@ test("game report: a key-moment Note action opens the game note dialog with a pr
     await expect(dialog.getByTestId("game-note-takeaway-text-0")).toHaveValue(
         "Played 3... Nf6; better was g6.",
     );
+});
+
+test("game report: differing player marks and an opponent blunder show both judgements and the reply statement", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const projectName = test.info().project.name;
+    // Weiss is the user; White marked 1. e4□ and 2. Qh5! while the engine marks 2. Qh5?! and
+    // Black's 3... Nf6?? (which White punished with 4. Qxf7#).
+    const panel = await openReportTab(page, mockScenario, {
+        engine: false,
+        storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
+        ownNames: ["Weiss"],
+        moveNags: { 0: ["$7"], 2: ["$1"] },
+    });
+    await panel
+        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
+        .click();
+    await expect(panel.getByTestId("report-provenance")).toBeVisible();
+
+    const moments = panel.getByTestId("report-key-moment");
+    await expect(moments).toHaveCount(3);
+    await expect(moments.nth(0)).toContainText("1. e4");
+    await expect(moments.nth(0).getByTestId("report-key-moment-judgements")).toContainText("You");
+    await expect(moments.nth(0).getByTestId("report-key-moment-judgements")).toContainText("□");
+    await expect(moments.nth(0).getByTestId("report-key-moment-judgements")).toContainText(
+        "Engine",
+    );
+    await expect(moments.nth(0).getByTestId("report-key-moment-judgements")).toContainText(
+        "no mark",
+    );
+
+    await expect(moments.nth(1)).toContainText("2. Qh5");
+    await expect(moments.nth(1).getByTestId("report-key-moment-judgements")).toContainText("!");
+    await expect(moments.nth(1).getByTestId("report-key-moment-judgements")).toContainText("?!");
+
+    await expect(moments.nth(2)).toContainText("3... Nf6");
+    await expect(moments.nth(2).getByTestId("report-key-moment-opponent")).toHaveText("Opponent");
+    await expect(moments.nth(2).getByTestId("report-key-moment-reply")).toHaveText(
+        "You punished it",
+    );
+
+    await assertReportHasNoHorizontalOverflow(panel);
+    await page.mouse.move(0, 0);
+
+    const keyMomentsSection = panel.getByRole("list", { name: "Key moments" }).locator("..");
+    if (projectName === "game-report-320") {
+        // In stacked 320px mode the tabs slot is capped at 32rem with an internal scroll pane,
+        // which is shorter than the three-row Key moments card. Expand the slot height for this
+        // capture only so the whole card frames unclipped at its real 320px width.
+        await page.setViewportSize({ width: 320, height: 1200 });
+        await panel.evaluate((el) => {
+            const slot = el.closest("[data-board-slot]");
+            if (slot instanceof HTMLElement) slot.style.height = "auto";
+        });
+    }
+    await keyMomentsSection.scrollIntoViewIfNeeded();
+    if (DUAL_JUDGEMENT_SNAPSHOT_PROJECTS.has(projectName)) {
+        await expect(keyMomentsSection).toHaveScreenshot("report-key-moments-dual.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+    await assertAccessible();
 });
