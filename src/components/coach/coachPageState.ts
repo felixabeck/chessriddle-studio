@@ -45,31 +45,70 @@ export function formatCoachMistakeKind(t: TFunction, kind: MistakeKind | "other"
     return formatMistakeKind(t, kind);
 }
 
+interface CalendarDate {
+    date: Date;
+    /** How much of the date is known: a review date key marks an unknown month or day as `00`. */
+    known: "year" | "month" | "day";
+}
+
+function parseCalendarDate(value: string): CalendarDate | null {
+    const match = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(value);
+    if (!match) return null;
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    return {
+        date: new Date(Date.UTC(Number(match[1]), Math.max(month, 1) - 1, Math.max(day, 1))),
+        known: month === 0 ? "year" : day === 0 ? "month" : "day",
+    };
+}
+
+const PRECISION = ["year", "month", "day"] as const;
+
+/** Read and printed in UTC, so no time zone can move a date by a day. */
+function calendarFormat(known: CalendarDate["known"], locale: string | undefined) {
+    const options: Intl.DateTimeFormatOptions =
+        known === "year"
+            ? { year: "numeric" }
+            : known === "month"
+              ? { year: "numeric", month: "short" }
+              : { dateStyle: "medium" };
+    return new Intl.DateTimeFormat(locale || undefined, { ...options, timeZone: "UTC" });
+}
+
 /**
  * A calendar date given as `YYYY-MM-DD` or `YYYYMMDD`, formatted in the interface language as a
  * medium date. A review date key marks an unknown month or day as `00` (`computeReviewDateKey`):
- * an unknown day prints the month and year, an unknown month the year alone. The date is read and
- * printed in UTC, so no time zone can move it by a day. Anything else, or a language `Intl`
- * rejects, comes back unchanged.
+ * an unknown day prints the month and year, an unknown month the year alone. Anything else, or a
+ * language `Intl` rejects, comes back unchanged.
  */
 export function formatCalendarDate(date: string, locale: string | undefined): string {
-    const match = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(date);
-    if (!match) return date;
-    const year = Number(match[1]);
-    const month = Number(match[2]);
-    const day = Number(match[3]);
-    const options: Intl.DateTimeFormatOptions =
-        month === 0
-            ? { year: "numeric" }
-            : day === 0
-              ? { year: "numeric", month: "short" }
-              : { dateStyle: "medium" };
+    const parsed = parseCalendarDate(date);
+    if (!parsed) return date;
     try {
-        return new Intl.DateTimeFormat(locale || undefined, { ...options, timeZone: "UTC" }).format(
-            new Date(Date.UTC(year, Math.max(month, 1) - 1, Math.max(day, 1))),
-        );
+        return calendarFormat(parsed.known, locale).format(parsed.date);
     } catch {
         return date;
+    }
+}
+
+/**
+ * Two calendar dates as one range in the interface language ("Nov 16 – 18, 2026"), or one date
+ * when both print the same. Both ends are printed to the precision the less precise one has.
+ */
+export function formatCalendarDateRange(
+    start: string,
+    end: string,
+    locale: string | undefined,
+): string {
+    const from = parseCalendarDate(start);
+    const to = parseCalendarDate(end);
+    if (!from || !to)
+        return `${formatCalendarDate(start, locale)} – ${formatCalendarDate(end, locale)}`;
+    const known = PRECISION[Math.min(PRECISION.indexOf(from.known), PRECISION.indexOf(to.known))];
+    try {
+        return calendarFormat(known, locale).formatRange(from.date, to.date);
+    } catch {
+        return `${formatCalendarDate(start, locale)} – ${formatCalendarDate(end, locale)}`;
     }
 }
 

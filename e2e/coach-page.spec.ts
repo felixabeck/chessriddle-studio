@@ -325,12 +325,13 @@ test("Coach Insights trend shows a point's values on hover and by keyboard, and 
     await plotGroup.focus();
     await expect(tip).toBeVisible();
     await expect(tip).toContainText("3 games");
-    await expect(tip).toContainText("Nov 28, 2026");
+    // The newest point's games end on Nov 28 ("Nov 27 – 28, 2026").
+    await expect(tip).toContainText("28, 2026");
     await assertAccessible();
     await page.keyboard.press("Home");
-    await expect(tip).toContainText("Nov 4, 2026");
+    await expect(tip).toContainText("Nov 4");
     await page.keyboard.press("ArrowRight");
-    await expect(tip).not.toContainText("Nov 4, 2026");
+    await expect(tip).not.toContainText("Nov 4");
     await expect(tip).toContainText("3 games");
     await plotGroup.blur();
     await expect(tip).toHaveCount(0);

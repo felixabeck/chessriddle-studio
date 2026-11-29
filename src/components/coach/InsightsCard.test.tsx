@@ -11,6 +11,7 @@ import {
   type InsightsFilters,
   type InsightsWindowMetrics,
 } from "@/utils/coach/insights";
+import { formatCalendarDateRange } from "./coachPageState";
 import { InsightsCard } from "./InsightsCard";
 
 vi.mock("react-i18next", () => ({
@@ -143,8 +144,13 @@ function readTipLeft(trend: HTMLElement): string | undefined {
   return trend.querySelector<HTMLElement>('[data-testid="coach-insights-trend-tip"]')?.style.left;
 }
 
+/** The range as the chart prints it, from the dates the fixture's points carry. */
 function range(start: string, end: string): string {
-  return `Coach.Insights.TrendDateRange:${JSON.stringify({ start, end })}`;
+  const key = (date: string) => {
+    const parsed = new Date(`${date} UTC`);
+    return `${parsed.getUTCFullYear()}${String(parsed.getUTCMonth() + 1).padStart(2, "0")}${String(parsed.getUTCDate()).padStart(2, "0")}`;
+  };
+  return formatCalendarDateRange(key(start), key(end), "en-US");
 }
 
 function pointText(dates: string, accuracy: string, count: number): string {

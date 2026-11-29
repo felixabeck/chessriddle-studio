@@ -9,7 +9,7 @@ import {
   computeAccuracyScale,
 } from "@/utils/coach/insights";
 import { type CoachMarkTone, ProportionBar } from "./CoachMarks";
-import { formatCalendarDate } from "./coachPageState";
+import { formatCalendarDate, formatCalendarDateRange } from "./coachPageState";
 import classes from "./InsightsCard.module.css";
 
 /** Which direction of a change counts as better; `none` is a plain fact without a judgement. */
@@ -121,9 +121,7 @@ export function Meter({
 function describePointDates(t: TFunction, point: AccuracyTrendPoint, language: string): string {
   const { firstDateKey, lastDateKey } = point;
   if (firstDateKey === null || lastDateKey === null) return t("Coach.Insights.TrendNoDate");
-  const start = formatCalendarDate(firstDateKey, language);
-  const end = formatCalendarDate(lastDateKey, language);
-  return start === end ? start : t("Coach.Insights.TrendDateRange", { start, end });
+  return formatCalendarDateRange(firstDateKey, lastDateKey, language);
 }
 
 /**
