@@ -2,7 +2,7 @@
 id: game-report
 title: 对局复盘与报告
 summary: 使用本地引擎分析对局，查看准确率、评估与用时图表、开局与开局库提示，以及棋盘上的关键时刻。
-source: 45fa4eb933c21f37
+source: c9f84083f39b0562
 ---
 
 对局报告会使用本地国际象棋引擎分析主变中的每一步棋，并将结果整理为引导式对局复盘。
@@ -23,7 +23,7 @@ source: 45fa4eb933c21f37
 - 简洁的标题栏，列出所用引擎、搜索限制和日期，旁边带有小号 {{label:Board.Analysis.Report.Regenerate}} 按钮。只有当前没有最新报告时，才会显示全宽的 {{label:Board.Analysis.GenerateReport}} 按钮。
 - 如果对局从均势局面开始，记分牌上方会显示一句总结；从不均衡局面开始时则不显示总结句。
 - 一张汇总记分牌，包含棋手姓名与等级分、作为核心数字的 {{label:Board.Analysis.Accuracy}}、{{label:Board.Analysis.Report.AverageLoss}}、各阶段准确率以及六行着法质量统计（零值会变暗）。点击非零数字可跳转到对应着法，鼠标悬停或键盘聚焦任意指标标签都会显示其含义说明。
-- 可在 {{label:Board.Analysis.Report.Evaluation}}（带零线）与 {{label:Board.Analysis.Report.WinChance}} 之间切换的图表，悬停或键盘聚焦切换标签时会显示说明。当至少半数着法带有时钟时间时，图表下方会出现 {{label:Board.Analysis.Report.TimeUsage}} 条；点击任意柱条即可跳转到该步棋。
+- 带零线的 {{label:Board.Analysis.Report.Evaluation}} 图表，悬停或键盘聚焦时会显示说明。将指针悬停在图表中的某步棋上，可查看该步的评估和双方的胜率；引擎提供时还会显示和棋概率。当至少半数着法带有时钟时间时，图表下方会出现 {{label:Board.Analysis.Report.TimeUsage}} 条；点击任意柱条即可跳转到该步棋。
 - 开局与开局库区块，显示开局名称、新着（`N`，如有）以及仅针对你这一方的开局库提示——通过将棋手姓名与 [[page:accounts]] 中已连接的 Lichess、Chess.com 或别名账号匹配来确定你的一方；若都不匹配，则以棋盘下方的一方为准（翻转棋盘会改变该方）。它会指出你在哪一步离开了开局库（点击可带着箭头聚焦该局面），或你一直遵循到哪一步。如果未能完整读取开局库文件，则只显示一行柔和提示：{{label:Board.Analysis.Report.RepertoireIncomplete}}
 - {{label:Board.Analysis.Report.KeyMoments}}：点击任意一行即可跳转到该步之前的局面，使棋盘上的两条箭头（实际着法与更佳着法）都从该格出发。使用 {{label:Board.Analysis.Report.PreviousMoment}} 和 {{label:Board.Analysis.Report.NextMoment}} 逐步浏览，或按 {{label:Board.Analysis.Report.FilterBoth}}、{{label:Board.Analysis.Report.FilterWhite}} 或 {{label:Board.Analysis.Report.FilterBlack}} 筛选。关键时刻还会显示 {{label:Board.Analysis.Report.Tag.TurningPoint}} 或 {{label:Board.Analysis.Report.Tag.TimeTrouble}} 等标签，并在引擎变着能够证明时标出失误类型。
 - 在 `?!`、`?` 和 `??` 时刻上，点击 {{label:Board.Analysis.Report.Explain}} 可聚焦该局面并打开 {{label:Board.Tabs.Coach}}，附带关于该时刻的问题。未配置 AI 连接时，此按钮会隐藏。

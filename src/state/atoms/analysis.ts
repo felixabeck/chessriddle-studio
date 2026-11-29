@@ -9,8 +9,6 @@ import { projectAnalysisSettings, type AnalysisSettings } from "../analysisSetti
 import { enginesAtom } from "./engineOwners";
 import { tabAtomFamily, tabEngineAtomFamily } from "./tabFamilies";
 
-export const reportTypeAtom = atom<"CP" | "WDL">("CP");
-
 export const scoreTypeFamily = atomFamily((_engine: string) => atom<"cp" | "wdl">("cp"));
 
 export const threatFamily = tabAtomFamily((_tab: string) => atom(false));

@@ -1,15 +1,13 @@
 import { MantineProvider } from "@mantine/core";
-import { Provider, createStore as createAtomStore } from "jotai";
 import { act, cloneElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Score } from "@/bindings";
-import { reportTypeAtom } from "@/state/atoms";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { catalogueI18n } from "@/tests/catalogues";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
-import { getWinChance } from "@/utils/score";
+import { formatScore, getWinChance } from "@/utils/score";
 import EvalChart from "./EvalChart";
 import { TreeStateContext } from "./TreeStateContext";
 
@@ -26,8 +24,7 @@ vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 // Mantine AreaChart spreads resolved areaProps into both the filled Area and the dots Area
 // for each series. The dots layer is rendered because withDots defaults to true.
 // The tooltip is rendered as recharts would while the point at `chartMock.tooltipIndex` is
-// hovered, including recharts' default of dropping null entries unless `filterNull` is false.
-// A point whose series value is null gets no coordinate, as recharts gives a gap.
+// hovered. A point whose series value is "none" gets no coordinate, as recharts gives a gap.
 const chartMock = vi.hoisted(() => ({ tooltipIndex: 0 }));
 vi.mock("@mantine/charts", () => ({
   AreaChart: ({
@@ -48,19 +45,13 @@ vi.mock("@mantine/charts", () => ({
       }
       onMouseLeave={() => areaChartProps?.onMouseLeave?.()}
     >
-      <div data-tooltip data-filter-null={String(tooltipProps.filterNull)}>
+      <div data-tooltip>
         {tooltipProps.content({
           active: true,
-          payload: series
-            .map((entry: any) => ({
-              payload: data[chartMock.tooltipIndex],
-              value: data[chartMock.tooltipIndex]?.[entry.name],
-            }))
-            .filter(
-              (entry: any) =>
-                tooltipProps.filterNull === false ||
-                (entry.value !== null && entry.value !== "none"),
-            ),
+          payload: series.map((entry: any) => ({
+            payload: data[chartMock.tooltipIndex],
+            value: data[chartMock.tooltipIndex]?.[entry.name],
+          })),
         })}
       </div>
       {referenceLines.map((line: any, index: number) => (
@@ -85,14 +76,9 @@ vi.mock("@mantine/charts", () => ({
               >
                 {data.map((point: any, index: number) => {
                   const value = point[series.name];
-                  const isGap = value === null || value === "none";
+                  const isGap = value === "none";
                   return (
-                    <svg
-                      key={point.name}
-                      data-point={point.name}
-                      data-y-value={point.yValue}
-                      data-value={value === null ? "null" : String(value)}
-                    >
+                    <svg key={point.name} data-point={point.name} data-y-value={point.yValue}>
                       {resolved?.dot &&
                         cloneElement(resolved.dot, {
                           payload: point,
@@ -118,7 +104,6 @@ installResizeObserverStub();
 let host: HTMLDivElement;
 let root: Root;
 let store: TreeStore;
-let atoms: ReturnType<typeof createAtomStore>;
 
 beforeEach(() => {
   localStorage.clear();
@@ -156,8 +141,6 @@ beforeEach(() => {
       },
     };
   });
-  atoms = createAtomStore();
-  atoms.set(reportTypeAtom, "CP");
 });
 
 afterEach(async () => {
@@ -175,11 +158,9 @@ async function renderChart(props?: {
   await act(async () =>
     root.render(
       <MantineProvider>
-        <Provider store={atoms}>
-          <TreeStateContext.Provider value={store}>
-            <EvalChart isAnalysing={false} {...props} />
-          </TreeStateContext.Provider>
-        </Provider>
+        <TreeStateContext.Provider value={store}>
+          <EvalChart isAnalysing={false} {...props} />
+        </TreeStateContext.Provider>
       </MantineProvider>,
     ),
   );
@@ -194,21 +175,17 @@ function referenceLines() {
   }));
 }
 
-const expectedSharedReferenceLines = [
+const expectedReferenceLines = [
+  { x: null, y: "0", label: null, labelPosition: null },
   { x: "1... e5", y: null, label: null, labelPosition: null },
   { x: "1. e4!", y: null, label: "Board.Analysis.Middlegame", labelPosition: "insideTopLeft" },
   { x: "1... e5", y: null, label: "Board.Analysis.Endgame", labelPosition: "insideTopLeft" },
 ];
 
-const expectedCpReferenceLines = [
-  { x: null, y: "0", label: null, labelPosition: null },
-  ...expectedSharedReferenceLines,
-];
-
 test("CP renders zero line, both phase labels inside the chart and one annotation dot per layer", async () => {
   await renderChart();
   expect(host.querySelector("[data-chart-type]")?.getAttribute("data-chart-type")).toBe("split");
-  expect(referenceLines()).toEqual(expectedCpReferenceLines);
+  expect(referenceLines()).toEqual(expectedReferenceLines);
   expect(host.querySelectorAll("svg circle")).toHaveLength(2);
   const layers = [...host.querySelectorAll('[data-series="yValue"] [data-layer]')];
   expect(layers.map((layer) => layer.getAttribute("data-layer"))).toEqual(["area", "dots"]);
@@ -218,12 +195,11 @@ test("CP renders zero line, both phase labels inside the chart and one annotatio
   }
 });
 
-test("switching to WDL omits the zero line and preserves the current, middlegame and endgame reference lines", async () => {
+test("the chart has no chart-type switch: Evaluation is the only view", async () => {
   await renderChart();
-  expect(referenceLines()).toEqual(expectedCpReferenceLines);
-  await act(async () => atoms.set(reportTypeAtom, "WDL"));
-  expect(host.querySelector("[data-chart-type]")?.getAttribute("data-chart-type")).toBe("percent");
-  expect(referenceLines()).toEqual(expectedSharedReferenceLines);
+  expect(host.querySelectorAll("[data-chart-type]")).toHaveLength(1);
+  expect(host.querySelector('input[type="radio"]')).toBeNull();
+  expect(host.textContent).not.toContain("WinChance");
 });
 
 test("a live engine score is plotted ahead of the saved score", async () => {
@@ -276,133 +252,11 @@ test("dtz tablebase scores plot as decisive wins and losses", async () => {
   expect(host.querySelector('[data-point="2. d4"]')?.getAttribute("data-y-value")).toBe("0");
 });
 
-test("WDL disables animation on every layer and renders annotation dots on White only", async () => {
-  await renderChart();
-  await act(async () => atoms.set(reportTypeAtom, "WDL"));
-  const series = [...host.querySelectorAll("[data-series]")];
-  expect(series.map((area) => area.getAttribute("data-series"))).toEqual([
-    "White",
-    "Draw",
-    "Black",
-  ]);
-  for (const area of series) {
-    const layers = [...area.querySelectorAll("[data-layer]")];
-    expect(layers.map((layer) => layer.getAttribute("data-layer"))).toEqual(["area", "dots"]);
-    for (const layer of layers) {
-      expect(layer.getAttribute("data-animation-active")).toBe("false");
-      const dotCount = area.getAttribute("data-series") === "White" ? 1 : 0;
-      expect(layer.querySelectorAll("circle")).toHaveLength(dotCount);
-      expect(layer.querySelectorAll('[data-point="1. e4!"] circle')).toHaveLength(dotCount);
-    }
-  }
-  expect(host.querySelectorAll("svg circle")).toHaveLength(2);
-  expect(
-    host.querySelectorAll('[data-series="Draw"] circle, [data-series="Black"] circle'),
-  ).toHaveLength(0);
-});
-
 function tooltipLines() {
   return [...host.querySelectorAll("[data-tooltip] p")].map((line) => line.textContent);
 }
 
-test("the WDL tooltip shows one translated, locale-formatted line per outcome", async () => {
-  const translator = await catalogueI18n("de-DE");
-  i18nMock.language = "de-DE";
-  i18nMock.t = (key, options) => translator.t(key, options);
-  const score: Score = { value: { type: "cp", value: 30 }, wdl: [453, 300, 247] };
-  store.setState((state) => ({
-    root: { ...state.root, children: [{ ...state.root.children[0], score }] },
-  }));
-  await renderChart();
-  await act(async () => atoms.set(reportTypeAtom, "WDL"));
-  const percent = (value: number) =>
-    new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 1 }).format(value);
-  expect(tooltipLines()).toEqual([
-    "1. e4!",
-    `Weiß: ${percent(0.453)}`,
-    `Remis: ${percent(0.3)}`,
-    `Schwarz: ${percent(0.247)}`,
-  ]);
-});
-
-test("the Evaluation / Win chance control keeps CP/WDL stored values and shows O8 explanations on hover and focus", async () => {
-  await renderChart();
-  const control = host.querySelector('[aria-label="Board.Analysis.Report.ChartType"]');
-  expect(control).not.toBeNull();
-  expect(control!.textContent).toContain("Board.Analysis.Report.Evaluation");
-  expect(control!.textContent).toContain("Board.Analysis.Report.WinChance");
-
-  const radios = [...host.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-  expect(radios.map((radio) => radio.value)).toEqual(["CP", "WDL"]);
-
-  await act(async () => radios[1].click());
-  expect(atoms.get(reportTypeAtom)).toBe("WDL");
-  await act(async () => radios[0].click());
-  expect(atoms.get(reportTypeAtom)).toBe("CP");
-
-  const tooltips = () =>
-    [...document.querySelectorAll('[role="tooltip"]')].map((node) => node.textContent);
-
-  // Hover on Evaluation label, then verify mouseleave closes it.
-  const cpLabel = host.querySelector<HTMLElement>('[data-chart-toggle="CP"]')!;
-  await act(async () => {
-    cpLabel.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    cpLabel.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
-  });
-  await vi.waitFor(() => expect(tooltips()).toContain("Board.Analysis.Report.EvaluationDesc"));
-  await act(async () => {
-    cpLabel.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
-    cpLabel.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
-  });
-  await vi.waitFor(() => expect(tooltips()).not.toContain("Board.Analysis.Report.EvaluationDesc"));
-
-  // Focus on Win chance radio, dismiss with Escape on the radio (bubbles to SegmentedControl onKeyDownCapture),
-  // then blur + re-focus to verify it re-opens.
-  await act(async () => radios[1].focus());
-  await vi.waitFor(() => expect(tooltips()).toContain("Board.Analysis.Report.WinChanceDesc"));
-  await act(async () => {
-    radios[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  });
-  await vi.waitFor(() => expect(tooltips()).not.toContain("Board.Analysis.Report.WinChanceDesc"));
-  await act(async () => radios[1].blur());
-  await act(async () => radios[1].focus());
-  await vi.waitFor(() => expect(tooltips()).toContain("Board.Analysis.Report.WinChanceDesc"));
-
-  // Focusing the Evaluation (CP) radio while Win chance is focus-open switches to EvaluationDesc and closes WinChanceDesc.
-  await act(async () => radios[0].focus());
-  await vi.waitFor(() => {
-    expect(tooltips()).toContain("Board.Analysis.Report.EvaluationDesc");
-    expect(tooltips()).not.toContain("Board.Analysis.Report.WinChanceDesc");
-  });
-  await act(async () => radios[0].blur());
-  await vi.waitFor(() => expect(tooltips()).not.toContain("Board.Analysis.Report.EvaluationDesc"));
-
-  // Hover-open Evaluation, Escape on window closes it, then mouseleave + new mouseenter re-opens it.
-  await act(async () => {
-    cpLabel.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    cpLabel.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
-  });
-  await vi.waitFor(() => expect(tooltips()).toContain("Board.Analysis.Report.EvaluationDesc"));
-  await act(async () => {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-  });
-  await vi.waitFor(() => expect(tooltips()).not.toContain("Board.Analysis.Report.EvaluationDesc"));
-  await act(async () => {
-    cpLabel.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
-    cpLabel.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
-  });
-  await act(async () => {
-    cpLabel.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    cpLabel.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
-  });
-  await vi.waitFor(() => expect(tooltips()).toContain("Board.Analysis.Report.EvaluationDesc"));
-  await act(async () => {
-    cpLabel.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
-    cpLabel.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
-  });
-});
-
-test("highlightedMovePath highlights an unannotated move in CP and WDL modes and onHoverMove deduplicates and clears", async () => {
+test("highlightedMovePath highlights an unannotated move and onHoverMove deduplicates and clears", async () => {
   const onHoverMove = vi.fn();
   // [0, 0] is "1... e5", which has no NAG annotations.
   await renderChart({ highlightedMovePath: [0, 0], onHoverMove });
@@ -412,17 +266,8 @@ test("highlightedMovePath highlights an unannotated move in CP and WDL modes and
     host.querySelectorAll('[data-point="1... e5"] circle[data-highlighted="true"]'),
   ).toHaveLength(2);
 
-  // Same highlight works in WDL mode.
-  await act(async () => atoms.set(reportTypeAtom, "WDL"));
-  expect(referenceLines().some((line) => line.x === "1... e5")).toBe(true);
-  expect(
-    host.querySelectorAll(
-      '[data-series="White"] [data-point="1... e5"] circle[data-highlighted="true"]',
-    ),
-  ).toHaveLength(2);
-
   // Hover on a non-first point ("1... e5"), repeat same point (deduped), then non-matching label -> null.
-  const e5Point = host.querySelector<HTMLElement>('[data-series="White"] [data-point="1... e5"]')!;
+  const e5Point = host.querySelector<HTMLElement>('[data-series="yValue"] [data-point="1... e5"]')!;
   e5Point.setAttribute("data-hover-label", "1... e5");
   await act(async () => {
     e5Point.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
@@ -480,63 +325,68 @@ function setScores(
   });
 }
 
-function seriesNames() {
-  return [...host.querySelectorAll("[data-series]")].map((area) =>
-    area.getAttribute("data-series"),
-  );
+async function useGermanCatalogue() {
+  const translator = await catalogueI18n("de-DE");
+  i18nMock.language = "de-DE";
+  i18nMock.t = (key, options) => translator.t(key, options);
+  const percent = (value: number) =>
+    new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 1 }).format(value);
+  return { t: (key: string) => translator.t(key), percent };
 }
 
-function seriesValues(name: string) {
-  return [...host.querySelectorAll(`[data-series="${name}"] [data-layer="area"] [data-point]`)].map(
-    (point) => point.getAttribute("data-value"),
-  );
-}
-
-test("a game without engine WDL shows derived winning chances without a draw band or warning", async () => {
-  setScores(cpScore(15), { score: cpScore(100) }, { score: cpScore(-500) });
+test("the tooltip shows the evaluation and the engine's win, draw and loss chances when the move carries them", async () => {
+  const { t, percent } = await useGermanCatalogue();
+  const score: Score = { value: { type: "cp", value: 30 }, wdl: [453, 300, 247] };
+  setScores(score, { score }, { score: cpScore(40) });
   await renderChart();
-  await act(async () => atoms.set(reportTypeAtom, "WDL"));
-  expect(host.querySelector("[data-chart-type]")?.getAttribute("data-chart-type")).toBe("percent");
-  expect(seriesNames()).toEqual(["White", "Black"]);
-  const white = seriesValues("White").map(Number);
-  const black = seriesValues("Black").map(Number);
-  expect(white[0]).toBeCloseTo(59.1, 1);
-  expect(white[1]).toBeCloseTo(13.69, 1);
-  expect(black[0]).toBeCloseTo(100 - white[0], 10);
-  expect(black[1]).toBeCloseTo(100 - white[1], 10);
-  expect(host.textContent).not.toContain("EnableWDL");
-  expect(host.querySelector("[data-tooltip]")?.getAttribute("data-filter-null")).toBe("false");
+  expect(tooltipLines()).toEqual([
+    "1. e4!",
+    `${t("Board.Analysis.Advantage")}: ${formatScore(score.value)}`,
+    `Weiß: ${percent(0.453)}`,
+    `Remis: ${percent(0.3)}`,
+    `Schwarz: ${percent(0.247)}`,
+  ]);
 });
 
-test("full engine WDL keeps three bands even when an unscored move has no numbers", async () => {
+test("without engine numbers the tooltip derives White's and Black's chances from the evaluation", async () => {
+  const { t, percent } = await useGermanCatalogue();
   const wdlScore: Score = { value: { type: "cp", value: 30 }, wdl: [500, 300, 200] };
-  setScores(wdlScore, { score: wdlScore }, { score: null });
+  setScores(wdlScore, { score: wdlScore, engineScore: cpScore(100) }, { score: cpScore(-500) });
   await renderChart();
-  await act(async () => atoms.set(reportTypeAtom, "WDL"));
-  expect(seriesNames()).toEqual(["White", "Draw", "Black"]);
-  expect(seriesValues("Draw")).toEqual(["300", "0"]);
+  // A live engine score without numbers shadows the saved score that has them.
+  const white = getWinChance(100);
+  expect(tooltipLines()).toEqual([
+    "1. e4!",
+    `${t("Board.Analysis.Advantage")}: ${formatScore(cpScore(100).value)}`,
+    `Weiß: ${percent(white / 100)}`,
+    `Schwarz: ${percent((100 - white) / 100)}`,
+  ]);
+  chartMock.tooltipIndex = 1;
+  // A new prop makes the chart render again with the moved tooltip.
+  await renderChart({ highlightedMovePath: [0, 0] });
+  const whiteAfterE5 = getWinChance(-500);
+  expect(tooltipLines().slice(2)).toEqual([
+    `Weiß: ${percent(whiteAfterE5 / 100)}`,
+    `Schwarz: ${percent((100 - whiteAfterE5) / 100)}`,
+  ]);
 });
 
-test("partial engine WDL and a live score without WDL both switch the whole chart to derived", async () => {
-  const wdlScore: Score = { value: { type: "cp", value: 30 }, wdl: [500, 300, 200] };
-  setScores(wdlScore, { score: wdlScore }, { score: cpScore(40) });
+test("a mate score is a decided game and an unanalysed move shows no chances", async () => {
+  setScores(null, { score: { value: { type: "mate", value: 3 }, wdl: null } }, { score: null });
   await renderChart();
-  await act(async () => atoms.set(reportTypeAtom, "WDL"));
-  expect(seriesNames()).toEqual(["White", "Black"]);
-  // The move that carries WDL is converted from its evaluation too, not from its WDL numbers.
-  expect(Number(seriesValues("White")[0])).toBeCloseTo(getWinChance(30), 10);
-
-  // A live engine score without WDL shadows a saved score that has it.
-  setScores(wdlScore, { score: wdlScore, engineScore: cpScore(0) }, { score: wdlScore });
-  await renderChart();
-  expect(seriesNames()).toEqual(["White", "Black"]);
-  expect(seriesValues("White")[0]).toBe("50");
-  expect(Number(seriesValues("White")[1])).toBeCloseTo(getWinChance(30), 10);
+  expect(tooltipLines()).toEqual([
+    "1. e4!",
+    `Board.Analysis.Advantage: ${formatScore({ type: "mate", value: 3 })}`,
+    "Board.Analysis.WDL.White",
+    "Board.Analysis.WDL.Black",
+  ]);
+  chartMock.tooltipIndex = 1;
+  await renderChart({ highlightedMovePath: [0, 0] });
+  expect(tooltipLines()).toEqual(["1... e5", "Board.Analysis.NotAnalysed"]);
 });
 
-test("an unanalysed game is derived: open positions are gaps, a checkmate is decided", async () => {
+test("an unscored checkmate says so and shows no chances", async () => {
   store.getState().makeMove({ payload: "f3" });
-  setScores(null, { score: null, engineScore: undefined }, { score: null, engineScore: undefined });
   // Replace the last move with a real checkmate (fool's mate, White to move) and no score.
   store.setState((state) => {
     const first = state.root.children[0];
@@ -565,40 +415,8 @@ test("an unanalysed game is derived: open positions are gaps, a checkmate is dec
       },
     };
   });
-  await renderChart();
-  await act(async () => atoms.set(reportTypeAtom, "WDL"));
-  expect(seriesNames()).toEqual(["White", "Black"]);
-  expect(seriesValues("White")).toEqual(["null", "null", "0"]);
-  expect(seriesValues("Black")).toEqual(["null", "null", "100"]);
-  // The annotated gap move draws no dot.
-  expect(host.querySelectorAll('[data-point="1. e4!"] circle')).toHaveLength(0);
-
-  // A gap's tooltip still renders and says the move is not analysed.
-  expect(tooltipLines()).toEqual(["1. e4!", "Board.Analysis.NotAnalysed"]);
   chartMock.tooltipIndex = 2;
-  // A new prop makes the chart render again with the moved tooltip.
-  await renderChart({ highlightedMovePath: [0, 0] });
-  // The label follows the substituted FEN's side to move, hence "2...".
-  expect(tooltipLines()).toEqual([
-    "2... f3",
-    "Board.Analysis.WDL.White",
-    "Board.Analysis.WDL.Black",
-  ]);
-});
-
-test("the derived tooltip shows White's and Black's locale-formatted winning chances", async () => {
-  const translator = await catalogueI18n("de-DE");
-  i18nMock.language = "de-DE";
-  i18nMock.t = (key, options) => translator.t(key, options);
-  setScores(cpScore(15), { score: cpScore(100) }, { score: cpScore(-500) });
   await renderChart();
-  await act(async () => atoms.set(reportTypeAtom, "WDL"));
-  const percent = (value: number) =>
-    new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 1 }).format(value);
-  const white = getWinChance(100);
-  expect(tooltipLines()).toEqual([
-    "1. e4!",
-    `Weiß: ${percent(white / 100)}`,
-    `Schwarz: ${percent((100 - white) / 100)}`,
-  ]);
+  // The label follows the substituted FEN's side to move, hence "2...".
+  expect(tooltipLines()).toEqual(["2... f3", "Common.Checkmate"]);
 });

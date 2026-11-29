@@ -51,7 +51,12 @@ import {
 } from "@/state/repertoireIndex";
 import { pickReportEngine, type ReportGoMode, type ReportSettings } from "@/state/reportSettings";
 import { getMainLine, parsePGN } from "@/utils/chess";
-import type { Engine, EngineSettings, LocalEngine } from "@/utils/engines";
+import {
+    type Engine,
+    type EngineSettings,
+    type LocalEngine,
+    withWinDrawLoss,
+} from "@/utils/engines";
 import { deriveReport, REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import type { Session } from "@/utils/session";
@@ -175,7 +180,8 @@ export interface BackgroundReviewerOptions {
 
 /**
  * Normalizes engine UCI options for background review (O7): keeps the engine's own options,
- * forces `Threads` to `1`, and caps `Hash` at `128` MiB.
+ * forces `Threads` to `1`, caps `Hash` at `128` MiB, and switches `UCI_ShowWDL` on
+ * (`withWinDrawLoss`).
  */
 export function buildBackgroundEngineOptions(
     settings: EngineSettings | null | undefined,
@@ -216,7 +222,7 @@ export function buildBackgroundEngineOptions(
     if (!hasHash) {
         result.push({ type: "string", name: "Hash", value: String(BACKGROUND_MAX_HASH_MIB) });
     }
-    return result;
+    return withWinDrawLoss(result);
 }
 
 /**

@@ -799,7 +799,8 @@ test("deriveReport computes evaluations, terminal draw rule, missing count, mark
     const drawDerived = deriveReport(drawPositions, drawNodes);
     expect(drawDerived.evaluations).toEqual([
         { score: score(cp(20)), depth: 12 },
-        { score: score(cp(0)), depth: null },
+        // A finished draw is certain: no win for either side.
+        { score: { value: cp(0), wdl: [0, 1000, 0] }, depth: null },
         { score: null, depth: null },
     ]);
     expect(drawDerived.missingEvaluations).toBe(0);
@@ -861,7 +862,7 @@ test("REVIEW_RULES_VERSION pins every threshold, kind, and missing-evaluation ru
     expect(derived.evaluations.map((entry) => entry.score)).toEqual([
         score(cp(15)),
         null,
-        score(cp(0)),
+        { value: cp(0), wdl: [0, 1000, 0] },
         null,
     ]);
 });

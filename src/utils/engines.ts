@@ -35,6 +35,22 @@ export function setEngineMultiPv(settings: EngineOption[], count: number): Engin
     );
 }
 
+/** The UCI option asking the engine to report win/draw/loss chances with each score. */
+const WIN_DRAW_LOSS_OPTION = "UCI_ShowWDL";
+
+/**
+ * Options for a whole-game review run: the stored options with `UCI_ShowWDL` switched on, so the
+ * saved review carries the draw chance whatever the live-display setting says. Option names are
+ * case-insensitive in UCI. An engine without the option ignores it, as with `UCI_Chess960`.
+ */
+export function withWinDrawLoss(settings: readonly EngineOption[]): EngineOption[] {
+    const lower = WIN_DRAW_LOSS_OPTION.toLowerCase();
+    return [
+        ...settings.filter((option) => option.name.toLowerCase() !== lower),
+        { type: "string", name: WIN_DRAW_LOSS_OPTION, value: "true" },
+    ];
+}
+
 /** Defaults for the settings every local engine entry needs. */
 export function requiredEngineSettingsDefaults(config: EngineConfig): EngineOption[] {
     return config.options

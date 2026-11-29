@@ -12,7 +12,9 @@ import { type GameHeaders, type TreeNode, treeIteratorMainLine } from "./treeRed
 /**
  * Version of the review derivation rules (`judgeReport`, `classifyMistake`, `buildReviewFacts`,
  * `deriveReport`, and time-trouble thresholds). Raise whenever a threshold, kind, or rule that
- * changes a stored review changes.
+ * changes a stored review's marks, facts, mistake kinds or missing count changes. Extra score
+ * detail that old reviews simply lack (the terminal draw's win/draw/loss) does not raise it:
+ * readers fall back when it is absent, and raising it would re-review every stored game.
  */
 export const REVIEW_RULES_VERSION = 1;
 
@@ -44,6 +46,8 @@ const PIECE_VALUES = {
 } as const;
 
 const DRAW_SCORE: ScoreValue = { type: "cp", value: 0 };
+/** A finished draw, as per-mille win/draw/loss: certain. */
+const TERMINAL_DRAW_WDL: [number, number, number] = [0, 1000, 0];
 const CLOCK_EPSILON_SECONDS = 1e-9;
 
 export const MISTAKE_KINDS = [
@@ -341,7 +345,7 @@ export function deriveReport(
         } else if (position.terminal === "draw" && !drawWritten) {
             // Bare kings included: the renderer's chess library may still see legal moves there.
             evaluations.push({
-                score: { value: DRAW_SCORE, wdl: null },
+                score: { value: DRAW_SCORE, wdl: TERMINAL_DRAW_WDL },
                 depth: null,
             });
             drawWritten = true;

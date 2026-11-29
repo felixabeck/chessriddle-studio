@@ -24,6 +24,9 @@ import type { GameAnalysis } from "@/bindings";
 import { parseUci } from "chessops";
 import { createNode, defaultTree } from "@/utils/treeReducer";
 
+/** Every report run asks the engine for win/draw/loss chances. */
+const WIN_DRAW_LOSS_OPTION = { type: "string", name: "UCI_ShowWDL", value: "true" } as const;
+
 const E4_FEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
 
 /** A game of one move, 1.e4, from the standard start. */
@@ -966,7 +969,7 @@ test("a replacement request retains cancellation while the older preparation is 
     "engine-id",
     expect.anything(),
     expect.anything(),
-    [],
+    [WIN_DRAW_LOSS_OPTION],
   );
 });
 
@@ -988,7 +991,7 @@ test("passes the immutable engine id and catches analysis rejection", async () =
     "engine-id",
     { t: "Time", c: 500 },
     expect.objectContaining({ fen: defaultTree().root.fen, moves: ["e2e4"] }),
-    [],
+    [WIN_DRAW_LOSS_OPTION],
   );
   expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("Common.Error", failure);
   expect(mocks.startProgress).not.toHaveBeenCalled();
@@ -1015,7 +1018,7 @@ test("hydrates missing goMode with the default while preserving the selected eng
     "engine-id",
     { t: "Time", c: 500 },
     expect.anything(),
-    [],
+    [WIN_DRAW_LOSS_OPTION],
   );
   expect(JSON.parse(localStorage.getItem("report-settings")!)).toEqual({
     novelty: false,
@@ -1054,7 +1057,7 @@ test("defaults an invalid goMode during hydration instead of crashing render", a
     "engine-id",
     { t: "Time", c: 500 },
     expect.anything(),
-    [],
+    [WIN_DRAW_LOSS_OPTION],
   );
 });
 
@@ -1085,7 +1088,7 @@ test("hydrates an over-limit Time goMode to the default report go mode", async (
     "engine-id",
     { t: "Time", c: 500 },
     expect.anything(),
-    [],
+    [WIN_DRAW_LOSS_OPTION],
   );
 });
 
@@ -1116,7 +1119,7 @@ test("keeps a stored Nodes goMode of 100_000_000", async () => {
     "engine-id",
     { t: "Nodes", c: 100_000_000 },
     expect.anything(),
-    [],
+    [WIN_DRAW_LOSS_OPTION],
   );
 });
 

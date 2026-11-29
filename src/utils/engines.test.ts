@@ -42,6 +42,7 @@ import {
     manifestEngineInstallCard,
     parsePersistedEngineJson,
     type LocalEngine,
+    withWinDrawLoss,
 } from "./engines";
 
 const manifestEntry = {
@@ -518,5 +519,23 @@ describe("boundedGoModeSchema", () => {
         expect(boundedGoModeSchema.safeParse({ t: "Depth", c: 86_400_001 }).success).toBe(false);
         expect(boundedGoModeSchema.safeParse({ t: "Depth", c: 1.5 }).success).toBe(false);
         expect(boundedGoModeSchema.safeParse({ t: "Infinite" }).success).toBe(false);
+    });
+});
+
+describe("withWinDrawLoss", () => {
+    it("switches UCI_ShowWDL on for a review run, replacing any stored value of either case", () => {
+        expect(
+            withWinDrawLoss([
+                { type: "string", name: "Threads", value: "2" },
+                { type: "string", name: "uci_showwdl", value: "false" },
+                { type: "string", name: "UCI_ShowWDL", value: "false" },
+            ]),
+        ).toEqual([
+            { type: "string", name: "Threads", value: "2" },
+            { type: "string", name: "UCI_ShowWDL", value: "true" },
+        ]);
+        expect(withWinDrawLoss([])).toEqual([
+            { type: "string", name: "UCI_ShowWDL", value: "true" },
+        ]);
     });
 });

@@ -898,7 +898,7 @@ test("a stalemate result saves 0.00, judges the last move and counts it", () => 
     playFrom("7k/8/7K/5Q2/8/8/8/8 w - - 0 1", ["Qf7"]);
     runReport([at([500, "f5f6"]), drawn]);
     const { root } = store.getState();
-    expect(root.children[0].score).toEqual({ value: { type: "cp", value: 0 }, wdl: null });
+    expect(root.children[0].score).toEqual({ value: { type: "cp", value: 0 }, wdl: [0, 1000, 0] });
     expect(root.children[0].nags).toEqual([4]);
     expect(getGameStats(root).white.acpl).toBeGreaterThan(0);
 });
@@ -914,7 +914,7 @@ test("a bare-kings result saves 0.00 once and moves played on after it stay unsc
     runReport([at([500, "e1e2"]), drawn, drawn, drawn]);
     const { root } = store.getState();
     const nxd3 = root.children[0];
-    expect(nxd3.score).toEqual({ value: { type: "cp", value: 0 }, wdl: null });
+    expect(nxd3.score).toEqual({ value: { type: "cp", value: 0 }, wdl: [0, 1000, 0] });
     expect(nxd3.nags).toEqual([4]);
     expect(nxd3.children[0].score).toBeNull();
     expect(nxd3.children[0].children[0].score).toBeNull();

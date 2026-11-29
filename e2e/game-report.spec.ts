@@ -292,10 +292,9 @@ test("game report: a run fills the Report tab from the native result", async ({
     await expect(panel.getByText("(1850)")).toBeVisible();
     await expect(panel.getByText("Schwarz")).toBeVisible();
     await expect(panel.getByText("(1810)")).toBeVisible();
-    await expect(panel.getByRole("radio", { name: "Evaluation" })).toBeChecked();
-    await expect(panel.getByText("Evaluation", { exact: true })).toBeVisible();
-    await expect(panel.getByRole("radio", { name: "Win chance" })).toBeAttached();
-    await expect(panel.getByText("Win chance", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Evaluation", exact: true })).toBeVisible();
+    await expect(panel.getByRole("radio", { name: "Evaluation" })).toHaveCount(0);
+    await expect(panel.getByText("Win chance", { exact: true })).toHaveCount(0);
     await expect(panel.getByTestId("report-time-strip")).toBeVisible();
     await expect(panel.getByTestId("report-time-bar")).toHaveCount(7);
     await expect(panel.getByText("Opening: King's Pawn Game")).toBeVisible();
@@ -577,19 +576,22 @@ test("game report: a stored review is offered on open and fills the Report tab w
     await assertAccessible();
 });
 
-/** The stored review with 2...Nc6 never evaluated, so the Win chance chart has a gap there. */
+/**
+ * The stored review with engine win/draw/loss numbers on 1. e4 only, and 2...Nc6 never evaluated,
+ * so the chart has a gap there.
+ */
 function storedAnalysisWithGap() {
     const document = JSON.parse(STORED_ANALYSIS_DOCUMENT);
+    document.derived.evaluations[1].score.wdl = [400, 450, 150];
     document.derived.evaluations[4] = { score: null, depth: null };
     document.derived.missingEvaluations = 1;
     return JSON.stringify(document);
 }
 
-test("game report: the Win chance chart works without engine WDL numbers and leaves a gap for an unevaluated move", async ({
+test("game report: hovering the Evaluation chart shows each side's winning chances, and a gap says it is not analysed", async ({
     page,
     mockScenario,
-}, testInfo) => {
-    const projectName = testInfo.project.name;
+}) => {
     const panel = await openReportTab(page, mockScenario, {
         engine: false,
         storedAnalysisJson: storedAnalysisWithGap(),
@@ -599,56 +601,28 @@ test("game report: the Win chance chart works without engine WDL numbers and lea
         .click();
     await expect(panel.getByTestId("report-provenance")).toBeVisible();
 
-    await panel.getByText("Win chance", { exact: true }).click();
-    await expect(panel.getByRole("radio", { name: "Win chance" })).toBeChecked();
-    await expect(panel.getByText("Enable WDL")).toHaveCount(0);
-    await expect(panel.getByText(/UCI_ShowWDL/)).toHaveCount(0);
-
     const chart = panel.locator(".recharts-wrapper").first();
     await expect(chart).toBeVisible();
-    // White and Black only: without engine numbers there is no draw band.
-    // Mantine draws each series twice; the filled layer is the one painted with a gradient.
-    const bands = chart.locator('path.recharts-area-area[fill^="url("]');
-    await expect(bands).toHaveCount(2);
-    const shapes = await bands.evaluateAll((paths) =>
-        paths.map((path) => {
-            const box = (path as SVGGraphicsElement).getBBox();
-            return {
-                fill: path.getAttribute("fill") ?? "",
-                d: path.getAttribute("d") ?? "",
-                top: box.y,
-                bottom: box.y + box.height,
-            };
-        }),
-    );
-    for (const { d } of shapes) {
-        // One subpath before the unevaluated move and one after it.
-        expect(d.match(/M/g)?.length, `area path ${d}`).toBe(2);
-        expect(d).not.toContain("NaN");
-    }
-    // White's band is painted in the light eval-bar colour from the bottom, Black's dark one
-    // from the top (both reach the top edge at the final mate, where White's chance is 100 %).
-    const [white, black] = shapes;
-    expect(white.fill).toContain("evalbarlight");
-    expect(black.fill).toContain("evalbardark");
-    expect(black.top).toBeLessThanOrEqual(white.top);
-    expect(white.bottom).toBeGreaterThan(black.bottom);
-
-    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
-        await expect(chart).toHaveScreenshot("report-win-chance-gap.png");
-    }
-    // The unevaluated move sits in the middle of the seven plotted moves; its tooltip still shows.
     const box = (await chart.boundingBox())!;
+    // Seven plotted moves span the width; the first is 1. e4 at +0.25 with the engine's numbers.
+    await chart.hover({ position: { x: 4, y: box.height / 2 } });
+    await expect(panel.getByText("Advantage: +0.25", { exact: true })).toBeVisible();
+    await expect(panel.getByText("White: 40%", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Draw: 45%", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Black: 15%", { exact: true })).toBeVisible();
+
+    // 1... e5 at +0.30 has no engine numbers: White's and Black's chances come from the evaluation.
+    await chart.hover({ position: { x: box.width / 6, y: box.height / 2 } });
+    await expect(panel.getByText("Advantage: +0.30", { exact: true })).toBeVisible();
+    await expect(panel.getByText("White: 52.8%", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Black: 47.2%", { exact: true })).toBeVisible();
+    await expect(panel.getByText(/^Draw:/)).toHaveCount(0);
+
+    // The unevaluated move sits in the middle; its tooltip still shows and offers no chances.
     await chart.hover({ position: { x: box.width / 2, y: box.height / 2 } });
     await expect(panel.getByText("2... Nc6", { exact: true })).toBeVisible();
     await expect(panel.getByText("Not analysed", { exact: true })).toBeVisible();
-
-    if (projectName === "game-report-webkit") {
-        await testInfo.attach("win-chance-webkit", {
-            body: await chart.screenshot(),
-            contentType: "image/png",
-        });
-    }
+    await expect(panel.getByText(/^White:/)).toHaveCount(0);
 });
 
 test("game report: a key-moment Note action opens the game note dialog with a prefilled takeaway", async ({

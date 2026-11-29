@@ -354,6 +354,7 @@ test("every O8 explanation appears on both keyboard focus and pointer hover", as
       label: "Board.Analysis.Report.EvalDirectionLabel",
       desc: "Board.Analysis.Report.EvalDirectionDesc",
     },
+    { label: "Board.Analysis.Report.Evaluation", desc: "Board.Analysis.Report.EvaluationDesc" },
   ];
 
   for (const { label, desc } of targets) {
@@ -603,8 +604,6 @@ const phase2To5FiniteKeys = [
   "Board.Analysis.Report.TimeLeft",
   "Board.Analysis.Report.TimeSpent",
   "Board.Analysis.Report.TimeUsage",
-  "Board.Analysis.Report.WinChance",
-  "Board.Analysis.Report.WinChanceDesc",
 ] as const;
 
 test("key moments: selection goes to before-path, previous/next walk filtered rows, filter uses halfMoves, and row/chart highlight each other", async () => {

@@ -184,6 +184,11 @@
   color: var(--mantine-color-dimmed);
 }
 
+/* The Evaluation heading above the report chart keeps its own width in the column. */
+.chartHeading {
+  align-self: flex-start;
+}
+
 /* Time strip (O4). */
 .timeStripWrap {
   min-width: 0;

@@ -34,7 +34,7 @@ import {
   waitForReportOwner,
 } from "@/state/store/tree";
 import { getMainLine, reportRootFingerprint } from "@/utils/chess";
-import type { LocalEngine } from "@/utils/engines";
+import { type LocalEngine, withWinDrawLoss } from "@/utils/engines";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -197,7 +197,7 @@ function ReportModal({
     registerOperation(operationId);
     setInProgress(true);
     closeReportingMode();
-    const engineSettings = normalizeEngineOptions(engine?.settings ?? []);
+    const engineSettings = withWinDrawLoss(normalizeEngineOptions(engine?.settings ?? []));
 
     const operationCurrent = () =>
       isReportOwnerCurrent(tab, ownerEpoch) && store.getState().report.operationId === operationId;

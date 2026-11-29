@@ -41,6 +41,7 @@ import {
 } from "@/utils/gameReview";
 import type { ReportSummary } from "@/utils/treeReducer";
 import classes from "./AnalysisPanel.module.css";
+import { ExplainedLabel } from "./ExplainedLabel";
 import { reportEngineFailure } from "./engineFailure";
 import {
   buildExplainQuestion,
@@ -495,6 +496,13 @@ function ReportPanel() {
                 </Stack>
               ) : (
                 <Stack gap="xs">
+                  <ExplainedLabel
+                    label={t("Board.Analysis.Report.Evaluation")}
+                    explanation={t("Board.Analysis.Report.EvaluationDesc")}
+                    size="xs"
+                    dimmed
+                    className={classes.chartHeading}
+                  />
                   <EvalChart
                     isAnalysing={inProgress}
                     highlightedMovePath={hoveredMomentPath ?? focusedMomentPath}

@@ -518,12 +518,14 @@ describe("BackgroundReviewer (O7)", () => {
             { type: "string", name: "Threads", value: "1" },
             { type: "string", name: "Hash", value: "128" },
             { type: "string", name: "Contempt", value: "10" },
+            { type: "string", name: "UCI_ShowWDL", value: "true" },
         ]);
         expect(
             buildBackgroundEngineOptions([{ type: "string", name: "Hash", value: "64" }]),
         ).toEqual([
             { type: "string", name: "Hash", value: "64" },
             { type: "string", name: "Threads", value: "1" },
+            { type: "string", name: "UCI_ShowWDL", value: "true" },
         ]);
 
         const h = new FakeHarness();
@@ -547,6 +549,7 @@ describe("BackgroundReviewer (O7)", () => {
             { type: "string", name: "Threads", value: "1" },
             { type: "string", name: "Hash", value: "128" },
             { type: "string", name: "Skill Level", value: "20" },
+            { type: "string", name: "UCI_ShowWDL", value: "true" },
         ]);
         expect(h.state.reviewedCount).toBe(1);
         await driver.dispose();
