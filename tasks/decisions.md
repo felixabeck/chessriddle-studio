@@ -16125,3 +16125,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix already counts these four kinds per game, and other users get a default set they can change (MANDATE 3). They are kinds of mistake, not a training method (MANDATE 7). Reversal path: change the default names; existing notebooks keep their own list.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"5623a75512c89da9b81d9ede217fa241d197762fd1af8845a7c4b1e2d145b798","input_sha256":"acf7faa6416a7c8b025482281ad8beeaafd17e2749246e7d891423b0f770870c","kind":"mutation-receipt","operation":"d042dae6aeca151fc5398620e3c0a50c8220158830783f8ff085c6af81e5dc43","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-04"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-05 — How are the principles in focus rated after a game?
+
+* **Question:** Coach step 2b (D4, MANDATE 5): a game note marks whether the principles in focus were kept. Set by hand or computed?
+* **Governs:** -
+* **Chosen:** By hand, three-way per principle: kept, broken, not rated (no mark). A mark keeps the principle's title at the time and outlives the principle. The Principles tab shows "kept in N of M rated games" over the newest ten notes that mark it.
+* **Rejected:** Measuring a principle from clock times or engine values in this step.
+* **Reason:** No rule exists yet that turns clocks or engine values into a verdict on a principle; a later step that defines one can add it. Reversal path: add computed marks beside the manual ones in a later schema step.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d2fd9a67eff7ace8ee58c1410d60c1fd62a50ed096cfb7349381889536791e22","input_sha256":"13730d5e4cec1cfa3b840e2232d4766a8d4fe43ff1aca51f8ec7cba03fc725b4","kind":"mutation-receipt","operation":"666152535a8dd76f8ee2a82e972d9198897363717fcfc0aba3f5c2e242c8fee9","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-05"],"target":"decisions-ledger","v":1} -->
