@@ -845,7 +845,8 @@ function timeControlTagKey(documentId: number | string, headers: GameHeaders): s
   return `${documentId}\0${headers.time_control ?? ""}\0${headers.white_time_control ?? ""}\0${headers.black_time_control ?? ""}`;
 }
 
-function TimeControlField({
+/** The time-control editor of Info, also used by the Photo panel while a sheet is reviewed. */
+export function TimeControlField({
   documentId,
   setHeaders,
   headers,

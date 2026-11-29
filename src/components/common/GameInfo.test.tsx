@@ -703,6 +703,16 @@ test.each([
   },
 );
 
+test("a time control set in Info is not remembered for the next scoresheet", async () => {
+  // Only the Photo panel's review step remembers a pick (scoresheet-time-control-pick).
+  localStorage.setItem("scoresheet-time-control-pick", JSON.stringify("3600+30"));
+  await act(async () => root.render(<Editor />));
+  await pickTimeControlOption("5400+30");
+  expect(store.getState().headers.time_control).toBe("5400+30");
+  expect(localStorage.getItem("scoresheet-time-control-pick")).toBe(JSON.stringify("3600+30"));
+  localStorage.removeItem("scoresheet-time-control-pick");
+});
+
 test("picking None removes time_control", async () => {
   store.getState().setHeaders({ ...defaultTree().headers, time_control: "5400+30" });
   await act(async () => root.render(<Editor />));

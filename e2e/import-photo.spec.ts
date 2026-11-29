@@ -77,6 +77,46 @@ test("import from photo reads stubbed game and opens review tab with Photo panel
     await expect(markBtn).toHaveCount(0);
 });
 
+test("a time control picked in the Photo panel starts the board clocks and is remembered", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: scoresheetPhotoCommands() });
+    await page.goto("/");
+    await importFromPhoto(page);
+
+    const panelTimeControl = page
+        .locator("[data-scoresheet-time-control]")
+        .getByRole("textbox", { name: "Time control", exact: true });
+    await expect(panelTimeControl).toHaveValue("None");
+    await panelTimeControl.click();
+    await page.getByRole("option", { name: "90 min + 30 s per move", exact: true }).click();
+    await expect(panelTimeControl).toHaveValue("90 min + 30 s per move");
+    await page.keyboard.press("Escape");
+
+    // The sheet wrote no times, so after 1. e4 both clocks show the starting time.
+    await page.locator("#bottomRight").getByRole("button", { name: "e4", exact: true }).click();
+    for (const bar of ["above", "below"]) {
+        await expect(
+            page
+                .locator(`[data-board-bar="${bar}"]`)
+                .locator('[class*="whiteClock"], [class*="blackClock"]'),
+        ).toHaveText("1:30:00");
+    }
+    await page.mouse.move(0, 0);
+    await waitForTransitionsSettled(page);
+    await expect(page.locator("[data-scoresheet-time-control]")).toHaveScreenshot(
+        "import-photo-time-control.png",
+    );
+
+    // The pick is remembered for the next sheet without a written time control. (The stubbed lexer
+    // ignores the PGN it gets, so the hand-over into the next game is proven by unit tests.)
+    expect(await page.evaluate(() => localStorage.getItem("scoresheet-time-control-pick"))).toBe(
+        JSON.stringify("5400+30"),
+    );
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
 test("Photo panel overlays work in full-size mode without covering scrollbars", async ({
     page,
     mockScenario,

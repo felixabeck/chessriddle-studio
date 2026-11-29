@@ -1,12 +1,16 @@
 // Load the atoms barrel first so `tabFamilies` initializes before its circular submodules.
 import "./atoms";
+import { atomWithStorage } from "jotai/utils";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { z } from "zod";
 import type { CoachError } from "@/bindings";
 import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { parseTimeControl } from "@/utils/clock";
 import { MAX_SCORESHEET_PHOTOS } from "@/utils/scoresheet";
 import { registerTabDisposer } from "./atoms/tabFamilies";
 import { createNoticeAcceptedAtom } from "./coach";
+import { createZodStorage } from "./utils";
 import { registerScoresheetReviewCleanup } from "./store/tree";
 
 export const MAX_SCORESHEET_PHOTO_TABS = 4;
@@ -386,6 +390,25 @@ export function useResolvedScoresheetPhotos(
  * The connections for which the user accepted the scoresheet photo first-use notice.
  */
 export const scoresheetNoticeAcceptedAtom = createNoticeAcceptedAtom("scoresheet-notice-accepted");
+
+/** Longest stored time-control pick; the same bound the reader puts on a header. */
+const MAX_TIME_CONTROL_PICK_CHARS = 120;
+
+/**
+ * The last time control picked in the Photo panel while reviewing a sheet ("" for none), used for
+ * the next sheet that has none written. A stored value Studio cannot use reads as "".
+ */
+export const scoresheetTimeControlPickAtom = atomWithStorage<string>(
+    "scoresheet-time-control-pick",
+    "",
+    createZodStorage(
+        z
+            .string()
+            .max(MAX_TIME_CONTROL_PICK_CHARS)
+            .refine((pick) => pick === "" || parseTimeControl(pick) !== null),
+        localStorage,
+    ),
+);
 
 type IntakeTranslator = (key: string, options?: Record<string, unknown>) => string;
 

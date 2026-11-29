@@ -11,7 +11,9 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
+import { useSetAtom } from "jotai";
 import { useStore } from "zustand";
+import { TimeControlField } from "@/components/common/GameInfo";
 import IconAction from "@/components/common/IconAction";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { useScoresheetErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
@@ -22,6 +24,7 @@ import {
   clearUnsavedScoresheetPhotos,
   formatScoresheetIntakeCounts,
   formatScoresheetIntakeError,
+  scoresheetTimeControlPickAtom,
   setUnsavedScoresheetPhotos,
   useResolvedScoresheetPhotos,
 } from "@/state/scoresheetPhotos";
@@ -41,6 +44,7 @@ import {
   deriveScoresheetRemaining,
   getMainLineUnsurePaths,
   getNodeAtPath,
+  type GameHeaders,
 } from "@/utils/treeReducer";
 import classes from "./ScoresheetPhotoPanel.module.css";
 
@@ -129,6 +133,16 @@ function ScoresheetPhotoPanel() {
   const clearUnsureMark = useStore(store, (s) => s.clearUnsureMark);
   const continueScoresheet = useStore(store, (s) => s.continueScoresheet);
   const clearScoresheetLayout = useStore(store, (s) => s.clearScoresheetLayout);
+  const documentId = useStore(store, (s) => s.documentId);
+  const setTimeControlPick = useSetAtom(scoresheetTimeControlPickAtom);
+  // A time control set while reviewing is remembered for the next sheet that has none written.
+  const setReviewedTimeControl = useCallback(
+    (next: GameHeaders) => {
+      setHeaders(next);
+      setTimeControlPick(next.time_control ?? "");
+    },
+    [setHeaders, setTimeControlPick],
+  );
 
   const photoIds = useMemo(() => getScoresheetPhotoIds(headers), [headers]);
   const resolved = useResolvedScoresheetPhotos(tabId, photoIds);
@@ -535,6 +549,15 @@ function ScoresheetPhotoPanel() {
               </Button>
             )}
           </Group>
+
+          <div data-scoresheet-time-control>
+            <TimeControlField
+              documentId={documentId}
+              setHeaders={setReviewedTimeControl}
+              headers={headers}
+              readOnly={false}
+            />
+          </div>
 
           {remaining && (
             <div className={classes.stopNotice} data-scoresheet-stop-notice>

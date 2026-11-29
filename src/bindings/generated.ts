@@ -3208,7 +3208,13 @@ export type ScoresheetGame = { headers: ScoresheetHeaders; moves: ScoresheetMove
  * none or any part of it was implausible.
  */
 layout?: ScoresheetLayoutBlock[] | null }
-export type ScoresheetHeaders = { white: string; black: string; event: string; site: string; date: string; round: string; result: string; whiteElo: string; blackElo: string }
+export type ScoresheetHeaders = { white: string; black: string; event: string; site: string; date: string; round: string; result: string; whiteElo: string; blackElo: string; 
+/**
+ * The time control written on the sheet, as the model gave it (asked for PGN TimeControl
+ * form). Only a missing, empty, wrong-typed or over-long value is `None` here; the renderer
+ * checks the form before the value reaches the game.
+ */
+timeControl?: string | null }
 /**
  * One printed column block of the move table, located on one photo. Corners are `[x, y]` in
  * 0..=1000 of that photo's width and height, origin top-left, and outline the block's White

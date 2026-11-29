@@ -32,6 +32,7 @@ import {
   formatScoresheetIntakeCounts,
   formatScoresheetIntakeError,
   scoresheetNoticeAcceptedAtom,
+  scoresheetTimeControlPickAtom,
   setUnsavedScoresheetPhotos,
 } from "@/state/scoresheetPhotos";
 import { requestSettingsNavigation } from "@/state/settingsNavigation";
@@ -95,6 +96,8 @@ function ImportPhotoPane({
   const modelSelection = useAiModelSelection();
   const { chosen } = modelSelection;
   const [noticeAccepted, setNoticeAccepted] = useAtom(scoresheetNoticeAcceptedAtom);
+  // Subscribed, not read once from the store: a subscription loads the stored pick after a restart.
+  const timeControlPick = useAtomValue(scoresheetTimeControlPickAtom);
   const tabs = useAtomValue(tabsAtom);
 
   const [photos, setPhotos] = useState<string[]>([]);
@@ -317,6 +320,7 @@ function ImportPhotoPane({
         tree = await buildScoresheetTree(game, {
           signal: controller.signal,
           photoIds: storedIds ?? undefined,
+          fallbackTimeControl: timeControlPick || undefined,
         });
       } catch (cause) {
         if (!isActiveSubmit()) return;
@@ -380,6 +384,7 @@ function ImportPhotoPane({
     ownerId,
     store,
     t,
+    timeControlPick,
   ]);
 
   const handleReadClick = useCallback(() => {

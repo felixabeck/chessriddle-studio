@@ -119,6 +119,27 @@ describe("scoresheet tree building", () => {
         expect(withClocks).toContain("1. e4 {[%clk 1:26:00]} e5 2. Nf3 {[%clk 1:26:30]} 1-0");
     });
 
+    test("takes the sheet's time control, else the remembered pick, and only usable ones", () => {
+        const withSheet = (timeControl?: string | null) =>
+            sampleGame({ headers: { ...sampleGame().headers, timeControl } });
+        expect(scoresheetGameToPgn(withSheet("5400+30"), "3600+30")).toContain(
+            '[TimeControl "5400+30"]',
+        );
+        expect(scoresheetGameToPgn(withSheet(undefined), "3600+30")).toContain(
+            '[TimeControl "3600+30"]',
+        );
+        expect(scoresheetGameToPgn(withSheet(null), "40/5400+30:1800+30")).toContain(
+            '[TimeControl "40/5400+30:1800+30"]',
+        );
+        // An unusable sheet value falls back to the pick; an unusable pick is dropped.
+        expect(scoresheetGameToPgn(withSheet("90 min + 30 s"), "3600+30")).toContain(
+            '[TimeControl "3600+30"]',
+        );
+        expect(scoresheetGameToPgn(withSheet(undefined), "ninety")).not.toContain("TimeControl");
+        expect(scoresheetGameToPgn(withSheet(undefined))).not.toContain("TimeControl");
+        expect(scoresheetGameToPgn(withSheet(" 5400+30 "))).toContain('[TimeControl "5400+30"]');
+    });
+
     test("completely read game keeps game-end default, marks unsure nodes, sets review state and dirty", async () => {
         const game = sampleGame();
         const controller = new AbortController();

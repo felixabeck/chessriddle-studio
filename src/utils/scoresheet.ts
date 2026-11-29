@@ -3,6 +3,7 @@ import { makeSan, parseSan } from "chessops/san";
 import type { Outcome, ScoresheetGame, ScoresheetMove } from "@/bindings";
 import { headersToPGN, makeClk, parsePGN } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
+import { parseTimeControl } from "@/utils/clock";
 import {
     countMainPly,
     createNode,
@@ -98,8 +99,18 @@ function parseOptionalElo(raw: string): number | undefined {
     return Number.parseInt(raw, 10);
 }
 
-/** Composes PGN text from a native `ScoresheetGame` using `headersToPGN` and numbered SAN moves. */
-export function scoresheetGameToPgn(game: ScoresheetGame): string {
+/** A PGN TimeControl tag value when `raw` is one Studio can use, otherwise nothing. */
+function usableTimeControl(raw: string | null | undefined): string | undefined {
+    const trimmed = raw?.trim();
+    return trimmed && parseTimeControl(trimmed) !== null ? trimmed : undefined;
+}
+
+/**
+ * Composes PGN text from a native `ScoresheetGame` using `headersToPGN` and numbered SAN moves.
+ * The time control is the one read from the sheet when usable, else `fallbackTimeControl` (the
+ * last pick in the Photo panel) when usable, else none.
+ */
+export function scoresheetGameToPgn(game: ScoresheetGame, fallbackTimeControl?: string): string {
     const result = normalizeOutcome(game.headers.result);
     const headerPgn = headersToPGN({
         id: 0,
@@ -113,6 +124,8 @@ export function scoresheetGameToPgn(game: ScoresheetGame): string {
         result,
         white_elo: parseOptionalElo(game.headers.whiteElo),
         black_elo: parseOptionalElo(game.headers.blackElo),
+        time_control:
+            usableTimeControl(game.headers.timeControl) ?? usableTimeControl(fallbackTimeControl),
     });
 
     const movetextParts: string[] = [];
@@ -141,9 +154,14 @@ export function scoresheetGameToPgn(game: ScoresheetGame): string {
  */
 export async function buildScoresheetTree(
     game: ScoresheetGame,
-    options?: { signal?: AbortSignal; photoIds?: readonly string[] },
+    options?: {
+        signal?: AbortSignal;
+        photoIds?: readonly string[];
+        /** Used only when the sheet has no usable time control of its own. */
+        fallbackTimeControl?: string;
+    },
 ): Promise<TreeState> {
-    const pgn = scoresheetGameToPgn(game);
+    const pgn = scoresheetGameToPgn(game, options?.fallbackTimeControl);
     const tree = await parsePGN(pgn, undefined, options);
     if (options?.photoIds) {
         tree.headers = withScoresheetPhotoIds(tree.headers, options.photoIds);

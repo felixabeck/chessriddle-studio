@@ -1,6 +1,7 @@
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { parseUci } from "chessops";
 import { createInstance } from "i18next";
+import { getDefaultStore } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -11,6 +12,7 @@ import {
   getCachedScoresheetPhoto,
   getUnsavedScoresheetPhotos,
   MAX_CACHED_SCORESHEET_PHOTOS,
+  scoresheetTimeControlPickAtom,
   setUnsavedScoresheetPhotos,
 } from "@/state/scoresheetPhotos";
 import { CoachCommandError } from "@/platform/coach";
@@ -77,6 +79,19 @@ vi.mock("@/components/common/IconAction", () => ({
     <button type="button" aria-label={label} aria-pressed={pressed} {...props}>
       {children}
     </button>
+  ),
+}));
+
+// Info's time-control editor is tested with GameInfo; here it only has to show and write headers.
+const panelPick = vi.hoisted(() => ({ next: "3600+30" as string | undefined }));
+vi.mock("@/components/common/GameInfo", () => ({
+  TimeControlField: ({ headers, setHeaders, documentId }: any) => (
+    <button
+      type="button"
+      data-time-control-field={headers.time_control ?? "none"}
+      data-document-id={String(documentId)}
+      onClick={() => setHeaders({ ...headers, time_control: panelPick.next })}
+    />
   ),
 }));
 
@@ -990,3 +1005,44 @@ test.each(Object.entries(catalogues))(
     }
   },
 );
+
+test("while a sheet is reviewed the panel offers its time control and remembers the pick", async () => {
+  getDefaultStore().set(scoresheetTimeControlPickAtom, "");
+  const store = buildReviewStore("tab-1");
+  store.getState().setHeaders({ ...store.getState().headers, time_control: "5400+30" });
+  await renderPanel(store, "tab-1");
+
+  const field = () => host.querySelector<HTMLButtonElement>("[data-time-control-field]");
+  // It shows the game's own time control, for example the one read from the sheet.
+  expect(field()?.getAttribute("data-time-control-field")).toBe("5400+30");
+  expect(field()?.getAttribute("data-document-id")).toBe(String(store.getState().documentId));
+
+  await act(async () => field()!.click());
+  expect(store.getState().headers.time_control).toBe("3600+30");
+  expect(getDefaultStore().get(scoresheetTimeControlPickAtom)).toBe("3600+30");
+  expect(field()?.getAttribute("data-time-control-field")).toBe("3600+30");
+});
+
+test("choosing None while reviewing remembers no time control", async () => {
+  getDefaultStore().set(scoresheetTimeControlPickAtom, "3600+30");
+  const store = buildReviewStore("tab-1");
+  store.getState().setHeaders({ ...store.getState().headers, time_control: "5400+30" });
+  await renderPanel(store, "tab-1");
+  panelPick.next = undefined;
+  try {
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>("[data-time-control-field]")!.click(),
+    );
+  } finally {
+    panelPick.next = "3600+30";
+  }
+  expect(store.getState().headers.time_control).toBeUndefined();
+  expect(getDefaultStore().get(scoresheetTimeControlPickAtom)).toBe("");
+});
+
+test("without an active review the panel shows no time control", async () => {
+  createdTabs.push("tab-2");
+  const store = createTreeStore("tab-2", { ...defaultTree(), dirty: false });
+  await renderPanel(store, "tab-2");
+  expect(host.querySelector("[data-scoresheet-time-control]")).toBeNull();
+});

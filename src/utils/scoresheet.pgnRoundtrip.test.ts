@@ -81,3 +81,38 @@ describe("scoresheet PGN clock round-trip (unmocked parsePGN)", () => {
         });
     });
 });
+
+describe("scoresheet time control round-trip (unmocked parsePGN)", () => {
+    const game = (timeControl?: string): ScoresheetGame => ({
+        headers: {
+            white: "Alice",
+            black: "Bob",
+            event: "Club Open",
+            site: "Berlin",
+            date: "2026.11.29",
+            round: "1",
+            result: "*",
+            whiteElo: "",
+            blackElo: "",
+            timeControl,
+        },
+        moves: [
+            { san: "e4", unsure: false },
+            { san: "e5", unsure: false, clock: 5400 },
+        ],
+        stopped: null,
+    });
+
+    test("a time control read from the sheet reaches the built tree's headers", async () => {
+        const tree = await buildScoresheetTree(game("5400+30"), { fallbackTimeControl: "3600+30" });
+        expect(tree.headers.time_control).toBe("5400+30");
+    });
+
+    test("without one on the sheet the remembered pick reaches the tree, and none stays none", async () => {
+        expect(
+            (await buildScoresheetTree(game(), { fallbackTimeControl: "3600+30" })).headers
+                .time_control,
+        ).toBe("3600+30");
+        expect((await buildScoresheetTree(game())).headers.time_control).toBeUndefined();
+    });
+});

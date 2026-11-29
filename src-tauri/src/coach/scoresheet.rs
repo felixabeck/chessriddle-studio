@@ -60,7 +60,7 @@ Rules:\n\
   \"headers\": {\n\
     \"white\": \"\", \"black\": \"\", \"event\": \"\", \"site\": \"\",\n\
     \"date\": \"YYYY.MM.DD\", \"round\": \"\", \"result\": \"1-0\" | \"0-1\" | \"1/2-1/2\" | \"*\",\n\
-    \"whiteElo\": \"\", \"blackElo\": \"\"\n\
+    \"whiteElo\": \"\", \"blackElo\": \"\", \"timeControl\": \"\"\n\
   },\n\
   \"moves\": [\n\
     { \"n\": 1, \"white\": \"e4\", \"black\": \"e5\", \"whiteClock\": \"\", \"blackClock\": \"\", \"unsure\": [] }\n\
@@ -72,6 +72,7 @@ Rules:\n\
 - Use status \"no_image\" if you cannot see any attached image.\n\
 - Use status \"not_a_scoresheet\" if the photos are not a chess scoresheet.\n\
 - Leave absent header fields as empty strings.\n\
+- \"timeControl\" is the time control written on the sheet, converted to PGN TimeControl form: seconds, then \"+\" and the increment in seconds; a control with a move count is \"moves/seconds+increment\" followed by \":\" and the next period (for example 90 min + 30 s is \"5400+30\", 40 moves in 90 min then 30 min, + 30 s per move is \"40/5400+30:1800+30\"). Leave it empty if no time control is written on the sheet; never guess one from the clock times.\n\
 - In each row, \"n\" is the 1-based move number, \"white\" and \"black\" are the SAN moves, \"whiteClock\" and \"blackClock\" are optional remaining clock times written next to the move, exactly as written (e.g. \"86\" or \"1:26\"; empty if none), and \"unsure\" lists any of \"white\" or \"black\" that you could not read with confidence.\n\
 - Put \"?\" for any cell on the sheet that is unreadable.\n\
 - \"layout\" says where the move table is printed: one entry per column block of moves on each photo. A block has a move-number column, a White column and a Black column; the next block continues the numbering. \"page\" is the 1-based photo number, \"firstMove\" the move number printed on the block's first row, \"rows\" its number of move rows. The four corners outline the block's White and Black columns together, without the move-number column, from the top of its first row to the bottom of its last row, as [x, y] from 0 to 1000 of the photo's width and height, origin top-left. Include empty blocks. Leave \"layout\" out if you cannot locate the move table.";
@@ -105,6 +106,12 @@ pub(crate) struct ScoresheetHeaders {
     pub result: String,
     pub white_elo: String,
     pub black_elo: String,
+    /// The time control written on the sheet, as the model gave it (asked for PGN TimeControl
+    /// form). Only a missing, empty, wrong-typed or over-long value is `None` here; the renderer
+    /// checks the form before the value reaches the game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub time_control: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -341,6 +348,7 @@ fn parse_headers(value: Option<&Value>) -> Option<ScoresheetHeaders> {
     let result = clean_result(&parse_header_field(map, "result")?);
     let white_elo = clean_elo(&parse_header_field(map, "whiteElo")?);
     let black_elo = clean_elo(&parse_header_field(map, "blackElo")?);
+    let time_control = parse_time_control_header(map);
     Some(ScoresheetHeaders {
         white,
         black,
@@ -351,7 +359,16 @@ fn parse_headers(value: Option<&Value>) -> Option<ScoresheetHeaders> {
         result,
         white_elo,
         black_elo,
+        time_control,
     })
+}
+
+/// The optional `timeControl` header. Unlike the other headers it fails open: a missing, empty,
+/// wrong-typed or over-long value is `None` and never rejects the reply, because a game without a
+/// time control is still the whole game.
+fn parse_time_control_header(headers: &serde_json::Map<String, Value>) -> Option<String> {
+    let cleaned = clean_header_value(&parse_header_field(headers, "timeControl")?);
+    (!cleaned.is_empty()).then_some(cleaned)
 }
 
 fn parse_leading_clock_part(part: &str) -> Option<u32> {
@@ -1104,6 +1121,52 @@ mod tests {
         assert_eq!(parsed.headers.date, "");
         assert_eq!(parsed.headers.result, "*");
         assert_eq!(parsed.headers.white_elo, "");
+    }
+
+    #[test]
+    fn time_control_header_is_kept_cleaned_and_fails_open() {
+        let parse_time_control = |value: Value| {
+            let reply = json!({
+                "status": "ok",
+                "headers": { "white": "A", "timeControl": value },
+                "moves": [{"n": 1, "white": "e4"}]
+            })
+            .to_string();
+            let parsed =
+                parse_reply(&reply, true).expect("a bad time control never rejects the reply");
+            assert_eq!(parsed.headers.white, "A");
+            parsed.headers.time_control
+        };
+        assert_eq!(
+            parse_time_control(json!("5400+30")),
+            Some("5400+30".to_owned())
+        );
+        assert_eq!(
+            parse_time_control(json!(" 40/5400+30:1800+30\n")),
+            Some("40/5400+30:1800+30".to_owned())
+        );
+        assert_eq!(parse_time_control(json!("")), None);
+        assert_eq!(parse_time_control(Value::Null), None);
+        assert_eq!(parse_time_control(json!(5400)), Some("5400".to_owned()));
+        assert_eq!(parse_time_control(json!({"base": 90})), None);
+        assert_eq!(parse_time_control(json!(["5400+30"])), None);
+        assert_eq!(parse_time_control(json!(true)), None);
+        assert_eq!(
+            parse_time_control(json!("9".repeat(MAX_HEADER_CHARS + 1))),
+            None
+        );
+
+        let missing = json!({
+            "status": "ok",
+            "headers": { "white": "A" },
+            "moves": [{"n": 1, "white": "e4"}]
+        })
+        .to_string();
+        assert_eq!(
+            parse_reply(&missing, true).unwrap().headers.time_control,
+            None
+        );
+        assert!(SYSTEM_PROMPT.contains("\"timeControl\""));
     }
 
     #[tokio::test]

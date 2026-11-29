@@ -592,6 +592,40 @@ test("first-use notice blocks sending until accepted, then reads, builds tree, s
   expect(onClose).toHaveBeenCalledOnce();
 });
 
+test("a reading uses the time control remembered from the Photo panel, loaded from storage", async () => {
+  // Stored by an earlier session; the pane has to load it without a Photo panel ever mounting.
+  localStorage.setItem("scoresheet-time-control-pick", JSON.stringify("40/5400+30:1800+30"));
+  const openImportedGame = vi.fn(() => ({ kind: "committed" as const, id: "pick-tab-1" }));
+  await renderPane({ hasConnection: true, openImportedGame, noticeAccepted: [CONNECTION.handle] });
+
+  await addOnePhoto();
+  mocks.scoresheetRead.mockResolvedValueOnce(SAMPLE_GAME);
+  await act(async () => {
+    buttonByText("Scoresheet.Read.Button").click();
+  });
+
+  expect(mocks.buildScoresheetTree).toHaveBeenCalledWith(
+    SAMPLE_GAME,
+    expect.objectContaining({ fallbackTimeControl: "40/5400+30:1800+30" }),
+  );
+});
+
+test("without a remembered pick a reading passes no time control", async () => {
+  const openImportedGame = vi.fn(() => ({ kind: "committed" as const, id: "no-pick-tab-1" }));
+  await renderPane({ hasConnection: true, openImportedGame, noticeAccepted: [CONNECTION.handle] });
+
+  await addOnePhoto();
+  mocks.scoresheetRead.mockResolvedValueOnce(SAMPLE_GAME);
+  await act(async () => {
+    buttonByText("Scoresheet.Read.Button").click();
+  });
+
+  expect(mocks.buildScoresheetTree).toHaveBeenCalledWith(
+    SAMPLE_GAME,
+    expect.objectContaining({ fallbackTimeControl: undefined }),
+  );
+});
+
 test("when storing photos fails after reading, opens tab without photoIds, keeps photos tab-scoped, and records store error", async () => {
   const onClose = vi.fn();
   const openImportedGame = vi.fn(() => ({ kind: "committed" as const, id: "fallback-tab-1" }));
