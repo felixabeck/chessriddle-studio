@@ -139,6 +139,7 @@ vi.mock("@/state/atoms", async () => {
     updateTabById: vi.fn(),
     canAddTakeawayForMove,
     activeUserReportsAtom: atom(0),
+    showKeyMomentInaccuraciesAtom: atom(true),
     moveNotationTypeAtom: atom("english"),
     reportModalOpenFamily: () => mocks.reportModalOpenAtom,
     matchesReviewFocus: () => false,
@@ -277,6 +278,20 @@ vi.mock("@mantine/core", () => ({
   ),
   Select: () => <select />,
   Stack: box("div"),
+  Switch: ({
+    checked,
+    label,
+    onChange,
+  }: {
+    checked?: boolean;
+    label?: React.ReactNode;
+    onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  }) => (
+    <label>
+      <input type="checkbox" role="switch" checked={checked} onChange={onChange} />
+      {label}
+    </label>
+  ),
   Table: Object.assign(box("table"), {
     Thead: box("thead"),
     Tbody: box("tbody"),

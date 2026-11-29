@@ -38,11 +38,13 @@ import type { BoundedGoMode } from "@/utils/engines";
 import {
     deriveReport,
     type DerivedReport,
+    getReportMarkState,
     isGameAnnotatedByPlayer,
-    isReportOwnedMark,
     MAX_GENERATED_ANALYSIS_VARIATION_PLIES,
     moveQualityNagCodes,
     playUciLine,
+    recordPlayerMarkEdit,
+    recordReportMarkWrite,
     type ReviewJudgementEntry,
 } from "@/utils/gameReview";
 import { playSound } from "@/utils/sound";
@@ -1098,8 +1100,8 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     const node = getNodeAtPath(state.root, state.position);
                     if (node) {
                         // The user set, changed or removed the move-quality mark: from now on it
-                        // is theirs (or gone), whatever a report wrote there before.
-                        if (isBasicAnnotation(payload)) delete node.reportMark;
+                        // is theirs (or gone), and a mark a report wrote becomes an override.
+                        if (isBasicAnnotation(payload)) recordPlayerMarkEdit(node);
                         if (node.nags.some((code) => nagGlyph(code) === payload)) {
                             node.nags = node.nags.filter((code) => nagGlyph(code) !== payload);
                         } else {
@@ -1972,13 +1974,16 @@ export type ApplyDerivedReportRequest = {
 };
 
 /**
- * Writes a report's move-quality marks on the main line, never on the root (index 0).
+ * Writes a report's move-quality marks on the main line, never on the root (index 0), following
+ * `getReportMarkState`:
  *
- * A mark an earlier report wrote is recognised by `reportMark` still naming the move's one
- * move-quality mark (`isReportOwnedMark`). It belongs to the report, so every mode replaces it
- * (or removes it when this report has no mark for the move, or writes none at all). Any other
- * move-quality mark is the user's: `all` replaces it, `unmarked` and `none` leave the move's
- * marks exactly as they are.
+ * - `"report"` (an earlier report's mark still stands): every mode replaces it, or removes it when
+ *   this report has no mark for the move or writes none at all.
+ * - `"changed"` / `"removed"` (the player changed or removed an earlier report's mark): `all`
+ *   writes this report's mark and ends the override; `unmarked` and `none` leave the move as the
+ *   player left it and keep the override.
+ * - `null` with a move-quality mark (the player's own): `all` replaces it, `unmarked` and `none`
+ *   leave the move's marks exactly as they are.
  */
 function writeReportMarks(
     mainline: readonly ListNode[],
@@ -1988,11 +1993,14 @@ function writeReportMarks(
     mainline.forEach(({ node }, index) => {
         if (index === 0) return;
         const present = moveQualityNagCodes(node.nags);
-        const fromReport = isReportOwnedMark(node);
-        if (present.length > 0 && !fromReport && mode !== "all") {
-            // The user's mark stays. A marker left behind by an edit outside `setAnnotation` goes.
-            delete node.reportMark;
-            return;
+        const markState = getReportMarkState(node);
+        if (mode !== "all" && markState !== "report") {
+            if (markState === "changed" || markState === "removed") return;
+            if (present.length > 0) {
+                // The user's mark stays. A marker left behind by an edit outside `setAnnotation` goes.
+                delete node.reportMark;
+                return;
+            }
         }
         const mark = mode === "none" ? null : marks[index];
         const code = mark ? ANNOTATION_INFO[mark].nag : undefined;
@@ -2000,8 +2008,7 @@ function writeReportMarks(
             const kept = node.nags.filter((nag) => !present.includes(nag));
             node.nags = code === undefined ? kept : [...kept, code];
         }
-        if (code === undefined) delete node.reportMark;
-        else node.reportMark = code;
+        recordReportMarkWrite(node, code);
     });
 }
 

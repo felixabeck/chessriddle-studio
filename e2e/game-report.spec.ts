@@ -825,3 +825,105 @@ test("game report: differing player marks and an opponent blunder show both judg
     await capture("review-key-moments-dual-none");
     await assertAccessible();
 });
+
+const KEY_MOMENTS_HEAD_SNAPSHOT_PROJECTS = new Set([
+    "game-report",
+    "game-report-dark",
+    "game-report-dim",
+    "game-report-320",
+]);
+
+test("game report: the Inaccuracies switch in the Key moments head hides inaccuracy-only rows and only the list", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const projectName = test.info().project.name;
+    // The stored review marks 2. Qh5?! (an inaccuracy) and 3... Nf6??.
+    const panel = await openReportTab(page, mockScenario, {
+        engine: false,
+        storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
+        reportMarks: "unmarked",
+    });
+    await panel
+        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
+        .click();
+    const moments = panel.getByTestId("report-key-moment");
+    await expect(moments).toHaveCount(2);
+    await page.mouse.move(0, 0);
+
+    const toggle = panel.getByRole("switch", { name: "Inaccuracies (?!)", exact: true });
+    await expect(toggle).toBeChecked();
+    const head = panel.locator('[class*="keyMomentsToolbar"]');
+    await head.scrollIntoViewIfNeeded();
+    if (KEY_MOMENTS_HEAD_SNAPSHOT_PROJECTS.has(projectName)) {
+        await expect(head).toHaveScreenshot("report-key-moments-head-on.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+
+    await toggle.click({ force: true });
+    await expect(toggle).not.toBeChecked();
+    await expect(moments).toHaveCount(1);
+    await expect(moments.nth(0)).toContainText("3... ♘f6??");
+    // The notation and the counts keep the inaccuracy.
+    await expect(
+        page.locator("[data-notation-rows]").getByRole("button", { name: /^[Q♕]h5\?!$/ }),
+    ).toBeVisible();
+    await assertEngineScoreboardCounts(panel);
+    await assertReportHasNoHorizontalOverflow(panel);
+    await page.mouse.move(0, 0);
+    if (KEY_MOMENTS_HEAD_SNAPSHOT_PROJECTS.has(projectName)) {
+        await expect(head).toHaveScreenshot("report-key-moments-head-off.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+    expect(await page.evaluate(() => localStorage.getItem("key-moments-inaccuracies"))).toBe(
+        "false",
+    );
+    await assertAccessible();
+});
+
+test("game report: changing and then removing a review mark in the notation updates the Key moments", async ({
+    page,
+    mockScenario,
+}) => {
+    // The stored review marks 2. Qh5?! and 3... Nf6??; with "Only moves I have not marked" both
+    // marks are written into the notation as the review's.
+    const panel = await openReportTab(page, mockScenario, {
+        engine: false,
+        storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
+        reportMarks: "unmarked",
+    });
+    await panel
+        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
+        .click();
+    const moments = panel.getByTestId("report-key-moment");
+    await expect(moments).toHaveCount(2);
+    await page.mouse.move(0, 0);
+    const keyMomentsSection = panel.getByRole("list", { name: "Key moments" }).locator("..");
+    const shot = async (name: string) => {
+        await keyMomentsSection.scrollIntoViewIfNeeded();
+        await keyMomentsSection.screenshot({ path: test.info().outputPath(`${name}.png`) });
+    };
+    await shot("report-key-moments-flow-before");
+
+    const notation = page.locator("[data-notation-rows]");
+    // Case B: the player changes the review's ?? to ? ("5" toggles the mistake mark,
+    // ANNOTATION_MISTAKE); the row stays and shows both marks.
+    await notation.getByRole("button", { name: /^[N♘]f6\?\?$/ }).click();
+    await page.keyboard.press("5");
+    await expect(notation.getByRole("button", { name: /^[N♘]f6\?$/ })).toBeVisible();
+    await expect(moments).toHaveCount(2);
+    await assertDualJudgement(moments.nth(1), { you: "?", engine: "??" });
+    await page.mouse.move(0, 0);
+    await shot("report-key-moments-flow-changed");
+
+    // Case C: the player removes the mark; the move is no longer a key moment.
+    await page.keyboard.press("5");
+    await expect(notation.getByRole("button", { name: /^[N♘]f6$/ })).toBeVisible();
+    await expect(moments).toHaveCount(1);
+    await expect(moments.nth(0)).toContainText("2. ♕h5");
+    await page.mouse.move(0, 0);
+    await shot("report-key-moments-flow-removed");
+});

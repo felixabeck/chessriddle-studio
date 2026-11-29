@@ -46,6 +46,17 @@ export const showClockTimesAtom = atomWithStorage<boolean>(
     createPreferenceStorage(true),
 );
 
+/**
+ * Whether the game review's Key moments list shows moves that are key moments only through an
+ * inaccuracy (`?!`): the Inaccuracies switch in the list's head, on unless switched off. An
+ * unreadable stored value reads as on.
+ */
+export const showKeyMomentInaccuraciesAtom = atomWithStorage<boolean>(
+    "key-moments-inaccuracies",
+    true,
+    createPreferenceStorage(true),
+);
+
 export const fontSizeAtom = atomWithStorage(
     "font-size",
     FONT_SCALE_DEFAULT,

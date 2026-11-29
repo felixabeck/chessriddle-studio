@@ -4,7 +4,7 @@ import type { ReportMarksMode } from "@/state/reportSettings";
 import { lex } from "@/state/tests/lexPgn";
 import { type Annotation, ANNOTATION_INFO, type BasicAnnotation } from "@/utils/annotation";
 import { getMainLine, getPGN, parsePGN, reportRootFingerprint } from "@/utils/chess";
-import type { DerivedReport } from "@/utils/gameReview";
+import { type DerivedReport, getReportMarkState } from "@/utils/gameReview";
 import { treeIterator, treeIteratorMainLine } from "@/utils/treeReducer";
 
 const mocks = vi.hoisted(() => ({ lexPgn: vi.fn() }));
@@ -65,6 +65,8 @@ const mainlineNags = (store: Store) =>
     Array.from(treeIteratorMainLine(store.getState().root), ({ node }) => node.nags);
 const mainlineReportMarks = (store: Store) =>
     Array.from(treeIteratorMainLine(store.getState().root), ({ node }) => node.reportMark);
+const mainlineMarkStates = (store: Store) =>
+    Array.from(treeIteratorMainLine(store.getState().root), ({ node }) => getReportMarkState(node));
 
 beforeEach(() => {
     mocks.lexPgn.mockReset().mockImplementation(async (pgn: string) => lex(pgn));
@@ -237,17 +239,18 @@ describe("a user edit of a mark the review wrote", () => {
         expect(mainlineReportMarks(store)[3]).toBeUndefined();
     });
 
-    test("removing it leaves the move unmarked, so a later review may mark it again", () => {
+    test("removing it leaves the move unmarked and remembers the removal", () => {
         const store = mixedGame("marks-user-removes");
         showStoredReview(store, REVIEW, "unmarked");
         // Choosing the mark that is already there removes it.
         userMarks(store, [0, 0, 0], "?");
         expect(mainlineNags(store)[3]).toEqual([]);
         expect(mainlineReportMarks(store)[3]).toBeUndefined();
+        expect(mainlineMarkStates(store)[3]).toBe("removed");
 
         showStoredReview(store, [null, "??", null, "??", "!"], "unmarked");
-        expect(mainlineNags(store)[3]).toEqual([nag("??")]);
-        expect(mainlineReportMarks(store)[3]).toBe(nag("??"));
+        expect(mainlineNags(store)[3]).toEqual([]);
+        expect(mainlineMarkStates(store)[3]).toBe("removed");
     });
 
     test("removing it and setting the same mark again makes it the user's", () => {
@@ -257,6 +260,8 @@ describe("a user edit of a mark the review wrote", () => {
         userMarks(store, [0, 0, 0], "?");
         expect(mainlineNags(store)[3]).toEqual([nag("?")]);
         expect(mainlineReportMarks(store)[3]).toBeUndefined();
+        // Case F: a mark set after a removal is a change of the review's mark (case B).
+        expect(mainlineMarkStates(store)[3]).toBe("changed");
 
         showStoredReview(store, [null, "??", null, "??", "!"], "unmarked");
         expect(mainlineNags(store)[3]).toEqual([nag("?")]);
@@ -286,6 +291,97 @@ describe("a user edit of a mark the review wrote", () => {
         showStoredReview(store, [null, "??", null, "??", "!"], "unmarked");
         expect(mainlineNags(store)[3]).toEqual([nag("!!")]);
         expect(mainlineReportMarks(store)[3]).toBeUndefined();
+    });
+});
+
+/**
+ * 1.e4 e5 2.Nf3 Nc6 without marks of the user's, reviewed with `?` on 2.Nf3 and `!` on 2...Nc6;
+ * then the user changes 2.Nf3's `?` to `!?` (case B) and removes 2...Nc6's `!` (case C).
+ */
+function overriddenGame(tab: string) {
+    const store = makeStore(tab, ["e4", "e5", "Nf3", "Nc6"]);
+    showStoredReview(store, [null, null, null, "?", "!"], "unmarked");
+    userMarks(store, [0, 0, 0], "!?");
+    userMarks(store, [0, 0, 0, 0], "!");
+    expect(mainlineMarkStates(store)).toEqual([null, null, null, "changed", "removed"]);
+    return store;
+}
+const SECOND_REVIEW: Marks = [null, "!", null, "??", "?"];
+
+describe("a later review after the user changed or removed the review's marks", () => {
+    test("only moves I have not marked: neither move gets a mark again, the overrides stay", () => {
+        const store = overriddenGame("override-unmarked");
+        showStoredReview(store, SECOND_REVIEW, "unmarked");
+        expect(mainlineNags(store)).toEqual([[], [nag("!")], [], [nag("!?")], []]);
+        expect(mainlineMarkStates(store)).toEqual([null, "report", null, "changed", "removed"]);
+    });
+
+    test("only in games I have not annotated: a removed mark makes the game annotated, so nothing is written", () => {
+        const store = overriddenGame("override-unannotated");
+        showStoredReview(store, SECOND_REVIEW, "unannotated");
+        expect(mainlineNags(store)).toEqual([[], [], [], [nag("!?")], []]);
+        expect(mainlineMarkStates(store)).toEqual([null, null, null, "changed", "removed"]);
+    });
+
+    test("only in games I have not annotated: a game whose only edit is a removed mark is annotated", () => {
+        const store = makeStore("override-unannotated-removed-only", ["e4", "e5", "Nf3"]);
+        showStoredReview(store, [null, null, null, "?"], "unmarked");
+        userMarks(store, [0, 0, 0], "?");
+        showStoredReview(store, [null, "??", null, "?"], "unannotated");
+        expect(mainlineNags(store)).toEqual([[], [], [], []]);
+        expect(mainlineMarkStates(store)[3]).toBe("removed");
+    });
+
+    test("all moves: the review writes every mark again and the overrides end", () => {
+        const store = overriddenGame("override-all");
+        showStoredReview(store, SECOND_REVIEW, "all");
+        expect(mainlineNags(store)).toEqual([[], [nag("!")], [], [nag("??")], [nag("?")]]);
+        expect(mainlineMarkStates(store)).toEqual([null, "report", null, "report", "report"]);
+        expect(
+            store.getState().root.children[0].children[0].children[0].reportMarkOverridden,
+        ).toBeUndefined();
+    });
+
+    test("none: nothing is written and the overrides stay", () => {
+        const store = overriddenGame("override-none");
+        showStoredReview(store, SECOND_REVIEW, "none");
+        expect(mainlineNags(store)).toEqual([[], [], [], [nag("!?")], []]);
+        expect(mainlineMarkStates(store)).toEqual([null, null, null, "changed", "removed"]);
+    });
+
+    test("undo of the removal gives the mark back to the review, redo removes it again", () => {
+        const store = overriddenGame("override-undo");
+        store.getState().undo();
+        expect(mainlineNags(store)[4]).toEqual([nag("!")]);
+        expect(mainlineMarkStates(store)[4]).toBe("report");
+        store.getState().redo();
+        expect(mainlineNags(store)[4]).toEqual([]);
+        expect(mainlineMarkStates(store)[4]).toBe("removed");
+    });
+
+    test("saved and reopened, the PGN forgets the removal and the change", async () => {
+        const store = overriddenGame("override-saved");
+        const { root, headers } = store.getState();
+        const pgn = getPGN(root, {
+            headers,
+            comments: true,
+            extraMarkups: true,
+            glyphs: true,
+            variations: true,
+        });
+        const reopened = await parsePGN(pgn);
+        const states = Array.from(treeIterator(reopened.root), ({ node }) =>
+            getReportMarkState(node),
+        );
+        expect(states.every((state) => state === null)).toBe(true);
+        // The player's changed mark is in the file; the removed one is gone.
+        expect(Array.from(treeIteratorMainLine(reopened.root), ({ node }) => node.nags)).toEqual([
+            [],
+            [],
+            [],
+            [nag("!?")],
+            [],
+        ]);
     });
 });
 

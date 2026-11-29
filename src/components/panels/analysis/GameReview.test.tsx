@@ -27,6 +27,7 @@ import {
   tabFamily,
   tabsAtom,
   moveNotationTypeAtom,
+  showKeyMomentInaccuraciesAtom,
 } from "@/state/atoms";
 import {
   assistantAvailableAtom,
@@ -34,7 +35,7 @@ import {
   refreshAssistantAvailabilityAtom,
 } from "@/state/coachAvailability";
 import type { RepertoireSnapshot } from "@/state/repertoireIndex";
-import type { MomentAnnotation } from "@/utils/annotation";
+import { ANNOTATION_INFO, type MomentAnnotation } from "@/utils/annotation";
 import {
   type AnnotationCounts,
   type GameStats,
@@ -77,6 +78,7 @@ const mocks = vi.hoisted(() => ({
     }
     if ("better" in options) return `${key}:${String(options.better)}`;
     if ("move" in options) return `${key}:${String(options.move)}`;
+    if ("count" in options) return `${key}:${String(options.count)}`;
     return key;
   },
   cancelAnalysis: vi.fn(),
@@ -651,6 +653,7 @@ const phase2To5FiniteKeys = [
   "Board.Analysis.Report.MistakeKind.MissesWin",
   "Board.Analysis.Report.NextMoment",
   "Board.Analysis.Report.NoMark",
+  "Board.Analysis.Report.NoMomentsAllOverridden",
   "Board.Analysis.Report.NoMomentsForSide",
   "Board.Analysis.Report.NoMomentsNoneFound",
   "Board.Analysis.Report.NoMomentsNoReview",
@@ -1465,6 +1468,7 @@ test("O7 buildExplainQuestion handles missing mistakeKind, empty betterLine, mis
     betterChildPath: null,
     isTurningPoint: false,
     inTimeTrouble: false,
+    onlyThroughInaccuracy: false,
   };
 
   // No mistakeKind, empty betterLine, missing before/after evals -> Played + Ask + "–" placeholders.
@@ -2028,6 +2032,7 @@ test("F4: buildExplainQuestion selects the four new variants in fixed order when
     betterChildPath: null,
     isTurningPoint: false,
     inTimeTrouble: false,
+    onlyThroughInaccuracy: false,
   };
 
   // (1) Opponent row whose engine's mark is ? or ?? (whatever the player's mark).
@@ -2359,4 +2364,188 @@ test("F5: clicking a Scoreboard count with two engine marks of the same type for
 
   await act(async () => whiteMistakeBtn.click());
   expect(store.getState().position).toEqual([0]);
+});
+
+/** Applies a stored review with `marks` (index 0 is the root) through the real store path. */
+function applyReviewMarks(marks: DerivedReport["marks"], mode: "unmarked" | "all" = "unmarked") {
+  const state = store.getState();
+  return state.applyStoredReview(
+    {
+      evaluations: marks.map((_, index) => ({ score: cp(index % 2 ? -10 : 10), depth: 18 })),
+      marks,
+      facts: [],
+      missingEvaluations: 0,
+    },
+    {
+      fingerprint: reportRootFingerprint(state.root.fen, getMainLine(state.root)),
+      engine: "Stockfish 17",
+      goMode: { t: "Time", c: 500 },
+      marks: mode,
+      createdAt: Date.UTC(2026, 10, 29),
+    },
+  );
+}
+
+const keyMomentRows = () =>
+  [...host.querySelectorAll<HTMLLIElement>('[data-testid="report-key-moment"]')].map(
+    // The move's SAN (rows of a game with the player's marks show the marks as "You … Engine …").
+    (row) => row.querySelector('[class*="keyMomentMove"]')?.textContent ?? "",
+  );
+
+async function setMark(path: number[], mark: "?" | "??" | "?!" | "!?") {
+  await act(async () => {
+    store.getState().goToMove(path);
+    store.getState().setAnnotation(mark);
+  });
+}
+
+async function toggleInaccuracies() {
+  const input = host.querySelector<HTMLInputElement>(
+    'input[data-testid="report-key-moments-inaccuracies"]',
+  );
+  expect(input).not.toBeNull();
+  await act(async () => input!.click());
+}
+
+test("changing or removing a review mark makes the player's mark decide, and a later review leaves the removed mark out", async () => {
+  atoms.set(showKeyMomentInaccuraciesAtom, true);
+  store.getState().makeMoves({
+    payload: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3"],
+    mainline: true,
+  });
+  // The player's own marks before the review: ?! on 3...Bc5 (the review finds nothing there) and
+  // ?! on 4.c3 (the review calls it ??, case D).
+  await setMark([0, 0, 0, 0, 0, 0], "?!");
+  await setMark([0, 0, 0, 0, 0, 0, 0], "?!");
+  const REVIEW: DerivedReport["marks"] = [null, "?!", "??", "?", "!?", "?!", null, "??"];
+  expect(applyReviewMarks(REVIEW)).toBe(true);
+  await renderReport();
+
+  // `!?` (2...Nc6) makes no key moment.
+  expect(keyMomentRows()).toEqual(["e4", "e5", "Nf3", "Bc4", "Bc5", "c3"]);
+
+  // Case B: 2.Nf3's ? becomes the player's !?, which makes no key moment. Case C: 1...e5's ?? is removed.
+  await setMark([0, 0, 0], "!?");
+  await setMark([0, 0], "??");
+  expect(keyMomentRows()).toEqual(["e4", "Bc4", "Bc5", "c3"]);
+
+  // The review runs again with "Only moves I did not mark": 1...e5 stays unmarked.
+  await act(async () => {
+    expect(applyReviewMarks(REVIEW)).toBe(true);
+  });
+  expect(store.getState().root.children[0].children[0].nags).toEqual([]);
+  expect(store.getState().root.children[0].children[0].children[0].nags).toEqual([
+    ANNOTATION_INFO["!?"].nag,
+  ]);
+  // Black's `!?` (2...Nc6) still counts in the scoreboard.
+  const interestingRow = [...host.querySelectorAll("tr")].find((row) =>
+    row.textContent?.includes("Annotate.Interesting"),
+  );
+  expect(
+    interestingRow?.querySelector('button[aria-label="Board.Analysis.NextAnnotationByBlack"]')
+      ?.textContent,
+  ).toBe("1");
+  // The review still writes `!?` (2...Nc6) into the notation; it only makes no key moment.
+  expect(store.getState().root.children[0].children[0].children[0].children[0].nags).toEqual([
+    ANNOTATION_INFO["!?"].nag,
+  ]);
+  expect(keyMomentRows()).toEqual(["e4", "Bc4", "Bc5", "c3"]);
+  const chartMarks = new Map(mocks.chartProps?.momentMarks);
+  expect(chartMarks.size).toBe(4);
+
+  // Inaccuracies off: only 4.c3 stays, through the engine's ??; the chart keeps every key moment.
+  await toggleInaccuracies();
+  expect(atoms.get(showKeyMomentInaccuraciesAtom)).toBe(false);
+  expect(keyMomentRows()).toEqual(["c3"]);
+  expect(mocks.chartProps?.momentMarks).toEqual(chartMarks);
+
+  // Previous/next step only through the shown rows.
+  const next = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Board.Analysis.Report.NextMoment",
+  )!;
+  await act(async () => next.click());
+  expect(next.disabled).toBe(true);
+
+  await toggleInaccuracies();
+  expect(keyMomentRows()).toEqual(["e4", "Bc4", "Bc5", "c3"]);
+
+  // Case B where the player's new mark still makes a key moment: the row shows both marks.
+  await setMark([0], "?");
+  expect(keyMomentRows()).toEqual(["e4", "Bc4", "Bc5", "c3"]);
+  const e4Row = host.querySelector<HTMLLIElement>('[data-testid="report-key-moment"]')!;
+  const judgements = e4Row.querySelector('[data-testid="report-key-moment-judgements"]');
+  expect(judgements?.textContent).toBe(
+    "Board.Analysis.Report.JudgementYou?Board.Analysis.Report.JudgementEngine?!",
+  );
+});
+
+test("with inaccuracies off, a list of only inaccuracies says how many it hides and keeps the switch", async () => {
+  atoms.set(showKeyMomentInaccuraciesAtom, false);
+  store.getState().makeMoves({ payload: ["e4", "e5", "Nf3"], mainline: true });
+  await setMark([0, 0], "?!");
+  expect(applyReviewMarks([null, "?!", null, null])).toBe(true);
+  await renderReport();
+
+  expect(keyMomentRows()).toEqual([]);
+  expect(host.querySelector('[data-testid="report-key-moments-empty"]')?.textContent).toBe(
+    "Board.Analysis.Report.NoMomentsInaccuraciesHidden:2",
+  );
+  await toggleInaccuracies();
+  expect(keyMomentRows()).toEqual(["e4", "e5"]);
+  expect(host.querySelector('[data-testid="report-key-moments-empty"]')).toBeNull();
+});
+
+test.each([
+  { label: "removed", mark: "??" as const },
+  { label: "replaced with !?", mark: "!?" as const },
+])(
+  "when the review's only finding is $label by the player, the empty list says so instead of 'found nothing'",
+  async ({ mark }) => {
+    store.getState().makeMoves({ payload: ["e4", "e5", "Nf3"], mainline: true });
+    expect(applyReviewMarks([null, null, "??", null])).toBe(true);
+    await renderReport();
+    // The review's `??` on 1...e5 is the one key moment, its mark shown on the move.
+    expect(keyMomentRows()).toEqual(["e5??"]);
+
+    // Choosing `??` again removes the review's mark (case C); `!?` replaces it (case B).
+    await setMark([0, 0], mark);
+    expect(keyMomentRows()).toEqual([]);
+    expect(host.querySelector('[data-testid="report-key-moments-empty"]')?.textContent).toBe(
+      "Board.Analysis.Report.NoMomentsAllOverridden",
+    );
+  },
+);
+
+test("an earlier build's summary (no judgement) also names the player's removal in the empty list", async () => {
+  store.getState().makeMoves({ payload: ["e4", "e5"], mainline: true });
+  store.setState((state) => {
+    const e4 = state.root.children[0];
+    const updatedRoot = {
+      ...state.root,
+      children: [
+        { ...e4, nags: [ANNOTATION_INFO["??"].nag], reportMark: ANNOTATION_INFO["??"].nag },
+      ],
+    };
+    return {
+      root: updatedRoot,
+      report: {
+        ...state.report,
+        summary: {
+          engine: "Stockfish 17",
+          goMode: { t: "Time" as const, c: 500 },
+          createdAt: Date.UTC(2026, 10, 27),
+          missingEvaluations: 0,
+          novelty: "notRequested" as const,
+          fingerprint: reportRootFingerprint(updatedRoot.fen, getMainLine(updatedRoot)),
+        },
+      },
+    };
+  });
+  await renderReport();
+  expect(keyMomentRows()).toEqual(["e4??"]);
+
+  await setMark([0], "??");
+  expect(host.querySelector('[data-testid="report-key-moments-empty"]')?.textContent).toBe(
+    "Board.Analysis.Report.NoMomentsAllOverridden",
+  );
 });

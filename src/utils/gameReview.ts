@@ -5,12 +5,10 @@ import { makeSan } from "chessops/san";
 import type { ReportPosition, Score, ScoreValue } from "@/bindings";
 import {
     ANNOTATION_INFO,
-    BASIC_ANNOTATIONS,
     type BasicAnnotation,
     isBasicAnnotation,
     isMajorMistakeAnnotation,
     isMistakeAnnotation,
-    MOMENT_ANNOTATIONS,
     type MomentAnnotation,
     nagGlyph,
 } from "./annotation";
@@ -636,29 +634,69 @@ export function moveQualityNagCodes(nags: readonly number[]): number[] {
 }
 
 /**
- * Returns the move-quality mark a game report wrote on `node`, or `null` when the node carries
- * no report-owned move-quality mark.
+ * What became of a move-quality mark a game report wrote on a move. The single definition read by
+ * `writeReportMarks`, `setAnnotation`, `resolveMainlineJudgements` and `isGameAnnotatedByPlayer`:
  *
- * A move-quality mark belongs to the report iff `node.reportMark` names the node's single
- * move-quality NAG. Any other move-quality mark belongs to the player.
+ * - `"report"`: the report's mark stands untouched. `node.reportMark` names the node's one
+ *   move-quality mark; the engine's judgement decides whether the move is a key moment, and a
+ *   later report replaces the mark in every marks mode.
+ * - `"changed"`: the report wrote a mark and the player replaced it with another
+ *   (`node.reportMarkOverridden` and a move-quality mark is present). Only the player's mark
+ *   decides whether the move is a key moment; a later report leaves it unless it runs with "All
+ *   moves".
+ * - `"removed"`: the report wrote a mark and the player removed it (`node.reportMarkOverridden`
+ *   and no move-quality mark). The engine's judgement no longer makes the move a key moment, and
+ *   a later report writes no mark there unless it runs with "All moves".
+ * - `null`: no report mark is involved. Any move-quality mark is the player's own, set before a
+ *   report or on a move the report left unmarked, and both the player's and the engine's marks
+ *   count. A stale `reportMark` that no longer names the move's one mark (an edit that bypassed
+ *   `setAnnotation`) also reads as `null`.
+ *
+ * Both fields live in session and tab storage only, never in PGN, so a saved and reopened game
+ * reads `null` on every move.
+ */
+export type ReportMarkState = "report" | "changed" | "removed" | null;
+
+export function getReportMarkState(
+    node: Pick<TreeNode, "nags" | "reportMark" | "reportMarkOverridden">,
+): ReportMarkState {
+    const present = moveQualityNagCodes(node.nags);
+    if (node.reportMarkOverridden === true) return present.length > 0 ? "changed" : "removed";
+    if (node.reportMark === undefined) return null;
+    return present.length === 1 && present[0] === node.reportMark ? "report" : null;
+}
+
+/**
+ * Returns the move-quality mark a game report wrote on `node` while it still stands
+ * (`getReportMarkState` is `"report"`), or `null`.
  */
 export function getReportOwnedMark(
-    node: Pick<TreeNode, "nags" | "reportMark">,
+    node: Pick<TreeNode, "nags" | "reportMark" | "reportMarkOverridden">,
 ): BasicAnnotation | null {
-    if (node.reportMark === undefined) return null;
-    const present = moveQualityNagCodes(node.nags);
-    if (present.length !== 1 || present[0] !== node.reportMark) return null;
-    const glyph = nagGlyph(node.reportMark);
+    if (getReportMarkState(node) !== "report") return null;
+    const glyph = nagGlyph(node.reportMark!);
     return glyph && isBasicAnnotation(glyph) ? glyph : null;
 }
 
 /**
- * Whether `node`'s single move-quality mark is the one a game report wrote (`reportMark` names
- * the node's one move-quality NAG). Shared by `writeReportMarks`, `resolveMainlineJudgements`
- * and `isGameAnnotatedByPlayer`.
+ * Records that the player is setting, changing or removing `node`'s move-quality mark
+ * (`setAnnotation`, before the nags change). A mark the report wrote becomes an override
+ * (`"changed"` or `"removed"` once the nags are updated); an override stays one; a stale
+ * `reportMark` is dropped.
  */
-export function isReportOwnedMark(node: Pick<TreeNode, "nags" | "reportMark">): boolean {
-    return getReportOwnedMark(node) !== null;
+export function recordPlayerMarkEdit(node: TreeNode): void {
+    if (getReportMarkState(node) === "report") node.reportMarkOverridden = true;
+    delete node.reportMark;
+}
+
+/**
+ * Records that a report wrote `code` (or nothing) on `node` and now owns the move's mark: the
+ * report's mark replaces whatever stood, and any earlier override ends.
+ */
+export function recordReportMarkWrite(node: TreeNode, code: number | undefined): void {
+    delete node.reportMarkOverridden;
+    if (code === undefined) delete node.reportMark;
+    else node.reportMark = code;
 }
 
 function nodeHasPlayerAnnotation(node: TreeNode): boolean {
@@ -666,7 +704,10 @@ function nodeHasPlayerAnnotation(node: TreeNode): boolean {
     if (node.startingComment && splitPgnComment(node.startingComment).text.trim().length > 0) {
         return true;
     }
-    const reportOwnedCode = isReportOwnedMark(node) ? node.reportMark : undefined;
+    const markState = getReportMarkState(node);
+    // Removing the report's mark is the player acting on the game too.
+    if (markState === "removed") return true;
+    const reportOwnedCode = markState === "report" ? node.reportMark : undefined;
     const noveltyCode = ANNOTATION_INFO.N.nag;
     for (const code of node.nags) {
         if (code === noveltyCode) continue;
@@ -681,7 +722,7 @@ function nodeHasPlayerAnnotation(node: TreeNode): boolean {
  * lines carries a written comment (`comment` with text, or `startingComment` whose prose has text;
  * `commands`, the clock and a command-only starting comment do not count) or a symbol the report
  * did not write (any NAG except the novelty mark and except a move-quality mark that `reportMark`
- * names).
+ * names), or a move whose report mark the player removed (`getReportMarkState` `"removed"`).
  *
  * The report's own lines match `removeReportLines`: a child at index > 0 of a main-line node with
  * `reportLine === true`, with its subtree. A promoted report line at `children[0]` is the played
@@ -709,19 +750,29 @@ interface KeyMomentRuleRow {
 }
 
 /**
- * F3 key-moment inclusion table, one row per mover role.
- * Removing `□` from a row (D9's reversal) is a one-row edit here.
+ * F3 key-moment inclusion table, one row per mover role. The interesting mark `!?` makes no key
+ * moment from either source (d-20261129-71); removing `□` from a row (D9's reversal of
+ * d-20261129-38) is a one-row edit here.
  */
 const KEY_MOMENT_RULES: Record<KeyMomentMoverRole, KeyMomentRuleRow> = {
     userOrUnknown: {
-        engine: new Set<BasicAnnotation>(BASIC_ANNOTATIONS),
-        player: new Set<MomentAnnotation>(MOMENT_ANNOTATIONS),
+        engine: new Set<BasicAnnotation>(["!", "!!", "?", "??", "?!"]),
+        player: new Set<MomentAnnotation>(["!", "!!", "?", "??", "?!", "□"]),
     },
     opponent: {
         engine: new Set<BasicAnnotation>(["?", "??"]),
         player: new Set<MomentAnnotation>(["?", "??", "!", "!!", "□"]),
     },
 };
+
+/** One mark through which a move qualifies as a key moment, and whose mark it is. */
+export interface KeyMomentReason {
+    source: "engine" | "player";
+    mark: MomentAnnotation;
+}
+
+/** How the player overrode the review's mark on a move: changed it or removed it (`getReportMarkState`). */
+export type ReportMarkOverride = "changed" | "removed";
 
 export interface MainlineMoveJudgement {
     /** 1-based mainline index (`mainline[mainlineIndex]`). */
@@ -740,7 +791,18 @@ export interface MainlineMoveJudgement {
     engineMark: BasicAnnotation | null;
     /** Player's own move-quality mark or `□`, excluding a mark the report wrote. */
     playerMark: MomentAnnotation | null;
-    /** Whether this move qualifies as a key moment under the F3 table. */
+    /**
+     * Whether the player changed (`"changed"`) or removed (`"removed"`) the mark the review wrote
+     * on this move, or `null`. Where it is set, only the player's mark can make a key moment.
+     */
+    override: ReportMarkOverride | null;
+    /**
+     * The marks through which this move qualifies as a key moment under the F3 table (engine
+     * first), empty when it does not qualify. Lets a list filter, for example, moves that are key
+     * moments only through an inaccuracy.
+     */
+    keyMomentReasons: KeyMomentReason[];
+    /** Whether this move qualifies as a key moment (`keyMomentReasons` is not empty). */
     isKeyMoment: boolean;
 }
 
@@ -837,6 +899,8 @@ export function resolveMainlineJudgements({
         const { node, position } = mainline[index];
         const color: Color = node.halfMoves % 2 === 1 ? "white" : "black";
         const isOpponent = userSide !== null && color !== userSide;
+        const markState = getReportMarkState(node);
+        const override = markState === "changed" || markState === "removed" ? markState : null;
         const reportOwnedMark = getReportOwnedMark(node);
 
         let engineMark: BasicAnnotation | null = null;
@@ -850,9 +914,14 @@ export function resolveMainlineJudgements({
         if (playerMark !== null) hasPlayerMarks = true;
 
         const rule = KEY_MOMENT_RULES[isOpponent ? "opponent" : "userOrUnknown"];
-        const isKeyMoment =
-            (engineMark !== null && rule.engine.has(engineMark)) ||
-            (playerMark !== null && rule.player.has(playerMark));
+        const keyMomentReasons: KeyMomentReason[] = [];
+        // Where the player changed or removed the review's mark, the player's mark decides.
+        if (override === null && engineMark !== null && rule.engine.has(engineMark)) {
+            keyMomentReasons.push({ source: "engine", mark: engineMark });
+        }
+        if (playerMark !== null && rule.player.has(playerMark)) {
+            keyMomentReasons.push({ source: "player", mark: playerMark });
+        }
 
         moves.push({
             mainlineIndex: index,
@@ -862,7 +931,9 @@ export function resolveMainlineJudgements({
             isOpponent,
             engineMark,
             playerMark,
-            isKeyMoment,
+            override,
+            keyMomentReasons,
+            isKeyMoment: keyMomentReasons.length > 0,
         });
     }
 

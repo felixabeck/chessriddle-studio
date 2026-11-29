@@ -281,6 +281,14 @@
   min-width: 0;
 }
 
+.keyMomentsFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  min-width: 0;
+}
+
 .walkthroughButtons {
   display: flex;
   flex-wrap: wrap;

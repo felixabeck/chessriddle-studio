@@ -93,10 +93,18 @@ export interface TreeNode {
     /**
      * NAG code of the move-quality mark a game report wrote on this move, so a later report can
      * tell its own marks from the user's. Only valid while it is the move's one move-quality
-     * mark; a user edit of that mark removes it. Session and tab storage only: never written to
-     * PGN, so every mark of a saved and reopened game counts as the user's.
+     * mark; a user edit of that mark removes it and sets `reportMarkOverridden`. Session and tab
+     * storage only: never written to PGN, so every mark of a saved and reopened game counts as
+     * the user's. Read it through `getReportMarkState` in `src/utils/gameReview.ts`.
      */
     reportMark?: number;
+    /**
+     * A game report wrote a move-quality mark here and the user changed or removed it since, so
+     * the user's decision counts (or the move is no longer a key moment). Never set together with
+     * `reportMark`. Session and tab storage only, like `reportMark`; read it through
+     * `getReportMarkState`.
+     */
+    reportMarkOverridden?: true;
     /**
      * Move flagged for review during a scoresheet photo import. Session and tab storage only:
      * never written to PGN, and only active while `scoresheetReview` is present.

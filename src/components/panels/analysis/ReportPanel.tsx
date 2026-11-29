@@ -611,6 +611,7 @@ function ReportPanel() {
           <KeyMoments
             items={momentItems}
             summaryCurrent={judgements.summaryCurrent}
+            hasOverriddenFindings={judgements.moves.some((move) => move.override !== null)}
             hasCurrentJudgement={judgements.hasCurrentJudgement}
             showJudgementLabels={judgements.hasPlayerMarks && judgements.hasCurrentJudgement}
             focusedBeforePath={activeReviewFocus?.path ?? null}

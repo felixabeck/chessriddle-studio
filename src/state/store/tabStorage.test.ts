@@ -4,6 +4,7 @@ import type { DrawShape } from "@lichess-org/chessground/draw";
 import { parseUci } from "chessops";
 import { createNode, defaultTree, MAX_GAME_END_TERMINATION_LENGTH } from "@/utils/treeReducer";
 import { MAX_SCORESHEET_MOVE_NUMBER } from "@/utils/scoresheet";
+import { getReportMarkState } from "@/utils/gameReview";
 import { emptyPuzzleSession } from "@/state/puzzleSession";
 import { deserializeStorageValue, serializeStorageValue } from "./debouncedStorage";
 import {
@@ -3322,6 +3323,73 @@ test.each(["??", true, -1, 256, 1.5, null])(
         expect(read.root.children[0].nags).toEqual([4]);
         // Without the marker the mark counts as the user's: a later report leaves it alone.
         expect(read.root.children[0].reportMark).toBeUndefined();
+    },
+);
+
+test("the override of a removed or changed report mark survives a seed/read round trip", () => {
+    const tree = treeWith((state) => {
+        const move = createNode({
+            fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+            move: parseUci("d2d4")!,
+            san: "d4",
+            halfMoves: 1,
+        });
+        move.reportMarkOverridden = true;
+        state.root.children.push(move);
+        const reply = createNode({
+            fen: "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+            move: parseUci("d7d5")!,
+            san: "d5",
+            halfMoves: 2,
+        });
+        reply.nags = [5];
+        reply.reportMarkOverridden = true;
+        move.children.push(reply);
+    });
+    storage.seed("report-mark-override", tree);
+    const read = storage.read("report-mark-override")?.state as typeof tree;
+    expect(getReportMarkState(read.root.children[0])).toBe("removed");
+    expect(getReportMarkState(read.root.children[0].children[0])).toBe("changed");
+});
+
+test("a tab stored before the override existed reads every move without one", () => {
+    const tree = structuredClone(defaultTree()) as unknown as {
+        root: Record<string, unknown> & { children: Record<string, unknown>[] };
+    };
+    const move = createNode({
+        fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+        move: parseUci("d2d4")!,
+        san: "d4",
+        halfMoves: 1,
+    }) as unknown as Record<string, unknown>;
+    delete move.reportMarkOverridden;
+    move.nags = [4];
+    move.reportMark = 4;
+    tree.root.children.push(move);
+    sessionStorage.setItem("older-tab", JSON.stringify(tree));
+    const read = storage.read("older-tab")?.state as ReturnType<typeof defaultTree>;
+    expect(read.root.children[0].reportMarkOverridden).toBeUndefined();
+    expect(getReportMarkState(read.root.children[0])).toBe("report");
+});
+
+test.each(["yes", false, 1, null])(
+    "a malformed override marker %s is dropped without losing the move",
+    (marker) => {
+        const tree = structuredClone(defaultTree()) as unknown as {
+            root: Record<string, unknown> & { children: Record<string, unknown>[] };
+        };
+        const move = createNode({
+            fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+            move: parseUci("d2d4")!,
+            san: "d4",
+            halfMoves: 1,
+        }) as unknown as Record<string, unknown>;
+        move.reportMarkOverridden = marker;
+        tree.root.children.push(move);
+        sessionStorage.setItem("wrong-override", JSON.stringify(tree));
+        const read = storage.read("wrong-override")?.state as ReturnType<typeof defaultTree>;
+        expect(read.root.children).toHaveLength(1);
+        expect(read.root.children[0].reportMarkOverridden).toBeUndefined();
     },
 );
 

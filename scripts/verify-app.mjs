@@ -8436,7 +8436,8 @@ async function verifyGameReport(session) {
     provenanceLabel: "GR3 the finished report shows its provenance",
     accuracyLabel: "GR4 both sides get an accuracy card",
     momentsLabel: "GR5 the report marks 3...Nf6 a blunder in the key moments",
-    matchMoments: (rows) => rows.some((row) => row.includes("Nf6??")),
+    // Moves show in the reader's notation, figurines by default (♘f6).
+    matchMoments: (rows) => rows.some((row) => /[N♘]f6\?\?/.test(row)),
     momentsError: "key moments missing Nf6??",
   });
   if (screenshotPath) {
@@ -8473,6 +8474,144 @@ async function verifyGameReport(session) {
       console.log(`  .. game report key moments screenshot: ${momentsPath}`);
     });
   }
+  // GR6a-GR6d: the player's changed or removed review mark decides the key moments
+  // (d-20261129-71), driven through the notation and the mark hotkeys (5 = ?, 6 = ??).
+  const keyMomentRows = () =>
+    session.execute(
+      `return [...document.querySelectorAll('[data-testid="report-key-moment"]')].map(row => row.innerText.replace(/\\s+/g, ' '))`,
+    );
+  /** 3...Nf6, the sixth main-line move, from the active tab's stored tree. */
+  const storedNf6 = async () => {
+    const { tree } = await readActiveTabTree(session);
+    let node = tree?.root;
+    for (let ply = 0; ply < 6 && node; ply++) node = node.children?.[0];
+    return node ?? null;
+  };
+  // A row starts with its move; a better line elsewhere in another row may mention ♘f6 too.
+  const isNf6Row = (row) => /^\s*3\.\.\.\s*[N♘]f6/.test(row);
+  const moveQualityNags = (node) => (node?.nags ?? []).filter((nag) => nag >= 1 && nag <= 6);
+  const pressKey = (key) =>
+    session.call("POST", "/actions", {
+      actions: [
+        {
+          type: "key",
+          id: "review-marks-keyboard",
+          actions: [
+            { type: "keyDown", value: key },
+            { type: "keyUp", value: key },
+          ],
+        },
+      ],
+    });
+  const runReviewWith = async (marksLabel) => {
+    const before = (await readActiveTabTree(session)).tree?.report?.summary?.createdAt;
+    await clickButton(session, "Regenerate");
+    await waitForDialogShown(session);
+    await selectMantineOption(
+      session,
+      { label: "Mark moves", inDialog: true },
+      marksLabel,
+      "Mark moves",
+    );
+    const analyze = await reachableStableCoordinates(session, "Analyze", inDialog("Analyze"));
+    await clickAt(session, analyze.x, analyze.y);
+    await waitFor(
+      `the "${marksLabel}" review's summary.createdAt newer than ${before}`,
+      async () => {
+        const createdAt = (await readActiveTabTree(session)).tree?.report?.summary?.createdAt;
+        return typeof createdAt === "number" && createdAt > before ? createdAt : false;
+      },
+      { timeoutMs: GAME_REPORT_TIMEOUT_MS, everyMs: 500 },
+    );
+  };
+  const changedMark = await assertion(
+    "GR6a changing the review's ?? on 3...Nf6 to ? keeps its key moment with both marks",
+    async () => {
+      if (!finished) throw new Error("GR3 report did not finish");
+      const nf6 = await reachableStableCoordinates(
+        session,
+        "the notation move Nf6??",
+        `[...document.querySelectorAll('[data-notation-rows] button')].find(button => /^[N♘]f6\\?\\?$/.test(button.textContent.trim()))`,
+      );
+      await clickAt(session, nf6.x, nf6.y);
+      await waitFor("3...Nf6 to be the current move", async () => {
+        const { tree } = await readActiveTabTree(session);
+        return JSON.stringify(tree?.position) === "[0,0,0,0,0,0]";
+      });
+      await pressKey("5");
+      const rows = await waitFor("the Nf6 row with You ? and Engine ??", async () => {
+        const current = await keyMomentRows();
+        return current.some((row) => isNf6Row(row) && /You\s*\?\s*Engine\s*\?\?/.test(row))
+          ? current
+          : false;
+      });
+      const node = await waitFor("the stored override on 3...Nf6", async () => {
+        const stored = await storedNf6();
+        return stored?.reportMarkOverridden === true ? stored : false;
+      });
+      if (JSON.stringify(moveQualityNags(node)) !== "[2]")
+        throw new Error(`3...Nf6 nags: ${JSON.stringify(node.nags)}`);
+      console.log(`  .. key moments: ${JSON.stringify(rows)}`);
+    },
+  );
+  const removedMark = await assertion(
+    "GR6b removing the mark on 3...Nf6 takes its key moment out and keeps the override",
+    async () => {
+      if (!changedMark) throw new Error("GR6a did not change the mark");
+      // The notation re-rendered the move as Nf6?; click it again so the board owns the keys.
+      const nf6 = await reachableStableCoordinates(
+        session,
+        "the notation move Nf6?",
+        `[...document.querySelectorAll('[data-notation-rows] button')].find(button => /^[N♘]f6\\?$/.test(button.textContent.trim()))`,
+      );
+      await clickAt(session, nf6.x, nf6.y);
+      await pressKey("5");
+      const rows = await waitFor("no Nf6 key moment", async () => {
+        const current = await keyMomentRows();
+        return current.some((row) => isNf6Row(row)) ? false : current;
+      });
+      // Tab storage is written debounced, after the panel has updated.
+      await waitFor("the stored removal on 3...Nf6", async () => {
+        const stored = await storedNf6();
+        return stored?.reportMarkOverridden === true && moveQualityNags(stored).length === 0;
+      });
+      console.log(`  .. key moments: ${JSON.stringify(rows)}`);
+      if (screenshotPath) {
+        const removedPath = screenshotPath.replace(/(\.png)?$/, "-removed-mark.png");
+        await writeFile(removedPath, Buffer.from(await session.screenshot(), "base64"));
+        console.log(`  .. removed-mark screenshot: ${removedPath}`);
+      }
+    },
+  );
+  const keptRemoval = await assertion(
+    "GR6c a review with 'Only moves I have not marked' does not write 3...Nf6's mark again",
+    async () => {
+      if (!removedMark) throw new Error("GR6b did not remove the mark");
+      await runReviewWith("Only moves I have not marked");
+      const node = await storedNf6();
+      if (node?.reportMarkOverridden !== true || moveQualityNags(node).length > 0)
+        throw new Error(`3...Nf6 after the review: ${JSON.stringify(node)}`);
+      const rows = await keyMomentRows();
+      if (rows.some((row) => isNf6Row(row)))
+        throw new Error(`Nf6 is a key moment again: ${JSON.stringify(rows)}`);
+    },
+  );
+  await assertion(
+    "GR6d a review with 'All moves' writes 3...Nf6?? again and ends the override",
+    async () => {
+      if (!keptRemoval) throw new Error("GR6c did not keep the removal");
+      await runReviewWith("All moves");
+      const node = await waitFor("3...Nf6?? written again", async () => {
+        const stored = await storedNf6();
+        return JSON.stringify(moveQualityNags(stored)) === "[4]" ? stored : false;
+      });
+      if (node.reportMarkOverridden !== undefined)
+        throw new Error(`override survived All moves: ${JSON.stringify(node)}`);
+      await waitFor("the Nf6?? key moment", async () =>
+        (await keyMomentRows()).some((row) => isNf6Row(row) && row.includes("??")),
+      );
+    },
+  );
   const startedNone = await assertion(
     "GR7 a second review with Mark moves set to None runs and updates summary.createdAt",
     async () => {
@@ -8519,7 +8658,7 @@ async function verifyGameReport(session) {
     provenanceLabel: "GR8 the second review provenance renders after summary.createdAt advances",
     accuracyLabel: "GR9 both sides show an accuracy card after the None review",
     momentsLabel: "GR10 the key moments still list Nf6?? after the None review",
-    matchMoments: (rows) => rows.some((row) => row.includes("Nf6") && row.includes("??")),
+    matchMoments: (rows) => rows.some((row) => /[N♘]f6\?\?/.test(row)),
     momentsError: "key moments missing Nf6?? after None review",
   });
   await assertion("GR11 the notation move Nf6 shows no mark after the None review", async () => {

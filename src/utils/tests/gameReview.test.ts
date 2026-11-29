@@ -19,9 +19,9 @@ import {
     computeMaterialSwing,
     deriveReport,
     getMoveTimeUsage,
+    getReportMarkState,
     getReportOwnedMark,
     isGameAnnotatedByPlayer,
-    isReportOwnedMark,
     isTimeTrouble,
     MATERIAL_SWING_MAX_PLIES,
     MATERIAL_SWING_THRESHOLD,
@@ -982,6 +982,11 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
 
             const opponentEngine = new Set<BasicAnnotation>(["?", "??"]);
             const opponentPlayer = new Set<MomentAnnotation>(["?", "??", "!", "!!", "□"]);
+            // `!?` makes no key moment from either source, on either side.
+            const ownEngine = new Set<BasicAnnotation>(["!", "!!", "?", "??", "?!"]);
+            const ownPlayer = new Set<MomentAnnotation>(["!", "!!", "?", "??", "?!", "□"]);
+            const engineSet = expectOpponent ? opponentEngine : ownEngine;
+            const playerSet = expectOpponent ? opponentPlayer : ownPlayer;
 
             for (const engineMark of engineOptions) {
                 for (const playerMark of playerOptions) {
@@ -1001,10 +1006,14 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
                     expect(result.hasPlayerMarks).toBe(playerMark !== null);
                     expect(result.moves).toHaveLength(1);
 
-                    const expectedKeyMoment = expectOpponent
-                        ? (engineMark !== null && opponentEngine.has(engineMark)) ||
-                          (playerMark !== null && opponentPlayer.has(playerMark))
-                        : engineMark !== null || playerMark !== null;
+                    const expectedReasons = [
+                        ...(engineMark !== null && engineSet.has(engineMark)
+                            ? [{ source: "engine", mark: engineMark }]
+                            : []),
+                        ...(playerMark !== null && playerSet.has(playerMark)
+                            ? [{ source: "player", mark: playerMark }]
+                            : []),
+                    ];
 
                     expect(result.moves[0]).toEqual({
                         mainlineIndex: 1,
@@ -1014,12 +1023,219 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
                         isOpponent: expectOpponent,
                         engineMark,
                         playerMark,
-                        isKeyMoment: expectedKeyMoment,
+                        override: null,
+                        keyMomentReasons: expectedReasons,
+                        isKeyMoment: expectedReasons.length > 0,
                     });
                 }
             }
         },
     );
+
+    // Cases A to G of d-20261129-71: what a move whose mark the review wrote, or the player set,
+    // makes of the key moments. `nags` is what the move carries; `marker` is the tree's memory of
+    // the review's mark; `engine` is the review's judgement. Expected: [own, opponent, unknown].
+    const SIDES = [
+        { label: "own side", userSide: "white" as const, index: 0 },
+        { label: "opponent", userSide: "black" as const, index: 1 },
+        { label: "side unknown", userSide: null, index: 2 },
+    ];
+    const CASES: {
+        label: string;
+        nags: MomentAnnotation[];
+        marker: "report" | "overridden" | null;
+        engine: BasicAnnotation | null;
+        override: "changed" | "removed" | null;
+        keyMoment: [boolean, boolean, boolean];
+    }[] = [
+        {
+            label: "A: the review's ?! left",
+            nags: ["?!"],
+            marker: "report",
+            engine: "?!",
+            override: null,
+            keyMoment: [true, false, true],
+        },
+        {
+            label: "A: the review's ?? left",
+            nags: ["??"],
+            marker: "report",
+            engine: "??",
+            override: null,
+            keyMoment: [true, true, true],
+        },
+        {
+            label: "A: the review's !? left",
+            nags: ["!?"],
+            marker: "report",
+            engine: "!?",
+            override: null,
+            keyMoment: [false, false, false],
+        },
+        {
+            label: "B: ?? changed to ?!",
+            nags: ["?!"],
+            marker: "overridden",
+            engine: "??",
+            override: "changed",
+            keyMoment: [true, false, true],
+        },
+        {
+            label: "B: ? changed to !?",
+            nags: ["!?"],
+            marker: "overridden",
+            engine: "?",
+            override: "changed",
+            keyMoment: [false, false, false],
+        },
+        {
+            label: "B: ?! changed to ??",
+            nags: ["??"],
+            marker: "overridden",
+            engine: "?!",
+            override: "changed",
+            keyMoment: [true, true, true],
+        },
+        {
+            label: "B: ! changed to !?",
+            nags: ["!?"],
+            marker: "overridden",
+            engine: "!",
+            override: "changed",
+            keyMoment: [false, false, false],
+        },
+        {
+            label: "C: ?? removed",
+            nags: [],
+            marker: "overridden",
+            engine: "??",
+            override: "removed",
+            keyMoment: [false, false, false],
+        },
+        {
+            label: "C: ?? removed, the player's □ stays",
+            nags: ["□"],
+            marker: "overridden",
+            engine: "??",
+            override: "removed",
+            keyMoment: [true, true, true],
+        },
+        {
+            label: "D: the player's own !? on the engine's ??",
+            nags: ["!?"],
+            marker: null,
+            engine: "??",
+            override: null,
+            keyMoment: [true, true, true],
+        },
+        {
+            label: "D: the player's own ?! on the engine's !",
+            nags: ["?!"],
+            marker: null,
+            engine: "!",
+            override: null,
+            keyMoment: [true, false, true],
+        },
+        {
+            label: "E: the player's ! where the review wrote nothing",
+            nags: ["!"],
+            marker: null,
+            engine: null,
+            override: null,
+            keyMoment: [true, true, true],
+        },
+        {
+            label: "E: the player's !? where the review wrote nothing",
+            nags: ["!?"],
+            marker: null,
+            engine: null,
+            override: null,
+            keyMoment: [false, false, false],
+        },
+        {
+            label: "G: the review's ? beside the player's □",
+            nags: ["?", "□"],
+            marker: "report",
+            engine: "?",
+            override: null,
+            keyMoment: [true, true, true],
+        },
+    ];
+
+    test.each(CASES.flatMap((row) => SIDES.map((side) => ({ ...row, side }))))(
+        "$label ($side.label)",
+        ({ nags, marker, engine, override, keyMoment, side }) => {
+            const [root, move1] = buildMainline(INITIAL_FEN, ["e2e4"]);
+            move1.nags = nags.map(nagFor);
+            if (marker === "report") move1.reportMark = nagFor(engine!);
+            if (marker === "overridden") move1.reportMarkOverridden = true;
+            const result = resolveMainlineJudgements({
+                root,
+                summary: summaryFor(root, engine ? [{ mainlineIndex: 1, mark: engine }] : []),
+                userSide: side.userSide,
+            });
+            const [move] = result.moves;
+            expect(move.override).toBe(override);
+            // The engine's judgement stays visible on the row in every case.
+            expect(move.engineMark).toBe(engine);
+            expect(move.isKeyMoment).toBe(keyMoment[side.index]);
+            expect(move.keyMomentReasons.length > 0).toBe(move.isKeyMoment);
+            // Where the player changed or removed the review's mark, only the player's mark counts.
+            expect(
+                override === null ||
+                    move.keyMomentReasons.every((reason) => reason.source === "player"),
+            ).toBe(true);
+        },
+    );
+
+    test("the marker's four states; a move without the marker (as in an older tab) has no override", () => {
+        const [root, move1] = buildMainline(INITIAL_FEN, ["e2e4"]);
+        move1.nags = [nagFor("?")];
+        expect(getReportMarkState(move1)).toBeNull();
+        move1.reportMark = nagFor("?");
+        expect(getReportMarkState(move1)).toBe("report");
+        move1.reportMark = undefined;
+        move1.reportMarkOverridden = true;
+        expect(getReportMarkState(move1)).toBe("changed");
+        move1.nags = [];
+        expect(getReportMarkState(move1)).toBe("removed");
+        expect(
+            resolveMainlineJudgements({ root, summary: summaryFor(root, []), userSide: null })
+                .moves[0].override,
+        ).toBe("removed");
+    });
+
+    test("an inaccuracy that qualifies beside another mark carries both reasons", () => {
+        const [root, move1] = buildMainline(INITIAL_FEN, ["e2e4"]);
+        move1.nags = [nagFor("?!")];
+        const result = resolveMainlineJudgements({
+            root,
+            summary: summaryFor(root, [{ mainlineIndex: 1, mark: "??" }]),
+            userSide: "white",
+        });
+        expect(result.moves[0].keyMomentReasons).toEqual([
+            { source: "engine", mark: "??" },
+            { source: "player", mark: "?!" },
+        ]);
+    });
+
+    test("in stand-in mode (no judgement), a removed review mark makes no key moment", () => {
+        const [root, m1, m2] = buildMainline(INITIAL_FEN, ["e2e4", "e7e5"]);
+        m1.nags = [nagFor("??")];
+        m1.reportMark = nagFor("??");
+        m2.nags = [];
+        m2.reportMarkOverridden = true;
+        const result = resolveMainlineJudgements({
+            root,
+            summary: summaryFor(root),
+            userSide: null,
+        });
+        expect(result.hasCurrentJudgement).toBe(false);
+        expect(result.moves.map((m) => [m.engineMark, m.override, m.isKeyMoment])).toEqual([
+            ["??", null, true],
+            [null, "removed", false],
+        ]);
+    });
 
     test("NAG 8 is read as the only-move mark □ just like NAG 7", () => {
         const [root, move1] = buildMainline(INITIAL_FEN, ["e2e4"]);
@@ -1048,13 +1264,12 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
         // m1: report wrote ??, no player mark.
         m1.nags = [ANNOTATION_INFO["??"].nag];
         m1.reportMark = ANNOTATION_INFO["??"].nag;
-        expect(isReportOwnedMark(m1)).toBe(true);
         expect(getReportOwnedMark(m1)).toBe("??");
 
         // m2: report wrote !, player also added □ (NAG 7).
         m2.nags = [ANNOTATION_INFO["!"].nag, 7];
         m2.reportMark = ANNOTATION_INFO["!"].nag;
-        expect(isReportOwnedMark(m2)).toBe(true);
+        expect(getReportOwnedMark(m2)).toBe("!");
 
         // m3: player put □ before ? — move-quality mark wins over □.
         m3.nags = [7, ANNOTATION_INFO["?"].nag];
@@ -1063,12 +1278,12 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
         // not the node's single move-quality mark, so it is the player's and the first wins.
         m4.nags = [ANNOTATION_INFO["??"].nag, ANNOTATION_INFO["!"].nag];
         m4.reportMark = ANNOTATION_INFO["??"].nag;
-        expect(isReportOwnedMark(m4)).toBe(false);
+        expect(getReportOwnedMark(m4)).toBeNull();
 
         // m5: stale reportMark naming another NAG — mark belongs to the player.
         m5.nags = [ANNOTATION_INFO["?"].nag];
         m5.reportMark = ANNOTATION_INFO["!"].nag;
-        expect(isReportOwnedMark(m5)).toBe(false);
+        expect(getReportOwnedMark(m5)).toBeNull();
 
         // m6: comment + advantage symbol (+-) + novelty (N), no move-quality mark and no □.
         m6.comment = "Interesting sideline";
@@ -1478,6 +1693,17 @@ describe("isGameAnnotatedByPlayer (F6)", () => {
         e5.children.push(reportLine);
 
         expect(isGameAnnotatedByPlayer(root)).toBe(false);
+    });
+
+    test("counts a move whose review mark the player removed as annotated, a changed one too", () => {
+        const removed = buildTree(["e2e4", "e7e5"]);
+        removed.children[0].reportMarkOverridden = true;
+        expect(isGameAnnotatedByPlayer(removed)).toBe(true);
+
+        const changed = buildTree(["e2e4", "e7e5"]);
+        changed.children[0].nags = [ANNOTATION_INFO["!"].nag];
+        changed.children[0].reportMarkOverridden = true;
+        expect(isGameAnnotatedByPlayer(changed)).toBe(true);
     });
 
     test("counts a root comment (game comment before the first move) as annotated", () => {

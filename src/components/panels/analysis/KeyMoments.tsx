@@ -1,8 +1,18 @@
-import { Button, Group, Paper, SegmentedControl, Stack, Text, UnstyledButton } from "@mantine/core";
+import {
+  Button,
+  Group,
+  Paper,
+  SegmentedControl,
+  Stack,
+  Switch,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
 import type { Color } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import cx from "clsx";
 import equal from "fast-deep-equal";
+import { useAtom } from "jotai";
 import type { TFunction } from "i18next";
 import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import { type CSSProperties, useMemo, useState } from "react";
@@ -10,7 +20,7 @@ import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import type { Score } from "@/bindings";
 import { AiChatIcon } from "@/components/common/iconCatalog";
-import { canAddTakeawayForMove } from "@/state/atoms";
+import { canAddTakeawayForMove, showKeyMomentInaccuraciesAtom } from "@/state/atoms";
 import {
   annotationTextColor,
   type BasicAnnotation,
@@ -73,6 +83,11 @@ export interface KeyMomentItem {
   isTurningPoint: boolean;
   /** Whether this move was played in time trouble. */
   inTimeTrouble: boolean;
+  /**
+   * Whether every mark that makes this move a key moment is an inaccuracy (`?!`), so the list's
+   * Inaccuracies switch hides it.
+   */
+  onlyThroughInaccuracy: boolean;
 }
 
 /**
@@ -173,6 +188,7 @@ export function buildKeyMomentItems({
       betterChildPath: betterChildIndex >= 0 ? [...beforePath, betterChildIndex] : null,
       isTurningPoint: gameSummary?.turningPoint === move.mainlineIndex,
       inTimeTrouble: timeTroubleByIndex.get(move.mainlineIndex) ?? false,
+      onlyThroughInaccuracy: move.keyMomentReasons.every((reason) => reason.mark === "?!"),
     });
   }
   return items;
@@ -307,6 +323,12 @@ export function buildExplainQuestion(
 interface KeyMomentsProps {
   items: readonly KeyMomentItem[];
   summaryCurrent: boolean;
+  /**
+   * Whether the player changed or removed a mark a review wrote on the main line (any
+   * `resolveMainlineJudgements` entry with an `override`), so an empty list under a current
+   * summary is the player's doing, not an empty review.
+   */
+  hasOverriddenFindings?: boolean;
   hasCurrentJudgement: boolean;
   showJudgementLabels: boolean;
   focusedBeforePath: number[] | null;
@@ -324,6 +346,7 @@ interface KeyMomentsProps {
 export function KeyMoments({
   items,
   summaryCurrent,
+  hasOverriddenFindings = false,
   hasCurrentJudgement,
   showJudgementLabels,
   focusedBeforePath,
@@ -339,10 +362,17 @@ export function KeyMoments({
   const { t } = useTranslation();
   const formatSan = useFormatSan();
   const [sideFilter, setSideFilter] = useState<SideFilter>("both");
+  const [showInaccuracies, setShowInaccuracies] = useAtom(showKeyMomentInaccuraciesAtom);
 
+  // The switch filters this list only: the notation, the chart and the counts keep every mark.
+  const shownItems = useMemo(
+    () => (showInaccuracies ? items : items.filter((item) => !item.onlyThroughInaccuracy)),
+    [items, showInaccuracies],
+  );
   const filteredItems = useMemo(
-    () => (sideFilter === "both" ? items : items.filter((item) => item.color === sideFilter)),
-    [items, sideFilter],
+    () =>
+      sideFilter === "both" ? shownItems : shownItems.filter((item) => item.color === sideFilter),
+    [shownItems, sideFilter],
   );
 
   const currentIndex = focusedBeforePath
@@ -379,9 +409,11 @@ export function KeyMoments({
           {t("Board.Analysis.Report.KeyMoments")}
         </Text>
         <Text fz="sm" c="dimmed" data-testid="report-key-moments-empty">
-          {summaryCurrent
-            ? t("Board.Analysis.Report.NoMomentsNoneFound")
-            : t("Board.Analysis.Report.NoMomentsNoReview")}
+          {!summaryCurrent
+            ? t("Board.Analysis.Report.NoMomentsNoReview")
+            : hasOverriddenFindings
+              ? t("Board.Analysis.Report.NoMomentsAllOverridden")
+              : t("Board.Analysis.Report.NoMomentsNoneFound")}
         </Text>
       </Paper>
     );
@@ -402,17 +434,26 @@ export function KeyMoments({
       </Group>
 
       <div className={classes.keyMomentsToolbar}>
-        <SegmentedControl
-          aria-label={t("Board.Analysis.Report.FilterSide")}
-          size="xs"
-          value={sideFilter}
-          onChange={(value) => setSideFilter(value as SideFilter)}
-          data={[
-            { value: "both", label: t("Board.Analysis.Report.FilterBoth") },
-            { value: "white", label: t("Board.Analysis.Report.FilterWhite") },
-            { value: "black", label: t("Board.Analysis.Report.FilterBlack") },
-          ]}
-        />
+        <div className={classes.keyMomentsFilters}>
+          <SegmentedControl
+            aria-label={t("Board.Analysis.Report.FilterSide")}
+            size="xs"
+            value={sideFilter}
+            onChange={(value) => setSideFilter(value as SideFilter)}
+            data={[
+              { value: "both", label: t("Board.Analysis.Report.FilterBoth") },
+              { value: "white", label: t("Board.Analysis.Report.FilterWhite") },
+              { value: "black", label: t("Board.Analysis.Report.FilterBlack") },
+            ]}
+          />
+          <Switch
+            size="xs"
+            checked={showInaccuracies}
+            onChange={(event) => setShowInaccuracies(event.currentTarget.checked)}
+            label={t("Board.Analysis.Report.ShowInaccuracies")}
+            data-testid="report-key-moments-inaccuracies"
+          />
+        </div>
         <div className={classes.walkthroughButtons}>
           <Button
             variant="default"
@@ -435,7 +476,11 @@ export function KeyMoments({
         </div>
       </div>
 
-      {filteredItems.length === 0 ? (
+      {shownItems.length === 0 ? (
+        <Text fz="sm" c="dimmed" data-testid="report-key-moments-empty">
+          {t("Board.Analysis.Report.NoMomentsInaccuraciesHidden", { count: items.length })}
+        </Text>
+      ) : filteredItems.length === 0 ? (
         <Text fz="sm" c="dimmed">
           {t("Board.Analysis.Report.NoMomentsForSide")}
         </Text>
