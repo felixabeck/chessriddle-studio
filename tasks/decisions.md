@@ -16366,3 +16366,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** One file, one backup, one export. Reversal path: move the tables to their own file with a copy step; the section stays.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"463a8280c24afda194af1c39b0fe01e2efd8dd1452409f7f89127a9a41bb6eaf","input_sha256":"6e23db470ba66104e38cc95703fca926c48b71d35fcedb4e1b51f9e3ef684241","kind":"mutation-receipt","operation":"aff2f56899e96f2e3a07181c36ed289125e6bc85a5e02c11e07b0110de994763","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-20"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-21 — How does a Training dialog show a refusal from the notebook store?
+
+* **Question:** The Coach step 2c plan said refusals use `invalidInput` "with the field", but `NotebookError` is a flat enum without a field. Add a field to the error or keep step 2a's split?
+* **Governs:** -
+* **Chosen:** Keep the flat enum. The renderer checks every bound and rule it can see first and names the field; a native `invalidInput`, `full`, `notFound` and a store state are shown at the top of the dialog, which keeps its text, with Training's own messages (no "highlighted fields" claim; `full` names the limit of what was saved). Contract check difference 2, approved in the scoped drift round.
+* **Rejected:** A new error variant carrying a field (widens the IPC type for a path the renderer already guards); mapping a native `invalidInput` to a guessed field.
+* **Reason:** Smallest change that keeps the plan's intent. Reversal path: add a field-carrying variant to `NotebookError` and map it in the dialogs.
+* **Decided by:** Claude Code autonomously under full auto, build run coach-2c-training (Contract check). · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"95bfaf55a1c0f353a44baeb839cc8050abd72624a605202dc2d7f94350d8f3f8","input_sha256":"0be2a7267fe56b04ca6c796fdd76ed7e9463496d60129e8a33f7c60b174056ff","kind":"mutation-receipt","operation":"756b6649bc78cb9ed00743f67a2563cce62a011ac0589435bb99d3eb1f52f5c4","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-21"],"target":"decisions-ledger","v":1} -->
