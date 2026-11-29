@@ -16787,3 +16787,114 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The list must not present an accepted mark as a disagreement. Reversal path: drop `!item.reviewMarkStands` from `showBothJudgements` in `KeyMoments.tsx`.
 * **Decided by:** Claude Code under the orchestrating session's correction of its own brief (run coach-r1b-accepted-marks). · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c4c840c0135317b7cb2b365486daa3302cca8b374e7e67d55e10fbf767c14889","input_sha256":"1958988bb0dfd37cb17c72f2b4aaf44fa854f378093b6166f4c6b8e5cbe1feb8","kind":"mutation-receipt","operation":"6e2830265c46e41f27deaf53e5e3e819c962786d6fe1485f55b26d71a2b805fd","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-15"],"target":"decisions-ledger","v":1} -->
+
+## 2026-11-30 — recorded through the decisions lock
+
+### d-20261130-02 — Where does the cache keep both ratings and the platform of each reviewed game? (step 3c D1)
+
+* **Question:** The personal Coach needs each reviewed game's ratings and platform. Where are they stored so that existing rows get them without an engine re-run?
+* **Governs:** src-tauri/src/coach/review_cache.rs, src/utils/coach/backgroundReviewer.ts, src/utils/coach/reviewGameFacts.ts
+* **Chosen:** Three nullable `GameSummaries` columns (`UserRating`, `OpponentRating`, `Platform`), written by every reconcile for the rows its listing holds and by every put.
+* **Rejected:** A summary-document field (old rows never refilled, or re-derived only inside the review window with an engine); calling the Home statistics path at every turn (a database handle and player id per source, a statistics job per turn, raw time-control strings).
+* **Reason:** The listing already holds every own game with its headers, so the first pass after the migration fills the columns with no engine and no second walk, and step 4b can filter by them in SQL. Reversal path: drop the three columns' readers; the columns can stay unused.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-3c (reviewed by Grok lenses), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-03 — Which games give the Coach the player's current rating? (step 3c D2)
+
+* **Question:** From which data is the newest rating per platform and time control computed?
+* **Governs:** src/utils/coach/gamesDigest.ts, d-20261129-50
+* **Chosen:** From the reviewed games the digest already reads (the newest 200 and every dated game of the last 24 months), the newest rated game per platform and time class with a complete date, each rating with the date of its game, computed in the renderer (`latestRatings`).
+* **Rejected:** A native "latest ratings" command (one more reader of the summaries against d-20261129-50, and it ignored the review window).
+* **Reason:** No further read and no new command; every rating carries its date, so an old rating reads as old. A platform last played more than two years ago beyond the newest 200 games has no rating. Reversal path: a native query over the same columns.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-3c (reviewed by Grok lenses), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-04 — How many platforms does a game's Site map to? (step 3c D3)
+
+* **Question:** Which platform values does the Coach distinguish?
+* **Governs:** src/utils/coach/reviewGameFacts.ts, src-tauri/src/coach/review_cache.rs
+* **Chosen:** Three: `lichess`, `chesscom`, and `other` for over-the-board games and every other site; the label says "over the board or another site".
+* **Rejected:** One value per site text; a federation guess.
+* **Reason:** A PGN does not say which federation a rating belongs to; ratings of different sites are different scales and the Coach must not mix them. Reversal path: add an enum value and a mapping rule.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-3c (reviewed by Grok lenses), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-05 — Does the Coach get a rating trend? (step 3c D4)
+
+* **Question:** Besides the newest rating, does the briefing carry a trend or peak?
+* **Governs:** src/utils/coach/gamesDigest.ts
+* **Chosen:** The newest rating and its date only; the digest's game lines carry both ratings.
+* **Rejected:** A trend or peak line.
+* **Reason:** The game lines already show movement in recent games. Reversal path: add a trend line to the rating block.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-3c (reviewed by Grok lenses), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-06 — Over which period is the time per material counted? (step 3c D5)
+
+* **Question:** Is the time logged with a material counted per window or over all time?
+* **Governs:** src-tauri/src/coach/notebook.rs (material_totals)
+* **Chosen:** Over all time, with the number of sessions and the newest session date.
+* **Rejected:** Per window (this week, last month).
+* **Reason:** A course worked through last spring is still worked through; the newest session date tells how recent it is. Reversal path: add a date range to `material_totals`.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-3c (reviewed by Grok lenses), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-07 — How much briefing does the materials part add? (step 3c D6)
+
+* **Question:** Does the materials part get its own budget or take bytes from other parts?
+* **Governs:** src-tauri/src/coach/personal_briefing.rs, src-tauri/src/coach/personal.rs (test ceilings)
+* **Chosen:** Its own 3 KiB (`MAX_MATERIALS_BYTES`); the test ceilings move to 35 KiB for the briefing and 41.5 KiB with the open page.
+* **Rejected:** Taking the bytes from other parts.
+* **Reason:** Taking them would cut the Coach's notes or the plan. Reversal path: lower `MAX_MATERIALS_BYTES` and the ceilings together.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-3c (reviewed by Grok lenses), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-08 — Does the prompt tell the model how to train at a given rating? (step 3c D7)
+
+* **Question:** How does the prompt link the player's rating to what to train?
+* **Governs:** src-tauri/src/coach/prompt.rs
+* **Chosen:** One rule in general words: players of different strength often need a different balance between areas such as tactics, openings, endgames and calculation; the rating is one input, the Coach says that it used it and the player decides. No method, course or author is named.
+* **Rejected:** A table that maps rating ranges to a training split, or a direction per rating range.
+* **Reason:** Felix wants to offer the platform, not preset how to train, and published study plans of others must not appear in the product (plan MANDATE 5 and 6). Reversal path: edit the rule in `PERSONAL_COACH_SYSTEM_PROMPT`.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-3c (reviewed by Grok lenses), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-09 — How does the review cache move to a new schema version? (step 3c D8)
+
+* **Question:** The cache schema changes for the first time. How is an existing cache brought to the new version, and how does the next change (plan 4b's `GameSheets`) join?
+* **Governs:** src-tauri/src/coach/review_cache.rs, src-tauri/src/coach/sqlite_store.rs, tasks/plans/2026-11-29-coach-4b-game-lookup.md
+* **Chosen:** An ordered migration table `CACHE_MIGRATION_STEPS` (`CacheMigrationStep { from_version, to_version, from_required_tables, additions_sql }`) run in place by `migrate_cache_from` on the one connection the store keeps, without backups; a cancelled migration keeps the file at its last committed version; a failed step, check or sequence read without cancellation falls back to the existing reset. Plan 4b adds its `GameSheets` table as the step 2 → 3 entry with `SCHEMA_VERSION` 3 (and gives version 3 its own required tables) instead of a second migration.
+* **Rejected:** The notebook's per-step backups (the cache is rebuildable); resetting the cache (every game would be reviewed again by the engine); a reopen after the migration (a failed reopen would reset a migrated file).
+* **Reason:** Keeps every stored review and analysis, with the existing reset as the fallback. Reversal path: set `SCHEMA_VERSION` back and delete the step; old files then reset as before.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-3c (reviewed by Grok lenses), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-10 — Where is a game's platform derived from its Site header? (step 3c D9)
+
+* **Question:** Does the renderer or native code turn `Site` into the platform?
+* **Governs:** src/utils/coach/reviewGameFacts.ts, src-tauri/src/coach/review_cache.rs
+* **Chosen:** The renderer (`reviewGameFacts`), where the listing already holds `Site`; native code receives only the closed enum and refuses out-of-range ratings.
+* **Rejected:** Sending the raw `Site` text to native code.
+* **Reason:** The raw text never needs to cross the boundary or be stored. Reversal path: move the helper behind a command.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-3c (reviewed by Grok lenses), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-11 — Is a training material's location sent to the provider? (step 3c D10)
+
+* **Question:** The materials list holds a location per material (web address, shelf, or local path). Is it part of what the Coach is told?
+* **Governs:** src-tauri/src/coach/personal_briefing.rs, src-tauri/src/coach/personal_tools.rs
+* **Chosen:** No; neither the briefing nor the `materials` tool sends it.
+* **Rejected:** Sending it as stored.
+* **Reason:** Felix's order names area, finished, note and time; the field may hold local paths or addresses with tokens (`training.ts` already guards them for links). Reversal path: send it through a sanitiser in a later step.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-3c (reviewed by Grok lenses), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-12 — Are the window row's ratings and platform required keys? (step 3c D11)
+
+* **Question:** How do window rows carry the three new values on the wire?
+* **Governs:** src-tauri/src/coach/review_cache.rs (ReviewedSummaryRow), src/bindings/generated.ts
+* **Chosen:** Optional keys (`#[specta(optional)]`, absent when unknown).
+* **Rejected:** Required keys.
+* **Reason:** Existing test doubles in other jobs' files build rows without them and need no change. Reversal path: make them required and update the doubles.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-3c (reviewed by Grok lenses), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-13 — Does the extended personal-coach notice need a new acceptance? (step 3c Q1)
+
+* **Question:** Step 3c's notice names newly sent data (ratings, platform, materials). Does a connection that accepted the earlier text get asked once more?
+* **Governs:** src/state/personalCoach.ts, e2e/coach-page.spec.ts, docs/coach.md
+* **Chosen:** Yes: the acceptances move to `personal-coach-notice-accepted-v2` (`PERSONAL_COACH_NOTICE_ACCEPTED_KEY`), the earlier key is left unread.
+* **Rejected:** Keeping the old key because nothing was released with the earlier text.
+* **Reason:** What a player accepted must match what is sent (the precedent of plans 4 and 4b); nothing was released with the earlier text, so the one extra question reaches Felix only. Decided by the orchestrating session on Felix's behalf, not by Felix. Reversal path: point the atom back at `personal-coach-notice-accepted`.
+* **Decided by:** the orchestrating Fable session (939ab78b) on Felix's behalf; built by Claude Code (Opus 5.5) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":107,"effect_sha256":"3b9df71f6e5447c584bdecb5625c32f900bf9fd8d7a660082fa67ea8e3d8c523","input_sha256":"4ec55578c047ec32de8e5057de013c9ac354cd9d8001e9918b975c08a7cb522f","kind":"mutation-receipt","operation":"56b9e16a1433e9ffcbba566c7151a0ae8289a8c954e5a313dee78f843bcb4638","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-02","d-20261130-03","d-20261130-04","d-20261130-05","d-20261130-06","d-20261130-07","d-20261130-08","d-20261130-09","d-20261130-10","d-20261130-11","d-20261130-12","d-20261130-13"],"target":"decisions-ledger","v":1} -->
