@@ -16326,3 +16326,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The plan belongs to the user (Felix: "I just want to offer the platform to do this"). Reversal path: offer the suggestion's questions in the plan editor as an optional fill.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"0eb1015df7bac82910cb83c94c23d0d4cd9d32606f3442670c1682362e3cb0a5","input_sha256":"d6d57e1ee23644ac3b1616a62bc3700394f95189258bf322d62f9b5f579995d4","kind":"mutation-receipt","operation":"6928be960138331b7bb2228334bd48a9c64be8039dff5fcbdd859f0d5f1f5a15","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-16"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-17 — When does the Coach offer a weekly or monthly review?
+
+* **Question:** Coach step 2c (D5): Felix chose reviews offered on the Coach page after the period ends, without notifications. Which periods are offered, and when?
+* **Governs:** -
+* **Chosen:** Only the last ended week and the last ended month, only on the Coach page (a quiet line at the top and in the Reviews view), only when a plan exists or the period has a session note, and only when no review record (written or skipped) of that kind ends on or after the period's end. "Skip" stores a skipped record. Never a backlog.
+* **Rejected:** Offering every missed period; notifications or badges outside the Coach page.
+* **Reason:** An offer, never a demand. Reversal path: widen the offer rule in its pure module; stored records stay valid.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"f828c25e24d15a6220cb937f8efc4cd2ab8d92d32953ddf6f813e816e9176a8d","input_sha256":"063fbbc3e777c392418c0b2ff020d9c7080c5ed917f92edadb8c4361f820d8c9","kind":"mutation-receipt","operation":"d418f540634aae255d52e496fd2b52f34ea4817d2233e8ee1e4c9d15a899dd5b","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-17"],"target":"decisions-ledger","v":1} -->
