@@ -5,6 +5,7 @@ import {
     expect,
     goToSettings,
     preserveStorageForReload,
+    scrollbarFreeScreenshot,
     seedAnalysisEngines,
     seedBoardLayouts,
     test,
@@ -268,7 +269,10 @@ test("board-arrange: drag Database below board and reload, move notation beside 
     await expect(preview).toBeVisible();
     await expect(preview).toHaveAttribute("data-arrange-target", "left");
     await expect(preview).toHaveAttribute("data-arrange-side", "bottom");
-    await expect(layout).toHaveScreenshot("board-arrange-drag-preview.png");
+    // The drag crosses the tab panel, so its hover scrollbar is still fading on a timer.
+    await expect(layout).toHaveScreenshot("board-arrange-drag-preview.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
 
     // Release to place Database below the board, then reload and verify persistence.
     await page.mouse.up();
