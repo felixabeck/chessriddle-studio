@@ -304,6 +304,15 @@ describe("lesson position and line validation (N2, N7)", () => {
         expect(formatLessonLine(whiteAt1, [])).toBe("");
     });
 
+    test("applies the reader's notation to every move, also when the FEN is unreadable", () => {
+        const toGerman = (san: string) => san.replace(/^N/, "S").replace(/^B/, "L");
+        const whiteAt1 = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        expect(formatLessonLine(whiteAt1, ["e4", "e5", "Nf3", "Nc6", "Bb5"], toGerman)).toBe(
+            "1. e4 e5 2. Sf3 Sc6 3. Lb5",
+        );
+        expect(formatLessonLine("not a fen", ["Nf3", "Bb5"], toGerman)).toBe("Sf3 Lb5");
+    });
+
     test("validates lesson drafts (line requires position, illegal move, invalid position)", () => {
         const { errors: noPos } = prepareNotebookDraft({
             kind: "lesson",

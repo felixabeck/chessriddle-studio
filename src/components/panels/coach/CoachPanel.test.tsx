@@ -8,6 +8,7 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { defaultTree } from "@/utils/treeReducer";
+import { moveNotationTypeAtom } from "@/state/atoms";
 
 const mocks = vi.hoisted(() => ({
   coachConnections: vi.fn(),
@@ -42,6 +43,7 @@ vi.mock("@/components/tabs/TabCommands", () => ({
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
+    i18n: { language: "en-US" },
     t: (key: string, options?: Record<string, unknown>) =>
       options && ("line" in options || "provider" in options)
         ? `${key}:${String(options.line ?? options.provider)}`
@@ -136,6 +138,8 @@ beforeEach(() => {
   mocks.currency = { key: null, collection: null, pending: false };
   Element.prototype.scrollTo = vi.fn();
   atoms = createStore();
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  atoms.set(moveNotationTypeAtom, "english");
   atoms.set(enginesAtom, mocks.engines as never);
   tree = createTreeStore(TAB);
   tree.getState().setState(defaultTree());
@@ -392,6 +396,8 @@ test("a ChatGPT connection says whose plan is used and where its usage is manage
     { ...connection, kind: "chatGpt", label: "ChatGPT", address: null, account: "p@example.com" },
   ]);
   atoms = createStore();
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  atoms.set(moveNotationTypeAtom, "english");
   await render();
   // The plan line is part of the model popover, not of the panel.
   expect(host.textContent).not.toContain("Coach.Plan.Using");
@@ -490,6 +496,10 @@ test("an answer streams, can be stopped, and ends as the saved exchange", async 
     }),
   );
   expect(host.textContent).toContain("Coach.CheckingLine:Nf3");
+  // The checked line follows the notation setting.
+  await act(async () => atoms.set(moveNotationTypeAtom, "symbols"));
+  expect(host.textContent).toContain("Coach.CheckingLine:♘f3");
+  await act(async () => atoms.set(moveNotationTypeAtom, "english"));
   for (const [source, line, shown] of [
     ["engine", [], "Coach.CheckingPosition"],
     ["database", ["Nf3"], "Coach.LookingUpLine:Nf3"],

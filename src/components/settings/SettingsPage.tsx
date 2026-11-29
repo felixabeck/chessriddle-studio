@@ -22,6 +22,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import { changeLocale } from "@/i18n";
+import {
+  formatPieceLetters,
+  localePieceLetters,
+  type MoveNotationType,
+  offersEnglishLetters,
+} from "@/utils/moveNotation";
 import { runFolderSwitch } from "./folderSwitch";
 import { publishDatabaseList } from "@/hooks/useDatabaseList";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
@@ -320,17 +326,29 @@ export default function Page() {
       ),
       arrows: () => <SettingsSwitch atom={showArrowsAtom} />,
       "variation-arrows": () => <SettingsSwitch atom={showVariationArrowsAtom} />,
-      "move-notation": () => (
-        <SettingsSelect
-          data={[
-            { label: t("Settings.MoveNotation.Letters"), value: "letters" },
-            { label: t("Settings.MoveNotation.Symbols"), value: "symbols" },
-          ]}
-          allowDeselect={false}
-          value={moveNotationType}
-          onChange={(val) => setMoveNotationType(val as "letters" | "symbols")}
-        />
-      ),
+      "move-notation": () => {
+        const language = i18n.resolvedLanguage || i18n.language;
+        const languageLetters = localePieceLetters(language);
+        return (
+          <SettingsSelect
+            data={[
+              {
+                label: t("Settings.MoveNotation.Letters", {
+                  letters: formatPieceLetters(languageLetters),
+                }),
+                value: "letters",
+              },
+              ...(offersEnglishLetters(language, moveNotationType)
+                ? [{ label: t("Settings.MoveNotation.EnglishLetters"), value: "english" }]
+                : []),
+              { label: t("Settings.MoveNotation.Symbols"), value: "symbols" },
+            ]}
+            allowDeselect={false}
+            value={moveNotationType}
+            onChange={(val) => setMoveNotationType(val as MoveNotationType)}
+          />
+        );
+      },
       "move-method": () => (
         <SettingsSelect
           data={[

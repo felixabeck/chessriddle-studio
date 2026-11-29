@@ -2,6 +2,7 @@ import { Badge, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { Archive, ArchiveRestore, Pencil, ScanSearch, Target, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import type { NotebookEntry } from "@/bindings";
 import { PlainMarkupBody } from "@/components/assistant/guide/GuideTopicBody";
 import { IconAction } from "@/components/common/IconAction";
@@ -30,6 +31,7 @@ export function NotebookEntryCard({
   onOpenLesson?: (entry: NotebookEntry) => void;
 }) {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
 
   const positionCheck = useMemo(
     () =>
@@ -44,11 +46,11 @@ export function NotebookEntryCard({
     if (positionCheck?.status === "ok") {
       const replay = replayLessonLine(positionCheck.position, entry.lineSan);
       if (replay.ok) {
-        return formatLessonLine(positionCheck.fen, entry.lineSan);
+        return formatLessonLine(positionCheck.fen, entry.lineSan, formatSan);
       }
     }
-    return entry.lineSan.join(" ");
-  }, [entry.kind, entry.lineSan, positionCheck]);
+    return entry.lineSan.map(formatSan).join(" ");
+  }, [entry.kind, entry.lineSan, positionCheck, formatSan]);
 
   const hasValidBoard = positionCheck?.status === "ok";
   const entryDetails = (

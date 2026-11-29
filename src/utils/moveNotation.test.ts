@@ -1,0 +1,93 @@
+import { describe, expect, test } from "vitest";
+import { supportedLocales } from "@/i18n";
+import {
+    ENGLISH_PIECE_LETTERS,
+    formatMoveLabel,
+    formatPieceLetters,
+    formatSanForDisplay,
+    localePieceLetters,
+    offersEnglishLetters,
+    pieceLettersFor,
+} from "./moveNotation";
+
+describe("formatSanForDisplay", () => {
+    const german = localePieceLetters("de-DE");
+
+    test("replaces the leading piece letter", () => {
+        expect(formatSanForDisplay("Nf3", german)).toBe("Sf3");
+        expect(formatSanForDisplay("Qxd8+", german)).toBe("Dxd8+");
+        expect(formatSanForDisplay("Rae1", german)).toBe("Tae1");
+        expect(formatSanForDisplay("Bb5#", german)).toBe("Lb5#");
+        expect(formatSanForDisplay("Kg1", german)).toBe("Kg1");
+    });
+
+    test("replaces the promotion piece and keeps pawn moves", () => {
+        expect(formatSanForDisplay("e8=Q+", german)).toBe("e8=D+");
+        expect(formatSanForDisplay("bxa1=N", german)).toBe("bxa1=S");
+        expect(formatSanForDisplay("exd5", german)).toBe("exd5");
+        // A lower-case b is a file, never a bishop.
+        expect(formatSanForDisplay("bxc3", german)).toBe("bxc3");
+    });
+
+    test("leaves castling and non-moves untouched", () => {
+        expect(formatSanForDisplay("O-O", german)).toBe("O-O");
+        expect(formatSanForDisplay("O-O-O+", german)).toBe("O-O-O+");
+        expect(formatSanForDisplay("--", german)).toBe("--");
+        expect(formatSanForDisplay("", german)).toBe("");
+    });
+
+    test("draws figurines in symbols mode, promotion included", () => {
+        const symbols = pieceLettersFor("symbols", "de-DE");
+        expect(formatSanForDisplay("Nf3", symbols)).toBe("♘f3");
+        expect(formatSanForDisplay("e8=Q", symbols)).toBe("e8=♕");
+    });
+
+    test("writes multi-letter pieces", () => {
+        expect(formatSanForDisplay("Kxe2", localePieceLetters("ru-RU"))).toBe("Крxe2");
+    });
+});
+
+describe("pieceLettersFor", () => {
+    test("english ignores the language, letters follow it", () => {
+        expect(pieceLettersFor("english", "de-DE")).toEqual(ENGLISH_PIECE_LETTERS);
+        expect(formatPieceLetters(pieceLettersFor("letters", "de-DE"))).toBe("K D T L S");
+        expect(formatPieceLetters(pieceLettersFor("letters", "fr"))).toBe("R D T F C");
+    });
+
+    test("an unknown language falls back to English", () => {
+        expect(pieceLettersFor("letters", "xx-YY")).toEqual(ENGLISH_PIECE_LETTERS);
+        expect(pieceLettersFor("letters", undefined)).toEqual(ENGLISH_PIECE_LETTERS);
+    });
+
+    test("every shipped locale has five distinct piece names", () => {
+        for (const locale of supportedLocales) {
+            const letters = localePieceLetters(locale);
+            const names = [letters.K, letters.Q, letters.R, letters.B, letters.N];
+            expect({ locale, distinct: new Set(names).size, empty: names.includes("") }).toEqual({
+                locale,
+                distinct: 5,
+                empty: false,
+            });
+        }
+    });
+
+    test("Settings offers English letters only where the language writes other letters", () => {
+        expect(offersEnglishLetters("de-DE", "letters")).toBe(true);
+        expect(offersEnglishLetters("ru-RU", "symbols")).toBe(true);
+        expect(offersEnglishLetters("en-US", "letters")).toBe(false);
+        expect(offersEnglishLetters("zh-CN", "symbols")).toBe(false);
+        // The current choice stays selectable after a switch to an English-letter language.
+        expect(offersEnglishLetters("en-GB", "english")).toBe(true);
+    });
+});
+
+describe("formatMoveLabel", () => {
+    const toGerman = (san: string) => formatSanForDisplay(san, localePieceLetters("de-DE"));
+
+    test("formats the move after a stored move number", () => {
+        expect(formatMoveLabel("12... Nf3", toGerman)).toBe("12... Sf3");
+        expect(formatMoveLabel("3. Qxf7#", toGerman)).toBe("3. Dxf7#");
+        expect(formatMoveLabel("Bb5", toGerman)).toBe("Lb5");
+        expect(formatMoveLabel("5. O-O", toGerman)).toBe("5. O-O");
+    });
+});

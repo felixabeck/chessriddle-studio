@@ -2,6 +2,8 @@ import { Badge, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { Eye, EyeOff, Pencil, ScanSearch, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
+import { formatMoveLabel } from "@/utils/moveNotation";
 import type { GameNote, GameNoteTakeaway } from "@/bindings";
 import { PlainMarkupBody } from "@/components/assistant/guide/GuideTopicBody";
 import { IconAction } from "@/components/common/IconAction";
@@ -23,6 +25,7 @@ function TakeawayRow({
   onOpenTakeaway: (note: GameNote, takeaway: GameNoteTakeaway) => void;
 }) {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
   const [boardOpen, setBoardOpen] = useState(false);
 
   const positionCheck = useMemo(
@@ -39,7 +42,9 @@ function TakeawayRow({
       <div className={classes.gameNoteTakeawayTop}>
         <Group gap="xs" align="center" wrap="wrap">
           <Badge size="sm" variant="light" color="gray" tt="none" className={classes.tabular}>
-            {takeaway.moveLabel ?? t("Coach.Notebook.GameNote.WholeGame")}
+            {takeaway.moveLabel
+              ? formatMoveLabel(takeaway.moveLabel, formatSan)
+              : t("Coach.Notebook.GameNote.WholeGame")}
           </Badge>
           {categoryName && (
             <Badge size="sm" variant="default" tt="none">

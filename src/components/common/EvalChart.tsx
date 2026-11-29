@@ -5,6 +5,7 @@ import { useCallback, useContext, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { CategoricalChartFunc } from "recharts/types/chart/types";
 import { useStore } from "zustand";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { isTreeViewDeferred, useTreeView } from "@/state/deferredTreeView";
 import {
   ANNOTATION_INFO,
@@ -90,6 +91,7 @@ function EvalChart({
   momentMarks,
 }: EvalChartProps) {
   const { t, i18n } = useTranslation();
+  const formatSan = useFormatSan();
 
   const store = useContext(TreeStateContext)!;
   const { root } = useTreeView(store);
@@ -152,7 +154,7 @@ function EvalChart({
           }),
         ];
       };
-      const moveLabel = `${Math.ceil(node.halfMoves / 2)}.${pos?.turn === "black" ? "" : ".."} ${node.san}`;
+      const moveLabel = `${Math.ceil(node.halfMoves / 2)}.${pos?.turn === "black" ? "" : ".."} ${formatSan(node.san ?? "")}`;
       let name: string;
       let color: AnnotationHue | "gray";
       let hasDot: boolean;
@@ -179,7 +181,7 @@ function EvalChart({
         winChanceLines: winChanceLines(),
       };
     });
-  }, [nodes, momentMarks, t, i18n.language]);
+  }, [nodes, momentMarks, t, i18n.language, formatSan]);
 
   const reportHoveredMove = useCallback(
     (nextPath: number[] | null) => {

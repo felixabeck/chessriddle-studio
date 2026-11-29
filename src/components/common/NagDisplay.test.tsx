@@ -178,6 +178,15 @@ test.each([
   },
 );
 
+test("EvalChart labels a piece move in the reader's notation", async () => {
+  store = createTreeStore();
+  store.getState().makeMove({ payload: "Nf3" });
+  atoms.set(moveNotationTypeAtom, "symbols");
+  await render(<EvalChart isAnalysing={false} />, []);
+  const title = host.querySelector<HTMLElement>('[data-chart-color] [class*="tooltipTitle"]');
+  expect(title?.textContent).toBe("1. ♘f3");
+});
+
 test.each([
   { nags: [8], glyph: "□", active: true, result: [] },
   { nags: [7, 8, 220], glyph: "□", active: true, result: [220] },

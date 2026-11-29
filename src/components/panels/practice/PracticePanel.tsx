@@ -19,6 +19,7 @@ import { RepertoireIcon } from "@/components/common/iconCatalog";
 import { useAtom, useAtomValue } from "jotai";
 import { useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatMoveNumber, formatNumber } from "@/utils/format";
 import { useStore } from "zustand";
 import { useTreeViewDeferred } from "@/state/deferredTreeView";
@@ -55,6 +56,7 @@ function formatRunClock(ms: number): string {
 
 function PracticePanel() {
   const { t, i18n } = useTranslation();
+  const formatSan = useFormatSan();
   const compactTabs = useScaledMaxWidth(COMPACT_PANE_TABS_WIDTH_EM);
 
   const store = useContext(TreeStateContext)!;
@@ -472,15 +474,15 @@ function PracticePanel() {
                                       move: answerFrame
                                         ? formatMoveNumber(answerFrame.node.halfMoves + 1) +
                                           " " +
-                                          liveCard?.answer
-                                        : liveCard?.answer,
+                                          formatSan(liveCard?.answer ?? "")
+                                        : formatSan(liveCard?.answer ?? ""),
                                     })}
                                   </Text>
                                 )}
                                 {practiceState.phase === "revealed" && (
                                   <Text fz="sm">
                                     {t("Board.Practice.PlayRevealedMove", {
-                                      move: liveCard?.answer,
+                                      move: formatSan(liveCard?.answer ?? ""),
                                     })}
                                   </Text>
                                 )}

@@ -33,6 +33,7 @@ const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
+    i18n: { language: "en-US" },
     t: (key: string, options?: Record<string, unknown>) => {
       if (!options) return key;
       const parts = Object.entries(options)
@@ -533,10 +534,11 @@ test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) an
     "Scoresheet.StoppedAtWhite(move=3)",
   );
   expect(host.querySelector("[data-scoresheet-failed-token]")?.textContent).toBe(
-    "Scoresheet.CouldNotPlay(token=Bb5)",
+    "Scoresheet.CouldNotPlay(token=♗b5)",
   );
+  // The default notation draws figurines; the stored sheet tokens stay English SAN.
   expect(host.querySelector("[data-scoresheet-remaining-tokens]")?.textContent).toBe(
-    "3. Bb5 a6 4. Ba4",
+    "3. ♗b5 a6 4. ♗a4",
   );
 
   // L = ply = 3 (Black): 3 plies (e4, e5, Nf3) -> shows StoppedAtBlack(move=2) and failedToken.
@@ -549,10 +551,10 @@ test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) an
     "Scoresheet.StoppedAtBlack(move=2)",
   );
   expect(host.querySelector("[data-scoresheet-failed-token]")?.textContent).toBe(
-    "Scoresheet.CouldNotPlay(token=Nc6)",
+    "Scoresheet.CouldNotPlay(token=♘c6)",
   );
   expect(host.querySelector("[data-scoresheet-remaining-tokens]")?.textContent).toBe(
-    "2... Nc6 3. Bb5",
+    "2... ♘c6 3. ♗b5",
   );
 
   // L < ply (4 < 6, White): game shorter than stop -> shows NextOnSheetWhite(move=4), no failedToken, all tokens.
@@ -564,7 +566,7 @@ test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) an
     "Scoresheet.NextOnSheetWhite(move=4)",
   );
   expect(host.querySelector("[data-scoresheet-failed-token]")).toBeNull();
-  expect(host.querySelector("[data-scoresheet-remaining-tokens]")?.textContent).toBe("4. Ba4 Nf6");
+  expect(host.querySelector("[data-scoresheet-remaining-tokens]")?.textContent).toBe("4. ♗a4 ♘f6");
 
   // L < ply (4 < 5, Black): shows NextOnSheetBlack(move=3), no failedToken.
   const shorterBlack = buildReviewStore("tab-short-b", {
@@ -576,7 +578,7 @@ test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) an
   );
   expect(host.querySelector("[data-scoresheet-failed-token]")).toBeNull();
   expect(host.querySelector("[data-scoresheet-remaining-tokens]")?.textContent).toBe(
-    "3... a6 4. Ba4",
+    "3... a6 4. ♗a4",
   );
 
   // L > ply (4 > 3, White): next token is tokens[1] at ply 4 (3. White), no failedToken.
@@ -588,7 +590,7 @@ test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) an
     "Scoresheet.NextOnSheetWhite(move=3)",
   );
   expect(host.querySelector("[data-scoresheet-failed-token]")).toBeNull();
-  expect(host.querySelector("[data-scoresheet-remaining-tokens]")?.textContent).toBe("3. Bb5 a6");
+  expect(host.querySelector("[data-scoresheet-remaining-tokens]")?.textContent).toBe("3. ♗b5 a6");
 
   // L - ply >= tokens.length (4 - 2 >= 2): nothing remains -> notice hidden.
   const exhausted = buildReviewStore("tab-done", {
@@ -600,6 +602,9 @@ test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) an
 
 test("pure formatting and adjacent unsure path helpers handle Black starts and variations", () => {
   expect(formatScoresheetRemainingTokens(1, ["e5", "Nf3", "Nc6"])).toBe("1... e5 2. Nf3 Nc6");
+  expect(
+    formatScoresheetRemainingTokens(1, ["e5", "Nf3", "Nc6"], 0, (san) => san.replace(/^N/, "S")),
+  ).toBe("1... e5 2. Sf3 Sc6");
   const marks = [
     [0, 0],
     [0, 0, 0, 0],

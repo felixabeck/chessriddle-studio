@@ -32,7 +32,9 @@ vi.mock("@/utils/chess", async (original) => ({
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
 vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: mocks.notify }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ i18n: { language: "en-US" }, t: (key: string) => key }),
+}));
 installMatchMediaStub({ matches: (query) => query === "" });
 
 type MockColumn = {

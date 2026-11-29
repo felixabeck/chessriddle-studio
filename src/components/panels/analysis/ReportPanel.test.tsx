@@ -139,6 +139,7 @@ vi.mock("@/state/atoms", async () => {
     updateTabById: vi.fn(),
     canAddTakeawayForMove,
     activeUserReportsAtom: atom(0),
+    moveNotationTypeAtom: atom("english"),
     reportModalOpenFamily: () => mocks.reportModalOpenAtom,
     matchesReviewFocus: () => false,
     reviewFocusFamily: () => mocks.reviewFocusAtom,

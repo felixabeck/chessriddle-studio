@@ -3,6 +3,7 @@ import AppModal from "@/components/common/AppModal";
 import { ArrowRight } from "lucide-react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatDate, type ReviewLog } from "ts-fsrs";
 import { normalizeError, type AppError } from "@/platform/errors";
 import { formatMoveNumber } from "@/utils/format";
@@ -65,6 +66,7 @@ export function PositionsModal({
   deck: PracticeDeckValue;
 }) {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
 
   const store = useContext(TreeStateContext)!;
   const root = useStore(store, (s) => s.root);
@@ -86,7 +88,7 @@ export function PositionsModal({
           const status = getCardStatus(c.card);
           return (
             <Card key={c.fen}>
-              <Text>{`${formatMoveNumber(node.halfMoves + 1)} ${resolved.answer}`}</Text>
+              <Text>{`${formatMoveNumber(node.halfMoves + 1)} ${formatSan(resolved.answer)}`}</Text>
               <Divider my="xs" />
               <Group justify="space-between">
                 <Stack>
@@ -133,6 +135,7 @@ export function LogsModal({
   epoch?: string;
 }) {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
   const store = useContext(TreeStateContext)!;
   const root = useStore(store, (s) => s.root);
   const headers = useStore(store, (s) => s.headers);
@@ -203,7 +206,9 @@ export function LogsModal({
 
           return (
             <Card key={log.id} data-practice-entry-id={log.id}>
-              <Text>{node?.san ? `${formatMoveNumber(node.halfMoves)} ${node.san}` : log.fen}</Text>
+              <Text>
+                {node?.san ? `${formatMoveNumber(node.halfMoves)} ${formatSan(node.san)}` : log.fen}
+              </Text>
 
               <Divider my="xs" />
               <Group justify="space-between">

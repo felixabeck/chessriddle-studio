@@ -16,7 +16,9 @@ const mocks = vi.hoisted(() => ({
     moves: [{ category: "win", uci: "e2e4", san: "e4", dtz: 1, dtm: null }],
   } as { category: string; moves: Record<string, unknown>[] },
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ i18n: { language: "en-US" }, t: (key: string) => key }),
+}));
 vi.mock("swr/immutable", () => ({
   default: (_key: unknown, _fetcher: unknown, options?: unknown) => {
     mocks.swrOptions = options;
@@ -113,7 +115,8 @@ test("renders child losses first, fifty-move outcomes around draws and SAN ties 
   const moves = [...host.querySelectorAll(".mantine-SimpleGrid-root > .mantine-Paper-root")].map(
     (card) => card.querySelector(".mantine-Text-root")!.textContent,
   );
-  expect(moves).toEqual(["h8=Q+", "h8=R+", "Ke5", "Kg8", "Kb2", "Kf6", "Kd4", "Kc3", "Ka1"]);
+  // The default notation draws figurines, the promotion piece included.
+  expect(moves).toEqual(["h8=♕+", "h8=♖+", "♔e5", "♔g8", "♔b2", "♔f6", "♔d4", "♔c3", "♔a1"]);
   expect(mocks.data).toEqual(originalData);
   expect(mocks.data.moves).toBe(cachedMoves);
 });

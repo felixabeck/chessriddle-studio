@@ -1,6 +1,7 @@
 import { Text } from "@mantine/core";
 import { memo, useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { useCoachErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
@@ -66,8 +67,9 @@ const Answer = memo(function Answer({ message }: { message: CoachAnswerMessage }
 
 function Running({ turn }: { turn: CoachRunningTurn }) {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
   const checking = turn.checking;
-  const line = checking?.line.join(" ");
+  const line = checking?.line.map(formatSan).join(" ");
   const activity = turn.stopping
     ? t("Coach.Stopping")
     : !checking

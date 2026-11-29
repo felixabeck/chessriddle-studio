@@ -1,12 +1,14 @@
 import { Paper, Stack, Text, UnstyledButton } from "@mantine/core";
 import { useContext, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { TreeStateContext, useVariationChooser } from "@/components/common/TreeStateContext";
 import { formatMoveNumber } from "@/utils/format";
 import classes from "@/components/boards/BoardFrame.module.css";
 
 export default function VariationChooserCard() {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
   const tree = useContext(TreeStateContext)!;
   const { choice, selectIndex, close } = useVariationChooser();
   const rows = useRef<HTMLDivElement>(null);
@@ -53,7 +55,7 @@ export default function VariationChooserCard() {
             }}
           >
             <Text component="span" size="sm" fw={index === 0 ? 600 : undefined}>
-              {formatMoveNumber(child.halfMoves)} {child.san}
+              {formatMoveNumber(child.halfMoves)} {formatSan(child.san ?? "")}
             </Text>
           </UnstyledButton>
         ))}

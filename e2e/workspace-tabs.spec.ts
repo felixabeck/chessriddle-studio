@@ -1226,7 +1226,7 @@ test("workspace-tabs: incorrect practice reveals the existing answer and its rev
     await playBoardMove(page, page.locator("cg-board").first(), "b1", "c3");
     await page.clock.runFor(1);
     await expect(
-        page.getByText("Play Nf3 on the board, or press Space", { exact: true }),
+        page.getByText("Play ♘f3 on the board, or press Space", { exact: true }),
     ).toBeVisible();
     await expectPracticeHintArrow(page);
     await testInfo.attach("practice-reveal-arrow.png", {
@@ -1382,7 +1382,7 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
         { commands, startFen, openings: positionStats("Bc5") },
     );
     await build.getByRole("button", { name: "Italian Game", exact: true }).click();
-    const continuation = build.getByRole("button", { name: /3\.\.\. Bc5/ });
+    const continuation = build.getByRole("button", { name: /3\.\.\. ♗c5/ });
     await expect(continuation).toBeVisible();
     await expect(build.getByText("Loading position data...", { exact: true })).toHaveCount(0);
     await expect(complete).toHaveCount(0);

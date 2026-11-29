@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
 import IconAction from "@/components/common/IconAction";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -48,9 +49,10 @@ export function formatScoresheetRemainingTokens(
   nextPly: number,
   tokens: readonly string[],
   initialHalfMoves = 0,
+  formatSan: (san: string) => string = (san) => san,
 ): string {
   return numberMoves(tokens, initialHalfMoves + nextPly)
-    .map((move) => formatNumberedMove(move))
+    .map((move) => formatNumberedMove(move, formatSan))
     .join(" ");
 }
 
@@ -115,6 +117,7 @@ function scrollToReveal(scroll: number, size: number, start: number, end: number
 
 function ScoresheetPhotoPanel() {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
   const tabId = useOwnerTabId();
   const store = useContext(TreeStateContext)!;
   const root = useStore(store, (s) => s.root);
@@ -330,9 +333,14 @@ function ScoresheetPhotoPanel() {
   const remainingText = useMemo(
     () =>
       remaining
-        ? formatScoresheetRemainingTokens(remaining.nextPly, remaining.tokens, root.halfMoves)
+        ? formatScoresheetRemainingTokens(
+            remaining.nextPly,
+            remaining.tokens,
+            root.halfMoves,
+            formatSan,
+          )
         : "",
-    [remaining, root.halfMoves],
+    [remaining, root.halfMoves, formatSan],
   );
   const continuationPlan = useMemo(
     () => planScoresheetContinuation(root, position, review),
@@ -541,7 +549,7 @@ function ScoresheetPhotoPanel() {
               </Text>
               {remaining.failedToken !== undefined && (
                 <Text size="xs" c="dimmed" data-scoresheet-failed-token>
-                  {t("Scoresheet.CouldNotPlay", { token: remaining.failedToken })}
+                  {t("Scoresheet.CouldNotPlay", { token: formatSan(remaining.failedToken) })}
                 </Text>
               )}
               <Text className={classes.remainingTokens} data-scoresheet-remaining-tokens>

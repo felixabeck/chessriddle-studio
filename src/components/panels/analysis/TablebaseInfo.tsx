@@ -2,6 +2,7 @@ import { Accordion, Badge, Group, Paper, SimpleGrid, Stack, Text } from "@mantin
 import { parseUci } from "chessops";
 import { useContext } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import useSWRImmutable from "swr/immutable";
 import { match, P } from "ts-pattern";
 import { useStore } from "zustand";
@@ -12,6 +13,7 @@ import classes from "./TablebaseInfo.module.css";
 
 function TablebaseInfo({ fen, turn }: { fen: string; turn: "white" | "black" }) {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
   const store = useContext(TreeStateContext)!;
   const makeMove = useStore(store, (s) => s.makeMove);
   const { data, error, isLoading } = useSWRImmutable(
@@ -64,7 +66,7 @@ function TablebaseInfo({ fen, turn }: { fen: string; turn: "white" | "black" }) 
                     >
                       <Group gap="xs" justify="space-between" className={classes.moveContent}>
                         <Text fz="0.9rem" fw={600} ta="center" className={classes.san}>
-                          {m.san}
+                          {formatSan(m.san)}
                         </Text>
                         <OutcomeBadge
                           category={m.category}

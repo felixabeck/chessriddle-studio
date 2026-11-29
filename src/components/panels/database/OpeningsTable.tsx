@@ -1,6 +1,5 @@
 import { Group, Text, Tooltip } from "@mantine/core";
 import cx from "clsx";
-import { useAtom } from "jotai";
 import { ChevronUp, ChevronsUpDown } from "lucide-react";
 import { DataTable, type DataTableColumn } from "mantine-datatable";
 import { memo, useContext } from "react";
@@ -10,8 +9,8 @@ import { gameRowActivation } from "@/components/common/gameOpen";
 import { ResultBar } from "@/components/common/ResultBar";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { tableScrollAreaProps } from "@/components/databases/databaseColumns";
-import { type ExplorerColumnId, moveNotationTypeAtom } from "@/state/atoms";
-import { addPieceSymbol } from "@/utils/annotation";
+import { useFormatSan } from "@/hooks/useFormatSan";
+import type { ExplorerColumnId } from "@/state/atoms";
 import type { Opening } from "@/utils/db";
 import { formatNumber } from "@/utils/format";
 import {
@@ -89,7 +88,7 @@ function OpeningsTable({
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
   const makeMove = useStore(store, (s) => s.makeMove);
-  const [moveNotationType] = useAtom(moveNotationTypeAtom);
+  const formatSan = useFormatSan();
   const playMove = (move: string) => makeMove({ payload: move });
 
   const multiSource = !!sources && sources.length > 1;
@@ -275,7 +274,7 @@ function OpeningsTable({
         );
       return (
         <Text fz={cellFontSize} truncate={threeSources}>
-          {moveNotationType === "symbols" ? addPieceSymbol(move) : move}
+          {formatSan(move)}
         </Text>
       );
     },

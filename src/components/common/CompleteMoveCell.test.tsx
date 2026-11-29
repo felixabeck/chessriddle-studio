@@ -51,7 +51,7 @@ vi.mock("jotai", async (importOriginal) => ({
   useAtomValue: () => mocks.tabs ?? [tab],
   useSetAtom: (atom: unknown) =>
     typeof atom === "string" && atom.startsWith("gameNote:") ? setGameNoteRequest : vi.fn(),
-  useAtom: (atom: unknown) => [atom === "type" ? "letters" : true],
+  useAtom: () => [true],
 }));
 vi.mock("@/components/boards/usePlayFromHere", () => ({
   usePlayFromHere: () => playFromHere,
@@ -82,6 +82,7 @@ vi.mock("@/platform/native", () => ({
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
+    i18n: { language: "en-US" },
     t: (key: string, options?: { chapter?: string }) =>
       options?.chapter === undefined ? key : `${key}(${options.chapter})`,
   }),

@@ -19,6 +19,7 @@ import { Check, ChevronDown, ChevronRight, FileText, Flag, Info, Play } from "lu
 import { useAtomValue } from "jotai";
 import { useCallback, useContext, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
 import { isTreeViewDeferred, useTreeView } from "@/state/deferredTreeView";
 import { ResultBar } from "@/components/common/ResultBar";
@@ -48,8 +49,12 @@ import { ImportIntoRepertoireModal } from "./ImportIntoRepertoireModal";
 import classes from "./RepertoireInfo.module.css";
 import paneClasses from "@/components/common/PaneTabs.module.css";
 
-function formatMoveNotation(halfMoves: number, san: string): string {
-  return `${formatMoveNumber(halfMoves)} ${san}`;
+function numberedMoveText(
+  halfMoves: number,
+  san: string,
+  formatSan: (san: string) => string,
+): string {
+  return `${formatMoveNumber(halfMoves)} ${formatSan(san)}`;
 }
 
 function RepertoireInfo() {
@@ -473,6 +478,7 @@ function MovesView({
   nodeToPath: Map<TreeNode, number[]>;
   startPath: number[];
 }) {
+  const formatSan = useFormatSan();
   const unifiedUserResponses: TResponse[] = useMemo(() => {
     if (!isUserTurn) return [];
     const boardFen = getBoardState(currentNode.fen);
@@ -532,14 +538,14 @@ function MovesView({
   const nextGapLabel = useMemo(() => {
     if (!nextGap) return null;
     const node = getNodeAtPath(root, nextGap);
-    return node.san ? formatMoveNotation(node.halfMoves, node.san) : null;
-  }, [nextGap, root]);
+    return node.san ? numberedMoveText(node.halfMoves, node.san, formatSan) : null;
+  }, [nextGap, root, formatSan]);
 
   const biggestGapLabel = useMemo(() => {
     if (!biggestGap) return null;
     const node = getNodeAtPath(root, biggestGap);
-    return node.san ? formatMoveNotation(node.halfMoves, node.san) : null;
-  }, [biggestGap, root]);
+    return node.san ? numberedMoveText(node.halfMoves, node.san, formatSan) : null;
+  }, [biggestGap, root, formatSan]);
 
   const title = isUserTurn
     ? t("Board.Practice.Build.YourResponse")
@@ -836,7 +842,8 @@ function MoveRow({
   minGames: number;
 }) {
   const { t } = useTranslation();
-  const notation = formatMoveNotation(halfMoves, move.san);
+  const formatSan = useFormatSan();
+  const notation = numberedMoveText(halfMoves, move.san, formatSan);
   const coverageColor = getCoverageColor(move.coverage);
   const pct = move.frequency > 0 ? `${(move.frequency * 100).toFixed(0)}%` : "—";
   const [wPct, dPct, bPct] = roundKeepSum([move.white * 100, move.draw * 100, move.black * 100]);

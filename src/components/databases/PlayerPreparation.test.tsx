@@ -53,6 +53,7 @@ vi.mock("@/utils/fileGameWrite", async (importOriginal) => ({
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
+    i18n: { language: "en-US" },
     t: (key: string, opts?: Record<string, unknown>) => {
       if (!opts) return key;
       const parts = Object.entries(opts)

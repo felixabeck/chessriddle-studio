@@ -14,6 +14,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { AlertCircle, Info, Plus, Settings, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
+import { formatMoveLabel } from "@/utils/moveNotation";
 import type {
   GameNote,
   GameNotePrincipleMark,
@@ -148,6 +150,7 @@ export function GameNoteDialog({
   onCategoriesChanged,
 }: GameNoteDialogProps) {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
@@ -353,11 +356,11 @@ export function GameNoteDialog({
       { value: WHOLE_GAME_VALUE, label: t("Coach.Notebook.GameNote.WholeGame") },
       ...(snapshot?.mainlineMoves ?? []).map((move) => ({
         value: String(move.movesBefore),
-        label: move.moveLabel,
+        label: formatMoveLabel(move.moveLabel, formatSan),
       })),
     ];
     return options;
-  }, [snapshot, t]);
+  }, [snapshot, t, formatSan]);
 
   const categorySelectData = useMemo(() => {
     return [
@@ -811,7 +814,10 @@ export function GameNoteDialog({
                     item.movesBefore !== null &&
                     !moveSelectData.some((opt) => opt.value === moveValue) &&
                     item.moveLabel
-                      ? [...moveSelectData, { value: moveValue, label: item.moveLabel }]
+                      ? [
+                          ...moveSelectData,
+                          { value: moveValue, label: formatMoveLabel(item.moveLabel, formatSan) },
+                        ]
                       : moveSelectData;
 
                   return (

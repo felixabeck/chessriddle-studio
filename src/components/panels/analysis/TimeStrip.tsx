@@ -2,6 +2,7 @@ import { Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import cx from "clsx";
 import equal from "fast-deep-equal";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatClock } from "@/components/boards/Clock";
 import { formatMoveNumber, formatTime } from "@/utils/format";
 import type { GameTimeUsage, MoveTimeEntry } from "@/utils/gameReview";
@@ -87,7 +88,8 @@ function TimeBar({
   onSelectMove: (path: number[]) => void;
 }) {
   const { t } = useTranslation();
-  const moveText = `${formatMoveNumber(entry.halfMoves)} ${entry.san}`;
+  const formatSan = useFormatSan();
+  const moveText = `${formatMoveNumber(entry.halfMoves)} ${formatSan(entry.san)}`;
   const spentText = formatTime((entry.spent ?? 0) * 1000, locale);
   const leftText = entry.clock !== null ? formatClock(entry.clock) : "";
 

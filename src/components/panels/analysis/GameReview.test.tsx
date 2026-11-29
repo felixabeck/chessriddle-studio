@@ -1,6 +1,6 @@
 import { MantineProvider } from "@mantine/core";
 import { createInstance, type TFunction } from "i18next";
-import { Provider, createStore as createAtomStore } from "jotai";
+import { Provider, createStore as createAtomStore, getDefaultStore } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -26,6 +26,7 @@ import {
   sessionsAtom,
   tabFamily,
   tabsAtom,
+  moveNotationTypeAtom,
 } from "@/state/atoms";
 import {
   assistantAvailableAtom,
@@ -157,6 +158,8 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   atoms = createAtomStore();
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  atoms.set(moveNotationTypeAtom, "english");
   atoms.set(tabsAtom, [
     {
       value: "tab-1",
@@ -281,6 +284,12 @@ test("scoreboard shows BoardBar player names/ratings, accuracy hero, spelled-out
   expect(host.querySelector('[data-testid="report-summary"]')?.textContent).toContain(
     "Board.Analysis.Report.Summary.TurnedGameWhite:2... Nc6",
   );
+  // The summary follows the notation setting.
+  await act(async () => atoms.set(moveNotationTypeAtom, "symbols"));
+  expect(host.querySelector('[data-testid="report-summary"]')?.textContent).toContain(
+    "Board.Analysis.Report.Summary.TurnedGameWhite:2... ♘c6",
+  );
+  await act(async () => atoms.set(moveNotationTypeAtom, "english"));
 
   // Accessible count buttons step through annotations.
   const whiteDubious = host.querySelector<HTMLButtonElement>(
@@ -535,6 +544,10 @@ test("TimeStrip hides below half clocked moves, renders from half, omits spent=n
     expect(tip).toContain("Board.Analysis.Report.TimeLeft");
     expect(tip).toContain("Board.Analysis.Report.Tag.TimeTrouble");
   });
+  // The time bar's move follows the notation setting (TimeStrip renders on the default store).
+  await act(async () => getDefaultStore().set(moveNotationTypeAtom, "symbols"));
+  expect(bars[1].getAttribute("aria-label")).toContain("2. ♘f3");
+  await act(async () => getDefaultStore().set(moveNotationTypeAtom, "english"));
 
   await act(async () => bars[1].click());
   expect(onSelectMove).toHaveBeenCalledWith([0, 0, 0]);
@@ -734,6 +747,12 @@ test("key moments: selection goes to before-path, previous/next walk filtered ro
   expect(rows()[1].textContent).toContain("Board.Analysis.Report.Tag.TurningPoint");
   expect(rows()[1].textContent).toContain("Board.Analysis.Report.Tag.TimeTrouble");
   expect(rows()[1].textContent).toContain("Board.Analysis.Report.BetterMove:g6 4. Qf3");
+  // Key moments and their better lines follow the notation setting.
+  await act(async () => atoms.set(moveNotationTypeAtom, "symbols"));
+  expect(rows()[0].textContent).toContain("2. ♕h5?!");
+  expect(rows()[0].textContent).toContain("Board.Analysis.Report.BetterMove:♘f3 ♘c6");
+  expect(rows()[1].textContent).toContain("Board.Analysis.Report.BetterMove:g6 4. ♕f3");
+  await act(async () => atoms.set(moveNotationTypeAtom, "english"));
   // Child g6 exists before 3...Nf6 -> better line is a link (row + better-line + Note = 3).
   expect(rows()[1].querySelectorAll("button")).toHaveLength(3);
 
@@ -1190,6 +1209,11 @@ test("O6 opening block looks up the mainline-end opening, hides non-text/empty a
   const devBtn = host.querySelector<HTMLButtonElement>('[data-testid="report-repertoire-note"]')!;
   expect(devBtn.getAttribute("data-repertoire-kind")).toBe("deviation");
   expect(devBtn.textContent).toBe("Board.Analysis.Report.RepertoireLeft:2:Qh5:Nf3, Bc4:White Rep");
+  // Novelty and repertoire notes follow the notation setting.
+  await act(async () => atoms.set(moveNotationTypeAtom, "symbols"));
+  expect(noveltyBtn.textContent).toBe("Board.Analysis.Report.Novelty:2. ♕h5");
+  expect(devBtn.textContent).toBe("Board.Analysis.Report.RepertoireLeft:2:♕h5:♘f3, ♗c4:White Rep");
+  await act(async () => atoms.set(moveNotationTypeAtom, "english"));
   await act(async () => store.getState().goToStart());
   await act(async () => devBtn.click());
   expect(store.getState().position).toEqual([0, 0]);
@@ -1307,6 +1331,8 @@ test("O7 Explain action is hidden without a connection, and when available focus
   mocks.coachHasConnection.mockResolvedValue(true);
   // Fresh atom store so `coachAvailableAtom` reads the mocked true value.
   atoms = createAtomStore();
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  atoms.set(moveNotationTypeAtom, "english");
   atoms.set(tabFamily("tab-1"), "report");
   atoms.get(coachEnabledAtom);
   await act(async () => {
@@ -1357,6 +1383,15 @@ test("O7 Explain action is hidden without a connection, and when available focus
   expect(firstRequest!.question).toContain("Board.Analysis.Report.ExplainQuestion.AskWithBetter");
   expect(firstRequest!.question).toContain("g6 4. Qf3");
   expect(firstRequest!.question.length).toBeLessThan(4000);
+  // The Coach question stays English SAN whatever notation the screen shows.
+  await act(async () => atoms.set(moveNotationTypeAtom, "symbols"));
+  await act(async () => nf6ExplainBtn.click());
+  const symbolsRequest = atoms.get(coachExplainRequestFamily("tab-1"));
+  expect(symbolsRequest!.id).not.toBe(firstRequest!.id);
+  expect(symbolsRequest!.question).toContain("3... Nf6??");
+  expect(symbolsRequest!.question).toContain("g6 4. Qf3");
+  expect(symbolsRequest!.question).not.toContain("♘");
+  await act(async () => atoms.set(moveNotationTypeAtom, "english"));
   expect(atoms.get(tabFamily("tab-1"))).toBe("coach");
 
   // A second Explain click replaces the previous request with a new unique id.

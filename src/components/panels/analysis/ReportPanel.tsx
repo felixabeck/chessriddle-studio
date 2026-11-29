@@ -9,6 +9,7 @@ import { RotateCcw, ScanSearch } from "lucide-react";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
 import EvalChart from "@/components/common/EvalChart";
 import ProgressButton from "@/components/common/ProgressButton";
@@ -69,6 +70,7 @@ type StoredReviewOffer = {
 
 function ReportPanel() {
   const { t, i18n } = useTranslation();
+  const formatSan = useFormatSan();
 
   const [currentTab] = useOwnerTab();
   const ownerTabId = useOwnerTabId();
@@ -552,7 +554,7 @@ function ReportPanel() {
 
           {gameSummary && (
             <Text fz="sm" fw={500} className={classes.summaryText} data-testid="report-summary">
-              {formatGameSummary(t, gameSummary)}
+              {formatGameSummary(t, gameSummary, formatSan)}
             </Text>
           )}
 
@@ -627,11 +629,13 @@ function ReportPanel() {
   );
 }
 
-function formatSummaryMove(move: SummaryMoveRef): string {
-  return `${formatMoveNumber(move.halfMoves)} ${move.san}`;
-}
-
-function formatGameSummary(t: TFunction, summary: GameSummary): string {
+function formatGameSummary(
+  t: TFunction,
+  summary: GameSummary,
+  formatSan: (san: string) => string,
+): string {
+  const formatSummaryMove = (move: SummaryMoveRef) =>
+    `${formatMoveNumber(move.halfMoves)} ${formatSan(move.san)}`;
   switch (summary.kind) {
     case "stayedBalanced":
       return t("Board.Analysis.Report.Summary.StayedBalanced");

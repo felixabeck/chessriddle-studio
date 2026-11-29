@@ -16,6 +16,7 @@ import { ChevronLeft, RotateCcw } from "lucide-react";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { DatabaseHandle, NormalizedGame, Player, PositionStats } from "@/bindings";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { fitSelectProps } from "@/components/common/fitSelectProps";
 import { IconAction } from "@/components/common/IconAction";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
@@ -31,6 +32,7 @@ import { positionFromFen, parseSanOrUci } from "@/utils/chessops";
 import { databaseGameHeaders } from "@/utils/databaseGameTree";
 import { MIN_OPENING_BOARD_SIZE_REM } from "@/state/openingBoardSize";
 import { databaseHandleKey, type LocalOptions } from "@/utils/db";
+import { formatNumberedMove, numberMoves } from "@/utils/format";
 import { formatPgnYearMonth } from "@/utils/pgnDate";
 import GamePreview from "./GamePreview";
 import { sectionYearTotals, summarizeRecentGames, type RecentGamesSummary } from "./openingRecency";
@@ -192,6 +194,14 @@ function OpeningTree({
   const [since, setSince] = useState({ preset: "all", startDate: undefined as string | undefined });
   const [moves, setMoves] = useState<string[]>([]);
   const line = useMemo(() => playerOpeningLine(moves, color), [moves, color]);
+  const formatSan = useFormatSan();
+  const lineText = useMemo(
+    () =>
+      numberMoves(line.sans, 0)
+        .map((move) => formatNumberedMove(move, formatSan))
+        .join(" "),
+    [line.sans, formatSan],
+  );
   const [position] = useMemo(() => positionFromFen(line.fen), [line.fen]);
   const board = useOpeningBoardSize();
   const colorLabel = t("Databases.OpeningTree.PlayerPlays", {
@@ -328,7 +338,7 @@ function OpeningTree({
           {...fitSelectProps(sinceOptions)}
         />
         <Text size="sm" className={classes.notation} data-opening-sequence>
-          {line.notation || t("Databases.OpeningTree.Start", { defaultValue: "Start position" })}
+          {lineText || t("Databases.OpeningTree.Start", { defaultValue: "Start position" })}
         </Text>
         <div className={classes.actions}>
           <IconAction
@@ -422,7 +432,7 @@ function OpeningTree({
             recent: summarizeRecentGames(section.combined.openings),
           }));
           const summaryParts = sectionRecentGames
-            .map(({ section, recent }) => renderRecentGamesSummaryPart(section, recent))
+            .map(({ section, recent }) => renderRecentGamesSummaryPart(section, recent, formatSan))
             .filter((part): part is ReactNode => part !== null);
           return (
             <>
@@ -576,11 +586,12 @@ function SummaryParts({ parts }: { parts: ReactNode[] }) {
 function renderRecentGamesSummaryPart(
   section: OpeningSection,
   recent: RecentGamesSummary,
+  formatSan: (san: string) => string,
 ): ReactNode | null {
   if (section.combined.loading || section.combined.failed || recent.windowSize === 0) {
     return null;
   }
-  const move = recent.leaders.join(" / ");
+  const move = recent.leaders.map(formatSan).join(" / ");
   const played = recent.leaderCount;
   const total = recent.windowSize;
   const tie = recent.leaders.length > 1;
@@ -618,6 +629,7 @@ function MovesPanel({
   "use no memo";
 
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
   const { openings, loading, progressId, failures, failed } = combined;
   const total = positionTotal(openings);
   const currentYear = new Date().getFullYear();
@@ -746,7 +758,7 @@ function MovesPanel({
                             ? t("Databases.OpeningTree.Ended", {
                                 defaultValue: "Game ended here",
                               })
-                            : row.move}
+                            : formatSan(row.move)}
                         </td>
                         <td className={classes.number}>
                           <span className={classes.compactColumnLabel} data-opening-column-label>

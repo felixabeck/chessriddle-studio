@@ -5,10 +5,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 vi.mock("@/state/tabScope", () => ({ useTabAtom: (atom: unknown) => atom }));
 vi.mock("@/state/atoms", () => ({ showCommentsFamily: "comments", moveNotationTypeAtom: "type" }));
 vi.mock("jotai", () => ({
-  useAtom: (atom: string) => [atom === "type" ? "letters" : true],
+  useAtom: () => [true],
+  useAtomValue: () => "english",
 }));
 vi.mock("lucide-react", () => ({ Flag: () => null }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ i18n: { language: "en-US" }, t: (key: string) => key }),
+}));
 vi.mock("@mantine/core", () => ({
   Box: ({ component: Component = "div", children, ...props }: any) => (
     <Component {...props}>{children}</Component>

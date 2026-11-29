@@ -353,19 +353,24 @@ export function replayLessonLine(position: Chess, lineSan: readonly string[]): L
 
 /**
  * Formats a SAN line anchored to `positionFen`'s side to move and fullmove number (e.g. Black to
- * move at move 15 starts `15... `).
+ * move at move 15 starts `15... `). `formatSan` applies the reader's piece notation for display;
+ * its identity default keeps English SAN, which stored text and the editable line input need.
  */
-export function formatLessonLine(positionFen: string, lineSan: readonly string[]): string {
+export function formatLessonLine(
+    positionFen: string,
+    lineSan: readonly string[],
+    formatSan: (san: string) => string = (san) => san,
+): string {
     if (lineSan.length === 0) return "";
     const parsed = parseFen(positionFen);
     if (parsed.isErr) {
-        return lineSan.join(" ");
+        return lineSan.map(formatSan).join(" ");
     }
 
     const startHalfMoves =
         (parsed.value.fullmoves - 1) * 2 + (parsed.value.turn === "black" ? 1 : 0);
     return numberMoves(lineSan, startHalfMoves)
-        .map((move) => formatNumberedMove(move))
+        .map((move) => formatNumberedMove(move, formatSan))
         .join(" ");
 }
 

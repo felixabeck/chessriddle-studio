@@ -492,16 +492,17 @@ for (const scale of [100, 200]) {
             const moveLabels = tablebase.locator(
                 ".mantine-SimpleGrid-root > .mantine-Paper-root > .mantine-Group-root > .mantine-Text-root",
             );
+            // The default notation draws figurines, the promotion piece included.
             await expect(moveLabels).toHaveText([
-                "h8=Q+",
-                "h8=R+",
-                "Kg8",
-                "h8=B",
-                "h8=N",
-                "Kf6",
-                "Kg6",
-                "Kh6",
-                "Kh8",
+                "h8=♕+",
+                "h8=♖+",
+                "♔g8",
+                "h8=♗",
+                "h8=♘",
+                "♔f6",
+                "♔g6",
+                "♔h6",
+                "♔h8",
             ]);
             // Mantine removes overflow clipping when the accordion expansion finishes.
             const panel = tablebase.getByRole("region");
@@ -584,7 +585,7 @@ for (const scale of [100, 200]) {
                 expect(wide.cards[0].width).not.toBe(narrow.cards[0].width);
                 expect(page.viewportSize()).toEqual({ width: 1440, height: 900 });
             }
-            await tablebase.getByText("h8=Q+", { exact: true }).click();
+            await tablebase.getByText("h8=♕+", { exact: true }).click();
             for (const name of [
                 "h8, White Queen",
                 "h7, empty",
@@ -1075,6 +1076,51 @@ test.describe("board-keyboard: German game command errors", () => {
 
         await capture("board-game-command-error");
     });
+
+    test("shows moves with the German piece letters", async ({ page, capture }) => {
+        // "letters" follows the app language; stored moves stay English SAN.
+        await page.addInitScript(() => localStorage.setItem("letters", JSON.stringify("letters")));
+        await page.goto("/");
+        await page.getByRole("button", { name: /^Analysebrett$/ }).click();
+        const board = page.locator("cg-board").first();
+        await expect(board).toBeVisible();
+
+        for (const [from, to] of [
+            ["e2", "e4"],
+            ["e7", "e5"],
+            ["g1", "f3"],
+            ["b8", "c6"],
+            ["f1", "b5"],
+        ]) {
+            await playBoardMove(page, board, from, to);
+        }
+
+        const notation = page.locator("#bottomRight");
+        for (const move of ["Sf3", "Sc6", "Lb5"]) {
+            await expect(notation.getByRole("button", { name: move, exact: true })).toBeVisible();
+        }
+        await expect(notation.getByRole("button", { name: "Nf3", exact: true })).toHaveCount(0);
+
+        // Only the display changes: the stored game keeps English SAN.
+        const tab = (await activeWorkspaceTab(page))!;
+        await expect
+            .poll(async () => {
+                const raw = await page.evaluate(
+                    (key) => sessionStorage.getItem(key),
+                    tab.treeKey ?? tab.value,
+                );
+                const state = raw
+                    ? deserializeStorageValue<{ state: TreeState }>(raw)?.state
+                    : null;
+                const sans: string[] = [];
+                for (let node = state?.root.children[0]; node; node = node.children[0]) {
+                    sans.push(node.san ?? "");
+                }
+                return sans;
+            })
+            .toEqual(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+        await capture("board-german-piece-letters");
+    });
 });
 
 test("board-keyboard: next move at a branch asks which continuation to play", async ({
@@ -1196,7 +1242,7 @@ test("board-keyboard: overflowing chooser stays bounded and reaches lower contin
     expect(await chooser.evaluate((list) => list.scrollHeight > list.clientHeight)).toBe(true);
     await page.keyboard.press("ArrowUp");
     const last = chooser.getByRole("option", { selected: true });
-    await expect(last).toHaveText("1. Nh3");
+    await expect(last).toHaveText("1. ♘h3");
     await expect
         .poll(async () => {
             const listBox = (await chooser.boundingBox())!;
@@ -1209,7 +1255,7 @@ test("board-keyboard: overflowing chooser stays bounded and reaches lower contin
         .toBe(true);
     await assertChooserInsideBoard(board, chooser);
     await assertAccessible();
-    await chooser.getByRole("option", { name: "1. Nf3", exact: true }).click();
+    await chooser.getByRole("option", { name: "1. ♘f3", exact: true }).click();
     await expect(chooser).toBeHidden();
     await expect(page.getByRole("cell", { name: "f3, White Knight", exact: true })).toHaveCount(1);
 });

@@ -880,8 +880,8 @@ test("Coach Notebook lessons tab renders board preview with move-numbered line a
 
     await expect(page.getByTestId("coach-notebook-section")).toBeVisible();
     await expect(page.getByTestId("notebook-entry-card-l-1")).toBeVisible();
-    await expect(page.getByTestId("notebook-lesson-line-l-1")).toHaveText("42. Rd1+ Ke7 43. Rd4");
-    await expect(page.getByTestId("notebook-lesson-line-l-2")).toHaveText("15... Bd7 16. a3 Rc8");
+    await expect(page.getByTestId("notebook-lesson-line-l-1")).toHaveText("42. ♖d1+ ♔e7 43. ♖d4");
+    await expect(page.getByTestId("notebook-lesson-line-l-2")).toHaveText("15... ♗d7 16. a3 ♖c8");
 
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);

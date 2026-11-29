@@ -27,7 +27,6 @@ import { isAbortError } from "@/components/panels/practice/prepareTimedRun";
 import TrainMinutesControl from "@/components/panels/practice/TrainMinutesControl";
 import {
   activeTabAtom,
-  moveNotationTypeAtom,
   opponentPreparationAtom,
   practiceTrainMinutesAtom,
   tabPreparationViewFamily,
@@ -35,7 +34,7 @@ import {
   timedRunLaunchAtom,
 } from "@/state/atoms";
 import { OPPONENT_PERIODS, type OpponentPeriod } from "@/state/opponentLinks";
-import { addPieceSymbol } from "@/utils/annotation";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { databaseHandleKey } from "@/utils/db";
 import {
   formatMoveNumber,
@@ -113,11 +112,7 @@ export default function PlayerPreparation({
   const setTabs = useSetAtom(tabsAtom);
   const stored = useAtomValue(opponentPreparationAtom);
   const minutes = useAtomValue(practiceTrainMinutesAtom);
-  const moveNotationType = useAtomValue(moveNotationTypeAtom);
-  const formatSan = useCallback(
-    (san: string) => (moveNotationType === "symbols" ? addPieceSymbol(san) : san),
-    [moveNotationType],
-  );
+  const formatSan = useFormatSan();
   const numberedLine = useCallback(
     (moves: readonly string[], startHalfMoves: number) =>
       numberMoves(moves, startHalfMoves)

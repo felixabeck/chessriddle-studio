@@ -161,6 +161,32 @@ test.each(["success", "failure"])(
   },
 );
 
+test("copies the engine line in English SAN", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  await act(async () => {
+    root.render(
+      <AnalysisRow
+        engineId="engine-uuid-1"
+        engineName="Stockfish"
+        score={{ value: { type: "cp", value: 34 }, wdl: null }}
+        moves={["e4", "e5", "Nf3", "Nc6", "Bb5"]}
+        halfMoves={0}
+        threat={false}
+        fen="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        orientation="white"
+      />,
+    );
+  });
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Board.Analysis.Expand"]')!.click(),
+  );
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Menu.Edit.Copy"]')!.click(),
+  );
+  expect(writeText).toHaveBeenCalledExactlyOnceWith("Stockfish +0.34 e4 e5 Nf3 Nc6 Bb5");
+});
+
 test.each([
   ["! (30-11)", "49.92", "!", "49.9%"],
   ["? (12-7)", "0", "?", "0.0%"],

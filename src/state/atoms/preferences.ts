@@ -15,6 +15,7 @@ import { createPreferenceStorage, createZodStorage } from "../utils";
 import { FONT_SCALE_DEFAULT, fontScaleSchema } from "../fontScale";
 import { soundCollectionSchema, soundVolumeSchema } from "../preferenceSchemas";
 import { PIECE_SCALE_DEFAULT, pieceScaleSchema } from "../pieceScale";
+import { MOVE_NOTATION_TYPES, type MoveNotationType } from "@/utils/moveNotation";
 import {
     LAST_MOVE_HIGHLIGHT_COLOR_DEFAULT,
     LAST_MOVE_HIGHLIGHT_OPACITY_DEFAULT,
@@ -65,10 +66,11 @@ export const pieceSizeAtom = atomWithStorage(
     createZodStorage(pieceScaleSchema, localStorage),
 );
 
-export const moveNotationTypeAtom = atomWithStorage<"letters" | "symbols">(
+// The storage key is "letters" for historic reasons; its value is the notation type.
+export const moveNotationTypeAtom = atomWithStorage<MoveNotationType>(
     "letters",
     "symbols",
-    createZodStorage(z.enum(["letters", "symbols"]), localStorage),
+    createZodStorage(z.enum(MOVE_NOTATION_TYPES), localStorage),
 );
 export const moveMethodAtom = atomWithStorage<"drag" | "select" | "both">(
     "move-method",

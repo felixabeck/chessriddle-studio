@@ -1,6 +1,7 @@
 import { Paper, Stack, Text, UnstyledButton } from "@mantine/core";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { useOpeningName } from "@/hooks/useOpeningName";
 import { useRepertoireNote } from "@/hooks/useRepertoireNote";
 import { getLastMainlinePosition } from "@/utils/chess";
@@ -39,6 +40,7 @@ export function OpeningBlock({
   onFocusPosition,
 }: OpeningBlockProps) {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
 
   const mainlineEndPath = useMemo(() => getLastMainlinePosition(root), [root]);
   const openingName = useOpeningName(root, mainlineEndPath).trim();
@@ -81,7 +83,7 @@ export function OpeningBlock({
               }
             >
               {t("Board.Analysis.Report.Novelty", {
-                move: `${formatMoveNumber(novelty.halfMoves)} ${novelty.san}`,
+                move: `${formatMoveNumber(novelty.halfMoves)} ${formatSan(novelty.san)}`,
               })}
             </UnstyledButton>
           </div>
@@ -105,8 +107,8 @@ export function OpeningBlock({
             >
               {t("Board.Analysis.Report.RepertoireLeft", {
                 move: Math.ceil(repertoireNote.move.halfMoves / 2),
-                played: repertoireNote.move.san,
-                repertoire: repertoireNote.repertoireMoves.join(", "),
+                played: formatSan(repertoireNote.move.san),
+                repertoire: repertoireNote.repertoireMoves.map(formatSan).join(", "),
                 file: repertoireNote.fileName,
               })}
             </UnstyledButton>

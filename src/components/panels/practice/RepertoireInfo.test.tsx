@@ -9,7 +9,13 @@ import { TreeStateProvider } from "@/components/common/TreeStateContext";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
 import { tabStorage } from "@/state/store/tabStorage";
-import { activeTabAtom, coverageMinGamesAtom, referenceDbAtom, tabsAtom } from "@/state/atoms";
+import {
+  activeTabAtom,
+  coverageMinGamesAtom,
+  referenceDbAtom,
+  moveNotationTypeAtom,
+  tabsAtom,
+} from "@/state/atoms";
 import { createNode, defaultTree, getBoardState, getNodeAtPath } from "@/utils/treeReducer";
 import { parseUci } from "chessops";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -31,7 +37,9 @@ const mocks = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ i18n: { language: "en-US" }, t: (key: string) => key }),
+}));
 vi.mock("@/components/files/repertoireColor", () => ({
   repertoireFileColor: mocks.repertoireFileColor,
 }));
@@ -137,6 +145,8 @@ async function renderRepertoireInfo(
   gameOrigin: Tab["gameOrigin"] = { kind: "none" },
 ) {
   const store = createStore();
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  store.set(moveNotationTypeAtom, "english");
   store.set(tabsAtom, [
     {
       name: "Repertoire",
@@ -525,7 +535,7 @@ test.each(["KQkq e3", "HAha -"])(
     ).toBe(true);
     const initial = builder.getState();
     let tree!: TreeStore;
-    await renderRepertoireInfo(
+    const atoms = await renderRepertoireInfo(
       { ...initial, headers: { ...initial.headers, orientation: "black" } },
       id,
       (value) => {
@@ -543,6 +553,12 @@ test.each(["KQkq e3", "HAha -"])(
       [...button.querySelectorAll("p")].some((label) => label.textContent === "1... Nf6"),
     );
     expect(row).toBeDefined();
+    // Move rows follow the notation setting.
+    await act(async () => atoms.set(moveNotationTypeAtom, "symbols"));
+    expect(
+      [...host.querySelectorAll("button p")].some((label) => label.textContent === "1... ♘f6"),
+    ).toBe(true);
+    await act(async () => atoms.set(moveNotationTypeAtom, "english"));
     await act(async () => row!.click());
     expect(tree.getState().position).toEqual([0]);
     expect(tree.getState().root.fen).toBe(fen);
@@ -1629,6 +1645,8 @@ test("StrictMode remount under an existing success owner seeds the reference mov
   };
   mocks.fetchPositionMoves.mockResolvedValue({ moves: [], total: 0 });
   const store = createStore();
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  store.set(moveNotationTypeAtom, "english");
   store.set(tabsAtom, [
     { name: "Repertoire", value: "tab", type: "analysis", gameOrigin: { kind: "none" } },
   ]);
@@ -1658,6 +1676,8 @@ test("StrictMode remount under an existing success owner seeds the reference mov
 
 test("Import PGN button is rendered both without and with a reference database (empty and non-empty)", async () => {
   const store = createStore();
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  store.set(moveNotationTypeAtom, "english");
   store.set(tabsAtom, [
     { name: "Repertoire", value: "tab", type: "analysis", gameOrigin: { kind: "none" } },
   ]);
@@ -1705,6 +1725,8 @@ test("Import PGN button renders on a non-empty tree both with and without refere
   builder.getState().save();
 
   const store = createStore();
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  store.set(moveNotationTypeAtom, "english");
   store.set(tabsAtom, [
     { name: "Repertoire", value: "tab", type: "analysis", gameOrigin: { kind: "none" } },
   ]);

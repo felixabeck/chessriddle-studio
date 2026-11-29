@@ -14,6 +14,7 @@ import {
   NOTEBOOK_MAX_TITLE_CHARS,
 } from "@/utils/coach/notebook";
 import { coachNotebookKindAtom, coachNotebookShowArchivedAtom } from "./coachPageState";
+import { moveNotationTypeAtom } from "@/state/atoms";
 
 const mocks = vi.hoisted(() => ({
   notificationsShow: vi.fn(),
@@ -138,6 +139,8 @@ function makeListResult(overrides: Partial<NotebookListResult> = {}): NotebookLi
 
 function createTestStore() {
   const store = createStore();
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  store.set(moveNotationTypeAtom, "english");
   store.set(coachNotebookKindAtom, "principle");
   store.set(coachNotebookShowArchivedAtom, false);
   return store;
@@ -882,6 +885,16 @@ describe("NotebookSection states (N3, N7)", () => {
     expect(host.querySelector('[data-testid="notebook-lesson-line-l-bad-line"]')?.textContent).toBe(
       "Qxh8 Kxh8",
     );
+
+    // Lesson lines follow the notation setting, the unreplayable plain line too.
+    await act(async () => store.set(moveNotationTypeAtom, "symbols"));
+    expect(host.querySelector('[data-testid="notebook-lesson-line-l-valid"]')?.textContent).toBe(
+      "15... ♗d7 16. a3",
+    );
+    expect(host.querySelector('[data-testid="notebook-lesson-line-l-bad-line"]')?.textContent).toBe(
+      "♕xh8 ♔xh8",
+    );
+    await act(async () => store.set(moveNotationTypeAtom, "english"));
 
     // Clicking valid lesson board creates analysis tab with orientation + main line
     await act(async () => {

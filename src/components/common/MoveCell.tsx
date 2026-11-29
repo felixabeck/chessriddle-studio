@@ -4,11 +4,11 @@ import { Flag } from "lucide-react";
 import { useAtom } from "jotai";
 import type { MouseEvent, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { showCommentsFamily, moveNotationTypeAtom } from "@/state/atoms";
+import { useFormatSan } from "@/hooks/useFormatSan";
+import { showCommentsFamily } from "@/state/atoms";
 import {
   ANNOTATION_INFO,
   type Annotation,
-  addPieceSymbol,
   annotationTextColor,
   formatNagGlyphs,
 } from "@/utils/annotation";
@@ -64,7 +64,7 @@ interface MoveCellProps {
 
 function MoveCell(props: MoveCellProps) {
   const { t } = useTranslation();
-  const [moveNotationType] = useAtom(moveNotationTypeAtom);
+  const formatSan = useFormatSan();
   const [showComments] = useAtom(useTabAtom(showCommentsFamily));
   const showAnnotations = props.forceAnnotations || showComments;
   const visualAnnotation = showAnnotations ? props.annotations[0] : "";
@@ -102,7 +102,7 @@ function MoveCell(props: MoveCellProps) {
     props.onClick();
   };
 
-  const formattedMove = moveNotationType === "symbols" ? addPieceSymbol(props.move) : props.move;
+  const formattedMove = formatSan(props.move);
   const formattedNags = showAnnotations ? formatNagGlyphs(props.annotations) : "";
   const title = props.unsure
     ? t("Notation.UnsureMove")

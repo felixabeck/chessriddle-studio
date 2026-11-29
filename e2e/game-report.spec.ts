@@ -365,9 +365,9 @@ test("game report: a run fills the Report tab from the native result", async ({
 
     const moments = panel.getByTestId("report-key-moment");
     await expect(moments).toHaveCount(2);
-    await expect(moments.nth(0)).toContainText("2. Qh5?!");
-    await expect(moments.nth(0)).toContainText("Better: Nf3");
-    await expect(moments.nth(1)).toContainText("3... Nf6??");
+    await expect(moments.nth(0)).toContainText("2. ♕h5?!");
+    await expect(moments.nth(0)).toContainText("Better: ♘f3");
+    await expect(moments.nth(1)).toContainText("3... ♘f6??");
     await expect(moments.nth(1)).toContainText("Allows mate");
     await expect(moments.nth(1)).toContainText("Turning point");
     await expect(moments.nth(1)).toContainText("Time trouble");
@@ -425,7 +425,7 @@ test("game report: a run fills the Report tab from the native result", async ({
     // Side filter narrows the list to one side and restores both.
     await panel.getByText("Black", { exact: true }).click();
     await expect(moments).toHaveCount(1);
-    await expect(moments.nth(0)).toContainText("3... Nf6??");
+    await expect(moments.nth(0)).toContainText("3... ♘f6??");
     await panel.getByText("Both", { exact: true }).click();
     await expect(moments).toHaveCount(2);
 });
@@ -544,8 +544,8 @@ test("game report: the marks choice set in Settings governs a stored review and 
     await assertEngineScoreboardCounts(panel);
     const storedMoments = panel.getByTestId("report-key-moment");
     await expect(storedMoments).toHaveCount(2);
-    await expect(storedMoments.nth(0)).toContainText("2. Qh5?!");
-    await expect(storedMoments.nth(1)).toContainText("3... Nf6??");
+    await expect(storedMoments.nth(0)).toContainText("2. ♕h5?!");
+    await expect(storedMoments.nth(1)).toContainText("3... ♘f6??");
     const notation = page.locator("[data-notation-rows]");
     await expect(notation.getByRole("button", { name: /^[Q♕]h5$/ })).toBeVisible();
     await expect(notation.getByRole("button", { name: /^[N♘]f6$/ })).toBeVisible();
@@ -574,7 +574,7 @@ test("game report: the marks choice set in Settings governs a stored review and 
     await expect(dialog).toBeHidden();
     const moments = panel.getByTestId("report-key-moment");
     await expect(moments).toHaveCount(2);
-    await expect(moments.nth(1)).toContainText("3... Nf6??");
+    await expect(moments.nth(1)).toContainText("3... ♘f6??");
     await expect(notation.getByRole("button", { name: /^[Q♕]h5\?!$/ })).toBeVisible();
     await expect(notation.getByRole("button", { name: /^[N♘]f6\?\?$/ })).toBeVisible();
     await assertReportHasNoHorizontalOverflow(panel);
@@ -654,9 +654,9 @@ test("game report: a stored review is offered on open and fills the Report tab w
     await expect(panel.getByTestId("report-summary")).toContainText("White took the lead after");
     const moments = panel.getByTestId("report-key-moment");
     await expect(moments).toHaveCount(2);
-    await expect(moments.nth(0)).toContainText("2. Qh5?!");
-    await expect(moments.nth(0)).toContainText("Better: Nf3");
-    await expect(moments.nth(1)).toContainText("3... Nf6??");
+    await expect(moments.nth(0)).toContainText("2. ♕h5?!");
+    await expect(moments.nth(0)).toContainText("Better: ♘f3");
+    await expect(moments.nth(1)).toContainText("3... ♘f6??");
     await expect(moments.nth(1)).toContainText("Allows mate");
     await expect(moments.nth(1)).toContainText("Better: g6");
 
@@ -716,7 +716,7 @@ test("game report: hovering the Evaluation chart shows each side's winning chanc
 
     // The unevaluated move sits in the middle; its tooltip still shows and offers no chances.
     await chart.hover({ position: { x: box.width / 2, y: box.height / 2 } });
-    await expect(panel.getByText("2... Nc6", { exact: true })).toBeVisible();
+    await expect(panel.getByText("2... ♘c6", { exact: true })).toBeVisible();
     await expect(panel.getByText("Not analysed", { exact: true })).toBeVisible();
     await expect(panel.getByText(/^White:/)).toHaveCount(0);
 });
@@ -740,7 +740,7 @@ test("game report: a key-moment Note action opens the game note dialog with a pr
     await moments.nth(0).getByRole("button", { name: "Note", exact: true }).click();
     const dialog = page.getByTestId("game-note-dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByTestId("game-note-takeaway-move-0")).toHaveValue("2. Qh5");
+    await expect(dialog.getByTestId("game-note-takeaway-move-0")).toHaveValue("2. ♕h5");
     await expect(dialog.getByTestId("game-note-takeaway-text-0")).toHaveValue(
         "Played 2. Qh5; better was Nf3.",
     );
@@ -752,7 +752,7 @@ test("game report: a key-moment Note action opens the game note dialog with a pr
 
     await moments.nth(1).getByRole("button", { name: "Note", exact: true }).click();
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByTestId("game-note-takeaway-move-0")).toHaveValue("3... Nf6");
+    await expect(dialog.getByTestId("game-note-takeaway-move-0")).toHaveValue("3... ♘f6");
     await expect(dialog.getByTestId("game-note-takeaway-text-0")).toHaveValue(
         "Played 3... Nf6; better was g6.",
     );
@@ -786,10 +786,10 @@ test("game report: differing player marks and an opponent blunder show both judg
     await expect(moments.nth(0)).toContainText("1. e4");
     await assertDualJudgement(moments.nth(0), { you: "□", engine: "no mark" });
 
-    await expect(moments.nth(1)).toContainText("2. Qh5");
+    await expect(moments.nth(1)).toContainText("2. ♕h5");
     await assertDualJudgement(moments.nth(1), { you: "!", engine: "?!" });
 
-    await expect(moments.nth(2)).toContainText("3... Nf6");
+    await expect(moments.nth(2)).toContainText("3... ♘f6");
     await assertDualJudgement(moments.nth(2), { you: "no mark", engine: "??" });
     await expect(moments.nth(2).getByTestId("report-key-moment-opponent")).toHaveText("Opponent");
     await expect(moments.nth(2).getByTestId("report-key-moment-reply")).toHaveText(

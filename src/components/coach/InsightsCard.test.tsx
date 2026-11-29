@@ -13,6 +13,8 @@ import {
 } from "@/utils/coach/insights";
 import { formatCalendarDateRange } from "./coachPageState";
 import { InsightsCard } from "./InsightsCard";
+import { getDefaultStore } from "jotai";
+import { moveNotationTypeAtom } from "@/state/atoms";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -199,6 +201,8 @@ const BETTER = "Coach.Insights.ChangeBetter";
 const WORSE = "Coach.Insights.ChangeWorse";
 
 beforeEach(() => {
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  getDefaultStore().set(moveNotationTypeAtom, "english");
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -758,5 +762,11 @@ describe("InsightsCard", () => {
     expect(text).toContain('Coach.Insights.RepertoireInsteadOf:{"expected":"Bd7, Nh6"}');
     expect(text).toContain("Caro-Kann.pgn");
     expect(text).toContain('Coach.Insights.RepertoireDepartureCount:{"count":6}');
+
+    // Played and repertoire moves follow the notation setting.
+    await act(async () => getDefaultStore().set(moveNotationTypeAtom, "symbols"));
+    const symbols = host.textContent ?? "";
+    expect(symbols).toContain("♗g6");
+    expect(symbols).toContain('Coach.Insights.RepertoireInsteadOf:{"expected":"♗d7, ♘h6"}');
   });
 });

@@ -16,6 +16,7 @@ import type { TFunction } from "i18next";
 import { AlertCircle } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import SettingsSelect from "@/components/settings/SettingsSelect";
 import inputClasses from "@/styles/Input.module.css";
 import type { GamePhase } from "@/utils/chess";
@@ -118,6 +119,7 @@ function InsightsMetrics({
   current: InsightsWindowMetrics;
 }) {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
   const kindsHeadingId = useId();
   const previous = insights.previous;
   const showComparison = insights.showComparison;
@@ -426,10 +428,10 @@ function InsightsMetrics({
                 <span className={marks.departureMove}>
                   {t("Coach.Insights.RepertoireMove", { moveNumber: dep.moveNumber })}
                 </span>
-                <span className={marks.departurePlayed}>{dep.played}</span>
+                <span className={marks.departurePlayed}>{formatSan(dep.played)}</span>
                 <span className={marks.departureExpected}>
                   {t("Coach.Insights.RepertoireInsteadOf", {
-                    expected: dep.expected.join(", "),
+                    expected: dep.expected.map(formatSan).join(", "),
                   })}
                 </span>
                 <span className={marks.departureFile}>{dep.fileName}</span>

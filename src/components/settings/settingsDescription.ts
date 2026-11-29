@@ -382,7 +382,15 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             group: "notation",
             title: t("Settings.MoveNotation"),
             description: t("Settings.MoveNotation.Desc"),
-            keywords: ["notation", "letters", "symbols", "pieces"],
+            keywords: [
+                "notation",
+                "letters",
+                "symbols",
+                "pieces",
+                "figurines",
+                "language",
+                "english",
+            ],
             shown: true,
         },
         {

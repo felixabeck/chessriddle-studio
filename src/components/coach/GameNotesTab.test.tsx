@@ -14,6 +14,7 @@ import type {
 import { NotebookCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { coachNotebookKindAtom, coachNotebookShowArchivedAtom } from "./coachPageState";
+import { moveNotationTypeAtom } from "@/state/atoms";
 
 const mocks = vi.hoisted(() => ({
   notificationsShow: vi.fn(),
@@ -564,6 +565,37 @@ describe("Game notes tab (G5, G7)", () => {
     expect(mocks.notificationsShow).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Coach.Notebook.GameNote.OpenFailed" }),
     );
+  });
+
+  test("a takeaway's stored English move label reads in the chosen notation", async () => {
+    const note = makeGameNote({
+      takeaways: [
+        {
+          id: "tk-1",
+          movesBefore: 2,
+          positionFen: AFTER_E4_FEN,
+          moveSan: "Nf3",
+          moveLabel: "2. Nf3",
+          categoryId: "cat-2",
+          text: "Develop first.",
+        },
+      ],
+    });
+    mocks.notebookListGameNotes.mockResolvedValue(
+      makeGameNotesList({
+        notes: [note],
+        total: 1,
+        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+      }),
+    );
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+
+    const store = await renderSection("gameNote");
+    await act(async () => store.set(moveNotationTypeAtom, "symbols"));
+    const badge = host.querySelector(
+      '[data-testid="game-note-card-takeaway-tk-1"] .mantine-Badge-root',
+    );
+    expect(badge?.textContent).toBe("2. ♘f3");
   });
 
   test("J4, J10: edit->save reloads, edit->delete emptied note reloads, and editing categories inside dialog reloads even when cancelled", async () => {

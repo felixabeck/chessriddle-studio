@@ -39,7 +39,7 @@ vi.mock("@/components/files/notifyError", () => ({
 }));
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ i18n: { language: "en-US" }, t: (key: string) => key }),
 }));
 
 vi.mock("@/platform/native", () => ({

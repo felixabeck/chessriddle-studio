@@ -56,7 +56,9 @@ vi.mock("@/state/keybinds", async () => {
     ),
   };
 });
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ i18n: { language: "en-US" }, t: (key: string) => key }),
+}));
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("@/utils/gameReferences", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/gameReferences")>()),

@@ -18,6 +18,7 @@ import {
   practiceSessionStatsFamily,
   practiceCardStartTimeFamily,
   tabsAtom,
+  moveNotationTypeAtom,
 } from "@/state/atoms";
 import { PRACTICE_SYNC_DEBOUNCE_MS, resetPracticeMigrationForTests } from "@/state/practiceStorage";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
@@ -207,6 +208,8 @@ async function mountStudy(
     },
   });
   atoms = createStore();
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  atoms.set(moveNotationTypeAtom, "english");
   atoms.set(practiceGradingAtom, options.grading ?? "auto");
   atoms.set(practiceNewPerSessionAtom, options.newLimit ?? 10);
   owner = {
@@ -809,6 +812,12 @@ test("a replay restart keeps its queue and learning hint and eventually complete
   expect(phase()).toBe("learning");
   expect(controller()?.hintSan).toBe("Bg7");
   expect(tree.getState().position).toEqual([0, 0, 0, 0, 0]);
+  // The learning prompt shows the move in the chosen notation; the hint itself stays English.
+  await act(async () => atoms.set(moveNotationTypeAtom, "symbols"));
+  expect(document.body.textContent).toContain("Board.Practice.LearnMove");
+  expect(document.body.textContent).toContain("♗g7");
+  expect(controller()?.hintSan).toBe("Bg7");
+  await act(async () => atoms.set(moveNotationTypeAtom, "english"));
   await answer("Bg7");
   expect(stats().introducedPositionKeys).toEqual(progress.remainingPositionKeys);
   await tick(300);
@@ -1538,6 +1547,12 @@ test("LogsModal uses the in-scope occurrence for label and navigation when heade
   expect(logCard).not.toBeNull();
   expect(logCard?.firstElementChild?.textContent).toBe("3. Nf3");
   expect(logCard?.firstElementChild?.textContent).not.toBe("3. Bg2");
+  // The logged move follows the notation setting.
+  await act(async () => atoms.set(moveNotationTypeAtom, "symbols"));
+  expect(
+    document.querySelector('[data-practice-entry-id="scoped-log"]')?.firstElementChild?.textContent,
+  ).toBe("3. ♘f3");
+  await act(async () => atoms.set(moveNotationTypeAtom, "english"));
 
   const goBack = logCard?.querySelector<HTMLButtonElement>(
     'button[aria-label="Board.Practice.GoBackToPosition"]',

@@ -1,4 +1,3 @@
-import { useAtomValue } from "jotai";
 import { DataTable } from "mantine-datatable";
 import { memo, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,8 +6,7 @@ import { gameRowActivation } from "@/components/common/gameOpen";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { dateColumn, tableScrollAreaProps } from "@/components/databases/databaseColumns";
 import PlayerRatingCell from "@/components/databases/PlayerRatingCell";
-import { moveNotationTypeAtom } from "@/state/atoms";
-import { addPieceSymbol } from "@/utils/annotation";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatNumberedMove } from "@/utils/format";
 import { type GameNotationPart, gameNotationPreview } from "./gameNotation";
 import classes from "./GamesTable.module.css";
@@ -26,7 +24,7 @@ function GamesTable({
   targetFen?: string;
 }) {
   const { t } = useTranslation();
-  const moveNotationType = useAtomValue(moveNotationTypeAtom);
+  const formatSan = useFormatSan();
   const [page, setPage] = useState(1);
   const filteredGames = useMemo(() => games.slice((page - 1) * 20, page * 20), [games, page]);
   const notations = useMemo(
@@ -81,8 +79,6 @@ function GamesTable({
           render: (game) => {
             const notation = notations.get(game);
             if (!notation || notation.preview.length === 0) return null;
-            const formatSan = (san: string) =>
-              moveNotationType === "symbols" ? addPieceSymbol(san) : san;
             const formatPart = (part: GameNotationPart) => formatNumberedMove(part, formatSan);
             const fullText = notation.full.map(formatPart).join(" ");
             const [first, ...rest] = notation.preview;

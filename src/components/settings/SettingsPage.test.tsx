@@ -14,6 +14,7 @@ import {
   fileWorkspaceAtom,
   fileWorkspaceDisplayNameAtom,
   materialDisplayAtom,
+  moveNotationTypeAtom,
   reportSettingsAtom,
   moveHighlightAtom,
   practiceGradingAtom,
@@ -48,11 +49,12 @@ vi.mock("@/platform/native", () => ({
 const translation = vi.hoisted(() => ({
   identity: (key: string) => key,
   t: (key: string, _options?: Record<string, unknown>): string => key,
+  language: "en-US",
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) => translation.t(key, options),
-    i18n: { language: "en-US" },
+    i18n: { language: translation.language },
   }),
 }));
 vi.mock("@/i18n", async (original) => ({
@@ -338,6 +340,35 @@ test("the material display select offers Off and stores none", async () => {
   });
   expect(atoms.get(materialDisplayAtom)).toBe("none");
   expect(localStorage.getItem("material-display")).toBe(JSON.stringify("none"));
+});
+
+test("move notation offers English letters only where the language writes other letters", async () => {
+  const { atoms, host } = await renderSettingsPage();
+  await pickSelectOption(host, "Settings.MoveNotation", {
+    initial: "Settings.MoveNotation.Symbols",
+    options: ["Settings.MoveNotation.Letters", "Settings.MoveNotation.Symbols"],
+    choice: "Settings.MoveNotation.Letters",
+  });
+  expect(atoms.get(moveNotationTypeAtom)).toBe("letters");
+});
+
+test("move notation in German offers its letters, English letters and symbols", async () => {
+  translation.language = "de-DE";
+  try {
+    const { atoms, host } = await renderSettingsPage();
+    await pickSelectOption(host, "Settings.MoveNotation", {
+      initial: "Settings.MoveNotation.Symbols",
+      options: [
+        "Settings.MoveNotation.Letters",
+        "Settings.MoveNotation.EnglishLetters",
+        "Settings.MoveNotation.Symbols",
+      ],
+      choice: "Settings.MoveNotation.EnglishLetters",
+    });
+    expect(atoms.get(moveNotationTypeAtom)).toBe("english");
+  } finally {
+    translation.language = "en-US";
+  }
 });
 
 test("the review marks select offers the four choices and stores the choice with the report settings", async () => {

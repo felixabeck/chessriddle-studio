@@ -13,6 +13,8 @@ import {
   GAME_NOTE_MAX_CONCLUSION_BYTES,
   type GameNoteBoardSnapshot,
 } from "@/utils/coach/notebook";
+import { getDefaultStore } from "jotai";
+import { moveNotationTypeAtom } from "@/state/atoms";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -197,6 +199,8 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  getDefaultStore().set(moveNotationTypeAtom, "english");
   vi.clearAllMocks();
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -754,6 +758,8 @@ describe("GameNoteDialog", () => {
     mocks.notebookSaveGameNote.mockResolvedValue(savedNote);
 
     // 1. Review panel "Note" request on first move (15... Bd7, movesBefore === 0, better c4).
+    // Shown in figurines; the saved label and the prefilled note text stay English SAN.
+    getDefaultStore().set(moveNotationTypeAtom, "symbols");
     const onClose1 = vi.fn();
     await act(async () => {
       root.render(
@@ -786,7 +792,7 @@ describe("GameNoteDialog", () => {
     const textArea0 = document.querySelector<HTMLTextAreaElement>(
       '[data-testid="game-note-takeaway-text-0"]',
     )!;
-    expect(moveInput0.value).toBe("15... Bd7");
+    expect(moveInput0.value).toBe("15... ♗d7");
     expect(textArea0.value).toBe(
       'Board.Analysis.Report.NoteText:{"move":"15... Bd7","better":"c4"}',
     );
@@ -812,6 +818,7 @@ describe("GameNoteDialog", () => {
       }),
     );
     expect(onClose1).toHaveBeenCalledTimes(1);
+    getDefaultStore().set(moveNotationTypeAtom, "english");
 
     // 2. Move context menu "Add takeaway" on second move (16. a3, movesBefore === 1, empty text).
     const onClose2 = vi.fn();

@@ -7,6 +7,7 @@ import type { TFunction } from "i18next";
 import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import { type CSSProperties, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import type { Score } from "@/bindings";
 import { AiChatIcon } from "@/components/common/iconCatalog";
 import { canAddTakeawayForMove } from "@/state/atoms";
@@ -177,15 +178,23 @@ export function buildKeyMomentItems({
   return items;
 }
 
-function formatBetterLine(betterLine: readonly string[], startHalfMoves: number): string {
+/**
+ * Numbers a better line. The on-screen list passes the reader's `formatSan`; the Coach question
+ * omits it, so the identity default keeps the AI-bound text in English SAN.
+ */
+function formatBetterLine(
+  betterLine: readonly string[],
+  startHalfMoves: number,
+  formatSan: (san: string) => string = (san) => san,
+): string {
   if (betterLine.length === 0) return "";
-  const parts = [betterLine[0]];
+  const parts = [formatSan(betterLine[0])];
   for (let i = 1; i < betterLine.length; i++) {
     const halfMoves = startHalfMoves + i;
     if (halfMoves % 2 === 1) {
-      parts.push(`${Math.ceil(halfMoves / 2)}. ${betterLine[i]}`);
+      parts.push(`${Math.ceil(halfMoves / 2)}. ${formatSan(betterLine[i])}`);
     } else {
-      parts.push(betterLine[i]);
+      parts.push(formatSan(betterLine[i]));
     }
   }
   return parts.join(" ");
@@ -328,6 +337,7 @@ export function KeyMoments({
   onHoverMoment,
 }: KeyMomentsProps) {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
   const [sideFilter, setSideFilter] = useState<SideFilter>("both");
 
   const filteredItems = useMemo(
@@ -443,7 +453,7 @@ export function KeyMoments({
             const primaryMark = item.engineMark ?? item.playerMark;
             const markHue = primaryMark ? momentAnnotationColor(primaryMark) : "gray";
             const showBothJudgements = showJudgementLabels && item.engineMark !== item.playerMark;
-            const formattedBetter = formatBetterLine(item.betterLine, item.halfMoves);
+            const formattedBetter = formatBetterLine(item.betterLine, item.halfMoves, formatSan);
             const hasMeta =
               showBothJudgements ||
               item.isOpponent ||
@@ -492,7 +502,7 @@ export function KeyMoments({
                     {formatMoveNumber(item.halfMoves)}{" "}
                   </span>
                   <span className={classes.keyMomentMove}>
-                    {item.san}
+                    {formatSan(item.san)}
                     {!showBothJudgements && primaryMark && (
                       <span style={{ color: annotationTextColor(markHue) }}>{primaryMark}</span>
                     )}

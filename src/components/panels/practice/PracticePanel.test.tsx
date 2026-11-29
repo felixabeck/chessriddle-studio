@@ -8,6 +8,7 @@ vi.mock("@/hooks/useScaledMaxWidth", () => ({ useScaledMaxWidth: () => false }))
 
 const fixtures = vi.hoisted(() => ({
   language: "en-US",
+  moveNotation: "english",
   stats: { due: 1, nextDue: null as Date | null, learned: 0, total: 1, unseen: 1 },
   atoms: {
     currentEvalOpen: Symbol("current-eval-open"),
@@ -17,6 +18,7 @@ const fixtures = vi.hoisted(() => ({
     currentTab: Symbol("current-tab"),
     deck: Symbol("deck"),
     practiceGrading: Symbol("practice-grading"),
+    moveNotation: Symbol("move-notation"),
     practiceCardStartTime: Symbol("practice-card-start-time"),
     practiceCompletedSummary: Symbol("practice-completed-summary"),
     practiceMoveController: Symbol("practice-move-controller"),
@@ -90,6 +92,7 @@ vi.mock("@/state/atoms", () => ({
   updateTabById: vi.fn(),
   deckAtomFamily: () => fixtures.atoms.deck,
   practiceGradingAtom: fixtures.atoms.practiceGrading,
+  moveNotationTypeAtom: fixtures.atoms.moveNotation,
   practiceNewPerSessionAtom: Symbol("new-per-session"),
   activeTabAtom: Symbol("active-tab"),
   practiceCardStartTimeFamily: () => fixtures.atoms.practiceCardStartTime,
@@ -124,6 +127,7 @@ vi.mock("jotai", () => ({
   useAtomValue: (atom: symbol) => {
     if (atom === fixtures.atoms.currentTab) return [fixtures.currentTab];
     if (atom === fixtures.atoms.practiceGrading) return fixtures.grading;
+    if (atom === fixtures.atoms.moveNotation) return fixtures.moveNotation;
     if (atom === fixtures.atoms.practiceCardStartTime) return 0;
     if (atom === fixtures.atoms.practiceRunRequest) return null;
     if (atom === fixtures.atoms.timedRun) return fixtures.timedRun;
@@ -392,6 +396,7 @@ let container: HTMLDivElement | undefined;
 beforeEach(() => {
   vi.clearAllMocks();
   fixtures.language = "en-US";
+  fixtures.moveNotation = "english";
   fixtures.stats = { due: 1, nextDue: null, learned: 0, total: 1, unseen: 1 };
   fixtures.deck = deck();
   fixtures.node = { halfMoves: 0, san: "e4" };
@@ -802,25 +807,30 @@ test("renders and dismisses only unacknowledged unapplied reviews", async () => 
 });
 
 test.each([
-  { halfMoves: 2, answer: "Nf3", expected: "2. Nf3" },
-  { halfMoves: 1, answer: "e5", expected: "1... e5" },
-])("renders the exact positions card label $expected", async ({ halfMoves, answer, expected }) => {
-  fixtures.node = { halfMoves, san: "e4" };
-  fixtures.tree.headers = { orientation: halfMoves % 2 === 0 ? "white" : "black", start: [] };
-  fixtures.deck = deck({ positions: [{ ...position("in-repertoire"), answer }] });
-  await rerenderPracticePanel();
-  const showPositions = [...(container?.querySelectorAll("button") ?? [])].find((button) =>
-    button.textContent?.includes("Board.Practice.ShowAll"),
-  );
-  await act(async () => showPositions?.click());
+  { halfMoves: 2, answer: "Nf3", expected: "2. Nf3", notation: "english" },
+  { halfMoves: 2, answer: "Nf3", expected: "2. ♘f3", notation: "symbols" },
+  { halfMoves: 1, answer: "e5", expected: "1... e5", notation: "english" },
+])(
+  "renders the exact positions card label $expected",
+  async ({ halfMoves, answer, expected, notation }) => {
+    fixtures.moveNotation = notation;
+    fixtures.node = { halfMoves, san: "e4" };
+    fixtures.tree.headers = { orientation: halfMoves % 2 === 0 ? "white" : "black", start: [] };
+    fixtures.deck = deck({ positions: [{ ...position("in-repertoire"), answer }] });
+    await rerenderPracticePanel();
+    const showPositions = [...(container?.querySelectorAll("button") ?? [])].find((button) =>
+      button.textContent?.includes("Board.Practice.ShowAll"),
+    );
+    await act(async () => showPositions?.click());
 
-  const dialog = container?.querySelector('[role="dialog"]');
-  expect(dialog).not.toBeNull();
-  const labels = [...(dialog?.querySelectorAll("div") ?? [])]
-    .filter((element) => element.children.length === 0)
-    .map((element) => element.textContent);
-  expect(labels).toContain(expected);
-});
+    const dialog = container?.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    const labels = [...(dialog?.querySelectorAll("div") ?? [])]
+      .filter((element) => element.children.length === 0)
+      .map((element) => element.textContent);
+    expect(labels).toContain(expected);
+  },
+);
 
 test.each([
   { halfMoves: 2, san: "e5", expected: "1... e5" },

@@ -26,6 +26,7 @@ import {
   referenceDbAtom,
   tabFamily,
   tabsAtom,
+  moveNotationTypeAtom,
 } from "@/state/atoms";
 import { OPENING_BOARD_SIZE_KEY } from "@/state/openingBoardSize";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
@@ -258,6 +259,8 @@ beforeEach(async () => {
   // Hydrate the existing preference without writing it through the application atom.
   localStorage.setItem("reference-database", JSON.stringify(reference));
   store = createStore();
+  // These tests read moves in English SAN; the notation setting has its own tests.
+  store.set(moveNotationTypeAtom, "english");
   cache = new Map();
   container = document.createElement("div");
   document.body.append(container);
@@ -610,6 +613,11 @@ test("a pawn promoted on the board joins the line with the chosen piece", async 
   );
   expect(container.querySelector("[data-opening-sequence]")?.textContent).toBe(
     "1. h4 g5 2. hxg5 h6 3. gxh6 Bg7 4. hxg7 Nf6 5. gxh8=Q+",
+  );
+  // The line follows the notation setting, the promotion piece included.
+  await act(async () => store.set(moveNotationTypeAtom, "symbols"));
+  expect(container.querySelector("[data-opening-sequence]")?.textContent).toBe(
+    "1. h4 g5 2. hxg5 h6 3. gxh6 ♗g7 4. hxg7 ♘f6 5. gxh8=♕+",
   );
 });
 
@@ -1584,6 +1592,21 @@ test("Recently column gates highlight on ties (2 vs 2)", async () => {
   expect(container.querySelector("[data-opening-recent-summary]")?.textContent).toBe(
     "Recently: e4 / d4 (2 of 4 each)",
   );
+});
+
+test("move cells and the recent summary follow the notation setting", async () => {
+  store.set(moveNotationTypeAtom, "symbols");
+  mocks.searchPosition.mockResolvedValueOnce([
+    [
+      { ...startRows[0], move: "Nf3", recent: datedGames(["2026.11.04", "2026.11.02"], 1) },
+      { ...startRows[1], move: "d4", recent: datedGames(["2026.11.03"], 3) },
+    ],
+    [first],
+  ]);
+  await render();
+  expect(row("♘f3")).toBeDefined();
+  expect(row("Nf3")).toBeUndefined();
+  expect(container.querySelector("[data-opening-recent-summary]")?.textContent).toContain("♘f3");
 });
 
 test("Recently column gates highlight on n >= 3", async () => {
