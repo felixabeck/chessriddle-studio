@@ -56,8 +56,10 @@ import { createTab } from "@/utils/tabs";
 import type { TreeState } from "@/utils/treeReducer";
 import classes from "./CoachPage.module.css";
 import { CoachChangeLine } from "./CoachChangeLine";
+import type { NotebookContextItem } from "./coachPageContext";
 import {
   coachNotebookShowArchivedAtom,
+  coachNotebookSnapshotAtom,
   formatCalendarDate,
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
@@ -555,6 +557,40 @@ export function NotebookSection({
     () => (editingGameNote ? buildGameNoteSnapshotFromNote(editingGameNote) : null),
     [editingGameNote],
   );
+
+  const setNotebookSnapshot = useSetAtom(coachNotebookSnapshotAtom);
+  useEffect(() => {
+    const items: NotebookContextItem[] = isGameNoteTab
+      ? gameNotes.map((note) => ({
+          id: note.analysisKey,
+          kind: "gameNote",
+          title: `${note.white || "?"} – ${note.black || "?"}`,
+        }))
+      : entries.map((entry) => ({
+          id: entry.id,
+          kind: entry.kind,
+          title: entry.title,
+        }));
+    setNotebookSnapshot({
+      search: trimmedSearch,
+      items,
+      total: isGameNoteTab ? gameNotesTotal : total,
+      loading,
+      error: listError,
+      storeFatal,
+    });
+  }, [
+    entries,
+    gameNotes,
+    gameNotesTotal,
+    isGameNoteTab,
+    listError,
+    loading,
+    setNotebookSnapshot,
+    storeFatal,
+    total,
+    trimmedSearch,
+  ]);
 
   if (storeFatal) {
     return (

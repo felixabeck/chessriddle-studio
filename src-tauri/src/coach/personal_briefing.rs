@@ -112,7 +112,7 @@ fn format_date(date: NaiveDate) -> String {
 
 /// Defuses closing fence tags inside `text` the same way `prompt::fenced` does, so byte budgets
 /// measured before fencing stay exact after fencing.
-fn defused_len(tag: &str, text: &str) -> usize {
+pub(crate) fn defused_len(tag: &str, text: &str) -> usize {
     let closing = format!("</{tag}>");
     let count = text.matches(&closing).count();
     text.len() + count

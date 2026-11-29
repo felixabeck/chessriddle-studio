@@ -2658,6 +2658,7 @@ mod tests {
             language: "en-US".into(),
             digest: personal::PersonalGamesDigest::None,
             page: personal::PersonalPageKind::Coach,
+            page_text: None,
         };
 
         // Switch off / uninitialized -> Unavailable.

@@ -1,4 +1,5 @@
 import { Button, Stack, Tabs } from "@mantine/core";
+import { useSetAtom } from "jotai";
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -10,7 +11,11 @@ import type { StartingPlanSuggestion } from "@/utils/coach/training";
 import type { TrainingReviewOffer, TrainingReviewOffers } from "@/utils/coach/trainingReview";
 import { type CalendarDate, localTodayCalendarDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
-import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
+import {
+  coachTrainingSnapshotAtom,
+  isNotebookStoreFatalError,
+  type NotebookStoreFatalState,
+} from "./coachPageState";
 import { NotebookStoreFatalCard } from "./NotebookStoreFatalCard";
 import { TrainingMaterialsView } from "./TrainingMaterialsView";
 import { TrainingPlanDialog } from "./TrainingPlanDialog";
@@ -139,6 +144,29 @@ export function TrainingSection({
     }
   };
 
+  const showInitialSetup = !planLoading && !planError && plan === null && !setupDismissed;
+  const setTrainingSnapshot = useSetAtom(coachTrainingSnapshotAtom);
+
+  useEffect(() => {
+    if (storeFatal !== null) {
+      setTrainingSnapshot({
+        period: null,
+        loading: false,
+        error: null,
+        storeFatal,
+      });
+      return;
+    }
+    if (showInitialSetup || activeView === "plan") {
+      setTrainingSnapshot({
+        period: null,
+        loading: planLoading,
+        error: planError,
+        storeFatal: null,
+      });
+    }
+  }, [activeView, planError, planLoading, setTrainingSnapshot, showInitialSetup, storeFatal]);
+
   if (storeFatal) {
     return (
       <NotebookStoreFatalCard
@@ -153,7 +181,6 @@ export function TrainingSection({
     );
   }
 
-  const showInitialSetup = !planLoading && !planError && plan === null && !setupDismissed;
   const showReopenedSetup =
     activeView === "plan" && !planLoading && !planError && plan === null && reopenedSetup;
 

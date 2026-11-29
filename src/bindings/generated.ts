@@ -3015,7 +3015,11 @@ export type PersonalTurnInput = { connection: CoachConnectionHandle; model: stri
 /**
  * Earlier completed user and assistant exchanges of this window's conversation, oldest first.
  */
-history: PersonalHistoryMessage[]; question: string; language: string; digest: PersonalGamesDigest; page: PersonalPageKind }
+history: PersonalHistoryMessage[]; question: string; language: string; digest: PersonalGamesDigest; page: PersonalPageKind; 
+/**
+ * Optional bounded plain-text summary of what the player has open on the current page (C3b).
+ */
+pageText?: string | null }
 /**
  * What a running personal Coach turn tells the renderer.
  */

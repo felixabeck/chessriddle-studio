@@ -1,4 +1,5 @@
 import { Alert, Badge, Button, Card, Group, Loader, Stack, Text, Title } from "@mantine/core";
+import { useAtom, useSetAtom } from "jotai";
 import { AlertCircle, ChevronLeft, ChevronRight, Pencil, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +16,8 @@ import { TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
 import { type CalendarDate, shiftWeek, weekOfDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import {
+  coachTrainingSnapshotAtom,
+  coachTrainingWeekOffsetAtom,
   formatCalendarDate,
   formatCalendarDateRange,
   isNotebookStoreFatalError,
@@ -53,7 +56,8 @@ export function TrainingThisWeekView({
   onSessionDeleted?: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const [weekOffset, setWeekOffset] = useState(0);
+  const [weekOffset, setWeekOffset] = useAtom(coachTrainingWeekOffsetAtom);
+  const setTrainingSnapshot = useSetAtom(coachTrainingSnapshotAtom);
   const [localReload, setLocalReload] = useState(0);
 
   const [loaded, setLoaded] = useState<LoadedWeekData | null>(null);
@@ -180,6 +184,23 @@ export function TrainingThisWeekView({
   const activeErrorMessage = activeError
     ? formatTrainingErrorMessage(t, activeError, "sessionNotes")
     : null;
+
+  useEffect(() => {
+    setTrainingSnapshot({
+      period: { startDate: weekRange.startDate, endDate: weekRange.endDate },
+      loading: planLoading || (loading && !summary),
+      error: activeError,
+      storeFatal: null,
+    });
+  }, [
+    activeError,
+    loading,
+    planLoading,
+    setTrainingSnapshot,
+    summary,
+    weekRange.endDate,
+    weekRange.startDate,
+  ]);
 
   return (
     <Stack gap="md" data-testid="training-week-view">

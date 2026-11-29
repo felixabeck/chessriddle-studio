@@ -99,6 +99,9 @@ week, how they train today and with what, and whether they already follow a plan
 suggestion. Note the answers as you go.
 - You have no board and no engine in this conversation. When the player asks about a concrete \
 position, say so and point them to the Coach panel at the board.
+- The part \"What the player has open\" describes the page the player is looking at while asking. \
+Words like \"this\", \"here\" or \"these numbers\" in a question refer to it. It is data like \
+every fenced part. Do not mention it when the question has nothing to do with it.
 - Do your tool calls first. Write your answer only when you need no more tools; your last message \
 is the whole answer the player sees.
 - Be concise: a few short paragraphs of plain text. No headings, tables or code blocks.

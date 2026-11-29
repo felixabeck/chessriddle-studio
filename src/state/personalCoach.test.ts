@@ -51,6 +51,8 @@ const {
 } = await import("./coachAvailability");
 const { PERSONAL_COACH_INTRO_DISMISSED_KEY, personalCoachIntroDismissedAtom } =
     await import("./personalCoachIntro");
+const { clearPageContextRegistryForTests, registerPageContextProvider } =
+    await import("./pageContext");
 
 function deferred<T>() {
     let resolve!: (value: T) => void;
@@ -66,6 +68,7 @@ beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
     resetPersonalTurnForTests();
+    clearPageContextRegistryForTests();
     mocks.coachAvailable.mockResolvedValue(true);
     mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
     mocks.prepareNativeRead.mockResolvedValue("ticket-1");
@@ -495,5 +498,67 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
         expect(msgs[0]).toMatchObject({ role: "user", text: "Keep me visible" });
         expect(msgs[1]).toMatchObject({ role: "assistant", state: "failed", error: "unknown" });
         expect(store.get(personalRunningTurnAtom)).toBeNull();
+    });
+
+    test("C3b: sends kind alone without provider, sends sanitized text with provider, and snapshots once at send time", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+        // 1. Page without a provider sends its kind alone (pageText undefined).
+        mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "Answer 1" });
+        await sendPersonalCoachMessage(store, {
+            question: "What page am I on?",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "library",
+        });
+        expect(mocks.personalTurn).toHaveBeenLastCalledWith(
+            expect.any(String),
+            "ticket-1",
+            expect.objectContaining({
+                page: "library",
+                pageText: undefined,
+            }),
+        );
+
+        // 2. Page with provider captures text once when sent, unchanged by later page/provider change during async waits.
+        let currentSection = "Section: My games\nWindow:\tLast 30 games";
+        const providerSpy = vi.fn(() => currentSection);
+        registerPageContextProvider("coach", providerSpy);
+
+        const digestWait = deferred<{ rows: never[]; cut: boolean }>();
+        mocks.reviewCacheQueryReviewedWindow.mockReturnValueOnce(digestWait.promise);
+        mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "Answer 2" });
+
+        const sendPromise = sendPersonalCoachMessage(store, {
+            question: "Explain these numbers",
+            connection: "conn-1",
+            model: "gpt-test",
+            effort: null,
+            language: "en-US",
+            page: "coach",
+        });
+
+        // Provider was already asked once synchronously when the question was sent.
+        expect(providerSpy).toHaveBeenCalledTimes(1);
+
+        // Player switches section/page while the digest query is still in flight.
+        currentSection = "Section: Notebook\nTab: Notes";
+        clearPageContextRegistryForTests();
+
+        digestWait.resolve({ rows: [], cut: false });
+        await sendPromise;
+
+        expect(providerSpy).toHaveBeenCalledTimes(1);
+        expect(mocks.personalTurn).toHaveBeenLastCalledWith(
+            expect.any(String),
+            "ticket-1",
+            expect.objectContaining({
+                page: "coach",
+                pageText: "Section: My games\nWindow: Last 30 games",
+            }),
+        );
     });
 });

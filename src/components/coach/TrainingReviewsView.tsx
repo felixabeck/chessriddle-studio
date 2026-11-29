@@ -1,4 +1,5 @@
 import { Alert, Badge, Button, Card, Group, Loader, Paper, Stack, Text } from "@mantine/core";
+import { useSetAtom } from "jotai";
 import { AlertCircle, Pencil, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +15,7 @@ import {
 } from "@/utils/coach/trainingReview";
 import classes from "./CoachPage.module.css";
 import {
+  coachTrainingSnapshotAtom,
   formatCalendarDateRange,
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
@@ -111,6 +113,15 @@ export function TrainingReviewsView({
   }, [fetchReviews, reloadKey, localReload]);
 
   const hasOffers = offers.weekly !== null || offers.monthly !== null;
+  const setTrainingSnapshot = useSetAtom(coachTrainingSnapshotAtom);
+  useEffect(() => {
+    setTrainingSnapshot({
+      period: null,
+      loading: loading && reviews.length === 0,
+      error: loadError,
+      storeFatal: null,
+    });
+  }, [loadError, loading, reviews.length, setTrainingSnapshot]);
 
   return (
     <Stack gap="md" data-testid="training-reviews-view">

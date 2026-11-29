@@ -15,6 +15,7 @@ import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { coachRouteSearch, type CoachSection, Route } from "@/routes/coach";
 import { coachEnabledAtom } from "@/state/coachAvailability";
+import { usePageContextProvider } from "@/state/pageContext";
 import {
   addRecentFileAtom,
   backgroundReviewPausedAtom,
@@ -31,11 +32,7 @@ import {
   loadGameSources,
   resolveGameSourceCatalog,
 } from "@/utils/coach/gameSources";
-import {
-  buildInsightsWindowQuery,
-  type CoachInsightsResult,
-  computeCoachInsights,
-} from "@/utils/coach/insights";
+import { buildInsightsWindowQuery, computeCoachInsights } from "@/utils/coach/insights";
 import {
   computeReviewOffers,
   type TrainingReviewOffer,
@@ -49,11 +46,17 @@ import {
 } from "@/utils/coach/week";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import classes from "./CoachPage.module.css";
+import { formatCoachPageContext } from "./coachPageContext";
 import {
   coachInsightsFiltersAtom,
+  coachInsightsSnapshotAtom,
   coachNotebookKindAtom,
+  coachNotebookShowArchivedAtom,
+  coachNotebookSnapshotAtom,
   coachSectionAtom,
+  coachTrainingSnapshotAtom,
   coachTrainingViewAtom,
+  coachTrainingWeekOffsetAtom,
 } from "./coachPageState";
 import { CoachIntroCard } from "./CoachIntroCard";
 import { InsightsCard } from "./InsightsCard";
@@ -293,49 +296,80 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     return map;
   }, [sourceItems]);
 
-  // Insights query
-  const [insights, setInsights] = useState<CoachInsightsResult | null>(null);
-  const [insightsLoading, setInsightsLoading] = useState(true);
-  const [insightsError, setInsightsError] = useState<string | null>(null);
+  // Insights query (lifted into coachInsightsSnapshotAtom for the page-context provider; C3b).
+  const [insightsSnapshot, setInsightsSnapshot] = useAtom(coachInsightsSnapshotAtom);
+  const { result: insights, loading: insightsLoading, error: insightsError } = insightsSnapshot;
   const [insightsCacheUnavailable, setInsightsCacheUnavailable] = useState(false);
   const [insightsNonce, setInsightsNonce] = useState(0);
 
+  // Register the Coach page's single context provider while mounted (C3b).
+  usePageContextProvider("coach", () => {
+    const currentInsights = jotaiStore.get(coachInsightsSnapshotAtom);
+    const notebookSnapshot = jotaiStore.get(coachNotebookSnapshotAtom);
+    const trainingSnapshot = jotaiStore.get(coachTrainingSnapshotAtom);
+    return formatCoachPageContext({
+      section: activeSection,
+      games: {
+        filters: jotaiStore.get(coachInsightsFiltersAtom),
+        result: currentInsights.result,
+        loading: currentInsights.loading,
+        error: currentInsights.error,
+      },
+      notebook: {
+        kind: activeNotebookKind,
+        showArchived: jotaiStore.get(coachNotebookShowArchivedAtom),
+        search: notebookSnapshot.search,
+        items: notebookSnapshot.items,
+        total: notebookSnapshot.total,
+        loading: notebookSnapshot.loading,
+        error: notebookSnapshot.error,
+        storeFatal: notebookSnapshot.storeFatal,
+      },
+      training: {
+        view: activeTrainingView,
+        weekOffset: jotaiStore.get(coachTrainingWeekOffsetAtom),
+        period: trainingSnapshot.period,
+        loading: trainingSnapshot.loading,
+        error: trainingSnapshot.error,
+        storeFatal: trainingSnapshot.storeFatal,
+      },
+    });
+  });
+
   useEffect(() => {
     let cancelled = false;
-    setInsightsLoading(true);
-    setInsightsError(null);
+    setInsightsSnapshot((prev) => ({ ...prev, loading: true, error: null }));
     const now = new Date();
     const query = buildInsightsWindowQuery(filters, now, REVIEW_RULES_VERSION);
 
     void fetchValidReviewedWindow(query).then((outcome) => {
       if (cancelled) return;
       if (outcome.status === "cancelled") {
-        setInsightsLoading(false);
+        setInsightsSnapshot((prev) => ({ ...prev, loading: false }));
         return;
       }
       if (outcome.status === "error") {
         setInsightsCacheUnavailable(outcome.cacheUnavailable);
-        setInsightsError(outcome.code);
-        setInsightsLoading(false);
+        setInsightsSnapshot((prev) => ({ ...prev, error: outcome.code, loading: false }));
         return;
       }
       setInsightsCacheUnavailable(outcome.cacheUnavailable);
-      setInsightsError(outcome.reportInvalidError);
-      setInsights(
-        computeCoachInsights({
+      setInsightsSnapshot({
+        result: computeCoachInsights({
           summaries: outcome.items.map((item) => item.summary),
           filters,
           cut: outcome.cut,
           now,
         }),
-      );
-      setInsightsLoading(false);
+        loading: false,
+        error: outcome.reportInvalidError,
+      });
     });
 
     return () => {
       cancelled = true;
     };
-  }, [filters, reviewState.reviewedCount, insightsNonce]);
+  }, [filters, reviewState.reviewedCount, insightsNonce, setInsightsSnapshot]);
 
   // Reviewed games list query (newest 50)
   const [recentGames, setRecentGames] = useState<ReviewedGameListItem[]>([]);

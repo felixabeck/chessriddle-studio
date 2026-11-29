@@ -11,7 +11,7 @@ import {
   Title,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { useAtom } from "jotai";
+import { useAtom, useSetAtom } from "jotai";
 import {
   AlertCircle,
   Check,
@@ -32,6 +32,7 @@ import { parseExternalMaterialLocation, TRAINING_LIST_PAGE_SIZE } from "@/utils/
 import classes from "./CoachPage.module.css";
 import {
   coachTrainingShowFinishedMaterialsAtom,
+  coachTrainingSnapshotAtom,
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
 } from "./coachPageState";
@@ -175,6 +176,15 @@ export function TrainingMaterialsView({
   };
 
   const listErrorMessage = listError ? formatTrainingErrorMessage(t, listError, "materials") : null;
+  const setTrainingSnapshot = useSetAtom(coachTrainingSnapshotAtom);
+  useEffect(() => {
+    setTrainingSnapshot({
+      period: null,
+      loading: loading && materials.length === 0,
+      error: listError,
+      storeFatal: null,
+    });
+  }, [listError, loading, materials.length, setTrainingSnapshot]);
 
   return (
     <Stack gap="md" data-testid="training-materials-view">

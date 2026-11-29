@@ -2448,6 +2448,11 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
         await expect(panel).not.toHaveAttribute("data-overlay", "true");
     }
 
+    // Wait for Insights to finish loading so the Coach page provider reports the populated numbers.
+    await expect(page.getByTestId("coach-insights-metrics")).toContainText(
+        "Based on 30 reviewed games",
+    );
+
     // Scripted turn: send a question, stream activity & text events, settle on command answer.
     const composer = panel.getByRole("textbox", {
         name: "Ask your Coach about your training, games or plan",
@@ -2456,6 +2461,7 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
     await composer.press("Enter");
 
     let turnId: string | undefined;
+    let firstTurnInput: { page?: string; pageText?: string } | undefined;
     await expect
         .poll(async () => {
             const call = await page.evaluate(() =>
@@ -2463,10 +2469,19 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
                     .invocations()
                     .find(({ command }) => command === "personal_turn"),
             );
-            turnId = (call?.args as { id?: string } | undefined)?.id;
+            const args = call?.args as
+                | { id?: string; turn?: { page?: string; pageText?: string } }
+                | undefined;
+            turnId = args?.id;
+            firstTurnInput = args?.turn;
             return turnId;
         })
         .toBeTruthy();
+
+    expect(firstTurnInput?.page).toBe("coach");
+    expect(firstTurnInput?.pageText).toContain("Section: My games");
+    expect(firstTurnInput?.pageText).toContain("Last 30 games (30 reviewed games):");
+    expect(firstTurnInput?.pageText).toContain("Overall accuracy:");
 
     await emitTauriEvent("personal-turn-event", {
         turn: turnId!,
@@ -2482,11 +2497,6 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
 
     await expect(panel.getByTestId("personal-coach-answer")).toContainText(
         "Focus on your rook endgames this week",
-    );
-
-    // Populated Insights with numbers beside the dock.
-    await expect(page.getByTestId("coach-insights-metrics")).toContainText(
-        "Based on 30 reviewed games",
     );
 
     // Click the Coach | Assistant mode switch to Assistant and back to Coach.
@@ -2510,6 +2520,18 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
 
     // Switch to Notebook section, leave /coach and come back, then open an analysis tab.
     if (!isNarrow) {
+        // Scroll Insights into view so the dock is captured beside Insights with its numbers.
+        await page.getByTestId("coach-insights-card").scrollIntoViewIfNeeded();
+        await page.mouse.move(10, 10);
+        await waitForTransitionsSettled(page);
+        await assertNoHorizontalOverflow();
+        await assertAccessible();
+
+        await expect(page).toHaveScreenshot("coach-personal-dock-insights.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+
+        await page.getByTestId("coach-section-switch").scrollIntoViewIfNeeded();
         await page.getByTestId("coach-section-switch").getByText("Notebook").click();
         await expect(panel).toBeVisible();
         await expect(panel.getByTestId("personal-coach-answer")).toContainText(
@@ -2525,19 +2547,43 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
             stylePath: scrollbarFreeScreenshot,
         });
 
+        // Send a second question on the Notebook section and verify its pageText carries Notebook context.
+        await composer.fill("What is on my notebook tab?");
+        await composer.press("Enter");
+        let secondTurnInput: { page?: string; pageText?: string } | undefined;
+        await expect
+            .poll(async () => {
+                const calls = await page.evaluate(() =>
+                    window.__E2E_TAURI__
+                        .invocations()
+                        .filter(({ command }) => command === "personal_turn"),
+                );
+                if (calls.length < 2) return undefined;
+                const args = calls[1]?.args as
+                    | { turn?: { page?: string; pageText?: string } }
+                    | undefined;
+                secondTurnInput = args?.turn;
+                return secondTurnInput;
+            })
+            .toBeTruthy();
+        expect(secondTurnInput?.page).toBe("coach");
+        expect(secondTurnInput?.pageText).toContain("Section: Notebook");
+        expect(secondTurnInput?.pageText).toContain("Tab: Principles");
+        await expect(panel.getByTestId("personal-coach-answer")).toHaveCount(2);
+
         // Leave /coach for /library and return: dock and scripted conversation stay intact.
         const nav = page.getByRole("navigation");
         await nav.getByRole("link", { name: "Library", exact: true }).click();
         await expect(page).toHaveURL(/\/library$/);
         await expect(panel).toBeVisible();
-        await expect(panel.getByTestId("personal-coach-answer")).toContainText(
+        await expect(panel.getByTestId("personal-coach-answer").first()).toContainText(
             "Focus on your rook endgames this week",
         );
 
         await nav.getByRole("link", { name: "Coach", exact: true }).click();
         await expect(page).toHaveURL(/\/coach/);
         await expect(panel).toBeVisible();
-        await expect(panel.getByTestId("personal-coach-answer")).toContainText(
+        await expect(panel.getByTestId("personal-coach-answer").first()).toContainText(
             "Focus on your rook endgames this week",
         );
 

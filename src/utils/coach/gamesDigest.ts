@@ -23,11 +23,20 @@ export type GamesDigestPayload =
 
 export type GamesDigestLoadResult = GamesDigestPayload | { kind: "cancelled" };
 
-const DIGEST_WINDOWS: readonly { window: InsightsWindow; label: string }[] = [
-    { window: "last30", label: "Last 30 games" },
-    { window: "last100", label: "Last 100 games" },
-    { window: "last12Months", label: "Last 12 months" },
-];
+/** Shared display labels for the Insights windows, used by the games digest and My games page context. */
+const INSIGHTS_WINDOW_LABELS: Readonly<Record<InsightsWindow, string>> = {
+    last30: "Last 30 games",
+    last100: "Last 100 games",
+    last12Months: "Last 12 months",
+};
+
+export function insightsWindowLabel(window: InsightsWindow): string {
+    return INSIGHTS_WINDOW_LABELS[window];
+}
+
+const DIGEST_WINDOWS: readonly { window: InsightsWindow; label: string }[] = (
+    ["last30", "last100", "last12Months"] as const
+).map((window) => ({ window, label: INSIGHTS_WINDOW_LABELS[window] }));
 
 const utf8Encoder = new TextEncoder();
 

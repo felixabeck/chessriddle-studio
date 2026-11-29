@@ -8,6 +8,7 @@ import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/gamesDigest";
 import { type Atoms, createAiTurnController } from "./aiTurnController";
+import { readPageContext } from "./pageContext";
 import {
     boundPersonalConversation,
     type PersonalAnswerMessage,
@@ -51,9 +52,14 @@ function answerOf(update: TerminalUpdate): PersonalAnswerMessage {
     return { ...base, state: "failed", error: update.error };
 }
 
+type PersonalTurnPrepared = {
+    digest: GamesDigestLoadResult;
+    pageText: string | undefined;
+};
+
 const controller = createAiTurnController<
     PersonalSendRequest,
-    GamesDigestLoadResult,
+    PersonalTurnPrepared,
     PersonalAnswerMessage,
     PersonalRunningTurn,
     PersonalTurnUpdate,
@@ -73,10 +79,19 @@ const controller = createAiTurnController<
     // Never start a personal turn if acceptance for this connection was revoked during a wait.
     checkCanProceed: (atoms, request) =>
         atoms.get(personalCoachNoticeAcceptedAtom).includes(request.connection),
-    prepare: (_atoms, request) => loadGamesDigest(request.now),
-    isPrepareCancelled: (prepared) => prepared.kind === "cancelled",
+    prepare: async (_atoms, request) => {
+        // C3b / C5: capture the open page's context once when the question is sent, before any
+        // async wait, so a later page change cannot alter this turn.
+        const pageText = readPageContext(request.page);
+        const digest = await loadGamesDigest(request.now);
+        return { digest, pageText };
+    },
+    isPrepareCancelled: (prepared) => prepared.digest.kind === "cancelled",
     invokeCommand: (atoms, { turnId, ticket, request, prepared }) => {
-        const digest = prepared.kind === "cancelled" ? { kind: "unavailable" as const } : prepared;
+        const digest =
+            prepared.digest.kind === "cancelled"
+                ? { kind: "unavailable" as const }
+                : prepared.digest;
         const input: PersonalTurnInput = {
             connection: request.connection,
             model: request.model,
@@ -86,6 +101,7 @@ const controller = createAiTurnController<
             language: request.language,
             digest,
             page: request.page,
+            pageText: prepared.pageText,
         };
         return tauri.personalTurn(turnId, ticket, input) as Promise<TerminalUpdate>;
     },

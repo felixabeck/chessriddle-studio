@@ -3,9 +3,14 @@ import { atom } from "jotai";
 import type { NotebookError } from "@/bindings";
 import type { CoachNotebookKind, CoachSection, CoachTrainingView } from "@/routes/coach";
 import { DEFAULT_COACH_TRAINING_VIEW } from "@/routes/coach";
-import { DEFAULT_INSIGHTS_FILTERS, type InsightsFilters } from "@/utils/coach/insights";
+import {
+    type CoachInsightsResult,
+    DEFAULT_INSIGHTS_FILTERS,
+    type InsightsFilters,
+} from "@/utils/coach/insights";
 import { formatMistakeKind, type MistakeKind } from "@/utils/gameReview";
 import type { ReviewTimeClass } from "@/utils/timeControl";
+import type { NotebookContextItem } from "./coachPageContext";
 
 export type NotebookStoreFatalState = "unavailable" | "damaged" | "tooNew";
 
@@ -44,6 +49,68 @@ export const coachTrainingShowFinishedMaterialsAtom = atom<boolean>(false);
  * Survives navigation within the run and is deliberately not persisted.
  */
 export const coachInsightsFiltersAtom = atom<InsightsFilters>(DEFAULT_INSIGHTS_FILTERS);
+
+type CoachInsightsSnapshot = {
+    result: CoachInsightsResult | null;
+    loading: boolean;
+    error: string | null;
+};
+
+const DEFAULT_COACH_INSIGHTS_SNAPSHOT: CoachInsightsSnapshot = {
+    result: null,
+    loading: true,
+    error: null,
+};
+
+/** Session-only Insights load state for the Coach page and its page-context provider (C3b). */
+export const coachInsightsSnapshotAtom = atom<CoachInsightsSnapshot>(
+    DEFAULT_COACH_INSIGHTS_SNAPSHOT,
+);
+
+type CoachNotebookSnapshot = {
+    search: string;
+    items: NotebookContextItem[];
+    total: number;
+    loading: boolean;
+    error: NotebookError | null;
+    storeFatal: NotebookStoreFatalState | null;
+};
+
+const DEFAULT_COACH_NOTEBOOK_SNAPSHOT: CoachNotebookSnapshot = {
+    search: "",
+    items: [],
+    total: 0,
+    loading: true,
+    error: null,
+    storeFatal: null,
+};
+
+/** Session-only snapshot of Notebook list state for the Coach page-context provider (C3b). */
+export const coachNotebookSnapshotAtom = atom<CoachNotebookSnapshot>(
+    DEFAULT_COACH_NOTEBOOK_SNAPSHOT,
+);
+
+/** Session-only week offset for the Coach Training "This week" view (C3b). */
+export const coachTrainingWeekOffsetAtom = atom<number>(0);
+
+type CoachTrainingSnapshot = {
+    period: { startDate: string; endDate: string } | null;
+    loading: boolean;
+    error: NotebookError | null;
+    storeFatal: NotebookStoreFatalState | null;
+};
+
+const DEFAULT_COACH_TRAINING_SNAPSHOT: CoachTrainingSnapshot = {
+    period: null,
+    loading: true,
+    error: null,
+    storeFatal: null,
+};
+
+/** Session-only snapshot of Training view state for the Coach page-context provider (C3b). */
+export const coachTrainingSnapshotAtom = atom<CoachTrainingSnapshot>(
+    DEFAULT_COACH_TRAINING_SNAPSHOT,
+);
 
 /**
  * Readable translated name for a mistake kind, delegating the six `MISTAKE_KINDS`
