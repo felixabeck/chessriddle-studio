@@ -16376,3 +16376,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Smallest change that keeps the plan's intent. Reversal path: add a field-carrying variant to `NotebookError` and map it in the dialogs.
 * **Decided by:** Claude Code autonomously under full auto, build run coach-2c-training (Contract check). · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"95bfaf55a1c0f353a44baeb839cc8050abd72624a605202dc2d7f94350d8f3f8","input_sha256":"0be2a7267fe56b04ca6c796fdd76ed7e9463496d60129e8a33f7c60b174056ff","kind":"mutation-receipt","operation":"756b6649bc78cb9ed00743f67a2563cce62a011ac0589435bb99d3eb1f52f5c4","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-21"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-22 — Do games and game notes with an unknown day count in a Coach review period?
+
+* **Question:** Date keys may be partial (`yyyymm00`, `yyyy0000`). Under text comparison such a key falls inside a week or month range that crosses a month or year boundary. Should a review period count games and game notes with an unknown day?
+* **Governs:** -
+* **Chosen:** No. The own-games sum skips a summary whose date key is missing or partial, and the game-note facts query counts only notes with a full date key inside the range. Step 1's window query stays unchanged. Contract check difference 4, raised by review-plan in the scoped drift round.
+* **Rejected:** Counting them in whichever range text comparison happens to include (counts a game in a week it may not belong to).
+* **Reason:** A period holds only dates known to lie in it. Reversal path: count partial keys in the month they name, in the pure sum and the query.
+* **Decided by:** Claude Code autonomously under full auto, build run coach-2c-training (Contract check). · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d1829426dfeb924ce629322b5a6b89110205f3ed4f211f75035b26647267c64d","input_sha256":"3b8d81e5df1376b3fe34af6226f34d880f01f4aa9a8f3264a359aff4cd718db3","kind":"mutation-receipt","operation":"b90bf91d8148806fe53ea2f220fec1f53eeca0b083483ae7ee3b8e6e10197c65","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-22"],"target":"decisions-ledger","v":1} -->
