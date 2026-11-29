@@ -1857,3 +1857,264 @@ test("Coach Training This week empty state renders one sentence when no notes ar
         stylePath: scrollbarFreeScreenshot,
     });
 });
+
+test("Coach Training Reviews view, offer line, weekly review and monthly review", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    const plan = {
+        goal: "Reach 1800 rapid",
+        note: "Sunday rest",
+        firstWeekday: 1,
+        areas: [
+            {
+                id: "area-1",
+                name: "Tactics and calculation",
+                weeklyTargetMinutes: 120,
+                sortOrder: 0,
+            },
+            { id: "area-2", name: "Endgames and strategy", weeklyTargetMinutes: 90, sortOrder: 1 },
+        ],
+        weeklyQuestions: [
+            { id: "wq-1", text: "What went well?", sortOrder: 0 },
+            { id: "wq-2", text: "What was hard?", sortOrder: 1 },
+        ],
+        monthlyQuestions: [{ id: "mq-1", text: "What improved?", sortOrder: 0 }],
+        updatedAt: 1700000000000,
+    };
+
+    const storedFacts = JSON.stringify({
+        version: 1,
+        training: {
+            status: "ok",
+            areas: [
+                { name: "Tactics and calculation", minutes: 105, targetMinutes: 120 },
+                { name: "Endgames and strategy", minutes: 95, targetMinutes: 90 },
+            ],
+            withoutAreaMinutes: 15,
+            totalMinutes: 215,
+            sessionCount: 5,
+        },
+        ownGames: {
+            status: "ok",
+            gameCount: 6,
+            mistakesByKind: {
+                allowsMate: 1,
+                missesMate: 0,
+                losesMaterial: 4,
+                missesMaterial: 2,
+                missesWin: 0,
+                decisive: 0,
+                other: 0,
+            },
+            cut: false,
+        },
+        gameNotes: {
+            status: "ok",
+            noteCount: 3,
+            takeawaysByCategory: [
+                { categoryName: "Time trouble", count: 3 },
+                { categoryName: "Calculation", count: 2 },
+            ],
+            principlesKept: 5,
+            principlesBroken: 2,
+        },
+    });
+
+    const reviewedRow = (allowsMate: number, losesMaterial: number, missesMaterial: number) => ({
+        sourceId: "src-1",
+        contentId: `c-${allowsMate}-${losesMaterial}`,
+        rowNumberHint: 1,
+        document: JSON.stringify({
+            state: "reviewed",
+            rulesVersion: 1,
+            analysisKey: "a".repeat(64),
+            date: "2026.11.18",
+            dateKey: "20261118",
+            time: null,
+            white: "Felix",
+            black: "Opponent",
+            userSide: "white",
+            result: "1-0",
+            timeControl: "600+0",
+            timeClass: "rapid",
+            plyCount: 44,
+            accuracy: 84,
+            phaseAccuracy: { opening: 90, middlegame: 82, endgame: 80 },
+            mistakesByKind: {
+                allowsMate,
+                missesMate: 0,
+                losesMaterial,
+                missesMaterial,
+                missesWin: 0,
+                decisive: 0,
+                other: 0,
+            },
+            mistakesByPhase: { opening: 0, middlegame: 2, endgame: 1 },
+            clockedMoves: 20,
+            timeTroubleMoves: 3,
+            timeTroubleMistakes: 1,
+            repertoire: { status: "unknown" },
+        }),
+    });
+
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: { result: { plan, setupDismissed: false } },
+            notebook_training_review_offer_facts: {
+                result: {
+                    planExists: true,
+                    firstWeekday: 1,
+                    newestWeeklyEndDate: "2026-11-15",
+                    newestMonthlyEndDate: "2026-09-30",
+                    hasWeekSessionNote: true,
+                    hasMonthSessionNote: true,
+                },
+            },
+            notebook_list_training_reviews: {
+                result: {
+                    reviews: [
+                        {
+                            id: "rev-past-1",
+                            periodKind: "week",
+                            startDate: "2026-11-09",
+                            endDate: "2026-11-15",
+                            answers: [
+                                {
+                                    question: "What went well?",
+                                    answer: "Kept daily tactics short and focused.",
+                                },
+                            ],
+                            ratings: [],
+                            factsJson: storedFacts,
+                            createdAt: 1700000000000,
+                            updatedAt: 1700000000000,
+                        },
+                    ],
+                    total: 1,
+                },
+            },
+            notebook_training_minutes_summary: {
+                result: {
+                    byArea: [
+                        { areaId: "area-1", minutes: 105 },
+                        { areaId: "area-2", minutes: 95 },
+                    ],
+                    withoutAreaMinutes: 15,
+                    totalMinutes: 215,
+                    sessionCount: 5,
+                },
+            },
+            review_cache_query_reviewed_window: {
+                result: {
+                    rows: [reviewedRow(1, 3, 2), reviewedRow(0, 1, 1)],
+                    cut: false,
+                },
+            },
+            notebook_game_note_facts_summary: {
+                result: {
+                    noteCount: 3,
+                    takeawaysByCategory: [
+                        { categoryId: "cat-1", categoryName: "Time trouble", count: 3 },
+                        { categoryId: "cat-2", categoryName: "Calculation", count: 2 },
+                    ],
+                    principlesKept: 5,
+                    principlesBroken: 2,
+                },
+            },
+            notebook_earlier_monthly_ratings: {
+                result: [
+                    {
+                        startDate: "2026-09-01",
+                        endDate: "2026-09-30",
+                        ratings: [
+                            { label: "Lichess rapid", value: 1640 },
+                            { label: "OTB", value: 1715 },
+                        ],
+                    },
+                    {
+                        startDate: "2026-08-01",
+                        endDate: "2026-08-31",
+                        ratings: [
+                            { label: "Lichess rapid", value: 1605 },
+                            { label: "OTB", value: 1700 },
+                        ],
+                    },
+                    {
+                        startDate: "2026-07-01",
+                        endDate: "2026-07-31",
+                        ratings: [{ label: "Lichess rapid", value: 1580 }],
+                    },
+                ],
+            },
+        },
+    });
+
+    await page.goto("/coach?section=training&view=reviews");
+
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    await expect(page.getByTestId("coach-review-offer-bar")).toBeHidden();
+    await expect(page.getByTestId("training-reviews-offers")).toBeVisible();
+    await expect(page.getByTestId("training-reviews-view")).toBeVisible();
+    await expect(page.getByTestId("training-review-card")).toHaveCount(1);
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-training-reviews.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Weekly review dialog with all three fact blocks populated.
+    await page.getByTestId("training-reviews-offer-start-week").click();
+    await expect(page.getByTestId("training-review-dialog")).toBeVisible();
+    await expect(page.getByTestId("training-review-facts-training-area-0")).toBeVisible();
+    await expect(page.getByTestId("training-review-facts-training-area-1")).toBeVisible();
+    await expect(page.getByTestId("training-review-facts-mistake-losesMaterial")).toBeVisible();
+    await expect(page.getByTestId("training-review-facts-mistake-missesMaterial")).toBeVisible();
+    await expect(page.getByTestId("training-review-facts-category-0")).toBeVisible();
+    await expect(page.getByTestId("training-review-facts-category-1")).toBeVisible();
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-training-weekly-review.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Close weekly dialog and open monthly review dialog with earlier rating lines & trend plots.
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("training-review-dialog")).toBeHidden();
+
+    await page.getByTestId("training-reviews-offer-start-month").click();
+    await expect(page.getByTestId("training-review-dialog")).toBeVisible();
+    await expect(page.getByTestId("training-review-ratings-section")).toBeVisible();
+    await expect(page.getByTestId("training-review-rating-trend-0")).toBeVisible();
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-training-monthly-review.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});

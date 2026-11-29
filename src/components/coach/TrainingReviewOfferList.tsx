@@ -1,0 +1,88 @@
+import { Button, type ButtonProps, Group, Text } from "@mantine/core";
+import { useTranslation } from "react-i18next";
+import type { TrainingReviewPeriodKind } from "@/bindings";
+import type { TrainingReviewOffer, TrainingReviewOffers } from "@/utils/coach/trainingReview";
+import classes from "./CoachPage.module.css";
+
+export type SkippingOfferState = Readonly<Record<TrainingReviewPeriodKind, boolean>>;
+
+export const IDLE_SKIPPING_OFFERS: SkippingOfferState = {
+  week: false,
+  month: false,
+};
+
+/**
+ * Shared offer-row list used by both the Coach page's quiet top line and the Reviews view (T6).
+ */
+export function TrainingReviewOfferList({
+  offers,
+  skippingByKind,
+  onStartReview,
+  onSkipOffer,
+  startButtonVariant,
+  skipButtonVariant,
+  dimText = false,
+  testIdPrefix,
+}: {
+  offers: TrainingReviewOffers;
+  skippingByKind: SkippingOfferState;
+  onStartReview: (offer: TrainingReviewOffer) => void;
+  onSkipOffer: (offer: TrainingReviewOffer) => void;
+  startButtonVariant: ButtonProps["variant"];
+  skipButtonVariant: ButtonProps["variant"];
+  dimText?: boolean;
+  testIdPrefix: string;
+}) {
+  const { t } = useTranslation();
+  const list: TrainingReviewOffer[] = [];
+  if (offers.weekly) list.push(offers.weekly);
+  if (offers.monthly) list.push(offers.monthly);
+
+  return (
+    <>
+      {list.map((offer) => {
+        const isWeek = offer.periodKind === "week";
+        const busy = skippingByKind[offer.periodKind];
+        return (
+          <div
+            key={`${offer.periodKind}-${offer.startDate}`}
+            className={classes.offerRow}
+            data-testid={`${testIdPrefix}-${offer.periodKind}`}
+          >
+            <Text size="sm" c={dimText ? "dimmed" : undefined} className={classes.tabular}>
+              {isWeek
+                ? t("Coach.Training.Review.OfferWeekText", {
+                    range: `${offer.startDate} – ${offer.endDate}`,
+                  })
+                : t("Coach.Training.Review.OfferMonthText", {
+                    range: `${offer.startDate} – ${offer.endDate}`,
+                  })}
+            </Text>
+            <Group gap="xs">
+              <Button
+                size="xs"
+                variant={startButtonVariant}
+                disabled={busy}
+                onClick={() => onStartReview(offer)}
+                data-testid={`${testIdPrefix}-start-${offer.periodKind}`}
+              >
+                {isWeek
+                  ? t("Coach.Training.Review.OfferWeekAction")
+                  : t("Coach.Training.Review.OfferMonthAction")}
+              </Button>
+              <Button
+                size="xs"
+                variant={skipButtonVariant}
+                loading={busy}
+                onClick={() => onSkipOffer(offer)}
+                data-testid={`${testIdPrefix}-skip-${offer.periodKind}`}
+              >
+                {t("Coach.Training.Review.Skip")}
+              </Button>
+            </Group>
+          </div>
+        );
+      })}
+    </>
+  );
+}

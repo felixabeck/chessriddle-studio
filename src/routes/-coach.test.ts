@@ -48,6 +48,11 @@ describe("coach route search parameter", () => {
             kind: undefined,
             view: "materials",
         });
+        expect(coachSearchSchema.parse({ section: "training", view: "reviews" })).toEqual({
+            section: "training",
+            kind: undefined,
+            view: "reviews",
+        });
         expect(coachSearchSchema.parse({ section: "training", view: "invalid" })).toEqual({
             section: "training",
             kind: undefined,

@@ -7,7 +7,7 @@ export type CoachSection = (typeof COACH_SECTIONS)[number];
 export const COACH_NOTEBOOK_KINDS = ["principle", "lesson", "note", "gameNote"] as const;
 export type CoachNotebookKind = (typeof COACH_NOTEBOOK_KINDS)[number];
 
-export const COACH_TRAINING_VIEWS = ["week", "plan", "materials"] as const;
+export const COACH_TRAINING_VIEWS = ["week", "plan", "materials", "reviews"] as const;
 export type CoachTrainingView = (typeof COACH_TRAINING_VIEWS)[number];
 export const DEFAULT_COACH_TRAINING_VIEW: CoachTrainingView = "week";
 

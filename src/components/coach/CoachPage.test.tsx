@@ -9,7 +9,13 @@ import type {
   NormalizedGame,
   ReviewedWindowResult,
 } from "@/bindings";
-import { ReviewCacheCommandError } from "@/platform/coach";
+import { NotebookCommandError, ReviewCacheCommandError } from "@/platform/coach";
+import type {
+  CoachNotebookKind,
+  CoachSearch,
+  CoachSection,
+  CoachTrainingView,
+} from "@/routes/coach";
 import {
   activeUserReportsAtom,
   backgroundReviewPausedAtom,
@@ -40,13 +46,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
-  routeSearch: vi.fn(
-    (): {
-      section?: "games" | "notebook" | "training";
-      kind?: "principle" | "lesson" | "note";
-      view?: "plan" | "materials";
-    } => ({}),
-  ),
+  routeSearch: vi.fn((): CoachSearch => ({})),
   showPageTab: vi.fn(),
   notificationsShow: vi.fn(),
   warnSafely: vi.fn(),
@@ -57,6 +57,12 @@ const mocks = vi.hoisted(() => ({
   notebookListEntries: vi.fn(),
   notebookGetTrainingPlan: vi.fn(),
   notebookListMaterials: vi.fn(),
+  notebookTrainingReviewOfferFacts: vi.fn(),
+  notebookSkipTrainingReview: vi.fn(),
+  notebookListTrainingReviews: vi.fn(),
+  notebookTrainingMinutesSummary: vi.fn(),
+  notebookGameNoteFactsSummary: vi.fn(),
+  notebookEarlierMonthlyRatings: vi.fn(),
   getDbGame: vi.fn(),
   getGames: vi.fn(),
   openDatabaseGame: vi.fn(),
@@ -68,12 +74,12 @@ vi.mock("@tanstack/react-router", () => ({
 
 vi.mock("@/routes/coach", () => ({
   COACH_NOTEBOOK_KINDS: ["principle", "lesson", "note", "gameNote"] as const,
-  COACH_TRAINING_VIEWS: ["plan", "materials"] as const,
-  DEFAULT_COACH_TRAINING_VIEW: "plan" as const,
+  COACH_TRAINING_VIEWS: ["week", "plan", "materials", "reviews"] as const,
+  DEFAULT_COACH_TRAINING_VIEW: "week" as const,
   coachRouteSearch: (
-    section: "games" | "notebook" | "training",
-    kind?: "principle" | "lesson" | "note",
-    view?: "plan" | "materials",
+    section: CoachSection,
+    kind?: CoachNotebookKind,
+    view?: CoachTrainingView,
   ) => ({
     section: section === "games" ? undefined : section,
     kind: section === "notebook" ? kind : undefined,
@@ -116,6 +122,12 @@ vi.mock("@/platform/tauri", () => ({
     notebookListEntries: mocks.notebookListEntries,
     notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
     notebookListMaterials: mocks.notebookListMaterials,
+    notebookTrainingReviewOfferFacts: mocks.notebookTrainingReviewOfferFacts,
+    notebookSkipTrainingReview: mocks.notebookSkipTrainingReview,
+    notebookListTrainingReviews: mocks.notebookListTrainingReviews,
+    notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
+    notebookGameNoteFactsSummary: mocks.notebookGameNoteFactsSummary,
+    notebookEarlierMonthlyRatings: mocks.notebookEarlierMonthlyRatings,
     getDbGame: mocks.getDbGame,
     getGames: mocks.getGames,
   },
@@ -274,6 +286,29 @@ beforeEach(() => {
     groups: [],
     latestBackupDate: null,
   });
+  mocks.notebookTrainingReviewOfferFacts.mockResolvedValue({
+    planExists: false,
+    firstWeekday: 1,
+    newestWeeklyEndDate: null,
+    newestMonthlyEndDate: null,
+    hasWeekSessionNote: false,
+    hasMonthSessionNote: false,
+  });
+  mocks.notebookSkipTrainingReview.mockResolvedValue(undefined);
+  mocks.notebookListTrainingReviews.mockResolvedValue({ reviews: [], total: 0 });
+  mocks.notebookTrainingMinutesSummary.mockResolvedValue({
+    byArea: [],
+    withoutAreaMinutes: 0,
+    totalMinutes: 0,
+    sessionCount: 0,
+  });
+  mocks.notebookGameNoteFactsSummary.mockResolvedValue({
+    noteCount: 0,
+    takeawaysByCategory: [],
+    principlesKept: 0,
+    principlesBroken: 0,
+  });
+  mocks.notebookEarlierMonthlyRatings.mockResolvedValue([]);
 });
 
 afterEach(async () => {
@@ -1495,5 +1530,199 @@ describe("CoachPage states (O9)", () => {
       search: { section: "training", kind: undefined, view: "plan" },
       replace: true,
     });
+  });
+
+  test("shows quiet review offer line on the Coach page, handles skip and failed skip, and hides on offer load error", async () => {
+    mocks.notebookTrainingReviewOfferFacts.mockResolvedValueOnce({
+      planExists: true,
+      firstWeekday: 1,
+      newestWeeklyEndDate: null,
+      newestMonthlyEndDate: "2026-10-31",
+      hasWeekSessionNote: false,
+      hasMonthSessionNote: false,
+    });
+
+    const store = createTestStore();
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <Provider store={store}>
+            <CoachPage today="2026-11-29" />
+          </Provider>
+        </MantineProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(host.querySelector('[data-testid="coach-review-offer-bar"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-review-offer-week"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-review-offer-month"]')).toBeNull();
+
+    // Failed skip shows a notice and keeps the offer.
+    mocks.notebookSkipTrainingReview.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-review-offer-skip-week"]') as HTMLButtonElement
+      ).click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(host.querySelector('[data-testid="coach-review-offer-skip-error"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-review-offer-week"]')).not.toBeNull();
+
+    // Successful skip re-queries offers and clears the offer line.
+    mocks.notebookSkipTrainingReview.mockResolvedValueOnce(undefined);
+    mocks.notebookTrainingReviewOfferFacts.mockResolvedValueOnce({
+      planExists: true,
+      firstWeekday: 1,
+      newestWeeklyEndDate: "2026-11-22",
+      newestMonthlyEndDate: "2026-10-31",
+      hasWeekSessionNote: false,
+      hasMonthSessionNote: false,
+    });
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-review-offer-skip-week"]') as HTMLButtonElement
+      ).click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(host.querySelector('[data-testid="coach-review-offer-bar"]')).toBeNull();
+  });
+
+  test("failed review offer request logs a warning, shows no offer, and leaves the page unaffected", async () => {
+    mocks.notebookTrainingReviewOfferFacts.mockRejectedValueOnce(
+      new NotebookCommandError("storage"),
+    );
+    const store = createTestStore();
+    await renderCoach(store);
+
+    expect(mocks.warnSafely).toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="coach-review-offer-bar"]')).toBeNull();
+    expect(host.querySelector('[data-testid="coach-review-status-text"]')).not.toBeNull();
+  });
+
+  test("ignores an older offer response that resolves after a newer skip refresh (item 16)", async () => {
+    let resolveFirst!: (value: {
+      planExists: boolean;
+      firstWeekday: number;
+      newestWeeklyEndDate: string | null;
+      newestMonthlyEndDate: string | null;
+      hasWeekSessionNote: boolean;
+      hasMonthSessionNote: boolean;
+    }) => void;
+    const firstPromise = new Promise<{
+      planExists: boolean;
+      firstWeekday: number;
+      newestWeeklyEndDate: string | null;
+      newestMonthlyEndDate: string | null;
+      hasWeekSessionNote: boolean;
+      hasMonthSessionNote: boolean;
+    }>((res) => {
+      resolveFirst = res;
+    });
+
+    // Initial load resolves with a weekly offer; then user clicks Skip which triggers a second
+    // loadReviewOffers; simulate an earlier overlapping offer request resolving last.
+    mocks.notebookTrainingReviewOfferFacts
+      .mockResolvedValueOnce({
+        planExists: true,
+        firstWeekday: 1,
+        newestWeeklyEndDate: null,
+        newestMonthlyEndDate: "2026-10-31",
+        hasWeekSessionNote: false,
+        hasMonthSessionNote: false,
+      })
+      .mockReturnValueOnce(firstPromise)
+      .mockResolvedValueOnce({
+        planExists: true,
+        firstWeekday: 1,
+        newestWeeklyEndDate: "2026-11-22",
+        newestMonthlyEndDate: "2026-10-31",
+        hasWeekSessionNote: false,
+        hasMonthSessionNote: false,
+      });
+
+    const store = createTestStore();
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <Provider store={store}>
+            <CoachPage today="2026-11-29" />
+          </Provider>
+        </MantineProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(host.querySelector('[data-testid="coach-review-offer-week"]')).not.toBeNull();
+
+    // First skip kicks off offer request #2 (pending in firstPromise).
+    mocks.notebookSkipTrainingReview.mockResolvedValueOnce(undefined);
+    await act(async () => {
+      (
+        host.querySelector('[data-testid="coach-review-offer-skip-week"]') as HTMLButtonElement
+      ).click();
+      await Promise.resolve();
+    });
+
+    // Re-render with a new `today` triggers offer request #3 which resolves immediately with no offer.
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <Provider store={store}>
+            <CoachPage today="2026-11-28" />
+          </Provider>
+        </MantineProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(host.querySelector('[data-testid="coach-review-offer-bar"]')).toBeNull();
+
+    // Now the older offer request #2 resolves with the stale un-skipped offer — it MUST be ignored.
+    await act(async () => {
+      resolveFirst({
+        planExists: true,
+        firstWeekday: 1,
+        newestWeeklyEndDate: null,
+        newestMonthlyEndDate: "2026-10-31",
+        hasWeekSessionNote: false,
+        hasMonthSessionNote: false,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(host.querySelector('[data-testid="coach-review-offer-bar"]')).toBeNull();
+  });
+
+  test("hides the top quiet offer line while the Training Reviews view is active (item 11)", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: null, setupDismissed: true });
+    mocks.notebookTrainingReviewOfferFacts.mockResolvedValue({
+      planExists: true,
+      firstWeekday: 1,
+      newestWeeklyEndDate: null,
+      newestMonthlyEndDate: "2026-10-31",
+      hasWeekSessionNote: false,
+      hasMonthSessionNote: false,
+    });
+    mocks.routeSearch.mockReturnValue({ section: "training", view: "reviews" });
+
+    const store = createTestStore();
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <Provider store={store}>
+            <CoachPage today="2026-11-29" />
+          </Provider>
+        </MantineProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(host.querySelector('[data-testid="coach-review-offer-bar"]')).toBeNull();
+    expect(host.querySelector('[data-testid="training-reviews-offers"]')).not.toBeNull();
   });
 });

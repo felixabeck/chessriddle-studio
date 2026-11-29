@@ -2214,6 +2214,78 @@ async notebookTrainingMinutesSummary(query: TrainingMinutesSummaryQuery) : Promi
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async notebookTrainingReviewOfferFacts(query: TrainingReviewOfferFactsQuery) : Promise<Result<TrainingReviewOfferFacts, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_training_review_offer_facts", { query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookCreateTrainingReview(input: CreateTrainingReviewInput) : Promise<Result<TrainingReview, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_create_training_review", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookSkipTrainingReview(input: SkipTrainingReviewInput) : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_skip_training_review", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookUpdateTrainingReview(input: UpdateTrainingReviewInput) : Promise<Result<TrainingReview, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_update_training_review", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookDeleteTrainingReview(id: string) : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_delete_training_review", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookListTrainingReviews(query: TrainingReviewListQuery) : Promise<Result<TrainingReviewListResult, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_list_training_reviews", { query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookGetTrainingReview(id: string) : Promise<Result<TrainingReview, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_get_training_review", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookEarlierMonthlyRatings(beforeStartDate: string) : Promise<Result<EarlierMonthlyRatings[], NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_earlier_monthly_ratings", { beforeStartDate }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookGameNoteFactsSummary(query: GameNoteFactsQuery) : Promise<Result<GameNoteFactsSummary, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_game_note_facts_summary", { query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2545,6 +2617,7 @@ account: string | null; status: ConnectionStatus }
 export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: number; source_file_name: string | null }
 export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[] }
 export type CreateTrainingMaterialInput = { title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
+export type CreateTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null }
 export type CreateTrainingSessionNoteInput = { date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
 export type DailyStatsData = { date: string; time_control: string; won: number; drawn: number; lost: number; 
 /**
@@ -2579,6 +2652,7 @@ export type DbGameLookup = { kind: "found"; game: NormalizedGame } | { kind: "mi
 export type DisconnectOutcome = { status: "notFound" } | { status: "removed"; revocation_pending: boolean; durability_uncertain: boolean }
 export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement"
 export type DurabilityStage = "ArchiveCommitMarker" | "ArchiveReservationJournal" | "DatabasePgnReplacement" | "DirectoryInstall" | "DownloadTargetReplacement" | "NativeExport" | "OldDirectoryCleanup" | "OldDirectoryCleanupSync" | "PgnEdit" | "PgnCacheInvalidation" | "CollectionIndexRefresh" | "PgnCapabilityRebind" | "RegistryReplacement" | "SearchIndexReplacement" | "WorkspaceDirectoryCreation" | "WorkspacePgnCreation" | "WorkspaceRemoval" | "WorkspaceRename" | "WorkspaceSidecarCreation" | "WorkspaceSidecarReplacement" | "PracticePositions" | "PracticeReviewShard" | "PracticeState" | "UnsavedGame" | "WorkspaceSession"
+export type EarlierMonthlyRatings = { startDate: string; endDate: string; ratings: TrainingReviewRatingLine[] }
 /**
  * Prepare marks the supplied current-session attachments as prepared without retiring omitted
  * IDs; an empty list is an explicit prepare with no retained attachments.
@@ -2687,6 +2761,9 @@ export type GameMoveEvent = { gameId: string; session: bigint; revision: bigint;
 export type GameMoveKind = "line" | "section"
 export type GameMoveResult = { changed: boolean; start: number; order: number[] }
 export type GameNote = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: GameNoteTakeaway[]; createdAt: number; updatedAt: number }
+export type GameNoteFactsCategoryCount = { categoryId: string | null; categoryName: string | null; count: number }
+export type GameNoteFactsQuery = { startDateKey: string; endDateKey: string }
+export type GameNoteFactsSummary = { noteCount: number; takeawaysByCategory: GameNoteFactsCategoryCount[]; principlesKept: number; principlesBroken: number }
 export type GameNoteListQuery = { includeArchived: boolean; search: string | null; limit: number; offset: number }
 export type GameNoteListResult = { notes: GameNote[]; total: number; counts: NotebookKindCounts; categories: MistakeCategory[]; latestBackupDate: string | null }
 export type GameNotePrincipleMark = { principleId: string; principleTitle: string; kept: boolean }
@@ -3061,6 +3138,7 @@ export type Segment = { type: "text"; text: string } |
 { type: "line"; san: string[]; uci: string[] }
 export type Sides = "BlackWhite" | "WhiteBlack" | "Any"
 export type SiteStatsData = { site: string; player: string; daily: DailyStatsData[]; openings: OpeningStatsData[]; colors: ColorStatsData[]; latest: LatestRatingData[] }
+export type SkipTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string }
 export type SortDirection = "asc" | "desc"
 export type StampedGame = { pgn: string; stamp: string; revision: string; present: boolean; omission?: GameOmission | null; linked?: LinkedGameLocator | null }
 export type StartupPathOwners = { retainedIds: PathRef[]; trustedFamilies: PathOwnerFamily[] }
@@ -3088,7 +3166,15 @@ export type TrainingMinutesSummaryQuery = { startDate: string; endDate: string }
 export type TrainingPlan = { goal: string; note: string; firstWeekday: number; areas: TrainingArea[]; weeklyQuestions: TrainingReviewQuestion[]; monthlyQuestions: TrainingReviewQuestion[]; createdAt: number; updatedAt: number }
 export type TrainingPlanState = { plan: TrainingPlan | null; setupDismissed: boolean }
 export type TrainingPuzzle = { id: number; source: TrainingSource; preEntranceFen: string; entranceMove: string; decisionFen: string; sideToMove: TrainingSide; puzzleRating: number; solutionPlyCount: number }
+export type TrainingReview = { id: string; periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null; createdAt: number; updatedAt: number }
+export type TrainingReviewAnswer = { question: string; answer: string }
+export type TrainingReviewListQuery = { limit: number; offset: number }
+export type TrainingReviewListResult = { reviews: TrainingReview[]; total: number }
+export type TrainingReviewOfferFacts = { planExists: boolean; firstWeekday: number; newestWeeklyEndDate: string | null; newestMonthlyEndDate: string | null; hasWeekSessionNote: boolean; hasMonthSessionNote: boolean }
+export type TrainingReviewOfferFactsQuery = { weekStartDate: string; weekEndDate: string; monthStartDate: string; monthEndDate: string }
+export type TrainingReviewPeriodKind = "week" | "month"
 export type TrainingReviewQuestion = { id: string; text: string; sortOrder: number }
+export type TrainingReviewRatingLine = { label: string; value: number }
 export type TrainingSessionNote = { id: string; date: string; minutes: number; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; text: string; createdAt: number; updatedAt: number }
 export type TrainingSessionNoteListQuery = { startDate: string | null; endDate: string | null; limit: number; offset: number }
 export type TrainingSessionNoteListResult = { notes: TrainingSessionNote[]; total: number }
@@ -3228,6 +3314,7 @@ export type UnsavedGameRecord = { id: string; document: string }
 export type UnsavedGameSkip = { id: string; reason: string }
 export type UpdateNotebookEntryInput = { id: string; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[] }
 export type UpdateTrainingMaterialInput = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
+export type UpdateTrainingReviewInput = { id: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[] }
 export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
 export type WorkspaceChoice<D> = { status: "activated"; descriptor: D } | { status: "pending"; grant: FolderSwitchGrant; displayName: string; itemCount: number }
 export type WorkspaceEntry = { handle: FileWorkspaceHandle; kind: WorkspaceEntryKind; name: string; children: WorkspaceEntry[]; metadata: WorkspaceMetadata | null; readError: ErrorCategory | null; gameCount: number | null; lastModified: bigint }

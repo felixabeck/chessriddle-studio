@@ -1924,7 +1924,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_create_session_note,
             coach::notebook::notebook_update_session_note,
             coach::notebook::notebook_delete_session_note,
-            coach::notebook::notebook_training_minutes_summary
+            coach::notebook::notebook_training_minutes_summary,
+            coach::notebook::notebook_training_review_offer_facts,
+            coach::notebook::notebook_create_training_review,
+            coach::notebook::notebook_skip_training_review,
+            coach::notebook::notebook_update_training_review,
+            coach::notebook::notebook_delete_training_review,
+            coach::notebook::notebook_list_training_reviews,
+            coach::notebook::notebook_get_training_review,
+            coach::notebook::notebook_earlier_monthly_ratings,
+            coach::notebook::notebook_game_note_facts_summary
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -6660,6 +6669,42 @@ mod blocking_offload_scans {
             (
                 "notebook_training_minutes_summary",
                 "sums logged training minutes per area and without area for a date range in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_training_review_offer_facts",
+                "reads review offer facts (plan existence, first weekday, newest review end dates, session-note presence) in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_create_training_review",
+                "creates a written training review in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_skip_training_review",
+                "records a skipped training review period in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_update_training_review",
+                "updates answers and ratings on an existing training review in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_delete_training_review",
+                "deletes a written training review in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_list_training_reviews",
+                "lists paged written training reviews in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_get_training_review",
+                "reads one written training review in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_earlier_monthly_ratings",
+                "reads up to six earlier monthly reviews' rating lines in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_game_note_facts_summary",
+                "sums game-note counts, takeaways by category, and principle marks for a full-date key range in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (

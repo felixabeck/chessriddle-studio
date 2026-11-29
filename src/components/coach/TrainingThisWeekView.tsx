@@ -13,11 +13,11 @@ import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
 import { type CalendarDate, shiftWeek, weekOfDate } from "@/utils/coach/week";
-import { CoachMeter } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
 import { formatTrainingErrorMessage } from "./trainingErrors";
+import { TrainingMinutesRows } from "./TrainingMinutesRows";
 
 type LoadedWeekData = {
   rangeKey: string;
@@ -35,6 +35,7 @@ export function TrainingThisWeekView({
   reloadKey,
   onStoreFatal,
   onEditSession,
+  onSessionDeleted,
 }: {
   plan: TrainingPlan | null;
   planLoading: boolean;
@@ -44,6 +45,7 @@ export function TrainingThisWeekView({
   reloadKey: number;
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
   onEditSession: (note: TrainingSessionNote) => void;
+  onSessionDeleted?: () => void;
 }) {
   const { t } = useTranslation();
   const [weekOffset, setWeekOffset] = useState(0);
@@ -154,41 +156,19 @@ export function TrainingThisWeekView({
   const notes = currentData?.notes ?? [];
   const totalNotes = currentData?.total ?? 0;
 
-  const { areaRows, rowScale, targetSum, totalScale } = useMemo(() => {
+  const areaRows = useMemo(() => {
     const minutesByArea = new Map<string, number>();
     for (const item of summary?.byArea ?? []) {
       minutesByArea.set(item.areaId, item.minutes);
     }
 
-    const rows = (plan?.areas ?? []).map((area) => ({
-      id: area.id,
+    return (plan?.areas ?? []).map((area) => ({
+      key: area.id,
       name: area.name,
       logged: minutesByArea.get(area.id) ?? 0,
       target: area.weeklyTargetMinutes,
+      testId: `training-week-area-${area.id}`,
     }));
-
-    let maxRow = summary?.withoutAreaMinutes ?? 0;
-    let sumTargets = 0;
-    let anyTarget = false;
-    for (const row of rows) {
-      if (row.logged > maxRow) maxRow = row.logged;
-      if (row.target !== null) {
-        anyTarget = true;
-        sumTargets += row.target;
-        if (row.target > maxRow) maxRow = row.target;
-      }
-    }
-
-    const computedTargetSum = anyTarget ? sumTargets : null;
-    const totalMinutes = summary?.totalMinutes ?? 0;
-    const computedTotalScale = Math.max(totalMinutes, computedTargetSum ?? 0);
-
-    return {
-      areaRows: rows,
-      rowScale: maxRow,
-      targetSum: computedTargetSum,
-      totalScale: computedTotalScale,
-    };
   }, [plan?.areas, summary]);
 
   const activeError = planError ?? weekError;
@@ -279,77 +259,14 @@ export function TrainingThisWeekView({
                 </Text>
               </div>
 
-              {(areaRows.length > 0 || summary.withoutAreaMinutes > 0) && (
-                <div className={classes.weekMeters} data-testid="training-week-area-rows">
-                  {areaRows.map((row) => {
-                    const hasTarget = row.target !== null;
-                    const fraction = rowScale > 0 && row.logged > 0 ? row.logged / rowScale : null;
-                    const reference =
-                      row.target !== null && rowScale > 0 ? row.target / rowScale : null;
-                    const valueText = hasTarget
-                      ? t("Coach.Training.Week.Minutes", {
-                          minutes: `${row.logged} / ${row.target}`,
-                        })
-                      : t("Coach.Training.Week.Minutes", { minutes: row.logged });
-                    return (
-                      <div
-                        key={row.id}
-                        className={classes.weekMeterRow}
-                        data-testid={`training-week-area-${row.id}`}
-                      >
-                        <span className={classes.weekMeterLabel}>{row.name}</span>
-                        <CoachMeter
-                          tone="neutral"
-                          track={hasTarget}
-                          fraction={fraction}
-                          reference={reference}
-                          value={valueText}
-                          muted={row.logged === 0}
-                        />
-                      </div>
-                    );
-                  })}
-
-                  {summary.withoutAreaMinutes > 0 && (
-                    <div className={classes.weekMeterRow} data-testid="training-week-without-area">
-                      <span className={classes.weekMeterLabel}>
-                        {t("Coach.Training.Week.WithoutArea")}
-                      </span>
-                      <CoachMeter
-                        tone="neutral"
-                        fraction={rowScale > 0 ? summary.withoutAreaMinutes / rowScale : null}
-                        value={t("Coach.Training.Week.Minutes", {
-                          minutes: summary.withoutAreaMinutes,
-                        })}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className={classes.weekTotalRow} data-testid="training-week-total">
-                <span className={classes.weekMeterLabel}>
-                  {t("Board.Database.StatsTable.Total")}
-                </span>
-                <CoachMeter
-                  tone="neutral"
-                  track={targetSum !== null}
-                  fraction={
-                    totalScale > 0 && summary.totalMinutes > 0
-                      ? summary.totalMinutes / totalScale
-                      : null
-                  }
-                  reference={targetSum !== null && totalScale > 0 ? targetSum / totalScale : null}
-                  value={
-                    targetSum !== null
-                      ? t("Coach.Training.Week.Minutes", {
-                          minutes: `${summary.totalMinutes} / ${targetSum}`,
-                        })
-                      : t("Coach.Training.Week.Minutes", { minutes: summary.totalMinutes })
-                  }
-                  muted={summary.totalMinutes === 0}
-                />
-              </div>
+              <TrainingMinutesRows
+                areas={areaRows}
+                withoutAreaMinutes={summary.withoutAreaMinutes}
+                totalMinutes={summary.totalMinutes}
+                areaRowsTestId="training-week-area-rows"
+                withoutAreaTestId="training-week-without-area"
+                totalTestId="training-week-total"
+              />
             </Stack>
           </Card>
 
@@ -459,7 +376,10 @@ export function TrainingThisWeekView({
         dialogTestId="training-session-delete-dialog"
         confirmTestId="training-session-confirm-delete"
         onDelete={(note) => tauri.notebookDeleteSessionNote(note.id)}
-        onDeleted={() => setLocalReload((n) => n + 1)}
+        onDeleted={() => {
+          setLocalReload((n) => n + 1);
+          onSessionDeleted?.();
+        }}
         onStoreFatal={onStoreFatal}
       />
     </Stack>

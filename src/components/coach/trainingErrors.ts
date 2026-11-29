@@ -1,16 +1,17 @@
 import type { TFunction } from "i18next";
 import type { NotebookError } from "@/bindings";
 import { TRAINING_MAX_MATERIALS, TRAINING_MAX_SESSION_NOTES } from "@/utils/coach/training";
+import { TRAINING_MAX_REVIEWS } from "@/utils/coach/trainingReview";
 
-export type TrainingFullKind = "plan" | "materials" | "sessionNotes";
+export type TrainingFullKind = "plan" | "materials" | "sessionNotes" | "reviews";
 
 /**
  * Training's own top-of-dialog / top-of-view error messages (Contract check difference 2).
  *
  * - `invalidInput` never claims highlighted fields (the renderer checks every visible rule first;
  *   a native `invalidInput` is always shown at the top).
- * - `full` names the limit of what was being saved (500 materials, 20,000 session notes), never
- *   the notebook's 5,000-entry message.
+ * - `full` names the limit of what was being saved (500 materials, 20,000 session notes,
+ *   1,000 reviews), never the notebook's 5,000-entry message.
  */
 export function formatTrainingErrorMessage(
     t: TFunction,
@@ -35,6 +36,11 @@ export function formatTrainingErrorMessage(
             if (fullKind === "sessionNotes") {
                 return t("Coach.Training.Error.SessionNotesFull", {
                     max: TRAINING_MAX_SESSION_NOTES,
+                });
+            }
+            if (fullKind === "reviews") {
+                return t("Coach.Training.Error.ReviewsFull", {
+                    max: TRAINING_MAX_REVIEWS,
                 });
             }
             return t("Coach.Training.Error.InvalidInput");

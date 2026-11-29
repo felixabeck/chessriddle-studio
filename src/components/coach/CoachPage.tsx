@@ -5,12 +5,12 @@ import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jo
 import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { DatabaseHandle, ReviewedWindowQuery } from "@/bindings";
+import type { DatabaseHandle, NotebookError, ReviewedWindowQuery } from "@/bindings";
 import { Emoji } from "@/components/common/Emoji";
 import { emojiOf } from "@/components/common/iconCatalog";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useTabCommands } from "@/components/tabs/TabCommands";
-import { reviewCacheErrorCode } from "@/platform/coach";
+import { notebookErrorCode, reviewCacheErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { coachRouteSearch, type CoachSection, Route } from "@/routes/coach";
@@ -36,6 +36,17 @@ import {
   computeCoachInsights,
 } from "@/utils/coach/insights";
 import { parseStoredGameSummaryDocument } from "@/utils/coach/reviewDocuments";
+import {
+  computeReviewOffers,
+  type TrainingReviewOffer,
+  type TrainingReviewOffers,
+} from "@/utils/coach/trainingReview";
+import {
+  type CalendarDate,
+  lastEndedMonth,
+  lastEndedWeek,
+  localTodayCalendarDate,
+} from "@/utils/coach/week";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import classes from "./CoachPage.module.css";
 import {
@@ -49,6 +60,13 @@ import { NotebookSection } from "./NotebookSection";
 import { openReviewedGame } from "./openReviewedGame";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
 import { ReviewStatusCard } from "./ReviewStatusCard";
+import { formatTrainingErrorMessage } from "./trainingErrors";
+import { TrainingReviewDialog, type TrainingReviewDialogTarget } from "./TrainingReviewDialog";
+import {
+  IDLE_SKIPPING_OFFERS,
+  type SkippingOfferState,
+  TrainingReviewOfferList,
+} from "./TrainingReviewOfferList";
 import { TrainingSection } from "./TrainingSection";
 import { YourGamesCard } from "./YourGamesCard";
 
@@ -133,9 +151,10 @@ async function fetchValidReviewedWindow(
   };
 }
 
-export default function CoachPage() {
+export default function CoachPage({ today: todayProp }: { today?: CalendarDate } = {}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const today = useMemo(() => todayProp ?? localTodayCalendarDate(), [todayProp]);
   const { section: urlSection, kind: urlKind, view: urlView } = Route.useSearch();
   const [rememberedSection, setRememberedSection] = useAtom(coachSectionAtom);
   const [rememberedKind, setRememberedKind] = useAtom(coachNotebookKindAtom);
@@ -220,6 +239,82 @@ export default function CoachPage() {
   useEffect(() => {
     bumpTrigger((n) => n + 1);
   }, [bumpTrigger]);
+
+  // Weekly & monthly review offers: one request on open, carrying a request token (T6).
+  const [reviewOffers, setReviewOffers] = useState<TrainingReviewOffers>({
+    weekly: null,
+    monthly: null,
+  });
+  const [skippingByKind, setSkippingByKind] = useState<SkippingOfferState>(IDLE_SKIPPING_OFFERS);
+  const [skipOfferError, setSkipOfferError] = useState<NotebookError | null>(null);
+  const [reviewDialogTarget, setReviewDialogTarget] = useState<TrainingReviewDialogTarget | null>(
+    null,
+  );
+  const [reviewsReloadNonce, setReviewsReloadNonce] = useState(0);
+  const offerTokenRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      offerTokenRef.current += 1;
+    };
+  }, []);
+
+  const loadReviewOffers = useCallback(async () => {
+    const token = ++offerTokenRef.current;
+    const defaultWeek = lastEndedWeek(today, 1);
+    const lastMonth = lastEndedMonth(today);
+    try {
+      const facts = await tauri.notebookTrainingReviewOfferFacts({
+        weekStartDate: defaultWeek.startDate,
+        weekEndDate: defaultWeek.endDate,
+        monthStartDate: lastMonth.startDate,
+        monthEndDate: lastMonth.endDate,
+      });
+      if (!mountedRef.current || offerTokenRef.current !== token) return;
+      setReviewOffers(computeReviewOffers({ today, facts }));
+    } catch (error) {
+      if (!mountedRef.current || offerTokenRef.current !== token) return;
+      const code = notebookErrorCode(error);
+      if (code === "cancelled") return;
+      warnSafely(`coach: failed to load review offers (${code})`);
+      setReviewOffers({ weekly: null, monthly: null });
+    }
+  }, [today]);
+
+  useEffect(() => {
+    void loadReviewOffers();
+  }, [loadReviewOffers]);
+
+  const handleSkipOffer = useCallback(
+    async (offer: TrainingReviewOffer) => {
+      setSkippingByKind((prev) => ({ ...prev, [offer.periodKind]: true }));
+      setSkipOfferError(null);
+      try {
+        await tauri.notebookSkipTrainingReview({
+          periodKind: offer.periodKind,
+          startDate: offer.startDate,
+          endDate: offer.endDate,
+        });
+        if (!mountedRef.current) return;
+        setSkipOfferError(null);
+        await loadReviewOffers();
+      } catch (error) {
+        if (!mountedRef.current) return;
+        const code = notebookErrorCode(error);
+        if (code !== "cancelled") {
+          setSkipOfferError(code);
+        }
+      } finally {
+        if (mountedRef.current) {
+          setSkippingByKind((prev) => ({ ...prev, [offer.periodKind]: false }));
+        }
+      }
+    },
+    [loadReviewOffers],
+  );
 
   // Sources listing (shared with row-click resolution so clicks never falsely report "game changed").
   const [loadedSources, setLoadedSources] = useState<LoadedGameSources | null>(null);
@@ -468,6 +563,27 @@ export default function CoachPage() {
           />
         </div>
 
+        {(reviewOffers.weekly !== null || reviewOffers.monthly !== null) &&
+          !(activeSection === "training" && activeTrainingView === "reviews") && (
+            <div className={classes.offerBar} data-testid="coach-review-offer-bar">
+              {skipOfferError && (
+                <Text size="xs" c="danger" data-testid="coach-review-offer-skip-error">
+                  {formatTrainingErrorMessage(t, skipOfferError, "reviews")}
+                </Text>
+              )}
+              <TrainingReviewOfferList
+                offers={reviewOffers}
+                skippingByKind={skippingByKind}
+                onStartReview={(offer) => setReviewDialogTarget({ mode: "create", offer })}
+                onSkipOffer={(offer) => void handleSkipOffer(offer)}
+                startButtonVariant="light"
+                skipButtonVariant="subtle"
+                dimText
+                testIdPrefix="coach-review-offer"
+              />
+            </div>
+          )}
+
         {activeSection === "notebook" ? (
           <NotebookSection
             activeKind={activeNotebookKind}
@@ -478,6 +594,15 @@ export default function CoachPage() {
           <TrainingSection
             activeView={activeTrainingView}
             onViewChange={handleSelectTrainingView}
+            today={today}
+            offers={reviewOffers}
+            skippingByKind={skippingByKind}
+            skipError={skipOfferError}
+            reviewsReloadNonce={reviewsReloadNonce}
+            onStartReview={(offer) => setReviewDialogTarget({ mode: "create", offer })}
+            onSkipOffer={(offer) => void handleSkipOffer(offer)}
+            onEditReview={(review) => setReviewDialogTarget({ mode: "edit", reviewId: review.id })}
+            onOfferInputsChanged={() => void loadReviewOffers()}
           />
         ) : (
           <>
@@ -532,6 +657,16 @@ export default function CoachPage() {
           </>
         )}
       </Stack>
+
+      <TrainingReviewDialog
+        target={reviewDialogTarget}
+        onClose={() => setReviewDialogTarget(null)}
+        onSaved={() => {
+          setReviewDialogTarget(null);
+          setReviewsReloadNonce((n) => n + 1);
+          void loadReviewOffers();
+        }}
+      />
     </div>
   );
 }

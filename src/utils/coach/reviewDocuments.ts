@@ -191,7 +191,7 @@ const phaseAccuracySchema: z.ZodType<PhaseAccuracy, z.ZodTypeDef, unknown> = z
 
 const nonNegativeInt = z.number().int().nonnegative();
 
-const mistakesByKindSchema: z.ZodType<MistakeKindCounts, z.ZodTypeDef, unknown> = z
+export const mistakesByKindSchema: z.ZodType<MistakeKindCounts, z.ZodTypeDef, unknown> = z
     .object({
         allowsMate: nonNegativeInt,
         missesMate: nonNegativeInt,

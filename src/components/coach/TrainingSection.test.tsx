@@ -1997,4 +1997,56 @@ describe("TrainingSection", () => {
     });
     expect(onSaved).not.toHaveBeenCalled();
   });
+
+  test("deleting a session note in This week calls onOfferInputsChanged after confirmation", async () => {
+    const note = makeSessionNote({ id: "sn-del-1", text: "Endgame study" });
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue({
+      byArea: [{ areaId: "area-1", minutes: 45 }],
+      withoutAreaMinutes: 0,
+      totalMinutes: 45,
+      sessionCount: 1,
+    });
+    mocks.notebookListSessionNotes.mockResolvedValue({ notes: [note], total: 1 });
+    mocks.notebookDeleteSessionNote.mockResolvedValue(undefined);
+
+    const onOfferInputsChanged = vi.fn();
+    const store = createStore();
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <Provider store={store}>
+            <TrainingSection
+              activeView="week"
+              onViewChange={vi.fn()}
+              today="2026-11-29"
+              onOfferInputsChanged={onOfferInputsChanged}
+            />
+          </Provider>
+        </MantineProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-session-note-delete"]') as HTMLButtonElement
+      ).click();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      (
+        document.querySelector(
+          '[data-testid="training-session-confirm-delete"]',
+        ) as HTMLButtonElement
+      ).click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mocks.notebookDeleteSessionNote).toHaveBeenCalledWith("sn-del-1");
+    expect(onOfferInputsChanged).toHaveBeenCalledTimes(1);
+  });
 });

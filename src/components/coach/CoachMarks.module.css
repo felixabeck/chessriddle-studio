@@ -92,3 +92,67 @@
   min-width: 0;
   margin-inline-start: calc(var(--coach-meter-change-gap, 0rem) - 0.5rem);
 }
+
+/* Small sparkline trend plot for the earlier values of a monthly review's rating line. */
+.trendPlot {
+  position: relative;
+  height: 3rem;
+  /* Room for the end dot and its ring, which sit on the plot's right edge. */
+  margin-inline-end: 0.375rem;
+}
+
+.trendPlot[data-compact] {
+  height: 1.5rem;
+  width: 5.5rem;
+  flex: none;
+}
+
+.trendSvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.trendLine {
+  fill: none;
+  --coach-trend-color: var(--cf-chart-1);
+  stroke: color-mix(in srgb, var(--coach-trend-color) 55%, var(--cf-card));
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.trendLine[data-tone="mistakes"] {
+  --coach-trend-color: var(--cf-chart-6);
+}
+
+.trendLine[data-tone="neutral"] {
+  --coach-trend-color: var(--cf-muted-foreground);
+}
+
+.trendDot {
+  position: absolute;
+  left: 100%;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  --coach-trend-color: var(--cf-chart-1);
+  background: var(--coach-trend-color);
+  box-shadow: 0 0 0 2px var(--cf-card);
+  transform: translate(-50%, -50%);
+}
+
+.trendPlot[data-compact] > .trendDot {
+  width: 0.375rem;
+  height: 0.375rem;
+}
+
+.trendDot[data-tone="mistakes"] {
+  --coach-trend-color: var(--cf-chart-6);
+}
+
+.trendDot[data-tone="neutral"] {
+  --coach-trend-color: var(--cf-muted-foreground);
+}

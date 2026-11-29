@@ -166,6 +166,20 @@ pub(crate) const MAX_SESSION_MINUTES: u32 = 1_440;
 pub(crate) const MAX_SESSION_TEXT_BYTES: usize = 2 * 1024;
 /// Maximum items returned in a single training list page (T1).
 pub(crate) const MAX_TRAINING_PAGE_LIMIT: u32 = 100;
+/// Maximum number of stored training review records, written or skipped (T1).
+pub(crate) const MAX_TRAINING_REVIEWS: usize = 1_000;
+/// Maximum UTF-8 byte length of each review answer (4 KiB, T1).
+pub(crate) const MAX_REVIEW_ANSWER_BYTES: usize = 4 * 1024;
+/// Maximum number of rating lines per monthly review (T1).
+pub(crate) const MAX_REVIEW_RATING_LINES: usize = 6;
+/// Maximum character count of a rating line label (T1).
+pub(crate) const MAX_REVIEW_RATING_LABEL_CHARS: usize = 64;
+/// Maximum numeric value of a rating line (0..=4,000, T1).
+pub(crate) const MAX_REVIEW_RATING_VALUE: u32 = 4_000;
+/// Maximum UTF-8 byte length of the stored versioned facts document (16 KiB, T1).
+pub(crate) const MAX_REVIEW_FACTS_BYTES: usize = 16 * 1024;
+/// Maximum number of earlier monthly reviews returned for rating history (T6).
+pub(crate) const MAX_EARLIER_MONTHLY_RATINGS: u32 = 6;
 const MIN_CALENDAR_YEAR: i32 = 1970;
 const MAX_CALENDAR_YEAR: i32 = 2199;
 const MAX_ID_CHARS: usize = 128;
@@ -651,6 +665,155 @@ pub(crate) struct TrainingMinutesSummary {
     pub(crate) session_count: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TrainingReviewPeriodKind {
+    Week,
+    Month,
+}
+
+impl TrainingReviewPeriodKind {
+    fn as_db(self) -> &'static str {
+        match self {
+            Self::Week => "week",
+            Self::Month => "month",
+        }
+    }
+
+    fn from_db(raw: &str) -> rusqlite::Result<Self> {
+        match raw {
+            "week" => Ok(Self::Week),
+            "month" => Ok(Self::Month),
+            other => Err(rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                format!("unknown training review period kind: {other}").into(),
+            )),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingReviewAnswer {
+    pub(crate) question: String,
+    pub(crate) answer: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingReviewRatingLine {
+    pub(crate) label: String,
+    pub(crate) value: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingReview {
+    pub(crate) id: String,
+    pub(crate) period_kind: TrainingReviewPeriodKind,
+    pub(crate) start_date: String,
+    pub(crate) end_date: String,
+    pub(crate) answers: Vec<TrainingReviewAnswer>,
+    pub(crate) ratings: Vec<TrainingReviewRatingLine>,
+    pub(crate) facts_json: Option<String>,
+    pub(crate) created_at: f64,
+    pub(crate) updated_at: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingReviewOfferFactsQuery {
+    pub(crate) week_start_date: String,
+    pub(crate) week_end_date: String,
+    pub(crate) month_start_date: String,
+    pub(crate) month_end_date: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingReviewOfferFacts {
+    pub(crate) plan_exists: bool,
+    pub(crate) first_weekday: u8,
+    pub(crate) newest_weekly_end_date: Option<String>,
+    pub(crate) newest_monthly_end_date: Option<String>,
+    pub(crate) has_week_session_note: bool,
+    pub(crate) has_month_session_note: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CreateTrainingReviewInput {
+    pub(crate) period_kind: TrainingReviewPeriodKind,
+    pub(crate) start_date: String,
+    pub(crate) end_date: String,
+    pub(crate) answers: Vec<TrainingReviewAnswer>,
+    pub(crate) ratings: Vec<TrainingReviewRatingLine>,
+    pub(crate) facts_json: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SkipTrainingReviewInput {
+    pub(crate) period_kind: TrainingReviewPeriodKind,
+    pub(crate) start_date: String,
+    pub(crate) end_date: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UpdateTrainingReviewInput {
+    pub(crate) id: String,
+    pub(crate) answers: Vec<TrainingReviewAnswer>,
+    pub(crate) ratings: Vec<TrainingReviewRatingLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingReviewListQuery {
+    pub(crate) limit: u32,
+    pub(crate) offset: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingReviewListResult {
+    pub(crate) reviews: Vec<TrainingReview>,
+    pub(crate) total: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct EarlierMonthlyRatings {
+    pub(crate) start_date: String,
+    pub(crate) end_date: String,
+    pub(crate) ratings: Vec<TrainingReviewRatingLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GameNoteFactsQuery {
+    pub(crate) start_date_key: String,
+    pub(crate) end_date_key: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GameNoteFactsCategoryCount {
+    pub(crate) category_id: Option<String>,
+    pub(crate) category_name: Option<String>,
+    pub(crate) count: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GameNoteFactsSummary {
+    pub(crate) note_count: u32,
+    pub(crate) takeaways_by_category: Vec<GameNoteFactsCategoryCount>,
+    pub(crate) principles_kept: u32,
+    pub(crate) principles_broken: u32,
+}
+
 struct OpenNotebook {
     connection: BoundConnection<Connection>,
     coach_dir: AuthorizedDir,
@@ -700,6 +863,7 @@ pub(crate) struct NotebookStore {
     max_game_notes: usize,
     max_materials: usize,
     max_session_notes: usize,
+    max_reviews: usize,
     clock: ClockFn,
     local_clock: LocalDateTimeFn,
     #[cfg(test)]
@@ -721,6 +885,7 @@ impl NotebookStore {
             MAX_GAME_NOTES,
             MAX_TRAINING_MATERIALS,
             MAX_TRAINING_SESSION_NOTES,
+            MAX_TRAINING_REVIEWS,
             Arc::new(|| chrono::Utc::now().timestamp_millis()),
             Arc::new(|| Local::now().naive_local()),
         )
@@ -731,6 +896,7 @@ impl NotebookStore {
         max_game_notes: usize,
         max_materials: usize,
         max_session_notes: usize,
+        max_reviews: usize,
         clock: ClockFn,
         local_clock: LocalDateTimeFn,
     ) -> Self {
@@ -740,6 +906,7 @@ impl NotebookStore {
             max_game_notes,
             max_materials,
             max_session_notes,
+            max_reviews,
             clock,
             local_clock,
             #[cfg(test)]
@@ -782,6 +949,7 @@ impl NotebookStore {
         local_clock: LocalDateTimeFn,
     ) -> Arc<Self> {
         let notebook = Arc::new(Self::with_config(
+            max_entries,
             max_entries,
             max_entries,
             max_entries,
@@ -1242,7 +1410,68 @@ impl NotebookStore {
                 }
             }
 
-            Ok(build_notebook_markdown(&entries, &game_notes, &categories))
+            let training_plan = fetch_training_plan(&open.connection, cancel)?;
+
+            let mut materials = Vec::new();
+            {
+                let mut stmt = open.connection.prepare(
+                    "SELECT Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt \
+                     FROM TrainingMaterials \
+                     ORDER BY Finished ASC, UpdatedAt DESC, Id ASC",
+                )?;
+                let rows = stmt.query_map([], row_to_material)?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    materials.push(row?);
+                }
+            }
+
+            let mut session_notes = Vec::new();
+            {
+                let mut stmt = open.connection.prepare(
+                    "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt \
+                     FROM TrainingSessionNotes s \
+                     LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
+                     LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
+                     ORDER BY s.Date DESC, s.CreatedAt DESC, s.Id ASC",
+                )?;
+                let rows = stmt.query_map([], row_to_session_note)?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    session_notes.push(row?);
+                }
+            }
+
+            let mut reviews = Vec::new();
+            {
+                let mut stmt = open.connection.prepare(
+                    "SELECT PeriodKind, StartDate, EndDate, AnswersJson, RatingsJson, FactsJson \
+                     FROM TrainingReviews \
+                     WHERE Skipped = 0 \
+                     ORDER BY EndDate DESC, StartDate DESC, CreatedAt DESC, Id ASC",
+                )?;
+                let rows = stmt.query_map([], row_to_export_training_review)?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    reviews.push(row?);
+                }
+            }
+
+            Ok(build_notebook_markdown(
+                &entries,
+                &game_notes,
+                &categories,
+                training_plan.as_ref(),
+                &materials,
+                &session_notes,
+                &reviews,
+            ))
         })
         .await
     }
@@ -2888,6 +3117,416 @@ impl NotebookStore {
         )
         .await
     }
+
+    pub(crate) async fn training_review_offer_facts(
+        self: &Arc<Self>,
+        query: TrainingReviewOfferFactsQuery,
+    ) -> Result<TrainingReviewOfferFacts, NotebookError> {
+        let (week_start, week_end) =
+            validate_calendar_date_range(&query.week_start_date, &query.week_end_date)?;
+        let (month_start, month_end) =
+            validate_calendar_date_range(&query.month_start_date, &query.month_end_date)?;
+
+        self.run_db(
+            "training_review_offer_facts",
+            move |open, _max_entries, _cancel| {
+                let conn = &open.connection;
+                let plan_row: Option<i64> = conn
+                    .query_row(
+                        "SELECT FirstWeekday FROM TrainingPlan WHERE Id = 1",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                let (plan_exists, first_weekday) = match plan_row {
+                    Some(day) if (1..=7).contains(&day) => (true, day as u8),
+                    Some(_) => (true, 1),
+                    None => (false, 1),
+                };
+
+                let newest_weekly_end_date: Option<String> = conn.query_row(
+                    "SELECT MAX(EndDate) FROM TrainingReviews WHERE PeriodKind = 'week'",
+                    [],
+                    |row| row.get(0),
+                )?;
+                let newest_monthly_end_date: Option<String> = conn.query_row(
+                    "SELECT MAX(EndDate) FROM TrainingReviews WHERE PeriodKind = 'month'",
+                    [],
+                    |row| row.get(0),
+                )?;
+
+                let has_week_session_note: i64 = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM TrainingSessionNotes WHERE Date >= ?1 AND Date <= ?2)",
+                    params![&week_start, &week_end],
+                    |row| row.get(0),
+                )?;
+                let has_month_session_note: i64 = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM TrainingSessionNotes WHERE Date >= ?1 AND Date <= ?2)",
+                    params![&month_start, &month_end],
+                    |row| row.get(0),
+                )?;
+
+                Ok(TrainingReviewOfferFacts {
+                    plan_exists,
+                    first_weekday,
+                    newest_weekly_end_date,
+                    newest_monthly_end_date,
+                    has_week_session_note: has_week_session_note != 0,
+                    has_month_session_note: has_month_session_note != 0,
+                })
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn create_training_review(
+        self: &Arc<Self>,
+        input: CreateTrainingReviewInput,
+    ) -> Result<TrainingReview, NotebookError> {
+        let (start_date, end_date) =
+            validate_calendar_date_range(&input.start_date, &input.end_date)?;
+        let answers = validate_review_answers(&input.answers)?;
+        let ratings = validate_review_ratings(&input.ratings)?;
+        let facts_json = validate_review_facts_json(input.facts_json)?;
+        let answers_json =
+            serde_json::to_string(&answers).map_err(|_| NotebookError::InvalidInput)?;
+        let ratings_json =
+            serde_json::to_string(&ratings).map_err(|_| NotebookError::InvalidInput)?;
+
+        let period_kind = input.period_kind;
+        let id = uuid::Uuid::new_v4().to_string();
+        let now = self.now_ms();
+        let today = self.local_now().date();
+        let max_reviews = self.max_reviews;
+
+        self.run_db("create_training_review", move |open, _max_entries, cancel| {
+            prepare_training_review_insert(
+                open,
+                period_kind,
+                &start_date,
+                max_reviews,
+                today,
+                cancel,
+            )?;
+
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute(
+                "INSERT INTO TrainingReviews \
+                 (Id, PeriodKind, StartDate, EndDate, Skipped, AnswersJson, RatingsJson, FactsJson, CreatedAt, UpdatedAt) \
+                 VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    &id,
+                    period_kind.as_db(),
+                    &start_date,
+                    &end_date,
+                    &answers_json,
+                    &ratings_json,
+                    facts_json.as_deref(),
+                    now,
+                    now,
+                ],
+            )?;
+            let review = fetch_training_review_by_id(&tx, &id)?
+                .ok_or(StoreOpError::Domain(NotebookError::Storage))?;
+            tx.commit()?;
+            Ok(review)
+        })
+        .await
+    }
+
+    pub(crate) async fn skip_training_review(
+        self: &Arc<Self>,
+        input: SkipTrainingReviewInput,
+    ) -> Result<(), NotebookError> {
+        let (start_date, end_date) =
+            validate_calendar_date_range(&input.start_date, &input.end_date)?;
+
+        let period_kind = input.period_kind;
+        let id = uuid::Uuid::new_v4().to_string();
+        let now = self.now_ms();
+        let today = self.local_now().date();
+        let max_reviews = self.max_reviews;
+
+        self.run_db("skip_training_review", move |open, _max_entries, cancel| {
+            prepare_training_review_insert(
+                open,
+                period_kind,
+                &start_date,
+                max_reviews,
+                today,
+                cancel,
+            )?;
+
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute(
+                "INSERT INTO TrainingReviews \
+                 (Id, PeriodKind, StartDate, EndDate, Skipped, AnswersJson, RatingsJson, FactsJson, CreatedAt, UpdatedAt) \
+                 VALUES (?1, ?2, ?3, ?4, 1, '[]', '[]', NULL, ?5, ?6)",
+                params![&id, period_kind.as_db(), &start_date, &end_date, now, now],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub(crate) async fn update_training_review(
+        self: &Arc<Self>,
+        input: UpdateTrainingReviewInput,
+    ) -> Result<TrainingReview, NotebookError> {
+        validate_id(&input.id)?;
+        let answers = validate_review_answers(&input.answers)?;
+        let ratings = validate_review_ratings(&input.ratings)?;
+        let answers_json =
+            serde_json::to_string(&answers).map_err(|_| NotebookError::InvalidInput)?;
+        let ratings_json =
+            serde_json::to_string(&ratings).map_err(|_| NotebookError::InvalidInput)?;
+
+        let id = input.id;
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db(
+            "update_training_review",
+            move |open, _max_entries, cancel| {
+                if fetch_training_review_by_id(&open.connection, &id)?.is_none() {
+                    return Err(StoreOpError::Domain(NotebookError::NotFound));
+                }
+
+                maybe_run_daily_backup(open, today, cancel);
+
+                let tx = open.connection.unchecked_transaction()?;
+                tx.execute(
+                    "UPDATE TrainingReviews \
+                 SET AnswersJson = ?1, RatingsJson = ?2, UpdatedAt = ?3 \
+                 WHERE Id = ?4 AND Skipped = 0",
+                    params![&answers_json, &ratings_json, now, &id],
+                )?;
+                let review = fetch_training_review_by_id(&tx, &id)?
+                    .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+                tx.commit()?;
+                Ok(review)
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn delete_training_review(
+        self: &Arc<Self>,
+        id: String,
+    ) -> Result<(), NotebookError> {
+        validate_id(&id)?;
+        let today = self.local_now().date();
+
+        self.run_db(
+            "delete_training_review",
+            move |open, _max_entries, cancel| {
+                let exists: i64 = open.connection.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM TrainingReviews WHERE Id = ?1 AND Skipped = 0)",
+                    [&id],
+                    |row| row.get(0),
+                )?;
+                if exists == 0 {
+                    return Err(StoreOpError::Domain(NotebookError::NotFound));
+                }
+
+                maybe_run_daily_backup(open, today, cancel);
+
+                let tx = open.connection.unchecked_transaction()?;
+                tx.execute(
+                    "DELETE FROM TrainingReviews WHERE Id = ?1 AND Skipped = 0",
+                    [&id],
+                )?;
+                tx.commit()?;
+                Ok(())
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn list_training_reviews(
+        self: &Arc<Self>,
+        query: TrainingReviewListQuery,
+    ) -> Result<TrainingReviewListResult, NotebookError> {
+        if query.limit == 0 || query.limit > MAX_TRAINING_PAGE_LIMIT {
+            return Err(NotebookError::InvalidInput);
+        }
+
+        self.run_db("list_training_reviews", move |open, _max_entries, cancel| {
+            let conn = &open.connection;
+            let total: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM TrainingReviews WHERE Skipped = 0",
+                [],
+                |row| row.get(0),
+            )?;
+            let mut stmt = conn.prepare(
+                "SELECT Id, PeriodKind, StartDate, EndDate, AnswersJson, RatingsJson, FactsJson, CreatedAt, UpdatedAt \
+                 FROM TrainingReviews \
+                 WHERE Skipped = 0 \
+                 ORDER BY EndDate DESC, StartDate DESC, CreatedAt DESC, Id ASC \
+                 LIMIT ?1 OFFSET ?2",
+            )?;
+            let rows = stmt.query_map(
+                params![i64::from(query.limit), i64::from(query.offset)],
+                row_to_training_review,
+            )?;
+            let mut reviews = Vec::new();
+            for row in rows {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                reviews.push(row?);
+            }
+            Ok(TrainingReviewListResult {
+                reviews,
+                total: u32::try_from(total.max(0)).unwrap_or(u32::MAX),
+            })
+        })
+        .await
+    }
+
+    pub(crate) async fn get_training_review(
+        self: &Arc<Self>,
+        id: String,
+    ) -> Result<TrainingReview, NotebookError> {
+        validate_id(&id)?;
+        self.run_db("get_training_review", move |open, _max_entries, _cancel| {
+            fetch_training_review_by_id(&open.connection, &id)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))
+        })
+        .await
+    }
+
+    pub(crate) async fn earlier_monthly_ratings(
+        self: &Arc<Self>,
+        before_start_date: String,
+    ) -> Result<Vec<EarlierMonthlyRatings>, NotebookError> {
+        let cutoff = validate_calendar_date(&before_start_date)?;
+        self.run_db(
+            "earlier_monthly_ratings",
+            move |open, _max_entries, cancel| {
+                let mut stmt = open.connection.prepare(
+                    "SELECT StartDate, EndDate, RatingsJson \
+                     FROM TrainingReviews \
+                     WHERE PeriodKind = 'month' AND Skipped = 0 AND StartDate < ?1 \
+                     ORDER BY StartDate DESC, EndDate DESC, Id ASC \
+                     LIMIT ?2",
+                )?;
+                let rows = stmt.query_map(
+                    params![&cutoff, i64::from(MAX_EARLIER_MONTHLY_RATINGS)],
+                    |row| {
+                        let start_date: String = row.get(0)?;
+                        let end_date: String = row.get(1)?;
+                        let ratings_raw: String = row.get(2)?;
+                        let ratings: Vec<TrainingReviewRatingLine> =
+                            serde_json::from_str(&ratings_raw).map_err(|err| {
+                                rusqlite::Error::FromSqlConversionFailure(
+                                    2,
+                                    rusqlite::types::Type::Text,
+                                    Box::new(err),
+                                )
+                            })?;
+                        Ok(EarlierMonthlyRatings {
+                            start_date,
+                            end_date,
+                            ratings,
+                        })
+                    },
+                )?;
+                let mut out = Vec::new();
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    out.push(row?);
+                }
+                Ok(out)
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn game_note_facts_summary(
+        self: &Arc<Self>,
+        query: GameNoteFactsQuery,
+    ) -> Result<GameNoteFactsSummary, NotebookError> {
+        let start_key = validate_full_date_key(&query.start_date_key)?;
+        let end_key = validate_full_date_key(&query.end_date_key)?;
+        if start_key > end_key {
+            return Err(NotebookError::InvalidInput);
+        }
+
+        self.run_db(
+            "game_note_facts_summary",
+            move |open, _max_entries, cancel| {
+                let conn = &open.connection;
+                // Contract check difference 4: only count notes whose DateKey is a full date
+                // (eight digits, month != '00', day != '00') inside [start_key, end_key].
+                let note_count: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM GameNotes \
+                     WHERE DateKey IS NOT NULL \
+                       AND length(DateKey) = 8 \
+                       AND substr(DateKey, 5, 2) != '00' \
+                       AND substr(DateKey, 7, 2) != '00' \
+                       AND DateKey >= ?1 AND DateKey <= ?2",
+                    params![&start_key, &end_key],
+                    |row| row.get(0),
+                )?;
+
+                let mut stmt = conn.prepare(
+                    "SELECT t.CategoryId, c.Name, COUNT(*) \
+                     FROM GameNoteTakeaways t \
+                     INNER JOIN GameNotes g ON g.AnalysisKey = t.AnalysisKey \
+                     LEFT JOIN MistakeCategories c ON c.Id = t.CategoryId \
+                     WHERE g.DateKey IS NOT NULL \
+                       AND length(g.DateKey) = 8 \
+                       AND substr(g.DateKey, 5, 2) != '00' \
+                       AND substr(g.DateKey, 7, 2) != '00' \
+                       AND g.DateKey >= ?1 AND g.DateKey <= ?2 \
+                     GROUP BY t.CategoryId, c.Name, c.SortOrder, c.NameLower \
+                     ORDER BY (t.CategoryId IS NULL) ASC, c.SortOrder ASC, c.NameLower ASC",
+                )?;
+                let rows = stmt.query_map(params![&start_key, &end_key], |row| {
+                    let count: i64 = row.get(2)?;
+                    Ok(GameNoteFactsCategoryCount {
+                        category_id: row.get(0)?,
+                        category_name: row.get(1)?,
+                        count: u32::try_from(count.max(0)).unwrap_or(u32::MAX),
+                    })
+                })?;
+                let mut takeaways_by_category = Vec::new();
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    takeaways_by_category.push(row?);
+                }
+
+                let (kept, broken): (i64, i64) = conn.query_row(
+                    "SELECT \
+                       COALESCE(SUM(CASE WHEN m.Kept = 1 THEN 1 ELSE 0 END), 0), \
+                       COALESCE(SUM(CASE WHEN m.Kept = 0 THEN 1 ELSE 0 END), 0) \
+                     FROM GameNotePrincipleMarks m \
+                     INNER JOIN GameNotes g ON g.AnalysisKey = m.AnalysisKey \
+                     WHERE g.DateKey IS NOT NULL \
+                       AND length(g.DateKey) = 8 \
+                       AND substr(g.DateKey, 5, 2) != '00' \
+                       AND substr(g.DateKey, 7, 2) != '00' \
+                       AND g.DateKey >= ?1 AND g.DateKey <= ?2",
+                    params![&start_key, &end_key],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+
+                Ok(GameNoteFactsSummary {
+                    note_count: u32::try_from(note_count.max(0)).unwrap_or(u32::MAX),
+                    takeaways_by_category,
+                    principles_kept: u32::try_from(kept.max(0)).unwrap_or(u32::MAX),
+                    principles_broken: u32::try_from(broken.max(0)).unwrap_or(u32::MAX),
+                })
+            },
+        )
+        .await
+    }
 }
 
 fn map_store_run_outcome<R>(
@@ -4184,12 +4823,410 @@ fn append_markdown_game_note(
     out.push('\n');
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExportReviewFactsDocument {
+    version: u32,
+    training: ExportTrainingFactsBlock,
+    own_games: ExportOwnGamesFactsBlock,
+    game_notes: ExportGameNotesFactsBlock,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "camelCase", deny_unknown_fields)]
+enum ExportTrainingFactsBlock {
+    #[serde(rename_all = "camelCase")]
+    Ok {
+        areas: Vec<ExportTrainingAreaFact>,
+        without_area_minutes: u32,
+        total_minutes: u32,
+        session_count: u32,
+    },
+    Unavailable,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExportTrainingAreaFact {
+    name: String,
+    minutes: u32,
+    target_minutes: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "camelCase", deny_unknown_fields)]
+enum ExportOwnGamesFactsBlock {
+    #[serde(rename_all = "camelCase")]
+    Ok {
+        game_count: u32,
+        mistakes_by_kind: ExportMistakesByKind,
+        cut: bool,
+    },
+    Unavailable,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExportMistakesByKind {
+    allows_mate: u32,
+    misses_mate: u32,
+    loses_material: u32,
+    misses_material: u32,
+    misses_win: u32,
+    decisive: u32,
+    other: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "camelCase", deny_unknown_fields)]
+enum ExportGameNotesFactsBlock {
+    #[serde(rename_all = "camelCase")]
+    Ok {
+        note_count: u32,
+        takeaways_by_category: Vec<ExportTakeawayCategoryFact>,
+        principles_kept: u32,
+        principles_broken: u32,
+    },
+    Unavailable,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExportTakeawayCategoryFact {
+    category_name: Option<String>,
+    count: u32,
+}
+
+const EXPORT_REVIEW_FACTS_VERSION: u32 = 1;
+
+struct ExportTrainingReview {
+    period_kind: TrainingReviewPeriodKind,
+    start_date: String,
+    end_date: String,
+    answers: Option<Vec<TrainingReviewAnswer>>,
+    ratings: Option<Vec<TrainingReviewRatingLine>>,
+    facts_json: Option<String>,
+}
+
+fn row_to_export_training_review(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<ExportTrainingReview> {
+    let kind_raw: String = row.get(0)?;
+    let period_kind = TrainingReviewPeriodKind::from_db(&kind_raw)?;
+    let answers_raw: String = row.get(3)?;
+    let ratings_raw: String = row.get(4)?;
+    Ok(ExportTrainingReview {
+        period_kind,
+        start_date: row.get(1)?,
+        end_date: row.get(2)?,
+        answers: serde_json::from_str(&answers_raw).ok(),
+        ratings: serde_json::from_str(&ratings_raw).ok(),
+        facts_json: row.get(5)?,
+    })
+}
+
+fn parse_export_review_facts(raw: Option<&str>) -> Option<ExportReviewFactsDocument> {
+    let text = raw?;
+    let doc: ExportReviewFactsDocument = serde_json::from_str(text).ok()?;
+    if doc.version != EXPORT_REVIEW_FACTS_VERSION {
+        return None;
+    }
+    Some(doc)
+}
+
+fn export_weekday_name(weekday: u8) -> &'static str {
+    match weekday {
+        1 => "Monday",
+        2 => "Tuesday",
+        3 => "Wednesday",
+        4 => "Thursday",
+        5 => "Friday",
+        6 => "Saturday",
+        7 => "Sunday",
+        _ => "Monday",
+    }
+}
+
+fn append_markdown_training_plan(out: &mut String, plan: &TrainingPlan) {
+    out.push_str("## Training plan\n\n");
+    out.push_str("- Week starts on: ");
+    out.push_str(export_weekday_name(plan.first_weekday));
+    out.push('\n');
+    if !plan.goal.trim().is_empty() {
+        out.push_str("\n### Goal\n\n");
+        out.push_str(plan.goal.trim());
+        out.push('\n');
+    }
+    if !plan.note.trim().is_empty() {
+        out.push_str("\n### Note\n\n");
+        out.push_str(plan.note.trim());
+        out.push('\n');
+    }
+    if !plan.areas.is_empty() {
+        out.push_str("\n### Areas\n\n");
+        for area in &plan.areas {
+            out.push_str("- ");
+            out.push_str(&escape_markdown_inline(&area.name));
+            if let Some(target) = area.weekly_target_minutes {
+                out.push_str(&format!(" ({target} min/week)"));
+            }
+            out.push('\n');
+        }
+    }
+    if !plan.weekly_questions.is_empty() {
+        out.push_str("\n### Weekly review questions\n\n");
+        for question in &plan.weekly_questions {
+            out.push_str("- ");
+            out.push_str(&escape_markdown_inline(&question.text));
+            out.push('\n');
+        }
+    }
+    if !plan.monthly_questions.is_empty() {
+        out.push_str("\n### Monthly review questions\n\n");
+        for question in &plan.monthly_questions {
+            out.push_str("- ");
+            out.push_str(&escape_markdown_inline(&question.text));
+            out.push('\n');
+        }
+    }
+    out.push('\n');
+}
+
+fn append_markdown_training_materials(
+    out: &mut String,
+    materials: &[TrainingMaterial],
+    area_names: &std::collections::HashMap<&str, &str>,
+) {
+    out.push_str("## Training materials\n\n");
+    for material in materials {
+        out.push_str("### ");
+        out.push_str(&escape_markdown_inline(&material.title));
+        if material.finished {
+            out.push_str(" (Finished)");
+        }
+        out.push_str("\n\n");
+        let mut meta = Vec::new();
+        if let Some(kind) = material.kind.as_deref().filter(|s| !s.is_empty()) {
+            meta.push(format!("Kind: {}", escape_markdown_inline(kind)));
+        }
+        if let Some(area_id) = material.area_id.as_deref() {
+            if let Some(area) = area_names.get(area_id).copied().filter(|s| !s.is_empty()) {
+                meta.push(format!("Area: {}", escape_markdown_inline(area)));
+            }
+        }
+        if let Some(loc) = material.location.as_deref().filter(|s| !s.is_empty()) {
+            meta.push(format!("Location: {}", escape_markdown_inline(loc)));
+        }
+        if !meta.is_empty() {
+            out.push_str(&meta.join(" · "));
+            out.push_str("\n\n");
+        }
+        if !material.note.trim().is_empty() {
+            out.push_str(material.note.trim());
+            out.push_str("\n\n");
+        }
+    }
+}
+
+fn append_markdown_session_notes(out: &mut String, session_notes: &[TrainingSessionNote]) {
+    out.push_str("## Session notes\n\n");
+    let mut current_month: Option<&str> = None;
+    for note in session_notes {
+        let month = note.date.get(0..7).unwrap_or(&note.date);
+        if current_month != Some(month) {
+            if current_month.is_some() {
+                out.push('\n');
+            }
+            out.push_str("### ");
+            out.push_str(&escape_markdown_inline(month));
+            out.push_str("\n\n");
+            current_month = Some(month);
+        }
+        out.push_str("- **");
+        out.push_str(&escape_markdown_inline(&note.date));
+        out.push_str("** — ");
+        out.push_str(&format!("{} min", note.minutes));
+        if let Some(area) = note.area_name.as_deref().filter(|s| !s.is_empty()) {
+            out.push_str(" · ");
+            out.push_str(&escape_markdown_inline(area));
+        }
+        if let Some(material) = note.material_title.as_deref().filter(|s| !s.is_empty()) {
+            out.push_str(" · ");
+            out.push_str(&escape_markdown_inline(material));
+        }
+        if !note.text.trim().is_empty() {
+            out.push_str(": ");
+            out.push_str(note.text.trim());
+        }
+        out.push('\n');
+    }
+    out.push('\n');
+}
+
+fn append_markdown_training_review(out: &mut String, review: &ExportTrainingReview) {
+    let kind_label = match review.period_kind {
+        TrainingReviewPeriodKind::Week => "Weekly review",
+        TrainingReviewPeriodKind::Month => "Monthly review",
+    };
+    out.push_str(&format!(
+        "### {kind_label}: {} – {}\n\n",
+        escape_markdown_inline(&review.start_date),
+        escape_markdown_inline(&review.end_date)
+    ));
+
+    match parse_export_review_facts(review.facts_json.as_deref()) {
+        Some(facts) => {
+            out.push_str("#### Facts\n\n");
+            match facts.training {
+                ExportTrainingFactsBlock::Ok {
+                    areas,
+                    without_area_minutes,
+                    total_minutes,
+                    session_count,
+                } => {
+                    out.push_str(&format!(
+                        "- Training: {total_minutes} min across {session_count} sessions\n"
+                    ));
+                    for area in areas {
+                        if let Some(target) = area.target_minutes {
+                            out.push_str(&format!(
+                                "  - {}: {} / {} min\n",
+                                escape_markdown_inline(&area.name),
+                                area.minutes,
+                                target
+                            ));
+                        } else {
+                            out.push_str(&format!(
+                                "  - {}: {} min\n",
+                                escape_markdown_inline(&area.name),
+                                area.minutes
+                            ));
+                        }
+                    }
+                    if without_area_minutes > 0 {
+                        out.push_str(&format!(
+                            "  - Without an area: {without_area_minutes} min\n"
+                        ));
+                    }
+                }
+                ExportTrainingFactsBlock::Unavailable => {
+                    out.push_str("- Training: not available\n");
+                }
+            }
+
+            match facts.own_games {
+                ExportOwnGamesFactsBlock::Ok {
+                    game_count,
+                    mistakes_by_kind,
+                    cut,
+                } => {
+                    if cut {
+                        out.push_str(&format!(
+                            "- Own games: {game_count} reviewed (counts the newest 5,000)\n"
+                        ));
+                    } else {
+                        out.push_str(&format!("- Own games: {game_count} reviewed\n"));
+                    }
+                    let kinds = [
+                        ("Allows mate", mistakes_by_kind.allows_mate),
+                        ("Misses mate", mistakes_by_kind.misses_mate),
+                        ("Loses material", mistakes_by_kind.loses_material),
+                        ("Misses material", mistakes_by_kind.misses_material),
+                        ("Misses win", mistakes_by_kind.misses_win),
+                        ("Decisive", mistakes_by_kind.decisive),
+                        ("Other", mistakes_by_kind.other),
+                    ];
+                    for (label, count) in kinds {
+                        if count > 0 {
+                            out.push_str(&format!("  - {label}: {count}\n"));
+                        }
+                    }
+                }
+                ExportOwnGamesFactsBlock::Unavailable => {
+                    out.push_str("- Own games: not available\n");
+                }
+            }
+
+            match facts.game_notes {
+                ExportGameNotesFactsBlock::Ok {
+                    note_count,
+                    takeaways_by_category,
+                    principles_kept,
+                    principles_broken,
+                } => {
+                    out.push_str(&format!(
+                        "- Game notes: {note_count} notes; principles kept: {principles_kept}, broken: {principles_broken}\n"
+                    ));
+                    for cat in takeaways_by_category {
+                        let name = cat.category_name.as_deref().unwrap_or("Uncategorised");
+                        out.push_str(&format!(
+                            "  - {}: {}\n",
+                            escape_markdown_inline(name),
+                            cat.count
+                        ));
+                    }
+                }
+                ExportGameNotesFactsBlock::Unavailable => {
+                    out.push_str("- Game notes: not available\n");
+                }
+            }
+            out.push('\n');
+        }
+        None => {
+            out.push_str("_The stored facts for this review could not be read._\n\n");
+        }
+    }
+
+    if let Some(ratings) = review.ratings.as_deref() {
+        if !ratings.is_empty() {
+            out.push_str("#### Ratings\n\n");
+            for rating in ratings {
+                out.push_str(&format!(
+                    "- {}: {}\n",
+                    escape_markdown_inline(&rating.label),
+                    rating.value
+                ));
+            }
+            out.push('\n');
+        }
+    }
+
+    if let Some(answers) = review.answers.as_deref() {
+        if !answers.is_empty() {
+            out.push_str("#### Answers\n\n");
+            for item in answers {
+                let heading = if item.question.trim().is_empty() {
+                    "Notes"
+                } else {
+                    item.question.trim()
+                };
+                out.push_str("**");
+                out.push_str(&escape_markdown_inline(heading));
+                out.push_str("**\n\n");
+                if !item.answer.trim().is_empty() {
+                    out.push_str(item.answer.trim());
+                    out.push_str("\n\n");
+                }
+            }
+        }
+    }
+
+    if review.answers.is_none() || review.ratings.is_none() {
+        out.push_str("_The stored text for this review could not be read._\n\n");
+    }
+}
+
 /// Builds a single Markdown document containing all active entries grouped by kind and group,
-/// followed by an appendix for archived entries (N5) and all game notes (G5).
+/// followed by an appendix for archived entries (N5), all game notes (G5), and the Training
+/// plan, materials, session notes by month, and written reviews (T7).
 fn build_notebook_markdown(
     entries: &[NotebookEntry],
     game_notes: &[GameNote],
     categories: &[MistakeCategory],
+    training_plan: Option<&TrainingPlan>,
+    materials: &[TrainingMaterial],
+    session_notes: &[TrainingSessionNote],
+    reviews: &[ExportTrainingReview],
 ) -> String {
     let mut out = String::from("# Coach Notebook\n\n");
 
@@ -4287,6 +5324,33 @@ fn build_notebook_markdown(
         out.push_str("## Game notes\n\n");
         for note in game_notes {
             append_markdown_game_note(&mut out, note, &category_names);
+        }
+    }
+
+    if let Some(plan) = training_plan {
+        append_markdown_training_plan(&mut out, plan);
+    }
+
+    if !materials.is_empty() {
+        let area_names: std::collections::HashMap<&str, &str> = training_plan
+            .map(|p| {
+                p.areas
+                    .iter()
+                    .map(|a| (a.id.as_str(), a.name.as_str()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        append_markdown_training_materials(&mut out, materials, &area_names);
+    }
+
+    if !session_notes.is_empty() {
+        append_markdown_session_notes(&mut out, session_notes);
+    }
+
+    if !reviews.is_empty() {
+        out.push_str("## Training reviews\n\n");
+        for review in reviews {
+            append_markdown_training_review(&mut out, review);
         }
     }
 
@@ -5648,6 +6712,239 @@ pub(crate) async fn notebook_training_minutes_summary(
     state: tauri::State<'_, AppState>,
 ) -> Result<TrainingMinutesSummary, NotebookError> {
     state.notebook.training_minutes_summary(query).await
+}
+
+fn validate_review_answers(
+    answers: &[TrainingReviewAnswer],
+) -> Result<Vec<TrainingReviewAnswer>, NotebookError> {
+    if answers.len() > MAX_REVIEW_QUESTIONS_PER_PERIOD {
+        return Err(NotebookError::InvalidInput);
+    }
+    let mut out = Vec::with_capacity(answers.len());
+    for item in answers {
+        let trimmed_q = item.question.trim();
+        if trimmed_q.chars().count() > MAX_REVIEW_QUESTION_CHARS
+            || trimmed_q.chars().any(char::is_control)
+        {
+            return Err(NotebookError::InvalidInput);
+        }
+        validate_bounded_text(&item.answer, MAX_REVIEW_ANSWER_BYTES)?;
+        out.push(TrainingReviewAnswer {
+            question: trimmed_q.to_string(),
+            answer: item.answer.clone(),
+        });
+    }
+    Ok(out)
+}
+
+fn validate_review_ratings(
+    ratings: &[TrainingReviewRatingLine],
+) -> Result<Vec<TrainingReviewRatingLine>, NotebookError> {
+    if ratings.len() > MAX_REVIEW_RATING_LINES {
+        return Err(NotebookError::InvalidInput);
+    }
+    let mut out = Vec::with_capacity(ratings.len());
+    for line in ratings {
+        let label = validate_required_short(&line.label, MAX_REVIEW_RATING_LABEL_CHARS)?;
+        if line.value > MAX_REVIEW_RATING_VALUE {
+            return Err(NotebookError::InvalidInput);
+        }
+        out.push(TrainingReviewRatingLine {
+            label,
+            value: line.value,
+        });
+    }
+    Ok(out)
+}
+
+fn validate_review_facts_json(raw: Option<String>) -> Result<Option<String>, NotebookError> {
+    let Some(text) = raw else {
+        return Ok(None);
+    };
+    validate_bounded_text(&text, MAX_REVIEW_FACTS_BYTES)?;
+    Ok(Some(text))
+}
+
+fn validate_full_date_key(raw: &str) -> Result<String, NotebookError> {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 8 || !bytes.iter().all(u8::is_ascii_digit) {
+        return Err(NotebookError::InvalidInput);
+    }
+    let year: i32 = raw[0..4].parse().map_err(|_| NotebookError::InvalidInput)?;
+    let month: u32 = raw[4..6].parse().map_err(|_| NotebookError::InvalidInput)?;
+    let day: u32 = raw[6..8].parse().map_err(|_| NotebookError::InvalidInput)?;
+    if !(MIN_CALENDAR_YEAR..=MAX_CALENDAR_YEAR).contains(&year) {
+        return Err(NotebookError::InvalidInput);
+    }
+    if NaiveDate::from_ymd_opt(year, month, day).is_none() {
+        return Err(NotebookError::InvalidInput);
+    }
+    Ok(raw.to_string())
+}
+
+fn validate_calendar_date_range(
+    start_raw: &str,
+    end_raw: &str,
+) -> Result<(String, String), NotebookError> {
+    let start = validate_calendar_date(start_raw)?;
+    let end = validate_calendar_date(end_raw)?;
+    if start > end {
+        return Err(NotebookError::InvalidInput);
+    }
+    Ok((start, end))
+}
+
+fn prepare_training_review_insert(
+    open: &mut OpenNotebook,
+    period_kind: TrainingReviewPeriodKind,
+    start_date: &str,
+    max_reviews: usize,
+    today: NaiveDate,
+    cancel: &CancellationToken,
+) -> Result<(), StoreOpError<NotebookError>> {
+    let duplicate: i64 = open.connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM TrainingReviews WHERE PeriodKind = ?1 AND StartDate = ?2)",
+        params![period_kind.as_db(), start_date],
+        |row| row.get(0),
+    )?;
+    if duplicate != 0 {
+        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+    }
+
+    let count: i64 =
+        open.connection
+            .query_row("SELECT COUNT(*) FROM TrainingReviews", [], |row| row.get(0))?;
+    if usize::try_from(count).unwrap_or(usize::MAX) >= max_reviews {
+        return Err(StoreOpError::Domain(NotebookError::Full));
+    }
+
+    maybe_run_daily_backup(open, today, cancel);
+    Ok(())
+}
+
+fn row_to_training_review(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingReview> {
+    let kind_raw: String = row.get(1)?;
+    let period_kind = TrainingReviewPeriodKind::from_db(&kind_raw)?;
+    let answers_raw: String = row.get(4)?;
+    let ratings_raw: String = row.get(5)?;
+    let answers: Vec<TrainingReviewAnswer> = serde_json::from_str(&answers_raw).map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(err))
+    })?;
+    let ratings: Vec<TrainingReviewRatingLine> =
+        serde_json::from_str(&ratings_raw).map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(err))
+        })?;
+    let created_at: i64 = row.get(7)?;
+    let updated_at: i64 = row.get(8)?;
+    Ok(TrainingReview {
+        id: row.get(0)?,
+        period_kind,
+        start_date: row.get(2)?,
+        end_date: row.get(3)?,
+        answers,
+        ratings,
+        facts_json: row.get(6)?,
+        created_at: created_at as f64,
+        updated_at: updated_at as f64,
+    })
+}
+
+fn fetch_training_review_by_id(
+    conn: &Connection,
+    id: &str,
+) -> rusqlite::Result<Option<TrainingReview>> {
+    conn.query_row(
+        "SELECT Id, PeriodKind, StartDate, EndDate, AnswersJson, RatingsJson, FactsJson, CreatedAt, UpdatedAt \
+         FROM TrainingReviews \
+         WHERE Id = ?1 AND Skipped = 0",
+        [id],
+        row_to_training_review,
+    )
+    .optional()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_training_review_offer_facts(
+    query: TrainingReviewOfferFactsQuery,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingReviewOfferFacts, NotebookError> {
+    state.notebook.training_review_offer_facts(query).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_create_training_review(
+    input: CreateTrainingReviewInput,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingReview, NotebookError> {
+    state.notebook.create_training_review(input).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_skip_training_review(
+    input: SkipTrainingReviewInput,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), NotebookError> {
+    state.notebook.skip_training_review(input).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_update_training_review(
+    input: UpdateTrainingReviewInput,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingReview, NotebookError> {
+    state.notebook.update_training_review(input).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_delete_training_review(
+    id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), NotebookError> {
+    state.notebook.delete_training_review(id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_list_training_reviews(
+    query: TrainingReviewListQuery,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingReviewListResult, NotebookError> {
+    state.notebook.list_training_reviews(query).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_get_training_review(
+    id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingReview, NotebookError> {
+    state.notebook.get_training_review(id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_earlier_monthly_ratings(
+    before_start_date: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<EarlierMonthlyRatings>, NotebookError> {
+    state
+        .notebook
+        .earlier_monthly_ratings(before_start_date)
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_game_note_facts_summary(
+    query: GameNoteFactsQuery,
+    state: tauri::State<'_, AppState>,
+) -> Result<GameNoteFactsSummary, NotebookError> {
+    state.notebook.game_note_facts_summary(query).await
 }
 
 #[cfg(test)]
@@ -10146,6 +11443,834 @@ mod tests {
                 })
                 .await,
             Err(NotebookError::InvalidInput)
+        );
+    }
+
+    #[tokio::test]
+    async fn training_reviews_crud_duplicate_skip_paging_and_offer_facts() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 100);
+
+        // Initial offer facts: no plan, no reviews, no session notes.
+        let facts0 = store
+            .training_review_offer_facts(TrainingReviewOfferFactsQuery {
+                week_start_date: "2026-11-16".into(),
+                week_end_date: "2026-11-22".into(),
+                month_start_date: "2026-10-01".into(),
+                month_end_date: "2026-10-31".into(),
+            })
+            .await
+            .unwrap();
+        assert!(!facts0.plan_exists);
+        assert_eq!(facts0.first_weekday, 1);
+        assert_eq!(facts0.newest_weekly_end_date, None);
+        assert_eq!(facts0.newest_monthly_end_date, None);
+        assert!(!facts0.has_week_session_note);
+        assert!(!facts0.has_month_session_note);
+
+        // Add a session note in the week range.
+        store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-11-18".into(),
+                minutes: 30,
+                area_id: None,
+                material_id: None,
+                text: "Puzzles".into(),
+            })
+            .await
+            .unwrap();
+
+        let facts1 = store
+            .training_review_offer_facts(TrainingReviewOfferFactsQuery {
+                week_start_date: "2026-11-16".into(),
+                week_end_date: "2026-11-22".into(),
+                month_start_date: "2026-10-01".into(),
+                month_end_date: "2026-10-31".into(),
+            })
+            .await
+            .unwrap();
+        assert!(facts1.has_week_session_note);
+        assert!(!facts1.has_month_session_note);
+
+        // Create a written weekly review.
+        let stored_facts = r#"{"version":1,"training":{"status":"unavailable"},"ownGames":{"status":"unavailable"},"gameNotes":{"status":"unavailable"}}"#.to_string();
+        let r1 = store
+            .create_training_review(CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-16".into(),
+                end_date: "2026-11-22".into(),
+                answers: vec![TrainingReviewAnswer {
+                    question: "What went well?".into(),
+                    answer: "Consistent tactics".into(),
+                }],
+                ratings: Vec::new(),
+                facts_json: Some(stored_facts.clone()),
+            })
+            .await
+            .unwrap();
+        assert_eq!(r1.period_kind, TrainingReviewPeriodKind::Week);
+        assert_eq!(r1.facts_json.as_deref(), Some(stored_facts.as_str()));
+
+        // Second record for same kind & start_date is refused with InvalidInput and leaves first unchanged.
+        assert_eq!(
+            store
+                .create_training_review(CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-16".into(),
+                    end_date: "2026-11-22".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "Other".into(),
+                        answer: "Overwrite attempt".into(),
+                    }],
+                    ratings: Vec::new(),
+                    facts_json: None,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        let fetched = store.get_training_review(r1.id.clone()).await.unwrap();
+        assert_eq!(fetched.answers[0].answer, "Consistent tactics");
+
+        // Update keeps facts untouched while updating answers and ratings.
+        let updated = store
+            .update_training_review(UpdateTrainingReviewInput {
+                id: r1.id.clone(),
+                answers: vec![TrainingReviewAnswer {
+                    question: "What went well?".into(),
+                    answer: "Updated answer".into(),
+                }],
+                ratings: Vec::new(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(updated.answers[0].answer, "Updated answer");
+        assert_eq!(updated.facts_json.as_deref(), Some(stored_facts.as_str()));
+
+        // Skip a monthly review: does not appear in list_training_reviews, DOES update newest_monthly_end_date.
+        store
+            .skip_training_review(SkipTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Month,
+                start_date: "2026-10-01".into(),
+                end_date: "2026-10-31".into(),
+            })
+            .await
+            .unwrap();
+        // Duplicate skip refused.
+        assert_eq!(
+            store
+                .skip_training_review(SkipTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Month,
+                    start_date: "2026-10-01".into(),
+                    end_date: "2026-10-31".into(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let facts2 = store
+            .training_review_offer_facts(TrainingReviewOfferFactsQuery {
+                week_start_date: "2026-11-16".into(),
+                week_end_date: "2026-11-22".into(),
+                month_start_date: "2026-10-01".into(),
+                month_end_date: "2026-10-31".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(facts2.newest_weekly_end_date.as_deref(), Some("2026-11-22"));
+        assert_eq!(
+            facts2.newest_monthly_end_date.as_deref(),
+            Some("2026-10-31")
+        );
+
+        // Add a second written weekly review (newer) and verify paging & newest-first order.
+        let r2 = store
+            .create_training_review(CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-23".into(),
+                end_date: "2026-11-29".into(),
+                answers: Vec::new(),
+                ratings: Vec::new(),
+                facts_json: None,
+            })
+            .await
+            .unwrap();
+
+        let page1 = store
+            .list_training_reviews(TrainingReviewListQuery {
+                limit: 1,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(page1.total, 2);
+        assert_eq!(page1.reviews.len(), 1);
+        assert_eq!(page1.reviews[0].id, r2.id);
+
+        let page2 = store
+            .list_training_reviews(TrainingReviewListQuery {
+                limit: 1,
+                offset: 1,
+            })
+            .await
+            .unwrap();
+        assert_eq!(page2.reviews.len(), 1);
+        assert_eq!(page2.reviews[0].id, r1.id);
+
+        // Delete r1 and verify NotFound on second delete.
+        store.delete_training_review(r1.id.clone()).await.unwrap();
+        assert_eq!(
+            store.delete_training_review(r1.id.clone()).await,
+            Err(NotebookError::NotFound)
+        );
+        assert_eq!(
+            store.get_training_review(r1.id).await,
+            Err(NotebookError::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn training_reviews_bounds_capacity_and_earlier_monthly_ratings() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 8);
+
+        // Facts over 16 KiB refused.
+        assert_eq!(
+            store
+                .create_training_review(CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-01".into(),
+                    end_date: "2026-11-07".into(),
+                    answers: Vec::new(),
+                    ratings: Vec::new(),
+                    facts_json: Some("x".repeat(MAX_REVIEW_FACTS_BYTES + 1)),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        // Answer over 4 KiB refused.
+        assert_eq!(
+            store
+                .create_training_review(CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-01".into(),
+                    end_date: "2026-11-07".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "Q".into(),
+                        answer: "a".repeat(MAX_REVIEW_ANSWER_BYTES + 1),
+                    }],
+                    ratings: Vec::new(),
+                    facts_json: None,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        // Rating over 4,000 or > 6 lines refused.
+        assert_eq!(
+            store
+                .create_training_review(CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Month,
+                    start_date: "2026-01-01".into(),
+                    end_date: "2026-01-31".into(),
+                    answers: Vec::new(),
+                    ratings: vec![TrainingReviewRatingLine {
+                        label: "Rapid".into(),
+                        value: MAX_REVIEW_RATING_VALUE + 1,
+                    }],
+                    facts_json: None,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_training_review(CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Month,
+                    start_date: "2026-01-01".into(),
+                    end_date: "2026-01-31".into(),
+                    answers: Vec::new(),
+                    ratings: (0..=MAX_REVIEW_RATING_LINES)
+                        .map(|i| TrainingReviewRatingLine {
+                            label: format!("R{i}"),
+                            value: 1500,
+                        })
+                        .collect(),
+                    facts_json: None,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Create 7 monthly reviews + 1 skipped = 8 (hits max_reviews = 8).
+        for month in 1..=7u32 {
+            store
+                .create_training_review(CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Month,
+                    start_date: format!("2026-{month:02}-01"),
+                    end_date: format!("2026-{month:02}-28"),
+                    answers: Vec::new(),
+                    ratings: vec![TrainingReviewRatingLine {
+                        label: "Lichess rapid".into(),
+                        value: 1500 + month * 10,
+                    }],
+                    facts_json: None,
+                })
+                .await
+                .unwrap();
+        }
+        store
+            .skip_training_review(SkipTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Month,
+                start_date: "2026-08-01".into(),
+                end_date: "2026-08-31".into(),
+            })
+            .await
+            .unwrap();
+
+        // 9th review hits Full.
+        assert_eq!(
+            store
+                .create_training_review(CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Month,
+                    start_date: "2026-09-01".into(),
+                    end_date: "2026-09-30".into(),
+                    answers: Vec::new(),
+                    ratings: Vec::new(),
+                    facts_json: None,
+                })
+                .await,
+            Err(NotebookError::Full)
+        );
+
+        // Earlier monthly ratings before 2026-09-01 returns at most 6 newest written months (07 down to 02).
+        let earlier = store
+            .earlier_monthly_ratings("2026-09-01".into())
+            .await
+            .unwrap();
+        assert_eq!(earlier.len(), 6);
+        assert_eq!(earlier[0].start_date, "2026-07-01");
+        assert_eq!(earlier[0].ratings[0].value, 1570);
+        assert_eq!(earlier[5].start_date, "2026-02-01");
+        assert_eq!(earlier[5].ratings[0].value, 1520);
+    }
+
+    #[tokio::test]
+    async fn game_note_facts_summary_excludes_partial_date_keys_and_counts_categories_and_marks() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 100);
+
+        let cat = store
+            .create_mistake_category("Time trouble".into())
+            .await
+            .unwrap();
+        let principle = store
+            .create_entry(principle_input("Check forcing moves"))
+            .await
+            .unwrap();
+
+        let make_note =
+            |key: &str, date_key: Option<&str>, kept: bool, with_cat: bool| SaveGameNoteInput {
+                analysis_key: key.into(),
+                white: "Alice".into(),
+                black: "Bob".into(),
+                date: "2026.10.28".into(),
+                date_key: date_key.map(String::from),
+                result: "1-0".into(),
+                event: "Club".into(),
+                mainline_plies: 20,
+                start_fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+                orientation: BoardOrientation::White,
+                mainline_san: vec!["e4".into(), "e5".into()],
+                conclusion: "Note".into(),
+                principle_marks: vec![GameNotePrincipleMark {
+                    principle_id: principle.id.clone(),
+                    principle_title: principle.title.clone(),
+                    kept,
+                }],
+                takeaways: vec![SaveGameNoteTakeawayInput {
+                    moves_before: None,
+                    position_fen: None,
+                    move_san: None,
+                    move_label: None,
+                    category_id: if with_cat { Some(cat.id.clone()) } else { None },
+                    text: "Takeaway".into(),
+                }],
+            };
+
+        // Full date inside cross-month range 20261026..20261101.
+        store
+            .save_game_note(make_note(&"a".repeat(64), Some("20261028"), true, true))
+            .await
+            .unwrap();
+        store
+            .save_game_note(make_note(&"b".repeat(64), Some("20261101"), false, false))
+            .await
+            .unwrap();
+        // Partial date key 20261100 sorts between 20261026 and 20261101, MUST be excluded (difference 4).
+        store
+            .save_game_note(make_note(&"c".repeat(64), Some("20261100"), true, true))
+            .await
+            .unwrap();
+        // Outside range.
+        store
+            .save_game_note(make_note(&"d".repeat(64), Some("20261102"), true, true))
+            .await
+            .unwrap();
+
+        let summary = store
+            .game_note_facts_summary(GameNoteFactsQuery {
+                start_date_key: "20261026".into(),
+                end_date_key: "20261101".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary.note_count, 2);
+        assert_eq!(summary.principles_kept, 1);
+        assert_eq!(summary.principles_broken, 1);
+        assert_eq!(summary.takeaways_by_category.len(), 2);
+        assert_eq!(
+            summary.takeaways_by_category[0].category_name.as_deref(),
+            Some("Time trouble")
+        );
+        assert_eq!(summary.takeaways_by_category[0].count, 1);
+        assert_eq!(summary.takeaways_by_category[1].category_id, None);
+        assert_eq!(summary.takeaways_by_category[1].count, 1);
+    }
+
+    #[tokio::test]
+    async fn export_markdown_includes_training_plan_materials_sessions_by_month_and_reviews() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 100);
+
+        let plan = store
+            .save_training_plan(SaveTrainingPlanInput {
+                goal: "Reach 1800 rapid".into(),
+                note: "Sunday rest".into(),
+                first_weekday: 1,
+                areas: vec![SaveTrainingAreaInput {
+                    id: None,
+                    name: "Tactics".into(),
+                    weekly_target_minutes: Some(120),
+                }],
+                weekly_questions: vec!["What went well?".into()],
+                monthly_questions: vec!["What improved?".into()],
+            })
+            .await
+            .unwrap();
+        let tactics_id = plan.areas[0].id.clone();
+
+        let mat = store
+            .create_material(CreateTrainingMaterialInput {
+                title: "Woodpecker Method".into(),
+                kind: Some("Book".into()),
+                area_id: Some(tactics_id.clone()),
+                location: None,
+                note: "Cycle 1".into(),
+            })
+            .await
+            .unwrap();
+
+        store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-10-28".into(),
+                minutes: 45,
+                area_id: Some(tactics_id.clone()),
+                material_id: Some(mat.id.clone()),
+                text: "October set".into(),
+            })
+            .await
+            .unwrap();
+        store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-11-18".into(),
+                minutes: 30,
+                area_id: Some(tactics_id),
+                material_id: None,
+                text: "November set".into(),
+            })
+            .await
+            .unwrap();
+
+        // Review with valid v1 facts.
+        let valid_facts = serde_json::json!({
+            "version": 1,
+            "training": {
+                "status": "ok",
+                "areas": [{ "name": "Tactics", "minutes": 90, "targetMinutes": 120 }],
+                "withoutAreaMinutes": 0,
+                "totalMinutes": 90,
+                "sessionCount": 2
+            },
+            "ownGames": {
+                "status": "ok",
+                "gameCount": 4,
+                "mistakesByKind": {
+                    "allowsMate": 1,
+                    "missesMate": 0,
+                    "losesMaterial": 2,
+                    "missesMaterial": 0,
+                    "missesWin": 0,
+                    "decisive": 0,
+                    "other": 0
+                },
+                "cut": false
+            },
+            "gameNotes": {
+                "status": "ok",
+                "noteCount": 2,
+                "takeawaysByCategory": [{ "categoryName": "Time trouble", "count": 2 }],
+                "principlesKept": 3,
+                "principlesBroken": 1
+            }
+        })
+        .to_string();
+
+        store
+            .create_training_review(CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-16".into(),
+                end_date: "2026-11-22".into(),
+                answers: vec![TrainingReviewAnswer {
+                    question: "What went well?".into(),
+                    answer: "Focused calculation".into(),
+                }],
+                ratings: Vec::new(),
+                facts_json: Some(valid_facts),
+            })
+            .await
+            .unwrap();
+
+        // Review with unreadable / newer-version facts must NOT fail export.
+        store
+            .create_training_review(CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Month,
+                start_date: "2026-10-01".into(),
+                end_date: "2026-10-31".into(),
+                answers: vec![TrainingReviewAnswer {
+                    question: "What improved?".into(),
+                    answer: "Endgame conversion".into(),
+                }],
+                ratings: vec![TrainingReviewRatingLine {
+                    label: "Rapid".into(),
+                    value: 1650,
+                }],
+                facts_json: Some(r#"{"version":99,"future":true}"#.into()),
+            })
+            .await
+            .unwrap();
+
+        // Skipped review must NOT appear in export.
+        store
+            .skip_training_review(SkipTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-09".into(),
+                end_date: "2026-11-15".into(),
+            })
+            .await
+            .unwrap();
+
+        let md = store.export_markdown().await.unwrap();
+        assert!(md.contains("## Training plan"));
+        assert!(md.contains("Reach 1800 rapid"));
+        assert!(md.contains("## Training materials"));
+        assert!(md.contains("Woodpecker Method"));
+        assert!(md.contains("## Session notes"));
+        let nov_pos = md.find("### 2026-11").unwrap();
+        let oct_pos = md.find("### 2026-10").unwrap();
+        assert!(
+            nov_pos < oct_pos,
+            "session notes months must be newest first"
+        );
+        assert!(md.contains("## Training reviews"));
+        assert!(md.contains("Focused calculation"));
+        assert!(md.contains("90 min across 2 sessions"));
+        assert!(md.contains("Endgame conversion"));
+        assert!(md.contains("Rapid: 1650"));
+        assert!(md.contains("stored facts for this review could not be read"));
+        assert!(!md.contains("2026-11-09"));
+    }
+
+    #[tokio::test]
+    async fn corrupt_review_answers_or_ratings_return_storage_and_export_degrades_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 100);
+
+        let r1 = store
+            .create_training_review(CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Month,
+                start_date: "2026-09-01".into(),
+                end_date: "2026-09-30".into(),
+                answers: vec![TrainingReviewAnswer {
+                    question: "Q1".into(),
+                    answer: "Real answer".into(),
+                }],
+                ratings: vec![TrainingReviewRatingLine {
+                    label: "Rapid".into(),
+                    value: 1650,
+                }],
+                facts_json: None,
+            })
+            .await
+            .unwrap();
+
+        // Corrupt AnswersJson directly in SQLite.
+        let db_path = dir.path().join("coach").join("notebook.db3");
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute(
+                "UPDATE TrainingReviews SET AnswersJson = '{not-json' WHERE Id = ?1",
+                [&r1.id],
+            )
+            .unwrap();
+        }
+
+        assert_eq!(
+            make_store(&dir, true, 100)
+                .get_training_review(r1.id.clone())
+                .await,
+            Err(NotebookError::Storage)
+        );
+        assert_eq!(
+            make_store(&dir, true, 100)
+                .list_training_reviews(TrainingReviewListQuery {
+                    limit: 10,
+                    offset: 0,
+                })
+                .await,
+            Err(NotebookError::Storage)
+        );
+        // Update checks fetch_training_review_by_id first, so it fails with Storage and never overwrites.
+        assert_eq!(
+            make_store(&dir, true, 100)
+                .update_training_review(UpdateTrainingReviewInput {
+                    id: r1.id.clone(),
+                    answers: Vec::new(),
+                    ratings: Vec::new(),
+                })
+                .await,
+            Err(NotebookError::Storage)
+        );
+
+        // Export never fails and writes the single degradation line instead of fabricating empty answers.
+        let md = make_store(&dir, true, 100).export_markdown().await.unwrap();
+        assert!(md.contains("stored text for this review could not be read"));
+
+        // Corrupt RatingsJson as well -> earlier_monthly_ratings returns Storage.
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute(
+                "UPDATE TrainingReviews SET AnswersJson = '[]', RatingsJson = '{bad' WHERE Id = ?1",
+                [&r1.id],
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            make_store(&dir, true, 100)
+                .earlier_monthly_ratings("2026-10-01".into())
+                .await,
+            Err(NotebookError::Storage)
+        );
+        assert_eq!(
+            make_store(&dir, true, 100)
+                .get_training_review(r1.id.clone())
+                .await,
+            Err(NotebookError::Storage)
+        );
+        let md2 = make_store(&dir, true, 100).export_markdown().await.unwrap();
+        assert!(md2.contains("stored text for this review could not be read"));
+    }
+
+    #[tokio::test]
+    async fn training_reviews_unguarded_validation_and_capacity_branches() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 1);
+
+        // Answers over 8 refused.
+        assert_eq!(
+            store
+                .create_training_review(CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-02".into(),
+                    end_date: "2026-11-08".into(),
+                    answers: (0..=MAX_REVIEW_QUESTIONS_PER_PERIOD)
+                        .map(|i| TrainingReviewAnswer {
+                            question: format!("Q{i}"),
+                            answer: "ok".into(),
+                        })
+                        .collect(),
+                    ratings: Vec::new(),
+                    facts_json: None,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Question over 200 chars refused.
+        assert_eq!(
+            store
+                .create_training_review(CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-02".into(),
+                    end_date: "2026-11-08".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "q".repeat(MAX_REVIEW_QUESTION_CHARS + 1),
+                        answer: "ok".into(),
+                    }],
+                    ratings: Vec::new(),
+                    facts_json: None,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Rating label empty and over 64 chars refused.
+        for bad_label in ["", "   ", &"r".repeat(MAX_REVIEW_RATING_LABEL_CHARS + 1)] {
+            assert_eq!(
+                store
+                    .create_training_review(CreateTrainingReviewInput {
+                        period_kind: TrainingReviewPeriodKind::Month,
+                        start_date: "2026-10-01".into(),
+                        end_date: "2026-10-31".into(),
+                        answers: Vec::new(),
+                        ratings: vec![TrainingReviewRatingLine {
+                            label: bad_label.into(),
+                            value: 1500,
+                        }],
+                        facts_json: None,
+                    })
+                    .await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
+
+        // Invalid dates & inverted ranges across offer facts, create, skip, and game-note facts.
+        assert_eq!(
+            store
+                .training_review_offer_facts(TrainingReviewOfferFactsQuery {
+                    week_start_date: "2026-11-22".into(),
+                    week_end_date: "2026-11-16".into(),
+                    month_start_date: "2026-10-01".into(),
+                    month_end_date: "2026-10-31".into(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .training_review_offer_facts(TrainingReviewOfferFactsQuery {
+                    week_start_date: "2026-11-16".into(),
+                    week_end_date: "2026-11-22".into(),
+                    month_start_date: "not-a-date".into(),
+                    month_end_date: "2026-10-31".into(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_training_review(CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-22".into(),
+                    end_date: "2026-11-16".into(),
+                    answers: Vec::new(),
+                    ratings: Vec::new(),
+                    facts_json: None,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .skip_training_review(SkipTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-02-30".into(),
+                    end_date: "2026-03-05".into(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .skip_training_review(SkipTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-22".into(),
+                    end_date: "2026-11-16".into(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .game_note_facts_summary(GameNoteFactsQuery {
+                    start_date_key: "20261122".into(),
+                    end_date_key: "20261116".into(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .game_note_facts_summary(GameNoteFactsQuery {
+                    start_date_key: "20261100".into(),
+                    end_date_key: "20261122".into(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Update on missing review -> NotFound.
+        assert_eq!(
+            store
+                .update_training_review(UpdateTrainingReviewInput {
+                    id: "missing-review-id".into(),
+                    answers: Vec::new(),
+                    ratings: Vec::new(),
+                })
+                .await,
+            Err(NotebookError::NotFound)
+        );
+
+        // Fill capacity (max_reviews = 1) with a skipped review.
+        store
+            .skip_training_review(SkipTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-09".into(),
+                end_date: "2026-11-15".into(),
+            })
+            .await
+            .unwrap();
+
+        // Update on a skipped review -> NotFound.
+        let skipped_id: String = {
+            let db_path = dir.path().join("coach").join("notebook.db3");
+            let conn = Connection::open(&db_path).unwrap();
+            conn.query_row(
+                "SELECT Id FROM TrainingReviews WHERE Skipped = 1 LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            store
+                .update_training_review(UpdateTrainingReviewInput {
+                    id: skipped_id,
+                    answers: Vec::new(),
+                    ratings: Vec::new(),
+                })
+                .await,
+            Err(NotebookError::NotFound)
+        );
+
+        // skip_training_review at capacity -> Full.
+        assert_eq!(
+            store
+                .skip_training_review(SkipTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-16".into(),
+                    end_date: "2026-11-22".into(),
+                })
+                .await,
+            Err(NotebookError::Full)
         );
     }
 }

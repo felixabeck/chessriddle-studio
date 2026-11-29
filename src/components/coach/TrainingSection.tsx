@@ -2,11 +2,12 @@ import { Button, Stack, Tabs } from "@mantine/core";
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { NotebookError, TrainingPlan, TrainingSessionNote } from "@/bindings";
+import type { NotebookError, TrainingPlan, TrainingReview, TrainingSessionNote } from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import type { CoachTrainingView } from "@/routes/coach";
 import type { StartingPlanSuggestion } from "@/utils/coach/training";
+import type { TrainingReviewOffer, TrainingReviewOffers } from "@/utils/coach/trainingReview";
 import { type CalendarDate, localTodayCalendarDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
@@ -15,17 +16,37 @@ import { TrainingMaterialsView } from "./TrainingMaterialsView";
 import { TrainingPlanDialog } from "./TrainingPlanDialog";
 import { TrainingPlanSetupCard } from "./TrainingPlanSetupCard";
 import { TrainingPlanView } from "./TrainingPlanView";
+import { IDLE_SKIPPING_OFFERS, type SkippingOfferState } from "./TrainingReviewOfferList";
+import { TrainingReviewsView } from "./TrainingReviewsView";
 import { TrainingSessionNoteDialog } from "./TrainingSessionNoteDialog";
 import { TrainingThisWeekView } from "./TrainingThisWeekView";
+
+const EMPTY_OFFERS: TrainingReviewOffers = { weekly: null, monthly: null };
 
 export function TrainingSection({
   activeView,
   onViewChange,
   today: todayProp,
+  offers = EMPTY_OFFERS,
+  skippingByKind = IDLE_SKIPPING_OFFERS,
+  skipError = null,
+  reviewsReloadNonce = 0,
+  onStartReview,
+  onSkipOffer,
+  onEditReview,
+  onOfferInputsChanged,
 }: {
   activeView: CoachTrainingView;
   onViewChange: (next: CoachTrainingView) => void;
   today?: CalendarDate;
+  offers?: TrainingReviewOffers;
+  skippingByKind?: SkippingOfferState;
+  skipError?: NotebookError | null;
+  reviewsReloadNonce?: number;
+  onStartReview?: (offer: TrainingReviewOffer) => void;
+  onSkipOffer?: (offer: TrainingReviewOffer) => void;
+  onEditReview?: (review: TrainingReview) => void;
+  onOfferInputsChanged?: () => void;
 }) {
   const { t } = useTranslation();
   const today = useMemo(() => todayProp ?? localTodayCalendarDate(), [todayProp]);
@@ -149,7 +170,12 @@ export function TrainingSection({
         <Tabs
           value={activeView}
           onChange={(value) => {
-            if (value === "week" || value === "plan" || value === "materials") {
+            if (
+              value === "week" ||
+              value === "plan" ||
+              value === "materials" ||
+              value === "reviews"
+            ) {
               onViewChange(value);
             }
           }}
@@ -170,6 +196,9 @@ export function TrainingSection({
               </Tabs.Tab>
               <Tabs.Tab value="materials" data-testid="training-tab-materials">
                 {t("Coach.Training.Tab.Materials")}
+              </Tabs.Tab>
+              <Tabs.Tab value="reviews" data-testid="training-tab-reviews">
+                {t("Coach.Training.Tab.Reviews")}
               </Tabs.Tab>
             </Tabs.List>
             <Button
@@ -193,6 +222,7 @@ export function TrainingSection({
                 reloadKey={reloadNonce + sessionsReloadNonce}
                 onStoreFatal={setStoreFatal}
                 onEditSession={(note) => setSessionDialog({ opened: true, mode: "edit", note })}
+                onSessionDeleted={() => onOfferInputsChanged?.()}
               />
             )}
           </Tabs.Panel>
@@ -226,6 +256,22 @@ export function TrainingSection({
               <TrainingMaterialsView reloadKey={reloadNonce} onStoreFatal={setStoreFatal} />
             )}
           </Tabs.Panel>
+
+          <Tabs.Panel value="reviews" pt="md">
+            {activeView === "reviews" && (
+              <TrainingReviewsView
+                offers={offers}
+                skippingByKind={skippingByKind}
+                skipError={skipError}
+                onStartReview={(offer) => onStartReview?.(offer)}
+                onSkipOffer={(offer) => onSkipOffer?.(offer)}
+                onEditReview={(review) => onEditReview?.(review)}
+                onReviewDeleted={() => onOfferInputsChanged?.()}
+                reloadKey={reloadNonce + reviewsReloadNonce}
+                onStoreFatal={setStoreFatal}
+              />
+            )}
+          </Tabs.Panel>
         </Tabs>
       )}
 
@@ -242,6 +288,7 @@ export function TrainingSection({
           if (wasInitial && activeView !== "plan") {
             onViewChange("plan");
           }
+          onOfferInputsChanged?.();
         }}
       />
 
@@ -254,6 +301,7 @@ export function TrainingSection({
         onSaved={() => {
           setSessionDialog({ opened: false });
           setSessionsReloadNonce((n) => n + 1);
+          onOfferInputsChanged?.();
         }}
       />
     </Stack>

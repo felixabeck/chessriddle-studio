@@ -78,6 +78,15 @@ const mocks = vi.hoisted(() => ({
     notebookUpdateSessionNote: vi.fn(),
     notebookDeleteSessionNote: vi.fn(),
     notebookTrainingMinutesSummary: vi.fn(),
+    notebookTrainingReviewOfferFacts: vi.fn(),
+    notebookCreateTrainingReview: vi.fn(),
+    notebookSkipTrainingReview: vi.fn(),
+    notebookUpdateTrainingReview: vi.fn(),
+    notebookDeleteTrainingReview: vi.fn(),
+    notebookListTrainingReviews: vi.fn(),
+    notebookGetTrainingReview: vi.fn(),
+    notebookEarlierMonthlyRatings: vi.fn(),
+    notebookGameNoteFactsSummary: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -452,6 +461,15 @@ test.each([
     "notebookUpdateSessionNote",
     "notebookDeleteSessionNote",
     "notebookTrainingMinutesSummary",
+    "notebookTrainingReviewOfferFacts",
+    "notebookCreateTrainingReview",
+    "notebookSkipTrainingReview",
+    "notebookUpdateTrainingReview",
+    "notebookDeleteTrainingReview",
+    "notebookListTrainingReviews",
+    "notebookGetTrainingReview",
+    "notebookEarlierMonthlyRatings",
+    "notebookGameNoteFactsSummary",
 ] as const)("%s surfaces only the notebook's closed error vocabulary", async (command) => {
     const key = "a".repeat(64);
     const invoke = () => {
@@ -619,6 +637,47 @@ test.each([
                 return tauri.notebookTrainingMinutesSummary({
                     startDate: "2026-11-23",
                     endDate: "2026-11-29",
+                });
+            case "notebookTrainingReviewOfferFacts":
+                return tauri.notebookTrainingReviewOfferFacts({
+                    weekStartDate: "2026-11-16",
+                    weekEndDate: "2026-11-22",
+                    monthStartDate: "2026-10-01",
+                    monthEndDate: "2026-10-31",
+                });
+            case "notebookCreateTrainingReview":
+                return tauri.notebookCreateTrainingReview({
+                    periodKind: "week",
+                    startDate: "2026-11-16",
+                    endDate: "2026-11-22",
+                    answers: [],
+                    ratings: [],
+                    factsJson: null,
+                });
+            case "notebookSkipTrainingReview":
+                return tauri.notebookSkipTrainingReview({
+                    periodKind: "week",
+                    startDate: "2026-11-16",
+                    endDate: "2026-11-22",
+                });
+            case "notebookUpdateTrainingReview":
+                return tauri.notebookUpdateTrainingReview({
+                    id: "rev-1",
+                    answers: [],
+                    ratings: [],
+                });
+            case "notebookDeleteTrainingReview":
+                return tauri.notebookDeleteTrainingReview("rev-1");
+            case "notebookListTrainingReviews":
+                return tauri.notebookListTrainingReviews({ limit: 50, offset: 0 });
+            case "notebookGetTrainingReview":
+                return tauri.notebookGetTrainingReview("rev-1");
+            case "notebookEarlierMonthlyRatings":
+                return tauri.notebookEarlierMonthlyRatings("2026-11-01");
+            case "notebookGameNoteFactsSummary":
+                return tauri.notebookGameNoteFactsSummary({
+                    startDateKey: "20261116",
+                    endDateKey: "20261122",
                 });
         }
     };
@@ -828,6 +887,15 @@ vi.mock("@/bindings/generated", () => ({
         notebookUpdateSessionNote: mocks.notebookUpdateSessionNote,
         notebookDeleteSessionNote: mocks.notebookDeleteSessionNote,
         notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
+        notebookTrainingReviewOfferFacts: mocks.notebookTrainingReviewOfferFacts,
+        notebookCreateTrainingReview: mocks.notebookCreateTrainingReview,
+        notebookSkipTrainingReview: mocks.notebookSkipTrainingReview,
+        notebookUpdateTrainingReview: mocks.notebookUpdateTrainingReview,
+        notebookDeleteTrainingReview: mocks.notebookDeleteTrainingReview,
+        notebookListTrainingReviews: mocks.notebookListTrainingReviews,
+        notebookGetTrainingReview: mocks.notebookGetTrainingReview,
+        notebookEarlierMonthlyRatings: mocks.notebookEarlierMonthlyRatings,
+        notebookGameNoteFactsSummary: mocks.notebookGameNoteFactsSummary,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,

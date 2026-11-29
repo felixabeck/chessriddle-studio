@@ -108,6 +108,15 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["notebookUpdateSessionNote", NotebookCommandError],
     ["notebookDeleteSessionNote", NotebookCommandError],
     ["notebookTrainingMinutesSummary", NotebookCommandError],
+    ["notebookTrainingReviewOfferFacts", NotebookCommandError],
+    ["notebookCreateTrainingReview", NotebookCommandError],
+    ["notebookSkipTrainingReview", NotebookCommandError],
+    ["notebookUpdateTrainingReview", NotebookCommandError],
+    ["notebookDeleteTrainingReview", NotebookCommandError],
+    ["notebookListTrainingReviews", NotebookCommandError],
+    ["notebookGetTrainingReview", NotebookCommandError],
+    ["notebookEarlierMonthlyRatings", NotebookCommandError],
+    ["notebookGameNoteFactsSummary", NotebookCommandError],
 ]);
 
 type GameCounterFields = Pick<GameState, "session" | "revision">;

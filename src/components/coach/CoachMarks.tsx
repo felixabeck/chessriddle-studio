@@ -118,3 +118,71 @@ export function CoachMeter({
     </div>
   );
 }
+
+/** Vertical room, in viewBox units, kept free above and below the line for its stroke and end dot. */
+const TREND_PLOT_INSET = 10;
+
+/**
+ * Small trend line mark for the earlier values of a monthly review's rating line (Training).
+ * Draws a line from oldest (left) to newest (right), scaled to its own min/max, with a dot on
+ * the newest point. Returns `null` for fewer than two finite points. The Insights accuracy trend
+ * is a separate interactive chart (`AccuracyTrendPlot`).
+ */
+export function CoachTrendPlot({
+  points,
+  tone = "accuracy",
+  compact = false,
+  ariaLabel,
+  className,
+  "data-testid": testId,
+}: {
+  points: readonly number[];
+  tone?: CoachMarkTone;
+  compact?: boolean;
+  ariaLabel: string;
+  className?: string;
+  "data-testid"?: string;
+}) {
+  const finitePoints = points.filter((value) => Number.isFinite(value));
+  if (finitePoints.length < 2) return null;
+
+  const lowest = Math.min(...finitePoints);
+  const highest = Math.max(...finitePoints);
+  const last = finitePoints[finitePoints.length - 1];
+  const span = highest - lowest;
+  const yOf = (value: number) =>
+    span === 0
+      ? 50
+      : 100 - TREND_PLOT_INSET - ((value - lowest) / span) * (100 - 2 * TREND_PLOT_INSET);
+  const path = finitePoints
+    .map((value, index) => {
+      const x = (index / (finitePoints.length - 1)) * 100;
+      return `${index === 0 ? "M" : "L"}${x.toFixed(2)} ${yOf(value).toFixed(2)}`;
+    })
+    .join(" ");
+
+  return (
+    <div
+      className={className ? `${classes.trendPlot} ${className}` : classes.trendPlot}
+      data-compact={compact || undefined}
+      data-testid={testId}
+      role="img"
+      aria-label={ariaLabel}
+    >
+      <svg
+        className={classes.trendSvg}
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path className={classes.trendLine} data-tone={tone} d={path} />
+      </svg>
+      <span
+        className={classes.trendDot}
+        data-tone={tone}
+        style={{ top: `${yOf(last)}%` }}
+        aria-hidden="true"
+      />
+    </div>
+  );
+}
