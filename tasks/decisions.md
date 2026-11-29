@@ -16155,3 +16155,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The player's own comments stay the place for thoughts move by move; the note is the summary beside them, and nothing the user wrote is overwritten. Reversal path: an explicit "copy into the game" action in a later step.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c8c4dddb19d0e1359911050c1449e3d2bfbbca1cd8039c6152dc0ba096cddabf","input_sha256":"beac17e01e488b03c9eb5a19bfe91c48ba431570dbd00cb5acf8793532108f7b","kind":"mutation-receipt","operation":"f0b44ad5a188b4ee93c438eea3b9edd95506a3938cb070b16ec4bdfc918f898e","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-07"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-08 — What does the Coach mistake tally count?
+
+* **Question:** Coach step 2b (D7): the tally of kinds of mistake per game — the user's own categories or step 1's computed mistake kinds?
+* **Governs:** -
+* **Chosen:** The takeaways as the user categorised them, per game note, for the last 10, the last 30 or all notes, with a column for takeaways without a category and a row of sums; removed categories do not appear. The store computes it.
+* **Rejected:** Mixing in step 1's computed kinds of mistake.
+* **Reason:** It continues the tally Felix keeps by hand (MANDATE 3, 4) and stays separate from the engine's view. Reversal path: show the computed kinds beside it on the same page.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"78c9228cd7d83130997244ece55813e5131960cd4f44e6988406a59a5ae64843","input_sha256":"891f4b7a5715c0a985e0bb8ed3dbfcba3d05604bbbf5068ec97a51677176dee4","kind":"mutation-receipt","operation":"ec92d1ef3b4d31d1b6c90dccbd967f36f54c5b2d44e1292e153da9d3845dfb8d","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-08"],"target":"decisions-ledger","v":1} -->
