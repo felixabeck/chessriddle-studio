@@ -1,4 +1,4 @@
-import type { ReviewedWindowQuery } from "@/bindings";
+import type { ReviewedWindowQuery, ReviewPlatform } from "@/bindings";
 import { reviewCacheErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
@@ -8,11 +8,22 @@ import {
     type ReviewedGameSummaryDocument,
 } from "./reviewDocuments";
 
+/**
+ * Both players' ratings and the platform of a reviewed game as read from its cache row; each is
+ * null when the row has none (unlike a listing's `ReviewGameFacts`, whose platform is known).
+ */
+export interface StoredReviewGameFacts {
+    userRating: number | null;
+    opponentRating: number | null;
+    platform: ReviewPlatform | null;
+}
+
 export interface ValidatedReviewedGameItem {
     sourceId: string;
     contentId: string;
     rowNumberHint: number;
     summary: ReviewedGameSummaryDocument;
+    facts: StoredReviewGameFacts;
 }
 
 export type ValidatedWindowResult =
@@ -58,6 +69,11 @@ export async function fetchValidReviewedWindow(
                 contentId: row.contentId,
                 rowNumberHint: row.rowNumberHint,
                 summary: parsed,
+                facts: {
+                    userRating: row.userRating ?? null,
+                    opponentRating: row.opponentRating ?? null,
+                    platform: row.platform ?? null,
+                },
             });
         } else if (!stopReportingInvalid) {
             try {

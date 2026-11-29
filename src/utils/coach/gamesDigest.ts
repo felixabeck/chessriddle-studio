@@ -1,3 +1,4 @@
+import type { ReviewPlatform, ReviewTimeClass } from "@/bindings";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import {
     buildInsightsWindowQuery,
@@ -8,8 +9,16 @@ import {
     type InsightsWindowMetrics,
     MIN_INSIGHTS_GAMES,
 } from "./insights";
-import { type ReviewedGameSummaryDocument, truncateUtf8CodePoints } from "./reviewDocuments";
-import { fetchValidReviewedWindow } from "./reviewedWindow";
+import {
+    isFullReviewDateKey,
+    type ReviewedGameSummaryDocument,
+    truncateUtf8CodePoints,
+} from "./reviewDocuments";
+import {
+    fetchValidReviewedWindow,
+    type StoredReviewGameFacts,
+    type ValidatedReviewedGameItem,
+} from "./reviewedWindow";
 
 /** Maximum UTF-8 byte length of the games digest sent to the native personal turn (10 KiB, C3). */
 export const MAX_GAMES_DIGEST_BYTES = 10 * 1024;
@@ -123,17 +132,56 @@ export function formatDigestWindow(label: string, result: CoachInsightsResult): 
     return lines.join("\n");
 }
 
+const PLATFORM_LABELS: Readonly<Record<ReviewPlatform, string>> = {
+    lichess: "Lichess",
+    chesscom: "Chess.com",
+    other: "over the board or another site",
+};
+
+/** The platform's label in the digest: `Lichess`, `Chess.com` or `over the board or another site`. */
+export function platformLabel(platform: ReviewPlatform): string {
+    return PLATFORM_LABELS[platform];
+}
+
+/**
+ * The label of one rating group: `<platform> <time class>`, or `<platform>, time control not
+ * given` for games without a time class. Lower-case for `other`; the rating block capitalises it at
+ * the line start.
+ */
+export function ratingGroupLabel(
+    platform: ReviewPlatform,
+    timeClass: ReviewTimeClass | null,
+): string {
+    return timeClass === null
+        ? `${platformLabel(platform)}, time control not given`
+        : `${platformLabel(platform)} ${timeClass}`;
+}
+
+function withRating(text: string, rating: number | null | undefined): string {
+    return rating === null || rating === undefined ? text : `${text} (${rating})`;
+}
+
 /**
  * Formats one reviewed game summary into a single digest line (C3 part 8, Carried item 7):
  * date, colour, opponent, result, time class, accuracy, number of mistakes, repertoire departure.
+ * With `facts` (step 3c) the player's rating follows their side, the opponent's rating follows
+ * the opponent's name and the platform follows the time class; missing values add nothing, and
+ * without `facts` the line is exactly the one-argument line.
  */
-export function formatDigestGameLine(summary: ReviewedGameSummaryDocument): string {
+export function formatDigestGameLine(
+    summary: ReviewedGameSummaryDocument,
+    facts?: StoredReviewGameFacts,
+): string {
     const date = summary.date?.trim() || "undated";
-    const side = summary.userSide === "white" ? "White" : "Black";
-    const opponent =
-        (summary.userSide === "white" ? summary.black : summary.white).trim() || "Unknown";
+    const side = withRating(summary.userSide === "white" ? "White" : "Black", facts?.userRating);
+    const opponent = withRating(
+        (summary.userSide === "white" ? summary.black : summary.white).trim() || "Unknown",
+        facts?.opponentRating,
+    );
     const result = summary.result.trim() || "*";
-    const timeClass = summary.timeClass ?? "unknown";
+    const classPart = facts?.platform
+        ? `${summary.timeClass ?? "unknown"}, ${platformLabel(facts.platform)}`
+        : (summary.timeClass ?? "unknown");
     const accuracy = summary.accuracy === null ? "n/a" : `${summary.accuracy.toFixed(1)}%`;
     const mistakes = totalMistakes(summary);
 
@@ -145,22 +193,127 @@ export function formatDigestGameLine(summary: ReviewedGameSummaryDocument): stri
         repertoirePart = ", followed repertoire";
     }
 
-    return `- ${date} | ${side} vs ${opponent} | ${result} | ${timeClass} | acc ${accuracy} | ${mistakes} mistake(s)${repertoirePart}`;
+    return `- ${date} | ${side} vs ${opponent} | ${result} | ${classPart} | acc ${accuracy} | ${mistakes} mistake(s)${repertoirePart}`;
 }
+
+/** One validated reviewed game as the digest reads it: the summary plus its row's facts. */
+export type DigestGameItem = Pick<
+    ValidatedReviewedGameItem,
+    "sourceId" | "contentId" | "summary" | "facts"
+>;
 
 export interface DigestWindowInput {
     window: InsightsWindow;
-    summaries: readonly ReviewedGameSummaryDocument[];
+    items: readonly DigestGameItem[];
     cut: boolean;
+}
+
+export interface LatestRating {
+    platform: ReviewPlatform;
+    timeClass: ReviewTimeClass | null;
+    rating: number;
+    /** Complete `YYYYMMDD` date key of the game the rating comes from. */
+    dateKey: string;
+}
+
+const PLATFORM_ORDER: readonly ReviewPlatform[] = ["lichess", "chesscom", "other"];
+const TIME_CLASS_ORDER: readonly (ReviewTimeClass | null)[] = [
+    "bullet",
+    "blitz",
+    "rapid",
+    "classical",
+    null,
+];
+
+/** Descending text order with absent values last, as the native window query orders rows. */
+function compareDescNullsLast(a: string | null, b: string | null): number {
+    if (a === b) return 0;
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return a > b ? -1 : 1;
+}
+
+/** The native window order: date key, then game time (newest first), then source and content id. */
+function compareWindowOrder(a: DigestGameItem, b: DigestGameItem): number {
+    return (
+        compareDescNullsLast(a.summary.dateKey, b.summary.dateKey) ||
+        compareDescNullsLast(a.summary.time, b.summary.time) ||
+        (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0) ||
+        (a.contentId < b.contentId ? -1 : a.contentId > b.contentId ? 1 : 0)
+    );
+}
+
+/**
+ * The newest rated reviewed game per platform and time class (the four classes and none), over
+ * the union of `items` (a row repeated across windows changes nothing: only the newest item per
+ * group is kept). Only items with a user rating, a platform and a complete date key
+ * (month and day not `00`) count. At most 15 entries, ordered by platform (Lichess, Chess.com,
+ * other) then time class (bullet, blitz, rapid, classical, none).
+ */
+export function latestRatings(items: readonly DigestGameItem[]): LatestRating[] {
+    const newest = new Map<string, LatestRating & { item: DigestGameItem }>();
+    for (const item of items) {
+        const { platform, userRating } = item.facts;
+        const dateKey = item.summary.dateKey;
+        if (platform === null || userRating === null || !dateKey || !isFullReviewDateKey(dateKey)) {
+            continue;
+        }
+        const timeClass = item.summary.timeClass;
+        const key = `${platform}|${timeClass ?? ""}`;
+        const current = newest.get(key);
+        if (!current || compareWindowOrder(item, current.item) < 0) {
+            newest.set(key, { platform, timeClass, rating: userRating, dateKey, item });
+        }
+    }
+    const ratings: LatestRating[] = [];
+    for (const platform of PLATFORM_ORDER) {
+        for (const timeClass of TIME_CLASS_ORDER) {
+            const entry = newest.get(`${platform}|${timeClass ?? ""}`);
+            if (entry) {
+                ratings.push({
+                    platform: entry.platform,
+                    timeClass: entry.timeClass,
+                    rating: entry.rating,
+                    dateKey: entry.dateKey,
+                });
+            }
+        }
+    }
+    return ratings;
+}
+
+function capitalizeFirst(text: string): string {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function formatDateKey(dateKey: string): string {
+    return `${dateKey.slice(0, 4)}-${dateKey.slice(4, 6)}-${dateKey.slice(6, 8)}`;
+}
+
+/** The digest's rating block, which always comes first so the cut from the end never removes it. */
+export function formatRatingBlock(ratings: readonly LatestRating[]): string {
+    if (ratings.length === 0) {
+        return "Ratings: none of the reviewed games carries a rating.";
+    }
+    const lines = ratings.map(
+        (entry) =>
+            `- ${capitalizeFirst(ratingGroupLabel(entry.platform, entry.timeClass))}: ${entry.rating} (${formatDateKey(entry.dateKey)})`,
+    );
+    return [
+        "Ratings (newest rated reviewed game per platform and time control; scales differ between platforms):",
+        ...lines,
+    ].join("\n");
 }
 
 /**
  * Pure builder for the personal Coach's games digest (C3 part 8).
- * Produces `none` when no reviewed games exist, otherwise `text` bounded to 10 KiB UTF-8.
+ * Produces `none` when no reviewed games exist, otherwise `text` bounded to 10 KiB UTF-8 that
+ * starts with the rating block (step 3c) computed from every window's items and `recentGames`
+ * (in `loadGamesDigest` a slice of `last30`, so it adds no game of its own).
  */
 export function buildGamesDigestFromWindows(
     windows: readonly DigestWindowInput[],
-    recentGames: readonly ReviewedGameSummaryDocument[],
+    recentGames: readonly DigestGameItem[],
     now: Date = new Date(),
 ): GamesDigestPayload {
     const byWindow = new Map<InsightsWindow, DigestWindowInput>();
@@ -168,7 +321,7 @@ export function buildGamesDigestFromWindows(
         byWindow.set(entry.window, entry);
     }
 
-    const totalGames = windows.reduce((sum, w) => sum + w.summaries.length, 0) + recentGames.length;
+    const totalGames = windows.reduce((sum, w) => sum + w.items.length, 0) + recentGames.length;
     if (totalGames === 0) {
         return { kind: "none" };
     }
@@ -178,7 +331,7 @@ export function buildGamesDigestFromWindows(
         const input = byWindow.get(window);
         const filters: InsightsFilters = { window, timeClasses: [], side: "all" };
         const result = computeCoachInsights({
-            summaries: input?.summaries ?? [],
+            summaries: (input?.items ?? []).map((item) => item.summary),
             filters,
             cut: input?.cut ?? false,
             now,
@@ -188,19 +341,25 @@ export function buildGamesDigestFromWindows(
 
     const newest = recentGames.slice(0, MAX_DIGEST_RECENT_GAMES);
     if (newest.length > 0) {
-        const gameLines = newest.map(formatDigestGameLine);
+        const gameLines = newest.map((item) => formatDigestGameLine(item.summary, item.facts));
         parts.push(`Newest ${newest.length} reviewed game(s):\n${gameLines.join("\n")}`);
     }
 
-    const full = parts.join("\n\n");
-    if (utf8Encoder.encode(full).length <= MAX_GAMES_DIGEST_BYTES) {
-        return { kind: "text", text: full };
+    const ratingBlock = `${formatRatingBlock(
+        latestRatings([...windows.flatMap((w) => w.items), ...recentGames]),
+    )}\n\n`;
+    const rest = parts.join("\n\n");
+    // The rest is cut to the bound minus the rating block (at most 15 short lines), so the block
+    // always survives the cut.
+    const restBound = MAX_GAMES_DIGEST_BYTES - utf8Encoder.encode(ratingBlock).length;
+    if (utf8Encoder.encode(rest).length <= restBound) {
+        return { kind: "text", text: `${ratingBlock}${rest}` };
     }
 
     const suffix = "\n(Games digest cut to fit size limit.)";
     const suffixBytes = utf8Encoder.encode(suffix).length;
-    const cut = truncateUtf8CodePoints(full, MAX_GAMES_DIGEST_BYTES - suffixBytes).trimEnd();
-    return { kind: "text", text: `${cut}${suffix}` };
+    const cut = truncateUtf8CodePoints(rest, restBound - suffixBytes).trimEnd();
+    return { kind: "text", text: `${ratingBlock}${cut}${suffix}` };
 }
 
 /**
@@ -224,15 +383,14 @@ export async function loadGamesDigest(now: Date = new Date()): Promise<GamesDige
     }
 
     const windows: DigestWindowInput[] = [];
-    let recentGames: ReviewedGameSummaryDocument[] = [];
+    let recentGames: DigestGameItem[] = [];
     for (const { window, res } of results) {
         if (res.status !== "ok" || res.cacheUnavailable) {
             return { kind: "unavailable" };
         }
-        const summaries = res.items.map((item) => item.summary);
-        windows.push({ window, summaries, cut: res.cut });
+        windows.push({ window, items: res.items, cut: res.cut });
         if (window === "last30") {
-            recentGames = summaries.slice(0, MAX_DIGEST_RECENT_GAMES);
+            recentGames = res.items.slice(0, MAX_DIGEST_RECENT_GAMES);
         }
     }
 

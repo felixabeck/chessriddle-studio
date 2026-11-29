@@ -362,6 +362,18 @@ export function computeReviewDateKey(raw: string | null | undefined): string | n
 }
 
 /**
+ * Returns `true` iff `dateKey` is a full eight-digit `yyyymmdd` date key (neither month nor
+ * day is `00`). Partial date keys (`yyyymm00`, `yyyy0000`) belong to no review period and carry
+ * no dated rating.
+ */
+export function isFullReviewDateKey(dateKey: string | null | undefined): boolean {
+    if (!dateKey || !DATE_KEY_PATTERN.test(dateKey)) return false;
+    const month = dateKey.slice(4, 6);
+    const day = dateKey.slice(6, 8);
+    return month !== "00" && day !== "00";
+}
+
+/**
  * Decides whether a game with `dateKey` falls inside the O7 review window.
  * With `includeOlder` on, every game counts (including undated games). With it off, a game counts
  * only when its year is known and its date (unknown month or day read as 1) is within 12 months

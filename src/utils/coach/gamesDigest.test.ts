@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { ReviewCacheCommandError } from "@/platform/coach";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
+import type { ReviewPlatform } from "@/bindings";
 import {
     buildGamesDigestFromWindows,
+    type DigestGameItem,
     formatDigestGameLine,
     formatDigestWindow,
+    latestRatings,
     loadGamesDigest,
     MAX_GAMES_DIGEST_BYTES,
+    platformLabel,
+    ratingGroupLabel,
 } from "./gamesDigest";
 import { computeCoachInsights } from "./insights";
 import type { ReviewedGameSummaryDocument } from "./reviewDocuments";
@@ -58,6 +63,32 @@ function makeSummary(
         repertoire: { status: "none" },
         ...overrides,
     };
+}
+
+const NO_FACTS = { userRating: null, opponentRating: null, platform: null } as const;
+
+let itemCounter = 0;
+function makeItem(
+    summary: ReviewedGameSummaryDocument,
+    facts: Partial<DigestGameItem["facts"]> = {},
+    ids: { sourceId?: string; contentId?: string } = {},
+): DigestGameItem {
+    itemCounter += 1;
+    return {
+        sourceId: ids.sourceId ?? "database:mine.db3",
+        contentId: ids.contentId ?? itemCounter.toString(16).padStart(64, "0"),
+        summary,
+        facts: { ...NO_FACTS, ...facts },
+    };
+}
+
+function rated(
+    platform: ReviewPlatform,
+    rating: number,
+    summary: Partial<ReviewedGameSummaryDocument>,
+    ids: { sourceId?: string; contentId?: string } = {},
+): DigestGameItem {
+    return makeItem(makeSummary(summary), { platform, userRating: rating }, ids);
 }
 
 beforeEach(() => {
@@ -131,13 +162,14 @@ describe("gamesDigest", () => {
                 date: `2026.11.${String(20 + i).padStart(2, "0")}`,
             }),
         );
+        const sixItems = sixGames.map((summary) => makeItem(summary));
         const digest = buildGamesDigestFromWindows(
             [
-                { window: "last30", summaries: sixGames, cut: false },
-                { window: "last100", summaries: sixGames, cut: false },
-                { window: "last12Months", summaries: sixGames, cut: false },
+                { window: "last30", items: sixItems, cut: false },
+                { window: "last100", items: sixItems, cut: false },
+                { window: "last12Months", items: sixItems, cut: false },
             ],
-            sixGames,
+            sixItems,
             now,
         );
         expect(digest.kind).toBe("text");
@@ -146,6 +178,9 @@ describe("gamesDigest", () => {
         expect(digestText).toContain("Last 100 games");
         expect(digestText).toContain("Last 12 months");
         expect(digestText).toContain("Newest 6 reviewed game(s):");
+        // The window averages are computed from the items' summaries.
+        expect(digestText).toContain("Last 30 games (6 reviewed games):");
+        expect(digestText).toContain("Overall accuracy: 82.5%");
         expect(new TextEncoder().encode(digestText).length).toBeLessThanOrEqual(
             MAX_GAMES_DIGEST_BYTES,
         );
@@ -154,9 +189,10 @@ describe("gamesDigest", () => {
         const hugeGames = Array.from({ length: 20 }, (_, i) =>
             makeSummary({ black: `LongName_${i}_${"x".repeat(600)}` }),
         );
+        const hugeItems = hugeGames.map((summary) => makeItem(summary));
         const cutDigest = buildGamesDigestFromWindows(
-            [{ window: "last30", summaries: hugeGames, cut: false }],
-            hugeGames,
+            [{ window: "last30", items: hugeItems, cut: false }],
+            hugeItems,
             now,
         );
         expect(cutDigest.kind).toBe("text");
@@ -182,5 +218,292 @@ describe("gamesDigest", () => {
             .mockRejectedValueOnce(new ReviewCacheCommandError("cancelled"))
             .mockResolvedValueOnce({ rows: [], cut: false });
         expect(await loadGamesDigest(new Date(2026, 10, 29))).toEqual({ kind: "cancelled" });
+    });
+});
+
+describe("gamesDigest ratings (step 3c)", () => {
+    test("formatDigestGameLine with one argument is byte-identical to the line before step 3c", () => {
+        const summary = makeSummary();
+        const expected =
+            "- 2026.11.20 | White vs Opponent | 1-0 | rapid | acc 82.5% | 2 mistake(s)";
+        expect(formatDigestGameLine(summary)).toBe(expected);
+        expect(formatDigestGameLine(summary, NO_FACTS)).toBe(expected);
+        expect(
+            formatDigestGameLine(
+                makeSummary({
+                    date: null,
+                    timeClass: null,
+                    accuracy: null,
+                    repertoire: { status: "followed", lastPly: 12 },
+                }),
+            ),
+        ).toBe(
+            "- undated | White vs Opponent | 1-0 | unknown | acc n/a | 2 mistake(s), followed repertoire",
+        );
+    });
+
+    test("formatDigestGameLine adds both ratings and the platform when it has them", () => {
+        expect(
+            formatDigestGameLine(makeSummary({ timeClass: null }), {
+                userRating: 1850,
+                opponentRating: null,
+                platform: "lichess",
+            }),
+        ).toBe(
+            "- 2026.11.20 | White (1850) vs Opponent | 1-0 | unknown, Lichess | acc 82.5% | 2 mistake(s)",
+        );
+        expect(
+            formatDigestGameLine(makeSummary({ timeClass: "blitz" }), {
+                userRating: 1850,
+                opponentRating: 2010,
+                platform: "lichess",
+            }),
+        ).toBe(
+            "- 2026.11.20 | White (1850) vs Opponent (2010) | 1-0 | blitz, Lichess | acc 82.5% | 2 mistake(s)",
+        );
+        expect(
+            formatDigestGameLine(
+                makeSummary({ userSide: "black", white: "Carlsen", black: "Me" }),
+                {
+                    userRating: 1500,
+                    opponentRating: null,
+                    platform: "other",
+                },
+            ),
+        ).toBe(
+            "- 2026.11.20 | Black (1500) vs Carlsen | 1-0 | rapid, over the board or another site | acc 82.5% | 2 mistake(s)",
+        );
+        expect(
+            formatDigestGameLine(makeSummary(), {
+                userRating: null,
+                opponentRating: 1700,
+                platform: "chesscom",
+            }),
+        ).toBe(
+            "- 2026.11.20 | White vs Opponent (1700) | 1-0 | rapid, Chess.com | acc 82.5% | 2 mistake(s)",
+        );
+    });
+
+    test("platformLabel and ratingGroupLabel name the platform and the group in lower case for other", () => {
+        expect(platformLabel("lichess")).toBe("Lichess");
+        expect(platformLabel("chesscom")).toBe("Chess.com");
+        expect(platformLabel("other")).toBe("over the board or another site");
+        expect(ratingGroupLabel("lichess", "blitz")).toBe("Lichess blitz");
+        expect(ratingGroupLabel("other", null)).toBe(
+            "over the board or another site, time control not given",
+        );
+    });
+
+    test("latestRatings keeps the newest rated game per platform and time class", () => {
+        const older = rated("lichess", 1800, { dateKey: "20261101", timeClass: "blitz" });
+        const newer = rated("lichess", 1850, { dateKey: "20261120", timeClass: "blitz" });
+        const sameDayEarlier = rated("chesscom", 1500, {
+            dateKey: "20261115",
+            time: "09:00:00",
+            timeClass: "rapid",
+        });
+        const sameDayLater = rated("chesscom", 1520, {
+            dateKey: "20261115",
+            time: "18:00:00",
+            timeClass: "rapid",
+        });
+        const noClass = rated("lichess", 1700, { dateKey: "20261001", timeClass: null });
+        const partialDate = rated("other", 2100, { dateKey: "20261100", timeClass: "classical" });
+        const yearOnly = rated("other", 2200, { dateKey: "20260000", timeClass: "classical" });
+        const monthUnknown = rated("other", 2300, { dateKey: "20260015", timeClass: "classical" });
+        const unrated = makeItem(makeSummary({ dateKey: "20261128", timeClass: "blitz" }), {
+            platform: "lichess",
+        });
+        const noPlatform = makeItem(makeSummary({ dateKey: "20261128", timeClass: "blitz" }), {
+            userRating: 2400,
+        });
+        expect(
+            latestRatings([
+                older,
+                sameDayLater,
+                newer,
+                noClass,
+                sameDayEarlier,
+                partialDate,
+                yearOnly,
+                monthUnknown,
+                unrated,
+                noPlatform,
+            ]),
+        ).toEqual([
+            { platform: "lichess", timeClass: "blitz", rating: 1850, dateKey: "20261120" },
+            { platform: "lichess", timeClass: null, rating: 1700, dateKey: "20261001" },
+            { platform: "chesscom", timeClass: "rapid", rating: 1520, dateKey: "20261115" },
+        ]);
+    });
+
+    test("latestRatings breaks ties by source and content id like the window order, counts a repeated row once, and has at most 15 entries", () => {
+        const a = rated(
+            "lichess",
+            1900,
+            { dateKey: "20261120", time: null },
+            { sourceId: "a", contentId: "1".repeat(64) },
+        );
+        const b = rated(
+            "lichess",
+            1950,
+            { dateKey: "20261120", time: null },
+            { sourceId: "b", contentId: "0".repeat(64) },
+        );
+        expect(latestRatings([b, a])[0].rating).toBe(1900);
+        expect(latestRatings([a, b])[0].rating).toBe(1900);
+        // Same source: the smaller content id wins, whichever order the windows give.
+        const c = rated(
+            "chesscom",
+            1600,
+            { dateKey: "20261120", time: "10:00:00" },
+            { sourceId: "s", contentId: "0".repeat(64) },
+        );
+        const d = rated(
+            "chesscom",
+            1650,
+            { dateKey: "20261120", time: "10:00:00" },
+            { sourceId: "s", contentId: "9".repeat(64) },
+        );
+        expect(latestRatings([d, c])[0].rating).toBe(1600);
+        expect(latestRatings([c, d])[0].rating).toBe(1600);
+        // A game time beats no game time on the same day.
+        const timed = rated("other", 1700, { dateKey: "20261120", time: "08:00:00" });
+        const untimed = rated("other", 1750, { dateKey: "20261120", time: null });
+        expect(latestRatings([untimed, timed])[0].rating).toBe(1700);
+        // The same row read by two windows counts once.
+        const dup = rated(
+            "other",
+            1600,
+            { dateKey: "20260101" },
+            { sourceId: "s", contentId: "2".repeat(64) },
+        );
+        expect(latestRatings([dup, { ...dup }])).toHaveLength(1);
+        const all: DigestGameItem[] = [];
+        for (const platform of ["lichess", "chesscom", "other"] as const) {
+            for (const timeClass of ["bullet", "blitz", "rapid", "classical", null] as const) {
+                all.push(rated(platform, 1500, { dateKey: "20261101", timeClass }));
+                all.push(rated(platform, 1400, { dateKey: "20261001", timeClass }));
+            }
+        }
+        const ratings = latestRatings(all);
+        expect(ratings).toHaveLength(15);
+        expect(ratings.every((entry) => entry.rating === 1500)).toBe(true);
+        expect(ratings.map((entry) => `${entry.platform}/${entry.timeClass}`).slice(0, 5)).toEqual([
+            "lichess/bullet",
+            "lichess/blitz",
+            "lichess/rapid",
+            "lichess/classical",
+            "lichess/null",
+        ]);
+    });
+
+    test("the digest starts with the rating block, says when no game is rated, and the block survives the cut", () => {
+        const now = new Date(2026, 10, 29);
+        const ratedGame = rated("lichess", 1850, { dateKey: "20261120", timeClass: "blitz" });
+        const digest = buildGamesDigestFromWindows(
+            [{ window: "last30", items: [ratedGame], cut: false }],
+            [ratedGame],
+            now,
+        );
+        const text = digest.kind === "text" ? digest.text : "";
+        expect(
+            text.startsWith(
+                "Ratings (newest rated reviewed game per platform and time control; scales differ between platforms):\n- Lichess blitz: 1850 (2026-11-20)\n\nLast 30 games",
+            ),
+        ).toBe(true);
+
+        const unratedGame = makeItem(makeSummary());
+        const none = buildGamesDigestFromWindows(
+            [{ window: "last30", items: [unratedGame], cut: false }],
+            [unratedGame],
+            now,
+        );
+        expect(none.kind === "text" ? none.text : "").toMatch(
+            /^Ratings: none of the reviewed games carries a rating\.\n\nLast 30 games/,
+        );
+        expect(buildGamesDigestFromWindows([], [], now)).toEqual({ kind: "none" });
+
+        const many: DigestGameItem[] = [];
+        for (const platform of ["lichess", "chesscom", "other"] as const) {
+            for (const timeClass of ["bullet", "blitz", "rapid", "classical", null] as const) {
+                many.push(
+                    rated(platform, 1500, {
+                        dateKey: "20261101",
+                        timeClass,
+                        black: `Opponent ${"y".repeat(900)}`,
+                    }),
+                );
+            }
+        }
+        const cut = buildGamesDigestFromWindows(
+            [{ window: "last30", items: many, cut: false }],
+            many,
+            now,
+        );
+        const cutText = cut.kind === "text" ? cut.text : "";
+        expect(new TextEncoder().encode(cutText).length).toBeLessThanOrEqual(
+            MAX_GAMES_DIGEST_BYTES,
+        );
+        expect(cutText).toContain("cut to fit size limit");
+        const block = cutText.split("\n\n")[0].split("\n");
+        expect(block).toHaveLength(16);
+        expect(block[15]).toBe(
+            "- Over the board or another site, time control not given: 1500 (2026-11-01)",
+        );
+    });
+
+    test("loadGamesDigest hands the rows' facts to the game lines and computes the block from all three windows", async () => {
+        const row = (
+            summary: Partial<ReviewedGameSummaryDocument>,
+            contentId: string,
+            facts: { userRating?: number; opponentRating?: number; platform?: ReviewPlatform },
+        ) => ({
+            sourceId: "database:mine.db3",
+            contentId: contentId.repeat(64),
+            rowNumberHint: 1,
+            document: JSON.stringify(makeSummary(summary)),
+            ...facts,
+        });
+        const recent = row({ dateKey: "20261120", timeClass: "blitz" }, "a", {
+            userRating: 1850,
+            opponentRating: 2010,
+            platform: "lichess",
+        });
+        // Only in the 24-month window (beyond the newest 200 games in this test's terms).
+        const monthsOnly = row(
+            { dateKey: "20251001", date: "2025.10.01", timeClass: "rapid" },
+            "b",
+            {
+                userRating: 1600,
+                platform: "chesscom",
+            },
+        );
+        // Only in the newest-100 window: fully dated and older than 24 months.
+        const countOnly = row({ dateKey: "20230115", date: "2023.01.15", timeClass: null }, "c", {
+            userRating: 1890,
+            platform: "other",
+        });
+        mocks.reviewCacheQueryReviewedWindow.mockImplementation(
+            async (query: { mode: { kind: string; count?: number } }) => {
+                if (query.mode.kind === "count" && query.mode.count === 30)
+                    return { rows: [recent], cut: false };
+                if (query.mode.kind === "count") return { rows: [recent, countOnly], cut: false };
+                return { rows: [recent, monthsOnly], cut: false };
+            },
+        );
+        const digest = await loadGamesDigest(new Date(2026, 10, 29));
+        const text = digest.kind === "text" ? digest.text : "";
+        expect(text.split("\n\n")[0]).toBe(
+            [
+                "Ratings (newest rated reviewed game per platform and time control; scales differ between platforms):",
+                "- Lichess blitz: 1850 (2026-11-20)",
+                "- Chess.com rapid: 1600 (2025-10-01)",
+                "- Over the board or another site, time control not given: 1890 (2023-01-15)",
+            ].join("\n"),
+        );
+        expect(text).toContain(
+            "- 2026.11.20 | White (1850) vs Opponent (2010) | 1-0 | blitz, Lichess |",
+        );
     });
 });

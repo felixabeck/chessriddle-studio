@@ -5,7 +5,6 @@ import {
     buildTrainingFactsBlock,
     computeMonthlyAreaTarget,
     computeReviewOffers,
-    isFullReviewDateKey,
     parseTrainingReviewFacts,
     serializeTrainingReviewFacts,
     sumOwnGamesForReview,
@@ -14,6 +13,7 @@ import {
     TRAINING_MAX_REVIEW_RATING_VALUE,
     validateTrainingReviewDraft,
 } from "./trainingReview";
+import { isFullReviewDateKey } from "./reviewDocuments";
 
 function makeReviewedSummaryJson(overrides: {
     dateKey: string | null;
@@ -252,6 +252,7 @@ describe("sumOwnGamesForReview", () => {
         expect(isFullReviewDateKey("20261118")).toBe(true);
         expect(isFullReviewDateKey("20261100")).toBe(false);
         expect(isFullReviewDateKey("20260000")).toBe(false);
+        expect(isFullReviewDateKey("20260015")).toBe(false);
         expect(isFullReviewDateKey(null)).toBe(false);
 
         const result = sumOwnGamesForReview(

@@ -18,6 +18,7 @@ import {
 } from "@/utils/coach/notebook";
 import {
     emptyMistakesByKind,
+    isFullReviewDateKey,
     type MistakeKindCounts,
     mistakesByKindSchema,
     parseStoredGameSummaryDocument,
@@ -100,18 +101,6 @@ export function computeMonthlyAreaTarget(
     const parsed = parseCalendarDate(monthStartDate);
     if (!parsed) return null;
     return weeklyTargetMinutes * weeksEndingInMonth(parsed.year, parsed.month, firstWeekday);
-}
-
-/**
- * Returns `true` iff `dateKey` is a full eight-digit `yyyymmdd` date key (neither month nor
- * day is `00`). Partial date keys (`yyyymm00`, `yyyy0000`) belong to no review period
- * (Contract check difference 4).
- */
-export function isFullReviewDateKey(dateKey: string | null | undefined): boolean {
-    if (!dateKey || !/^\d{8}$/.test(dateKey)) return false;
-    const month = dateKey.slice(4, 6);
-    const day = dateKey.slice(6, 8);
-    return month !== "00" && day !== "00";
 }
 
 export type OwnGamesReviewSummary = {
