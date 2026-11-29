@@ -16095,3 +16095,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Feature growth ordered by Felix (2026-11-28, Coach platform MANDATE), measured with the procedure of d-20261127-31; supersedes the total ceiling of d-20261128-39. Reversal path: tighten `limits.total` in `bundle-budgets.json` against a future smaller production measurement.
 * **Decided by:** Claude Code autonomously under full auto, build run coach-2b-game-notes. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"106b83ff43a09164e4e52f2a40f15343b9990e2735a7ae0d4a41de13c9bd51fe","input_sha256":"8eed8884e7535987a1cb5ec63e2a2a278e6a08046a32d97ac06ed35764cc2765","kind":"mutation-receipt","operation":"469bfe7f356dccb7f9a37b14f1438669ae01431faff9d984453672ba20620aa1","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-01"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-02 — How is a Coach game note tied to its game?
+
+* **Question:** Coach step 2b (plan `tasks/plans/2026-11-28-coach-2b-game-notes.md`, D1) stores a game note per game. Which identity links a note to the game it was written for?
+* **Governs:** -
+* **Chosen:** The game's analysis key (step 1's `computeAnalysisKeyFromRoot`: SHA-256 of the Review panel's report fingerprint of start position and main line), at most one note per key. The open tab can compute it for every game, from a file, a database or the clipboard.
+* **Rejected:** A database or file location (games without one, moved or deleted games lose their note); looking the game up through step 1's review cache (needs a column the cache does not have, ties and failures open).
+* **Reason:** Works for every board the user writes from. Cost: two games with identical moves share a note, which the dialog says; a game whose moves are corrected afterwards starts without a note and the earlier one stays on the Coach page. Reversal path: add a second key column and a migration that keeps the analysis key as a fallback.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b (reviewed by Antigravity lenses), built in build run coach-2b-game-notes. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"b31a82df1ba05e77ad1208b24261c7d8a3e2c234560945c65eccc154cdac3df7","input_sha256":"831e58539da90e5dfc611e0365fe1788f4c15532094ed1df9a8eabb024ad2905","kind":"mutation-receipt","operation":"36be26b141caf869602e82dfd82f7f8949132290f3a0e75e3f5899cb592d44db","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-02"],"target":"decisions-ledger","v":1} -->
