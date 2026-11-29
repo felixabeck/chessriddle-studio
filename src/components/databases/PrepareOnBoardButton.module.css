@@ -1,0 +1,9 @@
+/* Keeps Mantine's size and padding; only a toolbar too narrow for the label lets it wrap. */
+.button {
+  height: auto;
+  min-height: var(--button-height);
+}
+
+.button :global(.mantine-Button-label) {
+  white-space: normal;
+}

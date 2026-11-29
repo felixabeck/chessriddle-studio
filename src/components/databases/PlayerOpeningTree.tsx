@@ -38,6 +38,7 @@ import { type OnlineGames, useOnlineGames } from "./useOnlineGames";
 import PlayerOpeningRecency from "./PlayerOpeningRecency";
 import { playerOpeningLine } from "./playerOpeningLine";
 import { usePrepareOpponentOnBoard } from "./prepareOpponentOnBoard";
+import { PrepareOnBoardButton } from "./PrepareOnBoardButton";
 import { useOpeningBoardSize } from "./useOpeningBoardSize";
 import classes from "./PlayerOpeningTree.module.css";
 
@@ -344,16 +345,15 @@ function OpeningTree({
           >
             <RotateCcw size={16} />
           </IconAction>
-          <Button
-            size="xs"
-            className={classes.prepare}
+          <PrepareOnBoardButton
             loading={preparing}
             onClick={() => void prepare()}
-          >
-            {variant === "account"
-              ? t("Databases.OpeningTree.Analyse", { defaultValue: "Analyze on board" })
-              : t("Databases.OpeningTree.Prepare", { defaultValue: "Prepare on board" })}
-          </Button>
+            label={
+              variant === "account"
+                ? t("Databases.OpeningTree.Analyse", { defaultValue: "Analyze on board" })
+                : undefined
+            }
+          />
         </div>
       </div>
       <Text size="sm" c="dimmed" className="wrap-anywhere">

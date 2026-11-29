@@ -76,6 +76,7 @@ import { usePrepareOpponentOnBoard } from "./prepareOpponentOnBoard";
 import { useOnlineGames } from "./useOnlineGames";
 import { preparationStartDate, useOpponentPreparation } from "./useOpponentPreparation";
 import classes from "./PlayerPreparation.module.css";
+import { PrepareOnBoardButton } from "./PrepareOnBoardButton";
 
 const INITIAL_ROW_LIMIT = 30;
 
@@ -445,11 +446,8 @@ export default function PlayerPreparation({
           >
             <RefreshCw size={16} />
           </IconAction>
-          <Button
-            size="xs"
-            className="wrap-button"
+          <PrepareOnBoardButton
             loading={preparing}
-            data-prepare-on-board
             onClick={() =>
               void prepareOnBoard({
                 pin: {
@@ -463,9 +461,7 @@ export default function PlayerPreparation({
                 tabName: player.name ?? "",
               })
             }
-          >
-            {t("Databases.OpeningTree.Prepare", { defaultValue: "Prepare on board" })}
-          </Button>
+          />
         </div>
       </div>
 
