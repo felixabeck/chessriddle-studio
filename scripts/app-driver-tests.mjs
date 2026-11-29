@@ -12,6 +12,7 @@ import { crc32, inflateSync } from "node:zlib";
 import {
   ASSERTION_SESSION_OPEN_PHRASE,
   BOARD_TAB_STOP_SELECTOR,
+  COACH_NOTEBOOK_GAME_NOTE,
   COACH_NOTEBOOK_LESSON,
   COACH_NOTEBOOK_LESSON_FEN,
   COACH_NOTEBOOK_PRINCIPLE,
@@ -25,6 +26,7 @@ import {
   buildCoachReviewSeedGames,
   createScoresheetTestPng,
   createSinceOpenLogReader,
+  evaluateCoachNotebookGameNotesView,
   evaluateCoachNotebookPersistedView,
   evaluateCoachReviewPollState,
   evaluateWorkspaceRestoreSnapshot,
@@ -1625,5 +1627,86 @@ test("coach-notebook helpers validate non-starting lesson defaults and persisted
         lessonLineText: "2... Nc6",
       }),
     /mini board/u,
+  );
+});
+
+test("coach-notebook helper validates Game notes tab card and mistake tally counts with bars", () => {
+  const validCard = [
+    "? – ?",
+    COACH_NOTEBOOK_GAME_NOTE.conclusion,
+    ...COACH_NOTEBOOK_GAME_NOTE.takeaways.flatMap((t) => [t.moveLabel, t.category, t.text]),
+  ].join("\n");
+  const validView = {
+    tabText: "Game notes 1",
+    cards: [validCard],
+    tallyColumns: [
+      "Own candidate move missed",
+      "Opponent's candidate move missed",
+      "Calculation error",
+      "Evaluation error",
+    ],
+    tallyTotalValues: ["0", "0", "1", "1"],
+    tallyTotalBars: [false, false, true, true],
+    tallyGameRows: [
+      {
+        cellValues: ["0", "0", "1", "1"],
+        cellBars: [false, false, true, true],
+      },
+    ],
+  };
+
+  assert.doesNotThrow(() => evaluateCoachNotebookGameNotesView(validView));
+  assert.throws(
+    () => evaluateCoachNotebookGameNotesView({ ...validView, tabText: "Game notes 0" }),
+    /missing count 1/u,
+  );
+  assert.throws(
+    () => evaluateCoachNotebookGameNotesView({ ...validView, cards: ["other note"] }),
+    /missing saved game note conclusion/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachNotebookGameNotesView({
+        ...validView,
+        cards: [`? – ?\n${COACH_NOTEBOOK_GAME_NOTE.conclusion}`],
+      }),
+    /missing takeaway/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachNotebookGameNotesView({
+        ...validView,
+        tallyColumns: ["Own candidate move missed", "Evaluation error"],
+      }),
+    /missing category column "Calculation error"/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachNotebookGameNotesView({
+        ...validView,
+        tallyTotalValues: ["0", "0", "0", "1"],
+      }),
+    /total for "Calculation error" expected "1", got 0/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachNotebookGameNotesView({
+        ...validView,
+        tallyTotalBars: [false, false, false, true],
+      }),
+    /total bar for "Calculation error" is missing/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachNotebookGameNotesView({
+        ...validView,
+        tallyGameRows: [
+          {
+            cellValues: ["0", "0", "1", "0"],
+            cellBars: [false, false, true, false],
+          },
+        ],
+      }),
+    /missing game row with count 1 and bar in both categories/u,
   );
 });

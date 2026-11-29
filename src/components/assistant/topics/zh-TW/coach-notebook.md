@@ -1,18 +1,19 @@
 ---
 id: coach-notebook
 title: 教練：你的筆記本
-summary: 在 Studio 中整理你自己的西洋棋原則、局面課程與學習筆記，提供每日自動備份與 Markdown 匯出。
-source: 6a6c0ad25072eb30
+summary: 在 Studio 中整理你自己的西洋棋原則、局面課程、學習筆記與附帶失誤統計的對局筆記，提供每日自動備份與 Markdown 匯出。
+source: 854d6bd700002f58
 ---
 
-開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程與學習筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
+開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
 
-筆記本有三個帶計數的分頁：
-- {{label:Coach.Notebook.Tab.Principles}}：你在對局中想遵循的規則與習慣。最多可將五條原則設為重點，使其顯示在 {{label:Coach.Notebook.Focus.Heading}} 最上方。Studio 建議維持約三條；封存原則會將其移出重點。
+筆記本有四個帶計數的分頁：
+- {{label:Coach.Notebook.Tab.Principles}}：你在對局中想遵循的規則與習慣。最多可將五條原則設為重點，使其顯示在 {{label:Coach.Notebook.Focus.Heading}} 最上方。Studio 建議維持約三條；封存原則會將其移出重點。重點原則會依最近十份為其評分的對局筆記，顯示「在 M 局已評分對局中做到 N 局」。
 - {{label:Coach.Notebook.Tab.Lessons}}：帶有可選著法序列與筆記的關鍵局面。點擊課程卡片上的 {{label:Coach.Notebook.Action.OpenInAnalysis}}，即可在新的分析分頁中開啟該局面與著法線。
 - {{label:Coach.Notebook.Tab.Notes}}：自由格式的學習筆記、檢討心得與提醒。
+- {{label:Coach.Notebook.Tab.GameNotes}}：對局結論、單步心得、原則評分，以及對局失誤統計表。
 
-點擊 {{label:Coach.Notebook.Action.New}} 新增條目，或點擊卡片上的 {{label:Coach.Notebook.Action.Edit}} 進行修改：
+點擊 {{label:Coach.Notebook.Action.New}} 新增原則、課程或筆記，或點擊卡片上的 {{label:Coach.Notebook.Action.Edit}} 進行修改：
 - 指定可選的分組標籤即可依分組標題整理卡片，未分組條目排在最前。現有分組會自動顯示為建議。
 - 筆記採用帶輕量格式的純文字：段落、`-` 與 `1.` 清單、`**粗體**`、`*斜體*`，以及用反引號包裹的行內程式碼。
 - 使用搜尋框依標題、筆記、分組或來源篩選條目。
@@ -20,7 +21,20 @@ source: 6a6c0ad25072eb30
 
 若要直接從分析棋盤儲存局面，請開啟頂部列中的 {{label:Board.Action.More}} 並選擇 {{label:Board.Action.SavePositionToNotebook}}。Studio 會自動填入目前選取的局面、棋盤方向、最多十步後續著法，以及來自對局標頭的來源，且不會更動原對局。
 
+無需更動對局，即可從分析棋盤撰寫對局筆記：
+- 開啟 {{label:Board.Action.More}} 並選擇 {{label:Board.Action.GameNote}}，為目前開啟的對局撰寫或編輯筆記。
+- 在 {{label:Board.Analysis.Report}} 面板的關鍵時刻點擊 {{label:Board.Analysis.Report.Note}}，為該步加入預先填妥的心得。
+- 在主線著法上按右鍵並選擇 {{label:Coach.Notebook.GameNote.AddTakeaway}}，為該步加入心得。分支著法沒有此項目。
+- 寫下 {{label:Coach.Notebook.GameNote.ConclusionLabel}}，為主線著法或整局加入帶有失誤類型的 {{label:Coach.Notebook.GameNote.TakeawaysLabel}}，並手動將重點原則標記為 {{label:Coach.Notebook.GameNote.Kept}}、{{label:Coach.Notebook.GameNote.Broken}} 或 {{label:Coach.Notebook.GameNote.NotRated}}。
+- Studio 初始依介面語言提供四種預設失誤類型：{{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}、{{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}、{{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} 與 {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}。在筆記對話框或統計表旁選擇 {{label:Coach.Notebook.GameNote.ManageCategories}}，即可新增、重新命名、調整順序或移除類別；重新命名會保留所有計數，移除則保留心得文字並清除其類別。
+- 對局筆記屬於對局的著法，而不屬於特定檔案或資料庫位置。著法完全相同的兩盤對局會共用同一份筆記。若之後修改對局著法，修改後的對局會以無筆記狀態開始，原本的筆記仍保留在 {{label:Coach.Notebook.Tab.GameNotes}} 中。
+
+使用 {{label:Coach.Notebook.Tab.GameNotes}} 分頁檢視筆記並找出規律：
+- 依棋手姓名、結論與心得文字搜尋，編輯或刪除筆記，或在小棋盤上顯示心得的局面。
+- 點擊 {{label:Common.OpenGame}} 可在新的分析分頁中開啟已儲存著法的複本（而非你自己的附註對局）。點擊心得上的 {{label:Coach.Notebook.Action.OpenInAnalysis}}，即可在該著法處開啟這份複本。
+- {{label:Coach.Notebook.Tally.Title}} 會在 {{label:Coach.Notebook.Tally.WindowLast10}}、{{label:Coach.Notebook.Tally.WindowLast30}} 或 {{label:Coach.Notebook.Tally.WindowAll}} 份對局筆記內依類別統計心得數量，並在數字旁繪製長條。
+
 開啟 {{label:Coach.Notebook.Menu.Label}} 選單以匯出或查看備份：
-- 選擇 {{label:Coach.Notebook.Menu.Export}} 可將所有使用中條目及已封存條目附錄儲存為單一 Markdown 文件。
-- Studio 會在每天首次變更前自動建立每日備份，並保留最新的七份。選單中會顯示最新備份的日期。
+- 選擇 {{label:Coach.Notebook.Menu.Export}} 可將所有使用中條目、已封存條目附錄與你的對局筆記儲存為單一 Markdown 文件。
+- Studio 會在每天首次變更前自動建立每日備份，並保留最新的七份。在為對局筆記升級筆記本格式前，Studio 也會在備份資料夾另存一份備份（`notebook-before-v2.db3`）。選單中會顯示最新備份的日期。
 - 若筆記本檔案受損，Studio 會保持原檔不動，並提供兩項復原動作：還原最新的有效備份，或選擇 {{label:Coach.Notebook.Recovery.StartEmpty}}。兩項動作都會將受損檔案保留為獨立複本。

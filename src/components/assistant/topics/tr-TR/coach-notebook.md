@@ -1,18 +1,19 @@
 ---
 id: coach-notebook
 title: Antrenör: defteriniz
-summary: Kendi satranç ilkelerinizi, konum derslerinizi ve çalışma notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: 6a6c0ad25072eb30
+summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
+source: 854d6bd700002f58
 ---
 
-Kendi satranç ilkelerinizi, konum derslerinizi ve çalışma notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
+Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
 
-Defterde sayaçlı üç sekme vardır:
-- {{label:Coach.Notebook.Tab.Principles}}: uygulamak istediğiniz kurallar ve alışkanlıklar. {{label:Coach.Notebook.Focus.Heading}} altında en üstte görünmeleri için en fazla beş ilkeyi odağa alın. Studio yaklaşık üç ilke önerir; bir ilkeyi arşivlemek onu odaktan çıkarır.
+Defterde sayaçlı dört sekme vardır:
+- {{label:Coach.Notebook.Tab.Principles}}: uygulamak istediğiniz kurallar ve alışkanlıklar. {{label:Coach.Notebook.Focus.Heading}} altında en üstte görünmeleri için en fazla beş ilkeyi odağa alın. Studio yaklaşık üç ilke önerir; bir ilkeyi arşivlemek onu odaktan çıkarır. Odaktaki ilkeler, kendilerini puanlayan en yeni on oyun notu üzerinden «değerlendirilen M oyunun N tanesinde uyuldu» bilgisini gösterir.
 - {{label:Coach.Notebook.Tab.Lessons}}: isteğe bağlı bir hamle dizisi ve notlar içeren kilit konumlar. Bu konumu ve devam yolunu yeni bir analiz sekmesinde açmak için ders kartındaki {{label:Coach.Notebook.Action.OpenInAnalysis}} düğmesine tıklayın.
 - {{label:Coach.Notebook.Tab.Notes}}: serbest çalışma notları, değerlendirmeler ve hatırlatmalar.
+- {{label:Coach.Notebook.Tab.GameNotes}}: oyunlarınıza dair sonuçlar, hamle çıkarımları, ilke puanlamaları ve hata dökümü.
 
-Yeni kayıt eklemek için {{label:Coach.Notebook.Action.New}} düğmesine veya düzenlemek için karttaki {{label:Coach.Notebook.Action.Edit}} düğmesine tıklayın:
+Yeni ilke, ders veya not eklemek için {{label:Coach.Notebook.Action.New}} düğmesine ya da düzenlemek için karttaki {{label:Coach.Notebook.Action.Edit}} düğmesine tıklayın:
 - Kartları grup başlıkları altında toplamak için isteğe bağlı bir grup etiketi girin; grupsuz kayıtlar önce gelir. Mevcut grup adları öneri olarak sunulur.
 - Notları hafif biçimlendirmeli düz metin olarak yazın: paragraflar, `-` ve `1.` listeleri, `**kalın**`, `*italik*` ve ters tırnak içinde satır içi kod.
 - Başlık, notlar, grup veya kaynağa göre süzmek için arama kutusunu kullanın.
@@ -20,7 +21,20 @@ Yeni kayıt eklemek için {{label:Coach.Notebook.Action.New}} düğmesine veya d
 
 Bir konumu doğrudan analiz tahtasından kaydetmek için üst çubukta {{label:Board.Action.More}} menüsünü açın ve {{label:Board.Action.SavePositionToNotebook}} seçeneğini seçin. Studio oyunu değiştirmeden seçili konumu, tahta yönünü, en fazla on sonraki hamleyi ve oyun başlıklarından bir kaynağı önceden doldurur.
 
+Oyunu değiştirmeden analiz tahtasından oyun notu yazın:
+- Açık oyunun notunu yazmak veya düzenlemek için {{label:Board.Action.More}} menüsünü açın ve {{label:Board.Action.GameNote}} seçeneğini seçin.
+- O hamle için önceden doldurulmuş bir çıkarım eklemek üzere {{label:Board.Analysis.Report}} panelindeki kilit bir anda {{label:Board.Analysis.Report.Note}} düğmesine tıklayın.
+- Bir ana yol hamlesine sağ tıklayın ve o hamle için çıkarım eklemek üzere {{label:Coach.Notebook.GameNote.AddTakeaway}} seçeneğini seçin. Yan varyant hamlelerinde bu öğe bulunmaz.
+- Bir {{label:Coach.Notebook.GameNote.ConclusionLabel}} yazın, ana yol hamleleri veya oyunun tamamı için bir hata türüyle {{label:Coach.Notebook.GameNote.TakeawaysLabel}} ekleyin ve odaktaki ilkelerinizi el ile {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}} veya {{label:Coach.Notebook.GameNote.NotRated}} olarak işaretleyin.
+- Studio arayüz dilinizde dört varsayılan hata türüyle başlar: {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} ve {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Kategori eklemek, yeniden adlandırmak, sıralamak veya kaldırmak için not penceresinde ya da dökümün yanında {{label:Coach.Notebook.GameNote.ManageCategories}} seçeneğini kullanın; yeniden adlandırma tüm sayıları korur, kaldırma ise çıkarım metnini koruyup yalnızca kategorisini temizler.
+- Bir oyun notu dosyaya veya veritabanı kaydına değil, oyunun hamlelerine bağlıdır. Aynı hamlelere sahip iki oyun tek bir notu paylaşır. Bir oyunun hamlelerini sonradan değiştirirseniz değişen oyun notsuz başlar ve eski not {{label:Coach.Notebook.Tab.GameNotes}} sekmesinde kalır.
+
+Notları gözden geçirmek ve örüntüleri görmek için {{label:Coach.Notebook.Tab.GameNotes}} sekmesini kullanın:
+- Oyuncu adları, sonuç ve çıkarım metnine göre arayın, notları düzenleyin veya silin ya da bir çıkarımın konumunu küçük bir tahtada gösterin.
+- Kaydedilen hamlelerin bir kopyasını (kendi açıklamalı oyununuzu değil) yeni bir analiz sekmesinde açmak için {{label:Common.OpenGame}} düğmesine tıklayın. Bu kopyayı doğrudan ilgili hamlede açmak için çıkarımdaki {{label:Coach.Notebook.Action.OpenInAnalysis}} düğmesine tıklayın.
+- {{label:Coach.Notebook.Tally.Title}}, {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} veya {{label:Coach.Notebook.Tally.WindowAll}} oyun notu genelinde kategoriye göre çıkarımları sayar ve sayıların yanında çubuklar çizer.
+
 Dışa aktarmak veya yedekleri görmek için {{label:Coach.Notebook.Menu.Label}} menüsünü açın:
-- Tüm etkin kayıtları ve arşivlenen kayıtların bulunduğu bir eki tek bir Markdown belgesine kaydetmek için {{label:Coach.Notebook.Menu.Export}} seçeneğini seçin.
-- Studio her gün ilk değişiklikten önce otomatik olarak günlük yedek alır ve en yeni yedi yedeği saklar. Menüde son yedeğin tarihi görünür.
+- Tüm etkin kayıtları, arşivlenen kayıtların bulunduğu bir eki ve oyun notlarınızı tek bir Markdown belgesine kaydetmek için {{label:Coach.Notebook.Menu.Export}} seçeneğini seçin.
+- Studio her gün ilk değişiklikten önce otomatik olarak günlük yedek alır ve en yeni yedi yedeği saklar. Oyun notları için defter biçimini yükseltmeden önce yedekler klasöründe ayrı bir yedek (`notebook-before-v2.db3`) de tutar. Menüde son yedeğin tarihi görünür.
 - Defter dosyası zarar görürse Studio dosyaya dokunmaz ve iki kurtarma seçeneği sunar: en yeni geçerli yedeği geri yüklemek veya {{label:Coach.Notebook.Recovery.StartEmpty}} seçmek. Her iki işlem de hasarlı dosyayı ayrı bir kopya olarak saklar.

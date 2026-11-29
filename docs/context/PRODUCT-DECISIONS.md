@@ -849,3 +849,21 @@ finding ids and date.
 - **Agent decisions inside that frame (not Felix's wording):** the board's hidden square description stays read-only for screen readers; Library and Database preview boards are unchanged; closing a tab with Ctrl+W also leaves the arrows on the board.
 - **Technical record:** `d-20261128-40` in `tasks/decisions.md`.
 - **Date:** 2026-11-28.
+
+## 2026-11-28 — Coach platform step 2b — game notes and the mistake tally
+
+- **Question:** After a game the player writes down what to take away from it. How should Studio keep a game's conclusion, its single moments with the kind of mistake each was, and whether the principles in focus were kept — without AI — and continue the tally of kinds of mistake the player keeps by hand?
+- **Choice:** A game note per game, written from the analysis board ("Game note…" in the board's More menu, "Note" on a key moment of the Review panel, "Add takeaway" in the menu of a mainline move): a conclusion, takeaways (move, kind of mistake, text) and a mark per principle in focus (kept, broken or not rated). The notebook keeps the notes; a fourth Notebook tab "Game notes" lists them, opens the game or a takeaway's position in a new analysis tab, and shows the tally of kinds of mistake for the last 10, the last 30 or all notes, drawn as bars with the numbers beside them. Each principle in focus shows how often it was kept in the newest ten rated games. The kinds of mistake start as own candidate move missed, opponent's candidate move missed, calculation error and evaluation error, and belong to the user from then on. Everything works by hand; nothing leaves the computer; the game itself never changes.
+- **Ruled out:** The Coach writing or proposing takeaways (step 4); measuring a principle from clocks or engine values; carrying a note over to a game whose moves were changed; opening the user's own annotated copy of the game from a note; writing the note into the game.
+- **Felix's reason (MANDATE items 1–8 from the plan, verbatim):**
+  1. His routine: "I first will go to my database, my games, and then I will upload the game there. And then I will enter some ideas myself without the engine and without an AI coach. … And then in the next run, still without AI, I will turn on the engine and analyze some of my thoughts to find out where I was correct and where I was wrong in my estimation."
+  2. Question 1 of 11, structured entries including the kind "game takeaway" with "a link to a game or position": "As you recommend."
+  3. The agent after reading his notes, inside the frame he accepted (agent's text, not Felix's): "**Your mistake categories become the Coach's.** You already count four types per game: own candidate missed, opponent's candidate missed, calculation error, evaluation error. The debrief should use exactly these and continue your tally automatically. Other users get a default set they can change."
+  4. The agent's notebook table, accepted with "structured entries" (agent's text): "Game takeaway | Your conclusion per game and the mistake tally | Opens the game at that move; trends are counted".
+  5. Question 5 of 11, the small current focus "checked after every game": "As you recommend."
+  6. Question 2 of 11, everything also works by hand without AI: "As you recommend."
+  7. "I just want to offer the platform to do this", not "preset how you should train".
+  8. Process: "decide everything that comes up on your own".
+- **Also binding:** the tally and the principle counts use the visual language of the Insights card (entry "Coach insights are shown as bars and marks, not as number tiles" above, Felix's words there).
+- **Agent decisions inside that frame (not Felix's wording):** D1–D8 of the plan as `d-20261129-02` to `d-20261129-09`, the legality split as `d-20261129-10`, the bundle ceiling as `d-20261129-01` and later raises in `tasks/decisions.md`; plan `tasks/plans/2026-11-28-coach-2b-game-notes.md`.
+- **Date:** 2026-11-28.

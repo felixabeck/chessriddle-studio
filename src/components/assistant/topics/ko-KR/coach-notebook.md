@@ -1,18 +1,19 @@
 ---
 id: coach-notebook
 title: 코치: 내 노트북
-summary: 일일 백업과 Markdown 내보내기를 지원하며 나만의 체스 원칙, 포지션 레슨, 학습 메모를 Studio에 정리합니다.
-source: 6a6c0ad25072eb30
+summary: 일일 백업과 Markdown 내보내기를 지원하며 나만의 체스 원칙, 포지션 레슨, 학습 메모, 실수 집계가 포함된 대국 노트를 Studio에 정리합니다.
+source: 854d6bd700002f58
 ---
 
-[[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})으로 전환하면 나만의 체스 원칙, 포지션 레슨, 학습 메모를 한곳에 보관할 수 있습니다. 노트북은 빈 상태로 시작하며 이 컴퓨터에만 저장되고 AI 연결 없이도 동작합니다.
+[[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})으로 전환하면 나만의 체스 원칙, 포지션 레슨, 학습 메모, 대국 노트를 한곳에 보관할 수 있습니다. 노트북은 빈 상태로 시작하며 이 컴퓨터에만 저장되고 AI 연결 없이도 동작합니다.
 
-노트북에는 개수가 표시되는 세 개의 탭이 있습니다:
-- {{label:Coach.Notebook.Tab.Principles}}: 대국에서 지키고 싶은 규칙과 습관입니다. 최대 다섯 개의 원칙을 집중 항목으로 지정하면 {{label:Coach.Notebook.Focus.Heading}} 아래 맨 위에 표시됩니다. Studio는 세 개 안팎을 권장하며, 원칙을 보관하면 집중에서 해제됩니다.
+노트북에는 개수가 표시되는 네 개의 탭이 있습니다:
+- {{label:Coach.Notebook.Tab.Principles}}: 대국에서 지키고 싶은 규칙과 습관입니다. 최대 다섯 개의 원칙을 집중 항목으로 지정하면 {{label:Coach.Notebook.Focus.Heading}} 아래 맨 위에 표시됩니다. Studio는 세 개 안팎을 권장하며, 원칙을 보관하면 집중에서 해제됩니다. 집중 원칙에는 이를 평가한 최근 대국 노트 최대 10건을 기준으로 «M판 중 N판 지킴»이 표시됩니다.
 - {{label:Coach.Notebook.Tab.Lessons}}: 선택적인 수순과 메모가 담긴 핵심 포지션입니다. 레슨 카드에서 {{label:Coach.Notebook.Action.OpenInAnalysis}}을 클릭하면 해당 포지션과 수순을 새 분석 탭에서 엽니다.
 - {{label:Coach.Notebook.Tab.Notes}}: 자유 형식의 학습 메모, 복기 소감, 알림 내용입니다.
+- {{label:Coach.Notebook.Tab.GameNotes}}: 대국 결론, 수별 교훈, 원칙 평가, 대국 실수 집계표입니다.
 
-새 항목을 만들려면 {{label:Coach.Notebook.Action.New}}를, 카드를 수정하려면 {{label:Coach.Notebook.Action.Edit}}를 클릭하세요:
+새 원칙, 레슨, 메모를 만들려면 {{label:Coach.Notebook.Action.New}}를, 카드를 수정하려면 카드의 {{label:Coach.Notebook.Action.Edit}}를 클릭하세요:
 - 선택 사항으로 그룹 이름을 지정하면 그룹 제목 아래에 카드가 정리되며, 그룹이 없는 항목이 먼저 표시됩니다. 기존 그룹 이름은 추천 목록으로 나타납니다.
 - 메모는 가벼운 서식이 포함된 일반 텍스트로 작성합니다: 문단, `-` 및 `1.` 목록, `**굵게**`, `*기울임꼴*`, 역따옴표로 감싼 인라인 코드.
 - 검색 상자로 제목, 메모, 그룹, 출처를 필터링하세요.
@@ -20,7 +21,20 @@ source: 6a6c0ad25072eb30
 
 분석 보드에서 바로 포지션을 저장하려면 상단 바에서 {{label:Board.Action.More}}를 열고 {{label:Board.Action.SavePositionToNotebook}}를 선택하세요. Studio가 대국을 변경하지 않고 선택한 포지션, 보드 방향, 이어지는 최대 열 수, 대국 헤더의 출처를 미리 채워 줍니다.
 
+대국을 변경하지 않고 분석 보드에서 대국 노트를 작성하세요:
+- {{label:Board.Action.More}}를 열고 {{label:Board.Action.GameNote}}를 선택해 열려 있는 대국의 노트를 작성하거나 수정합니다.
+- {{label:Board.Analysis.Report}} 패널의 주요 장면에서 {{label:Board.Analysis.Report.Note}}를 클릭해 해당 수에 대한 미리 채워진 교훈을 추가합니다.
+- 본선 수에서 마우스 오른쪽 버튼을 클릭하고 {{label:Coach.Notebook.GameNote.AddTakeaway}}를 선택해 그 수에 대한 교훈을 추가합니다. 곁가지 수에는 이 항목이 없습니다.
+- {{label:Coach.Notebook.GameNote.ConclusionLabel}}을 작성하고, 본선 수나 대국 전체에 대한 {{label:Coach.Notebook.GameNote.TakeawaysLabel}}을 실수 유형과 함께 추가한 뒤, 집중 원칙을 {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}}, {{label:Coach.Notebook.GameNote.NotRated}} 중 하나로 직접 표시하세요.
+- Studio는 인터페이스 언어로 네 가지 기본 실수 유형({{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}}, {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}})을 제공합니다. 노트 대화상자나 집계표 옆의 {{label:Coach.Notebook.GameNote.ManageCategories}}에서 범주를 추가, 이름 변경, 순서 변경, 삭제할 수 있습니다. 이름을 바꾸면 모든 집계가 유지되며, 삭제하면 교훈 텍스트는 남고 범주만 비워집니다.
+- 대국 노트는 파일이나 데이터베이스 위치가 아니라 대국의 수순에 연결됩니다. 수순이 완전히 같은 두 대국은 하나의 노트를 공유합니다. 나중에 대국의 수순을 바꾸면 바뀐 대국은 노트 없이 시작하고 기존 노트는 {{label:Coach.Notebook.Tab.GameNotes}}에 그대로 남습니다.
+
+{{label:Coach.Notebook.Tab.GameNotes}} 탭에서 노트를 복기하고 패턴을 확인하세요:
+- 대국자 이름, 결론, 교훈 내용으로 검색하고 노트를 수정·삭제하거나 작은 보드에서 교훈의 포지션을 펼쳐 볼 수 있습니다.
+- {{label:Common.OpenGame}}을 클릭하면 저장된 수순의 사본이 새 분석 탭에서 열립니다(사용자의 주석이 달린 원본 대국이 아닙니다). 교훈에서 {{label:Coach.Notebook.Action.OpenInAnalysis}}을 클릭하면 그 사본을 해당 수 위치에서 엽니다.
+- {{label:Coach.Notebook.Tally.Title}}는 {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}}, {{label:Coach.Notebook.Tally.WindowAll}} 대국 노트를 기준으로 범주별 교훈 수를 집계하고 숫자 옆에 막대를 그립니다.
+
 내보내기나 백업 확인은 {{label:Coach.Notebook.Menu.Label}} 메뉴를 여세요:
-- {{label:Coach.Notebook.Menu.Export}}를 선택하면 모든 활성 항목과 보관된 항목 부록이 담긴 하나의 Markdown 문서로 저장됩니다.
-- Studio는 매일 첫 변경 전에 자동으로 일일 백업을 저장하고 최신 일곱 개를 유지합니다. 메뉴에 최신 백업 날짜가 표시됩니다.
+- {{label:Coach.Notebook.Menu.Export}}를 선택하면 모든 활성 항목, 보관된 항목 부록, 대국 노트가 담긴 하나의 Markdown 문서로 저장됩니다.
+- Studio는 매일 첫 변경 전에 자동으로 일일 백업을 저장하고 최신 일곱 개를 유지합니다. 대국 노트를 위해 노트북 형식을 업그레이드하기 전에는 백업 폴더에 별도 백업(`notebook-before-v2.db3`)도 저장합니다. 메뉴에 최신 백업 날짜가 표시됩니다.
 - 노트북 파일이 손상된 경우 Studio는 파일을 건드리지 않고, 가장 최근의 정상 백업을 복원하거나 {{label:Coach.Notebook.Recovery.StartEmpty}}를 선택하는 두 가지 복구 작업을 제공합니다. 두 작업 모두 손상된 파일을 별도 사본으로 보존합니다.

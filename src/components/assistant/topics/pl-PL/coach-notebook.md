@@ -1,18 +1,19 @@
 ---
 id: coach-notebook
 title: Trener: Twój notatnik
-summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją i notatki z nauki w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: 6a6c0ad25072eb30
+summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
+source: 854d6bd700002f58
 ---
 
-Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne i notatki z nauki. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
+Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
 
-Notatnik ma trzy karty z licznikami:
-- {{label:Coach.Notebook.Tab.Principles}}: reguły i nawyki, którymi chcesz się kierować. Wyróżnij do pięciu zasad w priorytecie, aby pojawiały się najpierw w sekcji {{label:Coach.Notebook.Focus.Heading}}. Studio zaleca około trzech; zarchiwizowanie zasady usuwa ją z priorytetu.
+Notatnik ma cztery karty z licznikami:
+- {{label:Coach.Notebook.Tab.Principles}}: reguły i nawyki, którymi chcesz się kierować. Wyróżnij do pięciu zasad w priorytecie, aby pojawiały się najpierw w sekcji {{label:Coach.Notebook.Focus.Heading}}. Studio zaleca około trzech; zarchiwizowanie zasady usuwa ją z priorytetu. Zasady w priorytecie pokazują „zachowano w N z M ocenionych partii” w dziesięciu najnowszych notatkach z partii, które je oceniają.
 - {{label:Coach.Notebook.Tab.Lessons}}: kluczowe pozycje z opcjonalnym wariantem posunięć i notatkami. Kliknij {{label:Coach.Notebook.Action.OpenInAnalysis}} na karcie lekcji, aby otworzyć tę pozycję wraz z linią w nowej karcie analizy.
 - {{label:Coach.Notebook.Tab.Notes}}: swobodne notatki z nauki, przemyślenia i przypomnienia.
+- {{label:Coach.Notebook.Tab.GameNotes}}: podsumowania partii, wnioski do posunięć, oceny zasad oraz zliczanie błędów z Twoich partii.
 
-Kliknij {{label:Coach.Notebook.Action.New}}, aby dodać wpis, lub {{label:Coach.Notebook.Action.Edit}} na karcie, aby go zmienić:
+Kliknij {{label:Coach.Notebook.Action.New}}, aby dodać zasadę, lekcję lub notatkę, albo {{label:Coach.Notebook.Action.Edit}} na karcie, aby ją zmienić:
 - Dodaj opcjonalną nazwę grupy, aby uporządkować karty pod nagłówkami grup (wpisy bez grupy są wyświetlane najpierw). Istniejące nazwy grup pojawiają się jako podpowiedzi.
 - Pisz notatki zwykłym tekstem z lekkim formatowaniem: akapity, listy `-` i `1.`, `**pogrubienie**`, `*kursywa*` oraz kod w linii w grawisach.
 - Użyj pola wyszukiwania, aby filtrować po tytule, notatkach, grupie lub źródle.
@@ -20,7 +21,20 @@ Kliknij {{label:Coach.Notebook.Action.New}}, aby dodać wpis, lub {{label:Coach.
 
 Aby zapisać pozycję bezpośrednio z szachownicy analizy, otwórz {{label:Board.Action.More}} na górnym pasku i wybierz {{label:Board.Action.SavePositionToNotebook}}. Studio wstępnie wypełni wybraną pozycję, orientację szachownicy, do dziesięciu kolejnych posunięć oraz źródło z nagłówków partii bez jej modyfikowania.
 
+Zapisuj notatkę z partii na szachownicy analizy bez zmieniania samej partii:
+- Otwórz {{label:Board.Action.More}} i wybierz {{label:Board.Action.GameNote}}, aby napisać lub zmienić notatkę do otwartej partii.
+- Kliknij {{label:Board.Analysis.Report.Note}} przy kluczowym momencie w panelu {{label:Board.Analysis.Report}}, aby dodać wstępnie wypełniony wniosek do tego posunięcia.
+- Kliknij prawym przyciskiem posunięcie w linii głównej i wybierz {{label:Coach.Notebook.GameNote.AddTakeaway}}, aby dodać wniosek do tego posunięcia. Posunięcia w wariantach pobocznych nie mają tej pozycji.
+- Napisz {{label:Coach.Notebook.GameNote.ConclusionLabel}}, dodaj {{label:Coach.Notebook.GameNote.TakeawaysLabel}} dla posunięć linii głównej lub całej partii wraz z rodzajem błędu i ręcznie oznacz zasady w priorytecie jako {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}} lub {{label:Coach.Notebook.GameNote.NotRated}}.
+- Studio zaczyna z czterema domyślnymi rodzajami błędów w języku interfejsu: {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} oraz {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Wybierz {{label:Coach.Notebook.GameNote.ManageCategories}} w oknie notatki lub obok zestawienia, aby dodawać, zmieniać nazwy, zmieniać kolejność lub usuwać kategorie; zmiana nazwy zachowuje wszystkie liczby, a usunięcie zachowuje treść wniosku i czyści jego kategorię.
+- Notatka z partii jest przypisana do posunięć partii, a nie do pliku czy miejsca w bazie danych. Dwie partie o tych samych posunięciach dzielą jedną notatkę. Jeśli później zmienisz posunięcia partii, zmieniona partia zaczyna bez notatki, a stara notatka zostaje na karcie {{label:Coach.Notebook.Tab.GameNotes}}.
+
+Korzystaj z karty {{label:Coach.Notebook.Tab.GameNotes}}, aby przeglądać notatki i wyłapywać powtarzające się błędy:
+- Szukaj po nazwiskach graczy, podsumowaniu i treści wniosków, edytuj lub usuwaj notatki albo pokaż pozycję wniosku na małej szachownicy.
+- Kliknij {{label:Common.OpenGame}}, aby otworzyć kopię zapisanych posunięć w nowej karcie analizy (nie własną partię z komentarzami). Kliknij {{label:Coach.Notebook.Action.OpenInAnalysis}} przy wniosku, aby otworzyć tę kopię dokładnie przy jego posunięciu.
+- {{label:Coach.Notebook.Tally.Title}} zlicza wnioski według kategorii dla {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} lub {{label:Coach.Notebook.Tally.WindowAll}} notatek z partii i rysuje paski obok liczb.
+
 Otwórz menu {{label:Coach.Notebook.Menu.Label}}, aby eksportować lub sprawdzić kopie zapasowe:
-- Wybierz {{label:Coach.Notebook.Menu.Export}}, aby zapisać jeden plik Markdown ze wszystkimi aktywnymi wpisami oraz dodatkiem ze wpisami zarchiwizowanymi.
-- Studio automatycznie tworzy codzienną kopię zapasową przed pierwszą zmianą danego dnia i zachowuje siedem najnowszych kopii. Menu pokazuje datę najnowszej kopii.
+- Wybierz {{label:Coach.Notebook.Menu.Export}}, aby zapisać jeden plik Markdown ze wszystkimi aktywnymi wpisami, dodatkiem ze wpisami zarchiwizowanymi oraz notatkami z partii.
+- Studio automatycznie tworzy codzienną kopię zapasową przed pierwszą zmianą danego dnia i zachowuje siedem najnowszych kopii. Przed uaktualnieniem formatu notatnika pod notatki z partii Studio zapisuje też osobną kopię (`notebook-before-v2.db3`) w folderze kopii zapasowych. Menu pokazuje datę najnowszej kopii.
 - Jeśli plik notatnika zostanie uszkodzony, Studio pozostawia go nietkniętym i oferuje dwie akcje odzyskiwania: przywrócenie najnowszej poprawnej kopii zapasowej albo {{label:Coach.Notebook.Recovery.StartEmpty}}. Obie akcje zachowują uszkodzony plik jako osobną kopię.

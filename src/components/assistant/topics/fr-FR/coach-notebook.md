@@ -1,18 +1,19 @@
 ---
 id: coach-notebook
 title: Coach : votre carnet
-summary: Conservez vos principes d'échecs, vos leçons liées à une position et vos notes d'étude dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: 6a6c0ad25072eb30
+summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
+source: 854d6bd700002f58
 ---
 
-Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position et notes d'étude. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
+Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
 
-Le carnet comporte trois onglets avec compteurs :
-- {{label:Coach.Notebook.Tab.Principles}} : les règles et habitudes que vous souhaitez appliquer. Mettez jusqu'à cinq principes en priorité pour qu'ils s'affichent en premier sous {{label:Coach.Notebook.Focus.Heading}}. Studio en recommande environ trois ; archiver un principe le retire de la priorité.
+Le carnet comporte quatre onglets avec compteurs :
+- {{label:Coach.Notebook.Tab.Principles}} : les règles et habitudes que vous souhaitez appliquer. Mettez jusqu'à cinq principes en priorité pour qu'ils s'affichent en premier sous {{label:Coach.Notebook.Focus.Heading}}. Studio en recommande environ trois ; archiver un principe le retire de la priorité. Les principes en priorité indiquent « respecté dans N sur M parties évaluées » sur les dix dernières notes de partie qui les évaluent.
 - {{label:Coach.Notebook.Tab.Lessons}} : des positions clés avec une suite de coups facultative et des notes. Cliquez sur {{label:Coach.Notebook.Action.OpenInAnalysis}} sur une carte de leçon pour ouvrir cette position et sa variante dans un nouvel onglet d'analyse.
 - {{label:Coach.Notebook.Tab.Notes}} : notes d'étude libres, réflexions et rappels.
+- {{label:Coach.Notebook.Tab.GameNotes}} : conclusions, enseignements par coup, évaluations de principes et décompte des erreurs sur vos parties.
 
-Cliquez sur {{label:Coach.Notebook.Action.New}} pour créer une entrée, ou sur {{label:Coach.Notebook.Action.Edit}} sur une carte pour la modifier :
+Cliquez sur {{label:Coach.Notebook.Action.New}} pour créer un principe, une leçon ou une note, ou sur {{label:Coach.Notebook.Action.Edit}} sur une carte pour la modifier :
 - Ajoutez un libellé de groupe facultatif pour classer les cartes sous des titres de groupe, les entrées sans groupe apparaissant en premier. Les groupes existants sont proposés en suggestion.
 - Rédigez vos notes en texte brut avec une mise en forme légère : paragraphes, listes `-` et `1.`, `**gras**`, `*italique*` et code en ligne entre accents graves.
 - Utilisez le champ de recherche pour filtrer par titre, notes, groupe ou source.
@@ -20,7 +21,20 @@ Cliquez sur {{label:Coach.Notebook.Action.New}} pour créer une entrée, ou sur 
 
 Pour enregistrer une position directement depuis un échiquier d'analyse, ouvrez {{label:Board.Action.More}} dans la barre supérieure et choisissez {{label:Board.Action.SavePositionToNotebook}}. Studio préremplit la position sélectionnée, l'orientation de l'échiquier, jusqu'à dix coups suivants et une source issue des en-têtes de la partie sans modifier celle-ci.
 
+Rédigez une note de partie depuis un échiquier d'analyse sans modifier la partie :
+- Ouvrez {{label:Board.Action.More}} et choisissez {{label:Board.Action.GameNote}} pour écrire ou modifier la note de la partie ouverte.
+- Cliquez sur {{label:Board.Analysis.Report.Note}} sur un moment clé du panneau {{label:Board.Analysis.Report}} pour ajouter un enseignement prérempli pour ce coup.
+- Faites un clic droit sur un coup de la ligne principale et choisissez {{label:Coach.Notebook.GameNote.AddTakeaway}} pour ajouter un enseignement sur ce coup. Les coups de variante n'ont pas cette option.
+- Rédigez un {{label:Coach.Notebook.GameNote.ConclusionLabel}}, ajoutez des {{label:Coach.Notebook.GameNote.TakeawaysLabel}} pour des coups de la ligne principale ou l'ensemble de la partie avec un type d'erreur, et notez vos principes en priorité à la main comme {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}} ou {{label:Coach.Notebook.GameNote.NotRated}}.
+- Studio démarre avec quatre types d'erreurs par défaut dans votre langue d'interface : {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} et {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Choisissez {{label:Coach.Notebook.GameNote.ManageCategories}} dans la fenêtre de note ou à côté du décompte pour ajouter, renommer, réordonner ou supprimer des catégories ; le renommage conserve tous les compteurs, tandis que la suppression conserve le texte de l'enseignement et efface sa catégorie.
+- Une note de partie est liée aux coups de la partie, et non à un fichier ou à un emplacement de base de données. Deux parties ayant les mêmes coups partagent une seule note. Si vous modifiez les coups d'une partie par la suite, la partie modifiée repart sans note et l'ancienne note reste dans {{label:Coach.Notebook.Tab.GameNotes}}.
+
+Utilisez l'onglet {{label:Coach.Notebook.Tab.GameNotes}} pour relire vos notes et repérer des tendances :
+- Recherchez par noms de joueurs, conclusion et texte des enseignements, modifiez ou supprimez des notes, ou affichez la position d'un enseignement sur un petit échiquier.
+- Cliquez sur {{label:Common.OpenGame}} pour ouvrir une copie des coups enregistrés dans un nouvel onglet d'analyse (et non votre propre partie annotée). Cliquez sur {{label:Coach.Notebook.Action.OpenInAnalysis}} sur un enseignement pour ouvrir cette copie directement à son coup.
+- {{label:Coach.Notebook.Tally.Title}} compte les enseignements par catégorie sur {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} ou {{label:Coach.Notebook.Tally.WindowAll}} notes de partie et trace des barres à côté des nombres.
+
 Ouvrez le menu {{label:Coach.Notebook.Menu.Label}} pour exporter ou vérifier les sauvegardes :
-- Choisissez {{label:Coach.Notebook.Menu.Export}} pour enregistrer un document Markdown contenant toutes les entrées actives et une annexe des entrées archivées.
-- Studio crée automatiquement une sauvegarde quotidienne avant votre première modification du jour et conserve les sept plus récentes. Le menu indique la date de la dernière sauvegarde.
+- Choisissez {{label:Coach.Notebook.Menu.Export}} pour enregistrer un document Markdown contenant toutes les entrées actives, une annexe des entrées archivées et vos notes de partie.
+- Studio crée automatiquement une sauvegarde quotidienne avant votre première modification du jour et conserve les sept plus récentes. Avant la mise à niveau du format du carnet pour les notes de partie, Studio conserve également une sauvegarde séparée (`notebook-before-v2.db3`) dans le dossier des sauvegardes. Le menu indique la date de la dernière sauvegarde.
 - Si le fichier du carnet est endommagé, Studio le laisse intact et propose deux actions de récupération : restaurer la sauvegarde valide la plus récente ou choisir {{label:Coach.Notebook.Recovery.StartEmpty}}. Les deux actions conservent le fichier endommagé dans une copie séparée.

@@ -1,17 +1,18 @@
 ---
 id: coach-notebook
 title: Coach: your notebook
-summary: Keep your own chess principles, position lessons, and study notes in Studio, with daily backups and Markdown export.
+summary: Keep your own chess principles, position lessons, study notes, and game notes with a mistake tally in Studio, with daily backups and Markdown export.
 ---
 
-Open [[page:coach]] ({{label:SideBar.Coach}}) and switch to [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) to keep your own chess principles, position lessons, and study notes in one place. The notebook starts empty, stays on this computer, and works without an AI connection.
+Open [[page:coach]] ({{label:SideBar.Coach}}) and switch to [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) to keep your own chess principles, position lessons, study notes, and game notes in one place. The notebook starts empty, stays on this computer, and works without an AI connection.
 
-The notebook has three tabs with counts:
-- {{label:Coach.Notebook.Tab.Principles}}: rules and habits you want to play by. Put up to five principles in focus so they appear first under {{label:Coach.Notebook.Focus.Heading}}. Studio recommends around three; archiving a principle removes it from focus.
+The notebook has four tabs with counts:
+- {{label:Coach.Notebook.Tab.Principles}}: rules and habits you want to play by. Put up to five principles in focus so they appear first under {{label:Coach.Notebook.Focus.Heading}}. Studio recommends around three; archiving a principle removes it from focus. Principles in focus show "kept in N of M rated games" across the newest ten game notes that rate them.
 - {{label:Coach.Notebook.Tab.Lessons}}: key positions with an optional move line and notes. Click {{label:Coach.Notebook.Action.OpenInAnalysis}} on a lesson card to open that position and its line in a new analysis tab.
 - {{label:Coach.Notebook.Tab.Notes}}: free-form study notes, reflections, and reminders.
+- {{label:Coach.Notebook.Tab.GameNotes}}: conclusions, move takeaways, principle ratings, and a mistake tally for your games.
 
-Click {{label:Coach.Notebook.Action.New}} to create an entry, or {{label:Coach.Notebook.Action.Edit}} on a card to change it:
+Click {{label:Coach.Notebook.Action.New}} to create a principle, lesson, or note, or {{label:Coach.Notebook.Action.Edit}} on a card to change it:
 - Add an optional group label to organize cards under group headings, with ungrouped entries first. Existing group labels appear as suggestions.
 - Write notes in plain text with light markup: paragraphs, `-` and `1.` lists, `**bold**`, `*italic*`, and inline code in backticks.
 - Use the search box to filter by title, notes, group, or source.
@@ -19,7 +20,20 @@ Click {{label:Coach.Notebook.Action.New}} to create an entry, or {{label:Coach.N
 
 To save a position from an analysis board, open {{label:Board.Action.More}} in the top bar and choose {{label:Board.Action.SavePositionToNotebook}}. Studio prefills the selected position, board orientation, up to ten following moves, and a source from the game headers without changing the game.
 
+Write a game note from an analysis board without changing the game:
+- Open {{label:Board.Action.More}} and choose {{label:Board.Action.GameNote}} to write or edit the note for the open game.
+- Click {{label:Board.Analysis.Report.Note}} on a key moment in the {{label:Board.Analysis.Report}} panel to add a prefilled takeaway for that move.
+- Right-click a mainline move and choose {{label:Coach.Notebook.GameNote.AddTakeaway}} to add a takeaway for that move. Side-line moves do not have this item.
+- Write a {{label:Coach.Notebook.GameNote.ConclusionLabel}}, add {{label:Coach.Notebook.GameNote.TakeawaysLabel}} for mainline moves or the whole game with a kind of mistake, and mark your principles in focus by hand as {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}}, or {{label:Coach.Notebook.GameNote.NotRated}}.
+- Studio starts with four default kinds of mistake in your interface language: {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}}, and {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Choose {{label:Coach.Notebook.GameNote.ManageCategories}} in the note dialog or beside the tally to add, rename, reorder, or remove categories; renaming keeps all counts, while removing keeps the takeaway text and clears its category.
+- A game note belongs to the game's moves, not to a file or database slot. Two games with the same moves share one note. If you change a game's moves later, the changed game starts without a note and the old note stays in {{label:Coach.Notebook.Tab.GameNotes}}.
+
+Use the {{label:Coach.Notebook.Tab.GameNotes}} tab to review notes and spot patterns:
+- Search by player names, conclusion, and takeaway text, edit or delete notes, or show a takeaway's position on a small board.
+- Click {{label:Common.OpenGame}} to open a copy of the stored moves in a new analysis tab (not your own annotated game). Click {{label:Coach.Notebook.Action.OpenInAnalysis}} on a takeaway to open that copy at its move.
+- {{label:Coach.Notebook.Tally.Title}} counts takeaways by category across {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}}, or {{label:Coach.Notebook.Tally.WindowAll}} game notes and draws bars beside the numbers.
+
 Open the {{label:Coach.Notebook.Menu.Label}} menu to export or check backups:
-- Choose {{label:Coach.Notebook.Menu.Export}} to save one Markdown document with all active entries and an appendix of archived entries.
-- Studio saves a daily backup before your first change each day and keeps the seven newest backups. The menu shows the date of the latest backup.
+- Choose {{label:Coach.Notebook.Menu.Export}} to save one Markdown document with all active entries, an appendix of archived entries, and your game notes.
+- Studio saves a daily backup before your first change each day and keeps the seven newest backups. Before upgrading the notebook format for game notes, Studio also saves a separate backup (`notebook-before-v2.db3`) in the backups folder. The menu shows the date of the latest backup.
 - If the notebook file is ever damaged, Studio leaves it untouched and offers two recovery actions: restore the newest valid backup, or choose {{label:Coach.Notebook.Recovery.StartEmpty}}. Both actions keep the damaged file as a separate copy.

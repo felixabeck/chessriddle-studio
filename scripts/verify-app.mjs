@@ -8869,6 +8869,22 @@ export const COACH_NOTEBOOK_LESSON = {
   line: "2... Nc6 3. Bc4 Bc5",
 };
 
+export const COACH_NOTEBOOK_GAME_NOTE = {
+  conclusion: "Developed quickly, then missed a central tactic.",
+  takeaways: [
+    {
+      moveLabel: "1. e4",
+      category: "Calculation error",
+      text: "Check opponent tactical replies before pushing in the center.",
+    },
+    {
+      moveLabel: "2. Nf3",
+      category: "Evaluation error",
+      text: "Evaluate the resulting pawn structure before committing the knight.",
+    },
+  ],
+};
+
 const STANDARD_START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 export function assertCoachNotebookLessonDefaults({ positionFen, hasBoardPreview }) {
@@ -8927,6 +8943,169 @@ export function evaluateCoachNotebookPersistedView({
   ) {
     throw new Error(`saved lesson card missing formatted move line: ${String(lessonLineText)}`);
   }
+}
+
+export function evaluateCoachNotebookGameNotesView({
+  tabText,
+  cards,
+  tallyColumns,
+  tallyTotalValues,
+  tallyTotalBars,
+  tallyGameRows,
+}) {
+  if (typeof tabText !== "string" || !tabText.includes("1")) {
+    throw new Error(`game notes tab missing count 1: ${String(tabText)}`);
+  }
+  const expected = COACH_NOTEBOOK_GAME_NOTE;
+  const matchingCard = Array.isArray(cards)
+    ? cards.find((card) => typeof card === "string" && card.includes(expected.conclusion))
+    : null;
+  if (!matchingCard) {
+    throw new Error(`game notes tab missing saved game note conclusion: ${JSON.stringify(cards)}`);
+  }
+  for (const takeaway of expected.takeaways) {
+    if (
+      !matchingCard.includes(takeaway.moveLabel) ||
+      !matchingCard.includes(takeaway.category) ||
+      !matchingCard.includes(takeaway.text)
+    ) {
+      throw new Error(
+        `saved game note card missing takeaway (${takeaway.moveLabel}, ${takeaway.category}): ${matchingCard}`,
+      );
+    }
+  }
+  if (!Array.isArray(tallyColumns) || tallyColumns.length === 0) {
+    throw new Error(`mistake tally missing category columns: ${JSON.stringify(tallyColumns)}`);
+  }
+  const categoryIndices = expected.takeaways.map((takeaway) => {
+    const idx = tallyColumns.indexOf(takeaway.category);
+    if (idx === -1) {
+      throw new Error(
+        `mistake tally missing category column "${takeaway.category}": ${JSON.stringify(tallyColumns)}`,
+      );
+    }
+    return { category: takeaway.category, idx };
+  });
+  for (const { category, idx } of categoryIndices) {
+    if (tallyTotalValues?.[idx] !== "1") {
+      throw new Error(
+        `mistake tally total for "${category}" expected "1", got ${String(tallyTotalValues?.[idx])}`,
+      );
+    }
+    if (!tallyTotalBars?.[idx]) {
+      throw new Error(`mistake tally total bar for "${category}" is missing`);
+    }
+  }
+  if (!Array.isArray(tallyGameRows) || tallyGameRows.length === 0) {
+    throw new Error("mistake tally missing per-game row");
+  }
+  const matchingRow = tallyGameRows.find((row) =>
+    categoryIndices.every(
+      ({ idx }) => row?.cellValues?.[idx] === "1" && Boolean(row?.cellBars?.[idx]),
+    ),
+  );
+  if (!matchingRow) {
+    throw new Error(
+      `mistake tally missing game row with count 1 and bar in both categories: ${JSON.stringify(tallyGameRows)}`,
+    );
+  }
+}
+
+async function selectMantineOption(session, inputSelector, optionLabel, label) {
+  const inputPoint = await reachableStableCoordinates(
+    session,
+    `${label} input`,
+    `document.querySelector(${JSON.stringify(inputSelector)})`,
+  );
+  await clickAt(session, inputPoint.x, inputPoint.y);
+
+  const visibleOptionExpr = `
+    (() => {
+      const input = document.querySelector(${JSON.stringify(inputSelector)});
+      const listboxId = input?.getAttribute('aria-controls');
+      const root = (listboxId && document.getElementById(listboxId)) || document;
+      return [...root.querySelectorAll('[role="option"]')].find(node => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 &&
+          getComputedStyle(node).visibility !== 'hidden' &&
+          node.textContent.trim() === ${JSON.stringify(optionLabel)};
+      });
+    })()
+  `;
+  const optionPoint = await reachableStableCoordinates(
+    session,
+    `${label} option "${optionLabel}"`,
+    visibleOptionExpr,
+  );
+  await clickAt(session, optionPoint.x, optionPoint.y);
+
+  await waitFor(`${label} selected "${optionLabel}"`, () =>
+    session.execute(`
+      const input = document.querySelector(${JSON.stringify(inputSelector)});
+      const openOption = ${visibleOptionExpr};
+      return input?.value === ${JSON.stringify(optionLabel)} && !openOption;
+    `),
+  );
+}
+
+async function verifyCoachNotebookGameNotesTab(session) {
+  const gameNotesTab = await reachableStableCoordinates(
+    session,
+    "Notebook Game notes tab",
+    "document.querySelector('[data-testid=\"notebook-tab-gameNote\"]')",
+  );
+  await clickAt(session, gameNotesTab.x, gameNotesTab.y);
+  await waitFor("Game notes tab and mistake tally settled", () =>
+    session.execute(`
+      return !document.querySelector('[data-testid="notebook-loading"]') &&
+        !document.querySelector('[data-testid="mistake-tally-loading"]') &&
+        !!document.querySelector('[data-testid="notebook-game-notes-list"]') &&
+        !!document.querySelector('[data-testid="mistake-tally-table"]')
+    `),
+  );
+  const gameNotesObservation = await session.execute(`
+    const table = document.querySelector('[data-testid="mistake-tally-table"]');
+    const tallyColumns = table
+      ? [...table.querySelectorAll('thead th[data-testid^="tally-col-"]')].map(th => th.textContent.trim())
+      : [];
+    const totalRow = table?.querySelector('tr[data-testid="tally-row-total"]');
+    const totalMeters = totalRow
+      ? [...totalRow.querySelectorAll('[data-testid^="tally-sum-"]')]
+      : [];
+    const tallyTotalValues = totalMeters.map(el => el.textContent.trim());
+    const tallyTotalBars = totalMeters.map(el => !!el.querySelector('[data-bar-fill]'));
+    const gameRowEls = table
+      ? [...table.querySelectorAll('tbody tr[data-testid^="tally-row-"]:not([data-testid="tally-row-total"])')]
+      : [];
+    const tallyGameRows = gameRowEls.map(row => {
+      const cells = [...row.querySelectorAll('[data-testid^="tally-cell-"]')];
+      return {
+        cellValues: cells.map(el => el.textContent.trim()),
+        cellBars: cells.map(el => !!el.querySelector('[data-bar-fill]')),
+      };
+    });
+    return {
+      tabText: document.querySelector('[data-testid="notebook-tab-gameNote"]')?.innerText ?? "",
+      cards: [...document.querySelectorAll('[data-testid^="game-note-card-"]')].map(card => card.innerText),
+      tallyColumns,
+      tallyTotalValues,
+      tallyTotalBars,
+      tallyGameRows,
+    };
+  `);
+  evaluateCoachNotebookGameNotesView(gameNotesObservation);
+}
+
+async function openBoardMoreMenu(session) {
+  const moreButton = await reachableStableCoordinates(
+    session,
+    "Board More actions",
+    "document.querySelector('button[aria-label=\"More actions\"]')",
+  );
+  await clickAt(session, moreButton.x, moreButton.y);
+  await waitFor("board More menu", () =>
+    session.execute("return document.querySelector('[role=\"menu\"]') !== null"),
+  );
 }
 
 async function openCoachNotebookSection(session) {
@@ -9049,15 +9228,7 @@ async function verifyCoachNotebook() {
           await clickBoardMove(session, uci, index + 1);
         }
 
-        const moreButton = await reachableStableCoordinates(
-          session,
-          "Board More actions",
-          "document.querySelector('button[aria-label=\"More actions\"]')",
-        );
-        await clickAt(session, moreButton.x, moreButton.y);
-        await waitFor("board More menu", () =>
-          session.execute("return document.querySelector('[role=\"menu\"]') !== null"),
-        );
+        await openBoardMoreMenu(session);
 
         const savePositionItem = await reachableStableCoordinates(
           session,
@@ -9118,6 +9289,86 @@ async function verifyCoachNotebook() {
               !!document.querySelector('[data-testid="notebook-saved-open-link"]')
           `),
         );
+      },
+    );
+
+    const savedGameNote = await assertion(
+      "CN8 analysis board saves a game note with conclusion and two categorized takeaways from More -> Game note",
+      async () => {
+        if (!savedLesson) throw new Error("CN3 lesson was not saved");
+        await openBoardMoreMenu(session);
+
+        const gameNoteItem = await reachableStableCoordinates(
+          session,
+          "Game note menu item",
+          `[...document.querySelectorAll('[role="menuitem"]')].find(node => !node.disabled && node.getAttribute("aria-disabled") !== "true" && node.textContent.includes("Game note"))`,
+        );
+        await clickAt(session, gameNoteItem.x, gameNoteItem.y);
+        await waitFor("game note dialog ready", () =>
+          session.execute(`
+            return !!document.querySelector('[data-testid="game-note-dialog"]') &&
+              !!document.querySelector('[data-testid="game-note-conclusion"]') &&
+              !!document.querySelector('[data-testid="game-note-add-takeaway"]')
+          `),
+        );
+        await waitForDialogShown(session, "game note dialog");
+
+        await fillInput(
+          session,
+          '[data-testid="game-note-conclusion"]',
+          COACH_NOTEBOOK_GAME_NOTE.conclusion,
+        );
+
+        for (const [index, takeaway] of COACH_NOTEBOOK_GAME_NOTE.takeaways.entries()) {
+          const addTakeawayButton = await reachableStableCoordinates(
+            session,
+            `Add takeaway button (${index})`,
+            "document.querySelector('[data-testid=\"game-note-add-takeaway\"]')",
+          );
+          await clickAt(session, addTakeawayButton.x, addTakeawayButton.y);
+          await waitFor(`takeaway row ${index}`, () =>
+            session.execute(
+              `return !!document.querySelector('[data-testid="game-note-takeaway-${index}"]')`,
+            ),
+          );
+
+          await selectMantineOption(
+            session,
+            `[data-testid="game-note-takeaway-move-${index}"]`,
+            takeaway.moveLabel,
+            `Takeaway ${index} move`,
+          );
+          await selectMantineOption(
+            session,
+            `[data-testid="game-note-takeaway-category-${index}"]`,
+            takeaway.category,
+            `Takeaway ${index} category`,
+          );
+          await fillInput(
+            session,
+            `[data-testid="game-note-takeaway-text-${index}"]`,
+            takeaway.text,
+          );
+        }
+
+        const saveGameNoteButton = await reachableStableCoordinates(
+          session,
+          "Save game note button",
+          "document.querySelector('[data-testid=\"game-note-save\"]')",
+        );
+        await clickAt(session, saveGameNoteButton.x, saveGameNoteButton.y);
+        await waitFor("game note dialog closed", () =>
+          session.execute("return !document.querySelector('[data-testid=\"game-note-dialog\"]')"),
+        );
+      },
+    );
+
+    await assertion(
+      "CN9 Coach page Notebook Game notes shows the saved game note and mistake tally counts",
+      async () => {
+        if (!savedGameNote) throw new Error("CN8 game note was not saved");
+        await openCoachNotebookSection(session);
+        await verifyCoachNotebookGameNotesTab(session);
       },
     );
 
@@ -9187,6 +9438,15 @@ async function verifyCoachNotebook() {
           ...principlesObservation,
           ...lessonsObservation,
         });
+      },
+    );
+
+    await assertion(
+      "CN10 after restart, Notebook Game notes still shows the saved game note and mistake tally counts",
+      async () => {
+        if (!verifiedAfterRestart) throw new Error("CN5 post-restart verification did not finish");
+        if (!savedGameNote) throw new Error("CN8 game note was not saved");
+        await verifyCoachNotebookGameNotesTab(session);
       },
     );
 

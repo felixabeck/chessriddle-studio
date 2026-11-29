@@ -1,18 +1,19 @@
 ---
 id: coach-notebook
 title: Treinador: o seu caderno
-summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição e notas de estudo no Studio, com cópias de segurança diárias e exportação em Markdown.
-source: 6a6c0ad25072eb30
+summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição, notas de estudo e notas de partida com contagem de erros no Studio, com cópias de segurança diárias e exportação em Markdown.
+source: 854d6bd700002f58
 ---
 
-Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição e notas de estudo. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA.
+Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição, notas de estudo e notas de partida. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA.
 
-O caderno tem três separadores com contadores:
-- {{label:Coach.Notebook.Tab.Principles}}: regras e hábitos pelos quais quer jogar. Coloque até cinco princípios em foco para aparecerem primeiro em {{label:Coach.Notebook.Focus.Heading}}. O Studio recomenda cerca de três; arquivar um princípio retira-o do foco.
+O caderno tem quatro separadores com contadores:
+- {{label:Coach.Notebook.Tab.Principles}}: regras e hábitos pelos quais quer jogar. Coloque até cinco princípios em foco para aparecerem primeiro em {{label:Coach.Notebook.Focus.Heading}}. O Studio recomenda cerca de três; arquivar um princípio retira-o do foco. Os princípios em foco mostram «mantido em N de M partidas avaliadas» nas dez notas de partida mais recentes que os avaliam.
 - {{label:Coach.Notebook.Tab.Lessons}}: posições-chave com uma sequência de lances opcional e notas. Clique em {{label:Coach.Notebook.Action.OpenInAnalysis}} num cartão de lição para abrir essa posição e a respetiva linha num novo separador de análise.
 - {{label:Coach.Notebook.Tab.Notes}}: notas livres de estudo, reflexões e lembretes.
+- {{label:Coach.Notebook.Tab.GameNotes}}: conclusões, lições por lance, avaliações de princípios e contagem de erros das suas partidas.
 
-Clique em {{label:Coach.Notebook.Action.New}} para criar uma entrada ou em {{label:Coach.Notebook.Action.Edit}} num cartão para a alterar:
+Clique em {{label:Coach.Notebook.Action.New}} para criar um princípio, lição ou nota, ou em {{label:Coach.Notebook.Action.Edit}} num cartão para a alterar:
 - Adicione um rótulo de grupo opcional para organizar os cartões sob títulos de grupo, com as entradas sem grupo primeiro. Os grupos existentes surgem como sugestões.
 - Escreva notas em texto simples com marcação ligeira: parágrafos, listas `-` e `1.`, `**negrito**`, `*itálico*` e código em linha entre acentos graves.
 - Use a caixa de pesquisa para filtrar por título, notas, grupo ou fonte.
@@ -20,7 +21,20 @@ Clique em {{label:Coach.Notebook.Action.New}} para criar uma entrada ou em {{lab
 
 Para guardar uma posição diretamente a partir de um tabuleiro de análise, abra {{label:Board.Action.More}} na barra superior e escolha {{label:Board.Action.SavePositionToNotebook}}. O Studio pré-preenche a posição selecionada, a orientação do tabuleiro, até dez lances seguintes e uma fonte dos cabeçalhos da partida sem a alterar.
 
+Escreva uma nota de partida a partir de um tabuleiro de análise sem alterar a partida:
+- Abra {{label:Board.Action.More}} e escolha {{label:Board.Action.GameNote}} para escrever ou editar a nota da partida aberta.
+- Clique em {{label:Board.Analysis.Report.Note}} num momento-chave do painel {{label:Board.Analysis.Report}} para adicionar uma lição pré-preenchida para esse lance.
+- Clique com o botão direito num lance da linha principal e escolha {{label:Coach.Notebook.GameNote.AddTakeaway}} para adicionar uma lição a esse lance. Os lances de variantes secundárias não têm esta opção.
+- Escreva uma {{label:Coach.Notebook.GameNote.ConclusionLabel}}, adicione {{label:Coach.Notebook.GameNote.TakeawaysLabel}} para lances da linha principal ou para toda a partida com um tipo de erro, e marque manualmente os seus princípios em foco como {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}} ou {{label:Coach.Notebook.GameNote.NotRated}}.
+- O Studio começa com quatro tipos de erro predefinidos no idioma da interface: {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} e {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Escolha {{label:Coach.Notebook.GameNote.ManageCategories}} na janela da nota ou junto à contagem para adicionar, renomear, reordenar ou remover categorias; renomear mantém todas as contagens, enquanto remover mantém o texto da lição e limpa a categoria.
+- Uma nota de partida pertence aos lances da partida, não a um ficheiro ou registo de base de dados. Duas partidas com os mesmos lances partilham a mesma nota. Se alterar os lances da partida mais tarde, a partida alterada começa sem nota e a nota antiga permanece em {{label:Coach.Notebook.Tab.GameNotes}}.
+
+Use o separador {{label:Coach.Notebook.Tab.GameNotes}} para rever notas e identificar padrões:
+- Pesquise por nomes dos jogadores, conclusão e texto das lições, edite ou apague notas, ou mostre a posição de uma lição num pequeno tabuleiro.
+- Clique em {{label:Common.OpenGame}} para abrir uma cópia dos lances guardados num novo separador de análise (não a sua própria partida anotada). Clique em {{label:Coach.Notebook.Action.OpenInAnalysis}} numa lição para abrir essa cópia no respetivo lance.
+- {{label:Coach.Notebook.Tally.Title}} conta lições por categoria em {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} ou {{label:Coach.Notebook.Tally.WindowAll}} notas de partida e desenha barras junto aos números.
+
 Abra o menu {{label:Coach.Notebook.Menu.Label}} para exportar ou verificar as cópias de segurança:
-- Escolha {{label:Coach.Notebook.Menu.Export}} para guardar um documento Markdown com todas as entradas ativas e um apêndice das entradas arquivadas.
-- O Studio guarda automaticamente uma cópia de segurança diária antes da primeira alteração de cada dia e mantém as sete mais recentes. O menu mostra a data da cópia mais recente.
+- Escolha {{label:Coach.Notebook.Menu.Export}} para guardar um documento Markdown com todas as entradas ativas, um apêndice das entradas arquivadas e as suas notas de partida.
+- O Studio guarda automaticamente uma cópia de segurança diária antes da primeira alteração de cada dia e mantém as sete mais recentes. Antes de atualizar o formato do caderno para as notas de partida, o Studio guarda também uma cópia separada (`notebook-before-v2.db3`) na pasta de cópias de segurança. O menu mostra a data da cópia mais recente.
 - Se o ficheiro do caderno ficar danificado, o Studio deixa-o intacto e oferece duas ações de recuperação: restaurar a cópia de segurança válida mais recente ou escolher {{label:Coach.Notebook.Recovery.StartEmpty}}. Ambas as ações mantêm o ficheiro danificado como cópia separada.
