@@ -16725,3 +16725,31 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Re-measurement after the rebase, procedure of d-20261127-31; supersedes d-20261129-68 and the total ceiling of d-20261129-64. Reversal path: tighten `limits.total` in `bundle-budgets.json` against a future smaller production measurement.
 * **Decided by:** Claude Code autonomously, direct run coach-notebook-n1 started by the orchestrating session. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"3c365aaa54d5e4d7cd75a8d34d314c429283f09184584dcb32d052dcdf1814c6","input_sha256":"4a37251eace3d14552a393533f6d38e9793b26e16ddcc3efb7f0f9b88eac7ab1","kind":"mutation-receipt","operation":"ec1b45600a773d3d1ac3f92654fd97b7e1674a2700b7a4f6d8d68f850228d093","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-70"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-65 — Does "Sync now" retry a file the website rejected before?
+
+* **Question:** Library sync remembers a file-intrinsic website rejection and skips the same bytes until they change. After a website fix (games without moves are now accepted), how does a user's rejected file get uploaded again?
+* **Governs:** -
+* **Chosen:** An explicit "Sync now" retries every memoised rejected file once; automatic runs keep skipping them until the bytes change.
+* **Rejected:** Clearing memoised rejections on every app start or on a timer (repeated uploads of files the website still rejects); a per-file retry button (new UI for a rare case).
+* **Reason:** Pressing "Sync now" is a request to try again, and the website's validation can change without the file changing. Reversal path: pass `RejectedUploads::Skip` from `handle_sync_now`'s next plan.
+* **Decided by:** Claude Code autonomously under full auto (Felix: "fix this directly here in this terminal, full auto"), reviewed by Grok lenses. · **Superseded-by:** -
+
+### d-20261129-66 — How does the sync dialog name a game the website rejected?
+
+* **Question:** The website reports only "game N" for an unreadable game. How does Studio help the user find it?
+* **Governs:** -
+* **Chosen:** Studio reads the N-th game's header from the exact uploaded bytes, counting games like python-chess `read_game`, and shows players, event, date, round and the website's reason (illegal move, invalid starting position) under the file row. The header and reason are kept with the memoised rejection.
+* **Rejected:** A link that opens the game: a database export is ordered by game ID at upload time, so mapping "game N" back to a game ID can go stale; the header identifies the game unambiguously in the database search.
+* **Reason:** The user's report asked which game "Partie 65" is. Reversal path: drop `header`/`problem` from `LibrarySyncFileStatus::InvalidPgn` and the dialog's detail line.
+* **Decided by:** Claude Code autonomously under full auto, reviewed by Grok lenses. · **Superseded-by:** -
+
+### d-20261129-67 — Which total bundle ceiling holds the rejected-game detail of Library sync?
+
+* **Question:** Naming the rejected game in the Library sync dialog (players, event, date, round, reason; 4 new strings in all 16 catalogues) exceeds the total ceiling of d-20261129-45 by 114 B.
+* **Governs:** -
+* **Chosen:** Raise total to 3,020,000 B (the next multiple of 10,000 B leaving at least 5,000 B of margin: 9,886 B). Entry (670,000 B) and largest lazy (630,000 B) are not exceeded and stay. Base `bb6e05263` measured 669,592 B Entry, 625,707 B largest lazy (`src/routes/index.lazy.tsx`) and 3,008,617 B total; the candidate measured 669,664 B, 625,730 B and 3,010,114 B (+72 B, +23 B, +1,497 B), all gzip, with `vite build` as `pnpm build-vite` runs it and production `buildBundleReport`, same checkout, same installed dependencies and byte-identical `package.json`, `pnpm-lock.yaml` and `vite.config.ts`.
+* **Rejected:** Translating the strings into fewer than the 16 shipped catalogues, or dropping the reason text.
+* **Reason:** A user report asked which game "Partie 65" is (feedback sheet row 15, 2026-11-29); the base was already within 1,383 B of the ceiling. Supersedes the total ceiling of d-20261129-45. Reversal path: tighten `limits.total` in `bundle-budgets.json` against a future smaller production measurement.
+* **Decided by:** Claude Code autonomously under full auto. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":26,"effect_sha256":"42b420dd592f6b62d3c184244d6d60b20d83f9888776afe515f38fb6da1c538f","input_sha256":"84ddf9b53147da19234ef7217755f1a0821f908e12ef6b22c1aa98569f6f19b4","kind":"mutation-receipt","operation":"265ae999ba1c056ba0f5cc380886748a438235897411a12e0cca8a351e0d16e7","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-65","d-20261129-66","d-20261129-67"],"target":"decisions-ledger","v":1} -->
