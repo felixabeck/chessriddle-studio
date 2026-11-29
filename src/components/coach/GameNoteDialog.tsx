@@ -102,6 +102,10 @@ function serializeDraftState(
   return JSON.stringify({ conclusion, sortedMarks, cleanTakeaways });
 }
 
+export type InitialTakeawayNotice = "moveUnavailable";
+
+type TakeawayWarning = InitialTakeawayNotice | "takeawaysFull";
+
 export interface GameNoteDialogProps {
   opened: boolean;
   snapshot: GameNoteBoardSnapshot | null;
@@ -109,6 +113,7 @@ export interface GameNoteDialogProps {
   snapshotError?: boolean;
   onRetrySnapshot?: () => void;
   initialTakeaway?: GameNotePendingTakeaway;
+  initialTakeawayNotice?: InitialTakeawayNotice;
   onClose: () => void;
   onSaved?: (saved: GameNote) => void;
   onDeleted?: () => void;
@@ -121,6 +126,7 @@ export function GameNoteDialog({
   snapshotError = false,
   onRetrySnapshot,
   initialTakeaway,
+  initialTakeawayNotice,
   onClose,
   onSaved,
   onDeleted,
@@ -142,6 +148,9 @@ export function GameNoteDialog({
 
   const [validation, setValidation] = useState<GameNoteDraftValidation | null>(null);
   const [emptyNoteHint, setEmptyNoteHint] = useState(false);
+  const [initialTakeawayWarning, setInitialTakeawayWarning] = useState<TakeawayWarning | null>(
+    null,
+  );
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -168,6 +177,7 @@ export function GameNoteDialog({
     setSubmitError(null);
     setValidation(null);
     setEmptyNoteHint(false);
+    setInitialTakeawayWarning(null);
     setConfirmDeleteEmpty(false);
     setConfirmDiscard(false);
 
@@ -212,21 +222,27 @@ export function GameNoteDialog({
       const baselineSerialized = serializeDraftState(nextConclusion, nextRatings, baseTakeaways);
 
       const nextTakeaways = [...baseTakeaways];
-      if (initialTakeaway && nextTakeaways.length < GAME_NOTE_MAX_TAKEAWAYS) {
-        nextTakeaways.push({
-          localId: allocLocalId(),
-          movesBefore: initialTakeaway.movesBefore,
-          positionFen: initialTakeaway.positionFen,
-          moveSan: initialTakeaway.moveSan,
-          moveLabel: initialTakeaway.moveLabel,
-          categoryId: null,
-          text: initialTakeaway.text,
-        });
+      let nextWarning: TakeawayWarning | null = initialTakeawayNotice ?? null;
+      if (initialTakeaway) {
+        if (nextTakeaways.length < GAME_NOTE_MAX_TAKEAWAYS) {
+          nextTakeaways.push({
+            localId: allocLocalId(),
+            movesBefore: initialTakeaway.movesBefore,
+            positionFen: initialTakeaway.positionFen,
+            moveSan: initialTakeaway.moveSan,
+            moveLabel: initialTakeaway.moveLabel,
+            categoryId: null,
+            text: initialTakeaway.text,
+          });
+        } else {
+          nextWarning = "takeawaysFull";
+        }
       }
 
       setConclusion(nextConclusion);
       setPrincipleRatings(nextRatings);
       setTakeaways(nextTakeaways);
+      setInitialTakeawayWarning(nextWarning);
       setInitialSerialized(baselineSerialized);
       setLoaded(true);
       setLoading(false);
@@ -237,7 +253,7 @@ export function GameNoteDialog({
       setLoading(false);
       setLoadError(code);
     }
-  }, [snapshot, initialTakeaway]);
+  }, [snapshot, initialTakeaway, initialTakeawayNotice]);
 
   useEffect(() => {
     if (!opened || !snapshot) {
@@ -727,6 +743,23 @@ export function GameNoteDialog({
                     </Button>
                   </Group>
                 </Group>
+
+                {initialTakeawayWarning && (
+                  <Alert
+                    color="warning"
+                    variant="light"
+                    icon={<TriangleAlert size="1rem" />}
+                    data-testid="game-note-takeaway-warning"
+                  >
+                    <Text size="sm">
+                      {initialTakeawayWarning === "takeawaysFull"
+                        ? t("Coach.Notebook.GameNote.TakeawaySkippedFull", {
+                            max: GAME_NOTE_MAX_TAKEAWAYS,
+                          })
+                        : t("Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable")}
+                    </Text>
+                  </Alert>
+                )}
 
                 {validation?.takeawaysError && (
                   <Text size="xs" c="danger">

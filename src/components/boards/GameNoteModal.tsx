@@ -1,12 +1,22 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { GameNoteDialog } from "@/components/coach/GameNoteDialog";
+import { useTranslation } from "react-i18next";
+import { GameNoteDialog, type InitialTakeawayNotice } from "@/components/coach/GameNoteDialog";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
-import type { GameNoteOpenRequest } from "@/state/atoms/boardPanels";
-import { buildGameNoteSnapshotFromTree, type GameNoteBoardSnapshot } from "@/utils/coach/notebook";
+import type { GameNoteOpenRequest, GameNotePendingTakeaway } from "@/state/atoms/boardPanels";
+import {
+  buildGameNoteSnapshotFromTree,
+  type GameNoteBoardSnapshot,
+  resolveTakeawayRequest,
+} from "@/utils/coach/notebook";
 
 type SnapshotState =
   | { status: "loading" }
-  | { status: "ready"; snapshot: GameNoteBoardSnapshot }
+  | {
+      status: "ready";
+      snapshot: GameNoteBoardSnapshot;
+      initialTakeaway?: GameNotePendingTakeaway;
+      initialTakeawayNotice?: InitialTakeawayNotice;
+    }
   | { status: "error" };
 
 export default function GameNoteModal({
@@ -18,14 +28,21 @@ export default function GameNoteModal({
   request: GameNoteOpenRequest;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
   const [snapshotState, setSnapshotState] = useState<SnapshotState>({ status: "loading" });
   const tokenRef = useRef(0);
+  const tRef = useRef(t);
+  tRef.current = t;
+  const takeawayReqRef = useRef(request.takeaway);
+  takeawayReqRef.current = request.takeaway;
 
   const loadSnapshot = useCallback(() => {
     const token = ++tokenRef.current;
     setSnapshotState({ status: "loading" });
     const state = store.getState();
+    const takeawayReq = takeawayReqRef.current;
+
     void buildGameNoteSnapshotFromTree({
       root: state.root,
       headers: state.headers,
@@ -34,9 +51,24 @@ export default function GameNoteModal({
         if (tokenRef.current !== token) return;
         if (built === null) {
           setSnapshotState({ status: "error" });
-        } else {
-          setSnapshotState({ status: "ready", snapshot: built });
+          return;
         }
+        let initialTakeaway: GameNotePendingTakeaway | undefined;
+        let initialTakeawayNotice: InitialTakeawayNotice | undefined;
+        if (takeawayReq) {
+          const resolved = resolveTakeawayRequest(built.mainlineMoves, takeawayReq, tRef.current);
+          if (resolved) {
+            initialTakeaway = resolved;
+          } else {
+            initialTakeawayNotice = "moveUnavailable";
+          }
+        }
+        setSnapshotState({
+          status: "ready",
+          snapshot: built,
+          initialTakeaway,
+          initialTakeawayNotice,
+        });
       })
       .catch(() => {
         if (tokenRef.current !== token) return;
@@ -64,7 +96,10 @@ export default function GameNoteModal({
       snapshotLoading={snapshotState.status === "loading"}
       snapshotError={snapshotState.status === "error"}
       onRetrySnapshot={loadSnapshot}
-      initialTakeaway={request.takeaway}
+      initialTakeaway={snapshotState.status === "ready" ? snapshotState.initialTakeaway : undefined}
+      initialTakeawayNotice={
+        snapshotState.status === "ready" ? snapshotState.initialTakeawayNotice : undefined
+      }
       onClose={onClose}
     />
   );

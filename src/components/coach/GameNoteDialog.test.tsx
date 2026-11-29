@@ -717,6 +717,361 @@ describe("GameNoteDialog", () => {
     );
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  test("GameNoteModal resolves a takeaway request lazily (Review prefill and move menu) and saves exact coordinates (G1, G4)", async () => {
+    const blackAt15 = "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R1BQ1RK1 b - - 3 15";
+    const tree = buildLessonAnalysisTree({
+      positionFen: blackAt15,
+      orientation: "black",
+      lineSan: ["Bd7", "a3"],
+    })!;
+    const treeStore = createTreeStore();
+    treeStore.setState({ root: tree.root, headers: tree.headers, dirty: false });
+
+    const savedNote = makeExistingNote();
+    mocks.notebookSaveGameNote.mockResolvedValue(savedNote);
+
+    // 1. Review panel "Note" request on first move (15... Bd7, movesBefore === 0, better c4).
+    const onClose1 = vi.fn();
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal
+              opened
+              request={{ id: "req-review", takeaway: { path: [0], reviewBetterSan: "c4" } }}
+              onClose={onClose1}
+            />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="game-note-takeaway-0"]')).not.toBeNull();
+    });
+
+    const moveInput0 = document.querySelector<HTMLInputElement>(
+      '[data-testid="game-note-takeaway-move-0"]',
+    )!;
+    const textArea0 = document.querySelector<HTMLTextAreaElement>(
+      '[data-testid="game-note-takeaway-text-0"]',
+    )!;
+    expect(moveInput0.value).toBe("15... Bd7");
+    expect(textArea0.value).toBe(
+      'Board.Analysis.Report.NoteText:{"move":"15... Bd7","better":"c4"}',
+    );
+    expect(document.querySelector('[data-testid="game-note-takeaway-warning"]')).toBeNull();
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!.click();
+    });
+    await flushMicrotasks();
+
+    expect(mocks.notebookSaveGameNote).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        takeaways: [
+          {
+            movesBefore: 0,
+            positionFen: blackAt15,
+            moveSan: "Bd7",
+            moveLabel: "15... Bd7",
+            categoryId: null,
+            text: 'Board.Analysis.Report.NoteText:{"move":"15... Bd7","better":"c4"}',
+          },
+        ],
+      }),
+    );
+    expect(onClose1).toHaveBeenCalledTimes(1);
+
+    // 2. Move context menu "Add takeaway" on second move (16. a3, movesBefore === 1, empty text).
+    const onClose2 = vi.fn();
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal
+              opened
+              request={{ id: "req-menu", takeaway: { path: [0, 0] } }}
+              onClose={onClose2}
+            />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="game-note-takeaway-0"]')).not.toBeNull();
+    });
+
+    const moveInput1 = document.querySelector<HTMLInputElement>(
+      '[data-testid="game-note-takeaway-move-0"]',
+    )!;
+    const textArea1 = document.querySelector<HTMLTextAreaElement>(
+      '[data-testid="game-note-takeaway-text-0"]',
+    )!;
+    expect(moveInput1.value).toBe("16. a3");
+    expect(textArea1.value).toBe("");
+
+    await act(async () => {
+      setInputValue(textArea1, "Missed prophylaxis");
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!.click();
+    });
+    await flushMicrotasks();
+
+    expect(mocks.notebookSaveGameNote).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        takeaways: [
+          {
+            movesBefore: 1,
+            positionFen: tree.root.children[0].fen,
+            moveSan: "a3",
+            moveLabel: "16. a3",
+            categoryId: null,
+            text: "Missed prophylaxis",
+          },
+        ],
+      }),
+    );
+    expect(onClose2).toHaveBeenCalledTimes(1);
+    expect(treeStore.getState().dirty).toBe(false);
+  });
+
+  test("shows a warning and does not add the requested takeaway when the note already has 30 takeaways (G2, G4)", async () => {
+    const fullNote = makeExistingNote({
+      takeaways: Array.from({ length: 30 }, (_, i) => ({
+        id: `t-${i}`,
+        movesBefore: null,
+        positionFen: null,
+        moveSan: null,
+        moveLabel: null,
+        categoryId: null,
+        text: `Existing ${i + 1}`,
+        sortOrder: i,
+      })),
+    });
+    mocks.notebookGetGameNote.mockResolvedValueOnce(fullNote);
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog
+            opened
+            snapshot={SAMPLE_SNAPSHOT}
+            initialTakeaway={{
+              movesBefore: 0,
+              positionFen: START_FEN,
+              moveSan: "e4",
+              moveLabel: "1. e4",
+              text: "Would be 31st",
+            }}
+            onClose={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    expect(document.querySelectorAll('[data-testid^="game-note-takeaway-text-"]')).toHaveLength(30);
+    const warning = document.querySelector('[data-testid="game-note-takeaway-warning"]');
+    expect(warning?.textContent).toContain(
+      'Coach.Notebook.GameNote.TakeawaySkippedFull:{"max":30}',
+    );
+  });
+
+  test("shows a warning and does not add a takeaway when the requested path no longer resolves on the main line (G2, G4)", async () => {
+    const tree = buildLessonAnalysisTree({
+      positionFen: START_FEN,
+      orientation: "white",
+      lineSan: ["e4", "e5"],
+    })!;
+    const treeStore = createTreeStore();
+    treeStore.setState({ root: tree.root, headers: tree.headers, dirty: false });
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal
+              opened
+              request={{
+                id: "req-stale",
+                takeaway: { path: [0, 0, 0, 0], reviewBetterSan: "Nf3" },
+              }}
+              onClose={vi.fn()}
+            />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="game-note-takeaway-warning"]')).not.toBeNull();
+    });
+
+    expect(document.querySelectorAll('[data-testid^="game-note-takeaway-text-"]')).toHaveLength(0);
+    expect(
+      document.querySelector('[data-testid="game-note-takeaway-warning"]')?.textContent,
+    ).toContain("Coach.Notebook.GameNote.TakeawaySkippedMoveUnavailable");
+  });
+
+  test("GameNoteModal uses played-move-only text when Review better move is null and empty text for move-menu request (H2)", async () => {
+    const tree = buildLessonAnalysisTree({
+      positionFen: START_FEN,
+      orientation: "white",
+      lineSan: ["e4", "e5"],
+    })!;
+    const treeStore = createTreeStore();
+    treeStore.setState({ root: tree.root, headers: tree.headers, dirty: false });
+
+    // Review-panel request with reviewBetterSan: null -> played-move-only sentence.
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal
+              opened
+              request={{
+                id: "req-review-null-better",
+                takeaway: { path: [0], reviewBetterSan: null },
+              }}
+              onClose={vi.fn()}
+            />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="game-note-takeaway-text-0"]')).not.toBeNull();
+    });
+    expect(
+      document.querySelector<HTMLInputElement>('[data-testid="game-note-takeaway-move-0"]')!.value,
+    ).toBe("1. e4");
+    expect(
+      document.querySelector<HTMLTextAreaElement>('[data-testid="game-note-takeaway-text-0"]')!
+        .value,
+    ).toBe('Board.Analysis.Report.NoteTextPlayed:{"move":"1. e4"}');
+
+    // Move-menu request (no reviewBetterSan) -> empty text.
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal
+              opened
+              request={{ id: "req-menu-no-review", takeaway: { path: [0, 0] } }}
+              onClose={vi.fn()}
+            />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector<HTMLInputElement>('[data-testid="game-note-takeaway-move-0"]')
+          ?.value,
+      ).toBe("1... e5");
+    });
+    expect(
+      document.querySelector<HTMLTextAreaElement>('[data-testid="game-note-takeaway-text-0"]')!
+        .value,
+    ).toBe("");
+  });
+
+  test("adding a requested takeaway to a note with 2 existing takeaways shows all 3 and saves them in move order with existing ones unchanged (H3)", async () => {
+    const tree = buildLessonAnalysisTree({
+      positionFen: START_FEN,
+      orientation: "white",
+      lineSan: ["e4", "e5", "Nf3"],
+    })!;
+    const treeStore = createTreeStore();
+    treeStore.setState({ root: tree.root, headers: tree.headers, dirty: false });
+
+    const fenBeforeE5 = tree.root.children[0].fen;
+    const fenBeforeNf3 = tree.root.children[0].children[0].fen;
+
+    const existing = makeExistingNote({
+      takeaways: [
+        {
+          id: "t-first",
+          movesBefore: 0,
+          positionFen: START_FEN,
+          moveSan: "e4",
+          moveLabel: "1. e4",
+          categoryId: "c1",
+          text: "Existing move 1 note",
+        },
+        {
+          id: "t-third",
+          movesBefore: 2,
+          positionFen: fenBeforeNf3,
+          moveSan: "Nf3",
+          moveLabel: "2. Nf3",
+          categoryId: "c2",
+          text: "Existing move 3 note",
+        },
+      ],
+    });
+    mocks.notebookGetGameNote.mockResolvedValueOnce(existing);
+    mocks.notebookSaveGameNote.mockResolvedValueOnce(existing);
+    const onClose = vi.fn();
+
+    // Request adds a takeaway for move 2 (1... e5, movesBefore: 1) between the two existing ones.
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal
+              opened
+              request={{ id: "req-add-middle", takeaway: { path: [0, 0], reviewBetterSan: "c5" } }}
+              onClose={onClose}
+            />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('[data-testid^="game-note-takeaway-text-"]')).toHaveLength(
+        3,
+      );
+    });
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!.click();
+    });
+    await flushMicrotasks();
+
+    expect(mocks.notebookSaveGameNote).toHaveBeenCalledWith(
+      expect.objectContaining({
+        takeaways: [
+          {
+            movesBefore: 0,
+            positionFen: START_FEN,
+            moveSan: "e4",
+            moveLabel: "1. e4",
+            categoryId: "c1",
+            text: "Existing move 1 note",
+          },
+          {
+            movesBefore: 1,
+            positionFen: fenBeforeE5,
+            moveSan: "e5",
+            moveLabel: "1... e5",
+            categoryId: null,
+            text: 'Board.Analysis.Report.NoteText:{"move":"1... e5","better":"c5"}',
+          },
+          {
+            movesBefore: 2,
+            positionFen: fenBeforeNf3,
+            moveSan: "Nf3",
+            moveLabel: "2. Nf3",
+            categoryId: "c2",
+            text: "Existing move 3 note",
+          },
+        ],
+      }),
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("MistakeCategoriesDialog", () => {

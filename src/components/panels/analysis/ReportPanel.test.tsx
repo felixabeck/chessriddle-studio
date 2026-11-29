@@ -130,13 +130,20 @@ vi.mock("@/platform/tauri", () => ({
 }));
 vi.mock("@/state/atoms", async () => {
   const { atom } = await import("jotai");
+  const { canAddTakeawayForMove } = await import("@/state/atoms/gameNoteTakeaway");
   return {
     activeTabAtom: mocks.activeTabAtom,
+    tabsAtom: atom([
+      { value: "tab-1", name: "Game", type: "analysis", gameOrigin: { kind: "draft" } },
+    ]),
+    updateTabById: vi.fn(),
+    canAddTakeawayForMove,
     activeUserReportsAtom: atom(0),
     reportModalOpenFamily: () => mocks.reportModalOpenAtom,
     matchesReviewFocus: () => false,
     reviewFocusFamily: () => mocks.reviewFocusAtom,
     coachExplainRequestFamily: () => atom(null),
+    gameNoteRequestFamily: () => atom(null),
     enginesAtom: mocks.enginesAtom,
     referenceDbAtom: atom(null),
     reportSettingsAtom: atom(mocks.reportSettings),
@@ -296,6 +303,7 @@ vi.mock("@/components/common/iconCatalog", () => ({
 vi.mock("lucide-react", () => ({
   ChevronLeft: () => null,
   ChevronRight: () => null,
+  FileText: () => null,
   Info: () => null,
   RotateCcw: () => null,
   ScanSearch: () => null,

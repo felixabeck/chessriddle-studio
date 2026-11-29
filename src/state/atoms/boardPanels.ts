@@ -100,9 +100,26 @@ export const coachExplainRequestFamily = tabAtomFamily((_tab: string) =>
     atom<CoachExplainRequest | null>(null),
 );
 
+export { canAddTakeawayForMove, GAME_NOTE_MAX_TAKEAWAY_MOVES_BEFORE } from "./gameNoteTakeaway";
+
 /**
- * Optional prefilled takeaway carried when opening the game note dialog from a mainline move
- * (Review panel key moment or move context menu in phase 2).
+ * Lightweight takeaway request carried on `gameNoteRequestFamily` when opening the game note
+ * dialog from a mainline move (Review panel "Note" or move context menu "Add takeaway"). Resolved
+ * lazily inside `GameNoteModal` so the board route never statically imports `notebook.ts`.
+ */
+export interface GameNoteTakeawayRequest {
+    /** Mainline path of the target move (`[0, ..., 0]`). */
+    path: number[];
+    /**
+     * When opened from the Review panel's "Note" action, prefill the takeaway text with the
+     * played move and (when non-null) this better move SAN. Omitted for the move context menu
+     * (empty text).
+     */
+    reviewBetterSan?: string | null;
+}
+
+/**
+ * Resolved prefilled takeaway passed from `GameNoteModal` into `GameNoteDialog`.
  */
 export interface GameNotePendingTakeaway {
     /** Number of mainline moves played before this move (0 for the first move of the game). */
@@ -123,7 +140,7 @@ export interface GameNotePendingTakeaway {
  */
 export interface GameNoteOpenRequest {
     id: string;
-    takeaway?: GameNotePendingTakeaway;
+    takeaway?: GameNoteTakeawayRequest;
 }
 
 export const gameNoteRequestFamily = tabAtomFamily((_tab: string) =>

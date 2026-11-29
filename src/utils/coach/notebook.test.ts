@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { parseSan } from "chessops/san";
 import { describe, expect, test } from "vitest";
 import type { NotebookEntry } from "@/bindings";
@@ -10,7 +11,6 @@ import {
     buildLessonAnalysisTree,
     buildLessonDefaultsFromTree,
     buildLessonSourceFromHeaders,
-    buildMainlineMoveOption,
     cutGameMetaField,
     formatLessonLine,
     GAME_NOTE_MAX_CATEGORY_NAME_CHARS,
@@ -33,6 +33,7 @@ import {
     NOTEBOOK_MAX_TITLE_CHARS,
     prepareNotebookDraft,
     replayLessonLine,
+    resolveTakeawayRequest,
     validateGameNoteDraft,
     validateLessonLine,
     validateLessonPosition,
@@ -456,30 +457,54 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
         ).toBeNull();
     });
 
-    test("buildMainlineMoveOption handles first move, Black to move and non-standard start FEN", () => {
+    test("resolveTakeawayRequest handles first move, Black to move, non-standard start FEN, Review/menu text, and rejects root/side/out-of-range paths", async () => {
         const blackAt15 = "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R1BQ1RK1 b - - 3 15";
         const tree = buildLessonAnalysisTree({
             positionFen: blackAt15,
             orientation: "black",
             lineSan: ["Bd7", "a3"],
         })!;
+        const snapshot = (await buildGameNoteSnapshotFromTree(tree))!;
+        const t = ((key: string, params?: Record<string, unknown>) =>
+            params ? `${key}:${JSON.stringify(params)}` : key) as unknown as TFunction;
 
-        const first = buildMainlineMoveOption(tree.root, 0);
-        expect(first).toEqual({
+        // First move of the game (15... Bd7, movesBefore === 0) from move menu -> empty text.
+        expect(resolveTakeawayRequest(snapshot.mainlineMoves, { path: [0] }, t)).toEqual({
             movesBefore: 0,
             positionFen: blackAt15,
             moveSan: "Bd7",
             moveLabel: "15... Bd7",
+            text: "",
         });
 
-        const second = buildMainlineMoveOption(tree.root, 1);
-        expect(second).not.toBeNull();
-        expect(second!.movesBefore).toBe(1);
-        expect(second!.moveSan).toBe("a3");
-        expect(second!.moveLabel).toBe("16. a3");
+        // Review panel with better move on second move (16. a3, movesBefore === 1).
+        const second = resolveTakeawayRequest(
+            snapshot.mainlineMoves,
+            { path: [0, 0], reviewBetterSan: "dxc5" },
+            t,
+        );
+        expect(second).toEqual({
+            movesBefore: 1,
+            positionFen: tree.root.children[0].fen,
+            moveSan: "a3",
+            moveLabel: "16. a3",
+            text: 'Board.Analysis.Report.NoteText:{"move":"16. a3","better":"dxc5"}',
+        });
 
-        expect(buildMainlineMoveOption(tree.root, 2)).toBeNull();
-        expect(buildMainlineMoveOption(tree.root, -1)).toBeNull();
+        // Review panel with null better move -> played-move-only text.
+        expect(
+            resolveTakeawayRequest(snapshot.mainlineMoves, { path: [0], reviewBetterSan: null }, t),
+        ).toMatchObject({
+            movesBefore: 0,
+            moveLabel: "15... Bd7",
+            text: 'Board.Analysis.Report.NoteTextPlayed:{"move":"15... Bd7"}',
+        });
+
+        // Root, side lines, and out-of-range paths return null.
+        expect(resolveTakeawayRequest(snapshot.mainlineMoves, { path: [] }, t)).toBeNull();
+        expect(resolveTakeawayRequest(snapshot.mainlineMoves, { path: [1] }, t)).toBeNull();
+        expect(resolveTakeawayRequest(snapshot.mainlineMoves, { path: [0, 1] }, t)).toBeNull();
+        expect(resolveTakeawayRequest(snapshot.mainlineMoves, { path: [0, 0, 0] }, t)).toBeNull();
     });
 
     test("buildGameNoteSnapshotFromTree matches step 1 analysis key and omits mainline above 600 moves", async () => {
@@ -671,6 +696,83 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
         });
         expect(tooBig.conclusionError).toBe("conclusionTooLarge");
         expect(tooBig.takeawaysError).toBe("tooManyTakeaways");
+    });
+
+    test("validateGameNoteDraft sorts move takeaways in ascending move order and places whole-game (null) takeaways last in original order", async () => {
+        const tree = buildLessonAnalysisTree({
+            positionFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            orientation: "white",
+            lineSan: ["e4", "e5", "Nf3", "Nc6"],
+        })!;
+        const snapshot = (await buildGameNoteSnapshotFromTree(tree))!;
+        const [m0, m1, , m3] = snapshot.mainlineMoves;
+
+        const checked = validateGameNoteDraft({
+            snapshot,
+            conclusion: "",
+            principleMarks: [],
+            takeaways: [
+                {
+                    localId: "whole-1",
+                    movesBefore: null,
+                    positionFen: null,
+                    moveSan: null,
+                    moveLabel: null,
+                    categoryId: null,
+                    text: "Whole game first",
+                },
+                {
+                    localId: "move-3",
+                    movesBefore: m3.movesBefore,
+                    positionFen: m3.positionFen,
+                    moveSan: m3.moveSan,
+                    moveLabel: m3.moveLabel,
+                    categoryId: null,
+                    text: "Move 3",
+                },
+                {
+                    localId: "move-0",
+                    movesBefore: m0.movesBefore,
+                    positionFen: m0.positionFen,
+                    moveSan: m0.moveSan,
+                    moveLabel: m0.moveLabel,
+                    categoryId: null,
+                    text: "Move 0",
+                },
+                {
+                    localId: "whole-2",
+                    movesBefore: null,
+                    positionFen: null,
+                    moveSan: null,
+                    moveLabel: null,
+                    categoryId: null,
+                    text: "Whole game second",
+                },
+                {
+                    localId: "move-1",
+                    movesBefore: m1.movesBefore,
+                    positionFen: m1.positionFen,
+                    moveSan: m1.moveSan,
+                    moveLabel: m1.moveLabel,
+                    categoryId: null,
+                    text: "Move 1",
+                },
+            ],
+        });
+
+        expect(checked.payload).toBeDefined();
+        expect(
+            checked.payload!.takeaways.map((item) => ({
+                movesBefore: item.movesBefore,
+                text: item.text,
+            })),
+        ).toEqual([
+            { movesBefore: 0, text: "Move 0" },
+            { movesBefore: 1, text: "Move 1" },
+            { movesBefore: 3, text: "Move 3" },
+            { movesBefore: null, text: "Whole game first" },
+            { movesBefore: null, text: "Whole game second" },
+        ]);
     });
 
     test("validateMistakeCategoryName enforces bounds and case-insensitive uniqueness", () => {

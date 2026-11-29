@@ -193,6 +193,44 @@ for (const scope of ["workspace", "preview"] as const) {
     }
 }
 
+test("notation-menu: mainline move offers Add takeaway on an analysis board, side-line move and preview do not", async ({
+    page,
+    mockScenario,
+}) => {
+    const notation = await setupNotationMenu(page, mockScenario, "workspace", false);
+    const move = (name: string) => notation.getByRole("button", { name, exact: true });
+
+    // Mainline move e5 has "Add takeaway" and opens the game note dialog with empty text.
+    await move("e5").click({ button: "right" });
+    const menu = page.getByRole("menu");
+    const addTakeaway = menu.getByRole("menuitem", { name: "Add takeaway", exact: true });
+    await expect(addTakeaway).toBeVisible();
+    await addTakeaway.click();
+
+    const dialog = page.getByTestId("game-note-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("game-note-takeaway-move-0")).toHaveValue("1... e5");
+    await expect(dialog.getByTestId("game-note-takeaway-text-0")).toHaveValue("");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await dialog.getByTestId("game-note-discard-yes").click();
+    await expect(dialog).toBeHidden();
+
+    // Side-line move c5 has no "Add takeaway".
+    await move("c5").click({ button: "right" });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Add takeaway", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+
+    // Preview (not an analysis board) has no "Add takeaway" even on mainline move e5.
+    const previewNotation = await setupNotationMenu(page, mockScenario, "preview", false);
+    await previewNotation.getByRole("button", { name: "e5", exact: true }).click({
+        button: "right",
+    });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Add takeaway", exact: true })).toHaveCount(0);
+});
+
 test("notation-focus: arrow keys after a pointer click leave no focus ring on the clicked move", async ({
     page,
     mockScenario,

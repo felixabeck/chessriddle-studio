@@ -650,3 +650,40 @@ test("game report: the Win chance chart works without engine WDL numbers and lea
         });
     }
 });
+
+test("game report: a key-moment Note action opens the game note dialog with a prefilled takeaway", async ({
+    page,
+    mockScenario,
+}) => {
+    const panel = await openReportTab(page, mockScenario, {
+        engine: false,
+        storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
+    });
+    await panel
+        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
+        .click();
+
+    const moments = panel.getByTestId("report-key-moment");
+    await expect(moments).toHaveCount(2);
+
+    // First key moment (2. Qh5?!, better Nf3): opens dialog prefilled with played + better move.
+    await moments.nth(0).getByRole("button", { name: "Note", exact: true }).click();
+    const dialog = page.getByTestId("game-note-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("game-note-takeaway-move-0")).toHaveValue("2. Qh5");
+    await expect(dialog.getByTestId("game-note-takeaway-text-0")).toHaveValue(
+        "Played 2. Qh5; better was Nf3.",
+    );
+
+    // Dismiss unsaved draft and open Note on the second key moment (3... Nf6??, better g6).
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await dialog.getByTestId("game-note-discard-yes").click();
+    await expect(dialog).toBeHidden();
+
+    await moments.nth(1).getByRole("button", { name: "Note", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("game-note-takeaway-move-0")).toHaveValue("3... Nf6");
+    await expect(dialog.getByTestId("game-note-takeaway-text-0")).toHaveValue(
+        "Played 3... Nf6; better was g6.",
+    );
+});

@@ -1,6 +1,7 @@
 import type { Chess, Move } from "chessops";
 import { makeFen, parseFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
+import type { TFunction } from "i18next";
 import type {
     BoardOrientation,
     GameNotePrincipleMark,
@@ -10,6 +11,8 @@ import type {
     SaveGameNoteInput,
     SaveGameNoteTakeawayInput,
 } from "@/bindings";
+import type { GameNotePendingTakeaway, GameNoteTakeawayRequest } from "@/state/atoms/boardPanels";
+import { GAME_NOTE_MAX_TAKEAWAY_MOVES_BEFORE } from "@/state/atoms/gameNoteTakeaway";
 import { getMainLine } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import { computeAnalysisKeyFromRoot, computeReviewDateKey } from "@/utils/coach/reviewDocuments";
@@ -555,7 +558,7 @@ export const GAME_NOTE_MAX_CATEGORY_NAME_CHARS = 64;
 export const GAME_NOTE_MAX_PRINCIPLE_MARKS = 10;
 export const GAME_NOTE_MAX_META_CHARS = 200;
 export const GAME_NOTE_MAX_MOVE_LABEL_CHARS = 16;
-export const GAME_NOTE_MAX_MOVES_BEFORE = 5_000;
+export const GAME_NOTE_MAX_MOVES_BEFORE = GAME_NOTE_MAX_TAKEAWAY_MOVES_BEFORE;
 export const GAME_NOTE_MAX_MAINLINE_MOVES = 600;
 
 export type MistakeCategoryNameError =
@@ -650,27 +653,43 @@ function moveOptionFromNode(
 }
 
 /**
- * Builds a single mainline move's takeaway coordinates anchored to the position before that move
- * (so `movesBefore === 0` is the first move of the game and Black-to-move / non-standard FENs keep
- * exact move numbers and notation labels).
+ * Builds the short translated prefilled takeaway text for a key moment's "Note" action (G4).
+ * Uses literal keys so i18next extraction retains both variants.
  */
-export function buildMainlineMoveOption(
-    root: TreeNode,
-    movesBefore: number,
-): GameNoteMainlineMoveOption | null {
+export function buildKeyMomentNoteText(
+    t: TFunction,
+    moveLabel: string,
+    betterMove?: string | null,
+): string {
+    return betterMove
+        ? t("Board.Analysis.Report.NoteText", { move: moveLabel, better: betterMove })
+        : t("Board.Analysis.Report.NoteTextPlayed", { move: moveLabel });
+}
+
+/**
+ * Resolves a lightweight takeaway request against a board snapshot's `mainlineMoves`. Returns
+ * `null` for the root, any side-line path, or an out-of-range / beyond-bound path.
+ */
+export function resolveTakeawayRequest(
+    mainlineMoves: readonly GameNoteMainlineMoveOption[],
+    request: GameNoteTakeawayRequest,
+    t: TFunction,
+): GameNotePendingTakeaway | null {
+    const { path, reviewBetterSan } = request;
     if (
-        !Number.isInteger(movesBefore) ||
-        movesBefore < 0 ||
-        movesBefore > GAME_NOTE_MAX_MOVES_BEFORE
+        path.length === 0 ||
+        path.length - 1 > GAME_NOTE_MAX_MOVES_BEFORE ||
+        !path.every((index) => index === 0)
     ) {
         return null;
     }
-    let cursor = root;
-    for (let i = 0; i < movesBefore; i += 1) {
-        if (cursor.children.length === 0) return null;
-        cursor = cursor.children[0];
-    }
-    return moveOptionFromNode(cursor, movesBefore);
+    const option = mainlineMoves[path.length - 1];
+    if (!option) return null;
+    const text =
+        reviewBetterSan !== undefined
+            ? buildKeyMomentNoteText(t, option.moveLabel, reviewBetterSan)
+            : "";
+    return { ...option, text };
 }
 
 /**
@@ -882,6 +901,13 @@ export function validateGameNoteDraft(args: {
     if (hasError || isEmpty || posCheck.status !== "ok") {
         return { isEmpty, conclusionError, takeawaysError, takeawayErrors, formError };
     }
+
+    validatedTakeaways.sort((a, b) => {
+        if (a.movesBefore === null && b.movesBefore === null) return 0;
+        if (a.movesBefore === null) return 1;
+        if (b.movesBefore === null) return -1;
+        return a.movesBefore - b.movesBefore;
+    });
 
     const cutMarks: GameNotePrincipleMark[] = principleMarks.map((mark) => ({
         principleId: mark.principleId,

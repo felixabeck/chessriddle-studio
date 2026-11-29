@@ -11,6 +11,7 @@ import { WorkspaceTabScope } from "@/state/tabScope";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { buildExplainQuestion, type KeyMomentItem } from "./KeyMoments";
+import { buildKeyMomentNoteText } from "@/utils/coach/notebook";
 import { Scoreboard } from "./Scoreboard";
 import ReportPanel from "./ReportPanel";
 import { TimeStrip } from "./TimeStrip";
@@ -19,9 +20,11 @@ import {
   coachExplainRequestFamily,
   disposeTabAtoms,
   fileWorkspaceAtom,
+  gameNoteRequestFamily,
   reviewFocusFamily,
   sessionsAtom,
   tabFamily,
+  tabsAtom,
 } from "@/state/atoms";
 import {
   assistantAvailableAtom,
@@ -57,6 +60,9 @@ const mocks = vi.hoisted(() => ({
     }
     if ("before" in options && "after" in options) {
       return `${key}:${String(options.move)}:${String(options.kind ?? "")}:${String(options.before)}:${String(options.after)}`;
+    }
+    if ("better" in options && "move" in options) {
+      return `${key}:${String(options.move)}:${String(options.better)}`;
     }
     if ("better" in options) return `${key}:${String(options.better)}`;
     if ("move" in options) return `${key}:${String(options.move)}`;
@@ -139,6 +145,14 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   atoms = createAtomStore();
+  atoms.set(tabsAtom, [
+    {
+      value: "tab-1",
+      name: "Game",
+      type: "analysis",
+      gameOrigin: { kind: "none" },
+    },
+  ]);
   store = createTreeStore();
   openingNameCache.clear();
   mocks.getOpeningFromFens.mockReset().mockResolvedValue("");
@@ -690,16 +704,16 @@ test("key moments: selection goes to before-path, previous/next walk filtered ro
   expect(rows()[0].textContent).toContain("2. Qh5?!");
   expect(rows()[0].textContent).toContain("Board.Analysis.Report.MistakeKind.Decisive");
   expect(rows()[0].textContent).toContain("Board.Analysis.Report.BetterMove:Nf3 Nc6");
-  // No child Nf3 before 2.Qh5 -> better line is plain text (only 1 button in row 0).
-  expect(rows()[0].querySelectorAll("button")).toHaveLength(1);
+  // No child Nf3 before 2.Qh5 -> better line is plain text (row button + Note button = 2).
+  expect(rows()[0].querySelectorAll("button")).toHaveLength(2);
 
   expect(rows()[1].textContent).toContain("3... Nf6??");
   expect(rows()[1].textContent).toContain("Board.Analysis.Report.MistakeKind.AllowsMate");
   expect(rows()[1].textContent).toContain("Board.Analysis.Report.Tag.TurningPoint");
   expect(rows()[1].textContent).toContain("Board.Analysis.Report.Tag.TimeTrouble");
   expect(rows()[1].textContent).toContain("Board.Analysis.Report.BetterMove:g6 4. Qf3");
-  // Child g6 exists before 3...Nf6 -> better line is a link (2 buttons in row 1).
-  expect(rows()[1].querySelectorAll("button")).toHaveLength(2);
+  // Child g6 exists before 3...Nf6 -> better line is a link (row + better-line + Note = 3).
+  expect(rows()[1].querySelectorAll("button")).toHaveLength(3);
 
   // Selecting row 0 focuses before-path [0, 0] and sets transient per-tab review focus.
   await act(async () => rows()[0].querySelector("button")!.click());
@@ -1379,4 +1393,104 @@ test("O7 buildExplainQuestion handles missing mistakeKind, empty betterLine, mis
   expect(full).toContain(formatScore(beforeScore.value));
   expect(full).toContain(formatScore(afterScore.value));
   expect(full).toContain("Board.Analysis.Report.ExplainQuestion.AskWithBetter:Nf3 Nc6");
+});
+
+test("G4 Review panel Note action opens game note request with prefilled takeaway and leaves tree and dirty state untouched", async () => {
+  // Non-standard Black-to-move start position at move 15: 15... Bd7?! 16. a3!
+  const blackAt15 = "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R1BQ1RK1 b - - 3 15";
+  store.getState().setFen(blackAt15);
+  store.getState().makeMoves({ payload: ["Bd7", "a3"], mainline: true });
+  const fp = reportRootFingerprint(store.getState().root.fen, getMainLine(store.getState().root));
+  store.setState((state) => {
+    const bd7 = state.root.children[0];
+    const a3 = bd7.children[0];
+    return {
+      dirty: false,
+      root: {
+        ...state.root,
+        score: cp(10),
+        children: [
+          {
+            ...bd7,
+            nags: [6],
+            score: cp(80),
+            children: [
+              {
+                ...a3,
+                nags: [1],
+                score: cp(90),
+              },
+            ],
+          },
+        ],
+      },
+      report: {
+        ...state.report,
+        summary: {
+          fingerprint: fp,
+          engine: "Stockfish 17",
+          goMode: { t: "Time" as const, c: 500 },
+          novelty: "notRequested" as const,
+          createdAt: Date.UTC(2026, 10, 22, 10, 0, 0),
+          missingEvaluations: 0,
+          facts: [{ mainlineIndex: 1, kind: "decisive" as const, betterLine: ["c4", "Bc2"] }],
+        },
+      },
+    };
+  });
+  store.getState().goToStart();
+  const rootBefore = store.getState().root;
+  const posBefore = [...store.getState().position];
+
+  await renderReport();
+
+  const noteButtons = [
+    ...host.querySelectorAll<HTMLButtonElement>('[data-testid="report-key-moment-note"]'),
+  ];
+  expect(noteButtons).toHaveLength(2);
+
+  // First move of the game (15... Bd7?!, path [0]) with better move c4.
+  await act(async () => noteButtons[0].click());
+  const firstReq = atoms.get(gameNoteRequestFamily("tab-1"));
+  expect(firstReq).not.toBeNull();
+  expect(firstReq!.takeaway).toEqual({
+    path: [0],
+    reviewBetterSan: "c4",
+  });
+  expect(store.getState().root).toBe(rootBefore);
+  expect(store.getState().position).toEqual(posBefore);
+  expect(store.getState().dirty).toBe(false);
+
+  // Second move (16. a3!, path [0, 0]) without a better move.
+  await act(async () => noteButtons[1].click());
+  const secondReq = atoms.get(gameNoteRequestFamily("tab-1"));
+  expect(secondReq).not.toBeNull();
+  expect(secondReq!.id).not.toBe(firstReq!.id);
+  expect(secondReq!.takeaway).toEqual({
+    path: [0, 0],
+    reviewBetterSan: null,
+  });
+  expect(store.getState().dirty).toBe(false);
+
+  // Non-analysis tab hides the Note button via the shared visibility predicate (G3).
+  await act(async () => {
+    atoms.set(tabsAtom, [
+      { value: "tab-1", name: "Play", type: "play", gameOrigin: { kind: "none" } },
+    ]);
+  });
+  expect(host.querySelectorAll('[data-testid="report-key-moment-note"]')).toHaveLength(0);
+});
+
+test("G4 buildKeyMomentNoteText formats played and better move with real en-US strings", async () => {
+  const { default: enUS } = await import("@/translation/en-US.json");
+  const i18n = createInstance();
+  await i18n.init({
+    lng: "en-US",
+    fallbackLng: false,
+    keySeparator: false,
+    nsSeparator: false,
+    resources: { "en-US": enUS },
+  });
+  expect(buildKeyMomentNoteText(i18n.t, "2. Qh5", "Nf3")).toBe("Played 2. Qh5; better was Nf3.");
+  expect(buildKeyMomentNoteText(i18n.t, "3... Nf6", null)).toBe("Played 3... Nf6.");
 });

@@ -1,7 +1,18 @@
-import { useOwnerTab } from "@/state/tabScope";
+import { useOwnerTab, useTabAtom } from "@/state/tabScope";
 import { Box, Menu, Text } from "@mantine/core";
-import { Merge, ArrowUpRight, Check, Copy, Flag, Grid2x2, Target, Trash2 } from "lucide-react";
+import {
+  Merge,
+  ArrowUpRight,
+  Check,
+  Copy,
+  FileText,
+  Flag,
+  Grid2x2,
+  Target,
+  Trash2,
+} from "lucide-react";
 import equal from "fast-deep-equal";
+import { useSetAtom } from "jotai";
 import {
   createContext,
   memo,
@@ -16,6 +27,7 @@ import { useFileChapterSwitch } from "@/components/boards/FileChapterSwitch";
 import { usePlayFromHere } from "@/components/boards/usePlayFromHere";
 import Comment from "@/components/common/Comment";
 import IconAction from "@/components/common/IconAction";
+import { canAddTakeawayForMove, gameNoteRequestFamily } from "@/state/atoms";
 import { useFileFreshness } from "@/state/fileFreshness";
 import {
   getFileChapterOccurrences,
@@ -298,6 +310,7 @@ function TranspositionAction({
 
 type MoveMenuActions = {
   playFromHere?: () => void;
+  addTakeaway?: () => void;
   toggleDiagram?: () => void;
   markGameEnd?: () => void;
   markStart?: () => void;
@@ -330,6 +343,14 @@ function MoveActionItems({
           onClick={() => onAction(actions.playFromHere!)}
         >
           {t("Board.Action.PlayFromHere")}
+        </Menu.Item>
+      )}
+      {actions.addTakeaway && (
+        <Menu.Item
+          leftSection={<FileText size="0.875rem" />}
+          onClick={() => onAction(actions.addTakeaway!)}
+        >
+          {t("Coach.Notebook.GameNote.AddTakeaway")}
         </Menu.Item>
       )}
       {actions.toggleDiagram && (
@@ -448,6 +469,7 @@ function OpenMoveMenu({
   onClose: () => void;
 }) {
   const [currentTab] = useOwnerTab();
+  const setGameNoteRequest = useSetAtom(useTabAtom(gameNoteRequestFamily));
   const deletion = useContext(MoveDeletionContext);
   const playFromHere = usePlayFromHere();
   const actions = store.getState();
@@ -484,6 +506,14 @@ function OpenMoveMenu({
               currentTab?.type === "analysis"
                 ? () => playFromHere(root, store.getState().headers.orientation, path)
                 : undefined,
+            addTakeaway: canAddTakeawayForMove(currentTab?.type, path)
+              ? () => {
+                  setGameNoteRequest({
+                    id: crypto.randomUUID(),
+                    takeaway: { path: [...path] },
+                  });
+                }
+              : undefined,
             toggleDiagram: () => actions.toggleDiagram(path),
             markGameEnd:
               currentTab && mainline

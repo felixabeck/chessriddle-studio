@@ -12,35 +12,45 @@ import {
 } from "@/state/filePositionIndex";
 import { createTreeStore } from "@/state/store/tree";
 import { lex } from "@/state/tests/lexPgn";
+import { buildLessonAnalysisTree } from "@/utils/coach/notebook";
 import type { FileBackedTab } from "@/utils/tabs";
 import { createNode, defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
 import { TreeStateContext } from "./TreeStateContext";
 import { createNotationNodeIndex, type NotationNodeIndex } from "./notationRows";
 
-const { currentTabAtom, moveCell, tab, playFromHere, mocks } = vi.hoisted(() => ({
-  currentTabAtom: Symbol("current-tab"),
-  moveCell: { useReal: false },
-  tab: { value: "tab", type: undefined as string | undefined },
-  playFromHere: vi.fn(),
-  mocks: {
-    tabs: null as unknown[] | null,
-    switchChapter: null as SwitchFileChapter | null,
-    countPgnGames: vi.fn(),
-    readGames: vi.fn(),
-    lexPgn: vi.fn(),
-  },
-}));
+const { currentTabAtom, moveCell, tab, playFromHere, setGameNoteRequest, mocks } = vi.hoisted(
+  () => ({
+    currentTabAtom: Symbol("current-tab"),
+    moveCell: { useReal: false },
+    tab: { value: "tab", type: undefined as string | undefined },
+    playFromHere: vi.fn(),
+    setGameNoteRequest: vi.fn(),
+    mocks: {
+      tabs: null as unknown[] | null,
+      switchChapter: null as SwitchFileChapter | null,
+      countPgnGames: vi.fn(),
+      readGames: vi.fn(),
+      lexPgn: vi.fn(),
+    },
+  }),
+);
 
-vi.mock("@/state/atoms", () => ({
-  tabsAtom: currentTabAtom,
-  updateTabById: vi.fn(),
-  showCommentsFamily: Object.assign((id: string) => `comments:${id}`, { remove: () => {} }),
-  moveNotationTypeAtom: "type",
-}));
+vi.mock("@/state/atoms", async () => {
+  const { canAddTakeawayForMove } = await import("@/state/atoms/gameNoteTakeaway");
+  return {
+    tabsAtom: currentTabAtom,
+    updateTabById: vi.fn(),
+    canAddTakeawayForMove,
+    showCommentsFamily: Object.assign((id: string) => `comments:${id}`, { remove: () => {} }),
+    gameNoteRequestFamily: Object.assign((id: string) => `gameNote:${id}`, { remove: () => {} }),
+    moveNotationTypeAtom: "type",
+  };
+});
 vi.mock("jotai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("jotai")>()),
   useAtomValue: () => mocks.tabs ?? [tab],
-  useSetAtom: () => vi.fn(),
+  useSetAtom: (atom: unknown) =>
+    typeof atom === "string" && atom.startsWith("gameNote:") ? setGameNoteRequest : vi.fn(),
   useAtom: (atom: unknown) => [atom === "type" ? "letters" : true],
 }));
 vi.mock("@/components/boards/usePlayFromHere", () => ({
@@ -84,6 +94,7 @@ vi.mock("lucide-react", async (importOriginal) => {
     ArrowUpRight: Icon,
     Check: Icon,
     Copy: Icon,
+    FileText: Icon,
     Flag: Icon,
     Grid2x2: Icon,
     Target: Icon,
@@ -197,6 +208,7 @@ beforeEach(() => {
   moveCell.useReal = false;
   tab.type = undefined;
   playFromHere.mockReset();
+  setGameNoteRequest.mockReset();
   mocks.tabs = null;
   mocks.switchChapter = null;
   mocks.countPgnGames.mockReset();
@@ -1896,5 +1908,120 @@ test("offers Mark as reviewed only when reviewMark is set, clears it in one undo
     expect(host.querySelector('button[data-notation-review-mark="true"]')).not.toBeNull();
   } finally {
     moveCell.useReal = false;
+  }
+});
+
+test("G4 move context menu offers Add takeaway only on mainline moves of an analysis board and leaves tree untouched", async () => {
+  const blackAt15 = "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R1BQ1RK1 b - - 3 15";
+  const tree = buildLessonAnalysisTree({
+    positionFen: blackAt15,
+    orientation: "black",
+    lineSan: ["Bd7", "a3"],
+  })!;
+  const sideMove = createNode({
+    fen: "r1bq1rk1/pp2bppp/2n1pn2/3p4/2pP4/2PBPN2/PP1N1PPP/R1BQ1RK1 w - - 0 16",
+    move: parseUci("c5c4")!,
+    san: "c4",
+    halfMoves: tree.root.halfMoves + 1,
+  });
+  tree.root.children.push(sideMove);
+  const store = createTreeStore();
+  store.setState({ root: tree.root, headers: tree.headers, dirty: false });
+
+  const treeRoot = store.getState().root;
+  const firstMain = treeRoot.children[0];
+  const secondMain = firstMain.children[0];
+  const index = createNotationNodeIndex(treeRoot);
+
+  const renderCells = async (scope: "workspace" | "preview", tabType?: string) => {
+    tab.type = tabType;
+    const Scope = scope === "workspace" ? WorkspaceTabScope : EphemeralTabScope;
+    const cell = (node: TreeNode) => (
+      <CompleteMoveCell
+        node={node}
+        nodeIndex={index}
+        root={treeRoot}
+        halfMoves={node.halfMoves}
+        move={node.san}
+        fen={node.fen}
+        comment=""
+        annotations={[]}
+        showComments={false}
+        isStart={false}
+        isCurrentVariation={false}
+      />
+    );
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <Scope tabId="tab">
+            {cell(firstMain)}
+            {cell(secondMain)}
+            {cell(sideMove)}
+          </Scope>
+        </TreeStateContext.Provider>,
+      );
+    });
+  };
+
+  const openMenuOn = async (san: string) => {
+    const button = host.querySelector<HTMLButtonElement>(`[data-move="${san}"]`)!;
+    await act(async () => {
+      button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+  };
+  const menuLabels = () =>
+    [...host.querySelectorAll<HTMLButtonElement>('[data-menu-item="true"]')].map(
+      (b) => b.textContent,
+    );
+
+  // 1. Analysis board: mainline moves have "Add takeaway"; side-line move does not.
+  await renderCells("workspace", "analysis");
+
+  // First mainline move (15... Bd7): light request carrying path [0].
+  await openMenuOn("Bd7");
+  expect(menuLabels()).toContain("Coach.Notebook.GameNote.AddTakeaway");
+  await act(async () => {
+    [...host.querySelectorAll<HTMLButtonElement>('[data-menu-item="true"]')]
+      .find((b) => b.textContent === "Coach.Notebook.GameNote.AddTakeaway")!
+      .click();
+  });
+  expect(setGameNoteRequest).toHaveBeenCalledTimes(1);
+  expect(setGameNoteRequest.mock.calls[0][0]).toEqual({
+    id: expect.any(String),
+    takeaway: { path: [0] },
+  });
+  expect(store.getState().root).toBe(treeRoot);
+  expect(store.getState().dirty).toBe(false);
+
+  // Second mainline move (16. a3): light request carrying path [0, 0].
+  await openMenuOn("a3");
+  await act(async () => {
+    [...host.querySelectorAll<HTMLButtonElement>('[data-menu-item="true"]')]
+      .find((b) => b.textContent === "Coach.Notebook.GameNote.AddTakeaway")!
+      .click();
+  });
+  expect(setGameNoteRequest).toHaveBeenCalledTimes(2);
+  expect(setGameNoteRequest.mock.calls[1][0]).toEqual({
+    id: expect.any(String),
+    takeaway: { path: [0, 0] },
+  });
+  expect(store.getState().dirty).toBe(false);
+
+  // Side-line move (15... c4): no "Add takeaway".
+  await openMenuOn("c4");
+  expect(menuLabels()).not.toContain("Coach.Notebook.GameNote.AddTakeaway");
+  await openMenuOn("c4"); // close
+
+  // 2. Non-analysis boards (play, puzzles, preview): no "Add takeaway" even on mainline moves.
+  for (const [scope, type] of [
+    ["workspace", "play"],
+    ["workspace", "puzzles"],
+    ["preview", undefined],
+  ] as const) {
+    await renderCells(scope, type);
+    await openMenuOn("Bd7");
+    expect(menuLabels()).not.toContain("Coach.Notebook.GameNote.AddTakeaway");
+    await openMenuOn("Bd7");
   }
 });

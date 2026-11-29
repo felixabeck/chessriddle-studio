@@ -3,10 +3,11 @@ import type { Color } from "chessops";
 import cx from "clsx";
 import equal from "fast-deep-equal";
 import type { TFunction } from "i18next";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import { type CSSProperties, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AiChatIcon } from "@/components/common/iconCatalog";
+import { canAddTakeawayForMove } from "@/state/atoms";
 import { ANNOTATION_INFO, annotationTextColor, type BasicAnnotation } from "@/utils/annotation";
 import type { KeyMoment } from "@/utils/chess";
 import { formatMoveNumber } from "@/utils/format";
@@ -176,9 +177,11 @@ interface KeyMomentsProps {
   focusedBeforePath: number[] | null;
   chartHoveredPath: number[] | null;
   canExplain?: boolean;
+  tabType?: string;
   onSelectMoment: (item: KeyMomentItem) => void;
   onSelectBetterLine: (path: number[]) => void;
   onExplainMoment?: (item: KeyMomentItem) => void;
+  onNoteMoment?: (item: KeyMomentItem) => void;
   onHoverMoment: (movePath: number[] | null) => void;
 }
 
@@ -188,9 +191,11 @@ export function KeyMoments({
   focusedBeforePath,
   chartHoveredPath,
   canExplain = false,
+  tabType,
   onSelectMoment,
   onSelectBetterLine,
   onExplainMoment,
+  onNoteMoment,
   onHoverMoment,
 }: KeyMomentsProps) {
   const { t } = useTranslation();
@@ -297,6 +302,7 @@ export function KeyMoments({
             const hasMeta = item.mistakeKind !== null || item.isTurningPoint || item.inTimeTrouble;
             const showExplain =
               Boolean(canExplain && onExplainMoment) && isMistakeAnnotation(moment.annotation);
+            const showNote = Boolean(onNoteMoment) && canAddTakeawayForMove(tabType, moment.path);
 
             return (
               <li
@@ -360,7 +366,7 @@ export function KeyMoments({
                     </span>
                   )}
                 </UnstyledButton>
-                {(formattedBetter || showExplain) && (
+                {(formattedBetter || showExplain || showNote) && (
                   <div className={classes.keyMomentFooter}>
                     {formattedBetter && (
                       <div className={classes.betterLineRow}>
@@ -384,20 +390,38 @@ export function KeyMoments({
                         )}
                       </div>
                     )}
-                    {showExplain && (
-                      <Button
-                        type="button"
-                        variant="subtle"
-                        size="compact-xs"
-                        className={classes.explainButton}
-                        leftSection={<AiChatIcon size="0.875rem" aria-hidden />}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onExplainMoment?.(item);
-                        }}
-                      >
-                        {t("Board.Analysis.Report.Explain")}
-                      </Button>
+                    {(showNote || showExplain) && (
+                      <div className={classes.keyMomentActions}>
+                        {showNote && (
+                          <Button
+                            type="button"
+                            variant="subtle"
+                            size="compact-xs"
+                            leftSection={<FileText size="0.875rem" aria-hidden />}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onNoteMoment?.(item);
+                            }}
+                            data-testid="report-key-moment-note"
+                          >
+                            {t("Board.Analysis.Report.Note")}
+                          </Button>
+                        )}
+                        {showExplain && (
+                          <Button
+                            type="button"
+                            variant="subtle"
+                            size="compact-xs"
+                            leftSection={<AiChatIcon size="0.875rem" aria-hidden />}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onExplainMoment?.(item);
+                            }}
+                          >
+                            {t("Board.Analysis.Report.Explain")}
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}

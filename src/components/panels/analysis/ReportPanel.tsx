@@ -1,4 +1,4 @@
-import { useOwnerTabId, useTabAtom } from "@/state/tabScope";
+import { useOwnerTab, useOwnerTabId, useTabAtom } from "@/state/tabScope";
 import { reviewCacheErrorCode } from "@/platform/coach";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
@@ -17,6 +17,7 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useProgress } from "@/hooks/useProgress";
 import {
   coachExplainRequestFamily,
+  gameNoteRequestFamily,
   matchesReviewFocus,
   reportModalOpenFamily,
   reportSettingsAtom,
@@ -64,6 +65,7 @@ type StoredReviewOffer = {
 function ReportPanel() {
   const { t, i18n } = useTranslation();
 
+  const [currentTab] = useOwnerTab();
   const ownerTabId = useOwnerTabId();
   const atomStore = useAtomStore();
   const assistantAvailable = useAtomValue(assistantAvailableAtom);
@@ -77,6 +79,7 @@ function ReportPanel() {
   const [reportingMode, setReportingMode] = useAtom(useTabAtom(reportModalOpenFamily));
   const [reviewFocus, setReviewFocus] = useAtom(useTabAtom(reviewFocusFamily));
   const explainRequestAtom = useTabAtom(coachExplainRequestFamily);
+  const gameNoteRequestAtom = useTabAtom(gameNoteRequestFamily);
   const [hoveredMomentPath, setHoveredMomentPath] = useState<number[] | null>(null);
   const [chartHoveredPath, setChartHoveredPath] = useState<number[] | null>(null);
 
@@ -376,6 +379,19 @@ function ReportPanel() {
     [atomStore, explainRequestAtom, focusMoment, ownerTabId, store, t],
   );
 
+  const noteMoment = useCallback(
+    (item: KeyMomentItem) => {
+      atomStore.set(gameNoteRequestAtom, {
+        id: crypto.randomUUID(),
+        takeaway: {
+          path: [...item.moment.path],
+          reviewBetterSan: item.betterLine[0] ?? null,
+        },
+      });
+    },
+    [atomStore, gameNoteRequestAtom],
+  );
+
   const modal = (
     <ReportModal
       tab={ownerTabId}
@@ -508,9 +524,11 @@ function ReportPanel() {
               focusedBeforePath={activeReviewFocus?.path ?? null}
               chartHoveredPath={chartHoveredPath}
               canExplain={assistantAvailable}
+              tabType={currentTab?.type}
               onSelectMoment={focusMoment}
               onSelectBetterLine={goToMove}
               onExplainMoment={explainMoment}
+              onNoteMoment={noteMoment}
               onHoverMoment={setHoveredMomentPath}
             />
           )}
