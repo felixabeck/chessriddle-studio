@@ -31059,3 +31059,17 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 * **Failure scenario:** run `agent-gate pnpm build` and `pnpm verify:app --coach-notebook` on `origin/master` `fbe4a8bf9`: CN1 to CN4 and CN7 pass; CN5, CN8 to CN15 fail with the messages above (observed 2026-11-29 on both `fbe4a8bf9` and the coach-3 build on top of it, identical messages). The real-app proof of the notebook, game notes and Training flows is unavailable until the expectations follow the notation setting (either pin letter notation in the flow's profile or compare against the figurine form).
 * **Spotted outside diff:** build run coach-3-personal-coach (Coach platform step 3), final verify:app run; its new checks CN16 and CN17 pass.
 * **Proof:** `pnpm verify:app --coach-notebook` passes CN1 to CN17 on a release build.
+
+---
+
+## 2026-11-29 — filed through the inbox spool
+
+### Frontend coverage ratchet red on master: tauri-ipc-platform functions 157/170 against baseline 88/95, the new personalTurn subscription is untested
+
+* **ID:** f-20261129-07 · **Status:** open · **Area:** bindings-ipc · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 46303758957
+* **Repair owner:** build session coach-3-personal-coach on tuxedo-felix, 2026-11-29T20:16:15Z
+* **Defect:** the Coach platform step 3 push (543eb91b7, ledger bdbef8e59) added `tauriSubscriptions.personalTurn` in `src/platform/tauri.ts` without a test that calls it; the function count of the coverage area `tauri-ipc-platform` became 157/170 (92.35 %), below the baseline ratio 88/95 (92.63 %), so `pnpm coverage:frontend:check` in the `frontend` job fails.
+* **Failure scenario:** every later push to master meets a red `frontend` job (Test run 46303758957 on bdbef8e59) until the subscription is covered.
+* **Proof:** a unit test in `src/platform/tauri.test.ts` calls `tauriSubscriptions.personalTurn` and asserts it listens on the generated `personalTurnEvent`; the `frontend` job of the next master Test run is green.
