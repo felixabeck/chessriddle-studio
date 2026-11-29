@@ -1,6 +1,6 @@
 import type { Chess } from "chessops";
 import type { TFunction } from "i18next";
-import { type GameHeaders, getNodeAtPath, treeIterator, type TreeNode } from "./treeReducer";
+import { type GameHeaders, treeIterator, type TreeNode } from "./treeReducer";
 
 export const MAX_CLOCK_SECONDS = 36_000;
 
@@ -27,8 +27,9 @@ type ClockInfo = {
      */
     spent?: number;
     /**
-     * Set (always `true`) when `value` is not a recorded reading but carried forward on the main
-     * line: the side's last recorded clock, or its starting time before its first recorded one.
+     * Set (always `true`) when `value` is not a recorded reading but derived on the main line: the
+     * side's last recorded clock carried forward, or its opening fill (`instantMovesClock`) before
+     * its first recorded one.
      */
     estimated?: true;
 };
@@ -146,16 +147,6 @@ export function resolveTimeControl(
     return headers.time_control ? parseTimeControl(headers.time_control) : null;
 }
 
-/** First period of each side's resolved control (`seconds`/`increment` in milliseconds). */
-export function getSideTimeControlFields(
-    headers: Pick<GameHeaders, "time_control" | "white_time_control" | "black_time_control">,
-): { white: TimeControlField | null; black: TimeControlField | null } {
-    return {
-        white: resolveTimeControl(headers, "white")?.[0] ?? null,
-        black: resolveTimeControl(headers, "black")?.[0] ?? null,
-    };
-}
-
 /** True when any node in the tree (main line or variation) carries a clock value. */
 export function hasTreeClock(root: TreeNode): boolean {
     for (const { node } of treeIterator(root)) {
@@ -265,15 +256,14 @@ export function getClockInfo({
         nodes.push(child);
     }
     const len = nodes.length - 1;
-    // Estimates need a recorded clock somewhere on the main line: a game that only names its time
-    // control would otherwise show the starting time, marked estimated, on every move.
-    const estimate = position.every((index) => index === 0) && mainLineHasClock(root);
+    const onMainLine = position.every((index) => index === 0);
+    const movedTc = pos.turn === "white" ? blackTc : whiteTc;
     const moved = sideClock({
         nodes,
         latest: len,
         recorded: currentClock,
-        tc: pos.turn === "white" ? blackTc : whiteTc,
-        estimate,
+        tc: movedTc,
+        onMainLine,
     });
     const toMove = sideClock({
         nodes,
@@ -281,14 +271,9 @@ export function getClockInfo({
         // At the start position both sides read the root's clock, as the moved side does.
         recorded: nodes[Math.max(len - 1, 0)].clock,
         tc: pos.turn === "white" ? whiteTc : blackTc,
-        estimate,
+        onMainLine,
     });
-    const spent = moveTimeSpent({
-        root,
-        position,
-        currentClock,
-        tc: pos.turn === "white" ? blackTc : whiteTc,
-    });
+    const spent = moveTimeSpent({ nodes, currentClock, tc: movedTc, onMainLine });
     const movedInfo: ClockInfo = { ...moved, ...(spent !== undefined ? { spent } : {}) };
 
     const white = pos.turn === "black" ? movedInfo : toMove;
@@ -304,102 +289,140 @@ function withLiveTime({ estimated: _estimated, ...info }: ClockInfo, liveMs: num
     return { ...info, value: liveMs / 1000 };
 }
 
-function mainLineHasClock(root: TreeNode): boolean {
-    for (let node = root.children[0]; node !== undefined; node = node.children[0]) {
-        if (node.clock !== undefined) return true;
+/** The move number a clock rule uses for a ply: `ceil(halfMoves / 2)`, at least 1. */
+export function clockMoveNumber(halfMoves: number): number {
+    return Math.max(1, Math.ceil(halfMoves / 2));
+}
+
+/**
+ * A side's clock after untimed opening moves `fromMove`..`toMove` (its move numbers), assuming each
+ * was played instantly: the starting time plus each move's increment and any period bonus earned on
+ * it. Scoresheets leave these moves blank because the clock only gains the increment, so this is
+ * the clock before a side's first recorded time, for the board and for time usage alike.
+ */
+export function instantMovesClock(tc: TimeControl, fromMove: number, toMove: number): number {
+    let seconds = tc[0].seconds / 1000;
+    for (let move = fromMove; move <= toMove; move++) seconds += clockGainOnMove(tc, move);
+    return seconds;
+}
+
+/**
+ * Seconds a side's clock gains on its move `moveNumber`: the period's increment, plus the next
+ * period's time on the move that completes a period. Without a control nothing is gained.
+ */
+export function clockGainOnMove(tc: TimeControl | null, moveNumber: number): number {
+    if (tc === null) return 0;
+    let cumulativeMoves = 0;
+    for (let i = 0; i < tc.length; i++) {
+        const period = tc[i];
+        const increment = (period.increment ?? 0) / 1000;
+        if (period.moves === undefined || i === tc.length - 1) return increment;
+        cumulativeMoves += period.moves;
+        if (moveNumber <= cumulativeMoves) {
+            return increment + (moveNumber === cumulativeMoves ? tc[i + 1].seconds / 1000 : 0);
+        }
     }
-    return false;
+    return 0;
+}
+
+/**
+ * The opening fill for the side whose most recent ply is `nodes[latest]` (a main-line path): its
+ * `instantMovesClock` while none of its plies up to `latest` carries a clock and a later main-line
+ * ply of that side does. A side that never records a clock gets no fill, which would otherwise run
+ * through the whole game.
+ */
+function openingFill(
+    nodes: TreeNode[],
+    latest: number,
+    tc: TimeControl | null,
+): number | undefined {
+    if (tc === null || latest < 1) return undefined;
+    const first = latest % 2 === 0 ? 2 : 1;
+    for (let index = first; index <= latest; index += 2) {
+        if (nodes[index].clock !== undefined) return undefined;
+    }
+    let index = 0;
+    let recordsLater = false;
+    for (let node = nodes[0].children[0]; node !== undefined; node = node.children[0]) {
+        index += 1;
+        if (index > latest && index % 2 === latest % 2 && node.clock !== undefined) {
+            recordsLater = true;
+            break;
+        }
+    }
+    if (!recordsLater) return undefined;
+    return instantMovesClock(
+        tc,
+        clockMoveNumber(nodes[first].halfMoves),
+        clockMoveNumber(nodes[latest].halfMoves),
+    );
 }
 
 /**
  * One side's clock at the current position. `latest` indexes `nodes` at that side's most recent
  * ply, `recorded` is the clock stored on it. Without a recorded clock: a side that has not moved
- * yet shows its starting time, which is exact. When `estimate` holds (on the main line of a game
- * with recorded clocks) a side that has moved carries its last recorded clock forward, or its
- * starting time before its first recorded one, held steady, and either is marked estimated.
- * Elsewhere nothing is carried: a side line has no clock history of its own.
+ * yet shows its starting time, which is exact. On the main line a side that has moved carries its
+ * last recorded clock forward, or shows its opening fill before its first recorded one; either is
+ * marked estimated. Nothing is carried into a side line, which has no clock history of its own.
  */
 function sideClock({
     nodes,
     latest,
     recorded,
     tc,
-    estimate,
+    onMainLine,
 }: {
     nodes: TreeNode[];
     latest: number;
     recorded: number | undefined;
     tc: TimeControl | null;
-    estimate: boolean;
+    onMainLine: boolean;
 }): ClockInfo {
     if (recorded !== undefined) return { value: recorded };
     const start = tc ? tc[0].seconds / 1000 : undefined;
     if (latest < 1) return { value: start };
+    if (onMainLine) {
+        for (let index = latest - 2; index >= 1; index -= 2) {
+            const clock = nodes[index].clock;
+            if (clock !== undefined) return { value: clock, estimated: true };
+        }
+        const fill = openingFill(nodes, latest, tc);
+        if (fill !== undefined) return { value: fill, estimated: true };
+    }
     // Unchanged from before estimates: right after the game's first ply its mover still shows the
     // starting time, unmarked, also in a game that records no clock (a game against the engine).
-    if (!estimate) return { value: latest === 1 && nodes.length === 2 ? start : undefined };
-    for (let index = latest - 2; index >= 1; index -= 2) {
-        const clock = nodes[index].clock;
-        if (clock !== undefined) return { value: clock, estimated: true };
-    }
-    return start !== undefined ? { value: start, estimated: true } : { value: undefined };
-}
-
-function periodTimingForMove(
-    tc: TimeControl,
-    moveNumber: number,
-): { incrementSeconds: number; bonusSeconds: number } {
-    let cumulativeMoves = 0;
-    for (let i = 0; i < tc.length; i++) {
-        const period = tc[i];
-        if (period.moves === undefined || i === tc.length - 1) {
-            return {
-                incrementSeconds: (period.increment ?? 0) / 1000,
-                bonusSeconds: 0,
-            };
-        }
-        cumulativeMoves += period.moves;
-        if (moveNumber <= cumulativeMoves) {
-            return {
-                incrementSeconds: (period.increment ?? 0) / 1000,
-                bonusSeconds: moveNumber === cumulativeMoves ? tc[i + 1].seconds / 1000 : 0,
-            };
-        }
-    }
-    return { incrementSeconds: 0, bonusSeconds: 0 };
+    return { value: latest === 1 && nodes.length === 2 ? start : undefined };
 }
 
 /**
- * The mover's time on the move into `position`. Its previous clock sits two plies up the path; for
+ * The mover's time on the move into `nodes[len]`. Its previous clock sits two plies up the path; for
  * each side's first move (the first two plies from any start FEN, whichever colour moves first) it is
- * the control's starting time instead.
+ * the control's starting time instead, and on the main line an untimed previous ply in the opening
+ * reads its opening fill. A previous clock carried across a gap is never used.
  */
 function moveTimeSpent({
-    root,
-    position,
+    nodes,
     currentClock,
     tc,
+    onMainLine,
 }: {
-    root: TreeNode;
-    position: number[];
+    nodes: TreeNode[];
     currentClock: number | undefined;
     tc: TimeControl | null;
+    onMainLine: boolean;
 }): number | undefined {
-    if (position.length === 0 || currentClock === undefined) return undefined;
+    const len = nodes.length - 1;
+    if (len === 0 || currentClock === undefined) return undefined;
     const previous =
-        position.length > 2
-            ? getNodeAtPath(root, position.slice(0, -2)).clock
+        len > 2
+            ? (nodes[len - 2].clock ?? (onMainLine ? openingFill(nodes, len - 2, tc) : undefined))
             : tc
               ? tc[0].seconds / 1000
               : undefined;
     if (previous === undefined) return undefined;
 
-    const node = getNodeAtPath(root, position);
-    const moveNumber = Math.max(1, Math.ceil(node.halfMoves / 2));
-    const { incrementSeconds, bonusSeconds } = tc
-        ? periodTimingForMove(tc, moveNumber)
-        : { incrementSeconds: 0, bonusSeconds: 0 };
-    const spent = previous + incrementSeconds + bonusSeconds - currentClock;
+    const spent =
+        previous + clockGainOnMove(tc, clockMoveNumber(nodes[len].halfMoves)) - currentClock;
     // Clocks carry tenths; round away floating-point residue such as 1.0999999. Adding 0 turns a
     // -0 from a live clock's sub-tenth rounding into 0, which would otherwise print as "-0.0".
     const rounded = Math.round(spent * 10) / 10 + 0;

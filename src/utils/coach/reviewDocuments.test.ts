@@ -243,6 +243,34 @@ describe("reviewDocuments (O6)", () => {
         expect(whiteSummary.timeTroubleMoves).toBe(0);
     });
 
+    test("counts only recorded clocks, never the opening fill, as clocked moves", async () => {
+        // Black's first move carries no time and its second does: 40... Kd7 is the opening fill.
+        const fen = "4k3/8/8/8/8/8/4P3/4K2R b - - 0 40";
+        const tree = buildTreeFromSan(
+            [{ san: "Kd7" }, { san: "Rh6", clock: 300_000 }, { san: "Ke7", clock: 250_000 }],
+            fen,
+        );
+        const mainline = Array.from(treeIteratorMainLine(tree.root)).map((e) => e.node);
+        const derived = deriveReport(
+            [cpPos(0, ["e8e7"]), cpPos(0, ["h1h6"]), cpPos(0, ["d7e7"]), cpPos(0, ["h6h7"])],
+            mainline,
+        );
+        const summary = buildReviewedGameSummary({
+            game: makeNormalizedGame({ fen, black: "Felix", time_control: "300+0" }),
+            root: tree.root,
+            headers: {
+                time_control: "300+0",
+                white_time_control: undefined,
+                black_time_control: undefined,
+            },
+            userSide: "black",
+            analysisKey: await computeAnalysisKeyFromRoot(tree.root),
+            derived,
+            repertoireSnapshot: null,
+        });
+        expect(summary.clockedMoves).toBe(1);
+    });
+
     test("content id is independent of row number, equal for listed and loaded games, and changes with time control", async () => {
         const listed = makeNormalizedGame({ id: 42, stamp: "stamp-1" });
         const loadedSameRow = makeNormalizedGame({ id: 42, stamp: "stamp-1" });

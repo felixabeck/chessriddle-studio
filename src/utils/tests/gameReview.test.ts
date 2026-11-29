@@ -716,6 +716,77 @@ test("getMoveTimeUsage uses side-specific time controls and falls back cleanly w
     expect(noTc.moves.map((m) => m.spent)).toEqual([null, null, 10, 10]);
 });
 
+test("getMoveTimeUsage fills a side's untimed opening moves before its first recorded clock", () => {
+    // 90+30, nothing written until Black's 2... Nc6 (5340 s) and White's 3. Bb5 (5470 s); then a
+    // mid-game gap on Black's 3... a6 stays empty. Each filled move is the start plus one
+    // increment per move, with 0 s spent, marked estimated.
+    const root = clockedLine(
+        INITIAL_FEN,
+        ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "e1g1"],
+        [undefined, undefined, undefined, 5340, 5470, undefined, 5450],
+    );
+    const usage = getMoveTimeUsage(root, headersWithTc({ time_control: "5400+30" }));
+    expect(usage.moves.map((m) => m.clock)).toEqual([5430, 5430, 5460, 5340, 5470, null, 5450]);
+    expect(usage.moves.map((m) => m.spent)).toEqual([0, 0, 0, 120, 20, null, 50]);
+    expect(usage.moves.map((m) => m.estimated ?? false)).toEqual([
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+    ]);
+    // Filled clocks do not count toward the time strip: 3 of 7 recorded.
+    expect(usage.showTimeStrip).toBe(false);
+});
+
+test("getMoveTimeUsage fills nothing without a time control or for a side that never records", () => {
+    const root = clockedLine(
+        INITIAL_FEN,
+        ["e2e4", "e7e5", "g1f3", "b8c6"],
+        [undefined, undefined, 5400, undefined],
+    );
+    const noControl = getMoveTimeUsage(root, headersWithTc({}));
+    expect(noControl.moves.map((m) => m.clock)).toEqual([null, null, 5400, null]);
+    const control = getMoveTimeUsage(root, headersWithTc({ time_control: "5400+30" }));
+    // White records on move 2, so its move 1 is filled; Black never records and stays empty.
+    expect(control.moves.map((m) => m.clock)).toEqual([5430, null, 5400, null]);
+    expect(control.moves.map((m) => m.estimated ?? false)).toEqual([true, false, false, false]);
+});
+
+test("getMoveTimeUsage fills from a later start move and adds the period bonus to fill and time spent", () => {
+    // Black to move at move 39 under 40/90+30, then 30 min + 10 s. Nothing written until 40... Nf6g8
+    // and 41. Ng1: Black's move 39 and White's move 40 are filled, move 40 earns the 30-minute bonus.
+    const root = clockedLine(
+        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 39",
+        ["g8f6", "g1f3", "f6g8", "f3g1"],
+        [undefined, undefined, 2750, 2950],
+    );
+    const usage = getMoveTimeUsage(root, headersWithTc({ time_control: "40/5400+30:1800+10" }));
+    expect(usage.moves.map((m) => m.clock)).toEqual([5430, 7230, 2750, 2950]);
+    // 5430 + 30 + 1800 - 2750 for Black's move 40; 7230 + 10 - 2950 for White's move 41.
+    expect(usage.moves.map((m) => m.spent)).toEqual([0, 0, 4510, 4290]);
+});
+
+test("getMoveTimeUsage treats a non-finite clock as no recorded clock for the opening fill", () => {
+    const root = clockedLine(
+        INITIAL_FEN,
+        ["e2e4", "e7e5", "g1f3"],
+        [undefined, undefined, Number.NaN],
+    );
+    const usage = getMoveTimeUsage(root, headersWithTc({ time_control: "5400+30" }));
+    expect(usage.moves.map((m) => m.clock)).toEqual([null, null, null]);
+});
+
+test("getMoveTimeUsage never marks a filled opening move as time trouble", () => {
+    // 15+1: the filled 1. e4 reads 16 s, under the 30 s floor, but it is an assumption.
+    const root = clockedLine(INITIAL_FEN, ["e2e4", "e7e5", "g1f3"], [undefined, 14, 14]);
+    const usage = getMoveTimeUsage(root, headersWithTc({ time_control: "15+1" }));
+    expect(usage.moves[0]).toMatchObject({ clock: 16, estimated: true, inTimeTrouble: false });
+    expect(usage.moves[2].inTimeTrouble).toBe(true);
+});
+
 test("isTimeTrouble enforces both the 30 s floor and the 5% of base threshold", () => {
     // Unknown base -> 30 s threshold.
     expect(isTimeTrouble(30, null)).toBe(true);

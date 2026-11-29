@@ -28,15 +28,31 @@ const clockGameTokens: Token[] = [
     { type: "Outcome", value: "*" },
 ];
 
-/** Opens the three-move clock game from the Library, without any recorded clock. */
-async function openClockGame(page: Page, mockScenario: (scenario: MockScenario) => Promise<void>) {
+const scoresheetGamePgn =
+    '[Event "E2E Scoresheet"]\n[White "Weiss"]\n[Black "Schwarz"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 *';
+
+const scoresheetGameTokens: Token[] = [
+    { type: "Header", value: { tag: "Event", value: "E2E Scoresheet" } },
+    { type: "Header", value: { tag: "White", value: "Weiss" } },
+    { type: "Header", value: { tag: "Black", value: "Schwarz" } },
+    { type: "Header", value: { tag: "Result", value: "*" } },
+    ...["e4", "e5", "Nf3", "Nc6", "Bb5"].map((san): Token => ({ type: "San", value: san })),
+    { type: "Outcome", value: "*" },
+];
+
+/** Opens a clock game (by default the three-ply one) from the Library, without any recorded clock. */
+async function openClockGame(
+    page: Page,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
+    game: { pgn: string; tokens: Token[] } = { pgn: clockGamePgn, tokens: clockGameTokens },
+) {
     await mockScenario({
         commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], {
             ...pgnFileCommands,
             read_games: {
                 result: [
                     {
-                        pgn: clockGamePgn,
+                        pgn: game.pgn,
                         stamp: "e".repeat(64),
                         revision: "e2e-pgn-revision",
                         present: true,
@@ -45,14 +61,14 @@ async function openClockGame(page: Page, mockScenario: (scenario: MockScenario) 
             },
             read_game: {
                 result: {
-                    pgn: clockGamePgn,
+                    pgn: game.pgn,
                     stamp: "e".repeat(64),
                     revision: "e2e-pgn-revision",
                     present: true,
                 },
             },
             write_game: { result: { stamp: "e".repeat(64), revision: "e2e-pgn-revision" } },
-            lex_pgn: { pgnTokens: { [clockGamePgn]: clockGameTokens } },
+            lex_pgn: { pgnTokens: { [game.pgn]: game.tokens } },
         }),
     });
     await page.addInitScript(() => {
@@ -171,48 +187,41 @@ test("Annotate clock entry shows board clocks without a tag and Info preset upda
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
-test("a move without a recorded time carries the last clock forward, marked as an estimate", async ({
+test("untimed moves show the opening fill and the carried last clock, marked as estimates", async ({
     page,
     mockScenario,
 }) => {
-    await openClockGame(page, mockScenario);
+    await openClockGame(page, mockScenario, {
+        pgn: scoresheetGamePgn,
+        tokens: scoresheetGameTokens,
+    });
 
-    // Only White's first move gets a time; e5 and Nf3 stay untimed.
-    const notation = page.locator("#bottomRight");
-    await page.getByRole("tab", { name: "Annotate", exact: true }).click();
-    await notation.getByRole("button", { name: "e4", exact: true }).click();
-    await page.getByLabel("Clock", { exact: true }).click();
-    await page.keyboard.type("86");
-    await page.keyboard.press("Enter");
-
-    const whiteBar = page.locator('[data-board-bar="below"]');
-    const blackBar = page.locator('[data-board-bar="above"]');
-
-    await notation.getByRole("button", { name: "♘f3", exact: true }).click();
-    // White's 1:26:00 is carried to Nf3 and marked; Black has no time and no control: hidden.
-    await expect(clockPill(whiteBar)).toHaveText("1:26:00");
-    await expect(clockPill(whiteBar)).toHaveAttribute("data-estimated", "true");
-    await expect(clockPill(whiteBar)).toHaveAttribute(
-        "title",
-        "Estimated: no time recorded for this move",
-    );
-    await expect(clockPill(blackBar)).toBeHidden();
-    await expect(whiteBar.getByLabel(/^Time spent on this move/)).toHaveCount(0);
-
-    // With a time control Black's untimed moves show its starting time, also marked.
+    // Like a scoresheet: 90 min + 30 s, nothing written for move 1, then 2. Nf3 86 and 2... Nc6 88.
     await page.getByRole("tab", { name: "Info", exact: true }).click();
     await page.getByRole("textbox", { name: "Time control", exact: true }).click();
     await page.getByRole("option", { name: "90 min + 30 s per move", exact: true }).click();
     await page.keyboard.press("Escape");
-    await expect(clockPill(blackBar)).toHaveText("1:30:00");
-    await expect(clockPill(blackBar)).toHaveAttribute("data-estimated", "true");
-
-    // The recorded reading on e4 is not marked.
-    await notation.getByRole("button", { name: "e4", exact: true }).click();
-    await expect(clockPill(whiteBar)).toHaveText("1:26:00");
-    await expect(clockPill(whiteBar)).not.toHaveAttribute("data-estimated");
+    const notation = page.locator("#bottomRight");
+    await page.getByRole("tab", { name: "Annotate", exact: true }).click();
     await notation.getByRole("button", { name: "♘f3", exact: true }).click();
+    await page.getByLabel("Clock", { exact: true }).click();
+    await page.keyboard.type("86");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("88");
+    await page.keyboard.press("Enter");
 
+    const whiteBar = page.locator('[data-board-bar="below"]');
+    const blackBar = page.locator('[data-board-bar="above"]');
+    const estimatedTitle = "Estimated: no time recorded for this move\n90 min + 30 s per move";
+
+    // Move 1 is the opening fill for both sides: the start plus one increment, marked.
+    await notation.getByRole("button", { name: "e5", exact: true }).click();
+    for (const bar of [whiteBar, blackBar]) {
+        await expect(clockPill(bar)).toHaveText("1:30:30");
+        await expect(clockPill(bar)).toHaveAttribute("data-estimated", "true");
+        await expect(clockPill(bar)).toHaveAttribute("title", estimatedTitle);
+    }
+    await expect(page.getByLabel(/^Time spent on this move/)).toHaveCount(0);
     await page.mouse.move(0, 0);
     await waitForFontsSettled(page);
     for (const [bar, name] of [
@@ -221,6 +230,20 @@ test("a move without a recorded time carries the last clock forward, marked as a
     ] as const) {
         await expect(clockPill(bar)).toHaveScreenshot(name);
     }
+
+    // The first written time is a reading, and its time spent comes from the fill: 90:30 + 30 s - 86:00.
+    await notation.getByRole("button", { name: "♘f3", exact: true }).click();
+    await expect(clockPill(whiteBar)).toHaveText("1:26:00");
+    await expect(clockPill(whiteBar)).not.toHaveAttribute("data-estimated");
+    await expect(whiteBar.getByLabel("Time spent on this move: 05:00")).toBeVisible();
+
+    // White's untimed 3. Bb5 carries 1:26:00 forward, marked; Black's 1:28:00 is a reading.
+    await notation.getByRole("button", { name: /b5$/ }).click();
+    await expect(clockPill(whiteBar)).toHaveText("1:26:00");
+    await expect(clockPill(whiteBar)).toHaveAttribute("data-estimated", "true");
+    await expect(clockPill(blackBar)).toHaveText("1:28:00");
+    await expect(clockPill(blackBar)).not.toHaveAttribute("data-estimated");
+    await expect(page.getByLabel(/^Time spent on this move/)).toHaveCount(0);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 

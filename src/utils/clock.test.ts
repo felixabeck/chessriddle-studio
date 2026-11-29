@@ -8,6 +8,7 @@ import {
     formatTimeControl,
     getClockInfo,
     hasTreeClock,
+    instantMovesClock,
     MAX_CLOCK_SECONDS,
     parseClockInput,
     parseTimeControl,
@@ -265,8 +266,9 @@ describe("move time spent", () => {
     test("has no move time when a clock in the pair is missing", () => {
         const built = line([119_900, 119_200, 120_800, undefined]);
         expect(infoAt(built, 4).black.spent).toBeUndefined();
+        // White's untimed first move reads its opening fill, 120 + 1 s: 121 + 1 - 120.8.
         const gap = line([undefined, 119_200, 120_800]);
-        expect(infoAt(gap, 3).white.spent).toBeUndefined();
+        expect(infoAt(gap, 3).white.spent).toBe(1.2);
     });
 
     test("has no first-move time without a time control", () => {
@@ -370,14 +372,75 @@ describe("carried-forward clocks", () => {
         expect(at(built, 6).black).toEqual({ value: 5040, estimated: true });
     });
 
-    test("shows the starting time, held steady, before a side's first recorded clock", () => {
-        const built = sheet([undefined, undefined, undefined, undefined, 5_000_000]);
-        // White has moved untimed: the start, estimated. Black has not moved: the exact start.
-        expect(at(built, 1).white).toEqual({ value: 5400, estimated: true });
+    test("fills the opening before a side's first recorded clock: start plus one increment a move", () => {
+        // Felix's MMM sheet: 90 min + 30 s, nothing written until 5... d6 89 and 6. Sc3 92.
+        const clocks = Array<number | undefined>(11).fill(undefined);
+        clocks[9] = 89 * 60_000; // ply 10: 5... d6
+        clocks[10] = 92 * 60_000; // ply 11: 6. Sc3
+        const built = sheet(clocks);
+        // White has moved untimed: the start plus 30 s, estimated. Black has not moved: the start.
+        expect(at(built, 1).white).toEqual({ value: 5430, estimated: true });
         expect(at(built, 1).black).toEqual({ value: 5400 });
-        // No increment is added for the assumed instant moves.
-        expect(at(built, 4).white).toEqual({ value: 5400, estimated: true });
-        expect(at(built, 4).black).toEqual({ value: 5400, estimated: true });
+        expect(at(built, 9).white).toEqual({ value: 5400 + 5 * 30, estimated: true });
+        expect(at(built, 9).black).toEqual({ value: 5400 + 4 * 30, estimated: true });
+        // The first recorded moves get a time spent from the fill: 90 + 2.5 - 89 min, 92.5 + 0.5 - 92.
+        expect(at(built, 10).black).toEqual({ value: 5340, spent: 210 });
+        expect(at(built, 11).white).toEqual({ value: 5520, spent: 60 });
+    });
+
+    test("adds the period bonus on move 40 to the opening fill", () => {
+        const tc = parseTimeControl("40/5400+30:1800+30")!;
+        expect(instantMovesClock(tc, 1, 39)).toBe(5400 + 39 * 30);
+        expect(instantMovesClock(tc, 1, 40)).toBe(5400 + 40 * 30 + 1800);
+        expect(instantMovesClock(tc, 39, 39)).toBe(5430);
+    });
+
+    test("fills nothing for a side that never records a clock", () => {
+        // Only White writes times: Black's untimed moves stay empty instead of growing all game.
+        const built = sheet([undefined, undefined, 5_000_000, undefined]);
+        expect(at(built, 2).black).toEqual({ value: undefined });
+        expect(at(built, 2).white).toEqual({ value: 5430, estimated: true });
+    });
+
+    test("fills from the side's first move number and adds the period bonus", () => {
+        // Black to move at move 39 under 40/90+30, then 30 min + 10 s; first times on plies 3 and 4.
+        const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 39";
+        const built = playStandardMoves(4, [undefined, undefined, 2_750_000, 2_950_000], fen);
+        const control = { time_control: "40/5400+30:1800+10" };
+        expect(at(built, 1, control).black).toEqual({ value: 5430, estimated: true });
+        expect(at(built, 2, control).white).toEqual({ value: 7230, estimated: true });
+        // Time spent from the fill: 5430 + 30 + 1800 - 2750, and 7230 + 10 - 2950.
+        expect(at(built, 3, control).black).toEqual({ value: 2750, spent: 4510 });
+        expect(at(built, 4, control).white).toEqual({ value: 2950, spent: 4290 });
+    });
+
+    test("measures no time spent from the opening fill inside a side line", () => {
+        // White's ply 1 is untimed and its ply 3 is timed on the main line; a timed alternative to
+        // ply 3 must not read the main line's fill for ply 1.
+        const built = sheet([undefined, undefined, 5_000_000]);
+        const pos = built.nodes[1].pos.clone();
+        const move = parseUci("b1c3")!;
+        pos.play(move);
+        const side = createNode({
+            fen: makeFen(pos.toSetup()),
+            move,
+            san: "Nc3",
+            halfMoves: 3,
+            clock: 5_300_000,
+        });
+        built.nodes[1].node.children.push(side);
+        const info = getClockInfo({
+            headers: { ...built.tree.headers, ...scoresheetControl },
+            root: built.tree.root,
+            currentClock: side.clock,
+            pos,
+            position: [0, 0, 1],
+        });
+        expect(info.white).toEqual({ value: 5300 });
+    });
+
+    test("never measures a time spent across a carried gap", () => {
+        const built = sheet([5_100_000, 5_040_000, undefined, 5_030_000, 5_000_000]);
         expect(at(built, 5).white).toEqual({ value: 5000 });
     });
 

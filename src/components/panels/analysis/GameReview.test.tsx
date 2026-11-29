@@ -442,6 +442,44 @@ test("every O8 explanation appears on both keyboard focus and pointer hover", as
   await act(async () => accuracyButton.blur());
 });
 
+test("TimeStrip keeps an empty slot for opening-fill moves", async () => {
+  const entry = (halfMoves: number, spent: number, estimated?: true) => ({
+    mainlineIndex: halfMoves,
+    halfMoves,
+    color: halfMoves % 2 === 1 ? ("white" as const) : ("black" as const),
+    san: `m${halfMoves}`,
+    clock: 5400,
+    spent,
+    inTimeTrouble: false,
+    ...(estimated ? { estimated } : {}),
+  });
+  await act(async () => {
+    root.render(
+      <MantineProvider>
+        <TimeStrip
+          usage={{
+            moves: [entry(1, 0, true), entry(2, 0, true), entry(3, 60), entry(4, 30)],
+            showTimeStrip: true,
+          }}
+          paths={[[0], [0, 0], [0, 0, 0], [0, 0, 0, 0]]}
+          currentPosition={[]}
+          onSelectMove={vi.fn()}
+        />
+      </MantineProvider>,
+    );
+  });
+  const bars = [...host.querySelectorAll<HTMLButtonElement>('[data-testid="report-time-bar"]')];
+  // Only the two recorded moves get a bar; the filled moves 1 and 2 keep their empty slots.
+  const track = host.querySelector('[data-testid="report-time-strip"]')!.firstElementChild!;
+  expect(track.children).toHaveLength(4);
+  expect(track.querySelectorAll(':scope > [aria-hidden="true"]')).toHaveLength(2);
+  expect(bars).toHaveLength(2);
+  expect(bars.map((bar) => bar.getAttribute("aria-label"))).toEqual([
+    expect.stringContaining("m3"),
+    expect.stringContaining("m4"),
+  ]);
+});
+
 test("TimeStrip hides below half clocked moves, renders from half, omits spent=null bars, shows tooltip, and navigates on click", async () => {
   // 4 moves, only 1 clocked -> 25% < 50% -> absent.
   store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6"], mainline: true });

@@ -16,7 +16,13 @@ import {
 } from "./annotation";
 import { getMainLine, reportRootFingerprint } from "./chess";
 import { positionFromFen } from "./chessops";
-import { getSideTimeControlFields, type TimeControlField } from "./clock";
+import {
+    clockGainOnMove,
+    clockMoveNumber,
+    instantMovesClock,
+    resolveTimeControl,
+    type TimeControl,
+} from "./clock";
 import { splitPgnComment } from "./pgnComment";
 import { getWinChance, judgeReport, normalizeScore, whiteWinChance } from "./score";
 import {
@@ -514,22 +520,18 @@ export interface MoveTimeEntry {
     spent: number | null;
     /** Whether the mover's clock after this move is at or below the time-trouble threshold. */
     inTimeTrouble: boolean;
+    /**
+     * Set when the move has no recorded clock and lies before its side's first recorded one:
+     * `clock` is then the opening fill (`instantMovesClock`) and `spent` is 0, an assumption, not a
+     * reading.
+     */
+    estimated?: true;
 }
 
 export interface GameTimeUsage {
     moves: MoveTimeEntry[];
-    /** True when at least half of the mainline moves carry a clock. */
+    /** True when at least half of the mainline moves carry a recorded clock. */
     showTimeStrip: boolean;
-}
-
-function baseSecondsFromField(field: TimeControlField | null): number | null {
-    if (!field || !Number.isFinite(field.seconds) || field.seconds < 0) return null;
-    return field.seconds / 1000;
-}
-
-function incrementSecondsFromField(field: TimeControlField | null): number {
-    if (!field || field.increment === undefined || !Number.isFinite(field.increment)) return 0;
-    return field.increment >= 0 ? field.increment / 1000 : 0;
 }
 
 /** Whether a remaining clock (in seconds) is at or below the time-trouble threshold (O4). */
@@ -549,19 +551,27 @@ export function getMoveTimeUsage(
     root: TreeNode,
     headers: Pick<GameHeaders, "time_control" | "white_time_control" | "black_time_control">,
 ): GameTimeUsage {
-    const { white: whiteField, black: blackField } = getSideTimeControlFields(headers);
+    const control: Record<Color, TimeControl | null> = {
+        white: resolveTimeControl(headers, "white"),
+        black: resolveTimeControl(headers, "black"),
+    };
     const base: Record<Color, number | null> = {
-        white: baseSecondsFromField(whiteField),
-        black: baseSecondsFromField(blackField),
+        white: control.white ? control.white[0].seconds / 1000 : null,
+        black: control.black ? control.black[0].seconds / 1000 : null,
     };
-    const increment: Record<Color, number> = {
-        white: incrementSecondsFromField(whiteField),
-        black: incrementSecondsFromField(blackField),
-    };
-    const previousClock: Record<Color, number | null> = {
-        white: base.white,
-        black: base.black,
-    };
+    const previousClock: Record<Color, number | null> = { ...base };
+    const recordedClock = (node: TreeNode) =>
+        node.clock !== undefined && Number.isFinite(node.clock) ? node.clock : null;
+    const colorOf = (node: TreeNode): Color => (node.halfMoves % 2 === 1 ? "white" : "black");
+
+    // The opening fill covers a side's moves before its first recorded clock, and only when that
+    // side records one at all.
+    const recordsClock: Record<Color, boolean> = { white: false, black: false };
+    for (let next = root.children[0]; next !== undefined; next = next.children[0]) {
+        if (recordedClock(next) !== null) recordsClock[colorOf(next)] = true;
+    }
+    const inOpening: Record<Color, boolean> = { white: true, black: true };
+    const firstMove: Record<Color, number | null> = { white: null, black: null };
 
     const moves: MoveTimeEntry[] = [];
     let clockedMoves = 0;
@@ -571,14 +581,26 @@ export function getMoveTimeUsage(
     while (node.children.length > 0) {
         node = node.children[0];
         mainlineIndex += 1;
-        const color: Color = node.halfMoves % 2 === 1 ? "white" : "black";
-        const clock = node.clock !== undefined && Number.isFinite(node.clock) ? node.clock : null;
-        if (clock !== null) clockedMoves += 1;
+        const color = colorOf(node);
+        const sideControl = control[color];
+        const moveNumber = clockMoveNumber(node.halfMoves);
+        firstMove[color] ??= moveNumber;
+        const recorded = recordedClock(node);
+        if (recorded !== null) {
+            clockedMoves += 1;
+            inOpening[color] = false;
+        }
+        const estimated =
+            recorded === null && inOpening[color] && recordsClock[color] && sideControl !== null;
 
-        const prev = previousClock[color];
+        let clock = recorded;
         let spent: number | null = null;
-        if (clock !== null && prev !== null) {
-            const rawSpent = prev - clock + increment[color];
+        if (estimated) {
+            clock = instantMovesClock(sideControl, firstMove[color], moveNumber);
+            spent = 0;
+        } else if (clock !== null && previousClock[color] !== null) {
+            const rawSpent =
+                previousClock[color] - clock + clockGainOnMove(sideControl, moveNumber);
             if (rawSpent >= -CLOCK_EPSILON_SECONDS) {
                 spent = rawSpent <= 0 ? 0 : rawSpent;
             }
@@ -592,7 +614,9 @@ export function getMoveTimeUsage(
             san: node.san ?? "",
             clock,
             spent,
-            inTimeTrouble: isTimeTrouble(clock, base[color]),
+            // A filled clock is an assumption: it never marks time trouble.
+            inTimeTrouble: !estimated && isTimeTrouble(clock, base[color]),
+            ...(estimated ? { estimated: true as const } : {}),
         });
     }
 

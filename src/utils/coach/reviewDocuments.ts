@@ -511,7 +511,7 @@ export function buildReviewedGameSummary(params: {
     let timeTroubleMoves = 0;
     for (const entry of timeUsage.moves) {
         if (entry.color !== userSide) continue;
-        if (entry.clock !== null) clockedMoves += 1;
+        if (entry.clock !== null && !entry.estimated) clockedMoves += 1;
         if (entry.inTimeTrouble) timeTroubleMoves += 1;
     }
 

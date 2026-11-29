@@ -130,6 +130,9 @@ test("marks a carried-forward clock as estimated and says so in the tooltip", as
     store.getState().setClock(5100);
     store.getState().makeMove({ payload: parseUci("e7e5")! });
     store.getState().makeMove({ payload: parseUci("g1f3")! });
+    store.getState().makeMove({ payload: parseUci("b8c6")! });
+    store.getState().setClock(5000);
+    store.getState().goToPrevious();
   });
 
   // White's second move has no time: 1:25:00 from move 1 is carried forward.
@@ -139,9 +142,10 @@ test("marks a carried-forward clock as estimated and says so in the tooltip", as
   expect(white.getAttribute("title")).toBe(
     "Estimated: no time recorded for this move\n90 min + 30 s per move",
   );
-  // Black has moved untimed too: its starting time, also marked. No time spent beside either.
+  // Black's untimed e5 lies before its first written time (Nc6): the start plus 30 s, marked.
+  // No time spent beside either.
   const black = await renderClock(store, "black", "black");
-  expect(black.textContent).toBe("1:30:00");
+  expect(black.textContent).toBe("1:30:30");
   expect(black.hasAttribute("data-estimated")).toBe(true);
   expect(host.querySelector("[aria-label^='Time spent']")).toBeNull();
 

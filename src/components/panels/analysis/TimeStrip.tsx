@@ -19,7 +19,7 @@ interface TimeStripProps {
 
 /**
  * Per-move time-usage strip rendered beneath the evaluation chart when at least half of the
- * mainline moves carry a clock. Moves without a valid time-spent reading keep an empty slot.
+ * mainline moves carry a recorded clock. Moves without a valid time-spent reading keep an empty slot.
  */
 export function TimeStrip({ usage, paths, currentPosition, onSelectMove }: TimeStripProps) {
   const { t, i18n } = useTranslation();
@@ -42,7 +42,8 @@ export function TimeStrip({ usage, paths, currentPosition, onSelectMove }: TimeS
     >
       <div className={classes.timeStripTrack}>
         {usage.moves.map((entry, index) => {
-          if (entry.spent === null) {
+          // An opening-fill entry is an assumption, not a reading: it keeps an empty slot.
+          if (entry.spent === null || entry.estimated) {
             return (
               <div key={entry.mainlineIndex} className={classes.timeSlot} aria-hidden="true" />
             );
