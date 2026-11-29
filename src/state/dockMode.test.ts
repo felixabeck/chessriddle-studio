@@ -1,6 +1,8 @@
-import { createStore } from "jotai";
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import { tabFamily } from "./atoms";
+import { createStore, Provider } from "jotai";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { activeTabAtom, tabFamily, tabsAtom } from "./atoms";
 import {
     assistantDockModeAtom,
     assistantPanelOpenAtom,
@@ -12,10 +14,15 @@ import {
     deriveDockFrameState,
     fallbackDockModeIfPersonalCoachOff,
     openAssistantDock,
+    type ShellDockMode,
     toggleAssistantDock,
     togglePersonalCoachDock,
+    useShellDockMode,
 } from "./dockMode";
 import { personalCoachNoticeAcceptedAtom } from "./personalCoach";
+import type { Tab } from "./workspaceTypes";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const mocks = vi.hoisted(() => ({
     coachAvailable: vi.fn(),
@@ -29,24 +36,24 @@ vi.mock("@/platform/tauri", () => ({
     },
 }));
 
+beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
+});
+
+async function makeReadyStore() {
+    const store = createStore();
+    store.sub(coachEnabledAtom, () => {});
+    await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
+    store.set(coachConnectionHandlesAtom, ["conn-1"]);
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    expect(store.get(personalCoachOnAtom)).toBe(true);
+    return store;
+}
+
 describe("dockMode (C6, C10)", () => {
-    beforeEach(() => {
-        localStorage.clear();
-        vi.clearAllMocks();
-        mocks.coachAvailable.mockResolvedValue(true);
-        mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
-    });
-
-    async function makeReadyStore() {
-        const store = createStore();
-        store.sub(coachEnabledAtom, () => {});
-        await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
-        store.set(coachConnectionHandlesAtom, ["conn-1"]);
-        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
-        expect(store.get(personalCoachOnAtom)).toBe(true);
-        return store;
-    }
-
     test("header buttons from closed, showing Coach, and showing Assistant", async () => {
         const store = await makeReadyStore();
         const offAnalysis = { onAnalysisTab: false, activeTabId: null };
@@ -222,5 +229,179 @@ describe("dockMode (C6, C10)", () => {
         fallbackDockModeIfPersonalCoachOff(store);
         expect(store.get(assistantDockModeAtom)).toBe("assistant");
         expect(store.get(assistantPanelOpenAtom)).toBe(true);
+    });
+});
+
+describe("useShellDockMode (rendered shell wiring, C6, C10)", () => {
+    let host: HTMLDivElement | null = null;
+    let root: Root | null = null;
+
+    afterEach(async () => {
+        if (root) {
+            const currentRoot = root;
+            root = null;
+            await act(async () => {
+                currentRoot.unmount();
+            });
+        }
+        host?.remove();
+        host = null;
+    });
+
+    function makeTab(id: string, type: Tab["type"]): Tab {
+        return {
+            value: id,
+            name: id,
+            type,
+            gameOrigin: { kind: "none" },
+        };
+    }
+
+    async function mountShellDock(
+        store: ReturnType<typeof createStore>,
+        pathname: string,
+        onState: (state: ShellDockMode) => void,
+    ) {
+        function Probe({ path }: { path: string }) {
+            const state = useShellDockMode(path);
+            onState(state);
+            return createElement("div", {
+                "data-testid": "shell-dock-probe",
+                "data-dock-visible": String(state.dockFrame.dockVisible),
+                "data-show-switch": String(state.dockFrame.showModeSwitch),
+                "data-dock-mode": state.dockMode,
+            });
+        }
+
+        host = document.createElement("div");
+        document.body.appendChild(host);
+        root = createRoot(host);
+        await act(async () => {
+            root!.render(
+                createElement(Provider, { store }, createElement(Probe, { path: pathname })),
+            );
+        });
+        return {
+            rerender: async (nextPath: string) => {
+                await act(async () => {
+                    root!.render(
+                        createElement(
+                            Provider,
+                            { store },
+                            createElement(Probe, { path: nextPath }),
+                        ),
+                    );
+                });
+            },
+        };
+    }
+
+    test("falls back from Coach mode to Assistant mode when the last accepted connection goes", async () => {
+        const store = await makeReadyStore();
+        store.set(assistantPanelOpenAtom, true);
+        store.set(assistantDockModeAtom, "coach");
+
+        let latest!: ShellDockMode;
+        await mountShellDock(store, "/coach", (s) => {
+            latest = s;
+        });
+
+        expect(latest.dockMode).toBe("coach");
+        expect(latest.dockFrame.dockVisible).toBe(true);
+        expect(latest.dockFrame.showModeSwitch).toBe(true);
+
+        // Remove the last accepted connection while an unaccepted connection remains.
+        await act(async () => {
+            store.set(coachConnectionHandlesAtom, ["conn-2"]);
+        });
+
+        await vi.waitFor(() => expect(store.get(assistantDockModeAtom)).toBe("assistant"));
+        expect(latest.dockMode).toBe("assistant");
+        expect(latest.dockFrame.dockVisible).toBe(true);
+        expect(latest.dockFrame.showModeSwitch).toBe(false);
+        expect(latest.dockFrame.showPersonalCoachButton).toBe(false);
+    });
+
+    test("shows dock and switch on board tabs of type new/play/puzzles and hides in Coach mode only on analysis", async () => {
+        const store = await makeReadyStore();
+        store.set(assistantPanelOpenAtom, true);
+        store.set(assistantDockModeAtom, "coach");
+
+        const tabs: Tab[] = [
+            makeTab("tab-new", "new"),
+            makeTab("tab-play", "play"),
+            makeTab("tab-puzzles", "puzzles"),
+            makeTab("tab-analysis", "analysis"),
+        ];
+        store.set(tabsAtom, tabs, "tab-new");
+
+        let latest!: ShellDockMode;
+        const { rerender } = await mountShellDock(store, "/", (s) => {
+            latest = s;
+        });
+
+        for (const tabId of ["tab-new", "tab-play", "tab-puzzles"] as const) {
+            await act(async () => {
+                store.set(activeTabAtom, tabId);
+            });
+            expect(latest.onAnalysisTab).toBe(false);
+            expect(latest.dockFrame.dockVisible).toBe(true);
+            expect(latest.dockFrame.showModeSwitch).toBe(true);
+        }
+
+        // Switching to the analysis tab on "/" hides the Coach-mode dock and switch.
+        await act(async () => {
+            store.set(activeTabAtom, "tab-analysis");
+        });
+        expect(latest.onAnalysisTab).toBe(true);
+        expect(latest.dockFrame.dockVisible).toBe(false);
+        expect(latest.dockFrame.showModeSwitch).toBe(false);
+
+        // Leaving "/" while the analysis tab stays active restores the dock and switch.
+        await rerender("/coach");
+        expect(latest.onAnalysisTab).toBe(false);
+        expect(latest.dockFrame.dockVisible).toBe(true);
+        expect(latest.dockFrame.showModeSwitch).toBe(true);
+    });
+
+    test("Help -> Assistant (openAssistant) switches to Assistant from Coach mode and from hidden Coach mode on an analysis tab", async () => {
+        const store = await makeReadyStore();
+        store.set(tabsAtom, [makeTab("tab-analysis", "analysis")], "tab-analysis");
+        store.set(assistantPanelOpenAtom, true);
+        store.set(assistantDockModeAtom, "coach");
+
+        let latest!: ShellDockMode;
+        const { rerender } = await mountShellDock(store, "/coach", (s) => {
+            latest = s;
+        });
+
+        // From visible Coach mode on /coach.
+        expect(latest.dockMode).toBe("coach");
+        expect(latest.dockFrame.dockVisible).toBe(true);
+        await act(async () => {
+            latest.openAssistant();
+        });
+        expect(store.get(assistantDockModeAtom)).toBe("assistant");
+        expect(store.get(assistantPanelOpenAtom)).toBe(true);
+        expect(latest.dockMode).toBe("assistant");
+        expect(latest.dockFrame.dockVisible).toBe(true);
+
+        // From hidden Coach mode on an analysis tab at "/".
+        await act(async () => {
+            store.set(assistantDockModeAtom, "coach");
+            store.set(assistantPanelOpenAtom, true);
+        });
+        await rerender("/");
+        expect(latest.onAnalysisTab).toBe(true);
+        expect(latest.dockFrame.dockVisible).toBe(false);
+
+        await act(async () => {
+            latest.openAssistant();
+        });
+        expect(store.get(assistantDockModeAtom)).toBe("assistant");
+        expect(store.get(assistantPanelOpenAtom)).toBe(true);
+        expect(latest.dockMode).toBe("assistant");
+        expect(latest.dockFrame.dockVisible).toBe(true);
+        expect(latest.dockFrame.showModeSwitch).toBe(false);
     });
 });

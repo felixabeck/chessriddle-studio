@@ -135,6 +135,9 @@ vi.mock("@/components/panels/coach/CoachTurnListener", () => ({ CoachTurnListene
 vi.mock("@/components/assistant/AssistantTurnListener", () => ({
   AssistantTurnListener: () => null,
 }));
+vi.mock("@/components/assistant/PersonalCoachTurnListener", () => ({
+  PersonalCoachTurnListener: () => null,
+}));
 vi.mock("@/state/coachAvailability", async (importOriginal) => {
   const { atom } = await import("jotai");
   return {

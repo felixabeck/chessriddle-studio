@@ -338,6 +338,30 @@ describe("CoachIntroCard (C6)", () => {
     expect(store.get(personalCoachIntroDismissedAtom)).toBe(true);
     expect(el.querySelector('[data-testid="coach-intro-card"]')).toBeNull();
   });
+
+  test("with two connections and none chosen, shows connection select and disables Turn on", async () => {
+    const store = createStore();
+    store.sub(coachEnabledAtom, () => {});
+    await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
+    store.set(coachConnectionHandlesAtom, ["conn-1", "conn-2"]);
+    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: null, model: null, effort: null });
+
+    const el = await mount(<CoachIntroCard />, store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="coach-intro-card"]')).not.toBeNull(),
+    );
+
+    const connectionSelect = el.querySelector('input[aria-label="Connection"]');
+    expect(connectionSelect).not.toBeNull();
+
+    const turnOnBtn = Array.from(el.querySelectorAll("button")).find((b) =>
+      /turn on the personal coach/i.test(b.textContent ?? ""),
+    );
+    expect(turnOnBtn).toBeDefined();
+    expect(turnOnBtn?.disabled).toBe(true);
+  });
 });
 
 describe("PersonalCoachSettingsRow (C1)", () => {

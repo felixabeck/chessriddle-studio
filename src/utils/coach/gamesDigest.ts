@@ -15,6 +15,8 @@ import { fetchValidReviewedWindow } from "./reviewedWindow";
 export const MAX_GAMES_DIGEST_BYTES = 10 * 1024;
 /** Maximum newest reviewed games listed one per line in the digest (C3 part 8). */
 export const MAX_DIGEST_RECENT_GAMES = 20;
+/** Maximum top repertoire departures listed in a digest window's summary line. */
+const MAX_DIGEST_REPERTOIRE_DEPARTURES = 3;
 
 export type GamesDigestPayload =
     | { kind: "text"; text: string }
@@ -87,7 +89,7 @@ function formatMetricsLines(metrics: InsightsWindowMetrics): string[] {
     }
     if (metrics.repertoireLeftFirstCount > 0) {
         const top = metrics.topRepertoireDepartures
-            .slice(0, 3)
+            .slice(0, MAX_DIGEST_REPERTOIRE_DEPARTURES)
             .map(
                 (d) =>
                     `move ${d.moveNumber} ${d.played} vs ${d.expected.join("/")} (${d.fileName}, ${d.count}x)`,

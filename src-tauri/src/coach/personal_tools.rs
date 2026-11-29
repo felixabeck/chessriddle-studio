@@ -28,7 +28,9 @@ use super::{
         MAX_WEEKLY_TARGET_MINUTES,
     },
     personal::{PersonalActivity, PersonalPlanProposal, ProposedTrainingArea},
-    personal_briefing::{format_session_note_line, format_training_review, ReviewFormat},
+    personal_briefing::{
+        format_session_note_line, format_training_review, truncate_for_fence, ReviewFormat,
+    },
     prompt,
 };
 
@@ -94,7 +96,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                         "type": "array",
                         "items": { "type": "string" },
                         "minItems": 1,
-                        "maxItems": 6,
+                        "maxItems": MAX_COACH_READ_IDS,
                         "description": "Identifiers of notebook entries or game notes to read."
                     }
                 },
@@ -138,7 +140,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "limit": {
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 4,
+                        "maximum": MAX_REVIEWS_PER_CALL,
                         "description": "How many newest reviews to return (1 to 4, default 4)."
                     }
                 },
@@ -359,44 +361,11 @@ fn error_result(message: &str) -> String {
     json!({ "error": message }).to_string()
 }
 
-fn truncate_bytes_with_suffix(text: &str, max_bytes: usize, suffix: &str) -> String {
-    if text.len() <= max_bytes {
-        return text.to_owned();
-    }
-    if suffix.len() >= max_bytes {
-        return String::new();
-    }
-    let body_budget = max_bytes - suffix.len();
-    let mut end = 0usize;
-    for (idx, ch) in text.char_indices() {
-        let next = idx + ch.len_utf8();
-        if next > body_budget {
-            break;
-        }
-        end = next;
-    }
-    format!("{}{suffix}", text[..end].trim_end())
-}
-
 fn bound_tool_result(tag: &str, body: &str) -> String {
-    let fenced = prompt::fenced(tag, body);
-    if fenced.len() <= MAX_TOOL_RESULT_BYTES {
-        return fenced;
-    }
-    // Re-truncate inside the fence so the closing tag is always intact and total <= 24 KiB.
-    let overhead = format!("<{tag}>\n\n</{tag}>").len() + RESULT_CUT_LINE.len();
+    let overhead = format!("<{tag}>\n\n</{tag}>").len();
     let inner_budget = MAX_TOOL_RESULT_BYTES.saturating_sub(overhead);
-    // Account for possible `</tag>` defusing by shrinking if needed.
-    let mut cut = truncate_bytes_with_suffix(body, inner_budget, "");
-    loop {
-        let candidate = prompt::fenced(tag, &format!("{cut}{RESULT_CUT_LINE}"));
-        if candidate.len() <= MAX_TOOL_RESULT_BYTES || cut.is_empty() {
-            return candidate;
-        }
-        let excess = candidate.len() - MAX_TOOL_RESULT_BYTES;
-        let target = cut.len().saturating_sub(excess.max(1));
-        cut = truncate_bytes_with_suffix(&cut, target, "");
-    }
+    let bounded = truncate_for_fence(Some(tag), body, inner_budget, RESULT_CUT_LINE);
+    prompt::fenced(tag, &bounded)
 }
 
 fn parse_search_kind(raw: &str) -> Option<PersonalSearchKind> {
@@ -440,7 +409,7 @@ fn format_entry_full(entry: &NotebookEntry) -> String {
     if !entry.body.trim().is_empty() {
         lines.push(format!("Body:\n{}", entry.body.trim()));
     }
-    truncate_bytes_with_suffix(&lines.join("\n"), MAX_READ_ITEM_BYTES, ITEM_CUT_LINE)
+    truncate_for_fence(None, &lines.join("\n"), MAX_READ_ITEM_BYTES, ITEM_CUT_LINE)
 }
 
 fn format_game_note_full(note: &GameNote, category_names: &HashMap<String, String>) -> String {
@@ -482,10 +451,10 @@ fn format_game_note_full(note: &GameNote, category_names: &HashMap<String, Strin
             lines.push(format!("- {move_part}{}{cat_part}", t.text.trim()));
         }
     }
-    truncate_bytes_with_suffix(&lines.join("\n"), MAX_READ_ITEM_BYTES, ITEM_CUT_LINE)
+    truncate_for_fence(None, &lines.join("\n"), MAX_READ_ITEM_BYTES, ITEM_CUT_LINE)
 }
 
-fn map_store_error(err: NotebookError) -> Result<String, CoachError> {
+fn map_store_error(err: NotebookError, turn_id: &str, tool: &str) -> Result<String, CoachError> {
     match err {
         NotebookError::Cancelled => Err(CoachError::Cancelled),
         NotebookError::InvalidInput => Ok(error_result("Invalid arguments for notebook query.")),
@@ -497,7 +466,9 @@ fn map_store_error(err: NotebookError) -> Result<String, CoachError> {
         | NotebookError::WriteFailed
         | NotebookError::Full
         | NotebookError::FocusLimit => {
-            log::warn!("personal_coach: tool store read failed ({err:?})");
+            log::warn!(
+                "personal_coach: tool store read failed (turn_id={turn_id}, tool={tool}): {err:?}"
+            );
             Ok(error_result("The notebook store could not be read."))
         }
     }
@@ -772,7 +743,7 @@ impl PersonalTools {
                     &lines.join("\n"),
                 ))
             }
-            Err(err) => map_store_error(err),
+            Err(err) => map_store_error(err, &self.turn_id, SEARCH_NOTEBOOK),
         }
     }
 
@@ -818,7 +789,7 @@ impl PersonalTools {
                     &parts.join("\n\n---\n\n"),
                 ))
             }
-            Err(err) => map_store_error(err),
+            Err(err) => map_store_error(err, &self.turn_id, READ_NOTEBOOK),
         }
     }
 
@@ -853,7 +824,10 @@ impl PersonalTools {
             Ok(state) => (Some(state), false),
             Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
             Err(err) => {
-                log::warn!("personal_coach: training_log failed to read training plan ({err:?})");
+                log::warn!(
+                    "personal_coach: tool store read failed (turn_id={}, tool={TRAINING_LOG}, part=training_plan): {err:?}",
+                    self.turn_id
+                );
                 (None, true)
             }
         };
@@ -871,7 +845,7 @@ impl PersonalTools {
             .await
         {
             Ok(summary) => summary,
-            Err(err) => return map_store_error(err),
+            Err(err) => return map_store_error(err, &self.turn_id, TRAINING_LOG),
         };
         let sessions = match self
             .notebook
@@ -884,7 +858,7 @@ impl PersonalTools {
             .await
         {
             Ok(result) => result,
-            Err(err) => return map_store_error(err),
+            Err(err) => return map_store_error(err, &self.turn_id, TRAINING_LOG),
         };
 
         let mut lines = Vec::new();
@@ -990,7 +964,7 @@ impl PersonalTools {
                     &formatted.join("\n\n---\n\n"),
                 ))
             }
-            Err(err) => map_store_error(err),
+            Err(err) => map_store_error(err, &self.turn_id, REVIEWS),
         }
     }
 

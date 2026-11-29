@@ -1599,7 +1599,7 @@ test("G4 buildKeyMomentNoteText formats played and better move with real en-US s
 
 async function enableCoachConnection() {
   mocks.coachAvailable.mockResolvedValue(true);
-  mocks.coachHasConnection.mockResolvedValue(true);
+  mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
   atoms.set(tabFamily("tab-1"), "report");
   atoms.get(coachEnabledAtom);
   await act(async () => {

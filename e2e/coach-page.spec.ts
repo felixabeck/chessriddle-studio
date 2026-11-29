@@ -2567,8 +2567,11 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
             "Focus on your rook endgames this week",
         );
 
-        // Open an analysis tab: Coach dock hides while open, and "Ask the Coach" selects the board's Coach panel.
+        // Open a New Tab (non-analysis board tab): Coach dock stays visible; once "Analysis Board"
+        // is chosen, the dock hides and "Ask the Coach" selects the board's Coach panel.
         await page.getByRole("button", { name: "New Tab", exact: true }).click();
+        await expect(page.getByRole("button", { name: /^Analysis Board$/ })).toBeVisible();
+        await expect(panel).toBeVisible();
         await page.getByRole("button", { name: /^Analysis Board$/ }).click();
         await expect(page.locator("cg-board")).toBeVisible();
         await expect(panel).toBeHidden();

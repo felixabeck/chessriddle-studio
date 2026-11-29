@@ -49,13 +49,8 @@ pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 32 * 1024;
 const MORE_TO_LOOK_UP_LINE: &str = "(More items exist; look them up with the notebook tools.)";
 const STORE_UNREADABLE_LINE: &str = "This part of the notebook could not be read.";
 
-/// Computes the inclusive `[start, end]` calendar dates of the week containing `today` and the
-/// immediately preceding week, starting on `first_weekday` (`1 = Monday ..= 7 = Sunday`).
-pub(crate) fn current_and_previous_week_bounds(
-    today: NaiveDate,
-    first_weekday: u8,
-) -> ((NaiveDate, NaiveDate), (NaiveDate, NaiveDate)) {
-    let start_wd = match first_weekday {
+fn weekday_from_number(first_weekday: u8) -> Weekday {
+    match first_weekday {
         1 => Weekday::Mon,
         2 => Weekday::Tue,
         3 => Weekday::Wed,
@@ -64,7 +59,16 @@ pub(crate) fn current_and_previous_week_bounds(
         6 => Weekday::Sat,
         7 => Weekday::Sun,
         _ => Weekday::Mon,
-    };
+    }
+}
+
+/// Computes the inclusive `[start, end]` calendar dates of the week containing `today` and the
+/// immediately preceding week, starting on `first_weekday` (`1 = Monday ..= 7 = Sunday`).
+pub(crate) fn current_and_previous_week_bounds(
+    today: NaiveDate,
+    first_weekday: u8,
+) -> ((NaiveDate, NaiveDate), (NaiveDate, NaiveDate)) {
+    let start_wd = weekday_from_number(first_weekday);
     let today_num = today.weekday().num_days_from_monday() as i64;
     let start_num = start_wd.num_days_from_monday() as i64;
     let offset = (today_num - start_num).rem_euclid(7) as u64;
@@ -81,8 +85,8 @@ pub(crate) fn current_and_previous_week_bounds(
     ((this_start, this_end), (prev_start, prev_end))
 }
 
-fn weekday_name(date: NaiveDate) -> &'static str {
-    match date.weekday() {
+fn weekday_name(weekday: Weekday) -> &'static str {
+    match weekday {
         Weekday::Mon => "Monday",
         Weekday::Tue => "Tuesday",
         Weekday::Wed => "Wednesday",
@@ -94,16 +98,7 @@ fn weekday_name(date: NaiveDate) -> &'static str {
 }
 
 fn first_weekday_name(first_weekday: u8) -> &'static str {
-    match first_weekday {
-        1 => "Monday",
-        2 => "Tuesday",
-        3 => "Wednesday",
-        4 => "Thursday",
-        5 => "Friday",
-        6 => "Saturday",
-        7 => "Sunday",
-        _ => "Monday",
-    }
+    weekday_name(weekday_from_number(first_weekday))
 }
 
 fn format_date(date: NaiveDate) -> String {
@@ -118,13 +113,24 @@ pub(crate) fn defused_len(tag: &str, text: &str) -> usize {
     text.len() + count
 }
 
-/// Truncates `text` to fit within `max_bytes` (measured after fence-defusing) on a UTF-8 char
-/// boundary. If truncated, appends `suffix` (fitting within `max_bytes`).
-fn truncate_for_fence(tag: &str, text: &str, max_bytes: usize, suffix: &str) -> String {
-    if defused_len(tag, text) <= max_bytes {
+/// Truncates `text` to fit within `max_bytes` on a UTF-8 char boundary.
+/// When `tag` is `Some`, lengths are measured after `prompt::fenced` closing-tag defusing;
+/// when `None`, raw UTF-8 byte lengths are used. If truncated, appends `suffix` (fitting within
+/// `max_bytes`).
+pub(crate) fn truncate_for_fence(
+    tag: Option<&str>,
+    text: &str,
+    max_bytes: usize,
+    suffix: &str,
+) -> String {
+    let measure = |s: &str| match tag {
+        Some(tag) => defused_len(tag, s),
+        None => s.len(),
+    };
+    if measure(text) <= max_bytes {
         return text.to_owned();
     }
-    let suffix_budget = defused_len(tag, suffix);
+    let suffix_budget = measure(suffix);
     if suffix_budget >= max_bytes {
         return String::new();
     }
@@ -132,7 +138,7 @@ fn truncate_for_fence(tag: &str, text: &str, max_bytes: usize, suffix: &str) -> 
     let mut end = 0usize;
     for (idx, ch) in text.char_indices() {
         let next = idx + ch.len_utf8();
-        if defused_len(tag, &text[..next]) > body_budget {
+        if measure(&text[..next]) > body_budget {
             break;
         }
         end = next;
@@ -169,7 +175,7 @@ fn pack_whole_items(tag: &str, items: &[String], max_bytes: usize) -> String {
         } else {
             if out.is_empty() {
                 let single_budget = max_bytes.saturating_sub(notice_len);
-                let cut = truncate_for_fence(tag, item, single_budget, "…");
+                let cut = truncate_for_fence(Some(tag), item, single_budget, "…");
                 out = format!("{cut}{notice}");
             } else {
                 out.push_str(&notice);
@@ -412,7 +418,7 @@ fn format_review_section(heading: &str, tag: &str, reviews: Option<Vec<TrainingR
             Some(review) => {
                 let raw = format_training_review(review, ReviewFormat::Briefing);
                 let cut = truncate_for_fence(
-                    tag,
+                    Some(tag),
                     &raw,
                     MAX_SINGLE_REVIEW_BYTES,
                     &format!("\n{MORE_TO_LOOK_UP_LINE}"),
@@ -527,12 +533,12 @@ pub(crate) async fn build_briefing(
     let meta = format!(
         "Today: {} ({}). Interface language: {}.\n{}",
         format_date(today),
-        weekday_name(today),
+        weekday_name(today.weekday()),
         language,
         counts_line
     );
     sections.push(truncate_for_fence(
-        "",
+        None,
         &meta,
         MAX_META_AND_COUNTS_BYTES,
         "…",
@@ -558,7 +564,7 @@ pub(crate) async fn build_briefing(
             Some(plan) => {
                 let raw = format_training_plan(plan);
                 let cut = truncate_for_fence(
-                    "training_plan",
+                    Some("training_plan"),
                     &raw,
                     MAX_PLAN_BYTES,
                     &format!("\n{MORE_TO_LOOK_UP_LINE}"),
@@ -629,7 +635,7 @@ pub(crate) async fn build_briefing(
         }
         PersonalGamesDigest::Text { text } => {
             let cut = truncate_for_fence(
-                "games_digest",
+                Some("games_digest"),
                 text.trim(),
                 MAX_GAMES_DIGEST_BYTES,
                 &format!("\n{MORE_TO_LOOK_UP_LINE}"),

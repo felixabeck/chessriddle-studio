@@ -222,6 +222,9 @@ async function renderRow({
   showAssistant = false,
   assistantOpened = false,
   onToggleAssistant,
+  showPersonalCoach,
+  personalCoachOpened,
+  onTogglePersonalCoach,
 }: {
   path?: string;
   showWindowControls?: boolean;
@@ -230,6 +233,9 @@ async function renderRow({
   showAssistant?: boolean;
   assistantOpened?: boolean;
   onToggleAssistant?: () => void;
+  showPersonalCoach?: boolean;
+  personalCoachOpened?: boolean;
+  onTogglePersonalCoach?: () => void;
 } = {}) {
   function Shell() {
     const { newTab } = useTabCommands();
@@ -271,6 +277,9 @@ async function renderRow({
         showAssistant={showAssistant}
         assistantOpened={assistantOpened}
         onToggleAssistant={onToggleAssistant}
+        {...(showPersonalCoach !== undefined ? { showPersonalCoach } : {})}
+        {...(personalCoachOpened !== undefined ? { personalCoachOpened } : {})}
+        {...(onTogglePersonalCoach !== undefined ? { onTogglePersonalCoach } : {})}
       />
     );
   }
@@ -1231,4 +1240,90 @@ test("pinned Coach link shows quiet activity mark only while background reviewer
   });
 
   expect(host!.querySelector('[data-testid="coach-review-activity-mark"]')).toBeNull();
+});
+
+test("Ask the Coach button reflects showPersonalCoach and personalCoachOpened state (C6, C10)", async () => {
+  const onTogglePersonalCoach = vi.fn();
+  const onToggleAssistant = vi.fn();
+
+  // Closed state: visible with aria-pressed="false" and no data-active.
+  await renderRow({
+    path: "/coach",
+    showAssistant: true,
+    assistantOpened: false,
+    onToggleAssistant,
+    showPersonalCoach: true,
+    personalCoachOpened: false,
+    onTogglePersonalCoach,
+  });
+
+  const closedBtn = host!.querySelector<HTMLButtonElement>(
+    'button[aria-label="Navigation.AskCoach"]',
+  );
+  expect(closedBtn).not.toBeNull();
+  expect(closedBtn!.getAttribute("aria-pressed")).toBe("false");
+  expect(closedBtn!.hasAttribute("data-active")).toBe(false);
+
+  await act(async () => {
+    closedBtn!.click();
+  });
+  expect(onTogglePersonalCoach).toHaveBeenCalledTimes(1);
+
+  // Opened state: aria-pressed="true" and data-active="true".
+  await renderRow({
+    path: "/coach",
+    showAssistant: true,
+    assistantOpened: false,
+    onToggleAssistant,
+    showPersonalCoach: true,
+    personalCoachOpened: true,
+    onTogglePersonalCoach,
+  });
+
+  const openBtn = host!.querySelector<HTMLButtonElement>(
+    'button[aria-label="Navigation.AskCoach"]',
+  );
+  expect(openBtn).not.toBeNull();
+  expect(openBtn!.getAttribute("aria-pressed")).toBe("true");
+  expect(openBtn!.getAttribute("data-active")).toBe("true");
+
+  // Absent when showPersonalCoach is false.
+  await renderRow({
+    path: "/coach",
+    showAssistant: true,
+    assistantOpened: false,
+    onToggleAssistant,
+    showPersonalCoach: false,
+    personalCoachOpened: true,
+    onTogglePersonalCoach,
+  });
+
+  expect(host!.querySelector('button[aria-label="Navigation.AskCoach"]')).toBeNull();
+});
+
+test("header renders identically with showPersonalCoach false vs personal-coach props omitted (C10)", async () => {
+  const onToggleAssistant = vi.fn();
+  const normalizeMantineIds = (html: string) => html.replace(/mantine-[a-z0-9]+/g, "mantine-id");
+
+  await renderRow({
+    path: "/coach",
+    showAssistant: true,
+    assistantOpened: false,
+    onToggleAssistant,
+  });
+  const htmlWithoutProps = normalizeMantineIds(host!.innerHTML);
+
+  await renderRow({
+    path: "/coach",
+    showAssistant: true,
+    assistantOpened: false,
+    onToggleAssistant,
+    showPersonalCoach: false,
+    personalCoachOpened: false,
+    onTogglePersonalCoach: vi.fn(),
+  });
+  const htmlWithFalse = normalizeMantineIds(host!.innerHTML);
+
+  expect(htmlWithFalse).toBe(htmlWithoutProps);
+  expect(host!.querySelector('button[aria-label="Navigation.AskCoach"]')).toBeNull();
 });

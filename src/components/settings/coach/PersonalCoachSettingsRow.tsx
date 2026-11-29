@@ -13,10 +13,8 @@ import { personalCoachIntroDismissedAtom } from "@/state/personalCoachIntro";
 import { usePersonalCoachErrorMessages } from "./useCoachErrorMessages";
 
 /**
- * Settings → AI row "Personal coach" (C1, C6).
- * Lists existing connections for which the personal coach is on (using `SwitchRow`) and lets
- * the user turn each one off. Shows loading/error states truthfully; when ready and on for no
- * existing connection, offers "Show the introduction".
+ * Inner body split out from `PersonalCoachSettingsRow` so `coachConnectionsAtom` (and its
+ * keyring read) is deferred until `coachConnectionHandlesAtom` resolves in the wrapper.
  */
 function PersonalCoachSettingsRowBody() {
   const { t } = useTranslation();

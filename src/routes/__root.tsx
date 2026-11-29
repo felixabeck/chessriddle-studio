@@ -25,7 +25,6 @@ import {
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { WindowResizeHandles } from "@/components/WindowResizeHandles";
 import NavigationRow from "@/components/tabs/NavigationRow";
-import { isBoardsPath } from "@/components/tabs/boardTabDom";
 import { TabCommandsProvider, useTabCommands } from "@/components/tabs/TabCommands";
 import { useIncomingGameLinks } from "@/components/tabs/useIncomingGameLinks";
 import QuitConfirmModal from "@/components/tabs/QuitConfirmModal";
@@ -40,19 +39,10 @@ import { focusModeAtom } from "@/state/focusMode";
 import { useHeaderReveal } from "@/hooks/useHeaderReveal";
 import {
   assistantAvailableAtom,
-  assistantDockModeAtom,
-  assistantPanelOpenAtom,
   coachEnabledAtom,
-  personalCoachOnAtom,
   refreshAssistantAvailabilityAtom,
 } from "@/state/coachAvailability";
-import {
-  deriveDockFrameState,
-  fallbackDockModeIfPersonalCoachOff,
-  openAssistantDock,
-  toggleAssistantDock,
-  togglePersonalCoachDock,
-} from "@/state/dockMode";
+import { useShellDockMode } from "@/state/dockMode";
 import { AssistantPanelHost } from "@/components/assistant/AssistantPanelHost";
 import { AssistantTurnListener } from "@/components/assistant/AssistantTurnListener";
 import { PersonalCoachTurnListener } from "@/components/assistant/PersonalCoachTurnListener";
@@ -150,12 +140,19 @@ function RootShell() {
   const isNative = useAtomValue(nativeBarAtom);
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const assistantAvailable = useAtomValue(assistantAvailableAtom);
-  const [assistantOpened, setAssistantOpened] = useAtom(assistantPanelOpenAtom);
   const refreshAssistantAvailability = useSetAtom(refreshAssistantAvailabilityAtom);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const currentTab = useAtomValue(currentTabAtom);
-  const showBoardLayouts = isBoardsPath(pathname) && currentTab?.type === "analysis";
+  const {
+    onAnalysisTab: showBoardLayouts,
+    dockMode,
+    setDockMode,
+    dockFrame,
+    openAssistant,
+    toggleAssistant,
+    togglePersonalCoach,
+    closeAssistant,
+  } = useShellDockMode(pathname);
   const showBoardTabsItem = useAtomValue(currentBoardTabsHiddenAtom);
 
   useEffect(() => {
@@ -345,33 +342,6 @@ function RootShell() {
       failureMessage: t("Common.QuitListenerFailed"),
     });
   }, [notifyQuitError, requestQuit, t]);
-
-  const personalCoachOn = useAtomValue(personalCoachOnAtom);
-  const [dockMode, setDockMode] = useAtom(assistantDockModeAtom);
-  const onAnalysisTab = isBoardsPath(pathname) && currentTab?.type === "analysis";
-
-  // When the personal coach is turned off for the last existing connection, fall back to Assistant.
-  useEffect(() => {
-    fallbackDockModeIfPersonalCoachOff(jotaiStore);
-  }, [personalCoachOn, dockMode, jotaiStore]);
-
-  const openAssistant = useCallback(() => openAssistantDock(jotaiStore), [jotaiStore]);
-  const toggleAssistant = useCallback(() => toggleAssistantDock(jotaiStore), [jotaiStore]);
-  const togglePersonalCoach = useCallback(
-    () =>
-      togglePersonalCoachDock(jotaiStore, {
-        onAnalysisTab,
-        activeTabId: currentTab?.value ?? null,
-      }),
-    [jotaiStore, onAnalysisTab, currentTab],
-  );
-  const closeAssistant = useCallback(() => setAssistantOpened(false), [setAssistantOpened]);
-  const dockFrame = deriveDockFrameState({
-    assistantOpened,
-    dockMode,
-    personalCoachOn,
-    onAnalysisTab,
-  });
 
   const menuCallbacks: AppMenuCallbacks = useMemo(
     () =>

@@ -586,7 +586,7 @@ describe("Game notes tab (G5, G7)", () => {
       makeGameNotesList({
         notes: [note],
         total: 1,
-        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+        counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1, coachNotes: 0 },
       }),
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());

@@ -1,4 +1,7 @@
-import type { createStore } from "jotai";
+import { type createStore, useAtom, useAtomValue, useStore } from "jotai";
+import { useCallback, useEffect } from "react";
+import { isBoardsPath } from "@/components/tabs/boardTabDom";
+import { currentTabAtom } from "./atoms";
 import {
     type AssistantDockMode,
     assistantDockModeAtom,
@@ -91,4 +94,63 @@ export function fallbackDockModeIfPersonalCoachOff(store: Atoms): void {
     if (!store.get(personalCoachOnAtom) && store.get(assistantDockModeAtom) === "coach") {
         store.set(assistantDockModeAtom, "assistant");
     }
+}
+
+export type ShellDockMode = {
+    onAnalysisTab: boolean;
+    dockMode: AssistantDockMode;
+    setDockMode: (mode: AssistantDockMode) => void;
+    dockFrame: DockFrameState;
+    openAssistant: () => void;
+    toggleAssistant: () => void;
+    togglePersonalCoach: () => void;
+    closeAssistant: () => void;
+};
+
+/**
+ * Shell-level wiring for the shared Assistant / Personal Coach dock (C6, C10):
+ * - derives whether the user is on a board tab of type `"analysis"` (boards path AND analysis tab),
+ * - falls back from Coach mode to Assistant mode when the last accepted connection goes,
+ * - binds `openAssistant` (Help → Assistant), the header toggles, and close.
+ */
+export function useShellDockMode(pathname: string): ShellDockMode {
+    const store = useStore();
+    const [assistantOpened, setAssistantOpened] = useAtom(assistantPanelOpenAtom);
+    const [dockMode, setDockMode] = useAtom(assistantDockModeAtom);
+    const personalCoachOn = useAtomValue(personalCoachOnAtom);
+    const currentTab = useAtomValue(currentTabAtom);
+    const onAnalysisTab = isBoardsPath(pathname) && currentTab?.type === "analysis";
+
+    useEffect(() => {
+        fallbackDockModeIfPersonalCoachOff(store);
+    }, [personalCoachOn, dockMode, store]);
+
+    const openAssistant = useCallback(() => openAssistantDock(store), [store]);
+    const toggleAssistant = useCallback(() => toggleAssistantDock(store), [store]);
+    const togglePersonalCoach = useCallback(
+        () =>
+            togglePersonalCoachDock(store, {
+                onAnalysisTab,
+                activeTabId: currentTab?.value ?? null,
+            }),
+        [store, onAnalysisTab, currentTab],
+    );
+    const closeAssistant = useCallback(() => setAssistantOpened(false), [setAssistantOpened]);
+    const dockFrame = deriveDockFrameState({
+        assistantOpened,
+        dockMode,
+        personalCoachOn,
+        onAnalysisTab,
+    });
+
+    return {
+        onAnalysisTab,
+        dockMode,
+        setDockMode,
+        dockFrame,
+        openAssistant,
+        toggleAssistant,
+        togglePersonalCoach,
+        closeAssistant,
+    };
 }

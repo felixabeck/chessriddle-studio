@@ -6,6 +6,7 @@ import type {
 } from "@/bindings";
 import { coachNotebookRevisionAtom } from "@/components/coach/coachPageState";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
+import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/gamesDigest";
 import { type Atoms, createAiTurnController } from "./aiTurnController";
@@ -149,8 +150,11 @@ export async function loadPersonalTurnChanges(
     try {
         const changes = await tauri.notebookListCoachChanges(turnId);
         nextChanges = { status: "loaded", changes };
-    } catch {
+    } catch (cause) {
         // C5: Both failed and cancelled requests show the retry line, never an empty list.
+        warnSafely(
+            `Personal Coach: failed to load changes for turn ${turnId} (${notebookErrorCode(cause)})`,
+        );
         nextChanges = { status: "failed" };
     }
 

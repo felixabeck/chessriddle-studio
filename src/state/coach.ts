@@ -7,7 +7,12 @@ import { warn } from "@/platform/native";
 import { tauri } from "@/platform/tauri";
 import type { Engine, LocalEngine } from "@/utils/engines";
 import { coachEnabledAtom, refreshAssistantAvailabilityAtom } from "./coachAvailability";
-import { createNoticeAcceptedAtom, createZodStorage, withNoticeAccepted } from "./utils";
+import {
+    createNoticeAcceptedAtom,
+    createZodStorage,
+    MAX_COACH_HANDLE_CHARS,
+    withNoticeAccepted,
+} from "./utils";
 
 export { createNoticeAcceptedAtom, withNoticeAccepted };
 
@@ -79,8 +84,6 @@ export const coachModelsAtom = atom(
     },
 );
 
-/** A connection handle is a UUID; the bound leaves room and keeps stored state small. */
-const MAX_HANDLE_CHARS = 64;
 /** The native bounds of a model id and an effort level. */
 const MAX_MODEL_CHARS = 200;
 const MAX_EFFORT_CHARS = 32;
@@ -116,7 +119,7 @@ export const withCoachNoticeAccepted = withNoticeAccepted;
 
 /** `null` effort means "provider default": no effort level is sent. */
 const selectionSchema = z.object({
-    connection: z.string().max(MAX_HANDLE_CHARS).nullable(),
+    connection: z.string().max(MAX_COACH_HANDLE_CHARS).nullable(),
     model: z.string().max(MAX_MODEL_CHARS).nullable(),
     effort: z.string().max(MAX_EFFORT_CHARS).nullable(),
 });
