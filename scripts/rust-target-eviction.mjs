@@ -13,11 +13,12 @@ import { isEntrypoint } from "./entrypoint.mjs";
 import { fencePath, mutationCacheRelativePath } from "./run-backend-mutation.mjs";
 
 const GIB = 1024n ** 3n;
-// A freshly built warm checkout measured about 25 GiB (26 GB) on 2026-10-31
-// (drain and side-lane-codex-20261027). The finding measured 123 GB of
-// accumulation in the main checkout. 40 GiB sits above a warm root and below
-// that accumulation.
-export const OWN_CHECKOUT_CAP_BYTES = 40n * GIB;
+// A warm main checkout measured about 50 GiB on 2026-11-29 (debug 31 GiB,
+// x86_64-pc-windows-gnu 14 GiB, release 5.9 GiB). The 40 GiB cap of 2026-10-31
+// sat below that and emptied debug three times in four days (d-20261129-40).
+// The finding measured 123 GB of accumulation in the main checkout.
+// 64 GiB sits above a warm root and below that accumulation.
+export const OWN_CHECKOUT_CAP_BYTES = 64n * GIB;
 // Newest mtime among the unit directory and its deps/.fingerprint/build/
 // incremental children. 7 days is the finding's idle window for a checkout
 // nobody compiles in.

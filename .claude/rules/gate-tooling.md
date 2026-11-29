@@ -144,7 +144,7 @@ snapshot only when its path is valid, then remove the fence.
 
 ## Rust build output eviction
 
-`d-20261031-04`. An advisory P0 step `rust-target-eviction` (`pnpm rust:target:evict`) runs after
+`d-20261031-04`, cap value `d-20261129-40`. An advisory P0 step `rust-target-eviction` (`pnpm rust:target:evict`) runs after
 the mutation guard and before `setup-rust` when the push gate selects `rust` or `bindings`. It
 is not a pre-review step.
 
@@ -152,7 +152,7 @@ The unit is a cargo build directory that contains `.cargo-lock`, found at most t
 below `src-tauri/target` or `mutants.out/backend/cargo-target` of every checkout from
 `git worktree list`. Size is allocated 512-byte blocks from `lstat`, each inode counted once.
 
-The gating checkout keeps at most 40 GiB per target root (largest evictable units first; nothing
+The gating checkout keeps at most 64 GiB per target root (largest evictable units first; nothing
 is evicted when the cap is unreachable). Every other checkout loses units with no cargo write
 for 7 days (mtime of the unit and its `deps`, `.fingerprint`, `build`, `incremental` children).
 A unit in use (a Cargo lock held, or a same-user process running an executable from it), a

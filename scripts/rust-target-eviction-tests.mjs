@@ -423,7 +423,7 @@ function injectedError(code, message) {
 
 test("shipped cap and idle constants keep their measurement basis", () => {
   // Goes red against a stub that ships a different cap or idle window.
-  assert.equal(OWN_CHECKOUT_CAP_BYTES, 40n * 1024n ** 3n);
+  assert.equal(OWN_CHECKOUT_CAP_BYTES, 64n * 1024n ** 3n);
   assert.equal(IDLE_MAX_AGE_MS, 7 * 24 * 60 * 60 * 1000);
   assert.equal(FLOCK_HELD_EXIT_CODE, 75);
   assert.equal(REMOVER_FAILURE_EXIT_CODE, 2);
