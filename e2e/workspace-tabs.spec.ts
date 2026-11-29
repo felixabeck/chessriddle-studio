@@ -169,12 +169,11 @@ test("workspace-tabs: home has compact actions and one reachable Library list", 
                 element.getBoundingClientRect().height -
                 Number.parseFloat(style.paddingTop) -
                 Number.parseFloat(style.paddingBottom);
-            return contentHeight / Number.parseFloat(style.lineHeight);
+            // Rounded: an emoji glyph's line box can be a few percent taller than the
+            // line-height (1.06 measured on the hosted runner), while a wrap measures about 2.
+            return Math.round(contentHeight / Number.parseFloat(style.lineHeight));
         });
-        expect(lineCount, `${await label.textContent()} stays on one line at 1440px`).toBeCloseTo(
-            1,
-            1,
-        );
+        expect(lineCount, `${await label.textContent()} stays on one line at 1440px`).toBe(1);
         await assertNothingClipped(label);
     }
     await assertButtonGlyphsUnclipped(page.locator("[data-home-action]").first());
