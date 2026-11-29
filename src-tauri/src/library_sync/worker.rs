@@ -11,7 +11,8 @@ use crate::{
         },
     },
     library_sync::{
-        planner::{plan_reconcile, SyncAction},
+        planner::{plan_reconcile, RejectedUploadPolicy, SyncAction},
+        rejected_game::rejected_game_header,
         scan::{
             has_unmatched_entries, match_candidates_to_entries, read_candidate_bytes_blocking,
             scan_workspace_blocking, CandidateFingerprint, CandidateReadOutcome,
@@ -19,12 +20,12 @@ use crate::{
         },
         state::{FileRejection, StoredLocator, SyncEntry, SyncMode, SyncSource, SyncState},
         wire::{
-            LibraryFileKind, LibraryPrecondition, LibraryPutResponse, LibraryRequestError,
-            StudioLibraryList,
+            LibraryFileKind, LibraryPrecondition, LibraryPutResponse, LibraryRejectionCode,
+            LibraryRequestError, StudioLibraryList,
         },
         LibrarySyncChanged, LibrarySyncError, LibrarySyncFile, LibrarySyncFileStatus,
-        LibrarySyncHandle, LibrarySyncSnapshot, LibrarySyncState, LibrarySyncTurnOffMode,
-        ABSENCE_DELETE_THRESHOLD,
+        LibrarySyncGameHeader, LibrarySyncHandle, LibrarySyncSnapshot, LibrarySyncState,
+        LibrarySyncTurnOffMode, ABSENCE_DELETE_THRESHOLD,
     },
 };
 use std::{
@@ -93,7 +94,7 @@ fn candidate_file_status(
         return LibrarySyncFileStatus::TooLarge;
     }
     if candidate.invalid_pgn {
-        return LibrarySyncFileStatus::InvalidPgn { game_number: None };
+        return LibrarySyncFileStatus::local_invalid_pgn();
     }
     if candidate.unreadable {
         return LibrarySyncFileStatus::Unreadable;
@@ -111,7 +112,7 @@ fn candidate_file_status(
         if candidate.content_sha256.as_deref() == Some(rej.content_sha256.as_str())
             && rej.code.is_file_intrinsic()
         {
-            return rej.code.to_file_status(rej.game_number);
+            return rej.file_status();
         }
     }
     default_selected_status
@@ -647,6 +648,12 @@ struct SyncActor {
     next_backoff_at: Option<Instant>,
     next_scan_at: Option<Instant>,
     run_requested: bool,
+    /// Set by "Sync now" and taken by the next plan: retry files the website rejected before.
+    retry_rejected_uploads: bool,
+    /// Files a retrying run plans to upload while they carry a file-intrinsic rejection (bytes
+    /// changed since or not) and the website has not answered yet. Any left when the run ends
+    /// re-arm `retry_rejected_uploads` for the next run.
+    unanswered_retried_uploads: HashSet<String>,
     paused_until_trigger: bool,
     unsupported_server: bool,
 
@@ -687,6 +694,8 @@ impl SyncActor {
             next_backoff_at: None,
             next_scan_at: None,
             run_requested: initial_mode != SyncMode::Off,
+            retry_rejected_uploads: false,
+            unanswered_retried_uploads: HashSet::new(),
             paused_until_trigger: false,
             unsupported_server: false,
             revision: 1,
@@ -721,6 +730,11 @@ impl SyncActor {
                     SyncMode::Removing => self.execute_removing_run(&mut receiver).await,
                     SyncMode::Off => RunOutcome::Done,
                 };
+                // A "Sync now" retry survives a run that stops before the website answered a
+                // retried file (offline, busy, local error), so the next run uploads it once.
+                if !std::mem::take(&mut self.unanswered_retried_uploads).is_empty() {
+                    self.retry_rejected_uploads = true;
+                }
                 if self.cancel.is_cancelled() {
                     break;
                 }
@@ -1320,6 +1334,7 @@ impl SyncActor {
         self.backoff_step = 0;
         self.next_backoff_at = None;
         self.run_requested = true;
+        self.retry_rejected_uploads = true;
         self.publish(true);
         Ok(self.current_snapshot_for(workspace))
     }
@@ -1669,6 +1684,11 @@ impl SyncActor {
         self.last_matched_ids = matched_ids.clone();
 
         // 4. Plan reconcile actions.
+        let rejected_uploads = if std::mem::take(&mut self.retry_rejected_uploads) {
+            RejectedUploadPolicy::Retry
+        } else {
+            RejectedUploadPolicy::Skip
+        };
         let actions = plan_reconcile(
             &scan.candidates,
             &matched_ids,
@@ -1677,7 +1697,25 @@ impl SyncActor {
             scan.files_complete,
             scan.databases_complete,
             true,
+            rejected_uploads,
         );
+        if rejected_uploads == RejectedUploadPolicy::Retry {
+            self.unanswered_retried_uploads = actions
+                .iter()
+                .filter_map(|action| match action {
+                    SyncAction::Put { studio_file_id, .. } => Some(studio_file_id),
+                    SyncAction::Delete { .. } => None,
+                })
+                .filter(|id| {
+                    self.state
+                        .entries
+                        .get(id.as_str())
+                        .and_then(|entry| entry.last_rejection.as_ref())
+                        .is_some_and(|rejection| rejection.code.is_file_intrinsic())
+                })
+                .cloned()
+                .collect();
+        }
 
         let action_ids: HashSet<&str> = actions
             .iter()
@@ -1940,7 +1978,7 @@ impl SyncActor {
             }
             Ok(CandidateReadOutcome::InvalidPgn) => {
                 return PutStepOutcome::FileStatus {
-                    status: LibrarySyncFileStatus::InvalidPgn { game_number: None },
+                    status: LibrarySyncFileStatus::local_invalid_pgn(),
                     capacity: false,
                 };
             }
@@ -1987,6 +2025,8 @@ impl SyncActor {
 
             match result {
                 Ok(LibraryPutResponse::Saved(saved)) => {
+                    self.unanswered_retried_uploads
+                        .remove(&target.studio_file_id);
                     if let Some(existing) = list
                         .files
                         .iter_mut()
@@ -2048,15 +2088,32 @@ impl SyncActor {
                         }
                     }
                 }
-                Ok(LibraryPutResponse::Rejected { code, game_number }) => {
+                Ok(LibraryPutResponse::Rejected {
+                    code,
+                    game_number,
+                    problem,
+                }) => {
+                    self.unanswered_retried_uploads
+                        .remove(&target.studio_file_id);
+                    let rejection = FileRejection {
+                        content_sha256: actual_sha.clone(),
+                        code,
+                        game_number,
+                        problem,
+                        header: self
+                            .read_rejected_game_header(
+                                &target.studio_file_id,
+                                &bytes,
+                                code,
+                                game_number,
+                            )
+                            .await,
+                    };
+                    let status = rejection.file_status();
                     if code.is_file_intrinsic() {
                         let mut next_state = self.state.clone();
                         if let Some(entry) = next_state.entries.get_mut(&target.studio_file_id) {
-                            entry.last_rejection = Some(FileRejection {
-                                content_sha256: actual_sha.clone(),
-                                code,
-                                game_number,
-                            });
+                            entry.last_rejection = Some(rejection);
                         }
                         if self.persist_state(next_state.clone()).await.is_err() {
                             return PutStepOutcome::AbortRun(self.enter_local_error());
@@ -2064,7 +2121,7 @@ impl SyncActor {
                         self.state = next_state;
                     }
                     return PutStepOutcome::FileStatus {
-                        status: code.to_file_status(game_number),
+                        status,
                         capacity: code.is_account_capacity(),
                     };
                 }
@@ -2072,6 +2129,29 @@ impl SyncActor {
             }
         }
         PutStepOutcome::Pending
+    }
+
+    /// Reads the header of the game an invalid-PGN rejection names, off the async workers; a
+    /// failed read only loses the header, never the rejection.
+    async fn read_rejected_game_header(
+        &self,
+        studio_file_id: &str,
+        bytes: &[u8],
+        code: LibraryRejectionCode,
+        game_number: Option<u32>,
+    ) -> Option<LibrarySyncGameHeader> {
+        let number = game_number.filter(|_| code == LibraryRejectionCode::InvalidPgn)?;
+        let bytes = bytes.to_vec();
+        BLOCKING_GATEWAY
+            .spawn(move || Ok(rejected_game_header(&bytes, number)))
+            .await
+            .unwrap_or_else(|error| {
+                log::warn!(
+                    "library sync could not read the header of rejected game {number} in \
+                     {studio_file_id}: {error}"
+                );
+                None
+            })
     }
 
     async fn execute_removing_run(
@@ -2175,8 +2255,12 @@ mod tests {
     use crate::{
         credentials::{ChessRiddleCredentials, MemoryCredentialStore},
         infra::path_authority::{PathAuthority, PathClass, PathOperation, PathRef},
-        library_sync::wire::{
-            LibraryFileKind, StudioLibraryFile, StudioLibraryList, LIBRARY_LIST_MAX_RESPONSE_BYTES,
+        library_sync::{
+            wire::{
+                LibraryFileKind, StudioLibraryFile, StudioLibraryList,
+                LIBRARY_LIST_MAX_RESPONSE_BYTES,
+            },
+            LibrarySyncGameProblem,
         },
     };
     use axum::{
@@ -2202,6 +2286,8 @@ mod tests {
         account_id: Mutex<String>,
         files: Mutex<HashMap<String, StudioLibraryFile>>,
         recorded_puts: Mutex<Vec<RecordedPut>>,
+        /// Answers every PUT of the file with this name with 503 (busy) while set.
+        busy_put_name: Mutex<Option<String>>,
         deleted_ids: Mutex<Vec<String>>,
         list_count: AtomicU32,
         put_count: AtomicU32,
@@ -2228,6 +2314,7 @@ mod tests {
                 account_id: Mutex::new(account_id.to_owned()),
                 files: Mutex::new(HashMap::new()),
                 recorded_puts: Mutex::new(Vec::new()),
+                busy_put_name: Mutex::new(None),
                 deleted_ids: Mutex::new(Vec::new()),
                 list_count: AtomicU32::new(0),
                 put_count: AtomicU32::new(0),
@@ -2395,6 +2482,16 @@ mod tests {
         let name = extract_multipart_part(&body, "name")
             .and_then(|b| String::from_utf8(b).ok())
             .unwrap_or_else(|| "File".into());
+        if s.busy_put_name.lock().unwrap().as_deref() == Some(name.as_str()) {
+            let mut resp = (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": { "code": "LIBRARY_BUSY" } })),
+            )
+                .into_response();
+            resp.headers_mut()
+                .insert("retry-after", "1".parse().unwrap());
+            return resp;
+        }
         let kind_str = extract_multipart_part(&body, "kind")
             .and_then(|b| String::from_utf8(b).ok())
             .unwrap_or_else(|| "games".into());
@@ -2417,7 +2514,11 @@ mod tests {
                 Json(json!({
                     "error": {
                         "code": "VALIDATION_ERROR",
-                        "details": { "error_code": "invalid_pgn", "game_number": 2 }
+                        "details": {
+                            "error_code": "invalid_pgn",
+                            "game_number": 2,
+                            "reason": "illegal_move"
+                        }
                     }
                 })),
             )
@@ -2937,6 +3038,77 @@ mod tests {
         harness.owner.shutdown().await;
     }
 
+    #[test]
+    fn memoised_rejection_shows_its_header_and_reason_until_the_bytes_change() {
+        let candidate = ScannedCandidate {
+            source: SyncSource::File,
+            handle: LibrarySyncHandle::File(FileWorkspaceHandle::new(PathRef { id: "bad".into() })),
+            locator: vec![OsString::from("Bad.pgn")],
+            name: "Bad".into(),
+            normalized_name: "Bad".into(),
+            folder_label: String::new(),
+            kind: LibraryFileKind::Games,
+            revision: Some("r1".into()),
+            content_sha256: Some("sha-bad".into()),
+            oversized: false,
+            unreadable: false,
+            too_many_games: false,
+            empty: false,
+            invalid_pgn: false,
+            deferred: false,
+        };
+        let header = LibrarySyncGameHeader {
+            white: Some("Müller".into()),
+            black: Some("Beck".into()),
+            event: None,
+            date: Some("2026.10.12".into()),
+            round: None,
+        };
+        let entry = SyncEntry {
+            source: SyncSource::File,
+            locator: vec![OsString::from("Bad.pgn")],
+            handle: None,
+            selected: true,
+            last_content_sha256: None,
+            missed_scans: 0,
+            last_rejection: Some(FileRejection {
+                content_sha256: "sha-bad".into(),
+                code: LibraryRejectionCode::InvalidPgn,
+                game_number: Some(65),
+                problem: Some(LibrarySyncGameProblem::IllegalMove),
+                header: Some(header.clone()),
+            }),
+        };
+        assert_eq!(
+            candidate_file_status(
+                &candidate,
+                true,
+                Some(&entry),
+                None,
+                LibrarySyncFileStatus::Synced
+            ),
+            LibrarySyncFileStatus::InvalidPgn {
+                game_number: Some(65),
+                problem: Some(LibrarySyncGameProblem::IllegalMove),
+                header: Some(header),
+            }
+        );
+        let changed = ScannedCandidate {
+            content_sha256: Some("sha-fixed".into()),
+            ..candidate
+        };
+        assert_eq!(
+            candidate_file_status(
+                &changed,
+                true,
+                Some(&entry),
+                None,
+                LibrarySyncFileStatus::Pending
+            ),
+            LibrarySyncFileStatus::Pending
+        );
+    }
+
     #[tokio::test]
     async fn rejection_422_and_account_file_limit_behave_per_spec() {
         let server = MockServerState::new("acct-1");
@@ -2949,7 +3121,11 @@ mod tests {
             true,
             &[
                 ("A_First.pgn", b"1. e4 e5 *\n"),
-                ("B_Bad.pgn", b"1. d4 d5 *\n"),
+                (
+                    "B_Bad.pgn",
+                    "[White \"A\"]\n[Black \"B\"]\n\n1. d4 d5 *\n\n[White \"Müller\"]\n[Black \"Beck\"]\n[Event \"Club\"]\n[Date \"2026.10.12\"]\n[Round \"3\"]\n\n1. e4 e5 *\n"
+                        .as_bytes(),
+                ),
                 ("C_Full1.pgn", b"1. c4 c5 *\n"),
                 ("D_Full2.pgn", b"1. Nf3 Nf6 *\n"),
             ],
@@ -2979,17 +3155,30 @@ mod tests {
                 .clone()
         };
         assert_eq!(status_of("A_First"), LibrarySyncFileStatus::Synced);
-        assert_eq!(
-            status_of("B_Bad"),
-            LibrarySyncFileStatus::InvalidPgn {
-                game_number: Some(2)
-            }
-        );
+        let bad_status = LibrarySyncFileStatus::InvalidPgn {
+            game_number: Some(2),
+            problem: Some(LibrarySyncGameProblem::IllegalMove),
+            header: Some(LibrarySyncGameHeader {
+                white: Some("Müller".into()),
+                black: Some("Beck".into()),
+                event: Some("Club".into()),
+                date: Some("2026.10.12".into()),
+                round: Some("3".into()),
+            }),
+        };
+        assert_eq!(status_of("B_Bad"), bad_status);
+        // The header and reason survive a restart with the memoised rejection.
+        let stored = SyncState::load(&harness.state_dir);
+        assert!(stored
+            .entries
+            .values()
+            .filter_map(|entry| entry.last_rejection.as_ref())
+            .any(|rejection| rejection.file_status() == bad_status));
         assert_eq!(status_of("C_Full1"), LibrarySyncFileStatus::LibraryFull);
         assert_eq!(status_of("D_Full2"), LibrarySyncFileStatus::LibraryFull);
 
-        // Free space on server and run again: C_Full1 and D_Full2 are retried (not memoised),
-        // while B_Bad stays memoised and is not re-uploaded.
+        // Free space on server and press "Sync now": C_Full1 and D_Full2 are retried (not
+        // memoised), and B_Bad is retried too because the website may accept it now.
         server.enforce_file_limit.store(10, Ordering::SeqCst);
         let puts_before = server.put_count.load(Ordering::SeqCst);
         harness
@@ -3001,7 +3190,97 @@ mod tests {
             matches!(s.state, LibrarySyncState::Attention { count: 1 })
         })
         .await;
-        assert_eq!(server.put_count.load(Ordering::SeqCst) - puts_before, 2);
+        assert_eq!(server.put_count.load(Ordering::SeqCst) - puts_before, 3);
+        assert_eq!(
+            snap2
+                .files
+                .iter()
+                .find(|f| f.name == "B_Bad")
+                .unwrap()
+                .status,
+            bad_status
+        );
+
+        // The retry belongs to that one "Sync now": the automatic run a deselection starts skips
+        // the still-rejected B_Bad again and still shows its memoised header and reason.
+        let puts_before_deselect = server.put_count.load(Ordering::SeqCst);
+        let lists_before_deselect = server.list_count.load(Ordering::SeqCst);
+        let d_handle = snap2
+            .files
+            .iter()
+            .find(|f| f.name == "D_Full2")
+            .unwrap()
+            .handle
+            .clone();
+        harness
+            .owner
+            .set_file_selected(harness.workspace.clone(), d_handle, false)
+            .await
+            .unwrap();
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            server.list_count.load(Ordering::SeqCst) > lists_before_deselect
+                && s.files
+                    .iter()
+                    .any(|f| f.name == "D_Full2" && f.status == LibrarySyncFileStatus::NotSelected)
+                && s.files
+                    .iter()
+                    .any(|f| f.name == "B_Bad" && f.status == bad_status)
+                && matches!(s.state, LibrarySyncState::Attention { count: 1 })
+        })
+        .await;
+        assert_eq!(
+            server.put_count.load(Ordering::SeqCst),
+            puts_before_deselect
+        );
+
+        // A "Sync now" whose run stops before B_Bad is answered (the website stays busy past
+        // every in-run retry) keeps its retry: the automatic backoff run uploads B_Bad once.
+        let puts_before_busy = server.put_count.load(Ordering::SeqCst);
+        server
+            .fail_next_put_503_count
+            .store(MAX_TRANSIENT_RETRIES + 1, Ordering::SeqCst);
+        harness
+            .owner
+            .sync_now(harness.workspace.clone())
+            .await
+            .unwrap();
+        let expected_puts = puts_before_busy + MAX_TRANSIENT_RETRIES + 2;
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            server.put_count.load(Ordering::SeqCst) >= expected_puts
+                && matches!(s.state, LibrarySyncState::Attention { count: 1 })
+        })
+        .await;
+        assert_eq!(server.put_count.load(Ordering::SeqCst), expected_puts);
+
+        // A "Sync now" whose run answers B_Bad (422) and then stops on a later busy file does
+        // not upload B_Bad again in the automatic backoff runs that follow.
+        let puts_named = |name: &str| {
+            server
+                .recorded_puts
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|put| {
+                    extract_multipart_part(&put.body, "name").as_deref() == Some(name.as_bytes())
+                })
+                .count()
+        };
+        std::fs::write(harness.workspace_dir.join("C_Full1.pgn"), b"1. c4 e5 *\n").unwrap();
+        *server.busy_put_name.lock().unwrap() = Some("C_Full1".into());
+        let bad_puts_before = puts_named("B_Bad");
+        let busy_puts_before = puts_named("C_Full1");
+        harness
+            .owner
+            .sync_now(harness.workspace.clone())
+            .await
+            .unwrap();
+        let attempts_per_run = MAX_TRANSIENT_RETRIES as usize + 1;
+        wait_for_state(&harness.owner, &harness.workspace, |_| {
+            puts_named("C_Full1") >= busy_puts_before + 2 * attempts_per_run
+        })
+        .await;
+        assert_eq!(puts_named("B_Bad"), bad_puts_before + 1);
+        *server.busy_put_name.lock().unwrap() = None;
         assert_eq!(
             snap2
                 .files
@@ -5020,10 +5299,7 @@ mod tests {
         })
         .await;
         let broken = attn.files.iter().find(|f| f.name == "Broken FEN").unwrap();
-        assert_eq!(
-            broken.status,
-            LibrarySyncFileStatus::InvalidPgn { game_number: None }
-        );
+        assert_eq!(broken.status, LibrarySyncFileStatus::local_invalid_pgn());
 
         harness.owner.shutdown().await;
     }

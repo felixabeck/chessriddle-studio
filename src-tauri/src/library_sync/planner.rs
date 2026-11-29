@@ -22,13 +22,27 @@ pub(crate) enum SyncAction {
     },
 }
 
+/// Whether files whose current bytes the website already rejected are uploaded again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RejectedUploadPolicy {
+    /// Automatic runs: a memoised file-intrinsic rejection holds until the bytes change.
+    Skip,
+    /// An explicit "Sync now": the website may accept the same bytes now, so retry them once.
+    Retry,
+}
+
 /// Computes the ordered reconcile actions:
 /// 1. Deletes first (deselected entries immediately; absent entries only after
 ///    [`ABSENCE_DELETE_THRESHOLD`] consecutive complete scans at least one scan interval apart).
 ///    Never deletes on an unavailable folder, never deletes absent entries on an incomplete scan
 ///    for their source, and never deletes an id not in `state`.
-/// 2. Creates in path order (selected, readable, within caps, not deferred or memoised-rejected).
-/// 3. Replaces in path order (bytes, normalised name or kind differ from the server row).
+/// 2. Creates in path order (selected, readable, within caps, not deferred, and not
+///    memoised-rejected).
+/// 3. Replaces in path order (bytes, normalised name or kind differ from the server row; not
+///    memoised-rejected).
+///
+/// Under [`RejectedUploadPolicy::Retry`] the memoised-rejected exclusion is lifted for both.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn plan_reconcile(
     candidates: &[ScannedCandidate],
     matched_ids: &[Option<String>],
@@ -37,6 +51,7 @@ pub(crate) fn plan_reconcile(
     files_complete: bool,
     databases_complete: bool,
     folder_available: bool,
+    rejected_uploads: RejectedUploadPolicy,
 ) -> Vec<SyncAction> {
     if !folder_available {
         return Vec::new();
@@ -91,10 +106,11 @@ pub(crate) fn plan_reconcile(
         let Some(sha) = candidate.content_sha256.as_ref() else {
             continue;
         };
-        if entry
-            .last_rejection
-            .as_ref()
-            .is_some_and(|rej| rej.content_sha256 == *sha && rej.code.is_file_intrinsic())
+        if rejected_uploads == RejectedUploadPolicy::Skip
+            && entry
+                .last_rejection
+                .as_ref()
+                .is_some_and(|rej| rej.content_sha256 == *sha && rej.code.is_file_intrinsic())
         {
             continue;
         }
@@ -250,7 +266,16 @@ mod tests {
             Some("id-same".into()),
         ];
 
-        let actions = plan_reconcile(&candidates, &ids, &state, &server, true, true, true);
+        let actions = plan_reconcile(
+            &candidates,
+            &ids,
+            &state,
+            &server,
+            true,
+            true,
+            true,
+            RejectedUploadPolicy::Skip,
+        );
         assert_eq!(actions.len(), 5);
         assert_eq!(
             actions[0],
@@ -298,6 +323,8 @@ mod tests {
             content_sha256: "sha-bad".into(),
             code: LibraryRejectionCode::InvalidPgn,
             game_number: Some(2),
+            problem: None,
+            header: None,
         });
         state.entries.insert("id-bad".into(), entry);
 
@@ -308,7 +335,17 @@ mod tests {
             "sha-bad",
         )];
         let ids = vec![Some("id-bad".into())];
-        assert!(plan_reconcile(&same_bytes, &ids, &state, &[], true, true, true).is_empty());
+        assert!(plan_reconcile(
+            &same_bytes,
+            &ids,
+            &state,
+            &[],
+            true,
+            true,
+            true,
+            RejectedUploadPolicy::Skip
+        )
+        .is_empty());
 
         let new_bytes = vec![make_cand(
             "h1",
@@ -317,7 +354,52 @@ mod tests {
             "sha-fixed",
         )];
         assert_eq!(
-            plan_reconcile(&new_bytes, &ids, &state, &[], true, true, true).len(),
+            plan_reconcile(
+                &new_bytes,
+                &ids,
+                &state,
+                &[],
+                true,
+                true,
+                true,
+                RejectedUploadPolicy::Skip
+            )
+            .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn sync_now_retries_a_memoised_intrinsic_rejection_with_unchanged_bytes() {
+        let mut state = SyncState::off();
+        let mut entry = make_entry("bad.pgn", true, 0);
+        entry.last_rejection = Some(FileRejection {
+            content_sha256: "sha-bad".into(),
+            code: LibraryRejectionCode::InvalidPgn,
+            game_number: Some(2),
+            problem: None,
+            header: None,
+        });
+        state.entries.insert("id-bad".into(), entry);
+        let same_bytes = vec![make_cand(
+            "h1",
+            "bad.pgn",
+            LibraryFileKind::Games,
+            "sha-bad",
+        )];
+        let ids = vec![Some("id-bad".into())];
+        assert_eq!(
+            plan_reconcile(
+                &same_bytes,
+                &ids,
+                &state,
+                &[],
+                true,
+                true,
+                true,
+                RejectedUploadPolicy::Retry
+            )
+            .len(),
             1
         );
     }
@@ -330,12 +412,24 @@ mod tests {
             content_sha256: "sha-ok".into(),
             code: LibraryRejectionCode::AccountFileLimit,
             game_number: None,
+            problem: None,
+            header: None,
         });
         state.entries.insert("id-ok".into(), entry);
         let candidates = vec![make_cand("h1", "ok.pgn", LibraryFileKind::Games, "sha-ok")];
         let ids = vec![Some("id-ok".into())];
         assert_eq!(
-            plan_reconcile(&candidates, &ids, &state, &[], true, true, true).len(),
+            plan_reconcile(
+                &candidates,
+                &ids,
+                &state,
+                &[],
+                true,
+                true,
+                true,
+                RejectedUploadPolicy::Skip
+            )
+            .len(),
             1
         );
     }
@@ -353,7 +447,27 @@ mod tests {
             version: 1,
             content_sha256: Some("s".into()),
         }];
-        assert!(plan_reconcile(&[], &[], &state, &server, true, true, false).is_empty());
-        assert!(plan_reconcile(&[], &[], &state, &server, false, true, true).is_empty());
+        assert!(plan_reconcile(
+            &[],
+            &[],
+            &state,
+            &server,
+            true,
+            true,
+            false,
+            RejectedUploadPolicy::Skip
+        )
+        .is_empty());
+        assert!(plan_reconcile(
+            &[],
+            &[],
+            &state,
+            &server,
+            false,
+            true,
+            true,
+            RejectedUploadPolicy::Skip
+        )
+        .is_empty());
     }
 }

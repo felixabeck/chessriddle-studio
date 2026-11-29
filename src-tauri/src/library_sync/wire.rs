@@ -1,8 +1,9 @@
 //! Pure wire parser and request vocabulary for the ChessRiddle Studio Library routes (W-3, W-5).
 
 use crate::{
-    chessriddle::AccountError, chessriddle_training::ErrorEnvelope,
-    library_sync::LibrarySyncFileStatus,
+    chessriddle::AccountError,
+    chessriddle_training::ErrorEnvelope,
+    library_sync::{LibrarySyncFileStatus, LibrarySyncGameHeader, LibrarySyncGameProblem},
 };
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
@@ -133,7 +134,12 @@ impl LibraryRejectionCode {
         matches!(self, Self::AccountFileLimit | Self::AccountStorageLimit)
     }
 
-    pub(crate) fn to_file_status(self, game_number: Option<u32>) -> LibrarySyncFileStatus {
+    pub(crate) fn to_file_status(
+        self,
+        game_number: Option<u32>,
+        problem: Option<LibrarySyncGameProblem>,
+        header: Option<LibrarySyncGameHeader>,
+    ) -> LibrarySyncFileStatus {
         match self {
             Self::PgnTooLarge => LibrarySyncFileStatus::TooLarge,
             Self::EmptyPgn => LibrarySyncFileStatus::Empty,
@@ -141,7 +147,11 @@ impl LibraryRejectionCode {
             Self::TooManyMoves => LibrarySyncFileStatus::TooManyMoves,
             Self::PgnTooComplex => LibrarySyncFileStatus::TooComplex,
             Self::CommentTooLong => LibrarySyncFileStatus::CommentTooLong,
-            Self::InvalidPgn => LibrarySyncFileStatus::InvalidPgn { game_number },
+            Self::InvalidPgn => LibrarySyncFileStatus::InvalidPgn {
+                game_number,
+                problem,
+                header,
+            },
             Self::UnsupportedVariant => LibrarySyncFileStatus::UnsupportedVariant,
             Self::AccountFileLimit => LibrarySyncFileStatus::LibraryFull,
             Self::AccountStorageLimit => LibrarySyncFileStatus::StorageFull,
@@ -172,7 +182,18 @@ pub(crate) enum LibraryPutResponse {
     Rejected {
         code: LibraryRejectionCode,
         game_number: Option<u32>,
+        problem: Option<LibrarySyncGameProblem>,
     },
+}
+
+/// Reads the website's `details.reason`; an unknown future reason is dropped, not an error.
+fn game_problem_from_wire(reason: Option<&str>) -> Option<LibrarySyncGameProblem> {
+    match reason {
+        Some("illegal_move") => Some(LibrarySyncGameProblem::IllegalMove),
+        Some("invalid_position") => Some(LibrarySyncGameProblem::InvalidPosition),
+        Some("empty_game") => Some(LibrarySyncGameProblem::EmptyGame),
+        _ => None,
+    }
 }
 
 pub(crate) type LibraryListOutcome = Result<(u64, StudioLibraryList), LibraryRequestError>;
@@ -289,7 +310,16 @@ pub(crate) fn parse_put_response(
                     .and_then(serde_json::Value::as_str),
             );
             let game_number = details.and_then(|d| extract_u32(d.get("game_number")));
-            Ok(LibraryPutResponse::Rejected { code, game_number })
+            let problem = game_problem_from_wire(
+                details
+                    .and_then(|d| d.get("reason"))
+                    .and_then(serde_json::Value::as_str),
+            );
+            Ok(LibraryPutResponse::Rejected {
+                code,
+                game_number,
+                problem,
+            })
         }
         _ => Err(parse_common_error(status, headers, &envelope, true)),
     }
@@ -471,8 +501,36 @@ mod tests {
             Ok(LibraryPutResponse::Rejected {
                 code: LibraryRejectionCode::InvalidPgn,
                 game_number: Some(3),
+                problem: None,
             })
         );
+
+        for (reason, problem) in [
+            ("illegal_move", Some(LibrarySyncGameProblem::IllegalMove)),
+            (
+                "invalid_position",
+                Some(LibrarySyncGameProblem::InvalidPosition),
+            ),
+            ("empty_game", Some(LibrarySyncGameProblem::EmptyGame)),
+            ("a_future_reason", None),
+        ] {
+            let body = serde_json::to_vec(&json!({
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "details": { "error_code": "invalid_pgn", "game_number": 4, "reason": reason }
+                }
+            }))
+            .unwrap();
+            assert_eq!(
+                parse_put_response(422, &headers, &body),
+                Ok(LibraryPutResponse::Rejected {
+                    code: LibraryRejectionCode::InvalidPgn,
+                    game_number: Some(4),
+                    problem,
+                }),
+                "reason {reason}"
+            );
+        }
     }
 
     #[test]
@@ -623,6 +681,7 @@ mod tests {
             Ok(LibraryPutResponse::Rejected {
                 code: LibraryRejectionCode::InvalidPgn,
                 game_number: Some(2),
+                problem: Some(LibrarySyncGameProblem::IllegalMove),
             })
         );
 

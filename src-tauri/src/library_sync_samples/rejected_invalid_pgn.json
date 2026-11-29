@@ -1,10 +1,11 @@
 {
   "error": {
     "code": "VALIDATION_ERROR",
-    "message": "Unparsable PGN game.",
+    "message": "Illegal or unparsable PGN game.",
     "details": {
       "error_code": "invalid_pgn",
-      "game_number": 2
+      "game_number": 2,
+      "reason": "illegal_move"
     }
   }
 }

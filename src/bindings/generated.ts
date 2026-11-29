@@ -2849,7 +2849,17 @@ export type LibrarySyncFile = { handle: LibrarySyncHandle; name: string; folderL
 /**
  * Closed per-file sync status vocabulary exposed to the renderer.
  */
-export type LibrarySyncFileStatus = { kind: "synced" } | { kind: "pending" } | { kind: "uploading" } | { kind: "notSelected" } | { kind: "tooLarge" } | { kind: "tooManyMoves" } | { kind: "tooManyGames" } | { kind: "invalidPgn"; gameNumber: number | null } | { kind: "unsupportedVariant" } | { kind: "tooComplex" } | { kind: "commentTooLong" } | { kind: "empty" } | { kind: "libraryFull" } | { kind: "storageFull" } | { kind: "unreadable" } | { kind: "rejected" }
+export type LibrarySyncFileStatus = { kind: "synced" } | { kind: "pending" } | { kind: "uploading" } | { kind: "notSelected" } | { kind: "tooLarge" } | { kind: "tooManyMoves" } | { kind: "tooManyGames" } | { kind: "invalidPgn"; gameNumber: number | null; problem: LibrarySyncGameProblem | null; header: LibrarySyncGameHeader | null } | { kind: "unsupportedVariant" } | { kind: "tooComplex" } | { kind: "commentTooLong" } | { kind: "empty" } | { kind: "libraryFull" } | { kind: "storageFull" } | { kind: "unreadable" } | { kind: "rejected" }
+/**
+ * Header of the game the website rejected, read from the uploaded bytes so the user can find
+ * the game; a field is absent when the PGN leaves it empty or as a placeholder made only of
+ * `?`, `.` and `-` (`?`, `????.??.??`, Round `-`).
+ */
+export type LibrarySyncGameHeader = { white: string | null; black: string | null; event: string | null; date: string | null; round: string | null }
+/**
+ * Why the website could not read a game, when the cause is one the user can act on.
+ */
+export type LibrarySyncGameProblem = "illegalMove" | "invalidPosition" | "emptyGame"
 /**
  * Opaque handle for one item in the Library sync list: either a workspace PGN file or a
  * standalone game database. Serialises untagged as the underlying capability handle object.

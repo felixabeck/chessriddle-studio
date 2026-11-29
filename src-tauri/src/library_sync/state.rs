@@ -5,7 +5,7 @@ use crate::{
     infra::path_authority::{AuthorizedDir, FileWorkspaceHandle},
     library_sync::{
         wire::{is_valid_studio_file_id, LibraryRejectionCode},
-        LibrarySyncHandle,
+        LibrarySyncFileStatus, LibrarySyncGameHeader, LibrarySyncGameProblem, LibrarySyncHandle,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,19 @@ pub(crate) struct FileRejection {
     pub content_sha256: String,
     pub code: LibraryRejectionCode,
     pub game_number: Option<u32>,
+    /// Absent in state written before the website named a reason (schema v1 stays readable).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<LibrarySyncGameProblem>,
+    /// Absent in state written before Studio read the rejected game's header.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<LibrarySyncGameHeader>,
+}
+
+impl FileRejection {
+    pub(crate) fn file_status(&self) -> LibrarySyncFileStatus {
+        self.code
+            .to_file_status(self.game_number, self.problem, self.header.clone())
+    }
 }
 
 /// Relative locator persisted via the shared `linked_collections` helpers (CR-2).
@@ -287,6 +300,8 @@ mod tests {
                     content_sha256: "deadbeef".into(),
                     code: LibraryRejectionCode::InvalidPgn,
                     game_number: Some(2),
+                    problem: None,
+                    header: None,
                 }),
             },
         );
@@ -334,6 +349,8 @@ mod tests {
                 content_sha256: "deadbeef".into(),
                 code: LibraryRejectionCode::InvalidPgn,
                 game_number: Some(2),
+                problem: None,
+                header: None,
             })
         );
         let db_entry = loaded

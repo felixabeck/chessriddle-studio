@@ -55,7 +55,18 @@ const syncOnFiles: LibrarySyncFile[] = [
         name: "Annotated Blitz",
         folderLabel: "",
         selected: true,
-        status: { kind: "invalidPgn", gameNumber: 3 },
+        status: {
+            kind: "invalidPgn",
+            gameNumber: 3,
+            problem: "illegalMove",
+            header: {
+                white: "Müller",
+                black: "Beck",
+                event: "Club championship",
+                date: "2026.10.12",
+                round: "3",
+            },
+        },
     },
     {
         handle: { id: { id: "sync-file-3" }, kind: "fileWorkspace" },
@@ -237,6 +248,11 @@ test("library-sync: action button states, sync-off and sync-on dialog modes, and
     await syncButton.click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("Game 3 could not be read", { exact: true })).toBeVisible();
+    await expect(
+        dialog.getByText("Müller – Beck, Club championship, 2026.10.12, Round 3 · Illegal move", {
+            exact: true,
+        }),
+    ).toBeVisible();
     await assertAccessible();
     await waitForTransitionsSettled(page);
     await expect(dialog).toHaveScreenshot("library-sync-dialog-on.png", {
@@ -330,7 +346,18 @@ test("library-sync: dialog fits narrow 200% dark viewport without clipping or ov
             name: "AnnotatedClubChampionshipEndgamesAndTactics",
             folderLabel: "",
             selected: true,
-            status: { kind: "invalidPgn", gameNumber: 12 },
+            status: {
+                kind: "invalidPgn",
+                gameNumber: 12,
+                problem: "invalidPosition",
+                header: {
+                    white: "Vachier-Lagrave_Maxime_Extremely_Long_Name",
+                    black: "Nepomniachtchi_Ian_Alexandrovich_Long",
+                    event: "Interregional_Club_Championship_Final_Stage",
+                    date: "2026.10.12",
+                    round: "12.3",
+                },
+            },
         },
     ];
 
@@ -359,6 +386,7 @@ test("library-sync: dialog fits narrow 200% dark viewport without clipping or ov
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText(/Sicilian_Najdorf_Poisoned_Pawn/)).toBeVisible();
     await expect(dialog.getByText("Game 12 could not be read", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/Invalid starting position$/)).toBeVisible();
     await assertAccessible();
     await assertNoHorizontalOverflow();
     await assertNothingClipped(dialog, { mode: "reachable" });

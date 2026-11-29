@@ -474,8 +474,14 @@ describe("LibrarySyncDialog", () => {
       [{ kind: "tooLarge" }, "Too large"],
       [{ kind: "tooManyMoves" }, "Too many moves"],
       [{ kind: "tooManyGames" }, "Too many games"],
-      [{ kind: "invalidPgn", gameNumber: 4 }, "Game 4 could not be read"],
-      [{ kind: "invalidPgn", gameNumber: null }, "Could not be read as PGN"],
+      [
+        { kind: "invalidPgn", gameNumber: 4, problem: null, header: null },
+        "Game 4 could not be read",
+      ],
+      [
+        { kind: "invalidPgn", gameNumber: null, problem: null, header: null },
+        "Could not be read as PGN",
+      ],
       [{ kind: "unsupportedVariant" }, "Variant not supported"],
       [{ kind: "tooComplex" }, "Too complex"],
       [{ kind: "commentTooLong" }, "Comment too long"],
@@ -497,6 +503,56 @@ describe("LibrarySyncDialog", () => {
     for (const [, expectedText] of statuses) {
       expect(dialog.textContent).toContain(expectedText);
     }
+  });
+
+  it("names the rejected game and the reason under the file", async () => {
+    const files = [
+      makeFile("f-full", "Turnierpartien", {
+        kind: "invalidPgn",
+        gameNumber: 65,
+        problem: "illegalMove",
+        header: {
+          white: "Müller",
+          black: "Beck",
+          event: "Club championship",
+          date: "2026.10.12",
+          round: "3",
+        },
+      }),
+      makeFile("f-reason", "Reason only", {
+        kind: "invalidPgn",
+        gameNumber: 2,
+        problem: "invalidPosition",
+        header: null,
+      }),
+      makeFile("f-white", "White only", {
+        kind: "invalidPgn",
+        gameNumber: 7,
+        problem: null,
+        header: { white: "Müller", black: null, event: null, date: null, round: null },
+      }),
+      makeFile("f-empty", "Empty game", {
+        kind: "invalidPgn",
+        gameNumber: 4,
+        problem: "emptyGame",
+        header: null,
+      }),
+      makeFile("f-none", "Nothing known", {
+        kind: "invalidPgn",
+        gameNumber: 9,
+        problem: null,
+        header: null,
+      }),
+    ];
+    await renderDialog(makeSnapshot({ status: "attention", count: 5 }, files));
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Game 65 could not be read");
+    expect(dialog.textContent).toContain(
+      "Müller – Beck, Club championship, 2026.10.12, Round 3 · Illegal move",
+    );
+    expect(dialog.textContent).toContain("Invalid starting position");
+    expect(dialog.textContent).toContain("No headers and no moves");
+    expect(dialog.textContent).toContain("Müller – ?");
   });
 
   it.each<[LibrarySyncState, string]>([

@@ -2,6 +2,7 @@ import type {
   LibrarySyncError,
   LibrarySyncFile,
   LibrarySyncFileStatus,
+  LibrarySyncGameProblem,
   LibrarySyncHandle,
   LibrarySyncSnapshot,
   LibrarySyncState,
@@ -255,6 +256,44 @@ function commandErrorMessage(error: LibrarySyncError, t: TFunction): string {
   }
 }
 
+/** Names the game the website rejected (players, event, date, round) and why, so it can be found. */
+function rejectedGameDetail(status: LibrarySyncFileStatus, t: TFunction): string | null {
+  if (status.kind !== "invalidPgn") return null;
+  const { header, problem } = status;
+  const parts: string[] = [];
+  if (header) {
+    if (header.white || header.black) {
+      parts.push(`${header.white ?? "?"} – ${header.black ?? "?"}`);
+    }
+    if (header.event) parts.push(header.event);
+    if (header.date) parts.push(header.date);
+    if (header.round) {
+      parts.push(
+        t("Library.Sync.File.Round", { defaultValue: "Round {{round}}", round: header.round }),
+      );
+    }
+  }
+  const identity = parts.join(", ");
+  const reason = problem === null ? null : gameProblemText(problem, t);
+  if (identity && reason) return `${identity} · ${reason}`;
+  return identity || reason;
+}
+
+function gameProblemText(problem: LibrarySyncGameProblem, t: TFunction): string {
+  switch (problem) {
+    case "illegalMove":
+      return t("Library.Sync.File.Problem.IllegalMove", { defaultValue: "Illegal move" });
+    case "invalidPosition":
+      return t("Library.Sync.File.Problem.InvalidPosition", {
+        defaultValue: "Invalid starting position",
+      });
+    case "emptyGame":
+      return t("Library.Sync.File.Problem.EmptyGame", {
+        defaultValue: "No headers and no moves",
+      });
+  }
+}
+
 function SyncFileList({
   files,
   isChecked,
@@ -276,24 +315,32 @@ function SyncFileList({
         {files.map((file) => {
           const key = capabilityKey(file.handle);
           const badge = showBadge(file.status) ? fileStatusPresentation(file.status, t) : null;
+          const detail = badge ? rejectedGameDetail(file.status, t) : null;
           return (
-            <Group key={key} justify="space-between" align="center" gap="xs" wrap="wrap" miw={0}>
-              <Checkbox
-                miw={0}
-                checked={isChecked(file, key)}
-                disabled={busy}
-                onChange={(event) => onToggle(file, key, event.currentTarget.checked)}
-                label={file.name}
-                description={file.folderLabel || undefined}
-                classNames={{ label: "wrap-anywhere" }}
-                styles={{
-                  root: { flex: "1 1 12rem", minWidth: 0 },
-                  labelWrapper: { minWidth: 0 },
-                  label: { minWidth: 0 },
-                }}
-              />
-              {badge && <LibrarySyncBadge color={badge.color}>{badge.label}</LibrarySyncBadge>}
-            </Group>
+            <Stack key={key} gap={2} miw={0}>
+              <Group justify="space-between" align="center" gap="xs" wrap="wrap" miw={0}>
+                <Checkbox
+                  miw={0}
+                  checked={isChecked(file, key)}
+                  disabled={busy}
+                  onChange={(event) => onToggle(file, key, event.currentTarget.checked)}
+                  label={file.name}
+                  description={file.folderLabel || undefined}
+                  classNames={{ label: "wrap-anywhere" }}
+                  styles={{
+                    root: { flex: "1 1 12rem", minWidth: 0 },
+                    labelWrapper: { minWidth: 0 },
+                    label: { minWidth: 0 },
+                  }}
+                />
+                {badge && <LibrarySyncBadge color={badge.color}>{badge.label}</LibrarySyncBadge>}
+              </Group>
+              {detail && (
+                <Text size="xs" c="dimmed" ta="right" className="wrap-anywhere">
+                  {detail}
+                </Text>
+              )}
+            </Stack>
           );
         })}
       </Stack>
