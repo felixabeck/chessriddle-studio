@@ -811,6 +811,7 @@ impl ReviewCache {
                  FROM GameSummaries \
                  WHERE State = 'reviewed' \
                    AND RulesVersion = ?1 \
+                   AND UnseenPasses = 0 \
                    AND (?2 IS NULL OR TimeClass = ?2) \
                    AND (?3 IS NULL OR UserSide = ?3) \
                    AND (?4 IS NULL OR (DateKey IS NOT NULL AND DateKey >= ?4 AND DateKey <= ?5)) \
@@ -885,14 +886,17 @@ impl From<DbOpError> for Error {
     }
 }
 
+/// A summary whose content a complete listing of its source no longer holds (`UnseenPasses > 0`,
+/// for example the copy before a game got its clock comments) is kept for reuse until deletion,
+/// but counted and shown nowhere: the game's current content has its own row.
 fn query_counts(tx: &Connection, rules_version: u32) -> Result<ReviewCacheCounts, rusqlite::Error> {
     let reviewed: u32 = tx.query_row(
-        "SELECT COUNT(*) FROM GameSummaries WHERE State = 'reviewed' AND RulesVersion = ?1",
+        "SELECT COUNT(*) FROM GameSummaries WHERE State = 'reviewed' AND RulesVersion = ?1 AND UnseenPasses = 0",
         params![rules_version],
         |row| row.get(0),
     )?;
     let failed: u32 = tx.query_row(
-        "SELECT COUNT(*) FROM GameSummaries WHERE State = 'failed' AND RulesVersion = ?1",
+        "SELECT COUNT(*) FROM GameSummaries WHERE State = 'failed' AND RulesVersion = ?1 AND UnseenPasses = 0",
         params![rules_version],
         |row| row.get(0),
     )?;
@@ -1784,37 +1788,54 @@ mod tests {
             )
             .await
             .unwrap();
-        // Missing once -> unseen = 1 (kept).
-        cache
-            .reconcile_source("s1".into(), 2, vec![], true)
-            .await
-            .unwrap();
-        let after_one_miss = cache
-            .query_reviewed_window(ReviewedWindowQuery {
+        let window = || {
+            cache.query_reviewed_window(ReviewedWindowQuery {
                 rules_version: 2,
                 mode: ReviewedWindowMode::Count { count: 10 },
                 time_class: None,
                 user_side: None,
             })
+        };
+        let seen_again = || {
+            cache.reconcile_source(
+                "s1".into(),
+                2,
+                vec![SeenGameInput {
+                    content_id: reviewed.clone(),
+                    row_number: 100,
+                }],
+                true,
+            )
+        };
+        // Missing once -> unseen = 1: kept for reuse, but neither shown nor counted.
+        let missed = cache
+            .reconcile_source("s1".into(), 2, vec![], true)
             .await
             .unwrap();
-        assert_eq!(after_one_miss.rows.len(), 1);
+        assert_eq!(missed.counts.reviewed, 0);
+        assert!(window().await.unwrap().rows.is_empty());
+        // Seen again, the kept summary returns without a new review.
+        let returned = seen_again().await.unwrap();
+        assert!(returned.pending.is_empty());
+        assert_eq!(returned.counts.reviewed, 1);
+        assert_eq!(window().await.unwrap().rows.len(), 1);
 
-        // Missing a second complete listing -> unseen = 2 -> deleted.
-        cache
-            .reconcile_source("s1".into(), 2, vec![], true)
-            .await
-            .unwrap();
-        let after_two_misses = cache
-            .query_reviewed_window(ReviewedWindowQuery {
-                rules_version: 2,
-                mode: ReviewedWindowMode::Count { count: 10 },
-                time_class: None,
-                user_side: None,
-            })
-            .await
-            .unwrap();
-        assert!(after_two_misses.rows.is_empty());
+        // Missing two complete listings -> unseen = 2 -> deleted, so it is reviewed anew.
+        for _ in 0..2 {
+            cache
+                .reconcile_source("s1".into(), 2, vec![], true)
+                .await
+                .unwrap();
+        }
+        let after_two_misses = seen_again().await.unwrap();
+        assert_eq!(
+            after_two_misses
+                .pending
+                .iter()
+                .map(|game| game.content_id.clone())
+                .collect::<Vec<_>>(),
+            vec![reviewed.clone()]
+        );
     }
 
     #[tokio::test]
@@ -1868,6 +1889,90 @@ mod tests {
             .unwrap();
         assert_eq!(win.rows.len(), 1);
         assert_eq!(win.rows[0].source_id, "keep");
+    }
+
+    #[tokio::test]
+    async fn changed_game_content_replaces_its_old_summary_in_window_and_counts_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        let without_clocks = hex_key_num(1);
+        let with_clocks = hex_key_num(2);
+        let reviewed = |content_id: String| {
+            sample_summary(
+                "s",
+                content_id,
+                GameSummaryState::Reviewed,
+                1,
+                Some("20261128"),
+                Some("09:00:00"),
+                Some(ReviewTimeClass::Rapid),
+                Some(ReviewUserSide::White),
+                1,
+                0,
+            )
+        };
+        cache
+            .put_game_summary(reviewed(without_clocks.clone()))
+            .await
+            .unwrap();
+        let failed = sample_summary(
+            "s",
+            hex_key_num(3),
+            GameSummaryState::Failed,
+            1,
+            None,
+            None,
+            None,
+            None,
+            2,
+            1,
+        );
+        cache.put_game_summary(failed).await.unwrap();
+        // The game got its clock comments: a complete listing now holds only the new content.
+        let reconciled = cache
+            .reconcile_source(
+                "s".into(),
+                1,
+                vec![SeenGameInput {
+                    content_id: with_clocks.clone(),
+                    row_number: 1,
+                }],
+                true,
+            )
+            .await
+            .unwrap();
+        assert_eq!(reconciled.counts.reviewed, 0);
+        assert_eq!(
+            reconciled.counts.failed, 0,
+            "a game no longer listed counted as failed"
+        );
+        let counts = cache
+            .put_game_summary(reviewed(with_clocks.clone()))
+            .await
+            .unwrap();
+        assert_eq!(counts.reviewed, 1, "the game was counted twice");
+        let window = cache
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 1,
+                mode: ReviewedWindowMode::Count { count: 10 },
+                time_class: None,
+                user_side: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            window
+                .rows
+                .iter()
+                .map(|row| row.content_id.clone())
+                .collect::<Vec<_>>(),
+            vec![with_clocks],
+            "the summary of the old content still counted beside the new one"
+        );
     }
 
     #[tokio::test]

@@ -155,6 +155,11 @@ struct Record {
     coverage_cursor_ms: Option<i64>,
     #[serde(default)]
     coverage_cursor_current: bool,
+    /// The cursor comes from a Lichess download that asked for clock comments. Until one has
+    /// completed, the next download starts from the beginning so the merge can give the stored
+    /// clock-less copies their clocks (d-20261129-25).
+    #[serde(default)]
+    coverage_cursor_clocks: bool,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -446,6 +451,8 @@ struct ProviderDownload {
     through_ms: i64,
     #[serde(default)]
     coverage_cursor_current: bool,
+    #[serde(default)]
+    coverage_cursor_clocks: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1015,6 +1022,7 @@ impl CollectionService {
             since_ms,
             through_ms,
             coverage_cursor_current: true,
+            coverage_cursor_clocks: true,
         });
         // Retain one completed private download per account for idempotent receipt retries.
         // Startup removes abandoned files outside these bounded receipt and pending owners.
@@ -1668,6 +1676,7 @@ impl CollectionService {
                 "account already has a linked collection".into(),
             ));
         }
+        let prior = registry.records.iter().find(|prior| prior.id == collection);
         let mut record = Record {
             id: collection,
             workspace: intent.workspace.clone(),
@@ -1675,26 +1684,15 @@ impl CollectionService {
             trash_locator: vec![],
             file,
             identity: snapshot.identity.pair(),
-            source_epoch: registry
-                .records
-                .iter()
-                .find(|prior| prior.id == collection)
-                .map_or(0, |prior| prior.source_epoch),
+            source_epoch: prior.map_or(0, |prior| prior.source_epoch),
             purpose: WorkspaceFileType::Game,
             account: intent.account.clone(),
             database: None,
             retired_database: Some(intent.database.clone()),
             pending: None,
-            coverage_cursor_ms: registry
-                .records
-                .iter()
-                .find(|prior| prior.id == collection)
-                .and_then(|prior| prior.coverage_cursor_ms),
-            coverage_cursor_current: registry
-                .records
-                .iter()
-                .find(|prior| prior.id == collection)
-                .is_some_and(|prior| prior.coverage_cursor_current),
+            coverage_cursor_ms: prior.and_then(|prior| prior.coverage_cursor_ms),
+            coverage_cursor_current: prior.is_some_and(|prior| prior.coverage_cursor_current),
+            coverage_cursor_clocks: prior.is_some_and(|prior| prior.coverage_cursor_clocks),
         };
         self.ensure_cache(authority, &mut record)?;
         if intent.choice == MigrationChoice::Database {
@@ -1740,6 +1738,7 @@ impl CollectionService {
                         pending: None,
                         coverage_cursor_ms: None,
                         coverage_cursor_current: false,
+                        coverage_cursor_clocks: false,
                     });
                     intent.original_collection = Some(id);
                 }
@@ -2202,6 +2201,7 @@ impl CollectionService {
                     pending: None,
                     coverage_cursor_ms: None,
                     coverage_cursor_current: false,
+                    coverage_cursor_clocks: false,
                 });
                 Some(registry.records.len() - 1)
             }) else {
@@ -2232,7 +2232,7 @@ impl CollectionService {
 
     fn fetch_cursor(record: &Record) -> Option<i64> {
         record.coverage_cursor_ms.filter(|_| {
-            record.coverage_cursor_current
+            (record.coverage_cursor_current && record.coverage_cursor_clocks)
                 || record
                     .account
                     .as_ref()
@@ -2623,6 +2623,7 @@ impl CollectionService {
                 pending: None,
                 coverage_cursor_ms: None,
                 coverage_cursor_current: false,
+                coverage_cursor_clocks: false,
             });
     }
 

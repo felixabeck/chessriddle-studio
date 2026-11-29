@@ -34,9 +34,11 @@ pub(crate) const ACCOUNT_EXPORT_PERFS: &[&str] = &[
 ];
 pub(crate) const MAX_COVERAGE_HOLDS: usize = 1_000_000;
 const MAX_COVERAGE_LINE_BYTES: usize = 64 * 1024;
-/// 30_000 games is about 22 MiB at the measured 730 bytes per exported game. A chunk exceeds
-/// the 100 MiB staged-body cap only above about 3.5 KiB per game on average.
-pub(crate) const LICHESS_CHUNK_GAMES: usize = 30_000;
+/// The account export carries clock comments, which triple a game's size: 100 public rapid games
+/// measured 2,985 bytes per game with `clocks=true` and 968 without (2026-11-29). 10_000 games is
+/// about 28 MiB at that size; a chunk exceeds the 100 MiB staged-body cap only above about
+/// 10 KiB per game on average.
+pub(crate) const LICHESS_CHUNK_GAMES: usize = 10_000;
 
 struct NdjsonLines {
     line: Vec<u8>,

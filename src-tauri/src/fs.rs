@@ -1682,17 +1682,23 @@ pub(crate) async fn install_staged_pgn_artifact(
     Ok(artifact)
 }
 
+/// The account export. Lichess writes a `{ [%clk h:mm:ss] }` comment after every move only when
+/// `clocks=true` is asked for; board clocks and the Coach's time facts read those comments, as
+/// they read Chess.com's. The opponent export stays without them: it is one unchunked request
+/// under the 100 MiB download cap, and clocks triple an exported game's size.
 fn lichess_games_url(
     player: &str,
     since_ms: Option<i64>,
     until_ms: Option<i64>,
 ) -> Result<(reqwest::Url, String), Error> {
-    lichess_export_url(
+    let (mut url, player) = lichess_export_url(
         player,
         since_ms,
         until_ms,
         crate::lichess::ACCOUNT_EXPORT_PERFS,
-    )
+    )?;
+    url.query_pairs_mut().append_pair("clocks", "true");
+    Ok((url, player))
 }
 
 /// The rated-games export of `player` restricted to `perfs`, oldest game first.
@@ -5644,6 +5650,10 @@ pub(crate) mod tests {
             let query: std::collections::HashMap<_, _> = coverage.query_pairs().collect();
             assert!(!export_query.contains_key("max"));
             assert!(!export_query.contains_key("until"));
+            assert_eq!(export_query.get("clocks").unwrap(), "true");
+            for key in ["evals", "accuracy", "opening", "literate"] {
+                assert!(!export_query.contains_key(key), "{key}");
+            }
             assert_eq!(query.get("since"), export_query.get("since"));
             assert_eq!(query.get("since").unwrap().as_ref(), since.to_string());
             assert_eq!(query.get("ongoing").unwrap(), "true");

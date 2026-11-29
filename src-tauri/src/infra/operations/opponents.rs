@@ -803,6 +803,10 @@ mod tests {
         assert_eq!(query["perfType"], "blitz,rapid");
         assert_eq!(query["rated"], "true");
         assert_eq!(query["since"], "1700000000000");
+        assert!(
+            !query.contains_key("clocks"),
+            "the opponent export asks for no clocks"
+        );
         assert_eq!(
             count(&fixture.database_path(), "SELECT COUNT(*) FROM Games"),
             2

@@ -473,49 +473,66 @@ mod native_tests {
 
     #[test]
     fn legacy_registry_resets_only_lichess_fetch_cursor() {
-        let mut fixture = Fixture::new();
-        for provider in ["lichess", "chesscom"] {
-            fixture.create(provider, "", WorkspaceFileType::Game);
-            let collection = fixture
-                .list()
-                .into_iter()
-                .find(|collection| collection.name == format!("{provider}.pgn"))
-                .unwrap();
-            fixture.account(&collection.id, provider);
-        }
-        {
-            let mut guard = fixture.service.lock(&CancellationToken::new()).unwrap();
-            let mut registry = CollectionService::state(&mut guard).unwrap().clone();
-            for record in &mut registry.records {
-                record.coverage_cursor_ms = Some(1234);
+        // Either marker missing (a cursor from before held games or before clock comments)
+        // makes the next Lichess download start from the first game.
+        for marker in ["coverage_cursor_current", "coverage_cursor_clocks"] {
+            let mut fixture = Fixture::new();
+            for provider in ["lichess", "chesscom"] {
+                fixture.create(provider, "", WorkspaceFileType::Game);
+                let collection = fixture
+                    .list()
+                    .into_iter()
+                    .find(|collection| collection.name == format!("{provider}.pgn"))
+                    .unwrap();
+                fixture.account(&collection.id, provider);
             }
-            fixture.service.save(&mut guard, registry).unwrap();
-        }
-        let path = fixture.service.root.path().join(REGISTRY);
-        let mut registry: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        for record in registry["records"].as_array_mut().unwrap() {
-            record
-                .as_object_mut()
-                .unwrap()
-                .remove("coverage_cursor_current");
-        }
-        std::fs::write(&path, serde_json::to_vec(&registry).unwrap()).unwrap();
-        fixture.restart();
-        for collection in fixture.list() {
-            assert_eq!(
-                collection.fetch_since_ms,
-                if collection.account.as_ref().unwrap().provider == "lichess" {
-                    None
-                } else {
-                    Some("1234".into())
+            {
+                let mut guard = fixture.service.lock(&CancellationToken::new()).unwrap();
+                let mut registry = CollectionService::state(&mut guard).unwrap().clone();
+                for record in &mut registry.records {
+                    record.coverage_cursor_ms = Some(1234);
+                    record.coverage_cursor_current = true;
+                    record.coverage_cursor_clocks = true;
                 }
+                fixture.service.save(&mut guard, registry).unwrap();
+            }
+            assert!(
+                fixture
+                    .list()
+                    .iter()
+                    .all(|collection| collection.fetch_since_ms.as_deref() == Some("1234")),
+                "{marker}"
             );
+            let path = fixture.service.root.path().join(REGISTRY);
+            let mut registry: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            for record in registry["records"].as_array_mut().unwrap() {
+                record.as_object_mut().unwrap().remove(marker);
+            }
+            std::fs::write(&path, serde_json::to_vec(&registry).unwrap()).unwrap();
+            fixture.restart();
+            for collection in fixture.list() {
+                assert_eq!(
+                    collection.fetch_since_ms,
+                    if collection.account.as_ref().unwrap().provider == "lichess" {
+                        None
+                    } else {
+                        Some("1234".into())
+                    },
+                    "{marker}"
+                );
+            }
         }
     }
 
     #[tokio::test]
     async fn legacy_pending_receipt_does_not_certify_old_cursor_semantics() {
+        for marker in ["coverage_cursor_current", "coverage_cursor_clocks"] {
+            legacy_pending_receipt_without(marker).await;
+        }
+    }
+
+    async fn legacy_pending_receipt_without(marker: &str) {
         let fixture = Fixture::new();
         fixture.create("history", "", WorkspaceFileType::Game);
         let collection = fixture.list().pop().unwrap();
@@ -527,10 +544,7 @@ mod native_tests {
             let mut guard = fixture.service.lock(&CancellationToken::new()).unwrap();
             let mut registry = CollectionService::state(&mut guard).unwrap().clone();
             let mut serialized = serde_json::to_value(&registry.downloads[0]).unwrap();
-            serialized
-                .as_object_mut()
-                .unwrap()
-                .remove("coverage_cursor_current");
+            serialized.as_object_mut().unwrap().remove(marker);
             registry.downloads[0] = serde_json::from_value(serialized).unwrap();
             fixture.service.save(&mut guard, registry).unwrap();
         }
@@ -545,7 +559,88 @@ mod native_tests {
             )
             .await
             .unwrap();
-        assert_eq!(fixture.list().pop().unwrap().fetch_since_ms, None);
+        assert_eq!(
+            fixture.list().pop().unwrap().fetch_since_ms,
+            None,
+            "{marker}"
+        );
+    }
+
+    /// A game as Lichess's account export writes it today, with or without `clocks=true`.
+    fn lichess_export_game(id: &str, second: u32, clocks: bool, moves: [&str; 3]) -> String {
+        let [first, reply, second_move] = moves;
+        let movetext = if clocks {
+            format!("1. {first} {{ [%clk 0:10:00] }} 1... {reply} {{ [%clk 0:10:00] }} 2. {second_move} {{ [%clk 0:09:58] }}")
+        } else {
+            format!("1. {first} {reply} 2. {second_move}")
+        };
+        format!("[Event \"rated rapid game\"]\n[Site \"https://lichess.org/game/{id}\"]\n[Date \"2026.10.01\"]\n[Round \"-\"]\n[White \"Player\"]\n[Black \"Opponent\"]\n[Result \"1-0\"]\n[GameId \"{id}\"]\n[UTCDate \"2026.10.01\"]\n[UTCTime \"12:00:{second:02}\"]\n[WhiteElo \"1500\"]\n[BlackElo \"1500\"]\n[Variant \"Standard\"]\n[TimeControl \"600+5\"]\n[Termination \"Normal\"]\n\n{movetext} 1-0\n\n\n")
+    }
+
+    #[tokio::test]
+    async fn lichess_download_brings_clocks_to_stored_games_once_without_duplicates() {
+        let fixture = Fixture::new();
+        let plain = lichess_export_game("AAAAAAAA", 0, false, ["e4", "e5", "Nf3"]);
+        let annotated = lichess_export_game("BBBBBBBB", 1, false, ["d4", "d5", "c4"])
+            .replace("2. c4 1-0", "2. c4 { my plan } 1-0");
+        fixture.create(
+            "history",
+            &format!("{plain}{annotated}"),
+            WorkspaceFileType::Game,
+        );
+        let collection = fixture.list().pop().unwrap();
+        fixture.account(&collection.id, "lichess");
+        {
+            // A cursor written by a download that asked for no clocks: current, without clocks.
+            let mut guard = fixture.service.lock(&CancellationToken::new()).unwrap();
+            let mut registry = CollectionService::state(&mut guard).unwrap().clone();
+            let record = &mut registry.records[0];
+            record.coverage_cursor_ms = Some(1_000);
+            record.coverage_cursor_current = true;
+            fixture.service.save(&mut guard, registry).unwrap();
+        }
+        assert_eq!(
+            fixture.list().pop().unwrap().fetch_since_ms,
+            None,
+            "a clock-less Lichess cursor must restart the download from the first game"
+        );
+        let plain_clocked = lichess_export_game("AAAAAAAA", 0, true, ["e4", "e5", "Nf3"]);
+        let annotated_clocked = lichess_export_game("BBBBBBBB", 1, true, ["d4", "d5", "c4"]);
+        let new_clocked = lichess_export_game("CCCCCCCC", 2, true, ["c4", "c5", "Nc3"]);
+        let batch = format!("{plain_clocked}{annotated_clocked}{new_clocked}");
+        let collection_id = Uuid::parse_str(&collection.id).unwrap();
+        let append = |name: &str| {
+            let file = received_batch(&fixture, name, &batch, None, &[]);
+            fixture.service.clone().append_batch(
+                fixture.state.pgn_path_authority.clone(),
+                collection_id,
+                file,
+                CancellationToken::new(),
+            )
+        };
+        let outcome = append("first.pgn").await.unwrap();
+        assert_eq!(outcome.appended, 1);
+        assert!(outcome.index_ready);
+        let stored = std::fs::read_to_string(fixture.path("history")).unwrap();
+        assert_eq!(stored.matches("[Event ").count(), 3, "{stored}");
+        assert!(stored.starts_with(plain_clocked.trim_end()), "{stored}");
+        assert!(
+            stored.contains(annotated.trim()),
+            "the user's comment was lost: {stored}"
+        );
+        assert!(stored.contains(new_clocked.trim()), "{stored}");
+        assert_eq!(stored.matches("[%clk").count(), 6, "{stored}");
+        let rows = fixture.rows(&fixture.list().pop().unwrap());
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().any(|row| row.moves.contains("[%clk 0:09:58]")));
+        assert!(fixture.list().pop().unwrap().fetch_since_ms.is_some());
+
+        let outcome = append("second.pgn").await.unwrap();
+        assert_eq!(outcome.appended, 0);
+        assert_eq!(
+            std::fs::read_to_string(fixture.path("history")).unwrap(),
+            stored
+        );
     }
 
     pub(crate) struct Fixture {
@@ -8153,6 +8248,7 @@ mod native_tests {
             pending: None,
             coverage_cursor_ms: None,
             coverage_cursor_current: false,
+            coverage_cursor_clocks: false,
         };
         fixture
             .service

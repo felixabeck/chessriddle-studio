@@ -17,6 +17,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Repertoire colour: a game added to a repertoire, with "+ New game" or by saving into the file, takes the colour the file's chapters share, so new chapters of a Black repertoire are trained and prepared as Black. "+ New game" opens the board from that side.
 - Chapters without a colour: Preparation names each repertoire file whose chapters have no colour (they count as White) with a "Set color…" button, and Practice offers "Train as White" or "Train as Black" for such a chapter.
 
+### Fixed
+
+- Lichess clock times: downloading your Lichess games now keeps the clock time of every move, as Chess.com games already did, so the board clocks and the Coach's time management work for them. The next download of a Lichess account fetches its history once more and adds the clock times to the games you already have; a game you changed or annotated is left as it is.
+
 ## 1.5.0
 
 ### New
