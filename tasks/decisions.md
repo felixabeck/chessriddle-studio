@@ -16346,3 +16346,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Covers ratings no account knows, such as a national one. Reversal path: add computed lines beside the typed ones in a later step.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"8ae235930452d7b3c4cd80cd12b8bfea3c63b65e8b2aa8f0304b1f4aea44bbb9","input_sha256":"4af37313c8639e67fc28d1a577238b907ebc54c5a1183f6052bfc520b8bb1698","kind":"mutation-receipt","operation":"33ab787c9529cddb31b0dc4f0714a4505ae9d527875f3981487e17c81805b226","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-18"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-19 — Does a Coach review keep its facts or recompute them?
+
+* **Question:** Coach step 2c (D7): a review shows Studio's facts for the period (training, own games, game notes). Are they stored with the review or recomputed when it is opened later?
+* **Governs:** -
+* **Chosen:** The facts are stored as shown, in a small versioned document validated when read; a stored review keeps them when its answers are edited. A document that fails validation or is newer shows the answers with one line that the facts cannot be shown.
+* **Rejected:** Recomputing on every open (later reviews of old games would rewrite what the user saw when answering).
+* **Reason:** A review is a record of what the user saw. Reversal path: add a "refresh facts" action that replaces the stored document on request.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"05ac9cdfb4d733fa1ab492993c85af593e8756b98d010e01138904d18d0f4a0d","input_sha256":"086ac973c91bb353ceda2359933c473cf9174ae6184080ebee296303f3b458d9","kind":"mutation-receipt","operation":"22efad1fe55e697cc3648fbdeaea585a2a1762114307717482078837ee9c2dfb","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-19"],"target":"decisions-ledger","v":1} -->
