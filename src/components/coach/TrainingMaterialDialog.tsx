@@ -40,7 +40,7 @@ function formatMaterialFieldError(
         max: TRAINING_MAX_MATERIAL_LOCATION_CHARS,
       });
     case "noteTooLarge":
-      return t("Coach.Training.Validation.MaterialNoteTooLarge");
+      return t("Coach.Training.Validation.TextTooLong");
     case "noteInvalid":
       return t("Coach.Notebook.Validation.BodyInvalid");
   }

@@ -65,7 +65,7 @@ function formatTargetError(
   if (!code) return undefined;
   switch (code) {
     case "targetInvalid":
-      return t("Coach.Training.Validation.TargetInvalid");
+      return t("Coach.Training.Validation.WholeNumber");
     case "targetOutOfRange":
       return t("Coach.Training.Validation.TargetOutOfRange", {
         max: TRAINING_MAX_WEEKLY_TARGET_MINUTES,
@@ -504,7 +504,7 @@ export function TrainingPlanDialog({
                       <TextInput
                         style={{ width: "8rem" }}
                         label={t("Coach.Training.PlanDialog.AreaTargetLabel")}
-                        placeholder={t("Coach.Training.PlanDialog.AreaTargetPlaceholder")}
+                        placeholder={t("Coach.Training.Optional")}
                         inputMode="numeric"
                         value={row.weeklyTargetText}
                         onChange={(event) => {

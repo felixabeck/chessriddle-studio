@@ -1,10 +1,13 @@
+import type { ReactNode } from "react";
 import classes from "./CoachMarks.module.css";
 
-export type CoachMarkTone = "accuracy" | "mistakes";
+export type CoachMarkTone = "accuracy" | "mistakes" | "neutral";
 
 /**
- * Shared proportional bar mark used by InsightsCard, MistakeTallyCard and Principles tab counts.
- * A zero or null fraction draws no fill element at all (never a minimum-width sliver).
+ * Shared proportional bar mark used by InsightsCard, MistakeTallyCard, Principles tab counts,
+ * and Training progress rows.
+ * A zero, negative, null or non-finite fraction draws no fill element at all (never a
+ * minimum-width sliver); a null or non-finite reference draws no tick.
  * The bar repeats the value shown in text, so it is hidden from assistive technology.
  */
 export function ProportionBar({
@@ -30,6 +33,8 @@ export function ProportionBar({
     fraction === null || !Number.isFinite(fraction) || fraction <= 0
       ? 0
       : Math.min(1, Math.max(0, fraction));
+  const refPos =
+    reference !== null && Number.isFinite(reference) ? Math.min(1, Math.max(0, reference)) : null;
   return (
     <div
       className={className ? `${classes.bar} ${className}` : classes.bar}
@@ -45,13 +50,71 @@ export function ProportionBar({
           style={{ width: `${width * 100}%` }}
         />
       )}
-      {reference !== null && (
-        <div
-          className={classes.reference}
-          data-reference=""
-          style={{ left: `${Math.min(1, Math.max(0, reference)) * 100}%` }}
-        />
+      {refPos !== null && (
+        <div className={classes.reference} data-reference="" style={{ left: `${refPos * 100}%` }} />
       )}
+    </div>
+  );
+}
+
+/**
+ * Shared meter used by InsightsCard, MistakeTallyCard, and Training views: a proportional bar
+ * beside its printed text value (and an optional change column in Insights).
+ */
+export function CoachMeter({
+  fraction,
+  tone,
+  soft = false,
+  track = false,
+  reference = null,
+  value,
+  muted = false,
+  compact = false,
+  change,
+  valueClassName,
+  "data-testid": testId,
+}: {
+  /** Bar length as a share (0..1) of the available width; `null` or `<= 0` draws no fill. */
+  fraction: number | null;
+  tone: CoachMarkTone;
+  /** De-emphasised fill for secondary rows. */
+  soft?: boolean;
+  /** Draws the full scale behind the bar; for bounded measures such as percentages or targets. */
+  track?: boolean;
+  /** Position (0..1) of a reference tick on the scale. */
+  reference?: number | null;
+  value: string;
+  /** De-emphasises the printed value (e.g. zero cells in the tally). */
+  muted?: boolean;
+  /** Compact inline layout (smaller value text, auto value column) for dense table cells. */
+  compact?: boolean;
+  /** Optional change mark column (Insights comparison). */
+  change?: ReactNode;
+  valueClassName?: string;
+  "data-testid"?: string;
+}) {
+  const withChange = change !== undefined;
+  return (
+    <div
+      className={classes.meter}
+      data-compact={compact || undefined}
+      data-with-change={withChange || undefined}
+      data-testid={testId}
+    >
+      <ProportionBar
+        fraction={fraction}
+        tone={tone}
+        soft={soft}
+        track={track}
+        reference={reference}
+      />
+      <span
+        className={valueClassName ? `${classes.meterValue} ${valueClassName}` : classes.meterValue}
+        data-muted={muted || undefined}
+      >
+        {value}
+      </span>
+      {withChange && <span className={classes.meterChange}>{change}</span>}
     </div>
   );
 }

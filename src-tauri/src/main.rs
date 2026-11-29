@@ -1919,7 +1919,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_create_material,
             coach::notebook::notebook_update_material,
             coach::notebook::notebook_set_material_finished,
-            coach::notebook::notebook_delete_material
+            coach::notebook::notebook_delete_material,
+            coach::notebook::notebook_list_session_notes,
+            coach::notebook::notebook_create_session_note,
+            coach::notebook::notebook_update_session_note,
+            coach::notebook::notebook_delete_session_note,
+            coach::notebook::notebook_training_minutes_summary
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -6635,6 +6640,26 @@ mod blocking_offload_scans {
             (
                 "notebook_delete_material",
                 "deletes a training material and clears session-note links in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_list_session_notes",
+                "lists paged training session notes in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_create_session_note",
+                "creates a training session note in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_update_session_note",
+                "updates a training session note in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_delete_session_note",
+                "deletes a training session note in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_training_minutes_summary",
+                "sums logged training minutes per area and without area for a date range in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (

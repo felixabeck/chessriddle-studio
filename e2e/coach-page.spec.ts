@@ -1660,3 +1660,200 @@ test("Coach Training Materials view renders links and plain locations across wid
         stylePath: scrollbarFreeScreenshot,
     });
 });
+
+test("Coach Training This week view renders neutral marks, logged sessions, empty week, and session dialog across widths and themes", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    const plan = {
+        goal: "Reach 1800 FIDE this season",
+        note: "Sunday is a rest day.",
+        firstWeekday: 1,
+        areas: [
+            {
+                id: "area-1",
+                name: "Playing and analyzing own games",
+                weeklyTargetMinutes: 90,
+                sortOrder: 0,
+            },
+            {
+                id: "area-2",
+                name: "Tactics and calculation",
+                weeklyTargetMinutes: 90,
+                sortOrder: 1,
+            },
+            { id: "area-3", name: "Openings", weeklyTargetMinutes: null, sortOrder: 2 },
+        ],
+        weeklyQuestions: [{ id: "wq-1", text: "What went well?", sortOrder: 0 }],
+        monthlyQuestions: [{ id: "mq-1", text: "What improved this month?", sortOrder: 0 }],
+        createdAt: 1700000001000,
+        updatedAt: 1700000001000,
+    };
+
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: { result: { plan, setupDismissed: false } },
+            notebook_training_minutes_summary: {
+                result: {
+                    byArea: [
+                        { areaId: "area-1", minutes: 105 },
+                        { areaId: "area-2", minutes: 60 },
+                    ],
+                    withoutAreaMinutes: 25,
+                    totalMinutes: 190,
+                    sessionCount: 3,
+                },
+            },
+            notebook_list_session_notes: {
+                result: {
+                    notes: [
+                        {
+                            id: "sn-1",
+                            date: "2026-11-28",
+                            minutes: 105,
+                            areaId: "area-1",
+                            areaName: "Playing and analyzing own games",
+                            materialId: null,
+                            materialTitle: null,
+                            text: "Annotated two classical games without engine first.",
+                            createdAt: 1700000003000,
+                            updatedAt: 1700000003000,
+                        },
+                        {
+                            id: "sn-2",
+                            date: "2026-11-26",
+                            minutes: 60,
+                            areaId: "area-2",
+                            areaName: "Tactics and calculation",
+                            materialId: "mat-1",
+                            materialTitle: "Woodpecker Method",
+                            text: "Cycle 2 puzzles 41 to 80.",
+                            createdAt: 1700000002000,
+                            updatedAt: 1700000002000,
+                        },
+                        {
+                            id: "sn-3",
+                            date: "2026-11-24",
+                            minutes: 25,
+                            areaId: null,
+                            areaName: null,
+                            materialId: null,
+                            materialTitle: null,
+                            text: "Quick endgame review with club partner.",
+                            createdAt: 1700000001000,
+                            updatedAt: 1700000001000,
+                        },
+                    ],
+                    total: 3,
+                },
+            },
+            notebook_list_materials: {
+                result: {
+                    materials: [
+                        {
+                            id: "mat-1",
+                            title: "Woodpecker Method",
+                            kind: "Book",
+                            areaId: "area-2",
+                            location: "Shelf 2",
+                            note: "",
+                            finished: false,
+                            createdAt: 1700000001000,
+                            updatedAt: 1700000001000,
+                        },
+                    ],
+                    total: 1,
+                    kinds: ["Book"],
+                    areas: plan.areas,
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach?section=training");
+
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    await expect(page.getByTestId("training-week-summary")).toBeVisible();
+    await expect(page.getByTestId("training-week-range")).toHaveText("2026-11-23 – 2026-11-29");
+    await expect(page.getByTestId("training-session-note-card")).toHaveCount(3);
+    await expect(
+        page.getByTestId("training-week-area-area-1").locator('[data-tone="neutral"]'),
+    ).toBeVisible();
+    await expect(
+        page.getByTestId("training-week-area-area-2").locator('[data-tone="neutral"]'),
+    ).toBeVisible();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-training-week.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Open the Log a session dialog and verify defaults and accessibility.
+    if (testInfo.project.name === "coach-page") {
+        await page.getByTestId("training-log-session-button").click();
+        await expect(page.getByTestId("training-session-dialog")).toBeVisible();
+        await expect(page.getByTestId("training-session-date-input")).toHaveValue("2026-11-29");
+        await waitForTransitionsSettled(page);
+        await assertNoHorizontalOverflow();
+        await assertAccessible();
+
+        await expect(page).toHaveScreenshot("coach-training-session-dialog.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+});
+
+test("Coach Training This week empty state renders one sentence when no notes are logged", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "coach-page",
+        "Empty week snapshot is pinned in the desktop light project",
+    );
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+        },
+    });
+
+    await page.goto("/coach?section=training");
+
+    await expect(page.getByTestId("training-week-range")).toHaveText("2026-11-23 – 2026-11-29");
+    await expect(page.getByTestId("training-week-empty-notes")).toBeVisible();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-training-week-empty.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});

@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import { charCount, hasControlChars, utf8ByteLength } from "@/utils/coach/notebook";
+import { isValidCalendarDate } from "@/utils/coach/week";
 
 export const TRAINING_MAX_PLAN_GOAL_BYTES = 2 * 1024;
 export const TRAINING_MAX_PLAN_NOTE_BYTES = 4 * 1024;
@@ -13,6 +14,10 @@ export const TRAINING_MAX_MATERIAL_TITLE_CHARS = 200;
 export const TRAINING_MAX_MATERIAL_KIND_CHARS = 64;
 export const TRAINING_MAX_MATERIAL_LOCATION_CHARS = 500;
 export const TRAINING_MAX_MATERIAL_NOTE_BYTES = 2 * 1024;
+export const TRAINING_MAX_SESSION_NOTES = 20_000;
+export const TRAINING_MIN_SESSION_MINUTES = 1;
+export const TRAINING_MAX_SESSION_MINUTES = 1_440;
+export const TRAINING_MAX_SESSION_TEXT_BYTES = 2 * 1024;
 export const TRAINING_LIST_PAGE_SIZE = 100;
 export const TRAINING_SUGGESTION_MIN_HOURS = 1;
 export const TRAINING_SUGGESTION_MAX_HOURS = 40;
@@ -350,4 +355,68 @@ export function validateTrainingMaterialDraft(
 
 export function hasTrainingMaterialDraftErrors(errors: TrainingMaterialDraftErrors): boolean {
     return Boolean(errors.title || errors.kind || errors.location || errors.note);
+}
+
+export type TrainingSessionNoteDraft = {
+    date: string;
+    minutesText: string;
+    text: string;
+};
+
+export type TrainingSessionNoteFieldError =
+    | "dateInvalid"
+    | "minutesRequired"
+    | "minutesInvalid"
+    | "minutesOutOfRange"
+    | "textTooLarge"
+    | "textInvalid";
+
+export type TrainingSessionNoteDraftErrors = {
+    date?: "dateInvalid";
+    minutes?: "minutesRequired" | "minutesInvalid" | "minutesOutOfRange";
+    text?: "textTooLarge" | "textInvalid";
+};
+
+export type PreparedTrainingSessionNoteDraft = {
+    errors: TrainingSessionNoteDraftErrors;
+    hasErrors: boolean;
+    parsedMinutes: number | null;
+};
+
+export function validateTrainingSessionNoteDraft(
+    draft: TrainingSessionNoteDraft,
+): PreparedTrainingSessionNoteDraft {
+    const errors: TrainingSessionNoteDraftErrors = {};
+    let parsedMinutes: number | null = null;
+
+    if (!isValidCalendarDate(draft.date.trim())) {
+        errors.date = "dateInvalid";
+    }
+
+    const trimmedMinutes = draft.minutesText.trim();
+    if (trimmedMinutes.length === 0) {
+        errors.minutes = "minutesRequired";
+    } else if (!/^\d+$/.test(trimmedMinutes)) {
+        errors.minutes = "minutesInvalid";
+    } else {
+        const parsed = Number(trimmedMinutes);
+        if (
+            !Number.isSafeInteger(parsed) ||
+            parsed < TRAINING_MIN_SESSION_MINUTES ||
+            parsed > TRAINING_MAX_SESSION_MINUTES
+        ) {
+            errors.minutes = "minutesOutOfRange";
+        } else {
+            parsedMinutes = parsed;
+        }
+    }
+
+    if (utf8ByteLength(draft.text) > TRAINING_MAX_SESSION_TEXT_BYTES) {
+        errors.text = "textTooLarge";
+    } else if (draft.text.includes("\0")) {
+        errors.text = "textInvalid";
+    }
+
+    const hasErrors = Boolean(errors.date || errors.minutes || errors.text);
+    return { errors, hasErrors, parsedMinutes };
 }

@@ -14,9 +14,12 @@ import {
     TRAINING_MAX_PLAN_NOTE_BYTES,
     TRAINING_MAX_REVIEW_QUESTION_CHARS,
     TRAINING_MAX_REVIEW_QUESTIONS,
+    TRAINING_MAX_SESSION_MINUTES,
+    TRAINING_MAX_SESSION_TEXT_BYTES,
     TRAINING_MAX_WEEKLY_TARGET_MINUTES,
     validateTrainingMaterialDraft,
     validateTrainingPlanDraft,
+    validateTrainingSessionNoteDraft,
 } from "./training";
 
 const fakeT = ((key: string) => key) as unknown as TFunction;
@@ -212,5 +215,56 @@ describe("validateTrainingMaterialDraft", () => {
                 note: "",
             }).title,
         ).toBe("titleTooLong");
+    });
+});
+
+describe("validateTrainingSessionNoteDraft", () => {
+    test("accepts valid session notes and rejects out-of-bounds date, minutes, and text", () => {
+        const ok = validateTrainingSessionNoteDraft({
+            date: "2026-11-29",
+            minutesText: "45",
+            text: "Solved 20 puzzles.",
+        });
+        expect(ok.hasErrors).toBe(false);
+        expect(ok.parsedMinutes).toBe(45);
+
+        expect(
+            validateTrainingSessionNoteDraft({
+                date: "2026-02-29",
+                minutesText: "",
+                text: "x".repeat(TRAINING_MAX_SESSION_TEXT_BYTES + 1),
+            }).errors,
+        ).toEqual({
+            date: "dateInvalid",
+            minutes: "minutesRequired",
+            text: "textTooLarge",
+        });
+
+        expect(
+            validateTrainingSessionNoteDraft({
+                date: "2026-11-29",
+                minutesText: "abc",
+                text: "a\0b",
+            }).errors,
+        ).toEqual({
+            minutes: "minutesInvalid",
+            text: "textInvalid",
+        });
+
+        expect(
+            validateTrainingSessionNoteDraft({
+                date: "2026-11-29",
+                minutesText: "0",
+                text: "",
+            }).errors.minutes,
+        ).toBe("minutesOutOfRange");
+
+        expect(
+            validateTrainingSessionNoteDraft({
+                date: "2026-11-29",
+                minutesText: String(TRAINING_MAX_SESSION_MINUTES + 1),
+                text: "",
+            }).errors.minutes,
+        ).toBe("minutesOutOfRange");
     });
 });

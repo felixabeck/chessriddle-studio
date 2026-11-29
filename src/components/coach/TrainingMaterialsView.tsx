@@ -24,7 +24,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingArea, TrainingMaterial } from "@/bindings";
-import { AppModal } from "@/components/common/AppModal";
 import { ExternalLink } from "@/components/common/ExternalLink";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
@@ -36,6 +35,7 @@ import {
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
 } from "./coachPageState";
+import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { TrainingMaterialDialog } from "./TrainingMaterialDialog";
 
@@ -70,7 +70,6 @@ export function TrainingMaterialsView({
     | { opened: true; mode: "edit"; material: TrainingMaterial }
   >({ opened: false });
   const [deleteTarget, setDeleteTarget] = useState<TrainingMaterial | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const requestTokenRef = useRef(0);
   const mountedRef = useRef(true);
@@ -171,35 +170,6 @@ export function TrainingMaterialsView({
     } finally {
       if (mountedRef.current) {
         setPendingId(null);
-      }
-    }
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    try {
-      await tauri.notebookDeleteMaterial(deleteTarget.id);
-      if (!mountedRef.current) return;
-      setDeleteTarget(null);
-      setLocalReload((n) => n + 1);
-    } catch (error) {
-      if (!mountedRef.current) return;
-      const code = notebookErrorCode(error);
-      if (code === "cancelled") return;
-      if (isNotebookStoreFatalError(code)) {
-        setDeleteTarget(null);
-        onStoreFatal(code);
-        return;
-      }
-      const message = formatTrainingErrorMessage(t, code, "materials");
-      notifications.show({
-        color: "danger",
-        message,
-      });
-    } finally {
-      if (mountedRef.current) {
-        setDeleting(false);
       }
     }
   };
@@ -414,33 +384,20 @@ export function TrainingMaterialsView({
         }}
       />
 
-      <AppModal
-        opened={deleteTarget !== null}
-        onClose={() => setDeleteTarget(null)}
-        pending={deleting}
+      <TrainingDeleteConfirmModal
+        target={deleteTarget}
+        onClearTarget={() => setDeleteTarget(null)}
         title={t("Coach.Training.Materials.DeleteTitle")}
-        size="sm"
-        centered
-      >
-        <Stack gap="md" data-testid="training-material-delete-dialog">
-          <Text size="sm">
-            {t("Coach.Training.Materials.DeleteConfirm", { title: deleteTarget?.title ?? "" })}
-          </Text>
-          <Group justify="flex-end" gap="sm">
-            <Button variant="default" onClick={() => setDeleteTarget(null)} disabled={deleting}>
-              {t("Common.Cancel")}
-            </Button>
-            <Button
-              color="danger"
-              loading={deleting}
-              onClick={() => void handleConfirmDelete()}
-              data-testid="training-material-confirm-delete"
-            >
-              {t("Common.Delete")}
-            </Button>
-          </Group>
-        </Stack>
-      </AppModal>
+        confirmMessage={t("Coach.Training.Materials.DeleteConfirm", {
+          title: deleteTarget?.title ?? "",
+        })}
+        fullKind="materials"
+        dialogTestId="training-material-delete-dialog"
+        confirmTestId="training-material-confirm-delete"
+        onDelete={(material) => tauri.notebookDeleteMaterial(material.id)}
+        onDeleted={() => setLocalReload((n) => n + 1)}
+        onStoreFatal={onStoreFatal}
+      />
     </Stack>
   );
 }

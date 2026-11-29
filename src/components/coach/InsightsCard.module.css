@@ -8,14 +8,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--mantine-spacing-lg);
-  --insights-value-column: 3.5rem;
-  --insights-change-column: 0rem;
-  --insights-meter-gap: 0rem;
+  --coach-meter-value-column: 3.5rem;
+  --coach-meter-change-column: 0rem;
+  --coach-meter-change-gap: 0rem;
 }
 
 .root[data-comparison] {
-  --insights-change-column: 4.5rem;
-  --insights-meter-gap: 0.5rem;
+  --coach-meter-change-column: 4.5rem;
+  --coach-meter-change-gap: 0.5rem;
 }
 
 .basis {
@@ -249,31 +249,6 @@
   color: var(--mantine-color-dimmed);
 }
 
-/* One meter: bar, value, change. The value and change columns are fixed so rows line up. */
-.meter {
-  display: grid;
-  grid-template-columns:
-    minmax(2.5rem, 1fr) var(--insights-value-column)
-    var(--insights-change-column);
-  align-items: center;
-  column-gap: 0.5rem;
-  min-width: 0;
-}
-
-.value {
-  text-align: end;
-  font-size: var(--mantine-font-size-sm);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.changeSlot {
-  display: flex;
-  min-width: 0;
-  margin-inline-start: calc(var(--insights-meter-gap) - 0.5rem);
-}
-
 .change {
   display: inline-flex;
   align-items: center;
@@ -358,7 +333,7 @@
   color: var(--mantine-color-dimmed);
 }
 
-.table tfoot .value {
+.table tfoot .tfootValue {
   font-weight: 500;
 }
 

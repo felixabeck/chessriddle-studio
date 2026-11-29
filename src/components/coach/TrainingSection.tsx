@@ -1,11 +1,13 @@
-import { Stack, Tabs } from "@mantine/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Stack, Tabs } from "@mantine/core";
+import { Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { NotebookError, TrainingPlan } from "@/bindings";
+import type { NotebookError, TrainingPlan, TrainingSessionNote } from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import type { CoachTrainingView } from "@/routes/coach";
 import type { StartingPlanSuggestion } from "@/utils/coach/training";
+import { type CalendarDate, localTodayCalendarDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { NotebookStoreFatalCard } from "./NotebookStoreFatalCard";
@@ -13,15 +15,20 @@ import { TrainingMaterialsView } from "./TrainingMaterialsView";
 import { TrainingPlanDialog } from "./TrainingPlanDialog";
 import { TrainingPlanSetupCard } from "./TrainingPlanSetupCard";
 import { TrainingPlanView } from "./TrainingPlanView";
+import { TrainingSessionNoteDialog } from "./TrainingSessionNoteDialog";
+import { TrainingThisWeekView } from "./TrainingThisWeekView";
 
 export function TrainingSection({
   activeView,
   onViewChange,
+  today: todayProp,
 }: {
   activeView: CoachTrainingView;
   onViewChange: (next: CoachTrainingView) => void;
+  today?: CalendarDate;
 }) {
   const { t } = useTranslation();
+  const today = useMemo(() => todayProp ?? localTodayCalendarDate(), [todayProp]);
 
   const [storeFatal, setStoreFatal] = useState<NotebookStoreFatalState | null>(null);
   const [plan, setPlan] = useState<TrainingPlan | null>(null);
@@ -29,6 +36,7 @@ export function TrainingSection({
   const [planLoading, setPlanLoading] = useState(true);
   const [planError, setPlanError] = useState<NotebookError | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [sessionsReloadNonce, setSessionsReloadNonce] = useState(0);
 
   const [reopenedSetup, setReopenedSetup] = useState(false);
   const [dismissingSetup, setDismissingSetup] = useState(false);
@@ -38,6 +46,12 @@ export function TrainingSection({
     opened: boolean;
     suggestion: StartingPlanSuggestion | null;
   }>({ opened: false, suggestion: null });
+
+  const [sessionDialog, setSessionDialog] = useState<
+    | { opened: false }
+    | { opened: true; mode: "create" }
+    | { opened: true; mode: "edit"; note: TrainingSessionNote }
+  >({ opened: false });
 
   const planTokenRef = useRef(0);
   const mountedRef = useRef(true);
@@ -117,8 +131,7 @@ export function TrainingSection({
     );
   }
 
-  const showInitialSetup =
-    activeView === "plan" && !planLoading && !planError && plan === null && !setupDismissed;
+  const showInitialSetup = !planLoading && !planError && plan === null && !setupDismissed;
   const showReopenedSetup =
     activeView === "plan" && !planLoading && !planError && plan === null && reopenedSetup;
 
@@ -136,7 +149,7 @@ export function TrainingSection({
         <Tabs
           value={activeView}
           onChange={(value) => {
-            if (value === "plan" || value === "materials") {
+            if (value === "week" || value === "plan" || value === "materials") {
               onViewChange(value);
             }
           }}
@@ -147,14 +160,42 @@ export function TrainingSection({
             tab: classes.notebookTab,
           }}
         >
-          <Tabs.List>
-            <Tabs.Tab value="plan" data-testid="training-tab-plan">
-              {t("Coach.Training.Tab.Plan")}
-            </Tabs.Tab>
-            <Tabs.Tab value="materials" data-testid="training-tab-materials">
-              {t("Coach.Training.Tab.Materials")}
-            </Tabs.Tab>
-          </Tabs.List>
+          <div className={classes.trainingHeader}>
+            <Tabs.List>
+              <Tabs.Tab value="week" data-testid="training-tab-week">
+                {t("Coach.Training.Tab.Week")}
+              </Tabs.Tab>
+              <Tabs.Tab value="plan" data-testid="training-tab-plan">
+                {t("Coach.Training.Tab.Plan")}
+              </Tabs.Tab>
+              <Tabs.Tab value="materials" data-testid="training-tab-materials">
+                {t("Coach.Training.Tab.Materials")}
+              </Tabs.Tab>
+            </Tabs.List>
+            <Button
+              size="sm"
+              leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
+              onClick={() => setSessionDialog({ opened: true, mode: "create" })}
+              data-testid="training-log-session-button"
+            >
+              {t("Coach.Training.Action.LogSession")}
+            </Button>
+          </div>
+
+          <Tabs.Panel value="week" pt="md">
+            {activeView === "week" && (
+              <TrainingThisWeekView
+                plan={plan}
+                planLoading={planLoading}
+                planError={planError}
+                onRetryPlan={() => setReloadNonce((n) => n + 1)}
+                today={today}
+                reloadKey={reloadNonce + sessionsReloadNonce}
+                onStoreFatal={setStoreFatal}
+                onEditSession={(note) => setSessionDialog({ opened: true, mode: "edit", note })}
+              />
+            )}
+          </Tabs.Panel>
 
           <Tabs.Panel value="plan" pt="md">
             {showReopenedSetup ? (
@@ -194,9 +235,25 @@ export function TrainingSection({
         suggestion={planDialog.suggestion}
         onClose={() => setPlanDialog({ opened: false, suggestion: null })}
         onSaved={(saved) => {
+          const wasInitial = showInitialSetup;
           setPlan(saved);
           setReopenedSetup(false);
           setPlanDialog({ opened: false, suggestion: null });
+          if (wasInitial && activeView !== "plan") {
+            onViewChange("plan");
+          }
+        }}
+      />
+
+      <TrainingSessionNoteDialog
+        opened={sessionDialog.opened}
+        mode={sessionDialog.opened ? sessionDialog.mode : "create"}
+        note={sessionDialog.opened && sessionDialog.mode === "edit" ? sessionDialog.note : null}
+        today={today}
+        onClose={() => setSessionDialog({ opened: false })}
+        onSaved={() => {
+          setSessionDialog({ opened: false });
+          setSessionsReloadNonce((n) => n + 1);
         }}
       />
     </Stack>

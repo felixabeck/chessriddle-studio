@@ -1,7 +1,9 @@
 /*
- * Shared proportional bar mark for the Coach page (Insights card, Mistake tally, Principles tab).
- * Two fills carry the two measures: gold (chart-1) for higher-is-better (accuracy, principles kept)
- * and blue (chart-6) for lower-is-better (mistakes, time trouble). Values stay readable as text.
+ * Shared proportional bar mark and meter for the Coach page (Insights card, Mistake tally,
+ * Principles tab, and Training views).
+ * Three fills carry the three measures: gold (chart-1) for higher-is-better (accuracy, principles
+ * kept), blue (chart-6) for lower-is-better (mistakes, time trouble), and neutral
+ * (muted-foreground) for training time against user-owned targets. Values stay readable as text.
  */
 .bar {
   position: relative;
@@ -30,6 +32,10 @@
   --coach-mark-fill: var(--cf-chart-6);
 }
 
+.fill[data-tone="neutral"] {
+  --coach-mark-fill: var(--cf-muted-foreground);
+}
+
 .fill[data-soft] {
   background: color-mix(in srgb, var(--coach-mark-fill) 38%, var(--cf-card));
 }
@@ -43,4 +49,46 @@
   background: var(--cf-foreground);
   box-shadow: 0 0 0 1.5px var(--cf-card);
   transform: translateX(-50%);
+}
+
+/* Shared meter: bar, value, optional change. Value and change columns can be fixed by callers. */
+.meter {
+  display: grid;
+  grid-template-columns: minmax(2.5rem, 1fr) var(--coach-meter-value-column, auto);
+  align-items: center;
+  column-gap: 0.5rem;
+  min-width: 0;
+}
+
+.meter[data-with-change] {
+  grid-template-columns:
+    minmax(2.5rem, 1fr) var(--coach-meter-value-column, 3.5rem)
+    var(--coach-meter-change-column, 0rem);
+}
+
+.meter[data-compact] {
+  grid-template-columns: minmax(2rem, 1fr) auto;
+}
+
+.meterValue {
+  text-align: end;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.meter[data-compact] > .meterValue {
+  font-size: var(--mantine-font-size-xs);
+}
+
+.meterValue[data-muted] {
+  font-weight: 400;
+  color: var(--mantine-color-dimmed);
+}
+
+.meterChange {
+  display: flex;
+  min-width: 0;
+  margin-inline-start: calc(var(--coach-meter-change-gap, 0rem) - 0.5rem);
 }

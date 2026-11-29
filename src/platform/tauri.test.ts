@@ -73,6 +73,11 @@ const mocks = vi.hoisted(() => ({
     notebookUpdateMaterial: vi.fn(),
     notebookSetMaterialFinished: vi.fn(),
     notebookDeleteMaterial: vi.fn(),
+    notebookListSessionNotes: vi.fn(),
+    notebookCreateSessionNote: vi.fn(),
+    notebookUpdateSessionNote: vi.fn(),
+    notebookDeleteSessionNote: vi.fn(),
+    notebookTrainingMinutesSummary: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -442,6 +447,11 @@ test.each([
     "notebookUpdateMaterial",
     "notebookSetMaterialFinished",
     "notebookDeleteMaterial",
+    "notebookListSessionNotes",
+    "notebookCreateSessionNote",
+    "notebookUpdateSessionNote",
+    "notebookDeleteSessionNote",
+    "notebookTrainingMinutesSummary",
 ] as const)("%s surfaces only the notebook's closed error vocabulary", async (command) => {
     const key = "a".repeat(64);
     const invoke = () => {
@@ -579,6 +589,37 @@ test.each([
                 return tauri.notebookSetMaterialFinished("mat-1", true);
             case "notebookDeleteMaterial":
                 return tauri.notebookDeleteMaterial("mat-1");
+            case "notebookListSessionNotes":
+                return tauri.notebookListSessionNotes({
+                    startDate: "2026-11-23",
+                    endDate: "2026-11-29",
+                    limit: 100,
+                    offset: 0,
+                });
+            case "notebookCreateSessionNote":
+                return tauri.notebookCreateSessionNote({
+                    date: "2026-11-28",
+                    minutes: 45,
+                    areaId: null,
+                    materialId: null,
+                    text: "Tactics",
+                });
+            case "notebookUpdateSessionNote":
+                return tauri.notebookUpdateSessionNote({
+                    id: "sn-1",
+                    date: "2026-11-28",
+                    minutes: 60,
+                    areaId: null,
+                    materialId: null,
+                    text: "Updated",
+                });
+            case "notebookDeleteSessionNote":
+                return tauri.notebookDeleteSessionNote("sn-1");
+            case "notebookTrainingMinutesSummary":
+                return tauri.notebookTrainingMinutesSummary({
+                    startDate: "2026-11-23",
+                    endDate: "2026-11-29",
+                });
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -782,6 +823,11 @@ vi.mock("@/bindings/generated", () => ({
         notebookUpdateMaterial: mocks.notebookUpdateMaterial,
         notebookSetMaterialFinished: mocks.notebookSetMaterialFinished,
         notebookDeleteMaterial: mocks.notebookDeleteMaterial,
+        notebookListSessionNotes: mocks.notebookListSessionNotes,
+        notebookCreateSessionNote: mocks.notebookCreateSessionNote,
+        notebookUpdateSessionNote: mocks.notebookUpdateSessionNote,
+        notebookDeleteSessionNote: mocks.notebookDeleteSessionNote,
+        notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,

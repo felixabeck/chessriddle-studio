@@ -15,34 +15,11 @@ import { useTranslation } from "react-i18next";
 import type { MistakeTally, MistakeTallyWindow, NotebookError } from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
-import { ProportionBar } from "./CoachMarks";
+import { CoachMeter } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { MistakeCategoriesDialog } from "./MistakeCategoriesDialog";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
-
-function TallyCellMeter({
-  fraction,
-  soft = false,
-  value,
-  muted = false,
-  "data-testid": testId,
-}: {
-  fraction: number | null;
-  soft?: boolean;
-  value: string;
-  muted?: boolean;
-  "data-testid"?: string;
-}) {
-  return (
-    <div className={classes.compactMeter} data-testid={testId}>
-      <ProportionBar fraction={fraction} tone="mistakes" soft={soft} />
-      <span className={classes.compactValue} data-muted={muted || undefined}>
-        {value}
-      </span>
-    </div>
-  );
-}
 
 export function MistakeTallyCard({
   reloadKey,
@@ -245,7 +222,9 @@ export function MistakeTallyCard({
                       const sum = tally.categoryTotals[idx] ?? 0;
                       return (
                         <td key={cat.id} className={classes.tallyCell}>
-                          <TallyCellMeter
+                          <CoachMeter
+                            compact
+                            tone="mistakes"
                             fraction={tallyScale > 0 && sum > 0 ? sum / tallyScale : null}
                             value={String(sum)}
                             muted={sum === 0}
@@ -256,7 +235,9 @@ export function MistakeTallyCard({
                     })}
                     {showUncategorized && (
                       <td className={classes.tallyCell}>
-                        <TallyCellMeter
+                        <CoachMeter
+                          compact
+                          tone="mistakes"
                           fraction={
                             tallyScale > 0 && tally.uncategorizedTotal > 0
                               ? tally.uncategorizedTotal / tallyScale
@@ -282,7 +263,9 @@ export function MistakeTallyCard({
                         const count = row.categoryCounts[idx] ?? 0;
                         return (
                           <td key={cat.id} className={classes.tallyCell}>
-                            <TallyCellMeter
+                            <CoachMeter
+                              compact
+                              tone="mistakes"
                               soft
                               fraction={tallyScale > 0 && count > 0 ? count / tallyScale : null}
                               value={String(count)}
@@ -294,7 +277,9 @@ export function MistakeTallyCard({
                       })}
                       {showUncategorized && (
                         <td className={classes.tallyCell}>
-                          <TallyCellMeter
+                          <CoachMeter
+                            compact
+                            tone="mistakes"
                             soft
                             fraction={
                               tallyScale > 0 && row.uncategorizedCount > 0

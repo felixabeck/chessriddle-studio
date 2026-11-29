@@ -33,6 +33,11 @@ describe("coach route search parameter", () => {
             kind: undefined,
             view: undefined,
         });
+        expect(coachSearchSchema.parse({ section: "training", view: "week" })).toEqual({
+            section: "training",
+            kind: undefined,
+            view: "week",
+        });
         expect(coachSearchSchema.parse({ section: "training", view: "plan" })).toEqual({
             section: "training",
             kind: undefined,
@@ -59,7 +64,7 @@ describe("coach route search parameter", () => {
             view: undefined,
         });
         expect(coachSearchSchema.parse("not-an-object")).toEqual({});
-        expect(DEFAULT_COACH_TRAINING_VIEW).toBe("plan");
+        expect(DEFAULT_COACH_TRAINING_VIEW).toBe("week");
     });
 
     test("omits default games section and keeps kind only for notebook and view only for training", () => {

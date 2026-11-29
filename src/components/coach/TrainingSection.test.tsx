@@ -6,8 +6,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
   TrainingMaterial,
   TrainingMaterialListResult,
+  TrainingMinutesSummary,
   TrainingPlan,
   TrainingPlanState,
+  TrainingSessionNote,
+  TrainingSessionNoteListResult,
 } from "@/bindings";
 import { NotebookCommandError } from "@/platform/coach";
 import type { CoachTrainingView } from "@/routes/coach";
@@ -22,6 +25,9 @@ import {
   TRAINING_MAX_PLAN_GOAL_BYTES,
   TRAINING_MAX_PLAN_NOTE_BYTES,
   TRAINING_MAX_REVIEW_QUESTION_CHARS,
+  TRAINING_MAX_SESSION_MINUTES,
+  TRAINING_MAX_SESSION_NOTES,
+  TRAINING_MAX_SESSION_TEXT_BYTES,
   TRAINING_MAX_WEEKLY_TARGET_MINUTES,
 } from "@/utils/coach/training";
 import { coachTrainingShowFinishedMaterialsAtom, coachTrainingViewAtom } from "./coachPageState";
@@ -37,6 +43,11 @@ const mocks = vi.hoisted(() => ({
   notebookUpdateMaterial: vi.fn(),
   notebookSetMaterialFinished: vi.fn(),
   notebookDeleteMaterial: vi.fn(),
+  notebookListSessionNotes: vi.fn(),
+  notebookCreateSessionNote: vi.fn(),
+  notebookUpdateSessionNote: vi.fn(),
+  notebookDeleteSessionNote: vi.fn(),
+  notebookTrainingMinutesSummary: vi.fn(),
   notebookDamagedStatus: vi.fn(),
   notebookRestoreBackup: vi.fn(),
   notebookStartEmpty: vi.fn(),
@@ -65,6 +76,11 @@ vi.mock("@/platform/tauri", () => ({
     notebookUpdateMaterial: mocks.notebookUpdateMaterial,
     notebookSetMaterialFinished: mocks.notebookSetMaterialFinished,
     notebookDeleteMaterial: mocks.notebookDeleteMaterial,
+    notebookListSessionNotes: mocks.notebookListSessionNotes,
+    notebookCreateSessionNote: mocks.notebookCreateSessionNote,
+    notebookUpdateSessionNote: mocks.notebookUpdateSessionNote,
+    notebookDeleteSessionNote: mocks.notebookDeleteSessionNote,
+    notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
     notebookDamagedStatus: mocks.notebookDamagedStatus,
     notebookRestoreBackup: mocks.notebookRestoreBackup,
     notebookStartEmpty: mocks.notebookStartEmpty,
@@ -72,6 +88,7 @@ vi.mock("@/platform/tauri", () => ({
 }));
 
 const { TrainingSection } = await import("./TrainingSection");
+const { TrainingSessionNoteDialog } = await import("./TrainingSessionNoteDialog");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -130,6 +147,44 @@ function makeMaterialsResult(
   };
 }
 
+function makeSessionNote(overrides: Partial<TrainingSessionNote> = {}): TrainingSessionNote {
+  return {
+    id: "sn-1",
+    date: "2026-11-28",
+    minutes: 45,
+    areaId: "area-1",
+    areaName: "Tactics",
+    materialId: "mat-1",
+    materialTitle: "Woodpecker Method",
+    text: "Cycle 1 set A",
+    createdAt: 1000,
+    updatedAt: 2000,
+    ...overrides,
+  };
+}
+
+function makeSessionNotesResult(
+  overrides: Partial<TrainingSessionNoteListResult> = {},
+): TrainingSessionNoteListResult {
+  return {
+    notes: [],
+    total: 0,
+    ...overrides,
+  };
+}
+
+function makeMinutesSummary(
+  overrides: Partial<TrainingMinutesSummary> = {},
+): TrainingMinutesSummary {
+  return {
+    byArea: [],
+    withoutAreaMinutes: 0,
+    totalMinutes: 0,
+    sessionCount: 0,
+    ...overrides,
+  };
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -149,9 +204,9 @@ function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function TrainingHarness() {
+function TrainingHarness({ today = "2026-11-29" }: { today?: string }) {
   const [view, setView] = useAtom(coachTrainingViewAtom);
-  return <TrainingSection activeView={view} onViewChange={setView} />;
+  return <TrainingSection activeView={view} onViewChange={setView} today={today} />;
 }
 
 describe("TrainingSection", () => {
@@ -176,6 +231,11 @@ describe("TrainingSection", () => {
     mocks.notebookUpdateMaterial.mockResolvedValue(makeMaterial());
     mocks.notebookSetMaterialFinished.mockResolvedValue(makeMaterial({ finished: true }));
     mocks.notebookDeleteMaterial.mockResolvedValue(null);
+    mocks.notebookListSessionNotes.mockResolvedValue(makeSessionNotesResult());
+    mocks.notebookCreateSessionNote.mockResolvedValue(makeSessionNote());
+    mocks.notebookUpdateSessionNote.mockResolvedValue(makeSessionNote());
+    mocks.notebookDeleteSessionNote.mockResolvedValue(null);
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(makeMinutesSummary());
     mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
     mocks.notebookRestoreBackup.mockResolvedValue(null);
     mocks.notebookStartEmpty.mockResolvedValue(null);
@@ -528,7 +588,7 @@ describe("TrainingSection", () => {
     expect(dialogText).toContain("Coach.Training.Validation.NoteTooLarge");
     expect(dialogText).toContain("Coach.Training.Validation.AreaNameRequired");
     expect(dialogText).toContain("Coach.Training.Validation.AreaNameTooLong");
-    expect(dialogText).toContain("Coach.Training.Validation.TargetInvalid");
+    expect(dialogText).toContain("Coach.Training.Validation.WholeNumber");
     expect(dialogText).toContain("Coach.Training.Validation.TargetOutOfRange");
     expect(dialogText).toContain("Coach.Training.Validation.QuestionRequired");
     expect(dialogText).toContain("Coach.Training.Validation.QuestionTooLong");
@@ -859,7 +919,7 @@ describe("TrainingSection", () => {
     expect(dialogText).toContain("Coach.Notebook.Validation.TitleRequired");
     expect(dialogText).toContain("Coach.Training.Validation.KindTooLong");
     expect(dialogText).toContain("Coach.Training.Validation.LocationTooLong");
-    expect(dialogText).toContain("Coach.Training.Validation.MaterialNoteTooLarge");
+    expect(dialogText).toContain("Coach.Training.Validation.TextTooLong");
 
     await act(async () => {
       setInputValue(titleInput, "t".repeat(TRAINING_MAX_MATERIAL_TITLE_CHARS + 1));
@@ -1082,4 +1142,859 @@ describe("TrainingSection", () => {
       expect(container.querySelector(`[data-testid="${testId}"]`)).not.toBeNull();
     },
   );
+
+  test("This week draws shared-scale neutral marks for targeted, untargeted, overrun, zero, and no-area rows plus own-scale total", async () => {
+    const plan = makePlan({
+      firstWeekday: 1,
+      areas: [
+        { id: "a-target", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
+        { id: "a-over", name: "Own games", weeklyTargetMinutes: 60, sortOrder: 1 },
+        { id: "a-notarget", name: "Openings", weeklyTargetMinutes: null, sortOrder: 2 },
+        { id: "a-zero", name: "Endgames", weeklyTargetMinutes: 50, sortOrder: 3 },
+      ],
+    });
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan, setupDismissed: false });
+    // rowScale = max(90, 60, 120, 30, 0, 50, 45) = 120
+    // targetSum = 90 + 60 + 50 = 200; totalMinutes = 60 + 120 + 30 + 0 + 45 = 255 -> totalScale = 255
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(
+      makeMinutesSummary({
+        byArea: [
+          { areaId: "a-target", minutes: 60 },
+          { areaId: "a-over", minutes: 120 },
+          { areaId: "a-notarget", minutes: 30 },
+        ],
+        withoutAreaMinutes: 45,
+        totalMinutes: 255,
+        sessionCount: 4,
+      }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValue(
+      makeSessionNotesResult({
+        notes: [
+          makeSessionNote({ id: "sn-new", date: "2026-11-28", minutes: 60, text: "Newer note" }),
+          makeSessionNote({ id: "sn-old", date: "2026-11-24", minutes: 45, text: "Older note" }),
+        ],
+        total: 2,
+      }),
+    );
+
+    await renderTraining("week");
+
+    expect(container.querySelector('[data-testid="training-week-range"]')?.textContent).toBe(
+      "2026-11-23 – 2026-11-29",
+    );
+    expect(
+      container.querySelector('[data-testid="training-week-session-count"]')?.textContent,
+    ).toContain('Coach.Training.Week.SessionCount:{"count":4}');
+
+    // 1. Targeted area: track, reference tick at 90/120 = 75%, neutral fill at 60/120 = 50%
+    const targetRow = container.querySelector('[data-testid="training-week-area-a-target"]')!;
+    expect(targetRow.querySelector("[data-track]")).not.toBeNull();
+    const targetFill = targetRow.querySelector<HTMLElement>("[data-bar-fill]")!;
+    expect(targetFill.dataset.tone).toBe("neutral");
+    expect(targetFill.style.width).toBe("50%");
+    const targetRef = targetRow.querySelector<HTMLElement>("[data-reference]")!;
+    expect(targetRef.style.left).toBe("75%");
+    expect(targetRow.textContent).toContain('Coach.Training.Week.Minutes:{"minutes":"60 / 90"}');
+
+    // 2. Overrun area: fill 120/120 = 100%, reference 60/120 = 50%, STILL neutral tone!
+    const overRow = container.querySelector('[data-testid="training-week-area-a-over"]')!;
+    const overFill = overRow.querySelector<HTMLElement>("[data-bar-fill]")!;
+    expect(overFill.dataset.tone).toBe("neutral");
+    expect(overFill.style.width).toBe("100%");
+    expect(overRow.querySelector<HTMLElement>("[data-reference]")!.style.left).toBe("50%");
+
+    // 3. Untargeted area: no track, no reference, neutral fill 30/120 = 25%
+    const noTargetRow = container.querySelector('[data-testid="training-week-area-a-notarget"]')!;
+    expect(noTargetRow.querySelector("[data-track]")).toBeNull();
+    expect(noTargetRow.querySelector("[data-reference]")).toBeNull();
+    const noTargetFill = noTargetRow.querySelector<HTMLElement>("[data-bar-fill]")!;
+    expect(noTargetFill.dataset.tone).toBe("neutral");
+    expect(noTargetFill.style.width).toBe("25%");
+
+    // 4. Zero-minutes area: no fill element at all, keeps track and reference tick
+    const zeroRow = container.querySelector('[data-testid="training-week-area-a-zero"]')!;
+    expect(zeroRow.querySelector("[data-bar-fill]")).toBeNull();
+    expect(zeroRow.querySelector("[data-track]")).not.toBeNull();
+    expect(zeroRow.querySelector("[data-reference]")).not.toBeNull();
+
+    // 5. No-area row: same shared scale (45/120 = 37.5%), no track, no reference
+    const withoutAreaRow = container.querySelector('[data-testid="training-week-without-area"]')!;
+    expect(withoutAreaRow.querySelector("[data-track]")).toBeNull();
+    expect(withoutAreaRow.querySelector("[data-reference]")).toBeNull();
+    const withoutAreaFill = withoutAreaRow.querySelector<HTMLElement>("[data-bar-fill]")!;
+    expect(withoutAreaFill.dataset.tone).toBe("neutral");
+    expect(withoutAreaFill.style.width).toBe("37.5%");
+
+    // 6. Total row: own scale (255), fill 100%, reference at 200/255
+    const totalRow = container.querySelector('[data-testid="training-week-total"]')!;
+    const totalFill = totalRow.querySelector<HTMLElement>("[data-bar-fill]")!;
+    expect(totalFill.dataset.tone).toBe("neutral");
+    expect(totalFill.style.width).toBe("100%");
+    const totalRef = totalRow.querySelector<HTMLElement>("[data-reference]")!;
+    expect(Number.parseFloat(totalRef.style.left)).toBeCloseTo((200 / 255) * 100, 3);
+  });
+
+  test("This week target of 0 with 0 minutes draws neither fill nor tick, and empty week shows one sentence", async () => {
+    const plan = makePlan({
+      areas: [{ id: "a-zero-target", name: "Rest", weeklyTargetMinutes: 0, sortOrder: 0 }],
+    });
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan, setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(makeMinutesSummary());
+    mocks.notebookListSessionNotes.mockResolvedValue(makeSessionNotesResult());
+
+    await renderTraining("week");
+
+    const row = container.querySelector('[data-testid="training-week-area-a-zero-target"]')!;
+    expect(row.querySelector("[data-bar-fill]")).toBeNull();
+    expect(row.querySelector("[data-reference]")).toBeNull();
+
+    const totalRow = container.querySelector('[data-testid="training-week-total"]')!;
+    expect(totalRow.querySelector("[data-bar-fill]")).toBeNull();
+    expect(totalRow.querySelector("[data-reference]")).toBeNull();
+
+    expect(container.querySelector('[data-testid="training-week-empty-notes"]')).not.toBeNull();
+  });
+
+  test("This week arrows navigate weeks, ignores stale responses, handles failed load + retry, and confirms delete once", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(
+      makeMinutesSummary({ totalMinutes: 45, sessionCount: 1 }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValue(
+      makeSessionNotesResult({ notes: [makeSessionNote({ id: "sn-del" })], total: 1 }),
+    );
+
+    await renderTraining("week");
+
+    // Delete asks once before calling notebookDeleteSessionNote.
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-session-note-delete"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(mocks.notebookDeleteSessionNote).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="training-session-delete-dialog"]')).not.toBeNull();
+    await act(async () => {
+      (
+        document.querySelector(
+          '[data-testid="training-session-confirm-delete"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    expect(mocks.notebookDeleteSessionNote).toHaveBeenCalledWith("sn-del");
+
+    // Navigate to previous week with deferred response, then next week before it settles.
+    const prevSummary = deferred<TrainingMinutesSummary>();
+    const prevNotes = deferred<TrainingSessionNoteListResult>();
+    const nextSummary = deferred<TrainingMinutesSummary>();
+    const nextNotes = deferred<TrainingSessionNoteListResult>();
+
+    mocks.notebookTrainingMinutesSummary
+      .mockReturnValueOnce(prevSummary.promise)
+      .mockReturnValueOnce(nextSummary.promise);
+    mocks.notebookListSessionNotes
+      .mockReturnValueOnce(prevNotes.promise)
+      .mockReturnValueOnce(nextNotes.promise);
+
+    await act(async () => {
+      (container.querySelector('[data-testid="training-week-prev"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="training-week-range"]')?.textContent).toBe(
+      "2026-11-16 – 2026-11-22",
+    );
+
+    await act(async () => {
+      (container.querySelector('[data-testid="training-week-next"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="training-week-range"]')?.textContent).toBe(
+      "2026-11-23 – 2026-11-29",
+    );
+
+    await act(async () => {
+      nextSummary.resolve(makeMinutesSummary({ totalMinutes: 30, sessionCount: 1 }));
+      nextNotes.resolve(
+        makeSessionNotesResult({
+          notes: [makeSessionNote({ id: "newer", text: "Current week note" })],
+          total: 1,
+        }),
+      );
+      await nextNotes.promise;
+    });
+    await act(async () => {
+      prevSummary.resolve(makeMinutesSummary({ totalMinutes: 90, sessionCount: 2 }));
+      prevNotes.resolve(
+        makeSessionNotesResult({
+          notes: [makeSessionNote({ id: "stale", text: "Stale previous week note" })],
+          total: 1,
+        }),
+      );
+      await prevNotes.promise;
+    });
+
+    expect(container.textContent).toContain("Current week note");
+    expect(container.textContent).not.toContain("Stale previous week note");
+
+    // Failed load shows retry and recovers on click.
+    mocks.notebookTrainingMinutesSummary.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    mocks.notebookListSessionNotes.mockResolvedValueOnce(makeSessionNotesResult());
+    await act(async () => {
+      (container.querySelector('[data-testid="training-week-next"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="training-week-error"]')).not.toBeNull();
+
+    mocks.notebookTrainingMinutesSummary.mockResolvedValueOnce(makeMinutesSummary());
+    mocks.notebookListSessionNotes.mockResolvedValueOnce(makeSessionNotesResult());
+    await act(async () => {
+      (container.querySelector('[data-testid="training-week-retry"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="training-week-error"]')).toBeNull();
+    expect(container.querySelector('[data-testid="training-week-empty-notes"]')).not.toBeNull();
+  });
+
+  test("session dialog defaults date to today, validates fields, handles failed load with retry and no save, ignores late load answers, and shows native errors at top", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+
+    await renderTraining("week");
+
+    // 1. Failed load shows retry and NO save button.
+    mocks.notebookListMaterials.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-log-session-button"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(
+      document.querySelector('[data-testid="training-session-dialog-load-error"]'),
+    ).not.toBeNull();
+    expect(document.querySelector('[data-testid="training-session-save-button"]')).toBeNull();
+
+    // 2. Retry with two overlapping loads: late first answer is ignored.
+    const staleLoad = deferred<TrainingMaterialListResult>();
+    const freshLoad = deferred<TrainingMaterialListResult>();
+    mocks.notebookListMaterials
+      .mockReturnValueOnce(staleLoad.promise)
+      .mockReturnValueOnce(freshLoad.promise);
+
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-session-dialog-retry"]') as HTMLButtonElement
+      ).click();
+    });
+    // Close and reopen while staleLoad is still in flight -> freshLoad starts with a newer token.
+    await act(async () => {
+      const cancelBtn = Array.from(
+        document.querySelectorAll<HTMLButtonElement>(
+          '[data-testid="training-session-dialog"] button',
+        ),
+      ).find((b) => b.textContent === "Common.Cancel")!;
+      cancelBtn.click();
+    });
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-log-session-button"]') as HTMLButtonElement
+      ).click();
+    });
+
+    await act(async () => {
+      staleLoad.resolve(
+        makeMaterialsResult({
+          materials: [makeMaterial({ id: "stale-mat", title: "Stale Book" })],
+          total: 1,
+          areas: [
+            { id: "stale-area", name: "Stale Area", weeklyTargetMinutes: null, sortOrder: 0 },
+          ],
+        }),
+      );
+      await staleLoad.promise;
+    });
+    // Still loading freshLoad -> save button still not offered!
+    expect(document.querySelector('[data-testid="training-session-save-button"]')).toBeNull();
+
+    await act(async () => {
+      freshLoad.resolve(
+        makeMaterialsResult({
+          materials: [makeMaterial({ id: "fresh-mat", title: "Fresh Book" })],
+          total: 1,
+          areas: makePlan().areas,
+        }),
+      );
+      await freshLoad.promise;
+    });
+
+    const dateInput = document.querySelector(
+      '[data-testid="training-session-date-input"]',
+    ) as HTMLInputElement;
+    const minutesInput = document.querySelector(
+      '[data-testid="training-session-minutes-input"]',
+    ) as HTMLInputElement;
+    const textInput = document.querySelector(
+      '[data-testid="training-session-text-input"]',
+    ) as HTMLTextAreaElement;
+    const saveBtn = document.querySelector(
+      '[data-testid="training-session-save-button"]',
+    ) as HTMLButtonElement;
+
+    expect(dateInput.value).toBe("2026-11-29");
+    expect(saveBtn).not.toBeNull();
+
+    // 3. Client-side field refusals do not call native command.
+    await act(async () => {
+      setInputValue(minutesInput, String(TRAINING_MAX_SESSION_MINUTES + 1));
+      setInputValue(textInput, "x".repeat(TRAINING_MAX_SESSION_TEXT_BYTES + 1));
+    });
+    await act(async () => {
+      saveBtn.click();
+    });
+    expect(mocks.notebookCreateSessionNote).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Coach.Training.Validation.MinutesOutOfRange");
+    expect(document.body.textContent).toContain("Coach.Training.Validation.TextTooLong");
+
+    // 4. Valid input -> native invalidInput, full (20,000), notFound all appear at top keeping text and no field errors.
+    await act(async () => {
+      setInputValue(minutesInput, "45");
+      setInputValue(textInput, "Worked on calculation");
+    });
+
+    for (const [code, expectedText] of [
+      ["invalidInput", "Coach.Training.Error.InvalidInput"],
+      [
+        "full",
+        `Coach.Training.Error.SessionNotesFull:${JSON.stringify({ max: TRAINING_MAX_SESSION_NOTES })}`,
+      ],
+      ["notFound", "Coach.Training.Error.NotFound"],
+    ] as const) {
+      mocks.notebookCreateSessionNote.mockRejectedValueOnce(new NotebookCommandError(code));
+      await act(async () => {
+        saveBtn.click();
+      });
+      const topErr = document.querySelector('[data-testid="training-session-dialog-error"]');
+      expect(topErr?.textContent).toContain(expectedText);
+      expect(
+        document.querySelectorAll('[data-testid="training-session-dialog"] [data-error="true"]'),
+      ).toHaveLength(0);
+      expect(textInput.value).toBe("Worked on calculation");
+    }
+  });
+
+  test("session dialog edit mode loads finished material named by the note and updates via notebookUpdateSessionNote", async () => {
+    const finishedMat = makeMaterial({
+      id: "mat-finished",
+      title: "Finished Book",
+      finished: true,
+    });
+    const note = makeSessionNote({
+      id: "sn-edit",
+      date: "2026-11-25",
+      minutes: 35,
+      areaId: "area-1",
+      materialId: "mat-finished",
+      materialTitle: "Finished Book",
+      text: "Original session",
+    });
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(
+      makeMinutesSummary({ totalMinutes: 35, sessionCount: 1 }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValue(
+      makeSessionNotesResult({ notes: [note], total: 1 }),
+    );
+    mocks.notebookListMaterials.mockResolvedValue(
+      makeMaterialsResult({
+        materials: [finishedMat, makeMaterial({ id: "mat-other-fin", finished: true })],
+        total: 2,
+        areas: makePlan().areas,
+      }),
+    );
+
+    await renderTraining("week");
+
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-session-note-edit"]') as HTMLButtonElement
+      ).click();
+    });
+
+    expect(mocks.notebookListMaterials).toHaveBeenCalledWith({
+      includeFinished: true,
+      limit: 100,
+      offset: 0,
+    });
+    const minutesInput = document.querySelector(
+      '[data-testid="training-session-minutes-input"]',
+    ) as HTMLInputElement;
+    expect(minutesInput.value).toBe("35");
+
+    await act(async () => {
+      setInputValue(minutesInput, "50");
+    });
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-session-save-button"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(mocks.notebookUpdateSessionNote).toHaveBeenCalledWith({
+      id: "sn-edit",
+      date: "2026-11-25",
+      minutes: 50,
+      areaId: "area-1",
+      materialId: "mat-finished",
+      text: "Original session",
+    });
+  });
+
+  test.each([
+    ["unavailable", "notebook-store-unavailable"],
+    ["damaged", "notebook-store-damaged"],
+    ["tooNew", "notebook-store-too-new"],
+  ] as const)("This week view shows fatal card for %s", async (code, testId) => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockRejectedValueOnce(new NotebookCommandError(code));
+    await renderTraining("week");
+    expect(container.querySelector(`[data-testid="${testId}"]`)).not.toBeNull();
+  });
+
+  test("session dialog strict DateInput rejects rolled-over/malformed dates and sends valid typed date unchanged", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookListMaterials.mockResolvedValue(
+      makeMaterialsResult({ areas: makePlan().areas, materials: [] }),
+    );
+    await renderTraining("week");
+
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-log-session-button"]') as HTMLButtonElement
+      ).click();
+    });
+
+    const dateInput = document.querySelector(
+      '[data-testid="training-session-date-input"]',
+    ) as HTMLInputElement;
+    const minutesInput = document.querySelector(
+      '[data-testid="training-session-minutes-input"]',
+    ) as HTMLInputElement;
+    const saveBtn = document.querySelector(
+      '[data-testid="training-session-save-button"]',
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      setInputValue(minutesInput, "30");
+    });
+
+    for (const invalidDate of ["2026-02-29", "2026-04-31", "2026-13-01", "2026-11-2"]) {
+      await act(async () => {
+        setInputValue(dateInput, invalidDate);
+        dateInput.dispatchEvent(new Event("blur", { bubbles: true }));
+      });
+      await act(async () => {
+        saveBtn.click();
+      });
+      expect(mocks.notebookCreateSessionNote).not.toHaveBeenCalled();
+      expect(
+        document.querySelector('[data-testid="training-session-dialog"]')?.textContent,
+      ).toContain("Coach.Training.Validation.DateInvalid");
+    }
+
+    // Valid typed date is sent unchanged.
+    await act(async () => {
+      setInputValue(dateInput, "2026-11-24");
+      dateInput.dispatchEvent(new Event("blur", { bubbles: true }));
+    });
+    await act(async () => {
+      saveBtn.click();
+    });
+    expect(mocks.notebookCreateSessionNote).toHaveBeenCalledWith({
+      date: "2026-11-24",
+      minutes: 30,
+      areaId: null,
+      materialId: null,
+      text: "",
+    });
+  });
+
+  test("creating and editing a session note sends full payload, closes dialog, and reloads This week", async () => {
+    const plan = makePlan();
+    const activeMat = makeMaterial({ id: "mat-active", title: "Active Book", finished: false });
+    const createdNote = makeSessionNote({
+      id: "sn-created",
+      date: "2026-11-27",
+      minutes: 55,
+      areaId: "area-1",
+      areaName: "Tactics",
+      materialId: "mat-active",
+      materialTitle: "Active Book",
+      text: "Solved endgame studies",
+    });
+    const updatedNote = makeSessionNote({
+      ...createdNote,
+      minutes: 70,
+      text: "Updated endgame studies",
+    });
+
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan, setupDismissed: false });
+    mocks.notebookListMaterials.mockResolvedValue(
+      makeMaterialsResult({ materials: [activeMat], total: 1, areas: plan.areas }),
+    );
+    mocks.notebookTrainingMinutesSummary.mockResolvedValueOnce(makeMinutesSummary());
+    mocks.notebookListSessionNotes.mockResolvedValueOnce(makeSessionNotesResult());
+
+    await renderTraining("week");
+
+    const summaryCallsBeforeCreate = mocks.notebookTrainingMinutesSummary.mock.calls.length;
+    const listCallsBeforeCreate = mocks.notebookListSessionNotes.mock.calls.length;
+
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-log-session-button"]') as HTMLButtonElement
+      ).click();
+    });
+
+    const dateInput = document.querySelector(
+      '[data-testid="training-session-date-input"]',
+    ) as HTMLInputElement;
+    const minutesInput = document.querySelector(
+      '[data-testid="training-session-minutes-input"]',
+    ) as HTMLInputElement;
+    const textInput = document.querySelector(
+      '[data-testid="training-session-text-input"]',
+    ) as HTMLTextAreaElement;
+
+    await act(async () => {
+      setInputValue(dateInput, "2026-11-27");
+      setInputValue(minutesInput, "55");
+      setInputValue(textInput, "Solved endgame studies");
+    });
+
+    // Select area and material via Mantine Select dropdowns.
+    const areaSelect = document.querySelector(
+      '[data-testid="training-session-area-select"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      areaSelect.click();
+    });
+    const tacticsOption = Array.from(document.querySelectorAll('[role="option"]')).find(
+      (el) => el.textContent === "Tactics",
+    ) as HTMLElement;
+    await act(async () => {
+      tacticsOption.click();
+    });
+
+    const matSelect = document.querySelector(
+      '[data-testid="training-session-material-select"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      matSelect.click();
+    });
+    const matOption = Array.from(document.querySelectorAll('[role="option"]')).find(
+      (el) => el.textContent === "Active Book",
+    ) as HTMLElement;
+    await act(async () => {
+      matOption.click();
+    });
+
+    mocks.notebookCreateSessionNote.mockResolvedValueOnce(createdNote);
+    mocks.notebookTrainingMinutesSummary.mockResolvedValueOnce(
+      makeMinutesSummary({
+        byArea: [{ areaId: "area-1", minutes: 55 }],
+        totalMinutes: 55,
+        sessionCount: 1,
+      }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValueOnce(
+      makeSessionNotesResult({ notes: [createdNote], total: 1 }),
+    );
+
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-session-save-button"]') as HTMLButtonElement
+      ).click();
+    });
+
+    expect(mocks.notebookCreateSessionNote).toHaveBeenCalledWith({
+      date: "2026-11-27",
+      minutes: 55,
+      areaId: "area-1",
+      materialId: "mat-active",
+      text: "Solved endgame studies",
+    });
+    // Dialog closes and This week reloads with the new note.
+    expect(document.querySelector('[data-testid="training-session-dialog"]')).toBeNull();
+    expect(mocks.notebookTrainingMinutesSummary.mock.calls.length).toBeGreaterThan(
+      summaryCallsBeforeCreate,
+    );
+    expect(mocks.notebookListSessionNotes.mock.calls.length).toBeGreaterThan(listCallsBeforeCreate);
+    expect(container.textContent).toContain("Solved endgame studies");
+
+    // Now edit the created note -> dialog closes and This week reloads with updated text.
+    const summaryCallsBeforeEdit = mocks.notebookTrainingMinutesSummary.mock.calls.length;
+    const listCallsBeforeEdit = mocks.notebookListSessionNotes.mock.calls.length;
+
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-session-note-edit"]') as HTMLButtonElement
+      ).click();
+    });
+    const editMinutes = document.querySelector(
+      '[data-testid="training-session-minutes-input"]',
+    ) as HTMLInputElement;
+    const editText = document.querySelector(
+      '[data-testid="training-session-text-input"]',
+    ) as HTMLTextAreaElement;
+    await act(async () => {
+      setInputValue(editMinutes, "70");
+      setInputValue(editText, "Updated endgame studies");
+    });
+
+    mocks.notebookUpdateSessionNote.mockResolvedValueOnce(updatedNote);
+    mocks.notebookTrainingMinutesSummary.mockResolvedValueOnce(
+      makeMinutesSummary({
+        byArea: [{ areaId: "area-1", minutes: 70 }],
+        totalMinutes: 70,
+        sessionCount: 1,
+      }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValueOnce(
+      makeSessionNotesResult({ notes: [updatedNote], total: 1 }),
+    );
+
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-session-save-button"]') as HTMLButtonElement
+      ).click();
+    });
+
+    expect(document.querySelector('[data-testid="training-session-dialog"]')).toBeNull();
+    expect(mocks.notebookTrainingMinutesSummary.mock.calls.length).toBeGreaterThan(
+      summaryCallsBeforeEdit,
+    );
+    expect(mocks.notebookListSessionNotes.mock.calls.length).toBeGreaterThan(listCallsBeforeEdit);
+    expect(container.textContent).toContain("Updated endgame studies");
+  });
+
+  test("This week without any targets draws no track or reference tick on any row including total, and total reads as minutes only", async () => {
+    const plan = makePlan({
+      areas: [
+        { id: "u-1", name: "Tactics", weeklyTargetMinutes: null, sortOrder: 0 },
+        { id: "u-2", name: "Endgames", weeklyTargetMinutes: null, sortOrder: 1 },
+      ],
+    });
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan, setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(
+      makeMinutesSummary({
+        byArea: [
+          { areaId: "u-1", minutes: 50 },
+          { areaId: "u-2", minutes: 25 },
+        ],
+        totalMinutes: 75,
+        sessionCount: 2,
+      }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValue(makeSessionNotesResult());
+
+    await renderTraining("week");
+
+    const summary = container.querySelector('[data-testid="training-week-summary"]')!;
+    expect(summary.querySelectorAll("[data-track]")).toHaveLength(0);
+    expect(summary.querySelectorAll("[data-reference]")).toHaveLength(0);
+
+    const totalRow = container.querySelector('[data-testid="training-week-total"]')!;
+    expect(totalRow.querySelector<HTMLElement>("[data-bar-fill]")?.style.width).toBe("100%");
+    expect(totalRow.textContent).toContain('Coach.Training.Week.Minutes:{"minutes":75}');
+    expect(totalRow.textContent).not.toContain("/");
+  });
+
+  test("session dialog edit mode offers own finished material and unfinished materials, excluding other finished materials", async () => {
+    const ownFinished = makeMaterial({ id: "mat-own-fin", title: "Own Finished", finished: true });
+    const otherFinished = makeMaterial({
+      id: "mat-other-fin",
+      title: "Other Finished",
+      finished: true,
+    });
+    const activeMat = makeMaterial({
+      id: "mat-active",
+      title: "Active Unfinished",
+      finished: false,
+    });
+    const note = makeSessionNote({
+      id: "sn-opt",
+      materialId: "mat-own-fin",
+      materialTitle: "Own Finished",
+    });
+
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(
+      makeMinutesSummary({ totalMinutes: 45, sessionCount: 1 }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValue(
+      makeSessionNotesResult({ notes: [note], total: 1 }),
+    );
+    mocks.notebookListMaterials.mockResolvedValue(
+      makeMaterialsResult({
+        materials: [ownFinished, otherFinished, activeMat],
+        total: 3,
+        areas: makePlan().areas,
+      }),
+    );
+
+    await renderTraining("week");
+
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-session-note-edit"]') as HTMLButtonElement
+      ).click();
+    });
+
+    const matSelect = document.querySelector(
+      '[data-testid="training-session-material-select"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      matSelect.click();
+    });
+
+    const optionTexts = Array.from(document.querySelectorAll('[role="option"]')).map(
+      (el) => el.textContent,
+    );
+    expect(optionTexts).toContain("Own Finished");
+    expect(optionTexts).toContain("Active Unfinished");
+    expect(optionTexts).not.toContain("Other Finished");
+  });
+
+  test("This week Load more appends next page, failed session delete shows notice, and fatal delete shows fatal card", async () => {
+    const note1 = makeSessionNote({ id: "sn-p1", text: "Page one note" });
+    const note2 = makeSessionNote({ id: "sn-p2", text: "Page two note" });
+
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookTrainingMinutesSummary.mockResolvedValue(
+      makeMinutesSummary({ totalMinutes: 90, sessionCount: 2 }),
+    );
+    mocks.notebookListSessionNotes.mockResolvedValueOnce(
+      makeSessionNotesResult({ notes: [note1], total: 2 }),
+    );
+
+    await renderTraining("week");
+    expect(container.textContent).toContain("Page one note");
+    expect(container.textContent).not.toContain("Page two note");
+
+    // Load more appends page 2.
+    mocks.notebookListSessionNotes.mockResolvedValueOnce(
+      makeSessionNotesResult({ notes: [note2], total: 2 }),
+    );
+    const loadMoreBtn = container.querySelector(
+      '[data-testid="training-week-load-more"]',
+    ) as HTMLButtonElement;
+    expect(loadMoreBtn).not.toBeNull();
+    await act(async () => {
+      loadMoreBtn.click();
+    });
+    expect(mocks.notebookListSessionNotes).toHaveBeenLastCalledWith({
+      startDate: "2026-11-23",
+      endDate: "2026-11-29",
+      limit: 100,
+      offset: 1,
+    });
+    expect(container.textContent).toContain("Page one note");
+    expect(container.textContent).toContain("Page two note");
+
+    // Failed delete shows notification.
+    mocks.notebookDeleteSessionNote.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-session-note-delete"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      (
+        document.querySelector(
+          '[data-testid="training-session-confirm-delete"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    expect(mocks.notificationsShow).toHaveBeenCalledWith({
+      color: "danger",
+      message: "Coach.Notebook.Error.Storage",
+    });
+
+    // Store-fatal delete shows fatal card.
+    mocks.notebookDeleteSessionNote.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    await act(async () => {
+      (
+        document.querySelector(
+          '[data-testid="training-session-confirm-delete"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    expect(container.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+  });
+
+  test("TrainingSessionNoteDialog ignores load and save completions after unmount", async () => {
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    const pendingLoad = deferred<TrainingMaterialListResult>();
+    mocks.notebookListMaterials.mockReturnValueOnce(pendingLoad.promise);
+
+    // 1. Unmount while load is in flight, then resolve -> no error or callback.
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <TrainingSessionNoteDialog
+            opened
+            mode="create"
+            note={null}
+            today="2026-11-29"
+            onClose={onClose}
+            onSaved={onSaved}
+          />
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {
+      root.render(<MantineProvider env="test">{null}</MantineProvider>);
+    });
+    await act(async () => {
+      pendingLoad.resolve(makeMaterialsResult({ areas: makePlan().areas }));
+      await pendingLoad.promise;
+    });
+    expect(onSaved).not.toHaveBeenCalled();
+
+    // 2. Unmount while save is in flight, then resolve -> onSaved is never called.
+    const pendingSave = deferred<TrainingSessionNote>();
+    mocks.notebookListMaterials.mockResolvedValueOnce(
+      makeMaterialsResult({ areas: makePlan().areas }),
+    );
+    mocks.notebookCreateSessionNote.mockReturnValueOnce(pendingSave.promise);
+
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <TrainingSessionNoteDialog
+            opened
+            mode="create"
+            note={null}
+            today="2026-11-29"
+            onClose={onClose}
+            onSaved={onSaved}
+          />
+        </MantineProvider>,
+      );
+    });
+    const minutesInput = document.querySelector(
+      '[data-testid="training-session-minutes-input"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setInputValue(minutesInput, "30");
+    });
+    await act(async () => {
+      (
+        document.querySelector('[data-testid="training-session-save-button"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      root.render(<MantineProvider env="test">{null}</MantineProvider>);
+    });
+    await act(async () => {
+      pendingSave.resolve(makeSessionNote());
+      await pendingSave.promise;
+    });
+    expect(onSaved).not.toHaveBeenCalled();
+  });
 });

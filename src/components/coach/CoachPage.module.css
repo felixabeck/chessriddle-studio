@@ -398,28 +398,6 @@
   background: var(--cf-card);
 }
 
-/* Compact inline meter for tally cells: bar beside its text value. */
-.compactMeter {
-  display: grid;
-  grid-template-columns: minmax(2rem, 1fr) auto;
-  align-items: center;
-  column-gap: 0.5rem;
-  min-width: 0;
-}
-
-.compactValue {
-  text-align: end;
-  font-size: var(--mantine-font-size-xs);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.compactValue[data-muted] {
-  font-weight: 400;
-  color: var(--mantine-color-dimmed);
-}
-
 /* Principle count row: small bounded meter beside the kept-in-N-of-M text. */
 .principleMeter {
   display: inline-flex;
@@ -437,4 +415,54 @@
   font-size: var(--mantine-font-size-xs);
   color: var(--mantine-color-dimmed);
   font-variant-numeric: tabular-nums;
+}
+
+/* Training section header row (view tabs + Log a session button) and This week view. */
+.trainingHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  flex-wrap: wrap;
+}
+
+.weekNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+}
+
+.weekMeters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  --coach-meter-value-column: 6.5rem;
+}
+
+.weekMeterRow,
+.weekTotalRow {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.25rem var(--mantine-spacing-md);
+}
+
+.weekTotalRow {
+  padding-top: var(--mantine-spacing-xs);
+  border-top: 1px solid var(--cf-border);
+  font-weight: 600;
+  --coach-meter-value-column: 6.5rem;
+}
+
+.weekMeterLabel {
+  font-size: var(--mantine-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 28rem) {
+  .weekMeterRow,
+  .weekTotalRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

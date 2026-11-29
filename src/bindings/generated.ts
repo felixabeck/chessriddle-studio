@@ -2174,6 +2174,46 @@ async notebookDeleteMaterial(id: string) : Promise<Result<null, NotebookError>> 
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async notebookListSessionNotes(query: TrainingSessionNoteListQuery) : Promise<Result<TrainingSessionNoteListResult, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_list_session_notes", { query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookCreateSessionNote(input: CreateTrainingSessionNoteInput) : Promise<Result<TrainingSessionNote, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_create_session_note", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookUpdateSessionNote(input: UpdateTrainingSessionNoteInput) : Promise<Result<TrainingSessionNote, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_update_session_note", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookDeleteSessionNote(id: string) : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_delete_session_note", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookTrainingMinutesSummary(query: TrainingMinutesSummaryQuery) : Promise<Result<TrainingMinutesSummary, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_training_minutes_summary", { query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2505,6 +2545,7 @@ account: string | null; status: ConnectionStatus }
 export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: number; source_file_name: string | null }
 export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[] }
 export type CreateTrainingMaterialInput = { title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
+export type CreateTrainingSessionNoteInput = { date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
 export type DailyStatsData = { date: string; time_control: string; won: number; drawn: number; lost: number; 
 /**
  * The player's highest positive rating among that day's games; `None` when every game of
@@ -3036,15 +3077,21 @@ export type ToolSource = "engine" | "database"
 export type TournamentQuery = { options: QueryOptions<TournamentSort>; name: string | null }
 export type TournamentSort = "name" | "date" | "players" | "games" | "avgElo"
 export type TrainingArea = { id: string; name: string; weeklyTargetMinutes: number | null; sortOrder: number }
+export type TrainingAreaMinutes = { areaId: string; minutes: number }
 export type TrainingFeedbackCode = "correct" | "incorrect" | "lineTooShort"
 export type TrainingFeedbackContext = "analysis" | "retry"
 export type TrainingMaterial = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string; finished: boolean; createdAt: number; updatedAt: number }
 export type TrainingMaterialListQuery = { includeFinished: boolean; limit: number; offset: number }
 export type TrainingMaterialListResult = { materials: TrainingMaterial[]; total: number; kinds: string[]; areas: TrainingArea[] }
+export type TrainingMinutesSummary = { byArea: TrainingAreaMinutes[]; withoutAreaMinutes: number; totalMinutes: number; sessionCount: number }
+export type TrainingMinutesSummaryQuery = { startDate: string; endDate: string }
 export type TrainingPlan = { goal: string; note: string; firstWeekday: number; areas: TrainingArea[]; weeklyQuestions: TrainingReviewQuestion[]; monthlyQuestions: TrainingReviewQuestion[]; createdAt: number; updatedAt: number }
 export type TrainingPlanState = { plan: TrainingPlan | null; setupDismissed: boolean }
 export type TrainingPuzzle = { id: number; source: TrainingSource; preEntranceFen: string; entranceMove: string; decisionFen: string; sideToMove: TrainingSide; puzzleRating: number; solutionPlyCount: number }
 export type TrainingReviewQuestion = { id: string; text: string; sortOrder: number }
+export type TrainingSessionNote = { id: string; date: string; minutes: number; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; text: string; createdAt: number; updatedAt: number }
+export type TrainingSessionNoteListQuery = { startDate: string | null; endDate: string | null; limit: number; offset: number }
+export type TrainingSessionNoteListResult = { notes: TrainingSessionNote[]; total: number }
 export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number }
 export type TrainingSide = "white" | "black"
 export type TrainingSource = "tactics" | "mistakes"
@@ -3181,6 +3228,7 @@ export type UnsavedGameRecord = { id: string; document: string }
 export type UnsavedGameSkip = { id: string; reason: string }
 export type UpdateNotebookEntryInput = { id: string; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[] }
 export type UpdateTrainingMaterialInput = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
+export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
 export type WorkspaceChoice<D> = { status: "activated"; descriptor: D } | { status: "pending"; grant: FolderSwitchGrant; displayName: string; itemCount: number }
 export type WorkspaceEntry = { handle: FileWorkspaceHandle; kind: WorkspaceEntryKind; name: string; children: WorkspaceEntry[]; metadata: WorkspaceMetadata | null; readError: ErrorCategory | null; gameCount: number | null; lastModified: bigint }
 export type WorkspaceEntryKind = "file" | "directory"

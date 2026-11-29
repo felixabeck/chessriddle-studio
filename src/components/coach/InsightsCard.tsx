@@ -29,10 +29,11 @@ import {
 } from "@/utils/coach/insights";
 import { MISTAKE_KINDS } from "@/utils/gameReview";
 import type { ReviewTimeClass } from "@/utils/timeControl";
+import { CoachMeter } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 import { formatCoachMistakeKind } from "./coachPageState";
 import marks from "./InsightsCard.module.css";
-import { AccuracyTrendPlot, ChangeMark, Meter } from "./InsightsMarks";
+import { AccuracyTrendPlot, ChangeMark } from "./InsightsMarks";
 
 interface InsightsCardProps {
   filters: InsightsFilters;
@@ -232,7 +233,7 @@ function InsightsMetrics({
                     className={marks.measure}
                     data-measure={t("Coach.Insights.AccuracyHeading")}
                   >
-                    <Meter
+                    <CoachMeter
                       track
                       tone="accuracy"
                       fraction={accuracy === null ? null : accuracy / 100}
@@ -253,7 +254,7 @@ function InsightsMetrics({
                     className={marks.measure}
                     data-measure={t("Coach.Insights.MistakesPerGame")}
                   >
-                    <Meter
+                    <CoachMeter
                       tone="mistakes"
                       fraction={phaseMistakesScale > 0 ? mistakes / phaseMistakesScale : null}
                       soft={mostMistakesRow !== null && index !== mostMistakesRow}
@@ -298,7 +299,7 @@ function InsightsMetrics({
                     {formatCoachMistakeKind(t, kind)}
                   </th>
                   <td role="cell">
-                    <Meter
+                    <CoachMeter
                       tone="mistakes"
                       fraction={kindsScale > 0 ? rate / kindsScale : null}
                       value={formatRate(rate)}
@@ -321,10 +322,11 @@ function InsightsMetrics({
                   {formatCoachMistakeKind(t, "other")}
                 </th>
                 <td role="cell">
-                  <Meter
+                  <CoachMeter
                     tone="mistakes"
                     fraction={null}
                     value={formatRate(current.mistakesPerGameByKind.other)}
+                    valueClassName={marks.tfootValue}
                     change={
                       <ChangeMark
                         delta={deltaOf(
@@ -365,7 +367,7 @@ function InsightsMetrics({
               <ul className={marks.meterList} data-testid="coach-insights-time">
                 <li className={marks.meterItem}>
                   {t("Coach.Insights.TimeTroubleGamesShare")}
-                  <Meter
+                  <CoachMeter
                     track
                     tone="mistakes"
                     fraction={current.timeTroubleGamesShare}
@@ -384,7 +386,7 @@ function InsightsMetrics({
                 </li>
                 <li className={marks.meterItem}>
                   {t("Coach.Insights.TimeTroubleMistakesShare")}
-                  <Meter
+                  <CoachMeter
                     track
                     tone="mistakes"
                     fraction={current.timeTroubleMistakesShare}

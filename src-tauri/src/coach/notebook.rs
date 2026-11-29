@@ -156,6 +156,14 @@ pub(crate) const MAX_MATERIAL_KIND_CHARS: usize = 64;
 pub(crate) const MAX_MATERIAL_LOCATION_CHARS: usize = 500;
 /// Maximum UTF-8 byte length of a training material note (2 KiB, T1).
 pub(crate) const MAX_MATERIAL_NOTE_BYTES: usize = 2 * 1024;
+/// Maximum number of stored training session notes (T1).
+pub(crate) const MAX_TRAINING_SESSION_NOTES: usize = 20_000;
+/// Minimum duration in minutes for a training session note (T1).
+pub(crate) const MIN_SESSION_MINUTES: u32 = 1;
+/// Maximum duration in minutes for a training session note (24 hours, T1).
+pub(crate) const MAX_SESSION_MINUTES: u32 = 1_440;
+/// Maximum UTF-8 byte length of a training session note text (2 KiB, T1).
+pub(crate) const MAX_SESSION_TEXT_BYTES: usize = 2 * 1024;
 /// Maximum items returned in a single training list page (T1).
 pub(crate) const MAX_TRAINING_PAGE_LIMIT: u32 = 100;
 const MIN_CALENDAR_YEAR: i32 = 1970;
@@ -568,6 +576,81 @@ pub(crate) struct UpdateTrainingMaterialInput {
     pub(crate) note: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingSessionNote {
+    pub(crate) id: String,
+    pub(crate) date: String,
+    pub(crate) minutes: u32,
+    pub(crate) area_id: Option<String>,
+    pub(crate) area_name: Option<String>,
+    pub(crate) material_id: Option<String>,
+    pub(crate) material_title: Option<String>,
+    pub(crate) text: String,
+    pub(crate) created_at: f64,
+    pub(crate) updated_at: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingSessionNoteListQuery {
+    pub(crate) start_date: Option<String>,
+    pub(crate) end_date: Option<String>,
+    pub(crate) limit: u32,
+    pub(crate) offset: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingSessionNoteListResult {
+    pub(crate) notes: Vec<TrainingSessionNote>,
+    pub(crate) total: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CreateTrainingSessionNoteInput {
+    pub(crate) date: String,
+    pub(crate) minutes: u32,
+    pub(crate) area_id: Option<String>,
+    pub(crate) material_id: Option<String>,
+    pub(crate) text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UpdateTrainingSessionNoteInput {
+    pub(crate) id: String,
+    pub(crate) date: String,
+    pub(crate) minutes: u32,
+    pub(crate) area_id: Option<String>,
+    pub(crate) material_id: Option<String>,
+    pub(crate) text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingMinutesSummaryQuery {
+    pub(crate) start_date: String,
+    pub(crate) end_date: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingAreaMinutes {
+    pub(crate) area_id: String,
+    pub(crate) minutes: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingMinutesSummary {
+    pub(crate) by_area: Vec<TrainingAreaMinutes>,
+    pub(crate) without_area_minutes: u32,
+    pub(crate) total_minutes: u32,
+    pub(crate) session_count: u32,
+}
+
 struct OpenNotebook {
     connection: BoundConnection<Connection>,
     coach_dir: AuthorizedDir,
@@ -616,6 +699,7 @@ pub(crate) struct NotebookStore {
     max_entries: usize,
     max_game_notes: usize,
     max_materials: usize,
+    max_session_notes: usize,
     clock: ClockFn,
     local_clock: LocalDateTimeFn,
     #[cfg(test)]
@@ -636,6 +720,7 @@ impl NotebookStore {
             MAX_ENTRIES,
             MAX_GAME_NOTES,
             MAX_TRAINING_MATERIALS,
+            MAX_TRAINING_SESSION_NOTES,
             Arc::new(|| chrono::Utc::now().timestamp_millis()),
             Arc::new(|| Local::now().naive_local()),
         )
@@ -645,6 +730,7 @@ impl NotebookStore {
         max_entries: usize,
         max_game_notes: usize,
         max_materials: usize,
+        max_session_notes: usize,
         clock: ClockFn,
         local_clock: LocalDateTimeFn,
     ) -> Self {
@@ -653,6 +739,7 @@ impl NotebookStore {
             max_entries,
             max_game_notes,
             max_materials,
+            max_session_notes,
             clock,
             local_clock,
             #[cfg(test)]
@@ -695,6 +782,7 @@ impl NotebookStore {
         local_clock: LocalDateTimeFn,
     ) -> Arc<Self> {
         let notebook = Arc::new(Self::with_config(
+            max_entries,
             max_entries,
             max_entries,
             max_entries,
@@ -2396,7 +2484,7 @@ impl NotebookStore {
                 return Err(StoreOpError::Domain(NotebookError::Full));
             }
             if let Some(area_id) = &validated.area_id {
-                ensure_training_area_exists(&open.connection, area_id)?;
+                ensure_training_row_exists(&open.connection, TrainingRefTable::Areas, area_id)?;
             }
 
             maybe_run_daily_backup(open, today, cancel);
@@ -2446,7 +2534,7 @@ impl NotebookStore {
                 return Err(StoreOpError::Domain(NotebookError::NotFound));
             }
             if let Some(area_id) = &validated.area_id {
-                ensure_training_area_exists(&open.connection, area_id)?;
+                ensure_training_row_exists(&open.connection, TrainingRefTable::Areas, area_id)?;
             }
 
             maybe_run_daily_backup(open, today, cancel);
@@ -2526,6 +2614,278 @@ impl NotebookStore {
             tx.commit()?;
             Ok(())
         })
+        .await
+    }
+
+    pub(crate) async fn list_session_notes(
+        self: &Arc<Self>,
+        query: TrainingSessionNoteListQuery,
+    ) -> Result<TrainingSessionNoteListResult, NotebookError> {
+        if query.limit == 0 || query.limit > MAX_TRAINING_PAGE_LIMIT {
+            return Err(NotebookError::InvalidInput);
+        }
+        let start_date = match query.start_date.as_deref() {
+            None => None,
+            Some(raw) => Some(validate_calendar_date(raw)?),
+        };
+        let end_date = match query.end_date.as_deref() {
+            None => None,
+            Some(raw) => Some(validate_calendar_date(raw)?),
+        };
+        if let (Some(start), Some(end)) = (&start_date, &end_date) {
+            if start > end {
+                return Err(NotebookError::InvalidInput);
+            }
+        }
+        let limit = query.limit;
+        let offset = query.offset;
+
+        self.run_db("list_session_notes", move |open, _max_entries, cancel| {
+            let conn = &open.connection;
+            let total: u32 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM TrainingSessionNotes \
+                     WHERE (?1 IS NULL OR Date >= ?1) \
+                       AND (?2 IS NULL OR Date <= ?2)",
+                    params![start_date.as_deref(), end_date.as_deref()],
+                    |row| row.get::<_, i64>(0),
+                )?
+                .max(0) as u32;
+
+            let mut stmt = conn.prepare(
+                "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, \
+                        s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt \
+                 FROM TrainingSessionNotes s \
+                 LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
+                 LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
+                 WHERE (?1 IS NULL OR s.Date >= ?1) \
+                   AND (?2 IS NULL OR s.Date <= ?2) \
+                 ORDER BY s.Date DESC, s.CreatedAt DESC, s.Id ASC \
+                 LIMIT ?3 OFFSET ?4",
+            )?;
+            let rows = stmt.query_map(
+                params![
+                    start_date.as_deref(),
+                    end_date.as_deref(),
+                    i64::from(limit),
+                    i64::from(offset),
+                ],
+                row_to_session_note,
+            )?;
+            let mut notes = Vec::new();
+            for row in rows {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                notes.push(row?);
+            }
+
+            Ok(TrainingSessionNoteListResult { notes, total })
+        })
+        .await
+    }
+
+    pub(crate) async fn create_session_note(
+        self: &Arc<Self>,
+        input: CreateTrainingSessionNoteInput,
+    ) -> Result<TrainingSessionNote, NotebookError> {
+        let validated = validate_session_note_fields(
+            &input.date,
+            input.minutes,
+            &input.area_id,
+            &input.material_id,
+            &input.text,
+        )?;
+        let id = Uuid::new_v4().to_string();
+        let now = self.now_ms();
+        let today = self.local_now().date();
+        let max_session_notes = self.max_session_notes;
+
+        self.run_db("create_session_note", move |open, _max_entries, cancel| {
+            let count: i64 = open.connection.query_row(
+                "SELECT COUNT(*) FROM TrainingSessionNotes",
+                [],
+                |row| row.get(0),
+            )?;
+            if count >= max_session_notes as i64 {
+                return Err(StoreOpError::Domain(NotebookError::Full));
+            }
+            if let Some(area_id) = &validated.area_id {
+                ensure_training_row_exists(&open.connection, TrainingRefTable::Areas, area_id)?;
+            }
+            if let Some(material_id) = &validated.material_id {
+                ensure_training_row_exists(
+                    &open.connection,
+                    TrainingRefTable::Materials,
+                    material_id,
+                )?;
+            }
+
+            maybe_run_daily_backup(open, today, cancel);
+
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute(
+                "INSERT INTO TrainingSessionNotes ( \
+                    Id, Date, Minutes, AreaId, MaterialId, Text, CreatedAt, UpdatedAt \
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    &id,
+                    &validated.date,
+                    i64::from(validated.minutes),
+                    validated.area_id.as_deref(),
+                    validated.material_id.as_deref(),
+                    &validated.text,
+                    now,
+                    now,
+                ],
+            )?;
+            let note = fetch_session_note_by_id(&tx, &id)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            tx.commit()?;
+            Ok(note)
+        })
+        .await
+    }
+
+    pub(crate) async fn update_session_note(
+        self: &Arc<Self>,
+        input: UpdateTrainingSessionNoteInput,
+    ) -> Result<TrainingSessionNote, NotebookError> {
+        validate_id(&input.id)?;
+        let validated = validate_session_note_fields(
+            &input.date,
+            input.minutes,
+            &input.area_id,
+            &input.material_id,
+            &input.text,
+        )?;
+        let id = input.id;
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db("update_session_note", move |open, _max_entries, cancel| {
+            if fetch_session_note_by_id(&open.connection, &id)?.is_none() {
+                return Err(StoreOpError::Domain(NotebookError::NotFound));
+            }
+            if let Some(area_id) = &validated.area_id {
+                ensure_training_row_exists(&open.connection, TrainingRefTable::Areas, area_id)?;
+            }
+            if let Some(material_id) = &validated.material_id {
+                ensure_training_row_exists(
+                    &open.connection,
+                    TrainingRefTable::Materials,
+                    material_id,
+                )?;
+            }
+
+            maybe_run_daily_backup(open, today, cancel);
+
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute(
+                "UPDATE TrainingSessionNotes \
+                 SET Date = ?1, Minutes = ?2, AreaId = ?3, MaterialId = ?4, Text = ?5, UpdatedAt = ?6 \
+                 WHERE Id = ?7",
+                params![
+                    &validated.date,
+                    i64::from(validated.minutes),
+                    validated.area_id.as_deref(),
+                    validated.material_id.as_deref(),
+                    &validated.text,
+                    now,
+                    &id,
+                ],
+            )?;
+            let note = fetch_session_note_by_id(&tx, &id)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            tx.commit()?;
+            Ok(note)
+        })
+        .await
+    }
+
+    pub(crate) async fn delete_session_note(
+        self: &Arc<Self>,
+        id: String,
+    ) -> Result<(), NotebookError> {
+        validate_id(&id)?;
+        let today = self.local_now().date();
+
+        self.run_db("delete_session_note", move |open, _max_entries, cancel| {
+            if fetch_session_note_by_id(&open.connection, &id)?.is_none() {
+                return Err(StoreOpError::Domain(NotebookError::NotFound));
+            }
+
+            maybe_run_daily_backup(open, today, cancel);
+
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute("DELETE FROM TrainingSessionNotes WHERE Id = ?1", [&id])?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub(crate) async fn training_minutes_summary(
+        self: &Arc<Self>,
+        query: TrainingMinutesSummaryQuery,
+    ) -> Result<TrainingMinutesSummary, NotebookError> {
+        let start_date = validate_calendar_date(&query.start_date)?;
+        let end_date = validate_calendar_date(&query.end_date)?;
+        if start_date > end_date {
+            return Err(NotebookError::InvalidInput);
+        }
+
+        self.run_db(
+            "training_minutes_summary",
+            move |open, _max_entries, cancel| {
+                let conn = &open.connection;
+                let (total_minutes, session_count): (i64, i64) = conn.query_row(
+                    "SELECT COALESCE(SUM(Minutes), 0), COUNT(*) \
+                     FROM TrainingSessionNotes \
+                     WHERE Date >= ?1 AND Date <= ?2",
+                    params![&start_date, &end_date],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+
+                let without_area_minutes: i64 = conn.query_row(
+                    "SELECT COALESCE(SUM(Minutes), 0) \
+                     FROM TrainingSessionNotes \
+                     WHERE Date >= ?1 AND Date <= ?2 AND AreaId IS NULL",
+                    params![&start_date, &end_date],
+                    |row| row.get(0),
+                )?;
+
+                let mut stmt = conn.prepare(
+                    "SELECT AreaId, COALESCE(SUM(Minutes), 0) \
+                     FROM TrainingSessionNotes \
+                     WHERE Date >= ?1 AND Date <= ?2 AND AreaId IS NOT NULL \
+                     GROUP BY AreaId \
+                     ORDER BY AreaId ASC",
+                )?;
+                let rows = stmt.query_map(params![&start_date, &end_date], |row| {
+                    let minutes: i64 = row.get(1)?;
+                    Ok(TrainingAreaMinutes {
+                        area_id: row.get(0)?,
+                        minutes: u32::try_from(minutes.max(0)).unwrap_or(u32::MAX),
+                    })
+                })?;
+                let mut by_area = Vec::new();
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    by_area.push(row?);
+                }
+
+                Ok(TrainingMinutesSummary {
+                    by_area,
+                    without_area_minutes: u32::try_from(without_area_minutes.max(0))
+                        .unwrap_or(u32::MAX),
+                    total_minutes: u32::try_from(total_minutes.max(0)).unwrap_or(u32::MAX),
+                    session_count: u32::try_from(session_count.max(0)).unwrap_or(u32::MAX),
+                })
+            },
+        )
         .await
     }
 }
@@ -4812,11 +5172,9 @@ pub(crate) async fn notebook_principle_counts(
 }
 
 // ---------------------------------------------------------------------------
-// Training plan and materials helpers and commands (T1–T3)
+// Training plan, materials and session notes helpers and commands (T1–T4)
 // ---------------------------------------------------------------------------
 
-// Used by session notes (phase 2) and reviews (phase 3); tested in phase 1 per T1/T8.
-#[allow(dead_code)]
 fn validate_calendar_date(raw: &str) -> Result<String, NotebookError> {
     let bytes = raw.as_bytes();
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
@@ -4935,6 +5293,16 @@ struct ValidatedMaterialFields {
     note: String,
 }
 
+fn validate_optional_id(raw: &Option<String>) -> Result<Option<String>, NotebookError> {
+    match raw.as_deref() {
+        None | Some("") => Ok(None),
+        Some(value) => {
+            validate_id(value)?;
+            Ok(Some(value.to_owned()))
+        }
+    }
+}
+
 fn validate_material_fields(
     title: &str,
     kind: &Option<String>,
@@ -4944,13 +5312,7 @@ fn validate_material_fields(
 ) -> Result<ValidatedMaterialFields, NotebookError> {
     let title = validate_required_short(title, MAX_MATERIAL_TITLE_CHARS)?;
     let kind = validate_optional_short(kind, MAX_MATERIAL_KIND_CHARS)?;
-    let area_id = match area_id.as_deref() {
-        None | Some("") => None,
-        Some(raw) => {
-            validate_id(raw)?;
-            Some(raw.to_owned())
-        }
-    };
+    let area_id = validate_optional_id(area_id)?;
     let location = validate_optional_short(location, MAX_MATERIAL_LOCATION_CHARS)?;
     validate_bounded_text(note, MAX_MATERIAL_NOTE_BYTES)?;
     Ok(ValidatedMaterialFields {
@@ -5057,15 +5419,22 @@ fn fetch_training_plan(
     }))
 }
 
-fn ensure_training_area_exists(
+#[derive(Clone, Copy)]
+enum TrainingRefTable {
+    Areas,
+    Materials,
+}
+
+fn ensure_training_row_exists(
     conn: &Connection,
-    area_id: &str,
+    table: TrainingRefTable,
+    id: &str,
 ) -> Result<(), StoreOpError<NotebookError>> {
-    let exists: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM TrainingAreas WHERE Id = ?1",
-        [area_id],
-        |row| row.get(0),
-    )?;
+    let sql = match table {
+        TrainingRefTable::Areas => "SELECT COUNT(*) FROM TrainingAreas WHERE Id = ?1",
+        TrainingRefTable::Materials => "SELECT COUNT(*) FROM TrainingMaterials WHERE Id = ?1",
+    };
+    let exists: i64 = conn.query_row(sql, [id], |row| row.get(0))?;
     if exists == 0 {
         return Err(StoreOpError::Domain(NotebookError::InvalidInput));
     }
@@ -5095,6 +5464,72 @@ fn fetch_material_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<
          FROM TrainingMaterials WHERE Id = ?1",
         [id],
         row_to_material,
+    )
+    .optional()
+}
+
+struct ValidatedSessionNoteFields {
+    date: String,
+    minutes: u32,
+    area_id: Option<String>,
+    material_id: Option<String>,
+    text: String,
+}
+
+fn validate_session_note_fields(
+    date: &str,
+    minutes: u32,
+    area_id: &Option<String>,
+    material_id: &Option<String>,
+    text: &str,
+) -> Result<ValidatedSessionNoteFields, NotebookError> {
+    let date = validate_calendar_date(date)?;
+    if !(MIN_SESSION_MINUTES..=MAX_SESSION_MINUTES).contains(&minutes) {
+        return Err(NotebookError::InvalidInput);
+    }
+    let area_id = validate_optional_id(area_id)?;
+    let material_id = validate_optional_id(material_id)?;
+    validate_bounded_text(text, MAX_SESSION_TEXT_BYTES)?;
+    Ok(ValidatedSessionNoteFields {
+        date,
+        minutes,
+        area_id,
+        material_id,
+        text: text.to_owned(),
+    })
+}
+
+fn row_to_session_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingSessionNote> {
+    let minutes: i64 = row.get(2)?;
+    let created_at: i64 = row.get(8)?;
+    let updated_at: i64 = row.get(9)?;
+    Ok(TrainingSessionNote {
+        id: row.get(0)?,
+        date: row.get(1)?,
+        minutes: u32::try_from(minutes.max(0)).unwrap_or(u32::MAX),
+        area_id: row.get(3)?,
+        area_name: row.get(4)?,
+        material_id: row.get(5)?,
+        material_title: row.get(6)?,
+        text: row.get(7)?,
+        created_at: created_at as f64,
+        updated_at: updated_at as f64,
+    })
+}
+
+fn fetch_session_note_by_id(
+    conn: &Connection,
+    id: &str,
+) -> rusqlite::Result<Option<TrainingSessionNote>> {
+    conn.query_row(
+        "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, \
+                s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt \
+         FROM TrainingSessionNotes s \
+         LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
+         LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
+         WHERE s.Id = ?1",
+        [id],
+        row_to_session_note,
     )
     .optional()
 }
@@ -5168,6 +5603,51 @@ pub(crate) async fn notebook_delete_material(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
     state.notebook.delete_material(id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_list_session_notes(
+    query: TrainingSessionNoteListQuery,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingSessionNoteListResult, NotebookError> {
+    state.notebook.list_session_notes(query).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_create_session_note(
+    input: CreateTrainingSessionNoteInput,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingSessionNote, NotebookError> {
+    state.notebook.create_session_note(input).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_update_session_note(
+    input: UpdateTrainingSessionNoteInput,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingSessionNote, NotebookError> {
+    state.notebook.update_session_note(input).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_delete_session_note(
+    id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), NotebookError> {
+    state.notebook.delete_session_note(id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_training_minutes_summary(
+    query: TrainingMinutesSummaryQuery,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingMinutesSummary, NotebookError> {
+    state.notebook.training_minutes_summary(query).await
 }
 
 #[cfg(test)]
@@ -9284,6 +9764,385 @@ mod tests {
                     area_id: Some("missing-area".into()),
                     location: None,
                     note: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+    }
+
+    #[tokio::test]
+    async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 4);
+
+        let plan = store
+            .save_training_plan(SaveTrainingPlanInput {
+                goal: String::new(),
+                note: String::new(),
+                first_weekday: 1,
+                areas: vec![
+                    SaveTrainingAreaInput {
+                        id: None,
+                        name: "Tactics".into(),
+                        weekly_target_minutes: Some(90),
+                    },
+                    SaveTrainingAreaInput {
+                        id: None,
+                        name: "Endgames".into(),
+                        weekly_target_minutes: Some(60),
+                    },
+                ],
+                weekly_questions: vec![],
+                monthly_questions: vec![],
+            })
+            .await
+            .unwrap();
+        let tactics_id = plan.areas[0].id.clone();
+        let endgames_id = plan.areas[1].id.clone();
+
+        let mat = store
+            .create_material(CreateTrainingMaterialInput {
+                title: "Woodpecker".into(),
+                kind: Some("Book".into()),
+                area_id: Some(tactics_id.clone()),
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+
+        // Create 4 session notes across dates (fills max_session_notes = 4).
+        let n1 = store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-11-24".into(),
+                minutes: 45,
+                area_id: Some(tactics_id.clone()),
+                material_id: Some(mat.id.clone()),
+                text: "Cycle 1 set A".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(n1.area_name.as_deref(), Some("Tactics"));
+        assert_eq!(n1.material_title.as_deref(), Some("Woodpecker"));
+
+        let n2 = store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-11-26".into(),
+                minutes: 30,
+                area_id: Some(endgames_id.clone()),
+                material_id: None,
+                text: "Lucena drill".into(),
+            })
+            .await
+            .unwrap();
+
+        // Same date as n2, newer CreatedAt -> sorts before n2.
+        let n3 = store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-11-26".into(),
+                minutes: 25,
+                area_id: None,
+                material_id: None,
+                text: "Casual blitz review".into(),
+            })
+            .await
+            .unwrap();
+
+        // Outside the week 2026-11-23..2026-11-29.
+        let n4 = store
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-11-22".into(),
+                minutes: 60,
+                area_id: Some(tactics_id.clone()),
+                material_id: None,
+                text: "Earlier week".into(),
+            })
+            .await
+            .unwrap();
+
+        // Capacity limit reached -> Full.
+        assert_eq!(
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: "2026-11-27".into(),
+                    minutes: 15,
+                    area_id: None,
+                    material_id: None,
+                    text: String::new(),
+                })
+                .await,
+            Err(NotebookError::Full)
+        );
+
+        // Paging and newest-first order without date filter.
+        let page1 = store
+            .list_session_notes(TrainingSessionNoteListQuery {
+                start_date: None,
+                end_date: None,
+                limit: 2,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(page1.total, 4);
+        assert_eq!(
+            page1
+                .notes
+                .iter()
+                .map(|n| n.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![n3.id.as_str(), n2.id.as_str()]
+        );
+
+        let page2 = store
+            .list_session_notes(TrainingSessionNoteListQuery {
+                start_date: None,
+                end_date: None,
+                limit: 2,
+                offset: 2,
+            })
+            .await
+            .unwrap();
+        assert_eq!(page2.total, 4);
+        assert_eq!(
+            page2
+                .notes
+                .iter()
+                .map(|n| n.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![n1.id.as_str(), n4.id.as_str()]
+        );
+
+        // Date-range filtered list.
+        let week_list = store
+            .list_session_notes(TrainingSessionNoteListQuery {
+                start_date: Some("2026-11-23".into()),
+                end_date: Some("2026-11-29".into()),
+                limit: MAX_TRAINING_PAGE_LIMIT,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(week_list.total, 3);
+        assert_eq!(
+            week_list
+                .notes
+                .iter()
+                .map(|n| n.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![n3.id.as_str(), n2.id.as_str(), n1.id.as_str()]
+        );
+
+        // Minutes summary for the week (excludes n4 on 2026-11-22).
+        let summary = store
+            .training_minutes_summary(TrainingMinutesSummaryQuery {
+                start_date: "2026-11-23".into(),
+                end_date: "2026-11-29".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary.total_minutes, 100);
+        assert_eq!(summary.without_area_minutes, 25);
+        assert_eq!(summary.session_count, 3);
+        assert_eq!(summary.by_area.len(), 2);
+        let tactics_sum = summary
+            .by_area
+            .iter()
+            .find(|a| a.area_id == tactics_id)
+            .map(|a| a.minutes);
+        let endgames_sum = summary
+            .by_area
+            .iter()
+            .find(|a| a.area_id == endgames_id)
+            .map(|a| a.minutes);
+        assert_eq!(tactics_sum, Some(45));
+        assert_eq!(endgames_sum, Some(30));
+
+        // Empty range returns zeros.
+        let empty_summary = store
+            .training_minutes_summary(TrainingMinutesSummaryQuery {
+                start_date: "2026-12-01".into(),
+                end_date: "2026-12-07".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(empty_summary.total_minutes, 0);
+        assert_eq!(empty_summary.without_area_minutes, 0);
+        assert_eq!(empty_summary.session_count, 0);
+        assert!(empty_summary.by_area.is_empty());
+
+        // Update n2 -> move to tactics, change minutes and text.
+        let updated = store
+            .update_session_note(UpdateTrainingSessionNoteInput {
+                id: n2.id.clone(),
+                date: "2026-11-25".into(),
+                minutes: 50,
+                area_id: Some(tactics_id.clone()),
+                material_id: None,
+                text: "Updated note".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(updated.date, "2026-11-25");
+        assert_eq!(updated.minutes, 50);
+        assert_eq!(updated.area_id.as_deref(), Some(tactics_id.as_str()));
+        assert_eq!(updated.text, "Updated note");
+
+        let summary_after_update = store
+            .training_minutes_summary(TrainingMinutesSummaryQuery {
+                start_date: "2026-11-23".into(),
+                end_date: "2026-11-29".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary_after_update.total_minutes, 120);
+        assert_eq!(summary_after_update.by_area.len(), 1);
+        assert_eq!(summary_after_update.by_area[0].area_id, tactics_id);
+        assert_eq!(summary_after_update.by_area[0].minutes, 95);
+
+        // Delete n4 and verify NotFound on second delete and update.
+        store.delete_session_note(n4.id.clone()).await.unwrap();
+        assert_eq!(
+            store.delete_session_note(n4.id.clone()).await,
+            Err(NotebookError::NotFound)
+        );
+        assert_eq!(
+            store
+                .update_session_note(UpdateTrainingSessionNoteInput {
+                    id: n4.id,
+                    date: "2026-11-25".into(),
+                    minutes: 10,
+                    area_id: None,
+                    material_id: None,
+                    text: String::new(),
+                })
+                .await,
+            Err(NotebookError::NotFound)
+        );
+
+        // Validation refusals: bounds, dates, unknown ids, bad page limits, inverted ranges.
+        assert_eq!(
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: "2026-02-29".into(),
+                    minutes: 30,
+                    area_id: None,
+                    material_id: None,
+                    text: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: "2026-11-27".into(),
+                    minutes: 0,
+                    area_id: None,
+                    material_id: None,
+                    text: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: "2026-11-27".into(),
+                    minutes: MAX_SESSION_MINUTES + 1,
+                    area_id: None,
+                    material_id: None,
+                    text: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: "2026-11-27".into(),
+                    minutes: 15,
+                    area_id: None,
+                    material_id: None,
+                    text: "x".repeat(MAX_SESSION_TEXT_BYTES + 1),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: "2026-11-27".into(),
+                    minutes: 15,
+                    area_id: None,
+                    material_id: None,
+                    text: "bad\0text".into(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: "2026-11-27".into(),
+                    minutes: 15,
+                    area_id: Some("missing-area".into()),
+                    material_id: None,
+                    text: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: "2026-11-27".into(),
+                    minutes: 15,
+                    area_id: None,
+                    material_id: Some("missing-material".into()),
+                    text: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .list_session_notes(TrainingSessionNoteListQuery {
+                    start_date: None,
+                    end_date: None,
+                    limit: 0,
+                    offset: 0,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .list_session_notes(TrainingSessionNoteListQuery {
+                    start_date: None,
+                    end_date: None,
+                    limit: MAX_TRAINING_PAGE_LIMIT + 1,
+                    offset: 0,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .list_session_notes(TrainingSessionNoteListQuery {
+                    start_date: Some("2026-11-29".into()),
+                    end_date: Some("2026-11-23".into()),
+                    limit: 10,
+                    offset: 0,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .training_minutes_summary(TrainingMinutesSummaryQuery {
+                    start_date: "2026-11-29".into(),
+                    end_date: "2026-11-23".into(),
                 })
                 .await,
             Err(NotebookError::InvalidInput)

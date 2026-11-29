@@ -8,7 +8,6 @@ import {
   type AccuracyTrendPoint,
   computeAccuracyScale,
 } from "@/utils/coach/insights";
-import { type CoachMarkTone, ProportionBar } from "./CoachMarks";
 import { formatCalendarDate, formatCalendarDateRange } from "./coachPageState";
 import classes from "./InsightsCard.module.css";
 
@@ -75,46 +74,6 @@ export function ChangeMark({
       <span aria-hidden="true">{amount}</span>
       <VisuallyHidden>{spoken}</VisuallyHidden>
     </span>
-  );
-}
-
-/**
- * One measure as a bar with its value and change beside it. The bar repeats the value shown in
- * text, so it is hidden from assistive technology.
- */
-export function Meter({
-  fraction,
-  tone,
-  soft = false,
-  track = false,
-  reference = null,
-  value,
-  change,
-}: {
-  /** Bar length as a share (0..1) of the available width; `null` draws no bar. */
-  fraction: number | null;
-  tone: CoachMarkTone;
-  /** De-emphasised fill, used for every row except the one a block points at. */
-  soft?: boolean;
-  /** Draws the full scale behind the bar; for bounded measures such as percentages. */
-  track?: boolean;
-  /** Position (0..1) of a reference tick on the scale. */
-  reference?: number | null;
-  value: string;
-  change?: ReactNode;
-}) {
-  return (
-    <div className={classes.meter}>
-      <ProportionBar
-        fraction={fraction}
-        tone={tone}
-        soft={soft}
-        track={track}
-        reference={reference}
-      />
-      <span className={classes.value}>{value}</span>
-      <span className={classes.changeSlot}>{change}</span>
-    </div>
   );
 }
 
