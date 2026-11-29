@@ -853,4 +853,37 @@ describe("BoardControls", () => {
     expect(menuItem("Board.Layout.SaveAs")).toBeNull();
     expect(menuItem("Board.Layout.Manage")).toBeNull();
   });
+
+  test("Game note menu item is disabled without mainline moves, enabled with moves, and absent on play boards", async () => {
+    const onOpenGameNote = vi.fn();
+
+    // Analysis board with no moves: present and disabled
+    await renderControls({ onOpenGameNote });
+    await openMoreMenu();
+    const disabledItem = menuItem("Board.Action.GameNote") as HTMLButtonElement | null;
+    expect(disabledItem).not.toBeNull();
+    expect(disabledItem!.disabled || disabledItem!.getAttribute("data-disabled") === "true").toBe(
+      true,
+    );
+
+    // Close menu, play a mainline move, reopen: enabled and fires callback
+    await act(async () => moreButton()!.click());
+    await act(async () => {
+      treeStore.getState().makeMove({ payload: "e4" });
+    });
+    await openMoreMenu();
+    const enabledItem = menuItem("Board.Action.GameNote") as HTMLButtonElement | null;
+    expect(enabledItem).not.toBeNull();
+    expect(enabledItem!.disabled).toBe(false);
+    await act(async () => enabledItem!.click());
+    expect(onOpenGameNote).toHaveBeenCalledOnce();
+
+    // Play board: no Game note item
+    await act(async () => {
+      jotaiStore.set(tabsAtom, [{ ...tab, type: "play" }], tabId);
+    });
+    await renderControls({ onOpenGameNote, disableVariations: true, allowEditing: false });
+    await openMoreMenu();
+    expect(menuItem("Board.Action.GameNote")).toBeNull();
+  });
 });

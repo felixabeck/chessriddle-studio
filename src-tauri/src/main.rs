@@ -1900,7 +1900,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_export_markdown,
             coach::notebook::notebook_damaged_status,
             coach::notebook::notebook_restore_backup,
-            coach::notebook::notebook_start_empty
+            coach::notebook::notebook_start_empty,
+            coach::notebook::notebook_list_mistake_categories,
+            coach::notebook::notebook_create_mistake_category,
+            coach::notebook::notebook_rename_mistake_category,
+            coach::notebook::notebook_reorder_mistake_categories,
+            coach::notebook::notebook_delete_mistake_category,
+            coach::notebook::notebook_get_game_note,
+            coach::notebook::notebook_save_game_note,
+            coach::notebook::notebook_delete_game_note
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -6540,6 +6548,38 @@ mod blocking_offload_scans {
             (
                 "notebook_start_empty",
                 "quarantines a damaged notebook and starts an empty one inside app-owned Coach root only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_list_mistake_categories",
+                "lists and once-seeds mistake categories in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_create_mistake_category",
+                "creates a mistake category in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_rename_mistake_category",
+                "renames a mistake category in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_reorder_mistake_categories",
+                "reorders mistake categories in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_delete_mistake_category",
+                "deletes a mistake category and clears takeaway links in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_get_game_note",
+                "reads a game note in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_save_game_note",
+                "creates or updates a game note in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_delete_game_note",
+                "deletes a game note in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (

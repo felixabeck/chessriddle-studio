@@ -1,0 +1,1044 @@
+import { MantineProvider } from "@mantine/core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { GameNote, MistakeCategory, NotebookEntry, NotebookListResult } from "@/bindings";
+import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { NotebookCommandError } from "@/platform/coach";
+import { createTreeStore } from "@/state/store/tree";
+import { installMatchMediaStub } from "@/tests/matchMedia";
+import * as notebookUtils from "@/utils/coach/notebook";
+import {
+  buildLessonAnalysisTree,
+  GAME_NOTE_MAX_CONCLUSION_BYTES,
+  type GameNoteBoardSnapshot,
+} from "@/utils/coach/notebook";
+
+const mocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  notebookListEntries: vi.fn(),
+  notebookListMistakeCategories: vi.fn(),
+  notebookCreateMistakeCategory: vi.fn(),
+  notebookRenameMistakeCategory: vi.fn(),
+  notebookReorderMistakeCategories: vi.fn(),
+  notebookDeleteMistakeCategory: vi.fn(),
+  notebookGetGameNote: vi.fn(),
+  notebookSaveGameNote: vi.fn(),
+  notebookDeleteGameNote: vi.fn(),
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  createFileRoute: () => () => ({}),
+  useNavigate: () => mocks.navigate,
+}));
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `${key}:${JSON.stringify(params)}` : key,
+    i18n: { language: "en-US" },
+  }),
+}));
+
+vi.mock("@/platform/tauri", () => ({
+  tauri: {
+    notebookListEntries: mocks.notebookListEntries,
+    notebookListMistakeCategories: mocks.notebookListMistakeCategories,
+    notebookCreateMistakeCategory: mocks.notebookCreateMistakeCategory,
+    notebookRenameMistakeCategory: mocks.notebookRenameMistakeCategory,
+    notebookReorderMistakeCategories: mocks.notebookReorderMistakeCategories,
+    notebookDeleteMistakeCategory: mocks.notebookDeleteMistakeCategory,
+    notebookGetGameNote: mocks.notebookGetGameNote,
+    notebookSaveGameNote: mocks.notebookSaveGameNote,
+    notebookDeleteGameNote: mocks.notebookDeleteGameNote,
+  },
+}));
+
+const { GameNoteDialog } = await import("./GameNoteDialog");
+const { MistakeCategoriesDialog } = await import("./MistakeCategoriesDialog");
+const { default: GameNoteModal } = await import("@/components/boards/GameNoteModal");
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+installMatchMediaStub();
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function flushMicrotasks() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto =
+    el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  setter?.call(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const KEY_1 = "a".repeat(64);
+
+const SAMPLE_SNAPSHOT: GameNoteBoardSnapshot = {
+  analysisKey: KEY_1,
+  white: "Carlsen",
+  black: "Caruana",
+  date: "2026.11.28",
+  dateKey: "20261128",
+  result: "1-0",
+  event: "Match",
+  mainlinePlies: 2,
+  startFen: START_FEN,
+  orientation: "white",
+  mainlineSan: ["e4", "e5"],
+  mainlineMoves: [
+    { movesBefore: 0, positionFen: START_FEN, moveSan: "e4", moveLabel: "1. e4" },
+    {
+      movesBefore: 1,
+      positionFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      moveSan: "e5",
+      moveLabel: "1... e5",
+    },
+  ],
+};
+
+const SAMPLE_CATEGORIES: MistakeCategory[] = [
+  { id: "c1", name: "Own candidate move missed", sortOrder: 0 },
+  { id: "c2", name: "Calculation error", sortOrder: 1 },
+];
+
+const FOCUSED_PRINCIPLE: NotebookEntry = {
+  id: "p-focus-1",
+  kind: "principle",
+  title: "Check forcing moves",
+  body: "",
+  group: null,
+  source: null,
+  inFocus: true,
+  archived: false,
+  positionFen: null,
+  orientation: null,
+  lineSan: [],
+  createdAt: 1000,
+  updatedAt: 1000,
+};
+
+function principlesList(entries: NotebookEntry[] = [FOCUSED_PRINCIPLE]): NotebookListResult {
+  return {
+    entries,
+    total: entries.length,
+    counts: { principles: entries.length, lessons: 0, notes: 0 },
+    focusCount: entries.filter((e) => e.inFocus).length,
+    groups: [],
+    latestBackupDate: null,
+  };
+}
+
+function makeExistingNote(overrides: Partial<GameNote> = {}): GameNote {
+  return {
+    analysisKey: KEY_1,
+    white: "Carlsen",
+    black: "Caruana",
+    date: "2026.11.28",
+    dateKey: "20261128",
+    result: "1-0",
+    event: "Match",
+    mainlinePlies: 2,
+    startFen: START_FEN,
+    orientation: "white",
+    mainlineSan: ["e4", "e5"],
+    conclusion: "Existing conclusion",
+    principleMarks: [{ principleId: "p-old", principleTitle: "Archived principle", kept: false }],
+    takeaways: [
+      {
+        id: "tk-1",
+        movesBefore: 0,
+        positionFen: START_FEN,
+        moveSan: "e4",
+        moveLabel: "1. e4",
+        categoryId: "c1",
+        text: "Opening note",
+      },
+    ],
+    createdAt: 1000,
+    updatedAt: 2000,
+    ...overrides,
+  };
+}
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+
+  mocks.notebookGetGameNote.mockResolvedValue(null);
+  mocks.notebookListMistakeCategories.mockResolvedValue(SAMPLE_CATEGORIES);
+  mocks.notebookListEntries.mockResolvedValue(principlesList());
+});
+
+afterEach(async () => {
+  await act(async () => {
+    root.unmount();
+  });
+  container.remove();
+  document.body.innerHTML = "";
+});
+
+describe("GameNoteDialog", () => {
+  test("failed load (including category seeding failure) shows retry and no save", async () => {
+    mocks.notebookListMistakeCategories.mockRejectedValueOnce(new NotebookCommandError("storage"));
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    expect(document.querySelector('[data-testid="game-note-load-error"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="game-note-retry"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="game-note-save"]')).toBeNull();
+
+    // Sends the four translated default category keys
+    expect(mocks.notebookListMistakeCategories).toHaveBeenCalledWith([
+      "Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed",
+      "Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed",
+      "Coach.Notebook.GameNote.DefaultCategory.CalculationError",
+      "Coach.Notebook.GameNote.DefaultCategory.EvaluationError",
+    ]);
+
+    // Retry succeeds
+    const retryBtn = document.querySelector<HTMLButtonElement>('[data-testid="game-note-retry"]')!;
+    await act(async () => {
+      retryBtn.click();
+    });
+    await flushMicrotasks();
+    expect(document.querySelector('[data-testid="game-note-save"]')).not.toBeNull();
+  });
+
+  test.each(["damaged", "tooNew"] as const)(
+    "%s state shows named error without retry and links to Notebook",
+    async (code) => {
+      mocks.notebookGetGameNote.mockRejectedValueOnce(new NotebookCommandError(code));
+      const onClose = vi.fn();
+
+      await act(async () => {
+        root.render(
+          <MantineProvider>
+            <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={onClose} />
+          </MantineProvider>,
+        );
+      });
+      await flushMicrotasks();
+
+      expect(document.querySelector('[data-testid="game-note-load-error"]')).not.toBeNull();
+      expect(document.querySelector('[data-testid="game-note-retry"]')).toBeNull();
+      const link = document.querySelector<HTMLButtonElement>(
+        '[data-testid="game-note-open-notebook-link"]',
+      )!;
+      expect(link).not.toBeNull();
+      await act(async () => {
+        link.click();
+      });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(mocks.navigate).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test("ignores a late answer from an earlier open", async () => {
+    const first = deferred<GameNote | null>();
+    const second = deferred<GameNote | null>();
+    mocks.notebookGetGameNote
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+
+    // Close and reopen before first resolves
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened={false} snapshot={SAMPLE_SNAPSHOT} onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+
+    second.resolve(makeExistingNote({ conclusion: "Second open" }));
+    await flushMicrotasks();
+    expect(
+      document.querySelector<HTMLTextAreaElement>('[data-testid="game-note-conclusion"]')?.value,
+    ).toBe("Second open");
+
+    first.resolve(makeExistingNote({ conclusion: "Stale first open" }));
+    await flushMicrotasks();
+    expect(
+      document.querySelector<HTMLTextAreaElement>('[data-testid="game-note-conclusion"]')?.value,
+    ).toBe("Second open");
+  });
+
+  test("shows different-game hint, non-focused marked principle, field validation, saving disabled state, and failed save keeps text", async () => {
+    mocks.notebookGetGameNote.mockResolvedValueOnce(
+      makeExistingNote({ white: "Other White", date: "2025.01.01" }),
+    );
+    const saveGate = deferred<GameNote>();
+    mocks.notebookSaveGameNote.mockReturnValueOnce(saveGate.promise);
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={onClose} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    // Different-game hint shown
+    expect(document.querySelector('[data-testid="game-note-different-game-hint"]')).not.toBeNull();
+    // Both focused principle and previously marked non-focused principle are rendered
+    expect(document.querySelector('[data-testid="game-note-principle-p-focus-1"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="game-note-principle-p-old"]')).not.toBeNull();
+
+    // Oversized conclusion refused beside field without calling IPC
+    const conclusionEl = document.querySelector<HTMLTextAreaElement>(
+      '[data-testid="game-note-conclusion"]',
+    )!;
+    await act(async () => {
+      setInputValue(conclusionEl, "x".repeat(GAME_NOTE_MAX_CONCLUSION_BYTES + 1));
+    });
+    const saveBtn = document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!;
+    await act(async () => {
+      saveBtn.click();
+    });
+    expect(mocks.notebookSaveGameNote).not.toHaveBeenCalled();
+    expect(conclusionEl.closest(".mantine-Textarea-root")?.textContent).toContain(
+      "Coach.Notebook.GameNote.Validation.ConclusionTooLarge",
+    );
+
+    // Valid edit triggers save; controls disabled while saving
+    await act(async () => {
+      setInputValue(conclusionEl, "Keep this text on error");
+    });
+    await act(async () => {
+      saveBtn.click();
+    });
+    expect(mocks.notebookSaveGameNote).toHaveBeenCalledTimes(1);
+    expect(conclusionEl.disabled).toBe(true);
+
+    // Failed save shows error and keeps text open
+    saveGate.reject(new NotebookCommandError("storage"));
+    await flushMicrotasks();
+    expect(document.querySelector('[data-testid="game-note-submit-error"]')).not.toBeNull();
+    expect(conclusionEl.value).toBe("Keep this text on error");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("emptying an existing note asks before deleting and failed delete keeps dialog", async () => {
+    mocks.notebookGetGameNote.mockResolvedValueOnce(
+      makeExistingNote({ principleMarks: [], takeaways: [], conclusion: "Old" }),
+    );
+    mocks.notebookDeleteGameNote.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={onClose} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    const conclusionEl = document.querySelector<HTMLTextAreaElement>(
+      '[data-testid="game-note-conclusion"]',
+    )!;
+    await act(async () => {
+      setInputValue(conclusionEl, "");
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!.click();
+    });
+    expect(document.querySelector('[data-testid="game-note-delete-empty-confirm"]')).not.toBeNull();
+    expect(mocks.notebookDeleteGameNote).not.toHaveBeenCalled();
+
+    // Confirm delete -> fails -> dialog stays open with error
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="game-note-delete-empty-yes"]')!
+        .click();
+    });
+    await flushMicrotasks();
+    expect(mocks.notebookDeleteGameNote).toHaveBeenCalledWith(KEY_1);
+    expect(document.querySelector('[data-testid="game-note-submit-error"]')).not.toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("closing with unsaved text asks once before discarding", async () => {
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={onClose} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    const conclusionEl = document.querySelector<HTMLTextAreaElement>(
+      '[data-testid="game-note-conclusion"]',
+    )!;
+    await act(async () => {
+      setInputValue(conclusionEl, "Unsaved thoughts");
+    });
+
+    const cancelBtn = Array.from(document.querySelectorAll("button")).find(
+      (b) => b.textContent === "Common.Cancel",
+    )!;
+    await act(async () => {
+      cancelBtn.click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="game-note-discard-confirm"]')).not.toBeNull();
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="game-note-discard-yes"]')!.click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("GameNoteModal leaves tree store and dirty state unchanged", async () => {
+    const initialTree = buildLessonAnalysisTree({
+      positionFen: START_FEN,
+      orientation: "white",
+      lineSan: ["e4", "e5"],
+    })!;
+    const treeStore = createTreeStore(undefined, initialTree);
+    expect(treeStore.getState().dirty).toBe(false);
+    const rootBefore = JSON.stringify(treeStore.getState().root);
+
+    mocks.notebookSaveGameNote.mockResolvedValueOnce(makeExistingNote());
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal opened request={{ id: "req-1" }} onClose={vi.fn()} />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    const conclusionEl = document.querySelector<HTMLTextAreaElement>(
+      '[data-testid="game-note-conclusion"]',
+    )!;
+    await act(async () => {
+      setInputValue(conclusionEl, "Tree must stay clean");
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!.click();
+    });
+    await flushMicrotasks();
+
+    expect(treeStore.getState().dirty).toBe(false);
+    expect(JSON.stringify(treeStore.getState().root)).toBe(rootBefore);
+  });
+
+  test("GameNoteModal shows loading while snapshot computes, and error without save when snapshot is null or rejected (F1)", async () => {
+    const initialTree = buildLessonAnalysisTree({
+      positionFen: START_FEN,
+      orientation: "white",
+      lineSan: ["e4", "e5"],
+    })!;
+    const treeStore = createTreeStore(undefined, initialTree);
+
+    // Pending snapshot shows loading and no editable form
+    const pendingSnap = deferred<GameNoteBoardSnapshot | null>();
+    const snapSpy = vi
+      .spyOn(notebookUtils, "buildGameNoteSnapshotFromTree")
+      .mockReturnValueOnce(pendingSnap.promise);
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal opened request={{ id: "req-pending" }} onClose={vi.fn()} />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    expect(document.querySelector('[data-testid="game-note-loading"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="game-note-conclusion"]')).toBeNull();
+    expect(document.querySelector('[data-testid="game-note-save"]')).toBeNull();
+
+    // Null snapshot resolves to load error with no Save
+    pendingSnap.resolve(null);
+    await flushMicrotasks();
+    expect(document.querySelector('[data-testid="game-note-load-error"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="game-note-save"]')).toBeNull();
+
+    // Rejected snapshot is caught (no unhandled rejection) and shows load error with no Save
+    snapSpy.mockRejectedValueOnce(new Error("crypto failed"));
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <TreeStateContext.Provider value={treeStore}>
+            <GameNoteModal opened request={{ id: "req-reject" }} onClose={vi.fn()} />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+    expect(document.querySelector('[data-testid="game-note-load-error"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="game-note-save"]')).toBeNull();
+
+    snapSpy.mockRestore();
+  });
+
+  test("cancelled load keeps GameNoteDialog unavailable without rendering an editable form (F2)", async () => {
+    mocks.notebookGetGameNote.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    expect(document.querySelector('[data-testid="game-note-loading"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="game-note-load-error"]')).toBeNull();
+    expect(document.querySelector('[data-testid="game-note-conclusion"]')).toBeNull();
+    expect(document.querySelector('[data-testid="game-note-save"]')).toBeNull();
+  });
+
+  test("reopening with a pending snapshot after a previous load error shows loading, not the stale error (F14)", async () => {
+    mocks.notebookGetGameNote.mockRejectedValueOnce(new NotebookCommandError("storage"));
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+    expect(document.querySelector('[data-testid="game-note-load-error"]')).not.toBeNull();
+
+    // Close dialog
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened={false} snapshot={SAMPLE_SNAPSHOT} onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+
+    // Reopen while snapshot is still pending -> loading state shown, no stale error
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={null} snapshotLoading onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    expect(document.querySelector('[data-testid="game-note-loading"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="game-note-load-error"]')).toBeNull();
+    expect(document.querySelector('[data-testid="game-note-save"]')).toBeNull();
+  });
+
+  test("interactive takeaway add/move/category/text/remove and principle kept/broken/not-rated save exact payload (F9)", async () => {
+    const p2: NotebookEntry = { ...FOCUSED_PRINCIPLE, id: "p-focus-2", title: "Protect pieces" };
+    const p3: NotebookEntry = { ...FOCUSED_PRINCIPLE, id: "p-focus-3", title: "Watch back rank" };
+    mocks.notebookListEntries.mockResolvedValueOnce(principlesList([FOCUSED_PRINCIPLE, p2, p3]));
+    mocks.notebookSaveGameNote.mockResolvedValueOnce(makeExistingNote());
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={onClose} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    // Add two takeaways
+    const addBtn = document.querySelector<HTMLButtonElement>(
+      '[data-testid="game-note-add-takeaway"]',
+    )!;
+    await act(async () => {
+      addBtn.click();
+    });
+    await act(async () => {
+      addBtn.click();
+    });
+    expect(document.querySelector('[data-testid="game-note-takeaway-0"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="game-note-takeaway-1"]')).not.toBeNull();
+
+    // Change first takeaway's move to "1. e4"
+    const moveInput = document.querySelector<HTMLInputElement>(
+      '[data-testid="game-note-takeaway-move-0"]',
+    )!;
+    await act(async () => {
+      moveInput.click();
+    });
+    await vi.waitFor(() => {
+      const opt = Array.from(document.querySelectorAll('[role="option"]')).find(
+        (el) => el.textContent === "1. e4",
+      );
+      expect(opt).toBeDefined();
+    });
+    await act(async () => {
+      Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+        .find((el) => el.textContent === "1. e4")!
+        .click();
+    });
+
+    // Change first takeaway's category to "Calculation error" (c2)
+    const catInput = document.querySelector<HTMLInputElement>(
+      '[data-testid="game-note-takeaway-category-0"]',
+    )!;
+    await act(async () => {
+      catInput.click();
+    });
+    await vi.waitFor(() => {
+      const opt = Array.from(document.querySelectorAll('[role="option"]')).find(
+        (el) => el.textContent === "Calculation error",
+      );
+      expect(opt).toBeDefined();
+    });
+    await act(async () => {
+      Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+        .find((el) => el.textContent === "Calculation error")!
+        .click();
+    });
+
+    // Set text on both takeaways, then remove the second
+    const text0 = document.querySelector<HTMLTextAreaElement>(
+      '[data-testid="game-note-takeaway-text-0"]',
+    )!;
+    const text1 = document.querySelector<HTMLTextAreaElement>(
+      '[data-testid="game-note-takeaway-text-1"]',
+    )!;
+    await act(async () => {
+      setInputValue(text0, "Missed central push");
+      setInputValue(text1, "Remove this one");
+    });
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="game-note-takeaway-remove-1"]')!
+        .click();
+    });
+    expect(document.querySelector('[data-testid="game-note-takeaway-1"]')).toBeNull();
+
+    // Set p-focus-1: Kept -> Broken -> Not rated (omitted from payload)
+    // Set p-focus-2: Kept, p-focus-3: Broken
+    const clickSegment = async (principleId: string, value: "none" | "kept" | "broken") => {
+      const control = document.querySelector(
+        `[data-testid="game-note-principle-control-${principleId}"]`,
+      )!;
+      const radio = control.querySelector<HTMLInputElement>(`input[value="${value}"]`)!;
+      await act(async () => {
+        radio.click();
+      });
+    };
+    await clickSegment("p-focus-1", "kept");
+    await clickSegment("p-focus-1", "broken");
+    await clickSegment("p-focus-1", "none");
+    await clickSegment("p-focus-2", "kept");
+    await clickSegment("p-focus-3", "broken");
+
+    // Save and assert exact payload
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!.click();
+    });
+    await flushMicrotasks();
+
+    expect(mocks.notebookSaveGameNote).toHaveBeenCalledWith(
+      expect.objectContaining({
+        principleMarks: [
+          { principleId: "p-focus-2", principleTitle: "Protect pieces", kept: true },
+          { principleId: "p-focus-3", principleTitle: "Watch back rank", kept: false },
+        ],
+        takeaways: [
+          {
+            movesBefore: 0,
+            positionFen: START_FEN,
+            moveSan: "e4",
+            moveLabel: "1. e4",
+            categoryId: "c2",
+            text: "Missed central push",
+          },
+        ],
+      }),
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MistakeCategoriesDialog", () => {
+  test("failed load shows retry and no controls; late answer is ignored", async () => {
+    const first = deferred<MistakeCategory[]>();
+    const second = deferred<MistakeCategory[]>();
+    mocks.notebookListMistakeCategories
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <MistakeCategoriesDialog opened onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <MistakeCategoriesDialog opened={false} onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <MistakeCategoriesDialog opened onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+
+    second.reject(new NotebookCommandError("storage"));
+    await flushMicrotasks();
+    expect(document.querySelector('[data-testid="mistake-categories-load-error"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="mistake-categories-retry"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="mistake-category-add-input"]')).toBeNull();
+
+    // Late answer from first open does not overwrite the error state
+    first.resolve(SAMPLE_CATEGORIES);
+    await flushMicrotasks();
+    expect(document.querySelector('[data-testid="mistake-categories-load-error"]')).not.toBeNull();
+  });
+
+  test("supports add, rename, move, remove confirmation, field refusal, top error with reload, and disabled controls during mutation", async () => {
+    const createGate = deferred<MistakeCategory>();
+    mocks.notebookCreateMistakeCategory.mockReturnValueOnce(createGate.promise);
+    mocks.notebookRenameMistakeCategory.mockResolvedValueOnce({
+      id: "c1",
+      name: "Renamed",
+      sortOrder: 0,
+    });
+    mocks.notebookReorderMistakeCategories.mockResolvedValueOnce([
+      SAMPLE_CATEGORIES[1],
+      { id: "c1", name: "Renamed", sortOrder: 1 },
+    ]);
+    mocks.notebookDeleteMistakeCategory.mockRejectedValueOnce(new NotebookCommandError("notFound"));
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <MistakeCategoriesDialog opened onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    // Duplicate name refused beside field
+    const addInput = document.querySelector<HTMLInputElement>(
+      '[data-testid="mistake-category-add-input"]',
+    )!;
+    await act(async () => {
+      setInputValue(addInput, "calculation error");
+    });
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="mistake-category-add-button"]')!
+        .click();
+    });
+    expect(mocks.notebookCreateMistakeCategory).not.toHaveBeenCalled();
+    expect(addInput.closest(".mantine-TextInput-root")?.textContent).toContain(
+      "Coach.Notebook.Categories.NameDuplicate",
+    );
+
+    // Valid add disables controls while running
+    await act(async () => {
+      setInputValue(addInput, "Time trouble");
+    });
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="mistake-category-add-button"]')!
+        .click();
+    });
+    expect(addInput.disabled).toBe(true);
+    createGate.resolve({ id: "c3", name: "Time trouble", sortOrder: 2 });
+    await flushMicrotasks();
+    expect(document.querySelector('[data-testid="mistake-category-row-c3"]')).not.toBeNull();
+
+    // Rename c1
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="mistake-category-rename-c1"]')!
+        .click();
+    });
+    const renameInput = document.querySelector<HTMLInputElement>(
+      '[data-testid="mistake-category-rename-input-c1"]',
+    )!;
+    await act(async () => {
+      setInputValue(renameInput, "Renamed");
+    });
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="mistake-category-rename-save-c1"]')!
+        .click();
+    });
+    await flushMicrotasks();
+    expect(mocks.notebookRenameMistakeCategory).toHaveBeenCalledWith("c1", "Renamed");
+
+    // Move c1 down
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="mistake-category-down-c1"]')!
+        .click();
+    });
+    await flushMicrotasks();
+    expect(mocks.notebookReorderMistakeCategories).toHaveBeenCalled();
+
+    // Remove asks once; notFound error shown at top and reloads list
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="mistake-category-remove-c1"]')!
+        .click();
+    });
+    expect(
+      document.querySelector('[data-testid="mistake-category-remove-confirm-c1"]'),
+    ).not.toBeNull();
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="mistake-category-remove-yes-c1"]')!
+        .click();
+    });
+    await flushMicrotasks();
+    expect(document.querySelector('[data-testid="mistake-categories-error"]')).not.toBeNull();
+    expect(mocks.notebookListMistakeCategories).toHaveBeenCalledTimes(2);
+  });
+
+  test("removing a category clears it on a takeaway in the parent GameNoteDialog on close", async () => {
+    mocks.notebookGetGameNote.mockResolvedValueOnce(makeExistingNote());
+    // 1st call: GameNoteDialog initial load -> [c1, c2]
+    // 2nd call: MistakeCategoriesDialog load -> [c1, c2]
+    // 3rd call: GameNoteDialog reload on categories dialog close -> [c2] (c1 was removed)
+    mocks.notebookListMistakeCategories
+      .mockResolvedValueOnce(SAMPLE_CATEGORIES)
+      .mockResolvedValueOnce(SAMPLE_CATEGORIES)
+      .mockResolvedValueOnce([SAMPLE_CATEGORIES[1]]);
+    mocks.notebookDeleteMistakeCategory.mockResolvedValueOnce(null);
+    mocks.notebookSaveGameNote.mockResolvedValueOnce(makeExistingNote());
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    // Open Manage categories dialog
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="game-note-manage-categories"]')!
+        .click();
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="mistake-category-remove-c1"]')).not.toBeNull();
+    });
+
+    // Delete c1 inside categories dialog
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="mistake-category-remove-c1"]')!
+        .click();
+    });
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="mistake-category-remove-yes-c1"]')!
+        .click();
+    });
+    await flushMicrotasks();
+
+    // Close categories dialog
+    const closeBtns = Array.from(document.querySelectorAll("button")).filter(
+      (b) => b.textContent === "Common.Close",
+    );
+    await act(async () => {
+      closeBtns[closeBtns.length - 1]!.click();
+    });
+    await flushMicrotasks();
+
+    // Save note and verify takeaway categoryId was cleared to null
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!.click();
+    });
+    await flushMicrotasks();
+    expect(mocks.notebookSaveGameNote).toHaveBeenCalledWith(
+      expect.objectContaining({
+        takeaways: [expect.objectContaining({ categoryId: null })],
+      }),
+    );
+  });
+
+  test("cancelled load keeps MistakeCategoriesDialog unavailable with no controls (F2)", async () => {
+    mocks.notebookListMistakeCategories.mockRejectedValueOnce(
+      new NotebookCommandError("cancelled"),
+    );
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <MistakeCategoriesDialog opened onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    expect(document.querySelector('[data-testid="mistake-categories-loading"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="mistake-categories-load-error"]')).toBeNull();
+    expect(document.querySelector('[data-testid="mistake-category-add-input"]')).toBeNull();
+  });
+
+  test.each([
+    ["damaged", "Coach.Notebook.Error.Damaged"],
+    ["tooNew", "Coach.Notebook.Error.TooNew"],
+  ] as const)("load error %s is named without retry (F10)", async (code, expectedKey) => {
+    mocks.notebookListMistakeCategories.mockRejectedValueOnce(new NotebookCommandError(code));
+
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <MistakeCategoriesDialog opened onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    const errEl = document.querySelector('[data-testid="mistake-categories-load-error"]');
+    expect(errEl?.textContent).toContain(expectedKey);
+    expect(document.querySelector('[data-testid="mistake-categories-retry"]')).toBeNull();
+    expect(document.querySelector('[data-testid="mistake-category-add-input"]')).toBeNull();
+  });
+
+  test("server-side invalidInput shows beside field; full, storage and unavailable show at top with reload (F3, F10)", async () => {
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <MistakeCategoriesDialog opened onClose={vi.fn()} />
+        </MantineProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    const addInput = document.querySelector<HTMLInputElement>(
+      '[data-testid="mistake-category-add-input"]',
+    )!;
+    const addBtn = document.querySelector<HTMLButtonElement>(
+      '[data-testid="mistake-category-add-button"]',
+    )!;
+
+    // Server-side invalidInput shown beside name field, no top error
+    mocks.notebookCreateMistakeCategory.mockRejectedValueOnce(
+      new NotebookCommandError("invalidInput"),
+    );
+    await act(async () => {
+      setInputValue(addInput, "Server rejected");
+    });
+    await act(async () => {
+      addBtn.click();
+    });
+    await flushMicrotasks();
+    expect(addInput.closest(".mantine-TextInput-root")?.textContent).toContain(
+      "Coach.Notebook.Categories.NameInvalid",
+    );
+    expect(document.querySelector('[data-testid="mistake-categories-error"]')).toBeNull();
+
+    // full -> 16-category limit message at top + reloads list (F3)
+    const callsBefore = mocks.notebookListMistakeCategories.mock.calls.length;
+    mocks.notebookCreateMistakeCategory.mockRejectedValueOnce(new NotebookCommandError("full"));
+    await act(async () => {
+      setInputValue(addInput, "Seventeenth");
+    });
+    await act(async () => {
+      addBtn.click();
+    });
+    await flushMicrotasks();
+    const topErr = document.querySelector('[data-testid="mistake-categories-error"]');
+    expect(topErr?.textContent).toContain('Coach.Notebook.Categories.LimitReached:{"max":16}');
+    expect(topErr?.textContent).not.toContain("Coach.Notebook.Error.Full");
+    expect(mocks.notebookListMistakeCategories.mock.calls.length).toBe(callsBefore + 1);
+
+    // storage -> shown at top + reloads list
+    mocks.notebookCreateMistakeCategory.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await act(async () => {
+      addBtn.click();
+    });
+    await flushMicrotasks();
+    expect(
+      document.querySelector('[data-testid="mistake-categories-error"]')?.textContent,
+    ).toContain("Coach.Notebook.Error.Storage");
+    expect(mocks.notebookListMistakeCategories.mock.calls.length).toBe(callsBefore + 2);
+
+    // unavailable -> shown at top + reloads list
+    mocks.notebookCreateMistakeCategory.mockRejectedValueOnce(
+      new NotebookCommandError("unavailable"),
+    );
+    await act(async () => {
+      addBtn.click();
+    });
+    await flushMicrotasks();
+    expect(
+      document.querySelector('[data-testid="mistake-categories-error"]')?.textContent,
+    ).toContain("Coach.Notebook.Error.Unavailable");
+    expect(mocks.notebookListMistakeCategories.mock.calls.length).toBe(callsBefore + 3);
+  });
+});

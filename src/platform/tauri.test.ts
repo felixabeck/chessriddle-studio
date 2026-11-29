@@ -54,6 +54,14 @@ const mocks = vi.hoisted(() => ({
     notebookDamagedStatus: vi.fn(),
     notebookRestoreBackup: vi.fn(),
     notebookStartEmpty: vi.fn(),
+    notebookListMistakeCategories: vi.fn(),
+    notebookCreateMistakeCategory: vi.fn(),
+    notebookRenameMistakeCategory: vi.fn(),
+    notebookReorderMistakeCategories: vi.fn(),
+    notebookDeleteMistakeCategory: vi.fn(),
+    notebookGetGameNote: vi.fn(),
+    notebookSaveGameNote: vi.fn(),
+    notebookDeleteGameNote: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -404,7 +412,16 @@ test.each([
     "notebookDamagedStatus",
     "notebookRestoreBackup",
     "notebookStartEmpty",
+    "notebookListMistakeCategories",
+    "notebookCreateMistakeCategory",
+    "notebookRenameMistakeCategory",
+    "notebookReorderMistakeCategories",
+    "notebookDeleteMistakeCategory",
+    "notebookGetGameNote",
+    "notebookSaveGameNote",
+    "notebookDeleteGameNote",
 ] as const)("%s surfaces only the notebook's closed error vocabulary", async (command) => {
+    const key = "a".repeat(64);
     const invoke = () => {
         switch (command) {
             case "notebookListEntries":
@@ -453,6 +470,42 @@ test.each([
                 return tauri.notebookRestoreBackup();
             case "notebookStartEmpty":
                 return tauri.notebookStartEmpty();
+            case "notebookListMistakeCategories":
+                return tauri.notebookListMistakeCategories([
+                    "Own candidate move missed",
+                    "Opponent's candidate move missed",
+                    "Calculation error",
+                    "Evaluation error",
+                ]);
+            case "notebookCreateMistakeCategory":
+                return tauri.notebookCreateMistakeCategory("Tactics");
+            case "notebookRenameMistakeCategory":
+                return tauri.notebookRenameMistakeCategory("cat-1", "Tactics");
+            case "notebookReorderMistakeCategories":
+                return tauri.notebookReorderMistakeCategories(["cat-1"]);
+            case "notebookDeleteMistakeCategory":
+                return tauri.notebookDeleteMistakeCategory("cat-1");
+            case "notebookGetGameNote":
+                return tauri.notebookGetGameNote(key);
+            case "notebookSaveGameNote":
+                return tauri.notebookSaveGameNote({
+                    analysisKey: key,
+                    white: "White",
+                    black: "Black",
+                    date: "2026.11.28",
+                    dateKey: "20261128",
+                    result: "1-0",
+                    event: "Match",
+                    mainlinePlies: 1,
+                    startFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                    orientation: "white",
+                    mainlineSan: ["e4"],
+                    conclusion: "Good game",
+                    principleMarks: [],
+                    takeaways: [],
+                });
+            case "notebookDeleteGameNote":
+                return tauri.notebookDeleteGameNote(key);
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -637,6 +690,14 @@ vi.mock("@/bindings/generated", () => ({
         notebookDamagedStatus: mocks.notebookDamagedStatus,
         notebookRestoreBackup: mocks.notebookRestoreBackup,
         notebookStartEmpty: mocks.notebookStartEmpty,
+        notebookListMistakeCategories: mocks.notebookListMistakeCategories,
+        notebookCreateMistakeCategory: mocks.notebookCreateMistakeCategory,
+        notebookRenameMistakeCategory: mocks.notebookRenameMistakeCategory,
+        notebookReorderMistakeCategories: mocks.notebookReorderMistakeCategories,
+        notebookDeleteMistakeCategory: mocks.notebookDeleteMistakeCategory,
+        notebookGetGameNote: mocks.notebookGetGameNote,
+        notebookSaveGameNote: mocks.notebookSaveGameNote,
+        notebookDeleteGameNote: mocks.notebookDeleteGameNote,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,

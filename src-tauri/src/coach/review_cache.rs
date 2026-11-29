@@ -944,7 +944,10 @@ pub(crate) fn is_valid_date_key(value: &str) -> bool {
     true
 }
 
-fn open_or_recreate_cache(app_data: &AppDataDir) -> OpenOutcome<OpenCache> {
+fn open_or_recreate_cache(
+    app_data: &AppDataDir,
+    _cancel: &CancellationToken,
+) -> OpenOutcome<OpenCache> {
     let dir = match open_coach_dir(app_data) {
         Ok(dir) => dir,
         Err(reason) => return OpenOutcome::Unavailable(reason),

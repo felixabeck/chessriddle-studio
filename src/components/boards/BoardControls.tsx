@@ -8,6 +8,7 @@ import {
   Save,
   Database,
   Ellipsis,
+  FileText,
   LayoutGrid,
   NotebookPen,
   PanelTop,
@@ -45,6 +46,7 @@ interface BoardControlsProps {
   autoSaveFailed?: boolean;
   saveTo?: () => void;
   onSavePositionToNotebook?: () => void;
+  onOpenGameNote?: () => void;
   canTakeBack?: boolean;
   onTakeBack?: () => void;
   takeBackPending?: boolean;
@@ -67,6 +69,7 @@ function BoardControls({
   autoSaveFailed = false,
   saveTo,
   onSavePositionToNotebook,
+  onOpenGameNote,
   canTakeBack,
   onTakeBack,
   takeBackPending,
@@ -256,6 +259,15 @@ function BoardControls({
               onClick={onSavePositionToNotebook}
             >
               {t("Board.Action.SavePositionToNotebook")}
+            </Menu.Item>
+          )}
+          {isAnalysis && onOpenGameNote && (
+            <Menu.Item
+              leftSection={<FileText size="0.875rem" />}
+              disabled={root.children.length === 0}
+              onClick={onOpenGameNote}
+            >
+              {t("Board.Action.GameNote")}
             </Menu.Item>
           )}
           <Menu.Item

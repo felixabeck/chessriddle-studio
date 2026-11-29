@@ -1,8 +1,18 @@
 import type { Chess, Move } from "chessops";
 import { makeFen, parseFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
-import type { BoardOrientation, NotebookEntry, NotebookEntryKind } from "@/bindings";
+import type {
+    BoardOrientation,
+    GameNotePrincipleMark,
+    MistakeCategory,
+    NotebookEntry,
+    NotebookEntryKind,
+    SaveGameNoteInput,
+    SaveGameNoteTakeawayInput,
+} from "@/bindings";
+import { getMainLine } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
+import { computeAnalysisKeyFromRoot, computeReviewDateKey } from "@/utils/coach/reviewDocuments";
 import { formatNumberedMove, numberMoves } from "@/utils/format";
 import {
     createNode,
@@ -262,18 +272,20 @@ export type LessonLineValidation =
     | { status: "ok"; moves: string[] };
 
 /**
- * Validates that every SAN move in `rawLine` is legal in turn from `position` and within N1's
- * bounds (at most 40 moves of at most 12 characters each).
+ * Validates that every SAN move in `rawLine` is legal in turn from `position` and within the
+ * configured move bound (defaults to N1's 40 moves for lessons; parameterised to 600 for game
+ * note main lines and 1 for a single takeaway move).
  */
 export function validateLessonLine(
     position: Chess,
     rawLine: string | readonly string[],
+    maxMoves: number = NOTEBOOK_MAX_LINE_MOVES,
 ): LessonLineValidation {
     const tokens = typeof rawLine === "string" ? parseLessonLineTokens(rawLine) : [...rawLine];
     if (tokens.length === 0) {
         return { status: "empty", moves: [] };
     }
-    if (tokens.length > NOTEBOOK_MAX_LINE_MOVES) {
+    if (tokens.length > maxMoves) {
         return { status: "error", error: "lineTooManyMoves" };
     }
 
@@ -350,7 +362,7 @@ export function formatLessonLine(positionFen: string, lineSan: readonly string[]
         .join(" ");
 }
 
-function cleanHeaderValue(raw: string | null | undefined): string {
+function normalizeSingleLineText(raw: string | null | undefined): string {
     if (!raw) return "";
     let out = "";
     let lastWasSpace = false;
@@ -366,7 +378,16 @@ function cleanHeaderValue(raw: string | null | undefined): string {
             lastWasSpace = false;
         }
     }
-    const cleaned = out.trim();
+    return out.trim();
+}
+
+function cutToChars(value: string, maxChars: number): string {
+    if (charCount(value) <= maxChars) return value;
+    return Array.from(value).slice(0, maxChars).join("").trim();
+}
+
+function cleanHeaderValue(raw: string | null | undefined): string {
+    const cleaned = normalizeSingleLineText(raw);
     return cleaned === "?" ? "" : cleaned;
 }
 
@@ -395,10 +416,7 @@ export function buildLessonSourceFromHeaders(
     const context = [event, year].filter(Boolean).join(" ");
 
     const joined = context ? `${players}, ${context}` : players;
-    if (charCount(joined) <= NOTEBOOK_MAX_SOURCE_CHARS) {
-        return joined;
-    }
-    return Array.from(joined).slice(0, NOTEBOOK_MAX_SOURCE_CHARS).join("").trim();
+    return cutToChars(joined, NOTEBOOK_MAX_SOURCE_CHARS);
 }
 
 export type LessonBoardDefaults = {
@@ -523,4 +541,372 @@ export function groupNotebookEntries(entries: readonly NotebookEntry[]): Grouped
     }
 
     return { focused, groups };
+}
+
+// ---------------------------------------------------------------------------
+// Game notes and mistake categories (G1–G4)
+// ---------------------------------------------------------------------------
+
+export const GAME_NOTE_MAX_CONCLUSION_BYTES = 4 * 1024;
+export const GAME_NOTE_MAX_TAKEAWAYS = 30;
+export const GAME_NOTE_MAX_TAKEAWAY_TEXT_BYTES = 1024;
+export const GAME_NOTE_MAX_CATEGORIES = 16;
+export const GAME_NOTE_MAX_CATEGORY_NAME_CHARS = 64;
+export const GAME_NOTE_MAX_PRINCIPLE_MARKS = 10;
+export const GAME_NOTE_MAX_META_CHARS = 200;
+export const GAME_NOTE_MAX_MOVE_LABEL_CHARS = 16;
+export const GAME_NOTE_MAX_MOVES_BEFORE = 5_000;
+export const GAME_NOTE_MAX_MAINLINE_MOVES = 600;
+
+export type MistakeCategoryNameError =
+    | "nameRequired"
+    | "nameTooLong"
+    | "nameControlChars"
+    | "nameDuplicate";
+
+/**
+ * Validates a mistake category name against G1/G3 bounds (1..=64 chars, no control chars,
+ * case-insensitively unique among existing categories).
+ */
+export function validateMistakeCategoryName(
+    raw: string,
+    existing: readonly Pick<MistakeCategory, "id" | "name">[],
+    excludeId?: string,
+): MistakeCategoryNameError | null {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) return "nameRequired";
+    if (charCount(trimmed) > GAME_NOTE_MAX_CATEGORY_NAME_CHARS) return "nameTooLong";
+    if (hasControlChars(trimmed)) return "nameControlChars";
+    const lower = trimmed.toLowerCase();
+    for (const cat of existing) {
+        if (excludeId && cat.id === excludeId) continue;
+        if (cat.name.trim().toLowerCase() === lower) {
+            return "nameDuplicate";
+        }
+    }
+    return null;
+}
+
+/**
+ * Cleans control characters and cuts a game metadata field (player name, date, result, event)
+ * to G1's 200-character bound.
+ */
+export function cutGameMetaField(raw: string | null | undefined): string {
+    return cutToChars(normalizeSingleLineText(raw), GAME_NOTE_MAX_META_CHARS);
+}
+
+/**
+ * Returns true when a stored game note's player names or date differ from the open game's
+ * headers, compared after the same 200-character cut (G2).
+ */
+export function gameNoteHeadersDiffer(
+    stored: { white: string; black: string; date: string },
+    current: { white: string; black: string; date: string },
+): boolean {
+    return (
+        cutGameMetaField(stored.white) !== cutGameMetaField(current.white) ||
+        cutGameMetaField(stored.black) !== cutGameMetaField(current.black) ||
+        cutGameMetaField(stored.date) !== cutGameMetaField(current.date)
+    );
+}
+
+export type GameNoteMainlineMoveOption = {
+    /** Number of mainline moves played before this move (0 for the first move). */
+    movesBefore: number;
+    positionFen: string;
+    moveSan: string;
+    moveLabel: string;
+};
+
+export type GameNoteBoardSnapshot = {
+    analysisKey: string;
+    white: string;
+    black: string;
+    date: string;
+    dateKey: string | null;
+    result: string;
+    event: string;
+    mainlinePlies: number;
+    startFen: string;
+    orientation: BoardOrientation;
+    mainlineSan: string[];
+    mainlineMoves: GameNoteMainlineMoveOption[];
+};
+
+function moveOptionFromNode(
+    nodeBeforeMove: TreeNode,
+    movesBefore: number,
+): GameNoteMainlineMoveOption | null {
+    const next = nodeBeforeMove.children[0];
+    if (!next?.san) return null;
+    const positionFen = normalizeFen(nodeBeforeMove.fen);
+    const moveLabel = formatLessonLine(positionFen, [next.san]);
+    return {
+        movesBefore,
+        positionFen,
+        moveSan: next.san,
+        moveLabel: cutToChars(moveLabel, GAME_NOTE_MAX_MOVE_LABEL_CHARS),
+    };
+}
+
+/**
+ * Builds a single mainline move's takeaway coordinates anchored to the position before that move
+ * (so `movesBefore === 0` is the first move of the game and Black-to-move / non-standard FENs keep
+ * exact move numbers and notation labels).
+ */
+export function buildMainlineMoveOption(
+    root: TreeNode,
+    movesBefore: number,
+): GameNoteMainlineMoveOption | null {
+    if (
+        !Number.isInteger(movesBefore) ||
+        movesBefore < 0 ||
+        movesBefore > GAME_NOTE_MAX_MOVES_BEFORE
+    ) {
+        return null;
+    }
+    let cursor = root;
+    for (let i = 0; i < movesBefore; i += 1) {
+        if (cursor.children.length === 0) return null;
+        cursor = cursor.children[0];
+    }
+    return moveOptionFromNode(cursor, movesBefore);
+}
+
+/**
+ * Extracts read-only game note metadata, analysis key, validated start position and main line
+ * (omitted when > 600 moves, G2) from an analysis board's tree state.
+ */
+export async function buildGameNoteSnapshotFromTree(state: {
+    root: TreeNode;
+    headers: GameHeaders;
+}): Promise<GameNoteBoardSnapshot | null> {
+    const mainline = getMainLine(state.root);
+    if (mainline.length === 0) {
+        return null;
+    }
+    const posCheck = validateLessonPosition(state.root.fen);
+    if (posCheck.status !== "ok") {
+        return null;
+    }
+    const analysisKey = await computeAnalysisKeyFromRoot(state.root);
+
+    const mainlineMoves: GameNoteMainlineMoveOption[] = [];
+    const mainlineRawSan: string[] = [];
+    let cursor = state.root;
+    let index = 0;
+    while (cursor.children.length > 0 && index <= GAME_NOTE_MAX_MOVES_BEFORE) {
+        const option = moveOptionFromNode(cursor, index);
+        if (!option) break;
+        mainlineMoves.push(option);
+        mainlineRawSan.push(option.moveSan);
+        cursor = cursor.children[0];
+        index += 1;
+    }
+
+    let mainlineSan: string[] = [];
+    if (mainlineRawSan.length <= GAME_NOTE_MAX_MAINLINE_MOVES) {
+        const lineCheck = validateLessonLine(
+            posCheck.position,
+            mainlineRawSan,
+            GAME_NOTE_MAX_MAINLINE_MOVES,
+        );
+        if (lineCheck.status === "ok") {
+            mainlineSan = lineCheck.moves;
+        }
+    }
+
+    return {
+        analysisKey,
+        white: cutGameMetaField(state.headers.white || "?"),
+        black: cutGameMetaField(state.headers.black || "?"),
+        date: cutGameMetaField(state.headers.date ?? ""),
+        dateKey: computeReviewDateKey(state.headers.date),
+        result: cutGameMetaField(state.headers.result ?? "*"),
+        event: cutGameMetaField(state.headers.event ?? ""),
+        mainlinePlies: mainline.length,
+        startFen: posCheck.fen,
+        orientation: state.headers.orientation === "black" ? "black" : "white",
+        mainlineSan,
+        mainlineMoves,
+    };
+}
+
+export type GameNoteTakeawayDraft = {
+    localId: string;
+    movesBefore: number | null;
+    positionFen: string | null;
+    moveSan: string | null;
+    moveLabel: string | null;
+    categoryId: string | null;
+    text: string;
+};
+
+export type GameNoteFieldError =
+    | "conclusionTooLarge"
+    | "conclusionInvalid"
+    | "tooManyTakeaways"
+    | "takeawayTextRequired"
+    | "takeawayTextTooLarge"
+    | "takeawayTextInvalid"
+    | "takeawayPositionInvalid"
+    | "takeawayMoveInvalid"
+    | "takeawayCategoryInvalid"
+    | "tooManyPrincipleMarks"
+    | "gamePositionInvalid"
+    | "gameLineInvalid";
+
+export type GameNoteDraftValidation = {
+    isEmpty: boolean;
+    conclusionError?: GameNoteFieldError;
+    takeawaysError?: GameNoteFieldError;
+    takeawayErrors: Record<string, GameNoteFieldError>;
+    formError?: GameNoteFieldError;
+    payload?: SaveGameNoteInput;
+};
+
+/**
+ * Validates a game note draft against all G1 bounds and step 2a's chess legality rules
+ * (Contract check difference 3) before sending `notebookSaveGameNote`.
+ */
+export function validateGameNoteDraft(args: {
+    snapshot: Omit<GameNoteBoardSnapshot, "mainlineMoves">;
+    conclusion: string;
+    principleMarks: readonly GameNotePrincipleMark[];
+    takeaways: readonly GameNoteTakeawayDraft[];
+    validCategoryIds?: ReadonlySet<string>;
+}): GameNoteDraftValidation {
+    const { snapshot, conclusion, principleMarks, takeaways, validCategoryIds } = args;
+    const takeawayErrors: Record<string, GameNoteFieldError> = {};
+    let conclusionError: GameNoteFieldError | undefined;
+    let takeawaysError: GameNoteFieldError | undefined;
+    let formError: GameNoteFieldError | undefined;
+
+    if (utf8ByteLength(conclusion) > GAME_NOTE_MAX_CONCLUSION_BYTES) {
+        conclusionError = "conclusionTooLarge";
+    } else if (conclusion.includes("\0")) {
+        conclusionError = "conclusionInvalid";
+    }
+
+    if (principleMarks.length > GAME_NOTE_MAX_PRINCIPLE_MARKS) {
+        formError = "tooManyPrincipleMarks";
+    }
+
+    if (takeaways.length > GAME_NOTE_MAX_TAKEAWAYS) {
+        takeawaysError = "tooManyTakeaways";
+    }
+
+    const posCheck = validateLessonPosition(snapshot.startFen);
+    if (posCheck.status !== "ok") {
+        formError ??= "gamePositionInvalid";
+    } else if (snapshot.mainlineSan.length > 0) {
+        const lineCheck = validateLessonLine(
+            posCheck.position,
+            snapshot.mainlineSan,
+            GAME_NOTE_MAX_MAINLINE_MOVES,
+        );
+        if (lineCheck.status !== "ok") {
+            formError ??= "gameLineInvalid";
+        }
+    }
+
+    const validatedTakeaways: SaveGameNoteTakeawayInput[] = [];
+    for (const item of takeaways) {
+        if (item.text.includes("\0")) {
+            takeawayErrors[item.localId] = "takeawayTextInvalid";
+            continue;
+        }
+        if (utf8ByteLength(item.text) > GAME_NOTE_MAX_TAKEAWAY_TEXT_BYTES) {
+            takeawayErrors[item.localId] = "takeawayTextTooLarge";
+            continue;
+        }
+        const trimmedText = item.text.trim();
+        if (trimmedText.length === 0) {
+            takeawayErrors[item.localId] = "takeawayTextRequired";
+            continue;
+        }
+        if (item.categoryId && validCategoryIds && !validCategoryIds.has(item.categoryId)) {
+            takeawayErrors[item.localId] = "takeawayCategoryInvalid";
+            continue;
+        }
+
+        if (item.movesBefore !== null) {
+            if (
+                !Number.isInteger(item.movesBefore) ||
+                item.movesBefore < 0 ||
+                item.movesBefore > GAME_NOTE_MAX_MOVES_BEFORE ||
+                !item.positionFen ||
+                !item.moveSan ||
+                !item.moveLabel
+            ) {
+                takeawayErrors[item.localId] = "takeawayMoveInvalid";
+                continue;
+            }
+            const tPos = validateLessonPosition(item.positionFen);
+            if (tPos.status !== "ok") {
+                takeawayErrors[item.localId] = "takeawayPositionInvalid";
+                continue;
+            }
+            const tMove = validateLessonLine(tPos.position, [item.moveSan], 1);
+            if (tMove.status !== "ok") {
+                takeawayErrors[item.localId] = "takeawayMoveInvalid";
+                continue;
+            }
+            validatedTakeaways.push({
+                movesBefore: item.movesBefore,
+                positionFen: tPos.fen,
+                moveSan: tMove.moves[0],
+                moveLabel: cutToChars(item.moveLabel.trim(), GAME_NOTE_MAX_MOVE_LABEL_CHARS),
+                categoryId: item.categoryId || null,
+                text: trimmedText,
+            });
+        } else {
+            validatedTakeaways.push({
+                movesBefore: null,
+                positionFen: null,
+                moveSan: null,
+                moveLabel: null,
+                categoryId: item.categoryId || null,
+                text: trimmedText,
+            });
+        }
+    }
+
+    const isEmpty =
+        conclusion.trim().length === 0 && principleMarks.length === 0 && takeaways.length === 0;
+
+    const hasError = Boolean(
+        conclusionError || takeawaysError || formError || Object.keys(takeawayErrors).length > 0,
+    );
+
+    if (hasError || isEmpty || posCheck.status !== "ok") {
+        return { isEmpty, conclusionError, takeawaysError, takeawayErrors, formError };
+    }
+
+    const cutMarks: GameNotePrincipleMark[] = principleMarks.map((mark) => ({
+        principleId: mark.principleId,
+        principleTitle: cutToChars(mark.principleTitle.trim(), NOTEBOOK_MAX_TITLE_CHARS),
+        kept: mark.kept,
+    }));
+
+    return {
+        isEmpty: false,
+        takeawayErrors,
+        payload: {
+            analysisKey: snapshot.analysisKey,
+            white: cutGameMetaField(snapshot.white),
+            black: cutGameMetaField(snapshot.black),
+            date: cutGameMetaField(snapshot.date),
+            dateKey: snapshot.dateKey,
+            result: cutGameMetaField(snapshot.result),
+            event: cutGameMetaField(snapshot.event),
+            mainlinePlies: snapshot.mainlinePlies,
+            startFen: posCheck.fen,
+            orientation: snapshot.orientation,
+            mainlineSan: snapshot.mainlineSan,
+            conclusion,
+            principleMarks: cutMarks,
+            takeaways: validatedTakeaways,
+        },
+    };
 }

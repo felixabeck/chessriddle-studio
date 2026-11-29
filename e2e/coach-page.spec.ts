@@ -705,6 +705,127 @@ test("Analysis board More menu opens Save position to notebook dialog prefilled 
     await expect(page.getByTestId("notebook-tab-lesson")).toHaveAttribute("aria-selected", "true");
 });
 
+test("Analysis board More menu opens Game note dialog with principles and takeaways", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    const isDim = testInfo.project.name === "coach-page-dim";
+    const isScaled = testInfo.project.name === "coach-page-scaled";
+    if (isDim) {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+    if (isScaled) {
+        await page.addInitScript(() => {
+            localStorage.setItem("font-size", JSON.stringify(150));
+        });
+    }
+
+    await mockScenario({
+        commands: {
+            notebook_list_entries: {
+                result: {
+                    entries: [
+                        {
+                            id: "p-focus-1",
+                            kind: "principle",
+                            title: "Check candidate moves before moving",
+                            body: "",
+                            group: null,
+                            source: null,
+                            inFocus: true,
+                            archived: false,
+                            positionFen: null,
+                            orientation: null,
+                            lineSan: [],
+                            createdAt: 1700000000000,
+                            updatedAt: 1700000000000,
+                        },
+                    ],
+                    total: 1,
+                    counts: { principles: 1, lessons: 0, notes: 0 },
+                    focusCount: 1,
+                    groups: [],
+                    latestBackupDate: null,
+                },
+            },
+            notebook_get_game_note: {
+                result: {
+                    analysisKey: "a".repeat(64),
+                    white: "?",
+                    black: "?",
+                    date: "",
+                    dateKey: null,
+                    result: "*",
+                    event: "",
+                    mainlinePlies: 1,
+                    startFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                    orientation: "white",
+                    mainlineSan: ["e4"],
+                    conclusion: "Took control of the center cleanly.",
+                    principleMarks: [
+                        {
+                            principleId: "p-focus-1",
+                            principleTitle: "Check candidate moves before moving",
+                            kept: true,
+                        },
+                    ],
+                    takeaways: [
+                        {
+                            id: "tk-1",
+                            movesBefore: 0,
+                            positionFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                            moveSan: "e4",
+                            moveLabel: "1. e4",
+                            categoryId: "cat-3",
+                            text: "Double-check tactical replies before pushing.",
+                        },
+                    ],
+                    createdAt: 1700000000000,
+                    updatedAt: 1700000000000,
+                },
+            },
+        },
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    const board = page.locator("cg-board");
+    await expect(board).toBeVisible();
+
+    // Play 1. e4 on the board so the game has a mainline move.
+    const box = await board.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(box!.x + (box!.width * 4.5) / 8, box!.y + (box!.height * 6.5) / 8);
+    await page.mouse.click(box!.x + (box!.width * 4.5) / 8, box!.y + (box!.height * 4.5) / 8);
+
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    const moreMenu = page.getByRole("menu", { name: "More actions", exact: true });
+    await expect(moreMenu).toBeVisible();
+    await moreMenu.getByRole("menuitem", { name: "Game note…", exact: true }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Game note", exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("game-note-conclusion")).toHaveValue(
+        "Took control of the center cleanly.",
+    );
+    await expect(dialog.getByTestId("game-note-principle-p-focus-1")).toBeVisible();
+    await expect(dialog.getByTestId("game-note-takeaway-0")).toBeVisible();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(dialog).toHaveScreenshot("board-game-note-dialog.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});
+
 test("Coach Notebook menu shows Export as Markdown and the latest backup date", async ({
     page,
     mockScenario,

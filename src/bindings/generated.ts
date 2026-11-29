@@ -2022,6 +2022,70 @@ async notebookStartEmpty() : Promise<Result<null, NotebookError>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async notebookListMistakeCategories(defaultNames: string[]) : Promise<Result<MistakeCategory[], NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_list_mistake_categories", { defaultNames }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookCreateMistakeCategory(name: string) : Promise<Result<MistakeCategory, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_create_mistake_category", { name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookRenameMistakeCategory(id: string, name: string) : Promise<Result<MistakeCategory, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_rename_mistake_category", { id, name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookReorderMistakeCategories(ids: string[]) : Promise<Result<MistakeCategory[], NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_reorder_mistake_categories", { ids }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookDeleteMistakeCategory(id: string) : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_delete_mistake_category", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookGetGameNote(analysisKey: string) : Promise<Result<GameNote | null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_get_game_note", { analysisKey }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookSaveGameNote(input: SaveGameNoteInput) : Promise<Result<GameNote, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_save_game_note", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookDeleteGameNote(analysisKey: string) : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_delete_game_note", { analysisKey }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2492,6 +2556,9 @@ clock: bigint | null; whiteTime: bigint | null; blackTime: bigint | null }
 export type GameMoveEvent = { gameId: string; session: bigint; revision: bigint; moves: GameMove[]; fen: string; whiteTime: bigint | null; blackTime: bigint | null }
 export type GameMoveKind = "line" | "section"
 export type GameMoveResult = { changed: boolean; start: number; order: number[] }
+export type GameNote = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: GameNoteTakeaway[]; createdAt: number; updatedAt: number }
+export type GameNotePrincipleMark = { principleId: string; principleTitle: string; kept: boolean }
+export type GameNoteTakeaway = { id: string; movesBefore: number | null; positionFen: string | null; moveSan: string | null; moveLabel: string | null; categoryId: string | null; text: string }
 export type GameOmission = "tooLarge"
 export type GameOverEvent = { gameId: string; session: bigint; revision: bigint; result: GameResult; moves: GameMove[] }
 export type GameResult = { type: "whiteWins"; reason: GameEndReason } | { type: "blackWins"; reason: GameEndReason } | { type: "draw"; reason: DrawReason } | { type: "interrupted"; reason: GameInterruptionReason; snapshot?: EngineTerminalSnapshot | null }
@@ -2560,6 +2627,7 @@ export type LichessRevocationOutcome = "revoked" | "already_invalid" | "unreacha
 export type LinkedGameIdentity = { locator: LinkedGameLocator; signature: GameSignature }
 export type LinkedGameLocator = { collection: string; generation: string; ordinal: number; stamp: string }
 export type MigrationChoice = "pgn" | "database" | "decline"
+export type MistakeCategory = { id: string; name: string; sortOrder: number }
 export type ModelInfo = { id: string; name: string; 
 /**
  * The effort levels the provider reports for this model; empty when it reports none.
@@ -2602,11 +2670,11 @@ export type NotebookError =
  */
 "invalidInput" | 
 /**
- * The referenced entry id does not exist.
+ * The referenced entry, game note, or mistake category id does not exist.
  */
 "notFound" | 
 /**
- * The notebook has reached its maximum entry count (5,000).
+ * A notebook capacity limit was reached (5,000 entries, 5,000 game notes, or 16 mistake categories).
  */
 "full" | 
 /**
@@ -2798,6 +2866,8 @@ export type ReviewedWindowQuery = { rulesVersion: number; mode: ReviewedWindowMo
 export type ReviewedWindowResult = { rows: ReviewedSummaryRow[]; cut: boolean }
 export type RootFailure = "changed" | "missing" | "unusable" | "permission" | "too-large" | "interrupted-move"
 export type SampleOrder = "elo" | "date"
+export type SaveGameNoteInput = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: SaveGameNoteTakeawayInput[] }
+export type SaveGameNoteTakeawayInput = { movesBefore: number | null; positionFen: string | null; moveSan: string | null; moveLabel: string | null; categoryId: string | null; text: string }
 export type Score = { value: ScoreValue; 
 /**
  * The probability of each result (win, draw, loss).

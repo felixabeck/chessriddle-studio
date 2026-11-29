@@ -100,6 +100,36 @@ export const coachExplainRequestFamily = tabAtomFamily((_tab: string) =>
     atom<CoachExplainRequest | null>(null),
 );
 
+/**
+ * Optional prefilled takeaway carried when opening the game note dialog from a mainline move
+ * (Review panel key moment or move context menu in phase 2).
+ */
+export interface GameNotePendingTakeaway {
+    /** Number of mainline moves played before this move (0 for the first move of the game). */
+    movesBefore: number;
+    /** Normalised FEN of the position before the move. */
+    positionFen: string;
+    /** Played move as SAN. */
+    moveSan: string;
+    /** Move label with move number as the notation shows it (e.g. `12. Nf3` or `12... Nxd5`). */
+    moveLabel: string;
+    /** Initial takeaway text (empty from move menu, prefilled from Review panel). */
+    text: string;
+}
+
+/**
+ * Transient per-tab request to open the game note dialog over an analysis board (G4). Never
+ * persisted; disposed with the tab.
+ */
+export interface GameNoteOpenRequest {
+    id: string;
+    takeaway?: GameNotePendingTakeaway;
+}
+
+export const gameNoteRequestFamily = tabAtomFamily((_tab: string) =>
+    atom<GameNoteOpenRequest | null>(null),
+);
+
 /** The Coach turn that runs in a tab now; driven by `src/state/coachTurns.ts`. */
 export const coachTurnFamily = tabAtomFamily((_tab: string) =>
     atom<import("../coachSession").CoachRunningTurn | null>(null),

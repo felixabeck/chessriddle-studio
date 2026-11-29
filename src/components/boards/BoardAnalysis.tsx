@@ -45,6 +45,7 @@ import {
   practiceMoveControllerFamily,
   practiceStateFamily,
   enginesAtom,
+  gameNoteRequestFamily,
   threatFamily,
   tabEngineSettingsFamily,
   tabPreparationViewFamily,
@@ -117,6 +118,7 @@ import { BoardArrangementContext } from "../tabs/BoardTabLayout";
 
 const BoardLayoutModal = lazy(() => import("./BoardLayoutModal"));
 const SavePositionToNotebookModal = lazy(() => import("./SavePositionToNotebookModal"));
+const GameNoteModal = lazy(() => import("./GameNoteModal"));
 
 /** Testable seam for the Photo panel's lazy chunk loader. */
 export const scoresheetPhotoPanelLoader = {
@@ -291,6 +293,7 @@ function BoardAnalysis() {
     !!currentTab && isPersistentGameOrigin(currentTab) && !isDraftGameOrigin(currentTab.gameOrigin);
   const [saveToModal, setSaveToModal] = useState(false);
   const [notebookLessonOpen, setNotebookLessonOpen] = useState(false);
+  const [gameNoteRequest, setGameNoteRequest] = useAtom(useTabAtom(gameNoteRequestFamily));
   const [layoutModal, setLayoutModal] = useState<{
     mode: "save" | "manage";
     kind: BoardLayoutKind;
@@ -732,6 +735,15 @@ function BoardAnalysis() {
           <SavePositionToNotebookModal opened onClose={() => setNotebookLessonOpen(false)} />
         </Suspense>
       )}
+      {gameNoteRequest && (
+        <Suspense fallback={null}>
+          <GameNoteModal
+            opened
+            request={gameNoteRequest}
+            onClose={() => setGameNoteRequest(null)}
+          />
+        </Suspense>
+      )}
       <ConfirmChangesModal
         opened={addGameConfirm}
         toggle={() => setAddGameConfirm(false)}
@@ -766,6 +778,7 @@ function BoardAnalysis() {
                 autoSaveFailed={autoSaveFailed}
                 saveTo={() => setSaveToModal(true)}
                 onSavePositionToNotebook={() => setNotebookLessonOpen(true)}
+                onOpenGameNote={() => setGameNoteRequest({ id: crypto.randomUUID() })}
                 onApplyLayout={applyLayout}
                 onSaveLayoutAs={openSaveLayoutAs}
                 onManageLayouts={openManageLayouts}

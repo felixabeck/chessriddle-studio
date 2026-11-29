@@ -22,14 +22,17 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    coach::sqlite_store::{
-        create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
-        validate_existing_readonly, CoachSqliteStore, OpenExistingError, OpenOutcome,
-        StoreLifecycle, StoreOpError, StoreRunError,
+    coach::{
+        review_cache::{is_valid_date_key, is_valid_sha256_hex},
+        sqlite_store::{
+            create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
+            validate_existing_readonly, CoachSqliteStore, OpenExistingError, OpenOutcome,
+            StoreLifecycle, StoreOpError, StoreRunError,
+        },
     },
     db::{
         bound_sqlite::{backup_bound_database, backup_connection_to_target, BoundConnection},
-        BoardOrientation,
+        sqlite_cancellation, BoardOrientation,
     },
     error::Error,
     infra::{
@@ -45,11 +48,25 @@ const MAX_DAILY_BACKUPS: usize = 7;
 const BACKUP_DATE_STEM_LEN: usize = 8;
 const MAX_DAMAGED_NAME_COLLISIONS: u32 = 1_000;
 const SQLITE_SIDE_SUFFIXES: &[&str] = &["-wal", "-shm", "-journal"];
-const NOTEBOOK_REQUIRED_TABLES: &[&str] = &["Entries"];
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION_V1: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
+const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
+const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
+    "Entries",
+    "NotebookMeta",
+    "MistakeCategories",
+    "GameNotes",
+    "GameNoteTakeaways",
+    "GameNotePrincipleMarks",
+];
+const MIGRATION_V2_BACKUP_NAME: &str = "notebook-before-v2.db3";
+const MIGRATION_V2_TMP_NAME: &str = "notebook-before-v2.tmp";
+const META_DEFAULT_CATEGORIES_SEEDED: &str = "default_categories_seeded";
 
 /// Maximum number of stored entries (N1).
 pub(crate) const MAX_ENTRIES: usize = 5_000;
+/// Maximum number of stored game notes (G1).
+pub(crate) const MAX_GAME_NOTES: usize = 5_000;
 /// Maximum character count of an entry title (N1).
 pub(crate) const MAX_TITLE_CHARS: usize = 200;
 /// Maximum UTF-8 byte length of an entry body (16 KiB, N1).
@@ -70,6 +87,26 @@ pub(crate) const MAX_FOCUS_PRINCIPLES: usize = 5;
 pub(crate) const MAX_PAGE_LIMIT: u32 = 200;
 /// Maximum character count of a search query.
 pub(crate) const MAX_SEARCH_CHARS: usize = 200;
+/// Maximum UTF-8 byte length of a game note conclusion (4 KiB, G1).
+pub(crate) const MAX_CONCLUSION_BYTES: usize = 4 * 1024;
+/// Maximum takeaways per game note (G1).
+pub(crate) const MAX_TAKEAWAYS_PER_NOTE: usize = 30;
+/// Maximum UTF-8 byte length of a takeaway text (1 KiB, G1).
+pub(crate) const MAX_TAKEAWAY_TEXT_BYTES: usize = 1024;
+/// Maximum user-owned mistake categories (G1).
+pub(crate) const MAX_MISTAKE_CATEGORIES: usize = 16;
+/// Maximum character count of a mistake category name (G1).
+pub(crate) const MAX_CATEGORY_NAME_CHARS: usize = 64;
+/// Maximum principle marks per game note (G1).
+pub(crate) const MAX_PRINCIPLE_MARKS_PER_NOTE: usize = 10;
+/// Maximum character count of game metadata fields (names, event, result, date, G1).
+pub(crate) const MAX_GAME_META_CHARS: usize = 200;
+/// Maximum character count of a takeaway move label (G1).
+pub(crate) const MAX_MOVE_LABEL_CHARS: usize = 16;
+/// Maximum number of mainline moves before a takeaway (G1).
+pub(crate) const MAX_TAKEAWAY_MOVES_BEFORE: u32 = 5_000;
+/// Maximum number of SAN moves stored in a game note's main line (G1).
+pub(crate) const MAX_GAME_MAINLINE_MOVES: usize = 600;
 const MAX_ID_CHARS: usize = 128;
 
 /// Closed, path-free error vocabulary for notebook commands (N1).
@@ -84,9 +121,9 @@ pub(crate) enum NotebookError {
     TooNew,
     /// An argument failed validation (bounds, empty title, focus on non-principle/archived).
     InvalidInput,
-    /// The referenced entry id does not exist.
+    /// The referenced entry, game note, or mistake category id does not exist.
     NotFound,
-    /// The notebook has reached its maximum entry count (5,000).
+    /// A notebook capacity limit was reached (5,000 entries, 5,000 game notes, or 16 mistake categories).
     Full,
     /// At most five principles may be in focus at the same time.
     FocusLimit,
@@ -233,6 +270,85 @@ pub(crate) struct UpdateNotebookEntryInput {
     pub(crate) line_san: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MistakeCategory {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) sort_order: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GameNoteTakeaway {
+    pub(crate) id: String,
+    pub(crate) moves_before: Option<u32>,
+    pub(crate) position_fen: Option<String>,
+    pub(crate) move_san: Option<String>,
+    pub(crate) move_label: Option<String>,
+    pub(crate) category_id: Option<String>,
+    pub(crate) text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SaveGameNoteTakeawayInput {
+    pub(crate) moves_before: Option<u32>,
+    pub(crate) position_fen: Option<String>,
+    pub(crate) move_san: Option<String>,
+    pub(crate) move_label: Option<String>,
+    pub(crate) category_id: Option<String>,
+    pub(crate) text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GameNotePrincipleMark {
+    pub(crate) principle_id: String,
+    pub(crate) principle_title: String,
+    pub(crate) kept: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GameNote {
+    pub(crate) analysis_key: String,
+    pub(crate) white: String,
+    pub(crate) black: String,
+    pub(crate) date: String,
+    pub(crate) date_key: Option<String>,
+    pub(crate) result: String,
+    pub(crate) event: String,
+    pub(crate) mainline_plies: u32,
+    pub(crate) start_fen: String,
+    pub(crate) orientation: BoardOrientation,
+    pub(crate) mainline_san: Vec<String>,
+    pub(crate) conclusion: String,
+    pub(crate) principle_marks: Vec<GameNotePrincipleMark>,
+    pub(crate) takeaways: Vec<GameNoteTakeaway>,
+    pub(crate) created_at: f64,
+    pub(crate) updated_at: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SaveGameNoteInput {
+    pub(crate) analysis_key: String,
+    pub(crate) white: String,
+    pub(crate) black: String,
+    pub(crate) date: String,
+    pub(crate) date_key: Option<String>,
+    pub(crate) result: String,
+    pub(crate) event: String,
+    pub(crate) mainline_plies: u32,
+    pub(crate) start_fen: String,
+    pub(crate) orientation: BoardOrientation,
+    pub(crate) mainline_san: Vec<String>,
+    pub(crate) conclusion: String,
+    pub(crate) principle_marks: Vec<GameNotePrincipleMark>,
+    pub(crate) takeaways: Vec<SaveGameNoteTakeawayInput>,
+}
+
 struct OpenNotebook {
     connection: BoundConnection<Connection>,
     coach_dir: AuthorizedDir,
@@ -251,6 +367,16 @@ enum RecoveryFault {
     CancelBeforeBackupCopy,
 }
 
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+enum MigrationFault {
+    FailBackupCopy,
+    FailBackupRename,
+    FailMigrationSql,
+    CancelBeforeBackup,
+    CancelBeforeMigration,
+}
+
 enum RecoveryInstallError {
     Cancelled,
     Storage(String),
@@ -260,10 +386,13 @@ enum RecoveryInstallError {
 pub(crate) struct NotebookStore {
     store: Arc<CoachSqliteStore<OpenNotebook>>,
     max_entries: usize,
+    max_game_notes: usize,
     clock: ClockFn,
     local_clock: LocalDateTimeFn,
     #[cfg(test)]
     recovery_fault: std::sync::Mutex<Option<RecoveryFault>>,
+    #[cfg(test)]
+    migration_fault: std::sync::Mutex<Option<MigrationFault>>,
 }
 
 impl Default for NotebookStore {
@@ -276,19 +405,28 @@ impl NotebookStore {
     pub(crate) fn new() -> Self {
         Self::with_config(
             MAX_ENTRIES,
+            MAX_GAME_NOTES,
             Arc::new(|| chrono::Utc::now().timestamp_millis()),
             Arc::new(|| Local::now().naive_local()),
         )
     }
 
-    fn with_config(max_entries: usize, clock: ClockFn, local_clock: LocalDateTimeFn) -> Self {
+    fn with_config(
+        max_entries: usize,
+        max_game_notes: usize,
+        clock: ClockFn,
+        local_clock: LocalDateTimeFn,
+    ) -> Self {
         Self {
             store: Arc::new(CoachSqliteStore::new("notebook")),
             max_entries,
+            max_game_notes,
             clock,
             local_clock,
             #[cfg(test)]
             recovery_fault: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            migration_fault: std::sync::Mutex::new(None),
         }
     }
 
@@ -324,7 +462,12 @@ impl NotebookStore {
         clock: ClockFn,
         local_clock: LocalDateTimeFn,
     ) -> Arc<Self> {
-        let notebook = Arc::new(Self::with_config(max_entries, clock, local_clock));
+        let notebook = Arc::new(Self::with_config(
+            max_entries,
+            max_entries,
+            clock,
+            local_clock,
+        ));
         notebook.store.configure_for_test(app_data, app_data_locked);
         notebook
     }
@@ -332,6 +475,11 @@ impl NotebookStore {
     #[cfg(test)]
     fn set_recovery_fault(&self, fault: Option<RecoveryFault>) {
         *self.recovery_fault.lock().unwrap() = fault;
+    }
+
+    #[cfg(test)]
+    fn set_migration_fault(&self, fault: Option<MigrationFault>) {
+        *self.migration_fault.lock().unwrap() = fault;
     }
 
     fn now_ms(&self) -> i64 {
@@ -363,11 +511,22 @@ impl NotebookStore {
             + 'static,
     {
         let max_entries = self.max_entries;
+        #[cfg(test)]
+        let migration_fault = self.migration_fault.lock().unwrap().take();
         let outcome = self
             .store
-            .run(operation_name, open_notebook_store, move |open, cancel| {
-                work(open, max_entries, cancel)
-            })
+            .run(
+                operation_name,
+                move |app_data, cancel| {
+                    open_notebook_store(
+                        app_data,
+                        cancel,
+                        #[cfg(test)]
+                        migration_fault,
+                    )
+                },
+                move |open, cancel| work(open, max_entries, cancel),
+            )
             .await;
 
         map_store_run_outcome(outcome)
@@ -833,7 +992,7 @@ impl NotebookStore {
                 &AuthorizedDir,
                 P,
                 &CancellationToken,
-            ) -> Result<BoundConnection<Connection>, RecoveryInstallError>
+            ) -> Result<Option<BoundConnection<Connection>>, RecoveryInstallError>
             + Send
             + 'static,
     {
@@ -886,8 +1045,8 @@ impl NotebookStore {
                 })?;
 
                 match install_replacement(&coach_dir, prepared, cancel) {
-                    Ok(connection) => {
-                        inner.open = Some(OpenNotebook {
+                    Ok(maybe_connection) => {
+                        inner.open = maybe_connection.map(|connection| OpenNotebook {
                             connection,
                             coach_dir,
                             last_backup_attempt_date: None,
@@ -987,9 +1146,493 @@ impl NotebookStore {
                 }
                 let schema_sql = notebook_schema_sql();
                 create_fresh_database(coach_dir, NOTEBOOK_FILE_NAME, &schema_sql)
+                    .map(Some)
                     .map_err(RecoveryInstallError::Storage)
             },
         )
+        .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Mistake categories (G3)
+    // -----------------------------------------------------------------------
+
+    pub(crate) async fn list_mistake_categories(
+        self: &Arc<Self>,
+        default_names: Vec<String>,
+    ) -> Result<Vec<MistakeCategory>, NotebookError> {
+        let validated_defaults = validate_default_category_names(&default_names)?;
+        let today = self.local_now().date();
+
+        self.run_db(
+            "list_mistake_categories",
+            move |open, _max_entries, cancel| {
+                let seeded: bool = open
+                    .connection
+                    .query_row(
+                        "SELECT Value FROM NotebookMeta WHERE Key = ?1",
+                        params![META_DEFAULT_CATEGORIES_SEEDED],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .optional()?
+                    .is_some();
+
+                if !seeded {
+                    if validated_defaults.is_empty() {
+                        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+                    }
+                    maybe_run_daily_backup(open, today, cancel);
+                    let tx = open.connection.unchecked_transaction()?;
+                    let existing_count: i64 =
+                        tx.query_row("SELECT COUNT(*) FROM MistakeCategories", [], |row| {
+                            row.get(0)
+                        })?;
+                    if existing_count == 0 {
+                        for (index, (name, name_lower)) in validated_defaults.iter().enumerate() {
+                            let id = Uuid::new_v4().to_string();
+                            tx.execute(
+                                "INSERT INTO MistakeCategories (Id, Name, NameLower, SortOrder) \
+                                 VALUES (?1, ?2, ?3, ?4)",
+                                params![&id, name, name_lower, index as i64],
+                            )?;
+                        }
+                    }
+                    tx.execute(
+                        "INSERT OR REPLACE INTO NotebookMeta (Key, Value) VALUES (?1, '1')",
+                        params![META_DEFAULT_CATEGORIES_SEEDED],
+                    )?;
+                    tx.commit()?;
+                }
+
+                fetch_all_mistake_categories(&open.connection, cancel)
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn create_mistake_category(
+        self: &Arc<Self>,
+        name: String,
+    ) -> Result<MistakeCategory, NotebookError> {
+        let validated = validate_category_name(&name)?;
+        let name_lower = validated.to_lowercase();
+        let id = Uuid::new_v4().to_string();
+        let today = self.local_now().date();
+
+        self.run_db(
+            "create_mistake_category",
+            move |open, _max_entries, cancel| {
+                let count: i64 = open.connection.query_row(
+                    "SELECT COUNT(*) FROM MistakeCategories",
+                    [],
+                    |row| row.get(0),
+                )?;
+                if count >= MAX_MISTAKE_CATEGORIES as i64 {
+                    return Err(StoreOpError::Domain(NotebookError::Full));
+                }
+                let duplicate: bool = open
+                    .connection
+                    .query_row(
+                        "SELECT 1 FROM MistakeCategories WHERE NameLower = ?1",
+                        params![&name_lower],
+                        |_| Ok(true),
+                    )
+                    .optional()?
+                    .unwrap_or(false);
+                if duplicate {
+                    return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+                }
+
+                maybe_run_daily_backup(open, today, cancel);
+
+                let tx = open.connection.unchecked_transaction()?;
+                let next_order: i64 = tx.query_row(
+                    "SELECT COALESCE(MAX(SortOrder), -1) + 1 FROM MistakeCategories",
+                    [],
+                    |row| row.get(0),
+                )?;
+                tx.execute(
+                    "INSERT INTO MistakeCategories (Id, Name, NameLower, SortOrder) \
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![&id, &validated, &name_lower, next_order],
+                )?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO NotebookMeta (Key, Value) VALUES (?1, '1')",
+                    params![META_DEFAULT_CATEGORIES_SEEDED],
+                )?;
+                tx.commit()?;
+
+                Ok(MistakeCategory {
+                    id,
+                    name: validated,
+                    sort_order: next_order.max(0) as u32,
+                })
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn rename_mistake_category(
+        self: &Arc<Self>,
+        id: String,
+        name: String,
+    ) -> Result<MistakeCategory, NotebookError> {
+        validate_id(&id)?;
+        let validated = validate_category_name(&name)?;
+        let name_lower = validated.to_lowercase();
+        let today = self.local_now().date();
+
+        self.run_db(
+            "rename_mistake_category",
+            move |open, _max_entries, cancel| {
+                let existing_order: Option<i64> = open
+                    .connection
+                    .query_row(
+                        "SELECT SortOrder FROM MistakeCategories WHERE Id = ?1",
+                        params![&id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                let Some(sort_order) = existing_order else {
+                    return Err(StoreOpError::Domain(NotebookError::NotFound));
+                };
+
+                let duplicate: bool = open
+                    .connection
+                    .query_row(
+                        "SELECT 1 FROM MistakeCategories WHERE NameLower = ?1 AND Id != ?2",
+                        params![&name_lower, &id],
+                        |_| Ok(true),
+                    )
+                    .optional()?
+                    .unwrap_or(false);
+                if duplicate {
+                    return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+                }
+
+                maybe_run_daily_backup(open, today, cancel);
+
+                let tx = open.connection.unchecked_transaction()?;
+                tx.execute(
+                    "UPDATE MistakeCategories SET Name = ?1, NameLower = ?2 WHERE Id = ?3",
+                    params![&validated, &name_lower, &id],
+                )?;
+                tx.commit()?;
+
+                Ok(MistakeCategory {
+                    id,
+                    name: validated,
+                    sort_order: sort_order.max(0) as u32,
+                })
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn reorder_mistake_categories(
+        self: &Arc<Self>,
+        ids: Vec<String>,
+    ) -> Result<Vec<MistakeCategory>, NotebookError> {
+        if ids.is_empty() || ids.len() > MAX_MISTAKE_CATEGORIES {
+            return Err(NotebookError::InvalidInput);
+        }
+        let mut seen = std::collections::HashSet::with_capacity(ids.len());
+        for id in &ids {
+            validate_id(id)?;
+            if !seen.insert(id.as_str()) {
+                return Err(NotebookError::InvalidInput);
+            }
+        }
+        let today = self.local_now().date();
+
+        self.run_db(
+            "reorder_mistake_categories",
+            move |open, _max_entries, cancel| {
+                let existing = fetch_all_mistake_categories(&open.connection, cancel)?;
+                let existing_ids: std::collections::HashSet<&str> =
+                    existing.iter().map(|c| c.id.as_str()).collect();
+                for id in &ids {
+                    if !existing_ids.contains(id.as_str()) {
+                        return Err(StoreOpError::Domain(NotebookError::NotFound));
+                    }
+                }
+                if ids.len() != existing.len() {
+                    return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+                }
+
+                maybe_run_daily_backup(open, today, cancel);
+
+                let tx = open.connection.unchecked_transaction()?;
+                for (index, id) in ids.iter().enumerate() {
+                    tx.execute(
+                        "UPDATE MistakeCategories SET SortOrder = ?1 WHERE Id = ?2",
+                        params![index as i64, id],
+                    )?;
+                }
+                tx.commit()?;
+
+                fetch_all_mistake_categories(&open.connection, cancel)
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn delete_mistake_category(
+        self: &Arc<Self>,
+        id: String,
+    ) -> Result<(), NotebookError> {
+        validate_id(&id)?;
+        let today = self.local_now().date();
+
+        self.run_db(
+            "delete_mistake_category",
+            move |open, _max_entries, cancel| {
+                let exists: bool = open
+                    .connection
+                    .query_row(
+                        "SELECT 1 FROM MistakeCategories WHERE Id = ?1",
+                        params![&id],
+                        |_| Ok(true),
+                    )
+                    .optional()?
+                    .unwrap_or(false);
+                if !exists {
+                    return Err(StoreOpError::Domain(NotebookError::NotFound));
+                }
+
+                maybe_run_daily_backup(open, today, cancel);
+
+                let tx = open.connection.unchecked_transaction()?;
+                tx.execute(
+                    "UPDATE GameNoteTakeaways SET CategoryId = NULL WHERE CategoryId = ?1",
+                    params![&id],
+                )?;
+                let affected =
+                    tx.execute("DELETE FROM MistakeCategories WHERE Id = ?1", params![&id])?;
+                if affected == 0 {
+                    return Err(StoreOpError::Domain(NotebookError::NotFound));
+                }
+                tx.commit()?;
+                Ok(())
+            },
+        )
+        .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Game notes (G2, G4)
+    // -----------------------------------------------------------------------
+
+    pub(crate) async fn get_game_note(
+        self: &Arc<Self>,
+        analysis_key: String,
+    ) -> Result<Option<GameNote>, NotebookError> {
+        if !is_valid_sha256_hex(&analysis_key) {
+            return Err(NotebookError::InvalidInput);
+        }
+
+        self.run_db("get_game_note", move |open, _max_entries, cancel| {
+            fetch_game_note_by_key(&open.connection, &analysis_key, cancel)
+        })
+        .await
+    }
+
+    pub(crate) async fn save_game_note(
+        self: &Arc<Self>,
+        input: SaveGameNoteInput,
+    ) -> Result<GameNote, NotebookError> {
+        let validated = validate_game_note_input(input)?;
+        let max_game_notes = self.max_game_notes;
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db("save_game_note", move |open, _max_entries, cancel| {
+            let existing_created_at: Option<i64> = open
+                .connection
+                .query_row(
+                    "SELECT CreatedAt FROM GameNotes WHERE AnalysisKey = ?1",
+                    params![&validated.analysis_key],
+                    |row| row.get(0),
+                )
+                .optional()?;
+
+            if existing_created_at.is_none() {
+                let count: i64 = open
+                    .connection
+                    .query_row("SELECT COUNT(*) FROM GameNotes", [], |row| row.get(0))?;
+                if count >= max_game_notes as i64 {
+                    return Err(StoreOpError::Domain(NotebookError::Full));
+                }
+            }
+
+            // Validate every referenced category exists (G3).
+            for takeaway in &validated.takeaways {
+                if let Some(cat_id) = takeaway.category_id.as_deref() {
+                    let exists: bool = open
+                        .connection
+                        .query_row(
+                            "SELECT 1 FROM MistakeCategories WHERE Id = ?1",
+                            params![cat_id],
+                            |_| Ok(true),
+                        )
+                        .optional()?
+                        .unwrap_or(false);
+                    if !exists {
+                        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+                    }
+                }
+            }
+
+            maybe_run_daily_backup(open, today, cancel);
+
+            let created_at = existing_created_at.unwrap_or(now);
+            let mainline_san_db = if validated.mainline_san.is_empty() {
+                None
+            } else {
+                Some(validated.mainline_san.join(" "))
+            };
+            let search_text = build_game_note_search_text(
+                &validated.white,
+                &validated.black,
+                &validated.conclusion,
+                &validated.takeaways,
+            );
+
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute(
+                "INSERT INTO GameNotes ( \
+                    AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
+                    StartFen, Orientation, MainlineSan, Conclusion, SearchText, CreatedAt, UpdatedAt \
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
+                 ON CONFLICT(AnalysisKey) DO UPDATE SET \
+                    White = excluded.White, \
+                    Black = excluded.Black, \
+                    Date = excluded.Date, \
+                    DateKey = excluded.DateKey, \
+                    Result = excluded.Result, \
+                    Event = excluded.Event, \
+                    MainlinePlies = excluded.MainlinePlies, \
+                    StartFen = excluded.StartFen, \
+                    Orientation = excluded.Orientation, \
+                    MainlineSan = excluded.MainlineSan, \
+                    Conclusion = excluded.Conclusion, \
+                    SearchText = excluded.SearchText, \
+                    UpdatedAt = excluded.UpdatedAt",
+                params![
+                    &validated.analysis_key,
+                    &validated.white,
+                    &validated.black,
+                    &validated.date,
+                    validated.date_key.as_deref(),
+                    &validated.result,
+                    &validated.event,
+                    validated.mainline_plies as i64,
+                    &validated.start_fen,
+                    validated.orientation.as_pgn(),
+                    mainline_san_db.as_deref(),
+                    &validated.conclusion,
+                    &search_text,
+                    created_at,
+                    now,
+                ],
+            )?;
+
+            tx.execute(
+                "DELETE FROM GameNoteTakeaways WHERE AnalysisKey = ?1",
+                params![&validated.analysis_key],
+            )?;
+            for (index, takeaway) in validated.takeaways.iter().enumerate() {
+                let takeaway_id = Uuid::new_v4().to_string();
+                tx.execute(
+                    "INSERT INTO GameNoteTakeaways ( \
+                        Id, AnalysisKey, MovesBefore, PositionFen, MoveSan, MoveLabel, \
+                        CategoryId, Text, SortIndex \
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![
+                        &takeaway_id,
+                        &validated.analysis_key,
+                        takeaway.moves_before.map(i64::from),
+                        takeaway.position_fen.as_deref(),
+                        takeaway.move_san.as_deref(),
+                        takeaway.move_label.as_deref(),
+                        takeaway.category_id.as_deref(),
+                        &takeaway.text,
+                        index as i64,
+                    ],
+                )?;
+            }
+
+            tx.execute(
+                "DELETE FROM GameNotePrincipleMarks WHERE AnalysisKey = ?1",
+                params![&validated.analysis_key],
+            )?;
+            for (index, mark) in validated.principle_marks.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO GameNotePrincipleMarks ( \
+                        AnalysisKey, PrincipleId, PrincipleTitle, Kept, SortIndex \
+                     ) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        &validated.analysis_key,
+                        &mark.principle_id,
+                        &mark.principle_title,
+                        i32::from(mark.kept),
+                        index as i64,
+                    ],
+                )?;
+            }
+
+            let saved = fetch_game_note_by_key(&tx, &validated.analysis_key, cancel)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            tx.commit()?;
+            Ok(saved)
+        })
+        .await
+    }
+
+    pub(crate) async fn delete_game_note(
+        self: &Arc<Self>,
+        analysis_key: String,
+    ) -> Result<(), NotebookError> {
+        if !is_valid_sha256_hex(&analysis_key) {
+            return Err(NotebookError::InvalidInput);
+        }
+        let today = self.local_now().date();
+
+        self.run_db("delete_game_note", move |open, _max_entries, cancel| {
+            let exists: bool = open
+                .connection
+                .query_row(
+                    "SELECT 1 FROM GameNotes WHERE AnalysisKey = ?1",
+                    params![&analysis_key],
+                    |_| Ok(true),
+                )
+                .optional()?
+                .unwrap_or(false);
+            if !exists {
+                return Err(StoreOpError::Domain(NotebookError::NotFound));
+            }
+
+            maybe_run_daily_backup(open, today, cancel);
+
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute(
+                "DELETE FROM GameNoteTakeaways WHERE AnalysisKey = ?1",
+                params![&analysis_key],
+            )?;
+            tx.execute(
+                "DELETE FROM GameNotePrincipleMarks WHERE AnalysisKey = ?1",
+                params![&analysis_key],
+            )?;
+            let affected = tx.execute(
+                "DELETE FROM GameNotes WHERE AnalysisKey = ?1",
+                params![&analysis_key],
+            )?;
+            if affected == 0 {
+                return Err(StoreOpError::Domain(NotebookError::NotFound));
+            }
+            tx.commit()?;
+            Ok(())
+        })
         .await
     }
 }
@@ -1019,36 +1662,333 @@ fn map_native_export_error(error: Error) -> NotebookError {
     }
 }
 
+const V2_ADDITIONS_SQL: &str = "\
+    CREATE TABLE NotebookMeta ( \
+        Key TEXT PRIMARY KEY NOT NULL, \
+        Value TEXT NOT NULL \
+    ); \
+    CREATE TABLE MistakeCategories ( \
+        Id TEXT PRIMARY KEY NOT NULL, \
+        Name TEXT NOT NULL, \
+        NameLower TEXT NOT NULL UNIQUE, \
+        SortOrder INTEGER NOT NULL \
+    ); \
+    CREATE TABLE GameNotes ( \
+        AnalysisKey TEXT PRIMARY KEY NOT NULL, \
+        White TEXT NOT NULL, \
+        Black TEXT NOT NULL, \
+        Date TEXT NOT NULL, \
+        DateKey TEXT, \
+        Result TEXT NOT NULL, \
+        Event TEXT NOT NULL, \
+        MainlinePlies INTEGER NOT NULL, \
+        StartFen TEXT NOT NULL, \
+        Orientation TEXT NOT NULL CHECK (Orientation IN ('white', 'black')), \
+        MainlineSan TEXT, \
+        Conclusion TEXT NOT NULL, \
+        SearchText TEXT NOT NULL, \
+        CreatedAt INTEGER NOT NULL, \
+        UpdatedAt INTEGER NOT NULL \
+    ); \
+    CREATE INDEX GameNotesOrder \
+        ON GameNotes((DateKey IS NULL) ASC, DateKey DESC, UpdatedAt DESC, AnalysisKey ASC); \
+    CREATE TABLE GameNoteTakeaways ( \
+        Id TEXT PRIMARY KEY NOT NULL, \
+        AnalysisKey TEXT NOT NULL REFERENCES GameNotes(AnalysisKey) ON DELETE CASCADE, \
+        MovesBefore INTEGER, \
+        PositionFen TEXT, \
+        MoveSan TEXT, \
+        MoveLabel TEXT, \
+        CategoryId TEXT REFERENCES MistakeCategories(Id) ON DELETE SET NULL, \
+        Text TEXT NOT NULL, \
+        SortIndex INTEGER NOT NULL \
+    ); \
+    CREATE INDEX GameNoteTakeawaysByNote \
+        ON GameNoteTakeaways(AnalysisKey, (MovesBefore IS NULL) ASC, MovesBefore ASC, SortIndex ASC); \
+    CREATE TABLE GameNotePrincipleMarks ( \
+        AnalysisKey TEXT NOT NULL REFERENCES GameNotes(AnalysisKey) ON DELETE CASCADE, \
+        PrincipleId TEXT NOT NULL, \
+        PrincipleTitle TEXT NOT NULL, \
+        Kept INTEGER NOT NULL CHECK (Kept IN (0, 1)), \
+        SortIndex INTEGER NOT NULL, \
+        PRIMARY KEY (AnalysisKey, PrincipleId) \
+    ); \
+    CREATE INDEX GameNotePrincipleMarksByPrinciple \
+        ON GameNotePrincipleMarks(PrincipleId, AnalysisKey);";
+
+const V1_ENTRIES_SCHEMA_SQL: &str = "\
+    CREATE TABLE Entries ( \
+        Id TEXT PRIMARY KEY NOT NULL, \
+        Kind TEXT NOT NULL CHECK (Kind IN ('principle', 'lesson', 'note')), \
+        Title TEXT NOT NULL, \
+        Body TEXT NOT NULL, \
+        GroupName TEXT, \
+        Source TEXT, \
+        InFocus INTEGER NOT NULL DEFAULT 0 CHECK (InFocus IN (0, 1)), \
+        Archived INTEGER NOT NULL DEFAULT 0 CHECK (Archived IN (0, 1)), \
+        PositionFen TEXT, \
+        Orientation TEXT CHECK (Orientation IS NULL OR Orientation IN ('white', 'black')), \
+        LineSan TEXT, \
+        SearchText TEXT NOT NULL, \
+        CreatedAt INTEGER NOT NULL, \
+        UpdatedAt INTEGER NOT NULL \
+    ); \
+    CREATE INDEX EntriesListOrder \
+        ON Entries(Kind, Archived, InFocus DESC, GroupName, UpdatedAt DESC, Id ASC);";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
          PRAGMA synchronous=NORMAL; \
          PRAGMA temp_store=FILE; \
          BEGIN IMMEDIATE; \
-         CREATE TABLE Entries ( \
-             Id TEXT PRIMARY KEY NOT NULL, \
-             Kind TEXT NOT NULL CHECK (Kind IN ('principle', 'lesson', 'note')), \
-             Title TEXT NOT NULL, \
-             Body TEXT NOT NULL, \
-             GroupName TEXT, \
-             Source TEXT, \
-             InFocus INTEGER NOT NULL DEFAULT 0 CHECK (InFocus IN (0, 1)), \
-             Archived INTEGER NOT NULL DEFAULT 0 CHECK (Archived IN (0, 1)), \
-             PositionFen TEXT, \
-             Orientation TEXT CHECK (Orientation IS NULL OR Orientation IN ('white', 'black')), \
-             LineSan TEXT, \
-             SearchText TEXT NOT NULL, \
-             CreatedAt INTEGER NOT NULL, \
-             UpdatedAt INTEGER NOT NULL \
-         ); \
-         CREATE INDEX EntriesListOrder \
-             ON Entries(Kind, Archived, InFocus DESC, GroupName, UpdatedAt DESC, Id ASC); \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
 }
 
-fn open_notebook_store(app_data: &AppDataDir) -> OpenOutcome<OpenNotebook> {
+#[cfg(test)]
+fn notebook_v1_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V1}; \
+         COMMIT;"
+    )
+}
+
+fn migrate_notebook_v1_to_v2(
+    dir: AuthorizedDir,
+    cancel: &CancellationToken,
+    #[cfg(test)] fault: Option<MigrationFault>,
+) -> OpenOutcome<OpenNotebook> {
+    if cancel.is_cancelled() {
+        return OpenOutcome::Cancelled;
+    }
+
+    // Contract check difference 2: validate version-1 integrity and required table before copying
+    // or migrating; a corrupt version-1 file stays Damaged, untouched and not copied.
+    if let Err(error) = validate_existing_readonly(
+        &dir,
+        NOTEBOOK_FILE_NAME,
+        SCHEMA_VERSION_V1,
+        NOTEBOOK_V1_REQUIRED_TABLES,
+    ) {
+        return OpenOutcome::Damaged(format!("version 1 notebook validation failed: {error}"));
+    }
+
+    #[cfg(test)]
+    if matches!(fault, Some(MigrationFault::CancelBeforeBackup)) {
+        cancel.cancel();
+    }
+    if cancel.is_cancelled() {
+        return OpenOutcome::Cancelled;
+    }
+
+    // G1: Copy to backups/notebook-before-v2.tmp, validate, then rename to
+    // backups/notebook-before-v2.db3 unless notebook-before-v2.db3 already exists.
+    let backups_dir = match dir.ensure_child(OsStr::new(BACKUPS_DIR_NAME)) {
+        Ok(backups_dir) => backups_dir,
+        Err(error) => {
+            return OpenOutcome::Unavailable(format!("migration backup directory failed: {error}"));
+        }
+    };
+
+    let backup_exists = match entry_exists(&backups_dir, MIGRATION_V2_BACKUP_NAME) {
+        Ok(exists) => exists,
+        Err(reason) => {
+            return OpenOutcome::Unavailable(format!("migration backup check failed: {reason}"));
+        }
+    };
+
+    if !backup_exists {
+        let tmp_os = OsStr::new(MIGRATION_V2_TMP_NAME);
+        // Overwrite any leftover .tmp file.
+        remove_file_if_present(&backups_dir, tmp_os);
+
+        let created = create_regular_at(backups_dir.descriptor(), tmp_os).and_then(|(file, _)| {
+            file.sync_all().map_err(Error::from)?;
+            drop(file);
+            backups_dir.descriptor().sync_all().map_err(Error::from)
+        });
+        if let Err(error) = created {
+            remove_file_if_present(&backups_dir, tmp_os);
+            return OpenOutcome::Unavailable(format!(
+                "migration backup temp file creation failed: {error}"
+            ));
+        }
+
+        let source_target = match dir.database_target(OsStr::new(NOTEBOOK_FILE_NAME)) {
+            Ok(target) => target,
+            Err(error) => {
+                remove_file_if_present(&backups_dir, tmp_os);
+                return OpenOutcome::Unavailable(format!(
+                    "migration backup source target failed: {error}"
+                ));
+            }
+        };
+        let dest_target = match backups_dir.database_target(tmp_os) {
+            Ok(target) => target,
+            Err(error) => {
+                remove_file_if_present(&backups_dir, tmp_os);
+                return OpenOutcome::Unavailable(format!(
+                    "migration backup dest target failed: {error}"
+                ));
+            }
+        };
+
+        let copy_result = {
+            #[cfg(test)]
+            if matches!(fault, Some(MigrationFault::FailBackupCopy)) {
+                Err(Error::Conflict(
+                    "injected migration backup copy failure".into(),
+                ))
+            } else {
+                backup_bound_database(&source_target, &dest_target, cancel)
+            }
+            #[cfg(not(test))]
+            backup_bound_database(&source_target, &dest_target, cancel)
+        };
+        if let Err(error) = copy_result {
+            remove_file_if_present(&backups_dir, tmp_os);
+            if matches!(error, Error::Cancellation) || cancel.is_cancelled() {
+                return OpenOutcome::Cancelled;
+            }
+            return OpenOutcome::Unavailable(format!("migration backup copy failed: {error}"));
+        }
+
+        if cancel.is_cancelled() {
+            remove_file_if_present(&backups_dir, tmp_os);
+            return OpenOutcome::Cancelled;
+        }
+
+        if let Err(error) = validate_existing_readonly(
+            &backups_dir,
+            MIGRATION_V2_TMP_NAME,
+            SCHEMA_VERSION_V1,
+            NOTEBOOK_V1_REQUIRED_TABLES,
+        ) {
+            remove_file_if_present(&backups_dir, tmp_os);
+            return OpenOutcome::Unavailable(format!(
+                "migration backup integrity check failed: {error}"
+            ));
+        }
+
+        let rename_result = {
+            #[cfg(test)]
+            if matches!(fault, Some(MigrationFault::FailBackupRename)) {
+                Err(Error::Io(Box::new(std::io::Error::other(
+                    "injected migration backup rename failure",
+                ))))
+            } else {
+                entry_identity_at(backups_dir.descriptor(), tmp_os, false).and_then(|identity| {
+                    backups_dir.rename_entry_into_child(
+                        tmp_os,
+                        identity,
+                        false,
+                        &backups_dir,
+                        OsStr::new(MIGRATION_V2_BACKUP_NAME),
+                    )
+                })
+            }
+            #[cfg(not(test))]
+            entry_identity_at(backups_dir.descriptor(), tmp_os, false).and_then(|identity| {
+                backups_dir.rename_entry_into_child(
+                    tmp_os,
+                    identity,
+                    false,
+                    &backups_dir,
+                    OsStr::new(MIGRATION_V2_BACKUP_NAME),
+                )
+            })
+        };
+        match rename_result {
+            Ok(AtomicFileOutcome::DurableCommit) => {}
+            Ok(AtomicFileOutcome::CommittedDurabilityUncertain(error)) => {
+                log::warn!(
+                    "notebook: migration backup durability uncertain (category=migration_backup_durability): {error}"
+                );
+            }
+            Err(error) => {
+                remove_file_if_present(&backups_dir, tmp_os);
+                return OpenOutcome::Unavailable(format!(
+                    "migration backup rename failed: {error}"
+                ));
+            }
+        }
+    }
+
+    #[cfg(test)]
+    if matches!(fault, Some(MigrationFault::CancelBeforeMigration)) {
+        cancel.cancel();
+    }
+    if cancel.is_cancelled() {
+        return OpenOutcome::Cancelled;
+    }
+
+    let connection = match open_existing_and_validate(
+        &dir,
+        NOTEBOOK_FILE_NAME,
+        SCHEMA_VERSION_V1,
+        NOTEBOOK_V1_REQUIRED_TABLES,
+    ) {
+        Ok(connection) => connection,
+        Err(error) => {
+            return OpenOutcome::Unavailable(format!("migration open v1 notebook failed: {error}"));
+        }
+    };
+
+    let migration_result: Result<(), Error> =
+        sqlite_cancellation::with_sqlite_cancellation(cancel, || {
+            let tx = connection
+                .unchecked_transaction()
+                .map_err(|error| Error::Conflict(format!("migration tx begin failed: {error}")))?;
+            tx.execute_batch(V2_ADDITIONS_SQL).map_err(|error| {
+                Error::Conflict(format!("migration schema batch failed: {error}"))
+            })?;
+            #[cfg(test)]
+            if matches!(fault, Some(MigrationFault::FailMigrationSql)) {
+                return Err(Error::Conflict("injected migration SQL failure".into()));
+            }
+            tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))
+                .map_err(|error| {
+                    Error::Conflict(format!("migration user_version update failed: {error}"))
+                })?;
+            tx.commit()
+                .map_err(|error| Error::Conflict(format!("migration tx commit failed: {error}")))?;
+            Ok::<(), Error>(())
+        });
+
+    match migration_result {
+        Ok(()) => OpenOutcome::Opened(OpenNotebook {
+            connection,
+            coach_dir: dir,
+            last_backup_attempt_date: None,
+            backups_inspect_error_logged: false,
+        }),
+        Err(Error::Cancellation) => OpenOutcome::Cancelled,
+        Err(error) if cancel.is_cancelled() => {
+            let _ = error;
+            OpenOutcome::Cancelled
+        }
+        Err(error) => OpenOutcome::Unavailable(format!("migration v1->v2 failed: {error}")),
+    }
+}
+
+fn open_notebook_store(
+    app_data: &AppDataDir,
+    cancel: &CancellationToken,
+    #[cfg(test)] fault: Option<MigrationFault>,
+) -> OpenOutcome<OpenNotebook> {
+    if cancel.is_cancelled() {
+        return OpenOutcome::Cancelled;
+    }
+
     let dir = match open_coach_dir(app_data) {
         Ok(dir) => dir,
         Err(reason) => return OpenOutcome::Unavailable(reason),
@@ -1075,6 +2015,15 @@ fn open_notebook_store(app_data: &AppDataDir) -> OpenOutcome<OpenNotebook> {
             Err(OpenExistingError::TooNew { found, expected }) => OpenOutcome::TooNew(format!(
                 "notebook schema version {found} is newer than supported {expected}"
             )),
+            Err(OpenExistingError::WrongVersion {
+                found: SCHEMA_VERSION_V1,
+                ..
+            }) => migrate_notebook_v1_to_v2(
+                dir,
+                cancel,
+                #[cfg(test)]
+                fault,
+            ),
             Err(error) => OpenOutcome::Damaged(error.to_string()),
         };
     }
@@ -1176,6 +2125,25 @@ fn latest_backup_date_in(coach_dir: &AuthorizedDir, error_logged: &mut bool) -> 
     entries.first().map(|entry| format_iso_date(entry.date))
 }
 
+fn validate_backup_version(dir: &AuthorizedDir, file_name: &str) -> Result<i32, OpenExistingError> {
+    match validate_existing_readonly(dir, file_name, SCHEMA_VERSION, NOTEBOOK_REQUIRED_TABLES) {
+        Ok(()) => Ok(SCHEMA_VERSION),
+        Err(OpenExistingError::WrongVersion {
+            found: SCHEMA_VERSION_V1,
+            ..
+        }) => {
+            validate_existing_readonly(
+                dir,
+                file_name,
+                SCHEMA_VERSION_V1,
+                NOTEBOOK_V1_REQUIRED_TABLES,
+            )?;
+            Ok(SCHEMA_VERSION_V1)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn find_newest_valid_backup(
     coach_dir: &AuthorizedDir,
 ) -> Result<Option<(NaiveDate, OsString)>, String> {
@@ -1190,14 +2158,7 @@ fn find_newest_valid_backup(
         let Some(name_str) = entry.name.to_str() else {
             continue;
         };
-        if validate_existing_readonly(
-            &backups_dir,
-            name_str,
-            SCHEMA_VERSION,
-            NOTEBOOK_REQUIRED_TABLES,
-        )
-        .is_ok()
-        {
+        if validate_backup_version(&backups_dir, name_str).is_ok() {
             return Ok(Some((entry.date, entry.name)));
         }
     }
@@ -1514,7 +2475,7 @@ fn copy_backup_to_notebook(
     backup_name: &OsStr,
     cancel: &CancellationToken,
     #[cfg(test)] fault: Option<RecoveryFault>,
-) -> Result<BoundConnection<Connection>, RecoveryInstallError> {
+) -> Result<Option<BoundConnection<Connection>>, RecoveryInstallError> {
     if cancel.is_cancelled() {
         return Err(RecoveryInstallError::Cancelled);
     }
@@ -1565,12 +2526,23 @@ fn copy_backup_to_notebook(
         return Err(RecoveryInstallError::Cancelled);
     }
 
+    let restored_version =
+        validate_backup_version(coach_dir, NOTEBOOK_FILE_NAME).map_err(|error| {
+            RecoveryInstallError::Storage(format!("restored notebook failed validation: {error}"))
+        })?;
+
+    if restored_version == SCHEMA_VERSION_V1 {
+        // Leave unopened so the next request migrates it through G1's migration path.
+        return Ok(None);
+    }
+
     open_existing_and_validate(
         coach_dir,
         NOTEBOOK_FILE_NAME,
         SCHEMA_VERSION,
         NOTEBOOK_REQUIRED_TABLES,
     )
+    .map(Some)
     .map_err(|error| {
         RecoveryInstallError::Storage(format!("restored notebook failed validation: {error}"))
     })
@@ -1852,15 +2824,19 @@ fn validate_id(id: &str) -> Result<(), NotebookError> {
     Ok(())
 }
 
-fn validate_title(title: &str) -> Result<String, NotebookError> {
-    let trimmed = title.trim();
+fn validate_required_short(raw: &str, max_chars: usize) -> Result<String, NotebookError> {
+    let trimmed = raw.trim();
     if trimmed.is_empty()
-        || trimmed.chars().count() > MAX_TITLE_CHARS
+        || trimmed.chars().count() > max_chars
         || trimmed.chars().any(char::is_control)
     {
         return Err(NotebookError::InvalidInput);
     }
     Ok(trimmed.to_owned())
+}
+
+fn validate_title(title: &str) -> Result<String, NotebookError> {
+    validate_required_short(title, MAX_TITLE_CHARS)
 }
 
 fn validate_body(body: &str) -> Result<(), NotebookError> {
@@ -1919,15 +2895,10 @@ fn validate_lesson_fields(
             if raw.chars().any(char::is_control) {
                 return Err(NotebookError::InvalidInput);
             }
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
+            if raw.trim().is_empty() {
                 None
-            } else if trimmed.chars().count() > MAX_POSITION_FEN_CHARS
-                || !trimmed.bytes().all(|b| (0x20..=0x7e).contains(&b))
-            {
-                return Err(NotebookError::InvalidInput);
             } else {
-                Some(trimmed.to_owned())
+                Some(validate_position_fen_required(raw)?)
             }
         }
     };
@@ -1950,13 +2921,7 @@ fn validate_lesson_fields(
     }
     let mut validated_line = Vec::with_capacity(line_san.len());
     for raw_move in line_san {
-        if raw_move.is_empty()
-            || raw_move.chars().count() > MAX_LINE_MOVE_CHARS
-            || !raw_move.bytes().all(|b| (0x21..=0x7e).contains(&b))
-        {
-            return Err(NotebookError::InvalidInput);
-        }
-        validated_line.push(raw_move.clone());
+        validated_line.push(validate_san_move(raw_move)?);
     }
 
     Ok(ValidatedLessonFields {
@@ -1996,6 +2961,423 @@ fn build_search_text(title: &str, body: &str, group: Option<&str>, source: Optio
         combined.push_str(s);
     }
     combined.to_lowercase()
+}
+
+// ---------------------------------------------------------------------------
+// Game notes and mistake categories helpers (G1–G3)
+// ---------------------------------------------------------------------------
+
+fn validate_category_name(name: &str) -> Result<String, NotebookError> {
+    validate_required_short(name, MAX_CATEGORY_NAME_CHARS)
+}
+
+fn validate_default_category_names(
+    names: &[String],
+) -> Result<Vec<(String, String)>, NotebookError> {
+    if names.len() > MAX_MISTAKE_CATEGORIES {
+        return Err(NotebookError::InvalidInput);
+    }
+    let mut out = Vec::with_capacity(names.len());
+    let mut seen = std::collections::HashSet::with_capacity(names.len());
+    for raw in names {
+        let trimmed = validate_category_name(raw)?;
+        let lower = trimmed.to_lowercase();
+        if !seen.insert(lower.clone()) {
+            return Err(NotebookError::InvalidInput);
+        }
+        out.push((trimmed, lower));
+    }
+    Ok(out)
+}
+
+fn validate_game_meta(value: &str) -> Result<String, NotebookError> {
+    if value.chars().any(char::is_control) {
+        return Err(NotebookError::InvalidInput);
+    }
+    let trimmed = value.trim();
+    if trimmed.chars().count() > MAX_GAME_META_CHARS {
+        return Err(NotebookError::InvalidInput);
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_principle_mark_title(raw: &str) -> Result<String, NotebookError> {
+    if raw.chars().any(char::is_control) {
+        return Err(NotebookError::InvalidInput);
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(NotebookError::InvalidInput);
+    }
+    let cut: String = trimmed.chars().take(MAX_TITLE_CHARS).collect();
+    let cut_trimmed = cut.trim();
+    if cut_trimmed.is_empty() {
+        return Err(NotebookError::InvalidInput);
+    }
+    Ok(cut_trimmed.to_owned())
+}
+
+fn validate_position_fen_required(raw: &str) -> Result<String, NotebookError> {
+    if raw.chars().any(char::is_control) {
+        return Err(NotebookError::InvalidInput);
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > MAX_POSITION_FEN_CHARS
+        || !trimmed.bytes().all(|b| (0x20..=0x7e).contains(&b))
+    {
+        return Err(NotebookError::InvalidInput);
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_san_move(raw: &str) -> Result<String, NotebookError> {
+    if raw.is_empty()
+        || raw.chars().count() > MAX_LINE_MOVE_CHARS
+        || !raw.bytes().all(|b| (0x21..=0x7e).contains(&b))
+    {
+        return Err(NotebookError::InvalidInput);
+    }
+    Ok(raw.to_owned())
+}
+
+fn validate_move_label(raw: &str) -> Result<String, NotebookError> {
+    if raw.chars().any(char::is_control) {
+        return Err(NotebookError::InvalidInput);
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > MAX_MOVE_LABEL_CHARS
+        || !trimmed.bytes().all(|b| (0x20..=0x7e).contains(&b))
+    {
+        return Err(NotebookError::InvalidInput);
+    }
+    Ok(trimmed.to_owned())
+}
+
+struct ValidatedTakeaway {
+    moves_before: Option<u32>,
+    position_fen: Option<String>,
+    move_san: Option<String>,
+    move_label: Option<String>,
+    category_id: Option<String>,
+    text: String,
+}
+
+struct ValidatedGameNote {
+    analysis_key: String,
+    white: String,
+    black: String,
+    date: String,
+    date_key: Option<String>,
+    result: String,
+    event: String,
+    mainline_plies: u32,
+    start_fen: String,
+    orientation: BoardOrientation,
+    mainline_san: Vec<String>,
+    conclusion: String,
+    principle_marks: Vec<GameNotePrincipleMark>,
+    takeaways: Vec<ValidatedTakeaway>,
+}
+
+fn validate_game_note_input(input: SaveGameNoteInput) -> Result<ValidatedGameNote, NotebookError> {
+    if !is_valid_sha256_hex(&input.analysis_key) {
+        return Err(NotebookError::InvalidInput);
+    }
+    let white = validate_game_meta(&input.white)?;
+    let black = validate_game_meta(&input.black)?;
+    let date = validate_game_meta(&input.date)?;
+    let date_key = match input.date_key {
+        None => None,
+        Some(raw) => {
+            if !is_valid_date_key(&raw) {
+                return Err(NotebookError::InvalidInput);
+            }
+            Some(raw)
+        }
+    };
+    let result = validate_game_meta(&input.result)?;
+    let event = validate_game_meta(&input.event)?;
+    if input.mainline_plies == 0 {
+        return Err(NotebookError::InvalidInput);
+    }
+    let start_fen = validate_position_fen_required(&input.start_fen)?;
+
+    if input.mainline_san.len() > MAX_GAME_MAINLINE_MOVES {
+        return Err(NotebookError::InvalidInput);
+    }
+    let mut mainline_san = Vec::with_capacity(input.mainline_san.len());
+    for raw_move in &input.mainline_san {
+        mainline_san.push(validate_san_move(raw_move)?);
+    }
+
+    if input.conclusion.len() > MAX_CONCLUSION_BYTES || input.conclusion.contains('\0') {
+        return Err(NotebookError::InvalidInput);
+    }
+
+    if input.principle_marks.len() > MAX_PRINCIPLE_MARKS_PER_NOTE {
+        return Err(NotebookError::InvalidInput);
+    }
+    let mut seen_principles = std::collections::HashSet::with_capacity(input.principle_marks.len());
+    let mut principle_marks = Vec::with_capacity(input.principle_marks.len());
+    for mark in input.principle_marks {
+        validate_id(&mark.principle_id)?;
+        if !seen_principles.insert(mark.principle_id.clone()) {
+            return Err(NotebookError::InvalidInput);
+        }
+        let principle_title = validate_principle_mark_title(&mark.principle_title)?;
+        principle_marks.push(GameNotePrincipleMark {
+            principle_id: mark.principle_id,
+            principle_title,
+            kept: mark.kept,
+        });
+    }
+
+    if input.takeaways.len() > MAX_TAKEAWAYS_PER_NOTE {
+        return Err(NotebookError::InvalidInput);
+    }
+    let mut takeaways = Vec::with_capacity(input.takeaways.len());
+    for item in input.takeaways {
+        let (moves_before, position_fen, move_san, move_label) = match item.moves_before {
+            Some(n) => {
+                if n > MAX_TAKEAWAY_MOVES_BEFORE {
+                    return Err(NotebookError::InvalidInput);
+                }
+                let Some(raw_fen) = item.position_fen.as_deref() else {
+                    return Err(NotebookError::InvalidInput);
+                };
+                let Some(raw_san) = item.move_san.as_deref() else {
+                    return Err(NotebookError::InvalidInput);
+                };
+                let Some(raw_label) = item.move_label.as_deref() else {
+                    return Err(NotebookError::InvalidInput);
+                };
+                (
+                    Some(n),
+                    Some(validate_position_fen_required(raw_fen)?),
+                    Some(validate_san_move(raw_san)?),
+                    Some(validate_move_label(raw_label)?),
+                )
+            }
+            None => {
+                if item.position_fen.is_some()
+                    || item.move_san.is_some()
+                    || item.move_label.is_some()
+                {
+                    return Err(NotebookError::InvalidInput);
+                }
+                (None, None, None, None)
+            }
+        };
+
+        let category_id = match item.category_id {
+            Some(ref id) if !id.trim().is_empty() => {
+                validate_id(id)?;
+                Some(id.clone())
+            }
+            _ => None,
+        };
+
+        if item.text.contains('\0') || item.text.len() > MAX_TAKEAWAY_TEXT_BYTES {
+            return Err(NotebookError::InvalidInput);
+        }
+        let text = item.text.trim();
+        if text.is_empty() {
+            return Err(NotebookError::InvalidInput);
+        }
+
+        takeaways.push(ValidatedTakeaway {
+            moves_before,
+            position_fen,
+            move_san,
+            move_label,
+            category_id,
+            text: text.to_owned(),
+        });
+    }
+
+    // G2: A note with no conclusion, no mark and no takeaway is not stored.
+    if input.conclusion.trim().is_empty() && principle_marks.is_empty() && takeaways.is_empty() {
+        return Err(NotebookError::InvalidInput);
+    }
+
+    Ok(ValidatedGameNote {
+        analysis_key: input.analysis_key,
+        white,
+        black,
+        date,
+        date_key,
+        result,
+        event,
+        mainline_plies: input.mainline_plies,
+        start_fen,
+        orientation: input.orientation,
+        mainline_san,
+        conclusion: input.conclusion,
+        principle_marks,
+        takeaways,
+    })
+}
+
+fn build_game_note_search_text(
+    white: &str,
+    black: &str,
+    conclusion: &str,
+    takeaways: &[ValidatedTakeaway],
+) -> String {
+    let mut combined = String::with_capacity(
+        white.len()
+            + black.len()
+            + conclusion.len()
+            + takeaways.iter().map(|t| t.text.len() + 1).sum::<usize>()
+            + 3,
+    );
+    combined.push_str(white);
+    combined.push('\n');
+    combined.push_str(black);
+    combined.push('\n');
+    combined.push_str(conclusion);
+    for takeaway in takeaways {
+        combined.push('\n');
+        combined.push_str(&takeaway.text);
+    }
+    combined.to_lowercase()
+}
+
+fn fetch_all_mistake_categories(
+    conn: &Connection,
+    cancel: &CancellationToken,
+) -> Result<Vec<MistakeCategory>, StoreOpError<NotebookError>> {
+    let mut stmt = conn.prepare(
+        "SELECT Id, Name, SortOrder FROM MistakeCategories ORDER BY SortOrder ASC, Id ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        let sort_order: i64 = row.get(2)?;
+        Ok(MistakeCategory {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            sort_order: sort_order.max(0) as u32,
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        if cancel.is_cancelled() {
+            return Err(StoreOpError::Cancelled);
+        }
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+fn fetch_game_note_by_key(
+    conn: &Connection,
+    analysis_key: &str,
+    cancel: &CancellationToken,
+) -> Result<Option<GameNote>, StoreOpError<NotebookError>> {
+    let header_row = conn
+        .query_row(
+            "SELECT AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
+                    StartFen, Orientation, MainlineSan, Conclusion, CreatedAt, UpdatedAt \
+             FROM GameNotes WHERE AnalysisKey = ?1",
+            params![analysis_key],
+            |row| {
+                let orientation_raw: String = row.get(9)?;
+                let orientation =
+                    BoardOrientation::from_pgn(&orientation_raw).ok_or_else(|| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            9,
+                            rusqlite::types::Type::Text,
+                            Box::new(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                format!("unexpected game note orientation: {orientation_raw}"),
+                            )),
+                        )
+                    })?;
+                let mainline_san_raw: Option<String> = row.get(10)?;
+                let mainline_san = mainline_san_raw
+                    .map(|s| s.split_ascii_whitespace().map(str::to_owned).collect())
+                    .unwrap_or_default();
+                let mainline_plies: i64 = row.get(7)?;
+                let created_at: i64 = row.get(12)?;
+                let updated_at: i64 = row.get(13)?;
+                Ok(GameNote {
+                    analysis_key: row.get(0)?,
+                    white: row.get(1)?,
+                    black: row.get(2)?,
+                    date: row.get(3)?,
+                    date_key: row.get(4)?,
+                    result: row.get(5)?,
+                    event: row.get(6)?,
+                    mainline_plies: mainline_plies.max(0) as u32,
+                    start_fen: row.get(8)?,
+                    orientation,
+                    mainline_san,
+                    conclusion: row.get(11)?,
+                    principle_marks: Vec::new(),
+                    takeaways: Vec::new(),
+                    created_at: created_at as f64,
+                    updated_at: updated_at as f64,
+                })
+            },
+        )
+        .optional()?;
+
+    let Some(mut note) = header_row else {
+        return Ok(None);
+    };
+
+    {
+        let mut stmt = conn.prepare(
+            "SELECT PrincipleId, PrincipleTitle, Kept \
+             FROM GameNotePrincipleMarks \
+             WHERE AnalysisKey = ?1 \
+             ORDER BY SortIndex ASC, PrincipleId ASC",
+        )?;
+        let rows = stmt.query_map(params![analysis_key], |row| {
+            let kept: i32 = row.get(2)?;
+            Ok(GameNotePrincipleMark {
+                principle_id: row.get(0)?,
+                principle_title: row.get(1)?,
+                kept: kept != 0,
+            })
+        })?;
+        for row in rows {
+            if cancel.is_cancelled() {
+                return Err(StoreOpError::Cancelled);
+            }
+            note.principle_marks.push(row?);
+        }
+    }
+
+    {
+        let mut stmt = conn.prepare(
+            "SELECT Id, MovesBefore, PositionFen, MoveSan, MoveLabel, CategoryId, Text \
+             FROM GameNoteTakeaways \
+             WHERE AnalysisKey = ?1 \
+             ORDER BY (MovesBefore IS NULL) ASC, MovesBefore ASC, SortIndex ASC, Id ASC",
+        )?;
+        let rows = stmt.query_map(params![analysis_key], |row| {
+            let moves_before: Option<i64> = row.get(1)?;
+            Ok(GameNoteTakeaway {
+                id: row.get(0)?,
+                moves_before: moves_before.map(|n| n.max(0) as u32),
+                position_fen: row.get(2)?,
+                move_san: row.get(3)?,
+                move_label: row.get(4)?,
+                category_id: row.get(5)?,
+                text: row.get(6)?,
+            })
+        })?;
+        for row in rows {
+            if cancel.is_cancelled() {
+                return Err(StoreOpError::Cancelled);
+            }
+            note.takeaways.push(row?);
+        }
+    }
+
+    Ok(Some(note))
 }
 
 // ---------------------------------------------------------------------------
@@ -2099,6 +3481,79 @@ pub(crate) async fn notebook_start_empty(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
     state.notebook.start_empty().await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_list_mistake_categories(
+    default_names: Vec<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<MistakeCategory>, NotebookError> {
+    state.notebook.list_mistake_categories(default_names).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_create_mistake_category(
+    name: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<MistakeCategory, NotebookError> {
+    state.notebook.create_mistake_category(name).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_rename_mistake_category(
+    id: String,
+    name: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<MistakeCategory, NotebookError> {
+    state.notebook.rename_mistake_category(id, name).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_reorder_mistake_categories(
+    ids: Vec<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<MistakeCategory>, NotebookError> {
+    state.notebook.reorder_mistake_categories(ids).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_delete_mistake_category(
+    id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), NotebookError> {
+    state.notebook.delete_mistake_category(id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_get_game_note(
+    analysis_key: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<GameNote>, NotebookError> {
+    state.notebook.get_game_note(analysis_key).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_save_game_note(
+    input: SaveGameNoteInput,
+    state: tauri::State<'_, AppState>,
+) -> Result<GameNote, NotebookError> {
+    state.notebook.save_game_note(input).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_delete_game_note(
+    analysis_key: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), NotebookError> {
+    state.notebook.delete_game_note(analysis_key).await
 }
 
 #[cfg(test)]
@@ -2779,8 +4234,11 @@ mod tests {
         let db_path = coach_dir.join("notebook.db3");
         {
             let conn = Connection::open(&db_path).unwrap();
-            conn.execute_batch("PRAGMA user_version = 2; CREATE TABLE Entries(Id TEXT);")
-                .unwrap();
+            conn.execute_batch(&format!(
+                "PRAGMA user_version = {}; CREATE TABLE Entries(Id TEXT);",
+                SCHEMA_VERSION + 1
+            ))
+            .unwrap();
         }
         let original = fs::read(&db_path).unwrap();
 
@@ -3926,5 +5384,673 @@ mod tests {
                 "leaked path: {rendered}"
             );
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Phase 1 tests: Schema v2 migration, game notes, and mistake categories
+    // -----------------------------------------------------------------------
+
+    fn create_v1_notebook_with_entry(dir: &tempfile::TempDir, title: &str) -> std::path::PathBuf {
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(&notebook_v1_schema_sql()).unwrap();
+        conn.execute(
+            "INSERT INTO Entries ( \
+                Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
+                PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
+             ) VALUES (?1, 'principle', ?2, 'Body text', NULL, NULL, 1, 0, NULL, NULL, NULL, ?3, 1000, 1000)",
+            params!["p-v1-1", title, title.to_lowercase()],
+        )
+        .unwrap();
+        db_path
+    }
+
+    fn read_user_version(path: &std::path::Path) -> i32 {
+        let conn = Connection::open(path).unwrap();
+        conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    fn default_cat_names() -> Vec<String> {
+        vec![
+            "Own candidate move missed".into(),
+            "Opponent's candidate move missed".into(),
+            "Calculation error".into(),
+            "Evaluation error".into(),
+        ]
+    }
+
+    fn sample_analysis_key(byte_hex: &str) -> String {
+        byte_hex.repeat(32)
+    }
+
+    fn sample_game_note_input(analysis_key: String) -> SaveGameNoteInput {
+        SaveGameNoteInput {
+            analysis_key,
+            white: "Carlsen".into(),
+            black: "Caruana".into(),
+            date: "2026.11.28".into(),
+            date_key: Some("20261128".into()),
+            result: "1-0".into(),
+            event: "World Championship".into(),
+            mainline_plies: 4,
+            start_fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+            orientation: BoardOrientation::White,
+            mainline_san: vec!["e4".into(), "e5".into(), "Nf3".into(), "Nc6".into()],
+            conclusion: "Calculate forcing lines to the end.".into(),
+            principle_marks: vec![GameNotePrincipleMark {
+                principle_id: "p-1".into(),
+                principle_title: "Check candidate moves".into(),
+                kept: true,
+            }],
+            takeaways: vec![SaveGameNoteTakeawayInput {
+                moves_before: Some(0),
+                position_fen: Some(
+                    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+                ),
+                move_san: Some("e4".into()),
+                move_label: Some("1. e4".into()),
+                category_id: None,
+                text: "First move takeaway".into(),
+            }],
+        }
+    }
+
+    #[tokio::test]
+    async fn migrates_v1_notebook_creating_validated_backup_and_keeping_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = create_v1_notebook_with_entry(&dir, "Check forcing moves");
+        assert_eq!(read_user_version(&db_path), 1);
+
+        // Plant a leftover .tmp file that must be overwritten.
+        let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
+        fs::create_dir_all(&backups_dir).unwrap();
+        let tmp_path = backups_dir.join(MIGRATION_V2_TMP_NAME);
+        fs::write(&tmp_path, b"stale tmp bytes").unwrap();
+
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let listed = store
+            .list_entries(default_query(NotebookEntryKind::Principle))
+            .await
+            .unwrap();
+        assert_eq!(listed.entries.len(), 1);
+        assert_eq!(listed.entries[0].title, "Check forcing moves");
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+
+        let backup_path = backups_dir.join(MIGRATION_V2_BACKUP_NAME);
+        assert!(backup_path.exists(), "migration backup must be created");
+        assert!(!tmp_path.exists(), "leftover .tmp must be renamed away");
+        assert_eq!(read_user_version(&backup_path), 1);
+
+        // Existing migration backup is kept on a subsequent v1 open (never overwritten).
+        store.shutdown().await;
+        fs::write(&backup_path, b"sentinel-keep-me").unwrap();
+        // Reset notebook.db3 back to v1 to verify existing backup is preserved.
+        fs::remove_file(&db_path).unwrap();
+        create_v1_notebook_with_entry(&dir, "Second v1");
+        let store2 = make_store(&dir, true, MAX_ENTRIES);
+        let listed2 = store2
+            .list_entries(default_query(NotebookEntryKind::Principle))
+            .await
+            .unwrap();
+        assert_eq!(listed2.entries[0].title, "Second v1");
+        assert_eq!(fs::read(&backup_path).unwrap(), b"sentinel-keep-me");
+    }
+
+    #[tokio::test]
+    async fn failed_migration_copy_or_rename_leaves_v1_untouched_and_store_unavailable() {
+        for fault in [
+            MigrationFault::FailBackupCopy,
+            MigrationFault::FailBackupRename,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let db_path = create_v1_notebook_with_entry(&dir, "Keep me v1");
+            let store = make_store(&dir, true, MAX_ENTRIES);
+            store.set_migration_fault(Some(fault));
+
+            assert_eq!(
+                store
+                    .list_entries(default_query(NotebookEntryKind::Principle))
+                    .await,
+                Err(NotebookError::Unavailable)
+            );
+            assert_eq!(read_user_version(&db_path), 1);
+            let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
+            assert!(!backups_dir.join(MIGRATION_V2_BACKUP_NAME).exists());
+            assert!(!backups_dir.join(MIGRATION_V2_TMP_NAME).exists());
+
+            // Store stays unavailable for the rest of the run (not damaged).
+            assert_eq!(
+                store
+                    .list_entries(default_query(NotebookEntryKind::Principle))
+                    .await,
+                Err(NotebookError::Unavailable)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_migration_sql_rolls_back_to_v1_and_marks_store_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = create_v1_notebook_with_entry(&dir, "Rollback me");
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
+
+        assert_eq!(
+            store
+                .list_entries(default_query(NotebookEntryKind::Principle))
+                .await,
+            Err(NotebookError::Unavailable)
+        );
+        assert_eq!(read_user_version(&db_path), 1);
+        assert!(dir
+            .path()
+            .join("coach")
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V2_BACKUP_NAME)
+            .exists());
+    }
+
+    #[tokio::test]
+    async fn cancelled_open_leaves_store_unopened_and_next_request_migrates() {
+        for fault in [
+            MigrationFault::CancelBeforeBackup,
+            MigrationFault::CancelBeforeMigration,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let db_path = create_v1_notebook_with_entry(&dir, "Cancel then migrate");
+            let store = make_store(&dir, true, MAX_ENTRIES);
+            store.set_migration_fault(Some(fault));
+
+            assert_eq!(
+                store
+                    .list_entries(default_query(NotebookEntryKind::Principle))
+                    .await,
+                Err(NotebookError::Cancelled)
+            );
+            assert_eq!(read_user_version(&db_path), 1);
+
+            // Next request on the SAME store succeeds and migrates to v2!
+            let listed = store
+                .list_entries(default_query(NotebookEntryKind::Principle))
+                .await
+                .unwrap();
+            assert_eq!(listed.entries.len(), 1);
+            assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        }
+    }
+
+    #[tokio::test]
+    async fn corrupt_v1_file_stays_damaged_untouched_and_not_migrated() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            // Version 1 but missing required table Entries -> damaged, not migrated.
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch("PRAGMA user_version = 1; CREATE TABLE Other(X INT);")
+                .unwrap();
+        }
+        let original = fs::read(&db_path).unwrap();
+
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        assert_eq!(
+            store
+                .list_entries(default_query(NotebookEntryKind::Principle))
+                .await,
+            Err(NotebookError::Damaged)
+        );
+        assert_eq!(fs::read(&db_path).unwrap(), original);
+        assert!(!coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V2_BACKUP_NAME)
+            .exists());
+    }
+
+    #[tokio::test]
+    async fn v1_daily_backup_can_be_restored_and_migrated_on_next_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        let backups_dir = coach_dir.join(BACKUPS_DIR_NAME);
+        fs::create_dir_all(&backups_dir).unwrap();
+
+        // Create a valid v1 daily backup.
+        let backup_path = backups_dir.join("notebook-20261127.db3");
+        {
+            let conn = Connection::open(&backup_path).unwrap();
+            conn.execute_batch(&notebook_v1_schema_sql()).unwrap();
+            conn.execute(
+                "INSERT INTO Entries ( \
+                    Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
+                 ) VALUES ('p-bak', 'principle', 'From v1 backup', '', NULL, NULL, 0, 0, NULL, NULL, NULL, 'from v1 backup', 1000, 1000)",
+                [],
+            )
+            .unwrap();
+        }
+
+        // Plant a damaged live notebook.db3.
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        fs::write(&db_path, b"corrupt bytes").unwrap();
+
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        assert_eq!(
+            store
+                .list_entries(default_query(NotebookEntryKind::Principle))
+                .await,
+            Err(NotebookError::Damaged)
+        );
+
+        let status = store.damaged_status().await.unwrap();
+        assert_eq!(status.restorable_backup_date.as_deref(), Some("2026-11-27"));
+
+        store.restore_backup().await.unwrap();
+        // Restored v1 file is left unopened at v1 until the next request migrates it.
+        assert_eq!(read_user_version(&db_path), 1);
+
+        let listed = store
+            .list_entries(default_query(NotebookEntryKind::Principle))
+            .await
+            .unwrap();
+        assert_eq!(listed.entries.len(), 1);
+        assert_eq!(listed.entries[0].title, "From v1 backup");
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+    }
+
+    #[tokio::test]
+    async fn mistake_categories_seed_once_and_support_crud_reorder_and_clear_takeaways() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let cats = store
+            .list_mistake_categories(default_cat_names())
+            .await
+            .unwrap();
+        assert_eq!(cats.len(), 4);
+        assert_eq!(cats[0].name, "Own candidate move missed");
+
+        // Deleting all four defaults does NOT cause them to be re-seeded.
+        for cat in &cats {
+            store.delete_mistake_category(cat.id.clone()).await.unwrap();
+        }
+        let after_delete_all = store
+            .list_mistake_categories(default_cat_names())
+            .await
+            .unwrap();
+        assert!(after_delete_all.is_empty());
+
+        // Add, rename, case-insensitive duplicate refusal, reorder, and 17th refusal.
+        let c1 = store
+            .create_mistake_category("Tactics".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            store.create_mistake_category("tactics".into()).await,
+            Err(NotebookError::InvalidInput)
+        );
+        let c2 = store
+            .create_mistake_category("Time trouble".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .rename_mistake_category(c2.id.clone(), "TACTICS".into())
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        let c1_renamed = store
+            .rename_mistake_category(c1.id.clone(), "Tactical oversight".into())
+            .await
+            .unwrap();
+        assert_eq!(c1_renamed.name, "Tactical oversight");
+
+        let reordered = store
+            .reorder_mistake_categories(vec![c2.id.clone(), c1.id.clone()])
+            .await
+            .unwrap();
+        assert_eq!(reordered[0].id, c2.id);
+        assert_eq!(reordered[1].id, c1.id);
+
+        // Missing category refused with NotFound.
+        assert_eq!(
+            store
+                .rename_mistake_category("missing-id".into(), "Valid".into())
+                .await,
+            Err(NotebookError::NotFound)
+        );
+        assert_eq!(
+            store.delete_mistake_category("missing-id".into()).await,
+            Err(NotebookError::NotFound)
+        );
+        assert_eq!(
+            store
+                .reorder_mistake_categories(vec!["missing-id".into(), c1.id.clone()])
+                .await,
+            Err(NotebookError::NotFound)
+        );
+
+        // Save a game note referencing c1, then delete c1 and verify takeaway keeps text with category cleared.
+        let key = sample_analysis_key("aa");
+        let mut input = sample_game_note_input(key.clone());
+        input.takeaways[0].category_id = Some(c1.id.clone());
+        let saved = store.save_game_note(input).await.unwrap();
+        assert_eq!(
+            saved.takeaways[0].category_id.as_deref(),
+            Some(c1.id.as_str())
+        );
+
+        store.delete_mistake_category(c1.id.clone()).await.unwrap();
+        let reloaded = store.get_game_note(key).await.unwrap().unwrap();
+        assert_eq!(reloaded.takeaways[0].text, "First move takeaway");
+        assert_eq!(reloaded.takeaways[0].category_id, None);
+
+        // Fill up to 16 categories and verify 17th is refused with Full.
+        for i in 0..15 {
+            store
+                .create_mistake_category(format!("Category {i}"))
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            store.create_mistake_category("Seventeenth".into()).await,
+            Err(NotebookError::Full)
+        );
+    }
+
+    #[tokio::test]
+    async fn game_note_crud_ordering_empty_and_bounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 2);
+
+        let cats = store
+            .list_mistake_categories(default_cat_names())
+            .await
+            .unwrap();
+
+        let key1 = sample_analysis_key("01");
+        assert_eq!(store.get_game_note(key1.clone()).await.unwrap(), None);
+
+        // Empty note refused.
+        let mut empty = sample_game_note_input(key1.clone());
+        empty.conclusion = "   ".into();
+        empty.principle_marks.clear();
+        empty.takeaways.clear();
+        assert_eq!(
+            store.save_game_note(empty).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Unknown category refused.
+        let mut bad_cat = sample_game_note_input(key1.clone());
+        bad_cat.takeaways[0].category_id = Some("does-not-exist".into());
+        assert_eq!(
+            store.save_game_note(bad_cat).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Save with moves_before = None (whole game), 5, and 0 -> returned in order 0, 5, None.
+        let mut note = sample_game_note_input(key1.clone());
+        note.takeaways = vec![
+            SaveGameNoteTakeawayInput {
+                moves_before: None,
+                position_fen: None,
+                move_san: None,
+                move_label: None,
+                category_id: Some(cats[0].id.clone()),
+                text: "Whole game".into(),
+            },
+            SaveGameNoteTakeawayInput {
+                moves_before: Some(5),
+                position_fen: Some(
+                    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+                ),
+                move_san: Some("Nf3".into()),
+                move_label: Some("3... Nf3".into()),
+                category_id: None,
+                text: "Later move".into(),
+            },
+            SaveGameNoteTakeawayInput {
+                moves_before: Some(0),
+                position_fen: Some(
+                    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+                ),
+                move_san: Some("e4".into()),
+                move_label: Some("1. e4".into()),
+                category_id: Some(cats[1].id.clone()),
+                text: "First move".into(),
+            },
+        ];
+        let saved = store.save_game_note(note).await.unwrap();
+        assert_eq!(saved.takeaways.len(), 3);
+        assert_eq!(saved.takeaways[0].moves_before, Some(0));
+        assert_eq!(saved.takeaways[1].moves_before, Some(5));
+        assert_eq!(saved.takeaways[2].moves_before, None);
+
+        // Update same analysis_key preserves created_at and replaces content.
+        let mut updated_input = sample_game_note_input(key1.clone());
+        updated_input.mainline_san.clear(); // without mainline (e.g. > 600 moves)
+        updated_input.conclusion = "Updated conclusion".into();
+        let updated = store.save_game_note(updated_input).await.unwrap();
+        assert_eq!(updated.created_at, saved.created_at);
+        assert!(updated.updated_at > saved.updated_at);
+        assert!(updated.mainline_san.is_empty());
+
+        // Second note fills max_game_notes = 2; third fails with Full; updating key1 still works.
+        let key2 = sample_analysis_key("02");
+        store
+            .save_game_note(sample_game_note_input(key2.clone()))
+            .await
+            .unwrap();
+        let key3 = sample_analysis_key("03");
+        assert_eq!(
+            store.save_game_note(sample_game_note_input(key3)).await,
+            Err(NotebookError::Full)
+        );
+        store
+            .save_game_note(sample_game_note_input(key1.clone()))
+            .await
+            .unwrap();
+
+        // Delete works and second delete returns NotFound.
+        store.delete_game_note(key1.clone()).await.unwrap();
+        assert_eq!(store.get_game_note(key1.clone()).await.unwrap(), None);
+        assert_eq!(
+            store.delete_game_note(key1).await,
+            Err(NotebookError::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn game_note_bounds_and_malformed_fields_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let key = sample_analysis_key("ab");
+
+        // Bad analysis key (short / uppercase)
+        let mut bad = sample_game_note_input("short".into());
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+        bad = sample_game_note_input("AB".repeat(32));
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Conclusion > 4 KiB
+        bad = sample_game_note_input(key.clone());
+        bad.conclusion = "x".repeat(MAX_CONCLUSION_BYTES + 1);
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // > 30 takeaways
+        bad = sample_game_note_input(key.clone());
+        bad.takeaways = (0..=MAX_TAKEAWAYS_PER_NOTE)
+            .map(|i| SaveGameNoteTakeawayInput {
+                moves_before: None,
+                position_fen: None,
+                move_san: None,
+                move_label: None,
+                category_id: None,
+                text: format!("T{i}"),
+            })
+            .collect();
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Takeaway text > 1 KiB
+        bad = sample_game_note_input(key.clone());
+        bad.takeaways[0].text = "x".repeat(MAX_TAKEAWAY_TEXT_BYTES + 1);
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // > 10 principle marks
+        bad = sample_game_note_input(key.clone());
+        bad.principle_marks = (0..=MAX_PRINCIPLE_MARKS_PER_NOTE)
+            .map(|i| GameNotePrincipleMark {
+                principle_id: format!("p-{i}"),
+                principle_title: "Title".into(),
+                kept: true,
+            })
+            .collect();
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Meta > 200 chars
+        bad = sample_game_note_input(key.clone());
+        bad.white = "a".repeat(MAX_GAME_META_CHARS + 1);
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Position > 128 chars or non-ASCII
+        bad = sample_game_note_input(key.clone());
+        bad.start_fen = "a".repeat(MAX_POSITION_FEN_CHARS + 1);
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+        bad = sample_game_note_input(key.clone());
+        bad.start_fen = "rnbqkbnr/é".into();
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Mainline > 600 moves or malformed move
+        bad = sample_game_note_input(key.clone());
+        bad.mainline_san = vec!["e4".into(); MAX_GAME_MAINLINE_MOVES + 1];
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+        bad = sample_game_note_input(key.clone());
+        bad.mainline_san = vec!["bad move".into()];
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // moves_before > 5,000 or label > 16 chars
+        bad = sample_game_note_input(key.clone());
+        bad.takeaways[0].moves_before = Some(MAX_TAKEAWAY_MOVES_BEFORE + 1);
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+        bad = sample_game_note_input(key.clone());
+        bad.takeaways[0].move_label = Some("1".repeat(MAX_MOVE_LABEL_CHARS + 1));
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // moves_before = None with position_fen = Some refused
+        bad = sample_game_note_input(key.clone());
+        bad.takeaways[0].moves_before = None;
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Invalid date keys refused via review_cache::is_valid_date_key (F4)
+        for bad_date_key in ["00009999", "20260015"] {
+            bad = sample_game_note_input(key.clone());
+            bad.date_key = Some(bad_date_key.into());
+            assert_eq!(
+                store.save_game_note(bad).await,
+                Err(NotebookError::InvalidInput),
+                "expected invalid date_key {bad_date_key} to be refused"
+            );
+        }
+
+        // Category name empty, > 64 chars, control chars; empty default list on first unseeded open (F12)
+        assert_eq!(
+            store.list_mistake_categories(Vec::new()).await,
+            Err(NotebookError::InvalidInput)
+        );
+        for bad_cat_name in [
+            "".to_owned(),
+            "   ".to_owned(),
+            "x".repeat(MAX_CATEGORY_NAME_CHARS + 1),
+            "Line\nbreak".to_owned(),
+        ] {
+            assert_eq!(
+                store.create_mistake_category(bad_cat_name).await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
+
+        // Empty and whitespace-only takeaway text refused (F12)
+        for bad_text in ["", "   \t  "] {
+            bad = sample_game_note_input(key.clone());
+            bad.takeaways[0].text = bad_text.into();
+            assert_eq!(
+                store.save_game_note(bad).await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
+
+        // Move SAN over 12 chars refused in mainline and takeaway (F12)
+        let long_move = "a".repeat(MAX_LINE_MOVE_CHARS + 1);
+        bad = sample_game_note_input(key.clone());
+        bad.mainline_san = vec![long_move.clone()];
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+        bad = sample_game_note_input(key.clone());
+        bad.takeaways[0].move_san = Some(long_move);
+        assert_eq!(
+            store.save_game_note(bad).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Principle mark title over 200 chars is cut to 200 chars (G1, F12)
+        let mut cut_title_input = sample_game_note_input(key);
+        let long_title = format!("{}TAIL", "P".repeat(MAX_TITLE_CHARS));
+        cut_title_input.principle_marks[0].principle_title = long_title;
+        let saved = store.save_game_note(cut_title_input).await.unwrap();
+        assert_eq!(
+            saved.principle_marks[0].principle_title.chars().count(),
+            MAX_TITLE_CHARS
+        );
+        assert_eq!(
+            saved.principle_marks[0].principle_title,
+            "P".repeat(MAX_TITLE_CHARS)
+        );
     }
 }

@@ -50,6 +50,7 @@ pub(crate) enum OpenOutcome<T> {
     Unavailable(String),
     Damaged(String),
     TooNew(String),
+    Cancelled,
 }
 
 /// Failure modes when opening and validating an existing SQLite file.
@@ -233,7 +234,7 @@ impl<T: Send + 'static> CoachSqliteStore<T> {
     where
         R: Send + 'static,
         D: Send + 'static,
-        OpenFn: FnOnce(&AppDataDir) -> OpenOutcome<T> + Send + 'static,
+        OpenFn: FnOnce(&AppDataDir, &CancellationToken) -> OpenOutcome<T> + Send + 'static,
         WorkFn: FnOnce(&mut T, &CancellationToken) -> Result<R, StoreOpError<D>> + Send + 'static,
     {
         let log_label = self.log_label;
@@ -253,7 +254,7 @@ fn run_sync_locked<T, R, D, OpenFn, WorkFn>(
     work: WorkFn,
 ) -> Result<R, StoreRunError<D>>
 where
-    OpenFn: FnOnce(&AppDataDir) -> OpenOutcome<T>,
+    OpenFn: FnOnce(&AppDataDir, &CancellationToken) -> OpenOutcome<T>,
     WorkFn: FnOnce(&mut T, &CancellationToken) -> Result<R, StoreOpError<D>>,
 {
     if !inner.app_data_locked {
@@ -268,12 +269,15 @@ where
 
     if inner.open.is_none() {
         let open_outcome = match inner.app_data.as_ref() {
-            Some(app_data) => open(app_data),
+            Some(app_data) => open(app_data, cancel),
             None => OpenOutcome::Unavailable("app data directory not configured".into()),
         };
         match open_outcome {
             OpenOutcome::Opened(opened) => {
                 inner.open = Some(opened);
+            }
+            OpenOutcome::Cancelled => {
+                return Err(StoreRunError::Cancelled);
             }
             OpenOutcome::Unavailable(reason) => {
                 log::warn!("{log_label}: closing store after open failure: {reason}");

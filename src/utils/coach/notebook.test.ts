@@ -1,13 +1,25 @@
 import { parseSan } from "chessops/san";
 import { describe, expect, test } from "vitest";
 import type { NotebookEntry } from "@/bindings";
+import { getMainLine } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
-import { defaultTree, type TreeNode } from "@/utils/treeReducer";
+import { computeAnalysisKey } from "@/utils/coach/reviewDocuments";
+import { createNode, defaultTree, type TreeNode } from "@/utils/treeReducer";
 import {
+    buildGameNoteSnapshotFromTree,
     buildLessonAnalysisTree,
     buildLessonDefaultsFromTree,
     buildLessonSourceFromHeaders,
+    buildMainlineMoveOption,
+    cutGameMetaField,
     formatLessonLine,
+    GAME_NOTE_MAX_CATEGORY_NAME_CHARS,
+    GAME_NOTE_MAX_CONCLUSION_BYTES,
+    GAME_NOTE_MAX_MAINLINE_MOVES,
+    GAME_NOTE_MAX_META_CHARS,
+    GAME_NOTE_MAX_TAKEAWAY_TEXT_BYTES,
+    GAME_NOTE_MAX_TAKEAWAYS,
+    gameNoteHeadersDiffer,
     groupNotebookEntries,
     hasNotebookDraftErrors,
     NOTEBOOK_DEFAULT_LINE_MOVES,
@@ -21,8 +33,10 @@ import {
     NOTEBOOK_MAX_TITLE_CHARS,
     prepareNotebookDraft,
     replayLessonLine,
+    validateGameNoteDraft,
     validateLessonLine,
     validateLessonPosition,
+    validateMistakeCategoryName,
     validateNotebookSearch,
 } from "./notebook";
 
@@ -440,5 +454,237 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
                 lineSan: [],
             }),
         ).toBeNull();
+    });
+
+    test("buildMainlineMoveOption handles first move, Black to move and non-standard start FEN", () => {
+        const blackAt15 = "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R1BQ1RK1 b - - 3 15";
+        const tree = buildLessonAnalysisTree({
+            positionFen: blackAt15,
+            orientation: "black",
+            lineSan: ["Bd7", "a3"],
+        })!;
+
+        const first = buildMainlineMoveOption(tree.root, 0);
+        expect(first).toEqual({
+            movesBefore: 0,
+            positionFen: blackAt15,
+            moveSan: "Bd7",
+            moveLabel: "15... Bd7",
+        });
+
+        const second = buildMainlineMoveOption(tree.root, 1);
+        expect(second).not.toBeNull();
+        expect(second!.movesBefore).toBe(1);
+        expect(second!.moveSan).toBe("a3");
+        expect(second!.moveLabel).toBe("16. a3");
+
+        expect(buildMainlineMoveOption(tree.root, 2)).toBeNull();
+        expect(buildMainlineMoveOption(tree.root, -1)).toBeNull();
+    });
+
+    test("buildGameNoteSnapshotFromTree matches step 1 analysis key and omits mainline above 600 moves", async () => {
+        const empty = defaultTree();
+        expect(await buildGameNoteSnapshotFromTree(empty)).toBeNull();
+
+        const tree = buildLessonAnalysisTree({
+            positionFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            orientation: "white",
+            lineSan: ["e4", "e5", "Nf3", "Nc6"],
+        })!;
+        tree.headers.white = "Carlsen";
+        tree.headers.black = "Caruana";
+        tree.headers.date = "2026.11.28";
+        tree.headers.result = "1-0";
+
+        const snapshot = await buildGameNoteSnapshotFromTree(tree);
+        expect(snapshot).not.toBeNull();
+        const expectedKey = await computeAnalysisKey(tree.root.fen, getMainLine(tree.root));
+        expect(snapshot!.analysisKey).toBe(expectedKey);
+        expect(snapshot!.dateKey).toBe("20261128");
+        expect(snapshot!.mainlinePlies).toBe(4);
+        expect(snapshot!.mainlineSan).toEqual(["e4", "e5", "Nf3", "Nc6"]);
+        expect(snapshot!.mainlineMoves[0]).toMatchObject({
+            movesBefore: 0,
+            moveSan: "e4",
+            moveLabel: "1. e4",
+        });
+
+        // Build a synthetic > 600 move mainline (repeating Nf3 Nf6 Ng1 Ng8)
+        const longMoves: string[] = [];
+        const cycle = ["Nf3", "Nf6", "Ng1", "Ng8"];
+        for (let i = 0; i < GAME_NOTE_MAX_MAINLINE_MOVES + 1; i += 1) {
+            longMoves.push(cycle[i % cycle.length]);
+        }
+        const longTree = defaultTree();
+        let parent = longTree.root;
+        for (const san of longMoves) {
+            const child = createNode({
+                fen: parent.fen,
+                move: { from: 0, to: 1 },
+                san,
+                halfMoves: parent.halfMoves + 1,
+            });
+            parent.children.push(child);
+            parent = child;
+        }
+        const longSnapshot = await buildGameNoteSnapshotFromTree(longTree);
+        expect(longSnapshot).not.toBeNull();
+        expect(longSnapshot!.mainlinePlies).toBe(GAME_NOTE_MAX_MAINLINE_MOVES + 1);
+        expect(longSnapshot!.mainlineSan).toEqual([]);
+    });
+
+    test("gameNoteHeadersDiffer compares after cutting to 200 characters", () => {
+        const prefix = "A".repeat(GAME_NOTE_MAX_META_CHARS);
+        expect(
+            gameNoteHeadersDiffer(
+                { white: `${prefix}1`, black: "Black", date: "2026.11.28" },
+                { white: `${prefix}2`, black: "Black", date: "2026.11.28" },
+            ),
+        ).toBe(false);
+        expect(cutGameMetaField(`${prefix}1`)).toHaveLength(GAME_NOTE_MAX_META_CHARS);
+
+        expect(
+            gameNoteHeadersDiffer(
+                { white: "Alice", black: "Bob", date: "2026.11.28" },
+                { white: "Alice", black: "Carol", date: "2026.11.28" },
+            ),
+        ).toBe(true);
+        expect(
+            gameNoteHeadersDiffer(
+                { white: "Alice", black: "Bob", date: "2026.11.27" },
+                { white: "Alice", black: "Bob", date: "2026.11.28" },
+            ),
+        ).toBe(true);
+    });
+
+    test("validateGameNoteDraft refuses illegal positions, illegal moves, bad lines and bound violations", () => {
+        const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        const baseSnapshot = {
+            analysisKey: "a".repeat(64),
+            white: "White",
+            black: "Black",
+            date: "2026.11.28",
+            dateKey: "20261128",
+            result: "1-0",
+            event: "Match",
+            mainlinePlies: 2,
+            startFen,
+            orientation: "white" as const,
+            mainlineSan: ["e4", "e5"],
+        };
+
+        // Empty note
+        expect(
+            validateGameNoteDraft({
+                snapshot: baseSnapshot,
+                conclusion: "   ",
+                principleMarks: [],
+                takeaways: [],
+            }).isEmpty,
+        ).toBe(true);
+
+        // Illegal game start position
+        expect(
+            validateGameNoteDraft({
+                snapshot: { ...baseSnapshot, startFen: "8/8/8/8/8/8/8/8 w - - 0 1" },
+                conclusion: "Good",
+                principleMarks: [],
+                takeaways: [],
+            }).formError,
+        ).toBe("gamePositionInvalid");
+
+        // Illegal game mainline move
+        expect(
+            validateGameNoteDraft({
+                snapshot: { ...baseSnapshot, mainlineSan: ["e4", "Qxh8"] },
+                conclusion: "Good",
+                principleMarks: [],
+                takeaways: [],
+            }).formError,
+        ).toBe("gameLineInvalid");
+
+        // Illegal takeaway position and illegal takeaway move
+        const badTakeaways = validateGameNoteDraft({
+            snapshot: baseSnapshot,
+            conclusion: "",
+            principleMarks: [],
+            takeaways: [
+                {
+                    localId: "t1",
+                    movesBefore: 0,
+                    positionFen: "8/8/8/8/8/8/8/8 w - - 0 1",
+                    moveSan: "e4",
+                    moveLabel: "1. e4",
+                    categoryId: null,
+                    text: "Bad pos",
+                },
+                {
+                    localId: "t2",
+                    movesBefore: 0,
+                    positionFen: startFen,
+                    moveSan: "Qxh8",
+                    moveLabel: "1. Qxh8",
+                    categoryId: null,
+                    text: "Illegal move",
+                },
+                {
+                    localId: "t3",
+                    movesBefore: null,
+                    positionFen: null,
+                    moveSan: null,
+                    moveLabel: null,
+                    categoryId: "gone",
+                    text: "Missing cat",
+                },
+                {
+                    localId: "t4",
+                    movesBefore: null,
+                    positionFen: null,
+                    moveSan: null,
+                    moveLabel: null,
+                    categoryId: null,
+                    text: "x".repeat(GAME_NOTE_MAX_TAKEAWAY_TEXT_BYTES + 1),
+                },
+            ],
+            validCategoryIds: new Set(["c1"]),
+        });
+        expect(badTakeaways.takeawayErrors.t1).toBe("takeawayPositionInvalid");
+        expect(badTakeaways.takeawayErrors.t2).toBe("takeawayMoveInvalid");
+        expect(badTakeaways.takeawayErrors.t3).toBe("takeawayCategoryInvalid");
+        expect(badTakeaways.takeawayErrors.t4).toBe("takeawayTextTooLarge");
+        expect(badTakeaways.payload).toBeUndefined();
+
+        // Conclusion > 4 KiB and > 30 takeaways
+        const tooBig = validateGameNoteDraft({
+            snapshot: baseSnapshot,
+            conclusion: "x".repeat(GAME_NOTE_MAX_CONCLUSION_BYTES + 1),
+            principleMarks: [],
+            takeaways: Array.from({ length: GAME_NOTE_MAX_TAKEAWAYS + 1 }, (_, i) => ({
+                localId: `t-${i}`,
+                movesBefore: null,
+                positionFen: null,
+                moveSan: null,
+                moveLabel: null,
+                categoryId: null,
+                text: "Note",
+            })),
+        });
+        expect(tooBig.conclusionError).toBe("conclusionTooLarge");
+        expect(tooBig.takeawaysError).toBe("tooManyTakeaways");
+    });
+
+    test("validateMistakeCategoryName enforces bounds and case-insensitive uniqueness", () => {
+        const existing = [{ id: "c1", name: "Calculation error" }];
+        expect(validateMistakeCategoryName("  ", existing)).toBe("nameRequired");
+        expect(
+            validateMistakeCategoryName(
+                "a".repeat(GAME_NOTE_MAX_CATEGORY_NAME_CHARS + 1),
+                existing,
+            ),
+        ).toBe("nameTooLong");
+        expect(validateMistakeCategoryName("Line\nbreak", existing)).toBe("nameControlChars");
+        expect(validateMistakeCategoryName("calculation ERROR", existing)).toBe("nameDuplicate");
+        expect(validateMistakeCategoryName("CALCULATION ERROR", existing, "c1")).toBeNull();
+        expect(validateMistakeCategoryName("Time trouble", existing)).toBeNull();
     });
 });
