@@ -20,6 +20,7 @@ import {
     deriveReport,
     getMoveTimeUsage,
     getReportOwnedMark,
+    isGameAnnotatedByPlayer,
     isReportOwnedMark,
     isTimeTrouble,
     MATERIAL_SWING_MAX_PLIES,
@@ -1362,5 +1363,111 @@ describe("classifyOpponentReply (F4, D4)", () => {
                 replyEngineMark: null,
             }),
         ).toBeNull();
+    });
+});
+
+// ---- F6: isGameAnnotatedByPlayer ----
+
+describe("isGameAnnotatedByPlayer (F6)", () => {
+    function buildTree(moves: string[]): TreeNode {
+        return buildMainline(INITIAL_FEN, moves)[0];
+    }
+
+    test("unannotated games: bare moves, clocks, commands, command-only startingComment, novelty, report marks, and report lines", () => {
+        const root = buildTree(["e2e4", "e7e5", "g1f3"]);
+        const e4 = root.children[0];
+        const e5 = e4.children[0];
+        const nf3 = e5.children[0];
+
+        // Clocks and unmodeled commands do not count.
+        e4.clock = 298;
+        e4.commands = "[%emt 0:00:02]";
+        // Novelty mark (NAG 146) does not count.
+        e5.nags = [ANNOTATION_INFO.N.nag];
+        // A report-owned move-quality mark does not count.
+        nf3.nags = [ANNOTATION_INFO["?!"].nag];
+        nf3.reportMark = ANNOTATION_INFO["?!"].nag;
+
+        // A player variation with only a command-only startingComment does not count.
+        const sideMove = createNode({
+            fen: e5.fen,
+            move: parseUci("c7c5")!,
+            san: "c5",
+            halfMoves: 2,
+        });
+        sideMove.startingComment = "[%clk 0:04:50] [%emt 0:00:05]";
+        e4.children.push(sideMove);
+
+        // A report line (children[i] with i > 0 and reportLine === true) and its subtree are ignored,
+        // even if nodes inside it carry comments or marks.
+        const reportLine = createNode({
+            fen: nf3.fen,
+            move: parseUci("b1c3")!,
+            san: "Nc3",
+            halfMoves: 3,
+        });
+        reportLine.reportLine = true;
+        reportLine.comment = "engine line note";
+        reportLine.nags = [ANNOTATION_INFO["!"].nag];
+        const reportChild = createNode({
+            fen: nf3.fen,
+            move: parseUci("g8f6")!,
+            san: "Nf6",
+            halfMoves: 4,
+        });
+        reportChild.comment = "nested report line note";
+        reportChild.nags = [ANNOTATION_INFO["?"].nag];
+        reportLine.children.push(reportChild);
+        e5.children.push(reportLine);
+
+        expect(isGameAnnotatedByPlayer(root)).toBe(false);
+    });
+
+    test("counts a root comment (game comment before the first move) as annotated", () => {
+        const root = buildTree(["e2e4", "e7e5"]);
+        root.comment = "Played at the club";
+        expect(isGameAnnotatedByPlayer(root)).toBe(true);
+    });
+
+    test("counts a comment on a promoted report line (children[0] with reportLine) as annotated", () => {
+        const root = buildTree(["e2e4", "e7e5"]);
+        root.children[0].reportLine = true;
+        root.children[0].comment = "promoted line note";
+        expect(isGameAnnotatedByPlayer(root)).toBe(true);
+    });
+
+    test("counts a prose startingComment on a variation as annotated", () => {
+        const root = buildTree(["e2e4", "e7e5"]);
+        const sideMove = createNode({
+            fen: root.children[0].fen,
+            move: parseUci("c7c5")!,
+            san: "c5",
+            halfMoves: 2,
+        });
+        sideMove.startingComment = "[%clk 0:04:50] Better was the Sicilian";
+        root.children[0].children.push(sideMove);
+        expect(isGameAnnotatedByPlayer(root)).toBe(true);
+    });
+
+    test("counts any non-novelty, non-report-owned NAG (mainline or variation) as annotated", () => {
+        const withPositional = buildTree(["e2e4", "e7e5"]);
+        withPositional.children[0].nags = [ANNOTATION_INFO["⩲"].nag];
+        expect(isGameAnnotatedByPlayer(withPositional)).toBe(true);
+
+        const withReportPlusUser = buildTree(["e2e4", "e7e5"]);
+        withReportPlusUser.children[0].nags = [ANNOTATION_INFO["!"].nag, ANNOTATION_INFO["+-"].nag];
+        withReportPlusUser.children[0].reportMark = ANNOTATION_INFO["!"].nag;
+        expect(isGameAnnotatedByPlayer(withReportPlusUser)).toBe(true);
+
+        const withVariationMark = buildTree(["e2e4", "e7e5"]);
+        const sideMove = createNode({
+            fen: withVariationMark.children[0].fen,
+            move: parseUci("c7c5")!,
+            san: "c5",
+            halfMoves: 2,
+        });
+        sideMove.nags = [ANNOTATION_INFO["□"].nag];
+        withVariationMark.children[0].children.push(sideMove);
+        expect(isGameAnnotatedByPlayer(withVariationMark)).toBe(true);
     });
 });

@@ -10,10 +10,11 @@ export function isReportGoMode(mode: GoMode): mode is ReportGoMode {
 
 /**
  * Which main-line moves a game review marks with `!`, `?`, `!!`, `??`, `!?` or `?!`:
- * `unmarked` only moves that carry no such mark of the user's, `all` every move (replacing the
- * user's marks), `none` no move.
+ * `unmarked` only moves that carry no such mark of the user's, `unannotated` as `none` in a game
+ * the user annotated and as `unmarked` otherwise, `all` every move (replacing the user's marks),
+ * `none` no move.
  */
-export const REPORT_MARKS_MODES = ["unmarked", "all", "none"] as const;
+export const REPORT_MARKS_MODES = ["unmarked", "unannotated", "all", "none"] as const;
 export type ReportMarksMode = (typeof REPORT_MARKS_MODES)[number];
 
 export function isReportMarksMode(value: unknown): value is ReportMarksMode {

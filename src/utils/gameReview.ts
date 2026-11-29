@@ -4,6 +4,7 @@ import { makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import type { ReportPosition, Score, ScoreValue } from "@/bindings";
 import {
+    ANNOTATION_INFO,
     BASIC_ANNOTATIONS,
     type BasicAnnotation,
     isBasicAnnotation,
@@ -16,6 +17,7 @@ import {
 import { getMainLine, reportRootFingerprint } from "./chess";
 import { positionFromFen } from "./chessops";
 import { getSideTimeControlFields, type TimeControlField } from "./clock";
+import { splitPgnComment } from "./pgnComment";
 import { getWinChance, judgeReport, normalizeScore, whiteWinChance } from "./score";
 import {
     type GameHeaders,
@@ -628,10 +630,51 @@ export function getReportOwnedMark(
 
 /**
  * Whether `node`'s single move-quality mark is the one a game report wrote (`reportMark` names
- * the node's one move-quality NAG). Shared by `writeReportMarks` and `resolveMainlineJudgements`.
+ * the node's one move-quality NAG). Shared by `writeReportMarks`, `resolveMainlineJudgements`
+ * and `isGameAnnotatedByPlayer`.
  */
 export function isReportOwnedMark(node: Pick<TreeNode, "nags" | "reportMark">): boolean {
     return getReportOwnedMark(node) !== null;
+}
+
+function nodeHasPlayerAnnotation(node: TreeNode): boolean {
+    if (node.comment.trim().length > 0) return true;
+    if (node.startingComment && splitPgnComment(node.startingComment).text.trim().length > 0) {
+        return true;
+    }
+    const reportOwnedCode = isReportOwnedMark(node) ? node.reportMark : undefined;
+    const noveltyCode = ANNOTATION_INFO.N.nag;
+    for (const code of node.nags) {
+        if (code === noveltyCode) continue;
+        if (reportOwnedCode !== undefined && code === reportOwnedCode) continue;
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Whether the player has annotated this game (F6): any node of the tree outside the report's own
+ * lines carries a written comment (`comment` with text, or `startingComment` whose prose has text;
+ * `commands`, the clock and a command-only starting comment do not count) or a symbol the report
+ * did not write (any NAG except the novelty mark and except a move-quality mark that `reportMark`
+ * names).
+ *
+ * The report's own lines match `removeReportLines`: a child at index > 0 of a main-line node with
+ * `reportLine === true`, with its subtree. A promoted report line at `children[0]` is the played
+ * move and is examined like any other node.
+ */
+export function isGameAnnotatedByPlayer(root: TreeNode): boolean {
+    const stack: { node: TreeNode; onMainline: boolean }[] = [{ node: root, onMainline: true }];
+    while (stack.length > 0) {
+        const { node, onMainline } = stack.pop()!;
+        if (nodeHasPlayerAnnotation(node)) return true;
+        for (let i = 0; i < node.children.length; i++) {
+            const child = node.children[i];
+            if (onMainline && i > 0 && child.reportLine === true) continue;
+            stack.push({ node: child, onMainline: onMainline && i === 0 });
+        }
+    }
+    return false;
 }
 
 type KeyMomentMoverRole = "userOrUnknown" | "opponent";

@@ -114,6 +114,7 @@ describe("reportSettingsAtom and activeUserReportsAtom", () => {
         { stored: false, marks: "none" },
         // The choices stored since.
         { stored: "unmarked", marks: "unmarked" },
+        { stored: "unannotated", marks: "unannotated" },
         { stored: "all", marks: "all" },
         { stored: "none", marks: "none" },
         // Unreadable values fall back to the default.

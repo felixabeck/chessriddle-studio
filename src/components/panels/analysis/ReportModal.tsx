@@ -35,6 +35,7 @@ import {
 } from "@/state/store/tree";
 import { getMainLine, reportRootFingerprint } from "@/utils/chess";
 import { type LocalEngine, withWinDrawLoss } from "@/utils/engines";
+import { isGameAnnotatedByPlayer } from "@/utils/gameReview";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -42,10 +43,18 @@ import { reviewMarksOptions } from "@/components/settings/reviewMarksOptions";
 import { reportEngineFailure } from "./engineFailure";
 
 /** What the chosen marks option does to the game, shown under the drop-down. */
-function reviewMarksEffect(t: (key: string) => string, mode: ReportMarksMode): string {
+function reviewMarksEffect(
+  t: (key: string) => string,
+  mode: ReportMarksMode,
+  gameAnnotated: boolean,
+): string {
   switch (mode) {
     case "unmarked":
       return t("Board.Analysis.MarkMoves.Desc.Unmarked");
+    case "unannotated":
+      return gameAnnotated
+        ? t("Board.Analysis.MarkMoves.Desc.UnannotatedAnnotated")
+        : t("Board.Analysis.MarkMoves.Desc.UnannotatedClean");
     case "all":
       return t("Board.Analysis.MarkMoves.Desc.All");
     case "none":
@@ -106,6 +115,7 @@ function ReportModal({
   );
   const store = useContext(TreeStateContext)!;
   const inProgress = useStore(store, (s) => s.report.inProgress);
+  const gameAnnotated = useStore(store, (s) => isGameAnnotatedByPlayer(s.root));
   const prepareGeneration = useRef(0);
   const pendingPreparation = useRef<AbortController | null>(null);
   const referenceCallbacks = useRef({ t });
@@ -365,7 +375,7 @@ function ReportModal({
           <Select
             allowDeselect={false}
             label={t("Board.Analysis.MarkMoves")}
-            description={reviewMarksEffect(t, form.values.marks)}
+            description={reviewMarksEffect(t, form.values.marks, gameAnnotated)}
             // The effect follows the choice, so it reads below it.
             inputWrapperOrder={["label", "input", "description", "error"]}
             data={reviewMarksOptions(t)}

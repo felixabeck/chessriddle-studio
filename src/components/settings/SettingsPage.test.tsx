@@ -340,7 +340,7 @@ test("the material display select offers Off and stores none", async () => {
   expect(localStorage.getItem("material-display")).toBe(JSON.stringify("none"));
 });
 
-test("the review marks select offers the three choices and stores the choice with the report settings", async () => {
+test("the review marks select offers the four choices and stores the choice with the report settings", async () => {
   const others = {
     novelty: false,
     variations: false,
@@ -356,6 +356,7 @@ test("the review marks select offers the three choices and stores the choice wit
     initial: "Settings.ReviewMarks.Unmarked",
     options: [
       "Settings.ReviewMarks.Unmarked",
+      "Settings.ReviewMarks.Unannotated",
       "Settings.ReviewMarks.All",
       "Settings.ReviewMarks.None",
     ],

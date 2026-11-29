@@ -1442,6 +1442,7 @@ test("activeUserReportsAtom decrements exactly once on tab close and survives an
 test.each([
   { stored: true, mode: "unmarked" },
   { stored: false, mode: "none" },
+  { stored: "unannotated", mode: "unannotated" },
   { stored: "all", mode: "all" },
   { stored: "sometimes", mode: "unmarked" },
 ] as const)(
@@ -1453,6 +1454,7 @@ test.each([
     expect(marksSelect().value).toBe(mode);
     expect(Array.from(marksSelect().options, (option) => option.value)).toEqual([
       "unmarked",
+      "unannotated",
       "all",
       "none",
     ]);
@@ -1503,4 +1505,17 @@ test("a marks choice made in Settings while the dialog is mounted shows in the d
     atomStore.set(reportSettingsAtom, (current) => ({ ...current, marks: "none" }));
   });
   expect(marksSelect().value).toBe("none");
+});
+
+test("for unannotated, the line under the drop-down reflects whether the game in the tab is annotated", async () => {
+  storeSettings({ marks: "unannotated" });
+  await renderReportModal();
+  expect(marksSelect().value).toBe("unannotated");
+  expect(marksEffect()).toBe("Board.Analysis.MarkMoves.Desc.UnannotatedClean");
+
+  await act(async () => {
+    tree.getState().goToMove([0]);
+    tree.getState().setComment("My opening note");
+  });
+  expect(marksEffect()).toBe("Board.Analysis.MarkMoves.Desc.UnannotatedAnnotated");
 });

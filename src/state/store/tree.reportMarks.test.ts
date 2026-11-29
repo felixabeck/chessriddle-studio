@@ -439,3 +439,180 @@ describe("a game saved and loaded again", () => {
         ]);
     });
 });
+
+describe("only in games I have not annotated (unannotated)", () => {
+    const allNodeNags = (store: Store) =>
+        Array.from(treeIterator(store.getState().root), ({ node }) => [...node.nags]);
+
+    test("an annotated game (comment only) leaves every node's nags unchanged", () => {
+        const store = makeStore("unannotated-comment-only", ["e4", "e5", "Nf3", "Nc6"]);
+        store.getState().goToMove([0, 0]);
+        store.getState().setComment("Solid reply");
+        const beforeNags = allNodeNags(store);
+
+        expect(showStoredReview(store, REVIEW, "unannotated")).toBe(true);
+        expect(allNodeNags(store)).toEqual(beforeNags);
+        expect(mainlineReportMarks(store).every((mark) => mark === undefined)).toBe(true);
+        // Evaluations are still written.
+        expect(store.getState().root.children[0].score?.value).toEqual({ type: "cp", value: 10 });
+    });
+
+    test("an annotated game (root comment before the first move) leaves every node's nags unchanged", () => {
+        const store = makeStore("unannotated-root-comment", ["e4", "e5", "Nf3", "Nc6"]);
+        store.getState().goToMove([]);
+        store.getState().setComment("Round 3 game");
+        const beforeNags = allNodeNags(store);
+
+        expect(showStoredReview(store, REVIEW, "unannotated")).toBe(true);
+        expect(allNodeNags(store)).toEqual(beforeNags);
+    });
+
+    test("an annotated game (mark only) leaves every node's nags unchanged", () => {
+        const store = makeStore("unannotated-mark-only", ["e4", "e5", "Nf3", "Nc6"]);
+        userMarks(store, [0], "!");
+        const beforeNags = allNodeNags(store);
+
+        expect(showStoredReview(store, REVIEW, "unannotated")).toBe(true);
+        expect(allNodeNags(store)).toEqual(beforeNags);
+        expect(mainlineReportMarks(store).every((mark) => mark === undefined)).toBe(true);
+    });
+
+    test("an annotated game (mark in a variation) leaves every node's nags unchanged", () => {
+        const store = makeStore("unannotated-variation-mark", ["e4", "e5", "Nf3", "Nc6"]);
+        store.getState().goToMove([0]);
+        store.getState().makeMove({ payload: "c5" });
+        store.getState().setAnnotation("!?");
+        const beforeNags = allNodeNags(store);
+
+        expect(showStoredReview(store, REVIEW, "unannotated")).toBe(true);
+        expect(allNodeNags(store)).toEqual(beforeNags);
+    });
+
+    test("an annotated game (prose starting comment of a variation) leaves every node's nags unchanged", () => {
+        const store = makeStore("unannotated-starting-comment-prose", ["e4", "e5", "Nf3", "Nc6"]);
+        store.getState().goToMove([0]);
+        store.getState().makeMove({ payload: "c5" });
+        store.setState(
+            produce((state: ReturnType<Store["getState"]>) => {
+                state.root.children[0].children[1].startingComment =
+                    "[%clk 0:04:55] Sicilian alternative";
+            }),
+        );
+        const beforeNags = allNodeNags(store);
+
+        expect(showStoredReview(store, REVIEW, "unannotated")).toBe(true);
+        expect(allNodeNags(store)).toEqual(beforeNags);
+    });
+
+    test("an annotated game (comment on a promoted report line) leaves every node's nags unchanged", () => {
+        const store = makeStore("unannotated-promoted-report-line", ["e4", "e5", "Nf3", "Nc6"]);
+        store.setState(
+            produce((state: ReturnType<Store["getState"]>) => {
+                // A promoted report line sits at children[0] while keeping reportLine === true.
+                state.root.children[0].children[0].reportLine = true;
+                state.root.children[0].children[0].comment = "Promoted engine line";
+            }),
+        );
+        const beforeNags = allNodeNags(store);
+
+        expect(showStoredReview(store, REVIEW, "unannotated")).toBe(true);
+        expect(allNodeNags(store)).toEqual(beforeNags);
+    });
+
+    test("an unannotated game with only clock commands and commands gets the review's marks", () => {
+        const store = makeStore("unannotated-clocks-only", ["e4", "e5", "Nf3", "Nc6"]);
+        store.setState(
+            produce((state: ReturnType<Store["getState"]>) => {
+                state.root.children[0].clock = 295;
+                state.root.children[0].commands = "[%emt 0:00:05]";
+                state.root.children[0].children[0].clock = 290;
+            }),
+        );
+
+        expect(showStoredReview(store, REVIEW, "unannotated")).toBe(true);
+        expect(mainlineNags(store)).toEqual([[], [nag("??")], [], [nag("?")], [nag("!")]]);
+        expect(mainlineReportMarks(store)).toEqual([
+            undefined,
+            nag("??"),
+            undefined,
+            nag("?"),
+            nag("!"),
+        ]);
+    });
+
+    test("an unannotated game with a command-only starting comment gets the review's marks", () => {
+        const store = makeStore("unannotated-starting-comment-cmd", ["e4", "e5", "Nf3", "Nc6"]);
+        store.getState().goToMove([0]);
+        store.getState().makeMove({ payload: "c5" });
+        store.setState(
+            produce((state: ReturnType<Store["getState"]>) => {
+                state.root.children[0].children[1].startingComment =
+                    "[%clk 0:04:55] [%emt 0:00:03]";
+            }),
+        );
+
+        expect(showStoredReview(store, REVIEW, "unannotated")).toBe(true);
+        expect(mainlineNags(store)).toEqual([[], [nag("??")], [], [nag("?")], [nag("!")]]);
+    });
+
+    test("an unannotated game with only an earlier review's marks and novelty gets the new review's marks", () => {
+        const store = makeStore("unannotated-earlier-report-marks", ["e4", "e5", "Nf3", "Nc6"]);
+        expect(showStoredReview(store, REVIEW, "unannotated")).toBe(true);
+        // Add a novelty NAG (146) on move 2 — novelty does not count as player annotation.
+        store.setState(
+            produce((state: ReturnType<Store["getState"]>) => {
+                state.root.children[0].children[0].nags = [ANNOTATION_INFO.N.nag];
+            }),
+        );
+
+        expect(showStoredReview(store, [null, "!", null, "??", null], "unannotated")).toBe(true);
+        expect(mainlineNags(store)).toEqual([
+            [],
+            [nag("!")],
+            [ANNOTATION_INFO.N.nag],
+            [nag("??")],
+            [],
+        ]);
+    });
+
+    test("an unannotated game with comments and marks only inside report lines gets the review's marks", () => {
+        const store = makeStore("unannotated-report-line-notes", ["e4", "e5", "Nf3", "Nc6"]);
+        store.getState().goToMove([0]);
+        store.getState().makeMove({ payload: "c5" });
+        store.getState().makeMove({ payload: "Nf3" });
+        store.setState(
+            produce((state: ReturnType<Store["getState"]>) => {
+                const reportBranch = state.root.children[0].children[1];
+                reportBranch.reportLine = true;
+                reportBranch.comment = "Engine suggestion";
+                reportBranch.nags = [nag("!")];
+                reportBranch.children[0].comment = "Follow-up";
+                reportBranch.children[0].nags = [nag("?")];
+            }),
+        );
+
+        expect(showStoredReview(store, REVIEW, "unannotated")).toBe(true);
+        expect(mainlineNags(store)).toEqual([[], [nag("??")], [], [nag("?")], [nag("!")]]);
+    });
+
+    test("after saving and reopening, earlier review marks count as the player's under unannotated", async () => {
+        const store = makeStore("unannotated-reloaded", ["e4", "e5", "Nf3", "Nc6"]);
+        expect(showStoredReview(store, REVIEW, "unannotated")).toBe(true);
+        const { root, headers } = store.getState();
+        const pgn = getPGN(root, {
+            headers,
+            comments: true,
+            extraMarkups: true,
+            glyphs: true,
+            variations: true,
+        });
+
+        const reloaded = await parsePGN(pgn);
+        const reopened = makeStore("unannotated-reloaded-copy", []);
+        reopened.getState().setState(reloaded);
+        const beforeNags = allNodeNags(reopened);
+
+        expect(showStoredReview(reopened, [null, "!", "!!", null, "??"], "unannotated")).toBe(true);
+        expect(allNodeNags(reopened)).toEqual(beforeNags);
+    });
+});

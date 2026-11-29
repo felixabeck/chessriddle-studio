@@ -38,6 +38,7 @@ import type { BoundedGoMode } from "@/utils/engines";
 import {
     deriveReport,
     type DerivedReport,
+    isGameAnnotatedByPlayer,
     isReportOwnedMark,
     MAX_GENERATED_ANALYSIS_VARIATION_PLIES,
     moveQualityNagCodes,
@@ -1982,7 +1983,7 @@ export type ApplyDerivedReportRequest = {
 function writeReportMarks(
     mainline: readonly ListNode[],
     marks: DerivedReport["marks"],
-    mode: ReportMarksMode,
+    mode: Exclude<ReportMarksMode, "unannotated">,
 ) {
     mainline.forEach(({ node }, index) => {
         if (index === 0) return;
@@ -2028,6 +2029,14 @@ export function applyDerivedReport(
         return false;
     }
 
+    // Resolve `unannotated` once before removing report lines or writing any mark.
+    const effectiveMarksMode: Exclude<ReportMarksMode, "unannotated"> =
+        request.marks === "unannotated"
+            ? isGameAnnotatedByPlayer(state.root)
+                ? "none"
+                : "unmarked"
+            : request.marks;
+
     // Index 0 is never removed, so the main line and its paths stay valid.
     removeReportLines(state, mainline);
 
@@ -2040,7 +2049,7 @@ export function applyDerivedReport(
         }
     });
 
-    writeReportMarks(mainline, derived.marks, request.marks);
+    writeReportMarks(mainline, derived.marks, effectiveMarksMode);
 
     const novelty = request.novelty ?? { kind: "notRequested" as const };
     if (novelty.kind === "found" || novelty.kind === "notFound") {

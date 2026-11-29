@@ -517,7 +517,7 @@ describe("stored judgement in report summary (F1)", () => {
         missingEvaluations: 0,
     });
 
-    test.each(["unmarked", "all", "none"] satisfies ReportMarksMode[])(
+    test.each(["unmarked", "unannotated", "all", "none"] satisfies ReportMarksMode[])(
         "applying a review with marks mode %s writes the same sparse judgement in game order",
         (mode) => {
             const store = makeStore(`judgement-mode-${mode}`, ["e4", "e5", "Nf3", "Nc6"]);

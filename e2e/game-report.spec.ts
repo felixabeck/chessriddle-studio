@@ -468,9 +468,9 @@ test("game report: the marks choice set in Settings governs a stored review and 
     await expect(row).toContainText("Move marks from a game review");
     const choice = row.getByRole("textbox", { name: "Move marks from a game review" });
     await expect(choice).toHaveValue("Only moves I have not marked");
-    // The longest option fits its control. Only the 320px window is narrower than the text;
-    // there the field ends in an ellipsis like every Settings field, and the open list below
-    // shows the options in full.
+    // The default option fits its control (the longest one is checked below). Only the 320px
+    // window is narrower than the text; there the field ends in an ellipsis like every Settings
+    // field, and the open list below shows the options in full.
     if (test.info().project.name !== "game-report-320") {
         expect(await fitsItsField(choice), "the chosen option is not cut off").toBe(true);
     }
@@ -481,9 +481,18 @@ test("game report: the marks choice set in Settings governs a stored review and 
     await choice.click();
     await expect(page.getByRole("option")).toHaveText([
         "Only moves I have not marked",
+        "Only in games I have not annotated",
         "All moves",
         "None",
     ]);
+    await page
+        .getByRole("option", { name: "Only in games I have not annotated", exact: true })
+        .click();
+    await expect(choice).toHaveValue("Only in games I have not annotated");
+    if (test.info().project.name !== "game-report-320") {
+        expect(await fitsItsField(choice), "the longest option is not cut off").toBe(true);
+    }
+    await choice.click();
     await page.getByRole("option", { name: "None", exact: true }).click();
     await expect(choice).toHaveValue("None");
 
@@ -513,6 +522,12 @@ test("game report: the marks choice set in Settings governs a stored review and 
     ).toBeVisible();
     await capture("review-marks-setting-dialog");
     await dialogChoice.click();
+    await expect(page.getByRole("option")).toHaveText([
+        "Only moves I have not marked",
+        "Only in games I have not annotated",
+        "All moves",
+        "None",
+    ]);
     await page.getByRole("option", { name: "All moves", exact: true }).click();
     await expect(dialog.getByText("your own included", { exact: false })).toBeVisible();
     await assertAccessible();
@@ -546,6 +561,21 @@ test.describe("in German", () => {
         const choice = row.getByRole("textbox", { name: "Zugzeichen aus der Partieanalyse" });
         await expect(choice).toHaveValue("Nur Züge, die ich nicht markiert habe");
         expect(await fitsItsField(choice), "the chosen option is not cut off").toBe(true);
+        await choice.click();
+        await expect(page.getByRole("option")).toHaveText([
+            "Nur Züge, die ich nicht markiert habe",
+            "Nur in Partien, die ich nicht kommentiert habe",
+            "Alle Züge",
+            "Keine",
+        ]);
+        await page
+            .getByRole("option", {
+                name: "Nur in Partien, die ich nicht kommentiert habe",
+                exact: true,
+            })
+            .click();
+        await expect(choice).toHaveValue("Nur in Partien, die ich nicht kommentiert habe");
+        expect(await fitsItsField(choice), "the longest option is not cut off").toBe(true);
     });
 });
 
