@@ -703,6 +703,25 @@ pub(crate) struct TrainingMaterialListResult {
     pub(crate) areas: Vec<TrainingArea>,
 }
 
+/// Time logged with one material over all time (step 3c): only native code reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MaterialTime {
+    pub(crate) material_id: String,
+    pub(crate) minutes: u64,
+    pub(crate) sessions: u32,
+    /// Date (`YYYY-MM-DD`) of the newest session note with this material.
+    pub(crate) last_date: String,
+}
+
+/// The material counts and the time logged per material (step 3c), read in one call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MaterialTotals {
+    pub(crate) all: u32,
+    pub(crate) unfinished: u32,
+    /// One entry per material with at least one session note (at most `MAX_TRAINING_MATERIALS`).
+    pub(crate) by_material: Vec<MaterialTime>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CreateTrainingMaterialInput {
@@ -2895,6 +2914,50 @@ impl NotebookStore {
                 total,
                 kinds,
                 areas,
+            })
+        })
+        .await
+    }
+
+    /// The material counts and, for every material with at least one session note, the sum of
+    /// minutes, the number of sessions and the newest session date over all time (step 3c).
+    pub(crate) async fn material_totals(self: &Arc<Self>) -> Result<MaterialTotals, NotebookError> {
+        self.run_db("material_totals", move |open, _max_entries, cancel| {
+            let conn = &open.connection;
+            let (all, unfinished): (u32, u32) = conn.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN Finished = 0 THEN 1 ELSE 0 END), 0) \
+                 FROM TrainingMaterials",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let mut by_material = Vec::new();
+            {
+                let mut stmt = conn.prepare(
+                    "SELECT MaterialId, SUM(Minutes), COUNT(*), MAX(Date) \
+                     FROM TrainingSessionNotes \
+                     WHERE MaterialId IS NOT NULL \
+                     GROUP BY MaterialId \
+                     ORDER BY MaterialId",
+                )?;
+                let rows = stmt.query_map([], |row| {
+                    Ok(MaterialTime {
+                        material_id: row.get(0)?,
+                        minutes: row.get::<_, i64>(1)?.max(0) as u64,
+                        sessions: row.get(2)?,
+                        last_date: row.get(3)?,
+                    })
+                })?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    by_material.push(row?);
+                }
+            }
+            Ok(MaterialTotals {
+                all,
+                unfinished,
+                by_material,
             })
         })
         .await
@@ -14429,5 +14492,80 @@ mod tests {
         assert_eq!(listed.entries.len(), 1);
         assert!(!listed.entries[0].archived);
         assert_eq!(store.list_coach_changes(None).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn material_totals_counts_materials_and_sums_time_per_material() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 100);
+        let empty = store.material_totals().await.unwrap();
+        assert_eq!(
+            empty,
+            MaterialTotals {
+                all: 0,
+                unfinished: 0,
+                by_material: vec![]
+            }
+        );
+
+        let material = |title: &str| CreateTrainingMaterialInput {
+            title: title.into(),
+            kind: None,
+            area_id: None,
+            location: None,
+            note: String::new(),
+        };
+        let a = store.create_material(material("Woodpecker")).await.unwrap();
+        let b = store
+            .create_material(material("Endgame course"))
+            .await
+            .unwrap();
+        let _c = store
+            .create_material(material("Unused book"))
+            .await
+            .unwrap();
+        store
+            .set_material_finished(b.id.clone(), true)
+            .await
+            .unwrap();
+        for (date, minutes, material_id) in [
+            ("2026-11-24", 45, Some(a.id.clone())),
+            ("2026-11-26", 30, Some(a.id.clone())),
+            ("2026-10-01", 20, Some(b.id.clone())),
+            ("2026-11-27", 15, None),
+        ] {
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: date.into(),
+                    minutes,
+                    area_id: None,
+                    material_id,
+                    text: String::new(),
+                })
+                .await
+                .unwrap();
+        }
+        let totals = store.material_totals().await.unwrap();
+        assert_eq!(totals.all, 3);
+        assert_eq!(totals.unfinished, 2);
+        let mut by_material = totals.by_material.clone();
+        by_material.sort_by_key(|x| x.minutes);
+        assert_eq!(
+            by_material,
+            vec![
+                MaterialTime {
+                    material_id: b.id.clone(),
+                    minutes: 20,
+                    sessions: 1,
+                    last_date: "2026-10-01".into(),
+                },
+                MaterialTime {
+                    material_id: a.id.clone(),
+                    minutes: 75,
+                    sessions: 2,
+                    last_date: "2026-11-26".into(),
+                },
+            ]
+        );
     }
 }

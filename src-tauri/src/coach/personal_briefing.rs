@@ -1,8 +1,8 @@
 //! Native briefing builder for the personal Coach turn (C3).
 //!
 //! Reads the player's notebook and training records from [`NotebookStore`], formats each part
-//! within its own byte bound inside its own data fence (whole items first, newest first, with a
-//! line saying there is more to look up when cut), replaces any unreadable store part with one
+//! within its own byte bound inside its own data fence (whole items first, in each part's order,
+//! with a line saying there is more to look up when cut), replaces any unreadable store part with one
 //! line saying so, and propagates store cancellation as [`CoachError::Cancelled`].
 
 use std::collections::HashMap;
@@ -13,10 +13,11 @@ use chrono::{Datelike, Days, NaiveDate, Weekday};
 use super::{
     error::CoachError,
     notebook::{
-        truncate_chars, NotebookEntry, NotebookError, NotebookKindCounts, NotebookStore,
-        TrainingMinutesSummary, TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState,
-        TrainingReview, TrainingReviewPeriodKind, TrainingSessionNote,
-        TrainingSessionNoteListQuery, MAX_PAGE_LIMIT,
+        truncate_chars, MaterialTime, MaterialTotals, NotebookEntry, NotebookError,
+        NotebookKindCounts, NotebookStore, TrainingMaterial, TrainingMaterialListQuery,
+        TrainingMaterialListResult, TrainingMinutesSummary, TrainingMinutesSummaryQuery,
+        TrainingPlan, TrainingPlanState, TrainingReview, TrainingReviewPeriodKind,
+        TrainingSessionNote, TrainingSessionNoteListQuery, MAX_PAGE_LIMIT, MAX_TRAINING_PAGE_LIMIT,
     },
     personal::PersonalGamesDigest,
     prompt,
@@ -42,11 +43,22 @@ pub(crate) const MAX_BRIEFING_SESSION_NOTES_PER_WEEK: u32 = 50;
 pub(crate) const MAX_SINGLE_REVIEW_BYTES: usize = 1536;
 /// Byte budget for part 8 (games digest): 10 KiB.
 pub(crate) const MAX_GAMES_DIGEST_BYTES: usize = 10 * 1024;
-/// Total ceiling for the entire briefing including headings and fences: 32 KiB.
+/// Byte budget for the training materials part (after part 5), its counts line included: 3 KiB.
+pub(crate) const MAX_MATERIALS_BYTES: usize = 3 * 1024;
+/// Maximum characters of a material's note in the briefing's materials part.
+pub(crate) const MAX_BRIEFING_MATERIAL_NOTE_CHARS: usize = 160;
+/// Maximum characters of a material's title in a session note line.
+pub(crate) const MAX_SESSION_MATERIAL_TITLE_CHARS: usize = 80;
+/// Total ceiling for the entire briefing including headings and fences: 35 KiB.
 #[cfg(test)]
-pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 32 * 1024;
+pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 35 * 1024;
 
-const MORE_TO_LOOK_UP_LINE: &str = "(More items exist; look them up with the notebook tools.)";
+pub(crate) const MORE_TO_LOOK_UP_LINE: &str =
+    "(More items exist; look them up with the notebook tools.)";
+/// The materials part's look-up line, naming the `materials` tool.
+pub(crate) const MORE_MATERIALS_LINE: &str =
+    "(More materials exist; look them up with the materials tool.)";
+const MATERIALS_TAG: &str = "training_materials";
 const STORE_UNREADABLE_LINE: &str = "This part of the notebook could not be read.";
 
 fn weekday_from_number(first_weekday: u8) -> Weekday {
@@ -147,15 +159,27 @@ pub(crate) fn truncate_for_fence(
     format!("{trimmed}{suffix}")
 }
 
-/// Joins formatted whole items (newest first) within `max_bytes` (measured after fence-defusing).
-/// When an item does not fit, stops adding items and appends [`MORE_TO_LOOK_UP_LINE`].
-/// If even the very first item exceeds `max_bytes`, truncates that single item and appends the
-/// notice line.
-fn pack_whole_items(tag: &str, items: &[String], max_bytes: usize) -> String {
+/// Joins formatted whole items, in the caller's order, within `max_bytes` (measured after
+/// fence-defusing). When an item does not fit, stops adding items and appends `notice_line` (the
+/// part's look-up line, such as [`MORE_TO_LOOK_UP_LINE`]) on its own line. With
+/// `more_beyond_items` (more items exist than the caller passed), the notice line is always
+/// appended and its bytes are reserved for every item. If even the very first item exceeds
+/// `max_bytes`, truncates that single item and appends the notice line.
+fn pack_whole_items(
+    tag: &str,
+    items: &[String],
+    max_bytes: usize,
+    notice_line: &str,
+    more_beyond_items: bool,
+) -> String {
     if items.is_empty() {
-        return String::new();
+        return if more_beyond_items {
+            notice_line.to_owned()
+        } else {
+            String::new()
+        };
     }
-    let notice = format!("\n{MORE_TO_LOOK_UP_LINE}");
+    let notice = format!("\n{notice_line}");
     let notice_len = defused_len(tag, &notice);
     let mut out = String::new();
     for (index, item) in items.iter().enumerate() {
@@ -164,7 +188,7 @@ fn pack_whole_items(tag: &str, items: &[String], max_bytes: usize) -> String {
         } else {
             format!("{out}\n{item}")
         };
-        let has_more = index + 1 < items.len();
+        let has_more = more_beyond_items || index + 1 < items.len();
         let needed = if has_more {
             defused_len(tag, &candidate) + notice_len
         } else {
@@ -182,6 +206,9 @@ fn pack_whole_items(tag: &str, items: &[String], max_bytes: usize) -> String {
             }
             return out;
         }
+    }
+    if more_beyond_items {
+        out.push_str(&notice);
     }
     out
 }
@@ -343,23 +370,163 @@ fn format_week_section(
 }
 
 /// Formats one training session note line, shared by the briefing and `training_log` tool.
+/// A note with a material names its title (cut to [`MAX_SESSION_MATERIAL_TITLE_CHARS`]) after
+/// the area; a deleted material leaves no title and the line as without one.
 pub(crate) fn format_session_note_line(
     session: &TrainingSessionNote,
     area_label: &str,
     max_chars: usize,
 ) -> String {
     let text = truncate_chars(session.text.trim(), max_chars);
+    let material = session
+        .material_title
+        .as_deref()
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map(|title| {
+            format!(
+                ", {}",
+                truncate_chars(title, MAX_SESSION_MATERIAL_TITLE_CHARS)
+            )
+        })
+        .unwrap_or_default();
     if text.is_empty() {
         format!(
-            "- {} ({} min, {})",
-            session.date, session.minutes, area_label
+            "- {} ({} min, {}{})",
+            session.date, session.minutes, area_label, material
         )
     } else {
         format!(
-            "- {} ({} min, {}): {}",
-            session.date, session.minutes, area_label, text
+            "- {} ({} min, {}{}): {}",
+            session.date, session.minutes, area_label, material, text
         )
     }
+}
+
+/// Formats one training material line, shared by the briefing's materials part and the
+/// `materials` tool: identifier, title, kind and area when set, finished or not, the time logged
+/// with it and the note's first `note_chars` characters. A material's location is never part of
+/// the line (it may hold local paths or addresses with tokens).
+pub(crate) fn format_material_line(
+    material: &TrainingMaterial,
+    area_name: Option<&str>,
+    time: Option<&MaterialTime>,
+    note_chars: usize,
+) -> String {
+    let mut details: Vec<String> = Vec::new();
+    let kind_and_area: Vec<&str> = [
+        material.kind.as_deref().map(str::trim),
+        area_name.map(str::trim),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|part| !part.is_empty())
+    .collect();
+    if !kind_and_area.is_empty() {
+        details.push(kind_and_area.join(", "));
+    }
+    details.push(
+        if material.finished {
+            "finished"
+        } else {
+            "unfinished"
+        }
+        .to_owned(),
+    );
+    details.push(match time {
+        Some(time) => format!(
+            "{} min in {} session{}, last {}",
+            time.minutes,
+            time.sessions,
+            if time.sessions == 1 { "" } else { "s" },
+            time.last_date
+        ),
+        None => "no time logged".to_owned(),
+    });
+    let head = format!(
+        "- [{}] {} ({})",
+        material.id,
+        material.title.trim(),
+        details.join("; ")
+    );
+    let note = truncate_chars(material.note.trim(), note_chars);
+    if note.is_empty() {
+        head
+    } else {
+        format!("{head}: {note}")
+    }
+}
+
+/// Formats one line per listed material (see [`format_material_line`]) with its area name from
+/// the list's areas (an unknown area id is left out) and its time from `totals`; shared by the
+/// briefing's materials part and the `materials` tool, which differ only in `note_chars`.
+pub(crate) fn format_material_lines(
+    list: &TrainingMaterialListResult,
+    totals: &MaterialTotals,
+    note_chars: usize,
+) -> Vec<String> {
+    let area_names: HashMap<&str, &str> = list
+        .areas
+        .iter()
+        .map(|area| (area.id.as_str(), area.name.as_str()))
+        .collect();
+    let times: HashMap<&str, &MaterialTime> = totals
+        .by_material
+        .iter()
+        .map(|time| (time.material_id.as_str(), time))
+        .collect();
+    list.materials
+        .iter()
+        .map(|material| {
+            format_material_line(
+                material,
+                material
+                    .area_id
+                    .as_deref()
+                    .and_then(|id| area_names.get(id).copied()),
+                times.get(material.id.as_str()).copied(),
+                note_chars,
+            )
+        })
+        .collect()
+}
+
+/// Formats the briefing's materials part from the first page of `list_materials` and
+/// `material_totals` (step 3c): the counts line, then whole material lines in the store's order
+/// within [`MAX_MATERIALS_BYTES`] (counts line included), with [`MORE_MATERIALS_LINE`] when lines
+/// were cut or more materials exist than the page listed.
+pub(crate) fn format_materials_part(
+    list: &TrainingMaterialListResult,
+    totals: &MaterialTotals,
+) -> String {
+    if totals.all == 0 && list.materials.is_empty() {
+        return "Training materials:\nNo materials listed.".to_owned();
+    }
+    let counts_line = format!(
+        "{} materials ({} unfinished, {} finished).",
+        totals.all,
+        totals.unfinished,
+        totals.all.saturating_sub(totals.unfinished)
+    );
+    let lines = format_material_lines(list, totals, MAX_BRIEFING_MATERIAL_NOTE_CHARS);
+    let newline_len = 1;
+    let budget =
+        MAX_MATERIALS_BYTES.saturating_sub(defused_len(MATERIALS_TAG, &counts_line) + newline_len);
+    let more_than_listed = totals.all as usize > lines.len();
+    let packed = pack_whole_items(
+        MATERIALS_TAG,
+        &lines,
+        budget,
+        MORE_MATERIALS_LINE,
+        more_than_listed,
+    );
+    // Not empty: the list holds materials, or `all` exceeds the (empty) list and the look-up line
+    // stands alone; an empty list with `all == 0` returned above.
+    let body = format!("{counts_line}\n{packed}");
+    format!(
+        "Training materials:\n{}",
+        prompt::fenced(MATERIALS_TAG, &body)
+    )
 }
 
 /// Output style for [`format_training_review`].
@@ -431,7 +598,7 @@ fn format_review_section(heading: &str, tag: &str, reviews: Option<Vec<TrainingR
 
 /// Builds the complete native briefing for one personal turn (C3).
 ///
-/// Parts and bounds (sum = 30.5 KiB, plus headings/fences <= 1.5 KiB -> <= 32 KiB total):
+/// Parts and bounds (sum = 33.5 KiB, plus headings/fences <= 1.5 KiB -> <= 35 KiB total):
 /// 1. Today's date, weekday, interface language + 7. Notebook counts (<= 0.5 KiB combined)
 /// 2. Non-archived Coach's notes, newest first (<= 8 KiB)
 /// 3. Training plan (<= 4 KiB)
@@ -439,6 +606,9 @@ fn format_review_section(heading: &str, tag: &str, reviews: Option<Vec<TrainingR
 /// 5. Training of this week and last week (<= 2 KiB)
 /// 6. Newest weekly review (<= 1.5 KiB) and newest monthly review (<= 1.5 KiB)
 /// 8. Games digest (<= 10 KiB)
+///
+/// Step 3c adds the training materials part, with counts and the time logged per material, after
+/// part 5 (<= 3 KiB).
 pub(crate) async fn build_briefing(
     notebook: &Arc<NotebookStore>,
     today: NaiveDate,
@@ -520,7 +690,19 @@ pub(crate) async fn build_briefing(
             .await,
     )?;
 
-    let mut sections = Vec::with_capacity(8);
+    let materials = handle_store_read(
+        "materials",
+        notebook
+            .list_materials(TrainingMaterialListQuery {
+                include_finished: true,
+                limit: MAX_TRAINING_PAGE_LIMIT,
+                offset: 0,
+            })
+            .await,
+    )?;
+    let material_totals = handle_store_read("material_totals", notebook.material_totals().await)?;
+
+    let mut sections = Vec::with_capacity(9);
 
     // Part 1 + Part 7 (<= 0.5 KiB combined).
     let counts_line = match counts {
@@ -550,7 +732,13 @@ pub(crate) async fn build_briefing(
         Some(entries) if entries.is_empty() => "Coach's notes:\nNone yet.".to_owned(),
         Some(entries) => {
             let formatted: Vec<String> = entries.iter().map(format_coach_note_item).collect();
-            let packed = pack_whole_items("coach_notes", &formatted, MAX_COACH_NOTES_BYTES);
+            let packed = pack_whole_items(
+                "coach_notes",
+                &formatted,
+                MAX_COACH_NOTES_BYTES,
+                MORE_TO_LOOK_UP_LINE,
+                false,
+            );
             format!("Coach's notes:\n{}", prompt::fenced("coach_notes", &packed))
         }
     };
@@ -581,8 +769,13 @@ pub(crate) async fn build_briefing(
         Some(entries) if entries.is_empty() => "Principles in focus:\nNone.".to_owned(),
         Some(entries) => {
             let formatted: Vec<String> = entries.iter().map(format_focus_principle_item).collect();
-            let packed =
-                pack_whole_items("focus_principles", &formatted, MAX_FOCUS_PRINCIPLES_BYTES);
+            let packed = pack_whole_items(
+                "focus_principles",
+                &formatted,
+                MAX_FOCUS_PRINCIPLES_BYTES,
+                MORE_TO_LOOK_UP_LINE,
+                false,
+            );
             format!(
                 "Principles in focus:\n{}",
                 prompt::fenced("focus_principles", &packed)
@@ -605,7 +798,13 @@ pub(crate) async fn build_briefing(
                 &pn.notes,
                 plan_ref,
             ));
-            let packed = pack_whole_items("training_weeks", &items, MAX_TRAINING_WEEKS_BYTES);
+            let packed = pack_whole_items(
+                "training_weeks",
+                &items,
+                MAX_TRAINING_WEEKS_BYTES,
+                MORE_TO_LOOK_UP_LINE,
+                false,
+            );
             format!(
                 "Recent training:\n{}",
                 prompt::fenced("training_weeks", &packed)
@@ -614,6 +813,12 @@ pub(crate) async fn build_briefing(
         _ => format!("Recent training:\n{STORE_UNREADABLE_LINE}"),
     };
     sections.push(training_weeks_section);
+
+    // Training materials, after part 5 (<= 3 KiB); either read failing makes the part unreadable.
+    sections.push(match (materials, material_totals) {
+        (Some(list), Some(totals)) => format_materials_part(&list, &totals),
+        _ => format!("Training materials:\n{STORE_UNREADABLE_LINE}"),
+    });
 
     // Part 6: Newest weekly and newest monthly review (<= 1.5 KiB each).
     sections.push(format_review_section(

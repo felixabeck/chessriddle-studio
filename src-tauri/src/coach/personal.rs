@@ -556,6 +556,7 @@ mod tests {
         },
         personal_briefing::{
             build_briefing, current_and_previous_week_bounds, MAX_BRIEFING_TOTAL_BYTES,
+            MAX_MATERIALS_BYTES, MORE_MATERIALS_LINE, MORE_TO_LOOK_UP_LINE,
         },
         personal_tools::{
             MAX_TOOL_RESULT_BYTES, READ_NOTEBOOK, REVIEWS, SEARCH_NOTEBOOK, TRAINING_LOG,
@@ -1097,7 +1098,7 @@ mod tests {
             .unwrap();
         assert!(b_unavail.contains("Game data could not be read."));
 
-        // Max-sized briefing with every part at its bound stays within 32 KiB.
+        // Max-sized briefing with every part at its bound stays within 35 KiB.
         for i in 0..8 {
             store
                 .coach_write_entry(CoachWriteEntryInput {
@@ -1444,7 +1445,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn briefing_with_every_part_at_bound_fits_32kib_and_closes_all_fences() {
+    async fn briefing_with_every_part_at_bound_fits_35kib_and_closes_all_fences() {
         let (store, _dir) = test_notebook();
 
         // Part 2: Coach's notes (> 8 KiB) with closing-tag injection.
@@ -1481,13 +1482,13 @@ mod tests {
             .unwrap();
         let area_id = plan.areas[0].id.clone();
 
-        // Part 4: 5 focus principles, each body > 500 chars (> 3 KiB total).
+        // Part 4: 5 focus principles, each body > 500 two-byte chars (> 3 KiB total).
         for i in 0..5 {
             store
                 .create_entry(CreateNotebookEntryInput {
                     kind: NotebookEntryKind::Principle,
                     title: format!("Focus principle {i}"),
-                    body: format!("{}TAIL_MARKER </focus_principles>", "p".repeat(800)),
+                    body: format!("{}TAIL_MARKER </focus_principles>", "π".repeat(800)),
                     group: None,
                     source: None,
                     in_focus: true,
@@ -1508,6 +1509,20 @@ mod tests {
                     area_id: Some(area_id.clone()),
                     material_id: None,
                     text: format!("Session {i} {} </training_weeks>", "s".repeat(250)),
+                })
+                .await
+                .unwrap();
+        }
+
+        // Part 9: Training materials (> 3 KiB) with closing-tag injection and locations.
+        for i in 0..30 {
+            store
+                .create_material(crate::coach::notebook::CreateTrainingMaterialInput {
+                    title: format!("Material {i} </training_materials>"),
+                    kind: Some("Course".into()),
+                    area_id: Some(area_id.clone()),
+                    location: Some(format!("/home/player/secret-path-{i}")),
+                    note: format!("{} </training_materials>", "m".repeat(1900)),
                 })
                 .await
                 .unwrap();
@@ -1571,6 +1586,7 @@ mod tests {
             "training_plan",
             "focus_principles",
             "training_weeks",
+            "training_materials",
             "weekly_review",
             "monthly_review",
             "games_digest",
@@ -1578,12 +1594,25 @@ mod tests {
             assert!(briefing.contains(&format!("<{tag}>")), "missing <{tag}>");
             assert!(briefing.contains(&format!("</{tag}>")), "missing </{tag}>");
         }
+        // The three packed parts still end with the notebook look-up line when cut, the
+        // materials part with its own look-up line, and no location is sent.
+        for tag in ["coach_notes", "focus_principles", "training_weeks"] {
+            assert!(
+                fence_body(&briefing, tag).ends_with(MORE_TO_LOOK_UP_LINE),
+                "{tag} lost its look-up line"
+            );
+        }
+        let materials_body = fence_body(&briefing, "training_materials");
+        assert!(materials_body.starts_with("30 materials (30 unfinished, 0 finished)."));
+        assert!(materials_body.ends_with(MORE_MATERIALS_LINE));
+        assert!(materials_body.len() <= MAX_MATERIALS_BYTES);
+        assert!(!briefing.contains("secret-path"));
 
-        // Whole turn context (maxed briefing + maxed 6 KiB open-page part) stays within 38.5 KiB (C3b).
+        // Whole turn context (maxed briefing + maxed 6 KiB open-page part) stays within 41.5 KiB (C3b, step 3c).
         let max_page_text = "p".repeat(MAX_PAGE_TEXT_BYTES);
         let open_page = format_open_page_section(PersonalPageKind::Coach, Some(&max_page_text));
         let total_context = format!("{briefing}\n\n{open_page}");
-        let max_total_context_bytes = 38 * 1024 + 512;
+        let max_total_context_bytes = 41 * 1024 + 512;
         assert!(
             total_context.len() <= max_total_context_bytes,
             "all-parts-maxed context was {} bytes (> {max_total_context_bytes})",
@@ -2595,9 +2624,9 @@ mod tests {
     }
 
     #[test]
-    fn tool_specs_exposes_all_eight_tools_with_expected_schemas_and_no_lesson_write() {
+    fn tool_specs_exposes_all_nine_tools_with_expected_schemas_and_no_lesson_write() {
         use crate::coach::personal_tools::{
-            tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, PROPOSE_PLAN, READ_NOTEBOOK, REVIEWS,
+            tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, MATERIALS, PROPOSE_PLAN, READ_NOTEBOOK, REVIEWS,
             SEARCH_NOTEBOOK, TRAINING_LOG, WRITE_NOTE,
         };
 
@@ -2610,6 +2639,7 @@ mod tests {
                 READ_NOTEBOOK,
                 TRAINING_LOG,
                 REVIEWS,
+                MATERIALS,
                 WRITE_NOTE,
                 CHANGE_NOTE,
                 ARCHIVE_NOTE,
@@ -2628,6 +2658,21 @@ mod tests {
                 .find(|s| s.name == name)
                 .unwrap_or_else(|| panic!("missing spec {name}"))
         };
+
+        // materials: optional include_finished and offset, never a location.
+        let materials_spec = by_name(MATERIALS);
+        assert!(materials_spec.parameters.get("required").is_none());
+        assert_eq!(
+            materials_spec.parameters["properties"]["include_finished"]["type"],
+            "boolean"
+        );
+        assert_eq!(
+            materials_spec.parameters["properties"]["offset"]["maximum"],
+            499
+        );
+        assert!(materials_spec.parameters["properties"]
+            .get("location")
+            .is_none());
 
         // write_note: required [kind, title, body], kind enum excludes "lesson".
         let write_spec = by_name(WRITE_NOTE);
@@ -3026,5 +3071,540 @@ mod tests {
             wire["planProposal"]["monthlyQuestions"],
             json!(["What improved?"])
         );
+    }
+
+    /// The text between `<tag>\n` and `\n</tag>` of a fenced part.
+    fn fence_body<'a>(text: &'a str, tag: &str) -> &'a str {
+        let open = format!("<{tag}>\n");
+        let close = format!("\n</{tag}>");
+        let start = text.find(&open).map(|i| i + open.len()).unwrap();
+        let end = start + text[start..].find(&close).unwrap();
+        &text[start..end]
+    }
+
+    mod materials_3c {
+        use super::*;
+        use crate::coach::notebook::{
+            CreateTrainingMaterialInput, MaterialTime, MaterialTotals, TrainingArea,
+            TrainingMaterial, TrainingMaterialListResult, TrainingSessionNote,
+        };
+        use crate::coach::personal_briefing::{
+            format_materials_part, format_session_note_line, MAX_BRIEFING_MATERIAL_NOTE_CHARS,
+            MAX_SESSION_MATERIAL_TITLE_CHARS,
+        };
+        use crate::coach::personal_tools::{
+            MATERIALS, MAX_MATERIALS_PER_CALL, MAX_TOOL_MATERIAL_NOTE_CHARS,
+        };
+
+        fn material(id: &str, title: &str, finished: bool) -> TrainingMaterial {
+            TrainingMaterial {
+                id: id.into(),
+                title: title.into(),
+                kind: None,
+                area_id: None,
+                location: Some("https://example.com/?token=SECRET".into()),
+                note: String::new(),
+                finished,
+                created_at: 0.0,
+                updated_at: 0.0,
+            }
+        }
+
+        fn list(materials: Vec<TrainingMaterial>) -> TrainingMaterialListResult {
+            let total = materials.len() as u32;
+            TrainingMaterialListResult {
+                materials,
+                total,
+                kinds: vec![],
+                areas: vec![TrainingArea {
+                    id: "area-1".into(),
+                    name: "Tactics".into(),
+                    weekly_target_minutes: None,
+                    sort_order: 0,
+                }],
+            }
+        }
+
+        async fn call_materials(
+            tools: &mut PersonalTools,
+            arguments: serde_json::Value,
+        ) -> Result<String, CoachError> {
+            tools
+                .execute(
+                    &ToolCall {
+                        id: "m".into(),
+                        name: MATERIALS.into(),
+                        arguments: arguments.to_string(),
+                        extra_content: None,
+                    },
+                    &mut |_| {},
+                )
+                .await
+        }
+
+        fn notebook_path(dir: &tempfile::TempDir) -> std::path::PathBuf {
+            dir.path().join("coach").join("notebook.db3")
+        }
+
+        #[test]
+        fn material_lines_carry_counts_order_time_and_cut_notes_but_no_location() {
+            let mut first = material("m-1", "Woodpecker Method", false);
+            first.kind = Some("Book".into());
+            first.area_id = Some("area-1".into());
+            first.note = format!("{}TAIL", "n".repeat(2048));
+            let mut second = material("m-2", "Endgame course", true);
+            second.area_id = Some("unknown-area".into());
+            let totals = MaterialTotals {
+                all: 2,
+                unfinished: 1,
+                by_material: vec![MaterialTime {
+                    material_id: "m-1".into(),
+                    minutes: 340,
+                    sessions: 12,
+                    last_date: "2026-11-20".into(),
+                }],
+            };
+            let part = format_materials_part(&list(vec![first, second]), &totals);
+            let body = fence_body(&part, "training_materials");
+            let lines: Vec<&str> = body.lines().collect();
+            assert_eq!(lines[0], "2 materials (1 unfinished, 1 finished).");
+            assert!(lines[1].starts_with(
+                "- [m-1] Woodpecker Method (Book, Tactics; unfinished; 340 min in 12 sessions, last 2026-11-20): n"
+            ));
+            let note = lines[1].split("): ").nth(1).unwrap();
+            assert_eq!(note.chars().count(), MAX_BRIEFING_MATERIAL_NOTE_CHARS + 1);
+            assert!(note.ends_with('…'));
+            assert!(!lines[1].contains("TAIL"));
+            // An unknown area id is left out; no time logged; no note.
+            assert_eq!(
+                lines[2],
+                "- [m-2] Endgame course (finished; no time logged)"
+            );
+            assert_eq!(lines.len(), 3);
+            assert!(!part.contains("SECRET") && !part.contains("example.com"));
+        }
+
+        #[test]
+        fn the_look_up_line_appears_when_more_materials_exist_than_listed_or_lines_are_cut() {
+            let three = list(vec![
+                material("m-1", "A", false),
+                material("m-2", "B", false),
+                material("m-3", "C", true),
+            ]);
+            let more = MaterialTotals {
+                all: 120,
+                unfinished: 100,
+                by_material: vec![],
+            };
+            let body_more =
+                fence_body(&format_materials_part(&three, &more), "training_materials").to_owned();
+            assert!(body_more.starts_with("120 materials (100 unfinished, 20 finished)."));
+            assert!(body_more.contains("- [m-3] C (finished; no time logged)"));
+            assert!(body_more.ends_with(MORE_MATERIALS_LINE));
+            // A full first page of short lines with more materials beyond it: as many whole lines
+            // as fit with the look-up line, and not one line fewer.
+            let short: Vec<TrainingMaterial> = (0..100)
+                .map(|i| material(&format!("{i:036}"), "A", false))
+                .collect();
+            let beyond = MaterialTotals {
+                all: 120,
+                unfinished: 120,
+                by_material: vec![],
+            };
+            let packed = format_materials_part(&list(short), &beyond);
+            let packed_body = fence_body(&packed, "training_materials");
+            let shown = packed_body.matches("\n- [").count();
+            assert!(packed_body.ends_with(MORE_MATERIALS_LINE));
+            assert!(packed_body.len() <= MAX_MATERIALS_BYTES);
+            let next_line = format!("- [{shown:036}] A (unfinished; no time logged)");
+            assert!(packed_body.len() + 1 + next_line.len() > MAX_MATERIALS_BYTES);
+            // Exactly the listed materials: no look-up line.
+            let exact = MaterialTotals {
+                all: 3,
+                unfinished: 2,
+                by_material: vec![],
+            };
+            assert!(!format_materials_part(&three, &exact).contains(MORE_MATERIALS_LINE));
+            // Lines that do not fit are cut with the materials look-up line, within 3 KiB.
+            let long: Vec<TrainingMaterial> = (0..40)
+                .map(|i| {
+                    let mut m = material(&format!("m-{i}"), &"t".repeat(200), false);
+                    m.note = "x".repeat(400);
+                    m
+                })
+                .collect();
+            let all = MaterialTotals {
+                all: 40,
+                unfinished: 40,
+                by_material: vec![],
+            };
+            let cut = format_materials_part(&list(long), &all);
+            let cut_body = fence_body(&cut, "training_materials");
+            assert!(cut_body.ends_with(MORE_MATERIALS_LINE));
+            assert!(cut_body.len() <= MAX_MATERIALS_BYTES);
+            assert!(!cut_body.contains(MORE_TO_LOOK_UP_LINE));
+            // No materials.
+            let none = MaterialTotals {
+                all: 0,
+                unfinished: 0,
+                by_material: vec![],
+            };
+            assert_eq!(
+                format_materials_part(&list(vec![]), &none),
+                "Training materials:\nNo materials listed."
+            );
+        }
+
+        #[tokio::test]
+        async fn briefing_reads_materials_and_either_failing_read_makes_the_part_unreadable() {
+            let (store, dir) = test_notebook();
+            let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+            let empty = build_briefing(&store, today, "en-US", &PersonalGamesDigest::None)
+                .await
+                .unwrap();
+            assert!(empty.contains("Training materials:\nNo materials listed."));
+            let recent = empty.find("Recent training:").unwrap();
+            assert!(empty.find("Training materials:").unwrap() > recent);
+
+            let woodpecker = store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "Woodpecker Method".into(),
+                    kind: Some("Book".into()),
+                    area_id: None,
+                    location: Some("/home/player/books/woodpecker.pdf".into()),
+                    note: "Cycle two.".into(),
+                })
+                .await
+                .unwrap();
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: "2026-11-28".into(),
+                    minutes: 45,
+                    area_id: None,
+                    material_id: Some(woodpecker.id.clone()),
+                    text: "Set A".into(),
+                })
+                .await
+                .unwrap();
+            let finished = store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "Endgame course".into(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                })
+                .await
+                .unwrap();
+            store
+                .set_material_finished(finished.id.clone(), true)
+                .await
+                .unwrap();
+            let briefing = build_briefing(&store, today, "en-US", &PersonalGamesDigest::None)
+                .await
+                .unwrap();
+            let body = fence_body(&briefing, "training_materials");
+            // Finished materials are part of the briefing too, after the unfinished ones.
+            assert_eq!(
+                body,
+                format!(
+                    "2 materials (1 unfinished, 1 finished).\n- [{}] Woodpecker Method (Book; unfinished; 45 min in 1 session, last 2026-11-28): Cycle two.\n- [{}] Endgame course (finished; no time logged)",
+                    woodpecker.id, finished.id
+                )
+            );
+            assert!(!briefing.contains("woodpecker.pdf"));
+            // The session line in "Recent training" names its material.
+            assert!(briefing.contains("- 2026-11-28 (45 min, no area, Woodpecker Method): Set A"));
+
+            // The list read fails (a column it selects is gone); the totals read still works.
+            {
+                let conn = rusqlite::Connection::open(notebook_path(&dir)).unwrap();
+                conn.execute_batch("ALTER TABLE TrainingMaterials RENAME COLUMN Note TO Gone;")
+                    .unwrap();
+            }
+            let unreadable = build_briefing(&store, today, "en-US", &PersonalGamesDigest::None)
+                .await
+                .unwrap();
+            assert!(unreadable
+                .contains("Training materials:\nThis part of the notebook could not be read."));
+            {
+                let conn = rusqlite::Connection::open(notebook_path(&dir)).unwrap();
+                conn.execute_batch(
+                    "ALTER TABLE TrainingMaterials RENAME COLUMN Gone TO Note; \
+                     ALTER TABLE TrainingSessionNotes RENAME COLUMN Minutes TO Gone;",
+                )
+                .unwrap();
+            }
+            // Now only the totals read fails (the list read selects no session-note column).
+            assert!(store
+                .list_materials(crate::coach::notebook::TrainingMaterialListQuery {
+                    include_finished: true,
+                    limit: 100,
+                    offset: 0,
+                })
+                .await
+                .is_ok());
+            assert!(store.material_totals().await.is_err());
+            let unreadable = build_briefing(&store, today, "en-US", &PersonalGamesDigest::None)
+                .await
+                .unwrap();
+            assert!(unreadable
+                .contains("Training materials:\nThis part of the notebook could not be read."));
+        }
+
+        #[tokio::test]
+        async fn materials_tool_pages_filters_cuts_and_reports_errors() {
+            let (store, dir) = test_notebook();
+            let mut tools = PersonalTools::new(Arc::clone(&store), "turn-materials".into());
+
+            // Empty store.
+            let empty = call_materials(&mut tools, json!({})).await.unwrap();
+            assert!(empty.contains("No materials at this offset (0 in all)."));
+
+            for i in 0..55 {
+                let created = store
+                    .create_material(CreateTrainingMaterialInput {
+                        title: format!("Material {i:02}"),
+                        kind: None,
+                        area_id: None,
+                        location: Some(format!("C:\\Users\\player\\token-{i}")),
+                        note: format!("{}NOTE_TAIL", "z".repeat(700)),
+                    })
+                    .await
+                    .unwrap();
+                if i < 5 {
+                    store
+                        .set_material_finished(created.id.clone(), true)
+                        .await
+                        .unwrap();
+                }
+                if i == 54 {
+                    for (date, minutes) in [("2026-11-10", 30), ("2026-11-21", 40)] {
+                        store
+                            .create_session_note(CreateTrainingSessionNoteInput {
+                                date: date.into(),
+                                minutes,
+                                area_id: None,
+                                material_id: Some(created.id.clone()),
+                                text: String::new(),
+                            })
+                            .await
+                            .unwrap();
+                    }
+                }
+            }
+            let mut activities = Vec::new();
+            let first = tools
+                .execute(
+                    &ToolCall {
+                        id: "m1".into(),
+                        name: MATERIALS.into(),
+                        arguments: json!({}).to_string(),
+                        extra_content: None,
+                    },
+                    &mut |a| activities.push(a),
+                )
+                .await
+                .unwrap();
+            assert_eq!(activities.len(), 1);
+            assert_eq!(activities[0].source, PersonalActivitySource::LookingUp);
+            assert_eq!(activities[0].text, None);
+            assert!(first.starts_with("<materials_result>\n"));
+            // 50 materials with 600-character notes exceed 24 KiB: the result is cut.
+            assert!(first.len() <= MAX_TOOL_RESULT_BYTES);
+            assert!(first.contains("(Result was cut to fit the size limit.)"));
+            assert!(!first.contains("NOTE_TAIL") && !first.contains("token-"));
+            let note = first.lines().nth(1).unwrap().split("): ").nth(1).unwrap();
+            assert_eq!(note.chars().count(), MAX_TOOL_MATERIAL_NOTE_CHARS + 1);
+
+            // The newest-changed material carries the time logged with it from the store.
+            assert!(first
+                .contains("Material 54 (unfinished; 70 min in 2 sessions, last 2026-11-21): z"));
+
+            // Paging past the first page.
+            let second = call_materials(&mut tools, json!({ "offset": 50 }))
+                .await
+                .unwrap();
+            assert!(second.contains("Showing 51–55 of 55."));
+            assert_eq!(second.matches("- [").count(), 5);
+            // Finished materials come last; include_finished false leaves them out.
+            assert!(second.contains("(finished; no time logged)"));
+            let unfinished = call_materials(
+                &mut tools,
+                json!({ "include_finished": false, "offset": 49 }),
+            )
+            .await
+            .unwrap();
+            assert!(unfinished.contains("Showing 50–50 of 50."));
+            assert!(!unfinished.contains("(finished;"));
+            let past = call_materials(&mut tools, json!({ "offset": 60 }))
+                .await
+                .unwrap();
+            assert!(past.contains("No materials at this offset (55 in all)."));
+            assert_eq!(MAX_MATERIALS_PER_CALL, 50);
+
+            // Bad arguments.
+            for bad in [
+                json!({ "offset": 500 }),
+                json!({ "offset": -1 }),
+                json!({ "include_finished": "yes" }),
+                json!({ "limit": 5 }),
+            ] {
+                let out = call_materials(&mut tools, bad).await.unwrap();
+                assert!(out.contains("\"error\""), "{out}");
+            }
+
+            // A failing list read answers the store error.
+            {
+                let conn = rusqlite::Connection::open(notebook_path(&dir)).unwrap();
+                conn.execute_batch("ALTER TABLE TrainingMaterials RENAME COLUMN Note TO Gone;")
+                    .unwrap();
+            }
+            let failed = call_materials(&mut tools, json!({})).await.unwrap();
+            assert!(failed.contains("The notebook store could not be read."));
+            // A failing totals read answers it too.
+            {
+                let conn = rusqlite::Connection::open(notebook_path(&dir)).unwrap();
+                conn.execute_batch(
+                    "ALTER TABLE TrainingMaterials RENAME COLUMN Gone TO Note; \
+                     ALTER TABLE TrainingSessionNotes RENAME COLUMN Minutes TO Gone;",
+                )
+                .unwrap();
+            }
+            let failed = call_materials(&mut tools, json!({})).await.unwrap();
+            assert!(failed.contains("The notebook store could not be read."));
+
+            // A cancelled store ends the turn.
+            store.shutdown().await;
+            assert_eq!(
+                call_materials(&mut tools, json!({})).await,
+                Err(CoachError::Cancelled)
+            );
+        }
+
+        #[tokio::test]
+        async fn training_log_session_lines_name_their_material() {
+            let (store, _dir) = test_notebook();
+            let long_title = "T".repeat(150);
+            let material = store
+                .create_material(CreateTrainingMaterialInput {
+                    title: long_title.clone(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                })
+                .await
+                .unwrap();
+            for (minutes, material_id) in [(30, Some(material.id.clone())), (20, None)] {
+                store
+                    .create_session_note(CreateTrainingSessionNoteInput {
+                        date: "2026-11-20".into(),
+                        minutes,
+                        area_id: None,
+                        material_id,
+                        text: format!("{minutes} minutes"),
+                    })
+                    .await
+                    .unwrap();
+            }
+            let mut tools = PersonalTools::new(Arc::clone(&store), "turn-log".into());
+            let out = tools
+                .execute(
+                    &ToolCall {
+                        id: "t".into(),
+                        name: TRAINING_LOG.into(),
+                        arguments: json!({ "start_date": "2026-11-01", "end_date": "2026-11-30" })
+                            .to_string(),
+                        extra_content: None,
+                    },
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            let cut_title = format!("{}…", "T".repeat(MAX_SESSION_MATERIAL_TITLE_CHARS));
+            assert!(out.contains(&format!(
+                "- 2026-11-20 (30 min, no area, {cut_title}): 30 minutes"
+            )));
+            assert!(out.contains("- 2026-11-20 (20 min, no area): 20 minutes"));
+            assert!(!out.contains(&long_title));
+        }
+
+        #[test]
+        fn session_line_with_and_without_a_material() {
+            let mut note = TrainingSessionNote {
+                id: "s".into(),
+                date: "2026-11-20".into(),
+                minutes: 45,
+                area_id: None,
+                area_name: None,
+                material_id: Some("m".into()),
+                material_title: Some("Woodpecker Method".into()),
+                text: "text".into(),
+                created_at: 0.0,
+                updated_at: 0.0,
+            };
+            assert_eq!(
+                format_session_note_line(&note, "Tactics", 200),
+                "- 2026-11-20 (45 min, Tactics, Woodpecker Method): text"
+            );
+            note.material_id = None;
+            note.material_title = None;
+            assert_eq!(
+                format_session_note_line(&note, "Tactics", 200),
+                "- 2026-11-20 (45 min, Tactics): text"
+            );
+            note.text = String::new();
+            note.material_title = Some("Book".into());
+            assert_eq!(
+                format_session_note_line(&note, "Tactics", 200),
+                "- 2026-11-20 (45 min, Tactics, Book)"
+            );
+        }
+
+        #[test]
+        fn prompt_holds_the_rating_and_materials_rules_and_names_no_method_or_author() {
+            let p = prompt::PERSONAL_COACH_SYSTEM_PROMPT;
+            assert!(p.contains(
+                "Ratings from different platforms and time controls are different scales: never compare or convert them without saying so."
+            ));
+            assert!(p.contains(
+                "A rating \"over the board or another site\" is usually a federation rating."
+            ));
+            assert!(p.contains("prefer what the player already has and has not finished."));
+            assert!(p.contains("You cannot change the list."));
+            assert!(p.contains("A dated rating is as old as its date."));
+            assert!(p.contains(
+                "When the briefing holds a rating, do not ask the player how strong they are"
+            ));
+            assert!(p.contains("use the rating as one input when you suggest a balance or a plan, say that you did, and let the player decide."));
+            assert!(
+                p.contains("how strong they are, unless the briefing already shows their rating")
+            );
+            assert!(p.contains("The training materials are what the player owns or uses."));
+            assert!(p.contains("Never claim the player owns something that is not listed."));
+            assert!(p.contains("You cannot read a material's content"));
+            assert!(p.contains("`materials` for the player's full list of training materials"));
+            let lower = p.to_lowercase();
+            for forbidden in [
+                "chessmood",
+                "studer",
+                "newell",
+                "woodpecker",
+                "dvoretsky",
+                "yusupov",
+                "silman",
+                "steps method",
+                "stappenmethode",
+            ] {
+                assert!(!lower.contains(forbidden), "prompt names {forbidden}");
+            }
+            // No rating-to-training table: the prompt holds no rating number at all.
+            assert!(
+                !p.split(|c: char| !c.is_ascii_digit())
+                    .any(|digits| digits.len() >= 3),
+                "prompt holds a rating-like number"
+            );
+        }
     }
 }

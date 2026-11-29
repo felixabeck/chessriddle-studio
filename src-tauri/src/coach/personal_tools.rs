@@ -1,6 +1,6 @@
 //! Notebook tools for the personal Coach turn (C4).
 //!
-//! Read tools: `search_notebook`, `read_notebook`, `training_log`, `reviews`.
+//! Read tools: `search_notebook`, `read_notebook`, `training_log`, `reviews`, `materials`.
 //! Write tools: `write_note`, `change_note`, `archive_note`.
 //! Proposal tool: `propose_plan` (stores nothing; attaches a validated proposal to the answer).
 //! Each validates its arguments, returns an error result to the model on invalid arguments,
@@ -21,15 +21,16 @@ use super::{
     notebook::{
         parse_calendar_date, CoachChangeEntryInput, CoachWriteEntryInput, GameNote, NotebookEntry,
         NotebookEntryKind, NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind,
-        TrainingMinutesSummaryQuery, TrainingReviewPeriodKind, TrainingSessionNoteListQuery,
-        MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_PLAN_GOAL_BYTES,
-        MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_QUESTION_CHARS,
-        MAX_SEARCH_CHARS, MAX_TITLE_CHARS, MAX_TRAINING_AREAS, MAX_TRAINING_AREA_NAME_CHARS,
-        MAX_WEEKLY_TARGET_MINUTES,
+        TrainingMaterialListQuery, TrainingMinutesSummaryQuery, TrainingReviewPeriodKind,
+        TrainingSessionNoteListQuery, MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS,
+        MAX_ID_CHARS, MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD,
+        MAX_REVIEW_QUESTION_CHARS, MAX_SEARCH_CHARS, MAX_TITLE_CHARS, MAX_TRAINING_AREAS,
+        MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
     },
     personal::{PersonalActivity, PersonalPlanProposal, ProposedTrainingArea},
     personal_briefing::{
-        format_session_note_line, format_training_review, truncate_for_fence, ReviewFormat,
+        format_material_lines, format_session_note_line, format_training_review,
+        truncate_for_fence, ReviewFormat,
     },
     prompt,
 };
@@ -38,6 +39,7 @@ pub(crate) const SEARCH_NOTEBOOK: &str = "search_notebook";
 pub(crate) const READ_NOTEBOOK: &str = "read_notebook";
 pub(crate) const TRAINING_LOG: &str = "training_log";
 pub(crate) const REVIEWS: &str = "reviews";
+pub(crate) const MATERIALS: &str = "materials";
 pub(crate) const WRITE_NOTE: &str = "write_note";
 pub(crate) const CHANGE_NOTE: &str = "change_note";
 pub(crate) const ARCHIVE_NOTE: &str = "archive_note";
@@ -57,6 +59,10 @@ pub(crate) const MAX_TRAINING_LOG_SESSIONS: u32 = 100;
 pub(crate) const MAX_SESSION_NOTE_CHARS: usize = 300;
 /// Maximum reviews returned by `reviews` (C4).
 pub(crate) const MAX_REVIEWS_PER_CALL: u32 = 4;
+/// Maximum materials returned by one `materials` call (step 3c).
+pub(crate) const MAX_MATERIALS_PER_CALL: u32 = 50;
+/// Maximum characters of a material's note in a `materials` result (step 3c).
+pub(crate) const MAX_TOOL_MATERIAL_NOTE_CHARS: usize = 600;
 
 const RESULT_CUT_LINE: &str = "\n(Result was cut to fit the size limit.)";
 const ITEM_CUT_LINE: &str = "\n(Item was cut to fit the size limit.)";
@@ -145,6 +151,29 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     }
                 },
                 "required": ["period"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: MATERIALS,
+            description: "Read the player's training materials, up to 50 per call: identifier, \
+                          title, kind, training area, finished or not, the time logged with each \
+                          (minutes, sessions, newest session date) and the note. Unfinished \
+                          materials come first, newest change first.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "include_finished": {
+                        "type": "boolean",
+                        "description": "Whether finished materials are listed too (default true)."
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": MAX_TRAINING_MATERIALS - 1,
+                        "description": "Number of materials to skip, for paging (default 0)."
+                    }
+                },
                 "additionalProperties": false
             }),
         },
@@ -291,6 +320,19 @@ struct SearchNotebookArgs {
 #[serde(deny_unknown_fields)]
 struct ReadNotebookArgs {
     ids: Vec<String>,
+}
+
+fn default_include_finished() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MaterialsArgs {
+    #[serde(default = "default_include_finished")]
+    include_finished: bool,
+    #[serde(default)]
+    offset: u32,
 }
 
 #[derive(Deserialize)]
@@ -912,6 +954,49 @@ impl PersonalTools {
         Ok(bound_tool_result("training_log_result", &lines.join("\n")))
     }
 
+    async fn run_materials(
+        &self,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let args = match serde_json::from_str::<MaterialsArgs>(arguments) {
+            Ok(args) if (args.offset as usize) < MAX_TRAINING_MATERIALS => args,
+            _ => {
+                return Ok(error_result(
+                    "Invalid arguments: expected { include_finished?: boolean, offset?: integer from 0 to 499 }.",
+                ))
+            }
+        };
+        on_activity(PersonalActivity::looking_up(None));
+        let list = match self
+            .notebook
+            .list_materials(TrainingMaterialListQuery {
+                include_finished: args.include_finished,
+                limit: MAX_MATERIALS_PER_CALL,
+                offset: args.offset,
+            })
+            .await
+        {
+            Ok(list) => list,
+            Err(err) => return map_store_error(err, &self.turn_id, MATERIALS),
+        };
+        let totals = match self.notebook.material_totals().await {
+            Ok(totals) => totals,
+            Err(err) => return map_store_error(err, &self.turn_id, MATERIALS),
+        };
+        if list.materials.is_empty() {
+            return Ok(bound_tool_result(
+                "materials_result",
+                &format!("No materials at this offset ({} in all).", list.total),
+            ));
+        }
+        let mut lines = format_material_lines(&list, &totals, MAX_TOOL_MATERIAL_NOTE_CHARS);
+        let first = args.offset as usize + 1;
+        let last = args.offset as usize + list.materials.len();
+        lines.push(format!("Showing {first}–{last} of {}.", list.total));
+        Ok(bound_tool_result("materials_result", &lines.join("\n")))
+    }
+
     async fn run_reviews(
         &self,
         arguments: &str,
@@ -1120,6 +1205,7 @@ impl ToolExecutor<PersonalActivity> for PersonalTools {
             READ_NOTEBOOK => self.run_read_notebook(&call.arguments, on_activity).await,
             TRAINING_LOG => self.run_training_log(&call.arguments, on_activity).await,
             REVIEWS => self.run_reviews(&call.arguments, on_activity).await,
+            MATERIALS => self.run_materials(&call.arguments, on_activity).await,
             WRITE_NOTE => self.run_write_note(&call.arguments, on_activity).await,
             CHANGE_NOTE => self.run_change_note(&call.arguments, on_activity).await,
             ARCHIVE_NOTE => self.run_archive_note(&call.arguments, on_activity).await,
