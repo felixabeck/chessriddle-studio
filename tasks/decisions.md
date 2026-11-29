@@ -16356,3 +16356,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** A review is a record of what the user saw. Reversal path: add a "refresh facts" action that replaces the stored document on request.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"05ac9cdfb4d733fa1ab492993c85af593e8756b98d010e01138904d18d0f4a0d","input_sha256":"086ac973c91bb353ceda2359933c473cf9174ae6184080ebee296303f3b458d9","kind":"mutation-receipt","operation":"22efad1fe55e697cc3648fbdeaea585a2a1762114307717482078837ee9c2dfb","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-19"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-20 — Where does the Coach's training data live?
+
+* **Question:** Coach step 2c (D8): plan, materials, session notes and reviews — tabs of the Notebook or a section of their own, and which file?
+* **Governs:** -
+* **Chosen:** A third Coach page section "Training" with the views This week, Plan, Materials and Reviews; the data lives in the notebook file (schema version 3, migration backup `backups/notebook-before-v3.db3`) and shares its daily backup and Markdown export.
+* **Rejected:** Notebook tabs (mixes writing with planning); a separate file (a second backup and export path).
+* **Reason:** One file, one backup, one export. Reversal path: move the tables to their own file with a copy step; the section stays.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"463a8280c24afda194af1c39b0fe01e2efd8dd1452409f7f89127a9a41bb6eaf","input_sha256":"6e23db470ba66104e38cc95703fca926c48b71d35fcedb4e1b51f9e3ef684241","kind":"mutation-receipt","operation":"aff2f56899e96f2e3a07181c36ed289125e6bc85a5e02c11e07b0110de994763","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-20"],"target":"decisions-ledger","v":1} -->
