@@ -2,13 +2,13 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: 854d6bd700002f58
+source: 6194002635c803b0
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
 
 Le carnet comporte quatre onglets avec compteurs :
-- {{label:Coach.Notebook.Tab.Principles}} : les règles et habitudes que vous souhaitez appliquer. Mettez jusqu'à cinq principes en priorité pour qu'ils s'affichent en premier sous {{label:Coach.Notebook.Focus.Heading}}. Studio en recommande environ trois ; archiver un principe le retire de la priorité. Les principes en priorité indiquent « respecté dans N sur M parties évaluées » sur les dix dernières notes de partie qui les évaluent.
+- {{label:Coach.Notebook.Tab.Principles}} : les règles et habitudes que vous souhaitez appliquer. Mettez jusqu'à cinq principes en priorité avec le bouton cible : un principe en priorité affiche sur sa carte une cible pleine et {{label:Coach.Notebook.Badge.InFocus}}, et la carte reste à sa place. Au chargement de la liste, les principes en priorité viennent en premier. Studio en recommande environ trois ; archiver un principe le retire de la priorité. Un principe indique « respecté dans N sur M parties évaluées » sur les dix dernières notes de partie qui l'évaluent.
 - {{label:Coach.Notebook.Tab.Lessons}} : des positions clés avec une suite de coups facultative et des notes. Cliquez sur {{label:Coach.Notebook.Action.OpenInAnalysis}} sur une carte de leçon pour ouvrir cette position et sa variante dans un nouvel onglet d'analyse.
 - {{label:Coach.Notebook.Tab.Notes}} : notes d'étude libres, réflexions et rappels.
 - {{label:Coach.Notebook.Tab.GameNotes}} : conclusions, enseignements par coup, évaluations de principes et décompte des erreurs sur vos parties.

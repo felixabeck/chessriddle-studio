@@ -1,0 +1,122 @@
+import { createStore, Provider } from "jotai";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { AiModelSelectionState } from "@/components/panels/coach/AiModelSelection";
+import type { PersonalCoachSend } from "./usePersonalCoachSend";
+
+const mocks = vi.hoisted(() => ({ sendPersonalCoachMessage: vi.fn() }));
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "de-DE" } }),
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
+    select({ location: { pathname: "/coach" } }),
+}));
+
+vi.mock("@/state/personalCoachTurns", () => ({
+  sendPersonalCoachMessage: mocks.sendPersonalCoachMessage,
+}));
+
+const { usePersonalCoachSend } = await import("./usePersonalCoachSend");
+const { personalCoachNoticeAcceptedAtom, personalRunningTurnAtom } =
+  await import("@/state/personalCoach");
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+let host: HTMLDivElement;
+let root: Root;
+let store: ReturnType<typeof createStore>;
+let latest: PersonalCoachSend;
+
+function selection(model: string | null): AiModelSelectionState {
+  return {
+    chosen: {
+      connection: { handle: "conn-1", label: "Provider" },
+      model: model ? { id: model } : null,
+      effort: "high",
+    },
+  } as unknown as AiModelSelectionState;
+}
+
+function Probe({ state }: { state: AiModelSelectionState }) {
+  latest = usePersonalCoachSend(state);
+  return null;
+}
+
+async function render(state: AiModelSelectionState) {
+  await act(async () => {
+    root.render(
+      <Provider store={store}>
+        <Probe state={state} />
+      </Provider>,
+    );
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  store = createStore();
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+describe("usePersonalCoachSend", () => {
+  test("sends with the chosen connection, model, effort, language and the open page", async () => {
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    await render(selection("model-a"));
+
+    expect(latest.ready).toBe(true);
+    act(() => latest.send("Help me build a training plan."));
+
+    expect(mocks.sendPersonalCoachMessage).toHaveBeenCalledWith(store, {
+      question: "Help me build a training plan.",
+      connection: "conn-1",
+      model: "model-a",
+      effort: "high",
+      language: "de-DE",
+      page: "coach",
+    });
+  });
+
+  test("sends nothing without the player's agreement for the chosen connection", async () => {
+    await render(selection("model-a"));
+
+    expect(latest.connectionAccepted).toBe(false);
+    expect(latest.ready).toBe(false);
+    act(() => latest.send("Hello"));
+    expect(mocks.sendPersonalCoachMessage).not.toHaveBeenCalled();
+  });
+
+  test("sends nothing without a model, while a turn runs, or for empty text", async () => {
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    await render(selection(null));
+    expect(latest.ready).toBe(false);
+    act(() => latest.send("Hello"));
+
+    await render(selection("model-a"));
+    act(() => latest.send(""));
+
+    store.set(personalRunningTurnAtom, {
+      question: "Earlier",
+      text: "",
+      activity: null,
+      stopping: false,
+      orphaned: false,
+    } as never);
+    await render(selection("model-a"));
+    expect(latest.running).toBe(true);
+    act(() => latest.send("Hello"));
+
+    expect(mocks.sendPersonalCoachMessage).not.toHaveBeenCalled();
+  });
+});

@@ -2,13 +2,13 @@
 id: coach-notebook
 title: 코치: 내 노트북
 summary: 일일 백업과 Markdown 내보내기를 지원하며 나만의 체스 원칙, 포지션 레슨, 학습 메모, 실수 집계가 포함된 대국 노트를 Studio에 정리합니다.
-source: 854d6bd700002f58
+source: 6194002635c803b0
 ---
 
 [[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})으로 전환하면 나만의 체스 원칙, 포지션 레슨, 학습 메모, 대국 노트를 한곳에 보관할 수 있습니다. 노트북은 빈 상태로 시작하며 이 컴퓨터에만 저장되고 AI 연결 없이도 동작합니다.
 
 노트북에는 개수가 표시되는 네 개의 탭이 있습니다:
-- {{label:Coach.Notebook.Tab.Principles}}: 대국에서 지키고 싶은 규칙과 습관입니다. 최대 다섯 개의 원칙을 집중 항목으로 지정하면 {{label:Coach.Notebook.Focus.Heading}} 아래 맨 위에 표시됩니다. Studio는 세 개 안팎을 권장하며, 원칙을 보관하면 집중에서 해제됩니다. 집중 원칙에는 이를 평가한 최근 대국 노트 최대 10건을 기준으로 «M판 중 N판 지킴»이 표시됩니다.
+- {{label:Coach.Notebook.Tab.Principles}}: 대국에서 지키고 싶은 규칙과 습관입니다. 과녁 버튼으로 최대 다섯 개의 원칙을 집중 항목으로 지정하세요. 집중 원칙의 카드에는 채워진 과녁과 {{label:Coach.Notebook.Badge.InFocus}}가 표시되고, 카드는 제자리에 그대로 있습니다. 목록을 불러올 때는 집중 원칙이 먼저 표시됩니다. Studio는 세 개 안팎을 권장하며, 원칙을 보관하면 집중에서 해제됩니다. 원칙에는 이를 평가한 최근 대국 노트 최대 10건을 기준으로 «M판 중 N판 지킴»이 표시됩니다.
 - {{label:Coach.Notebook.Tab.Lessons}}: 선택적인 수순과 메모가 담긴 핵심 포지션입니다. 레슨 카드에서 {{label:Coach.Notebook.Action.OpenInAnalysis}}을 클릭하면 해당 포지션과 수순을 새 분석 탭에서 엽니다.
 - {{label:Coach.Notebook.Tab.Notes}}: 자유 형식의 학습 메모, 복기 소감, 알림 내용입니다.
 - {{label:Coach.Notebook.Tab.GameNotes}}: 대국 결론, 수별 교훈, 원칙 평가, 대국 실수 집계표입니다.

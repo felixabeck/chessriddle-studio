@@ -347,6 +347,29 @@ describe("Game notes tab (G5, G7)", () => {
     expect(host.querySelector(`[data-testid="game-note-card-${note.analysisKey}"]`)).not.toBeNull();
   });
 
+  test("a principle chip shows the title, then Kept or Broken as its own coloured mark, no colon", async () => {
+    const note = makeGameNote({
+      principleMarks: [
+        { principleId: "p-1", principleTitle: "Take decisions quicker.", kept: true },
+        { principleId: "p-2", principleTitle: "Check candidate moves", kept: false },
+      ],
+    });
+    mocks.notebookListGameNotes.mockResolvedValue(makeGameNotesList({ notes: [note], total: 1 }));
+    await renderSection();
+    await act(async () => {});
+
+    const kept = host.querySelector(`[data-testid="game-note-mark-${note.analysisKey}-p-1"]`)!;
+    const broken = host.querySelector(`[data-testid="game-note-mark-${note.analysisKey}-p-2"]`)!;
+    expect(kept.textContent).toBe("Take decisions quicker.Coach.Notebook.GameNote.Kept");
+    expect(kept.textContent).not.toContain(":");
+    const keptMark = kept.querySelector("[data-kept]")!;
+    expect(keptMark.textContent).toBe("Coach.Notebook.GameNote.Kept");
+    expect(keptMark.getAttribute("data-kept")).toBe("true");
+    const brokenMark = broken.querySelector("[data-kept]")!;
+    expect(brokenMark.textContent).toBe("Coach.Notebook.GameNote.Broken");
+    expect(brokenMark.getAttribute("data-kept")).toBe("false");
+  });
+
   test("ignores stale earlier list answers when search changes", async () => {
     const firstReq = deferred<GameNoteListResult>();
     const secondReq = deferred<GameNoteListResult>();
@@ -1049,7 +1072,7 @@ describe("Principles tab counts (G5, G7, Contract-check difference 4)", () => {
 
     await renderSection("principle");
 
-    // Trigger reload with a second focused principle so focusedPrincipleIdsKey changes
+    // Trigger reload with a second principle so principleIdsKey changes
     const searchInput = host.querySelector(
       '[data-testid="notebook-search-input"]',
     ) as HTMLInputElement;

@@ -405,7 +405,7 @@ describe("NotebookSection states (N3, N7)", () => {
     expect(host.textContent).not.toContain("Stale result");
   });
 
-  test("shows focus hint only above three in focus and orders ungrouped before named groups", async () => {
+  test("shows focus hint only above three in focus, below the cards, and keeps focused principles in their groups", async () => {
     // At exactly 3 focused principles, the quiet hint must be absent.
     const threeFocused = [
       makeEntry({ id: "f1", title: "F1", inFocus: true }),
@@ -427,7 +427,8 @@ describe("NotebookSection states (N3, N7)", () => {
       }),
     );
     await renderNotebook();
-    expect(host.querySelector('[data-testid="notebook-focus-section"]')).not.toBeNull();
+    // No separate section or heading for principles in focus: each card marks its own focus.
+    expect(host.querySelector('[data-testid="notebook-focus-section"]')).toBeNull();
     expect(host.querySelector('[data-testid="notebook-focus-hint"]')).toBeNull();
 
     await act(async () => root.unmount());
@@ -453,8 +454,19 @@ describe("NotebookSection states (N3, N7)", () => {
 
     await renderNotebook();
 
-    expect(host.querySelector('[data-testid="notebook-focus-section"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="notebook-focus-hint"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-focus-section"]')).toBeNull();
+    const hint = host.querySelector('[data-testid="notebook-focus-hint"]');
+    expect(hint).not.toBeNull();
+    // The hint sits after every card, so its appearing on a toggle cannot push a card down.
+    for (const card of host.querySelectorAll('[data-testid^="notebook-entry-card-"]')) {
+      expect(card.compareDocumentPosition(hint!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    // A principle in focus stays in its own group.
+    expect(
+      host
+        .querySelector('[data-testid="notebook-group-Endgame"]')
+        ?.querySelector('[data-testid="notebook-entry-card-f1"]'),
+    ).not.toBeNull();
 
     const ungroupedEl = host.querySelector('[data-testid="notebook-group-ungrouped"]');
     const openingEl = host.querySelector('[data-testid="notebook-group-Opening"]');
@@ -463,6 +475,41 @@ describe("NotebookSection states (N3, N7)", () => {
     expect(
       ungroupedEl!.compareDocumentPosition(openingEl!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  test("every listed principle shows its kept count and an In focus badge that keeps its space", async () => {
+    const entries = [
+      makeEntry({ id: "f1", title: "Focused", inFocus: true }),
+      makeEntry({ id: "o1", title: "Out of focus", inFocus: false }),
+    ];
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries,
+        total: entries.length,
+        counts: { principles: entries.length, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+        focusCount: 1,
+      }),
+    );
+    mocks.notebookPrincipleCounts.mockResolvedValue([
+      { principleId: "f1", kept: 2, rated: 3 },
+      { principleId: "o1", kept: 1, rated: 4 },
+    ]);
+    await renderNotebook();
+    await act(async () => {});
+
+    // Counts are read for every principle, so toggling focus neither adds nor removes the line.
+    expect(mocks.notebookPrincipleCounts).toHaveBeenCalledWith(["f1", "o1"]);
+    expect(host.querySelector('[data-testid="notebook-principle-count-f1"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="notebook-principle-count-o1"]')).not.toBeNull();
+
+    const focusedBadge = host.querySelector('[data-testid="notebook-focus-badge-f1"]');
+    const hiddenBadge = host.querySelector('[data-testid="notebook-focus-badge-o1"]');
+    expect(focusedBadge?.hasAttribute("data-in-focus")).toBe(true);
+    expect(focusedBadge?.getAttribute("aria-hidden")).toBeNull();
+    // Out of focus the badge is still laid out (hidden by CSS) and silent to screen readers.
+    expect(hiddenBadge).not.toBeNull();
+    expect(hiddenBadge?.hasAttribute("data-in-focus")).toBe(false);
+    expect(hiddenBadge?.getAttribute("aria-hidden")).toBe("true");
   });
 
   test("dialog validates bounds beside fields and stays open with typed text on store error", async () => {
@@ -741,15 +788,30 @@ describe("NotebookSection states (N3, N7)", () => {
       lineSan: [],
     });
 
-    // 3. Successful focus, archive, restore, and delete
+    // 3. Successful focus (in place, no reload that would reorder the list), archive, restore, and delete
     const callsBeforeFocus = mocks.notebookListEntries.mock.calls.length;
-    mocks.notebookSetPrincipleFocus.mockResolvedValueOnce(makeEntry({ id: "p-1", inFocus: true }));
+    const cardBeforeFocus = host.querySelector('[data-testid="notebook-entry-card-p-1"]');
+    const indexOfCard = (card: Element | null) =>
+      Array.from(host.querySelectorAll('[data-testid^="notebook-entry-card-"]')).indexOf(card!);
+    const indexBeforeFocus = indexOfCard(cardBeforeFocus);
+    // The store answers with the same entry, focus flipped and a newer update time.
+    mocks.notebookSetPrincipleFocus.mockResolvedValueOnce({
+      ...initialPrinciple,
+      inFocus: true,
+      updatedAt: initialPrinciple.updatedAt + 1,
+    });
     await act(async () => {
       (host.querySelector('[data-testid="notebook-focus-p-1"]') as HTMLButtonElement).click();
     });
     await act(async () => {});
     expect(mocks.notebookSetPrincipleFocus).toHaveBeenCalledWith("p-1", true);
-    expect(mocks.notebookListEntries.mock.calls.length).toBeGreaterThan(callsBeforeFocus);
+    expect(mocks.notebookListEntries.mock.calls.length).toBe(callsBeforeFocus);
+    const cardAfterFocus = host.querySelector('[data-testid="notebook-entry-card-p-1"]');
+    expect(cardAfterFocus).toBe(cardBeforeFocus);
+    expect(indexOfCard(cardAfterFocus)).toBe(indexBeforeFocus);
+    expect(
+      host.querySelector('[data-testid="notebook-focus-badge-p-1"]')?.hasAttribute("data-in-focus"),
+    ).toBe(true);
 
     mocks.notebookSetEntryArchived.mockResolvedValueOnce(makeEntry({ id: "p-1", archived: true }));
     await act(async () => {

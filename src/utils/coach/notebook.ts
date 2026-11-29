@@ -516,25 +516,19 @@ export type NotebookEntryGroup = {
 };
 
 export type GroupedNotebookEntries = {
-    focused: NotebookEntry[];
     groups: NotebookEntryGroup[];
 };
 
 /**
- * Splits entries into focused principles (shown first under their own heading) and grouped cards
- * with ungrouped entries (`label === null`) first, preserving the native store's order within each
- * bucket.
+ * Splits entries into grouped cards with ungrouped entries (`label === null`) first, preserving
+ * the native store's order within each bucket. A principle in focus is grouped like any other
+ * entry, by its group label: the card marks the focus itself, so toggling it never moves the card.
  */
 export function groupNotebookEntries(entries: readonly NotebookEntry[]): GroupedNotebookEntries {
-    const focused: NotebookEntry[] = [];
     const ungrouped: NotebookEntry[] = [];
     const namedGroups = new Map<string, NotebookEntry[]>();
 
     for (const entry of entries) {
-        if (entry.kind === "principle" && entry.inFocus && !entry.archived) {
-            focused.push(entry);
-            continue;
-        }
         const label = entry.group?.trim() || null;
         if (label === null) {
             ungrouped.push(entry);
@@ -556,7 +550,7 @@ export function groupNotebookEntries(entries: readonly NotebookEntry[]): Grouped
         groups.push({ label, entries: bucket });
     }
 
-    return { focused, groups };
+    return { groups };
 }
 
 // ---------------------------------------------------------------------------

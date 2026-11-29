@@ -43,6 +43,7 @@ import {
   openAssertionSession,
   parseBusctlReadAliasOutput,
   requirePrivateSecretServicePrerequisites,
+  shownMoveText,
   treeNodeAtPath,
   verifyConversionCancellationContract,
   waitForStartupReconciliation,
@@ -112,6 +113,14 @@ async function conversionContractCase(breakAssertion) {
   });
   return reports;
 }
+
+test("shownMoveText writes expected moves with the figurines the app shows", () => {
+  assert.equal(shownMoveText("2. Nf3"), "2. ♘f3");
+  assert.equal(shownMoveText("2... Nc6 3. Bc4 Bc5"), "2... ♘c6 3. ♗c4 ♗c5");
+  assert.equal(shownMoveText("Nbxd7 Qh5+ Rae1 Kxf2"), "♘bxd7 ♕h5+ ♖ae1 ♔xf2");
+  assert.equal(shownMoveText("1. e4 exd5 O-O"), "1. e4 exd5 O-O");
+  assert.equal(shownMoveText("Calculation error"), "Calculation error");
+});
 
 test("conversion harness runs its six native-outcome assertions without starting an application on import", async () => {
   const reports = await conversionContractCase();
@@ -1608,10 +1617,23 @@ test("coach-notebook helpers validate non-starting lesson defaults and persisted
     evaluateCoachNotebookPersistedView({
       focusedText: `In focus\n${COACH_NOTEBOOK_PRINCIPLE.title}\nList checks, captures, and threats.`,
       principleTabText: "Principles 1",
-      lessonsTabText: `${COACH_NOTEBOOK_LESSON.title}\n2... Nc6 3. Bc4 Bc5`,
+      // The body keeps the letters the user typed; only the move line shows figurines.
+      lessonsTabText: `${COACH_NOTEBOOK_LESSON.title}\n2... ♘c6 3. ♗c4 ♗c5\n${COACH_NOTEBOOK_LESSON.body}`,
       lessonHasBoard: true,
-      lessonLineText: "2... Nc6 3. Bc4 Bc5",
+      lessonLineText: shownMoveText("2... Nc6 3. Bc4 Bc5"),
     }),
+  );
+  // The app shows figurines, so a letter-SAN line is not what a saved lesson card displays.
+  assert.throws(
+    () =>
+      evaluateCoachNotebookPersistedView({
+        focusedText: `In focus\n${COACH_NOTEBOOK_PRINCIPLE.title}\nList checks, captures, and threats.`,
+        principleTabText: "Principles 1",
+        lessonsTabText: `${COACH_NOTEBOOK_LESSON.title}\n2... Nc6 3. Bc4 Bc5`,
+        lessonHasBoard: true,
+        lessonLineText: "2... Nc6 3. Bc4 Bc5",
+      }),
+    /formatted move line/u,
   );
   assert.throws(
     () =>
@@ -1622,7 +1644,7 @@ test("coach-notebook helpers validate non-starting lesson defaults and persisted
         lessonHasBoard: true,
         lessonLineText: "2... Nc6",
       }),
-    /missing saved principle/u,
+    /shows the saved principle/u,
   );
   assert.throws(
     () =>
@@ -1641,7 +1663,11 @@ test("coach-notebook helper validates Game notes tab card and mistake tally coun
   const validCard = [
     "? – ?",
     COACH_NOTEBOOK_GAME_NOTE.conclusion,
-    ...COACH_NOTEBOOK_GAME_NOTE.takeaways.flatMap((t) => [t.moveLabel, t.category, t.text]),
+    ...COACH_NOTEBOOK_GAME_NOTE.takeaways.flatMap((t) => [
+      shownMoveText(t.moveLabel),
+      t.category,
+      t.text,
+    ]),
   ].join("\n");
   const validView = {
     tabText: "Game notes 1",
@@ -1725,9 +1751,18 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
   }));
   assert.doesNotThrow(() =>
     evaluateCoachTrainingSuggestionEditor({
-      bannerText: "Starting suggestion for 5 h/week. Edit anything before saving.",
+      bannerText: "A simple template for 5 h/week. It knows nothing about you; change anything.",
       areas: validAreas,
     }),
+  );
+  // The old wording of the starting suggestion no longer passes.
+  assert.throws(
+    () =>
+      evaluateCoachTrainingSuggestionEditor({
+        bannerText: "Starting suggestion for 5 h/week. Edit anything before saving.",
+        areas: validAreas,
+      }),
+    /does not describe the simple template/u,
   );
   assert.throws(
     () =>
@@ -1740,7 +1775,7 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
   assert.throws(
     () =>
       evaluateCoachTrainingSuggestionEditor({
-        bannerText: "Starting suggestion for 5 h/week.",
+        bannerText: "A simple template for 5 h/week. It knows nothing about you; change anything.",
         areas: validAreas.map((a, idx) => (idx === 2 ? { ...a, target: "45" } : a)),
       }),
     /expected Openings \(60\)/u,

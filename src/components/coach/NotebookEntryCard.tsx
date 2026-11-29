@@ -99,44 +99,55 @@ export function NotebookEntryCard({
                   {t("Coach.Notebook.Badge.Archived")}
                 </Badge>
               )}
+              {entry.kind === "principle" && !entry.archived && (
+                // Always laid out, hidden while out of focus, so toggling focus changes no size
+                // and no position on the card.
+                <Badge
+                  size="sm"
+                  variant="filled"
+                  color="gold"
+                  className={classes.principleFocusBadge}
+                  data-in-focus={entry.inFocus || undefined}
+                  aria-hidden={!entry.inFocus || undefined}
+                  data-testid={`notebook-focus-badge-${entry.id}`}
+                >
+                  {t("Coach.Notebook.Badge.InFocus")}
+                </Badge>
+              )}
             </Group>
             {entry.source && (
               <Text size="xs" c="dimmed" className={classes.notebookCardSource}>
                 {t("Coach.Notebook.Card.Source", { source: entry.source })}
               </Text>
             )}
-            {entry.kind === "principle" &&
-              entry.inFocus &&
-              !entry.archived &&
-              principleCount &&
-              principleCount.rated > 0 && (
-                <div
-                  className={classes.principleMeter}
-                  data-testid={`notebook-principle-count-${entry.id}`}
-                >
-                  <ProportionBar
-                    className={classes.principleMeterBar}
-                    fraction={
-                      principleCount.kept > 0 ? principleCount.kept / principleCount.rated : null
-                    }
-                    tone="accuracy"
-                    track
-                  />
-                  <span className={classes.principleMeterText}>
-                    {t("Coach.Notebook.Principle.KeptCount", {
-                      kept: principleCount.kept,
-                      rated: principleCount.rated,
-                    })}
-                  </span>
-                </div>
-              )}
+            {entry.kind === "principle" && principleCount && principleCount.rated > 0 && (
+              <div
+                className={classes.principleMeter}
+                data-testid={`notebook-principle-count-${entry.id}`}
+              >
+                <ProportionBar
+                  className={classes.principleMeterBar}
+                  fraction={
+                    principleCount.kept > 0 ? principleCount.kept / principleCount.rated : null
+                  }
+                  tone="accuracy"
+                  track
+                />
+                <span className={classes.principleMeterText}>
+                  {t("Coach.Notebook.Principle.KeptCount", {
+                    kept: principleCount.kept,
+                    rated: principleCount.rated,
+                  })}
+                </span>
+              </div>
+            )}
           </Stack>
 
           <div className={classes.notebookCardActions}>
             {entry.kind === "principle" && !entry.archived && (
               <IconAction
-                variant={entry.inFocus ? "light" : "subtle"}
-                color={entry.inFocus ? "primary" : "gray"}
+                variant={entry.inFocus ? "filled" : "subtle"}
+                color={entry.inFocus ? "gold" : "gray"}
                 size="md"
                 label={
                   entry.inFocus

@@ -2,13 +2,13 @@
 id: coach-notebook
 title: Treinador: o seu caderno
 summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição, notas de estudo e notas de partida com contagem de erros no Studio, com cópias de segurança diárias e exportação em Markdown.
-source: 854d6bd700002f58
+source: 6194002635c803b0
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição, notas de estudo e notas de partida. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA.
 
 O caderno tem quatro separadores com contadores:
-- {{label:Coach.Notebook.Tab.Principles}}: regras e hábitos pelos quais quer jogar. Coloque até cinco princípios em foco para aparecerem primeiro em {{label:Coach.Notebook.Focus.Heading}}. O Studio recomenda cerca de três; arquivar um princípio retira-o do foco. Os princípios em foco mostram «mantido em N de M partidas avaliadas» nas dez notas de partida mais recentes que os avaliam.
+- {{label:Coach.Notebook.Tab.Principles}}: regras e hábitos pelos quais quer jogar. Coloque até cinco princípios em foco com o botão do alvo: um princípio em foco mostra no seu cartão um alvo preenchido e {{label:Coach.Notebook.Badge.InFocus}}, e o cartão fica onde está. Ao carregar a lista, os princípios em foco aparecem primeiro. O Studio recomenda cerca de três; arquivar um princípio retira-o do foco. Um princípio mostra «mantido em N de M partidas avaliadas» nas dez notas de partida mais recentes que o avaliam.
 - {{label:Coach.Notebook.Tab.Lessons}}: posições-chave com uma sequência de lances opcional e notas. Clique em {{label:Coach.Notebook.Action.OpenInAnalysis}} num cartão de lição para abrir essa posição e a respetiva linha num novo separador de análise.
 - {{label:Coach.Notebook.Tab.Notes}}: notas livres de estudo, reflexões e lembretes.
 - {{label:Coach.Notebook.Tab.GameNotes}}: conclusões, lições por lance, avaliações de princípios e contagem de erros das suas partidas.

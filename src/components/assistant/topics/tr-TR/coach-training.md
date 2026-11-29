@@ -2,15 +2,18 @@
 id: coach-training
 title: Koç: antrenmanınız
 summary: Kendi antrenman planınızı, çalışma kaynaklarınızı, dakika cinsinden oturum notlarınızı ve haftalık ya da aylık değerlendirmelerinizi Studio içinde, tamamen yerel ve kendi kurallarınızla tutun.
-source: 8ce16ab7834685f4
+source: 09e000469197f4d2
 ---
 
-Antrenman planınızı, kaynaklarınızı, oturum notlarınızı ve değerlendirmelerinizi tek bir yerde tutmak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-training]] ({{label:Coach.Section.Training}}) bölümüne geçin. Buradaki her şey yapay zeka bağlantısı olmadan çalışır, hiçbir şey zorunlu değildir ve hiçbir veri bu bilgisayardan dışarı çıkmaz.
+Antrenman planınızı, kaynaklarınızı, oturum notlarınızı ve değerlendirmelerinizi tek bir yerde tutmak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-training]] ({{label:Coach.Section.Training}}) bölümüne geçin. Buradaki her şey yapay zeka bağlantısı olmadan çalışır, hiçbir şey zorunlu değildir ve antrenörle plan yapmadığınız sürece hiçbir veri bu bilgisayardan dışarı çıkmaz.
 
-Henüz bir plan yoksa {{label:Coach.Section.Training}} tek bir soru ve üç seçenekle başlar:
-- {{label:Coach.Training.Setup.Suggest}}: haftada kaç saat (1 ile 40 arası) antrenman yapmak istediğinizi girin; Studio dört alana (kendi oyunlarını oynama ve analiz etme, taktik ve hesaplama, açılışlar, oyunsonları ve strateji) 3:3:2:2 oranında bölünmüş bir başlangıç planı ile üç haftalık ve üç aylık soru hazırlar. Kaydetmeden önce önerideki her şeyi düzenleyebilirsiniz.
-- {{label:Coach.Training.Setup.HavePlan}}: kendi yapınızı sıfırdan girmeniz için boş plan düzenleyicisini açar.
-- {{label:Coach.Training.Setup.NotNow}}: kurulumu şimdilik atlar ve seçiminizi hatırlar; istediğiniz zaman {{label:Coach.Training.Tab.Plan}} altındaki {{label:Coach.Training.Plan.StartPlan}} ile aynı soruya dönebilirsiniz.
+Henüz plan yoksa {{label:Coach.Section.Training}} planınızı nasıl oluşturmak istediğinizi sorar:
+- {{label:Coach.Training.Setup.PlanWithCoach}}: kişisel antrenör açıkken görünür. Antrenörü yan panelde açar ve mevcut sohbette ondan bir antrenman planı oluşturmanıza yardım etmesini ister. Antrenörün önerdiği plan yalnızca siz onu plan düzenleyicisinde kaydettiğinizde saklanır.
+- {{label:Coach.Training.Setup.StartFromTemplate}}: haftada kaç saat (1 ile 40 arası) çalışmak istediğinizi girin ve {{label:Coach.Training.Setup.UseTemplate}} seçeneğini seçin. Basit şablon saatleri dört alana (kendi oyunlarını oynama ve analiz, taktik ve hesaplama, açılışlar, oyun sonları ve strateji) 3:3:2:2 oranında böler; üç haftalık ve üç aylık soru ekler. Sizin hakkınızda hiçbir şey bilmez; kaydetmeden önce istediğinizi değiştirin.
+- {{label:Coach.Training.Setup.HavePlan}}: kendi yapınızı sıfırdan girebilmeniz için boş plan düzenleyicisini açar.
+- {{label:Coach.Training.Setup.NotNow}}: kurulumu şimdilik atlar ve seçiminizi hatırlar; aynı soruya istediğiniz zaman {{label:Coach.Training.Tab.Plan}} altındaki {{label:Coach.Training.Plan.StartPlan}} ile dönebilirsiniz.
+
+Kişisel antrenör yoksa seçeneklerin altındaki bir satır {{label:Coach.Training.Setup.OpenAiSettings}} bağlantısına götürür; orada bir antrenör bağlayabilirsiniz.
 
 Bölümde dört görünüm ve üst kısımda {{label:Coach.Training.Action.LogSession}} düğmesi yer alır:
 - {{label:Coach.Training.Tab.Week}}: geçerli haftayı (planınızda seçili başlangıç gününden itibaren, varsayılan olarak Pazartesi), önceki veya sonraki haftalara geçmek için okları, her alanın isteğe bağlı haftalık hedefinin yanında kaydedilen dakikaların çubuklarını, alansız dakikaları, toplamı ve oturum sayısını, ayrıca haftanın oturum notlarını en yeniden eskiye gösterir. Burada puan, sonuç veya seri gösterilmez.

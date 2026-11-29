@@ -139,7 +139,7 @@ describe("prepareNotebookDraft", () => {
 });
 
 describe("groupNotebookEntries", () => {
-    test("separates focused active principles and places ungrouped entries before named groups", () => {
+    test("keeps a principle in focus in its own group and places ungrouped entries before named groups", () => {
         const pFocus = makeEntry({ id: "f1", inFocus: true, group: "Endgame" });
         const pUngrouped = makeEntry({ id: "u1", group: null });
         const pGroupA = makeEntry({ id: "a1", group: "Calculation" });
@@ -152,12 +152,23 @@ describe("groupNotebookEntries", () => {
         });
 
         const grouped = groupNotebookEntries([pFocus, pUngrouped, pGroupA, pGroupB, pArchived]);
-        expect(grouped.focused.map((e) => e.id)).toEqual(["f1"]);
         expect(grouped.groups.map((g) => [g.label, g.entries.map((e) => e.id)])).toEqual([
             [null, ["u1"]],
+            ["Endgame", ["f1", "b1"]],
             ["Calculation", ["a1", "ar1"]],
-            ["Endgame", ["b1"]],
         ]);
+    });
+
+    test("toggling focus leaves the grouping unchanged", () => {
+        const entries = [
+            makeEntry({ id: "p1", group: null }),
+            makeEntry({ id: "p2", group: null }),
+            makeEntry({ id: "p3", group: "Endgame" }),
+        ];
+        const toggled = entries.map((e) => (e.id === "p2" ? { ...e, inFocus: true } : e));
+        const ids = (list: typeof entries) =>
+            groupNotebookEntries(list).groups.map((g) => [g.label, g.entries.map((e) => e.id)]);
+        expect(ids(toggled)).toEqual(ids(entries));
     });
 });
 

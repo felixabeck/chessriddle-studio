@@ -315,7 +315,7 @@ describe("TrainingSection", () => {
     await renderTraining();
 
     const suggestBtn = container.querySelector(
-      '[data-testid="training-setup-suggest"]',
+      '[data-testid="training-setup-template"]',
     ) as HTMLButtonElement;
     await act(async () => {
       suggestBtn.click();
@@ -329,7 +329,7 @@ describe("TrainingSection", () => {
     });
 
     const buildBtn = container.querySelector(
-      '[data-testid="training-setup-build-suggestion"]',
+      '[data-testid="training-setup-use-template"]',
     ) as HTMLButtonElement;
     await act(async () => {
       buildBtn.click();
@@ -837,6 +837,9 @@ describe("TrainingSection", () => {
     const kindInput = document.querySelector(
       '[data-testid="training-material-kind-input"]',
     ) as HTMLInputElement;
+    // The Kind field is the app's own suggestion list, not a browser datalist.
+    expect(kindInput.getAttribute("list")).toBeNull();
+    expect(document.querySelector("datalist")).toBeNull();
     const locationInput = document.querySelector(
       '[data-testid="training-material-location-input"]',
     ) as HTMLInputElement;

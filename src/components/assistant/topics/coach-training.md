@@ -4,12 +4,15 @@ title: Coach: your training
 summary: Keep your own training plan, study materials, session notes in minutes, and weekly or monthly reviews in Studio—all local and on your own rules.
 ---
 
-Open [[page:coach]] ({{label:SideBar.Coach}}) and switch to [[page:coach-training]] ({{label:Coach.Section.Training}}) to keep your training plan, materials, session notes, and reviews in one place. Everything here works without an AI connection, nothing is required, and nothing leaves this computer.
+Open [[page:coach]] ({{label:SideBar.Coach}}) and switch to [[page:coach-training]] ({{label:Coach.Section.Training}}) to keep your training plan, materials, session notes, and reviews in one place. Everything here works without an AI connection, nothing is required, and nothing leaves this computer unless you plan with the Coach.
 
-When no plan exists yet, {{label:Coach.Section.Training}} starts with one question and three choices:
-- {{label:Coach.Training.Setup.Suggest}}: enter how many hours per week (1 to 40) you want to train, and Studio prepares a starting plan split 3:3:2:2 across four areas (playing and analyzing own games, tactics and calculation, openings, and endgames and strategy), with three weekly questions and three monthly questions. Everything in the suggestion can be edited before you save.
+When no plan exists yet, {{label:Coach.Section.Training}} asks how you want to set up your plan:
+- {{label:Coach.Training.Setup.PlanWithCoach}}: shown while the personal Coach is turned on. It opens the Coach in the side panel and asks it, in your current conversation, to help you build a training plan. A plan the Coach proposes is stored only when you save it in the plan editor.
+- {{label:Coach.Training.Setup.StartFromTemplate}}: enter how many hours per week (1 to 40) you want to train and choose {{label:Coach.Training.Setup.UseTemplate}}. The simple template splits the hours 3:3:2:2 across four areas (playing and analyzing own games, tactics and calculation, openings, and endgames and strategy), with three weekly questions and three monthly questions. It knows nothing about you; change anything before you save.
 - {{label:Coach.Training.Setup.HavePlan}}: opens an empty plan editor so you can enter your own structure from scratch.
 - {{label:Coach.Training.Setup.NotNow}}: skips setup for now and remembers your choice; you can return to the same question anytime with {{label:Coach.Training.Plan.StartPlan}} under {{label:Coach.Training.Tab.Plan}}.
+
+Without the personal Coach, a line under the choices leads to {{label:Coach.Training.Setup.OpenAiSettings}}, where you can connect a Coach.
 
 The section has four views, plus {{label:Coach.Training.Action.LogSession}} in the header:
 - {{label:Coach.Training.Tab.Week}}: shows the current week (starting on the weekday set in your plan, Monday by default), arrows to move to earlier or later weeks, bars for logged minutes beside each area's optional weekly target, minutes logged without an area, the total and session count, and the week's session notes newest first. No rating, result, or streak is shown here.

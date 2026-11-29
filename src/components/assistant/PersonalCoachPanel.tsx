@@ -1,5 +1,5 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -51,11 +51,10 @@ import {
 import {
   checkPersonalCoachSetup,
   loadPersonalTurnChanges,
-  sendPersonalCoachMessage,
   startNewPersonalConversation,
   stopPersonalCoachTurn,
 } from "@/state/personalCoachTurns";
-import { pageKindOf } from "@/utils/coach/pageKind";
+import { usePersonalCoachSend } from "./usePersonalCoachSend";
 
 export type PersonalCoachPanelProps = {
   openSettings: () => void | Promise<unknown>;
@@ -226,10 +225,9 @@ function PersonalTranscript({
  * wraps it; the composer's draft lives in window state (`personalDraftAtom`).
  */
 function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const errors = usePersonalCoachErrorMessages();
   const navigate = useNavigate();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const atoms = useAtomStore();
 
   const conversation = useAtomValue(personalConversationAtom);
@@ -298,29 +296,14 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
     [atoms, navigate],
   );
 
-  const connectionAccepted = Boolean(
-    chosen.connection && accepted.includes(chosen.connection.handle),
-  );
+  const { connectionAccepted, ready, send: sendMessageText } = usePersonalCoachSend(modelSelection);
   useEffect(() => {
     if (!connectionAccepted) return;
     void checkPersonalCoachSetup(atoms);
   }, [atoms, connectionAccepted]);
 
   const question = draft.trim();
-  const ready = Boolean(chosen.connection && chosen.model && connectionAccepted);
   const missingChoice = aiSelectionHint(modelSelection, errors, t);
-
-  const sendMessageText = (text: string) => {
-    if (!ready || running || text === "" || !chosen.connection || !chosen.model) return;
-    void sendPersonalCoachMessage(atoms, {
-      question: text,
-      connection: chosen.connection.handle,
-      model: chosen.model.id,
-      effort: chosen.effort,
-      language: i18n.language,
-      page: pageKindOf(pathname),
-    });
-  };
 
   const submit = () => {
     if (!ready || running || question === "") return;

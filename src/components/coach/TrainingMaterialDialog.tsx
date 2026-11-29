@@ -1,6 +1,16 @@
-import { Alert, Button, Group, Select, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import {
+  Alert,
+  Autocomplete,
+  Button,
+  Group,
+  Select,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+} from "@mantine/core";
 import { AlertCircle } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingArea, TrainingMaterial } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
@@ -64,7 +74,6 @@ export function TrainingMaterialDialog({
   onSaved: (saved: TrainingMaterial) => void;
 }) {
   const { t } = useTranslation();
-  const kindsListId = useId();
 
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState("");
@@ -174,13 +183,14 @@ export function TrainingMaterialDialog({
           data-testid="training-material-title-input"
         />
 
-        <TextInput
+        {/* The app's own suggestion list: existing kinds are offered, a new kind is typed. */}
+        <Autocomplete
           label={t("Coach.Training.MaterialDialog.KindLabel")}
           placeholder={t("Coach.Training.MaterialDialog.KindPlaceholder")}
-          list={kindsListId}
+          data={kinds}
           value={kind}
-          onChange={(event) => {
-            setKind(event.currentTarget.value);
+          onChange={(value) => {
+            setKind(value);
             if (fieldErrors.kind) {
               setFieldErrors((prev) => ({ ...prev, kind: undefined }));
             }
@@ -189,11 +199,6 @@ export function TrainingMaterialDialog({
           disabled={submitting}
           data-testid="training-material-kind-input"
         />
-        <datalist id={kindsListId}>
-          {kinds.map((item) => (
-            <option key={item} value={item} />
-          ))}
-        </datalist>
 
         {areas.length > 0 && (
           <Select

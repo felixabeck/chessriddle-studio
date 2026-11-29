@@ -2,13 +2,13 @@
 id: coach-notebook
 title: 教練：你的筆記本
 summary: 在 Studio 中整理你自己的西洋棋原則、局面課程、學習筆記與附帶失誤統計的對局筆記，提供每日自動備份與 Markdown 匯出。
-source: 854d6bd700002f58
+source: 6194002635c803b0
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
 
 筆記本有四個帶計數的分頁：
-- {{label:Coach.Notebook.Tab.Principles}}：你在對局中想遵循的規則與習慣。最多可將五條原則設為重點，使其顯示在 {{label:Coach.Notebook.Focus.Heading}} 最上方。Studio 建議維持約三條；封存原則會將其移出重點。重點原則會依最近十份為其評分的對局筆記，顯示「在 M 局已評分對局中做到 N 局」。
+- {{label:Coach.Notebook.Tab.Principles}}：你在對局中想遵循的規則與習慣。用靶心按鈕最多可將五條原則設為重點：重點原則的卡片上會顯示實心靶心與 {{label:Coach.Notebook.Badge.InFocus}}，卡片保持原位。載入清單時，重點原則排在前面。Studio 建議維持約三條；封存原則會將其移出重點。原則會依最近十份為其評分的對局筆記，顯示「在 M 局已評分對局中做到 N 局」。
 - {{label:Coach.Notebook.Tab.Lessons}}：帶有可選著法序列與筆記的關鍵局面。點擊課程卡片上的 {{label:Coach.Notebook.Action.OpenInAnalysis}}，即可在新的分析分頁中開啟該局面與著法線。
 - {{label:Coach.Notebook.Tab.Notes}}：自由格式的學習筆記、檢討心得與提醒。
 - {{label:Coach.Notebook.Tab.GameNotes}}：對局結論、單步心得、原則評分，以及對局失誤統計表。

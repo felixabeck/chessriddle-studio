@@ -672,6 +672,17 @@ async function assertion(label, action, report = check) {
 
 const PRACTICE_STORAGE_VERSION = 1;
 const PRACTICE_SHARD_SEAL_BYTES = 128 * 1024;
+/**
+ * A move as the app shows it: since 6c7418b08 every displayed move uses piece figurines, while
+ * the flows type and name moves in letter SAN. One conversion for every expected notation.
+ */
+export function shownMoveText(text) {
+  return text.replace(
+    /[KQRBN](?=[a-h]?[1-8]?x?[a-h][1-8])/g,
+    (piece) => ({ K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘" })[piece],
+  );
+}
+
 const practiceStateKey = (fen) => fen.split(" ").slice(0, 4).join(" ");
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const practiceDeckHash = (fileId, game) => sha256(`${fileId}\0${game}`);
@@ -5613,10 +5624,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   if (!rewrittenOnlyMoveSan) {
     throw new Error("the rewritten practice PGN has no move absent from its initial PGN");
   }
-  const rewrittenOnlyMoveFigurine = rewrittenOnlyMoveSan.replace(
-    /^[KQRBN]/,
-    (piece) => ({ K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘" })[piece],
-  );
+  const rewrittenOnlyMoveFigurine = shownMoveText(rewrittenOnlyMoveSan);
   const rewrittenOnlyMoveForms = [...new Set([rewrittenOnlyMoveSan, rewrittenOnlyMoveFigurine])];
   await mkdir(imageDirectory, { recursive: true });
   await writeFile(orphanFile, "do not delete registry fixture bytes");
@@ -8916,6 +8924,12 @@ export const COACH_NOTEBOOK_PRINCIPLE = {
   source: "Verify notebook fixture",
 };
 
+/** In-page script text: the text of every principle card that shows the "In focus" badge. */
+const FOCUSED_PRINCIPLE_CARDS_TEXT = `[...document.querySelectorAll('[data-testid^="notebook-entry-card-"]')]
+  .filter((card) => card.querySelector('[data-testid^="notebook-focus-badge-"][data-in-focus]'))
+  .map((card) => card.innerText)
+  .join("\\n")`;
+
 /** 1. e4 e5 2. Nf3: reaches a non-starting position with Black to move at move 2. */
 export const COACH_NOTEBOOK_LESSON_MOVES = ["e2e4", "e7e5", "g1f3"];
 export const COACH_NOTEBOOK_LESSON_FEN =
@@ -8945,6 +8959,9 @@ export const COACH_NOTEBOOK_GAME_NOTE = {
   ],
 };
 
+/** The English start of the template banner in the plan editor. */
+export const COACH_TRAINING_TEMPLATE_BANNER_START = "A simple template for 5 h/week";
+
 export const COACH_TRAINING_SUGGESTED_AREAS = [
   { name: "Playing and analyzing own games", minutesPerWeek: "90" },
   { name: "Tactics and calculation", minutesPerWeek: "90" },
@@ -8972,6 +8989,16 @@ function includesIgnoreCase(haystack, needle) {
 export function evaluateCoachTrainingSuggestionEditor({ bannerText, areas }) {
   if (!includesIgnoreCase(bannerText, "5")) {
     throw new Error(`suggestion editor banner missing 5 hours: ${String(bannerText)}`);
+  }
+  // The template says plainly what it is (Felix, 2026-11-29): a simple template that knows
+  // nothing about the player.
+  if (
+    !includesIgnoreCase(bannerText, COACH_TRAINING_TEMPLATE_BANNER_START) ||
+    !includesIgnoreCase(bannerText, "knows nothing about you")
+  ) {
+    throw new Error(
+      `template editor banner does not describe the simple template: ${String(bannerText)}`,
+    );
   }
   if (!Array.isArray(areas) || areas.length !== COACH_TRAINING_SUGGESTED_AREAS.length) {
     throw new Error(`suggestion editor expected 4 areas, got ${JSON.stringify(areas)}`);
@@ -9110,7 +9137,9 @@ export function evaluateCoachNotebookPersistedView({
     !focusedText.includes(COACH_NOTEBOOK_PRINCIPLE.title) ||
     !focusedText.includes("checks")
   ) {
-    throw new Error(`focused principles section missing saved principle: ${String(focusedText)}`);
+    throw new Error(
+      `no principle card marked In focus shows the saved principle: ${String(focusedText)}`,
+    );
   }
   if (typeof principleTabText !== "string" || !principleTabText.includes("1")) {
     throw new Error(`principles tab missing count 1: ${String(principleTabText)}`);
@@ -9128,7 +9157,7 @@ export function evaluateCoachNotebookPersistedView({
   if (
     typeof lessonLineText !== "string" ||
     !lessonLineText.includes("2...") ||
-    !lessonLineText.includes("Nc6")
+    !lessonLineText.includes(shownMoveText("Nc6"))
   ) {
     throw new Error(`saved lesson card missing formatted move line: ${String(lessonLineText)}`);
   }
@@ -9154,7 +9183,7 @@ export function evaluateCoachNotebookGameNotesView({
   }
   for (const takeaway of expected.takeaways) {
     if (
-      !matchingCard.includes(takeaway.moveLabel) ||
+      !matchingCard.includes(shownMoveText(takeaway.moveLabel)) ||
       !matchingCard.includes(takeaway.category) ||
       !matchingCard.includes(takeaway.text)
     ) {
@@ -9500,12 +9529,71 @@ async function verifyCoachNotebook() {
           "document.querySelector('[data-testid=\"notebook-dialog-save\"]')",
         );
         await clickAt(session, saveButton.x, saveButton.y);
-        await waitFor("principle dialog closed and focused section shown", () =>
+        await waitFor("principle dialog closed and the card marked In focus", () =>
           session.execute(`
             return !document.querySelector('[data-testid="notebook-entry-dialog"]') &&
-              (document.querySelector('[data-testid="notebook-focus-section"]')?.innerText.includes(${JSON.stringify(COACH_NOTEBOOK_PRINCIPLE.title)}) ?? false)
+              ${FOCUSED_PRINCIPLE_CARDS_TEXT}.includes(${JSON.stringify(COACH_NOTEBOOK_PRINCIPLE.title)})
           `),
         );
+      },
+    );
+
+    await assertion(
+      "CN18 toggling a principle's focus changes no size and no position of its card or anything in it",
+      async () => {
+        if (!createdPrinciple) throw new Error("CN2 principle was not created");
+        const title = JSON.stringify(COACH_NOTEBOOK_PRINCIPLE.title);
+        const measure = () =>
+          session.execute(`
+            const card = [...document.querySelectorAll('[data-testid^="notebook-entry-card-"]')]
+              .find((element) => element.innerText.includes(${title}));
+            if (!card) return null;
+            const id = card.dataset.testid.replace("notebook-entry-card-", "");
+            const focus = document.querySelector('[data-testid="notebook-focus-' + id + '"]');
+            const box = (element) => {
+              const r = element.getBoundingClientRect();
+              return [r.x, r.y, r.width, r.height].map((n) => n.toFixed(2)).join(",");
+            };
+            return {
+              id,
+              inFocus: !!card.querySelector('[data-testid^="notebook-focus-badge-"][data-in-focus]'),
+              busy: focus?.getAttribute("aria-busy") === "true",
+              card: box(card),
+              parts: [...card.querySelectorAll("*")].map(box).join(";"),
+            };
+          `);
+        const settled = async (label, inFocus) => {
+          let last = null;
+          await waitFor(label, async () => {
+            last = await measure();
+            return last !== null && last.inFocus === inFocus && !last.busy;
+          });
+          return last;
+        };
+        const toggle = async (label) => {
+          const button = await reachableStableCoordinates(
+            session,
+            label,
+            `[...document.querySelectorAll('[data-testid^="notebook-entry-card-"]')].find((element) => element.innerText.includes(${title}))?.querySelector('[data-testid^="notebook-focus-"]:not([data-testid^="notebook-focus-badge-"])')`,
+          );
+          await clickAt(session, button.x, button.y);
+        };
+        const inFocus = await settled("the principle card in focus", true);
+        await toggle("Remove from focus button");
+        const outOfFocus = await settled("the principle card out of focus", false);
+        await toggle("Put in focus button");
+        const backInFocus = await settled("the principle card in focus again", true);
+        for (const [label, other] of [
+          ["out of focus", outOfFocus],
+          ["back in focus", backInFocus],
+        ]) {
+          if (other.card !== inFocus.card) {
+            throw new Error(`card box moved ${label}: ${inFocus.card} -> ${other.card}`);
+          }
+          if (other.parts !== inFocus.parts) {
+            throw new Error(`a part of the card moved ${label}`);
+          }
+        }
       },
     );
 
@@ -9559,6 +9647,17 @@ async function verifyCoachNotebook() {
           session,
           '[data-testid="notebook-dialog-body"]',
           COACH_NOTEBOOK_LESSON.body,
+        );
+        // The Group field is the app's own suggestion list: the principle's group is offered.
+        await fillInput(session, '[data-testid="notebook-dialog-group"]', "Calc");
+        await waitFor("the app's Group suggestion list offering the existing group", () =>
+          session.execute(`
+            return [...document.querySelectorAll('[role="listbox"] [role="option"]')].some(
+              (option) =>
+                option.textContent.trim() === ${JSON.stringify(COACH_NOTEBOOK_PRINCIPLE.group)} &&
+                option.getBoundingClientRect().height > 0,
+            );
+          `),
         );
         await fillInput(
           session,
@@ -9629,7 +9728,7 @@ async function verifyCoachNotebook() {
           await selectMantineOption(
             session,
             `[data-testid="game-note-takeaway-move-${index}"]`,
-            takeaway.moveLabel,
+            shownMoveText(takeaway.moveLabel),
             `Takeaway ${index} move`,
           );
           await selectMantineOption(
@@ -9667,15 +9766,17 @@ async function verifyCoachNotebook() {
     );
 
     const openedTrainingSetup = await assertion(
-      "CN11 Coach page Training opens with the setup question shown",
+      "CN11 Coach page Training opens with the setup question shown: without a Coach, the template, own plan, Not now and one hint line to the AI settings",
       async () => {
         await openCoachTrainingSection(session);
         await waitFor("training setup question", () =>
           session.execute(`
             return !!document.querySelector('[data-testid="training-setup-card"]') &&
-              !!document.querySelector('[data-testid="training-setup-suggest"]') &&
+              !!document.querySelector('[data-testid="training-setup-template"]') &&
               !!document.querySelector('[data-testid="training-setup-own"]') &&
-              !!document.querySelector('[data-testid="training-setup-not-now"]')
+              !!document.querySelector('[data-testid="training-setup-not-now"]') &&
+              !!document.querySelector('[data-testid="training-setup-coach-settings"]') &&
+              !document.querySelector('[data-testid="training-setup-plan-with-coach"]')
           `),
         );
         await writeCoachFlowScreenshot("setup-question");
@@ -9683,13 +9784,13 @@ async function verifyCoachNotebook() {
     );
 
     const savedTrainingPlan = await assertion(
-      "CN12 Suggest a starting plan for 5 hours shows 90, 90, 60 and 60 min/week, saves, and shows Plan view",
+      "CN12 Start from a simple template for 5 hours shows 90, 90, 60 and 60 min/week, saves, and shows Plan view",
       async () => {
         if (!openedTrainingSetup) throw new Error("CN11 Training setup question was not shown");
         const suggestButton = await reachableStableCoordinates(
           session,
-          "Suggest a starting plan button",
-          "document.querySelector('[data-testid=\"training-setup-suggest\"]')",
+          "Start from a simple template button",
+          "document.querySelector('[data-testid=\"training-setup-template\"]')",
         );
         await clickAt(session, suggestButton.x, suggestButton.y);
         await waitFor("hours per week input", () =>
@@ -9701,8 +9802,8 @@ async function verifyCoachNotebook() {
 
         const buildButton = await reachableStableCoordinates(
           session,
-          "Show suggestion button",
-          "document.querySelector('[data-testid=\"training-setup-build-suggestion\"]')",
+          "Use the template button",
+          "document.querySelector('[data-testid=\"training-setup-use-template\"]')",
         );
         await clickAt(session, buildButton.x, buildButton.y);
         await waitFor("training suggestion editor dialog", () =>
@@ -9824,12 +9925,12 @@ async function verifyCoachNotebook() {
         await openCoachNotebookSection(session);
         await waitFor("focused principle visible after restart", () =>
           session.execute(
-            `return document.querySelector('[data-testid="notebook-focus-section"]')?.innerText.includes(${JSON.stringify(COACH_NOTEBOOK_PRINCIPLE.title)}) ?? false`,
+            `return ${FOCUSED_PRINCIPLE_CARDS_TEXT}.includes(${JSON.stringify(COACH_NOTEBOOK_PRINCIPLE.title)})`,
           ),
         );
         const principlesObservation = await session.execute(`
           return {
-            focusedText: document.querySelector('[data-testid="notebook-focus-section"]')?.innerText ?? "",
+            focusedText: ${FOCUSED_PRINCIPLE_CARDS_TEXT},
             principleTabText: document.querySelector('[data-testid="notebook-tab-principle"]')?.innerText ?? "",
           };
         `);

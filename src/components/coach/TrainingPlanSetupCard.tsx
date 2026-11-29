@@ -1,8 +1,18 @@
-import { Alert, Button, Card, Group, Stack, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Anchor, Button, Card, Group, Stack, Text, TextInput, Title } from "@mantine/core";
+import { useNavigate } from "@tanstack/react-router";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { AlertCircle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError } from "@/bindings";
+import { usePersonalCoachSend } from "@/components/assistant/usePersonalCoachSend";
+import { useAiModelSelection } from "@/components/panels/coach/AiModelSelection";
+import {
+  assistantDockModeAtom,
+  assistantPanelOpenAtom,
+  personalCoachOnAtom,
+} from "@/state/coachAvailability";
+import { personalDraftAtom } from "@/state/personalCoach";
 import {
   buildStartingPlanSuggestion,
   type StartingPlanSuggestion,
@@ -11,6 +21,41 @@ import {
 } from "@/utils/coach/training";
 import classes from "./CoachPage.module.css";
 import { formatTrainingErrorMessage } from "./trainingErrors";
+
+/**
+ * "Plan it with the Coach": opens the Coach in the side panel and sends the starting question
+ * into the current conversation through the panel's own send. When a question cannot be sent
+ * yet (no model chosen, or the chosen connection lacks the player's agreement), the question
+ * waits in the composer, where the panel shows what is missing.
+ */
+function PlanWithCoachButton({ disabled }: { disabled: boolean }) {
+  const { t } = useTranslation();
+  const selection = useAiModelSelection();
+  const { ready, running, send } = usePersonalCoachSend(selection);
+  const setDockMode = useSetAtom(assistantDockModeAtom);
+  const setDockOpen = useSetAtom(assistantPanelOpenAtom);
+  const [draft, setDraft] = useAtom(personalDraftAtom);
+
+  return (
+    <Button
+      variant="filled"
+      disabled={disabled || running}
+      onClick={() => {
+        const question = t("Coach.Training.Setup.CoachMessage");
+        setDockMode("coach");
+        setDockOpen(true);
+        if (ready) {
+          send(question);
+        } else if (draft.trim() === "") {
+          setDraft(question);
+        }
+      }}
+      data-testid="training-setup-plan-with-coach"
+    >
+      {t("Coach.Training.Setup.PlanWithCoach")}
+    </Button>
+  );
+}
 
 export function TrainingPlanSetupCard({
   dismissing,
@@ -28,6 +73,8 @@ export function TrainingPlanSetupCard({
   onCancel?: () => void;
 }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const personalCoachOn = useAtomValue(personalCoachOnAtom);
   const [step, setStep] = useState<"question" | "hours">("question");
   const [hoursText, setHoursText] = useState("5");
   const [hoursError, setHoursError] = useState<string | null>(null);
@@ -85,21 +132,22 @@ export function TrainingPlanSetupCard({
                 {t("Coach.Training.Setup.Title")}
               </Title>
               <Text size="sm" c="dimmed">
-                {t("Coach.Training.Setup.Intro")}
+                {t("Coach.Training.Setup.ChoiceIntro")}
               </Text>
             </Stack>
 
             <Group gap="sm" wrap="wrap">
+              {personalCoachOn && <PlanWithCoachButton disabled={dismissing} />}
               <Button
-                variant="filled"
+                variant={personalCoachOn ? "default" : "filled"}
                 disabled={dismissing}
                 onClick={() => {
                   setHoursError(null);
                   setStep("hours");
                 }}
-                data-testid="training-setup-suggest"
+                data-testid="training-setup-template"
               >
-                {t("Coach.Training.Setup.Suggest")}
+                {t("Coach.Training.Setup.StartFromTemplate")}
               </Button>
               <Button
                 variant="default"
@@ -126,6 +174,21 @@ export function TrainingPlanSetupCard({
                 )
               )}
             </Group>
+
+            {!personalCoachOn && (
+              <Text size="sm" c="dimmed" data-testid="training-setup-coach-hint">
+                {t("Coach.Training.Setup.CoachHint")}{" "}
+                <Anchor
+                  component="button"
+                  type="button"
+                  size="sm"
+                  onClick={() => void navigate({ to: "/settings", search: { category: "coach" } })}
+                  data-testid="training-setup-coach-settings"
+                >
+                  {t("Coach.Training.Setup.OpenAiSettings")}
+                </Anchor>
+              </Text>
+            )}
           </>
         ) : (
           <>
@@ -134,7 +197,7 @@ export function TrainingPlanSetupCard({
                 {t("Coach.Training.Setup.HoursTitle")}
               </Title>
               <Text size="sm" c="dimmed">
-                {t("Coach.Training.Setup.HoursHint")}
+                {t("Coach.Training.Setup.TemplateHint")}
               </Text>
             </Stack>
 
@@ -155,9 +218,9 @@ export function TrainingPlanSetupCard({
               <Button
                 variant="filled"
                 onClick={handleBuildSuggestion}
-                data-testid="training-setup-build-suggestion"
+                data-testid="training-setup-use-template"
               >
-                {t("Coach.Training.Setup.BuildSuggestion")}
+                {t("Coach.Training.Setup.UseTemplate")}
               </Button>
               <Button
                 variant="default"

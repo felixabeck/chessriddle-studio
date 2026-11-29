@@ -2,13 +2,13 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: 854d6bd700002f58
+source: 6194002635c803b0
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
 
 Notatnik ma cztery karty z licznikami:
-- {{label:Coach.Notebook.Tab.Principles}}: reguły i nawyki, którymi chcesz się kierować. Wyróżnij do pięciu zasad w priorytecie, aby pojawiały się najpierw w sekcji {{label:Coach.Notebook.Focus.Heading}}. Studio zaleca około trzech; zarchiwizowanie zasady usuwa ją z priorytetu. Zasady w priorytecie pokazują „zachowano w N z M ocenionych partii” w dziesięciu najnowszych notatkach z partii, które je oceniają.
+- {{label:Coach.Notebook.Tab.Principles}}: reguły i nawyki, którymi chcesz się kierować. Wyróżnij do pięciu zasad w priorytecie przyciskiem z tarczą: zasada w priorytecie pokazuje na karcie wypełnioną tarczę i {{label:Coach.Notebook.Badge.InFocus}}, a karta zostaje na swoim miejscu. Przy wczytaniu listy zasady w priorytecie są pierwsze. Studio zaleca około trzech; zarchiwizowanie zasady usuwa ją z priorytetu. Zasada pokazuje „zachowano w N z M ocenionych partii” w dziesięciu najnowszych notatkach z partii, które ją oceniają.
 - {{label:Coach.Notebook.Tab.Lessons}}: kluczowe pozycje z opcjonalnym wariantem posunięć i notatkami. Kliknij {{label:Coach.Notebook.Action.OpenInAnalysis}} na karcie lekcji, aby otworzyć tę pozycję wraz z linią w nowej karcie analizy.
 - {{label:Coach.Notebook.Tab.Notes}}: swobodne notatki z nauki, przemyślenia i przypomnienia.
 - {{label:Coach.Notebook.Tab.GameNotes}}: podsumowania partii, wnioski do posunięć, oceny zasad oraz zliczanie błędów z Twoich partii.

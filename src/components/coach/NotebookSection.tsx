@@ -394,13 +394,18 @@ export function NotebookSection({
     [t],
   );
 
+  /** Runs one card action; by default reloads the list afterwards, or applies `onDone` instead. */
   const runCardMutation = useCallback(
-    async (entryId: string, operation: () => Promise<unknown>) => {
+    async <T,>(entryId: string, operation: () => Promise<T>, onDone?: (result: T) => void) => {
       setPendingEntryId(entryId);
       try {
-        await operation();
+        const result = await operation();
         if (!mountedRef.current) return;
-        setReloadNonce((n) => n + 1);
+        if (onDone) {
+          onDone(result);
+        } else {
+          setReloadNonce((n) => n + 1);
+        }
       } catch (error) {
         if (!mountedRef.current) return;
         handleCardActionError(error);
@@ -411,6 +416,31 @@ export function NotebookSection({
       }
     },
     [handleCardActionError],
+  );
+
+  // Focus is toggled in place: the store lists principles in focus first and stamps the toggle as
+  // an update, so a reload would move the card. The changed entry replaces the old one where it
+  // stands; the next load of the list orders it by the store's rule again.
+  const toggleFocusInPlace = useCallback(
+    (entry: NotebookEntry) =>
+      runCardMutation(
+        entry.id,
+        () => tauri.notebookSetPrincipleFocus(entry.id, !entry.inFocus),
+        (updated) => {
+          setLoadedPage((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  entries: prev.entries.map((item) => (item.id === updated.id ? updated : item)),
+                }
+              : prev,
+          );
+          if (updated.inFocus !== entry.inFocus) {
+            setFocusCount((count) => Math.max(0, count + (updated.inFocus ? 1 : -1)));
+          }
+        },
+      ),
+    [runCardMutation],
   );
 
   const handleConfirmDelete = useCallback(async () => {
@@ -513,18 +543,20 @@ export function NotebookSection({
 
   const grouped = useMemo(() => groupNotebookEntries(entries), [entries]);
 
-  const focusedPrincipleIdsKey = useMemo(
-    () => (kind === "principle" ? grouped.focused.map((entry) => entry.id).join("\0") : ""),
-    [grouped.focused, kind],
+  // Every listed principle carries its kept count, in focus or not, so toggling focus changes no
+  // line of the card (Felix, 2026-11-29: the card must not move when focus is toggled).
+  const principleIdsKey = useMemo(
+    () => (kind === "principle" ? entries.map((entry) => entry.id).join("\0") : ""),
+    [entries, kind],
   );
 
   useEffect(() => {
-    if (kind !== "principle" || focusedPrincipleIdsKey === "") {
+    if (kind !== "principle" || principleIdsKey === "") {
       principleCountsTokenRef.current += 1;
       setPrincipleCounts(new Map());
       return;
     }
-    const ids = focusedPrincipleIdsKey.split("\0");
+    const ids = principleIdsKey.split("\0");
     const token = ++principleCountsTokenRef.current;
     void tauri
       .notebookPrincipleCounts(ids)
@@ -545,7 +577,7 @@ export function NotebookSection({
         warnSafely(`coach: failed to load principle counts (${code})`);
         setPrincipleCounts(new Map());
       });
-  }, [focusedPrincipleIdsKey, kind, reloadNonce]);
+  }, [principleIdsKey, kind, reloadNonce]);
 
   const categoriesById = useMemo(() => {
     const map = new Map<string, string>();
@@ -676,13 +708,9 @@ export function NotebookSection({
       key={entry.id}
       entry={entry}
       pending={pendingEntryId === entry.id}
-      principleCount={
-        entry.kind === "principle" && entry.inFocus ? principleCounts.get(entry.id) : undefined
-      }
+      principleCount={entry.kind === "principle" ? principleCounts.get(entry.id) : undefined}
       onEdit={(item) => setDialogState({ opened: true, mode: "edit", entry: item })}
-      onToggleFocus={(item) =>
-        void runCardMutation(item.id, () => tauri.notebookSetPrincipleFocus(item.id, !item.inFocus))
-      }
+      onToggleFocus={(item) => void toggleFocusInPlace(item)}
       onToggleArchived={(item) =>
         void runCardMutation(item.id, () => tauri.notebookSetEntryArchived(item.id, !item.archived))
       }
@@ -1066,22 +1094,6 @@ export function NotebookSection({
               !isCurrentKindEmpty &&
               entries.length > 0 && (
                 <Stack gap="lg">
-                  {kind === "principle" && grouped.focused.length > 0 && (
-                    <Stack gap="sm" data-testid="notebook-focus-section">
-                      <Stack gap={2}>
-                        <Title order={2} size="h4">
-                          {t("Coach.Notebook.Focus.Heading")}
-                        </Title>
-                        {focusCount > NOTEBOOK_RECOMMENDED_FOCUS_PRINCIPLES && (
-                          <Text size="xs" c="dimmed" data-testid="notebook-focus-hint">
-                            {t("Coach.Notebook.Focus.QuietHint")}
-                          </Text>
-                        )}
-                      </Stack>
-                      <Stack gap="sm">{grouped.focused.map(renderEntryCard)}</Stack>
-                    </Stack>
-                  )}
-
                   {grouped.groups.map((group) => (
                     <Stack
                       key={group.label === null ? "ungrouped" : `group:${group.label}`}
@@ -1098,6 +1110,13 @@ export function NotebookSection({
                       <Stack gap="sm">{group.entries.map(renderEntryCard)}</Stack>
                     </Stack>
                   ))}
+
+                  {kind === "principle" && focusCount > NOTEBOOK_RECOMMENDED_FOCUS_PRINCIPLES && (
+                    // Below the cards, so the hint appearing on a toggle moves no card.
+                    <Text size="xs" c="dimmed" data-testid="notebook-focus-hint">
+                      {t("Coach.Notebook.Focus.QuietHint")}
+                    </Text>
+                  )}
 
                   {entries.length < total && (
                     <Group justify="center">

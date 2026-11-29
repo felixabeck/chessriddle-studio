@@ -4,7 +4,7 @@
   "limits": {
     "entry": 670000,
     "largestLazy": 630000,
-    "total": 3020000
+    "total": 3030000
   },
   "measurement": {
     "source": "pnpm build-vite",

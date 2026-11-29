@@ -2,15 +2,18 @@
 id: coach-training
 title: Coach: o seu treino
 summary: Mantenha o seu próprio plano de treino, materiais de estudo, notas de sessão em minutos e revisões semanais ou mensais no Studio — tudo local e segundo as suas regras.
-source: 8ce16ab7834685f4
+source: 09e000469197f4d2
 ---
 
-Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-training]] ({{label:Coach.Section.Training}}) para manter o plano de treino, materiais, notas de sessão e revisões num só lugar. Tudo aqui funciona sem ligação de IA, nada é obrigatório e nada sai deste computador.
+Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-training]] ({{label:Coach.Section.Training}}) para manter o plano de treino, materiais, notas de sessão e revisões num só lugar. Tudo aqui funciona sem ligação de IA, nada é obrigatório e nada sai deste computador, a menos que planeie com o Coach.
 
-Enquanto não existir um plano, {{label:Coach.Section.Training}} começa com uma pergunta e três escolhas:
-- {{label:Coach.Training.Setup.Suggest}}: indique quantas horas por semana (1 a 40) quer treinar, e o Studio prepara um plano inicial dividido em 3:3:2:2 por quatro áreas (jogar e analisar partidas próprias, tática e cálculo, aberturas, e finais e estratégia), com três perguntas semanais e três mensais. Tudo na sugestão pode ser editado antes de guardar.
-- {{label:Coach.Training.Setup.HavePlan}}: abre um editor em branco para introduzir a sua própria estrutura de raiz.
-- {{label:Coach.Training.Setup.NotNow}}: salta a configuração por agora e lembra a sua escolha; pode voltar à mesma pergunta quando quiser com {{label:Coach.Training.Plan.StartPlan}} em {{label:Coach.Training.Tab.Plan}}.
+Enquanto não existir um plano, {{label:Coach.Section.Training}} pergunta como quer preparar o seu plano:
+- {{label:Coach.Training.Setup.PlanWithCoach}}: aparece enquanto o Coach pessoal está ligado. Abre o Coach no painel lateral e pede-lhe, na conversa em curso, que o ajude a criar um plano de treino. Um plano proposto pelo Coach só é guardado quando o guarda no editor do plano.
+- {{label:Coach.Training.Setup.StartFromTemplate}}: introduza quantas horas por semana (de 1 a 40) quer treinar e escolha {{label:Coach.Training.Setup.UseTemplate}}. O modelo simples divide as horas na proporção 3:3:2:2 por quatro áreas (jogar e analisar as próprias partidas, tática e cálculo, aberturas, e finais e estratégia), com três perguntas semanais e três mensais. Não sabe nada sobre si; altere o que quiser antes de guardar.
+- {{label:Coach.Training.Setup.HavePlan}}: abre o editor de plano vazio para introduzir a sua própria estrutura de raiz.
+- {{label:Coach.Training.Setup.NotNow}}: salta a configuração por agora e memoriza a sua escolha; pode voltar à mesma pergunta a qualquer momento com {{label:Coach.Training.Plan.StartPlan}} em {{label:Coach.Training.Tab.Plan}}.
+
+Sem o Coach pessoal, uma linha sob as opções leva a {{label:Coach.Training.Setup.OpenAiSettings}}, onde pode ligar um Coach.
 
 A secção tem quatro vistas, além de {{label:Coach.Training.Action.LogSession}} no cabeçalho:
 - {{label:Coach.Training.Tab.Week}}: mostra a semana atual (a partir do dia definido no plano, segunda-feira por predefinição), setas para recuar ou avançar semanas, barras dos minutos registados junto ao objetivo semanal opcional de cada área, minutos sem área, total e número de sessões, e as notas da semana da mais recente para a mais antiga. Aqui não são mostrados ratings, resultados nem séries.

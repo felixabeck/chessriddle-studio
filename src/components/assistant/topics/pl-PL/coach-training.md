@@ -2,15 +2,18 @@
 id: coach-training
 title: Coach: twój trening
 summary: Prowadź własny plan treningowy, materiały do nauki, notatki z sesji w minutach oraz cotygodniowe i comiesięczne podsumowania w Studio — lokalnie i według własnych zasad.
-source: 8ce16ab7834685f4
+source: 09e000469197f4d2
 ---
 
-Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-training]] ({{label:Coach.Section.Training}}), aby trzymać w jednym miejscu plan treningowy, materiały, notatki z sesji i podsumowania. Wszystko działa tu bez połączenia AI, nic nie jest obowiązkowe i nic nie opuszcza tego komputera.
+Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-training]] ({{label:Coach.Section.Training}}), aby trzymać w jednym miejscu plan treningowy, materiały, notatki z sesji i podsumowania. Wszystko działa tu bez połączenia AI, nic nie jest obowiązkowe i nic nie opuszcza tego komputera, chyba że planujesz z Trenerem.
 
-Gdy nie ma jeszcze planu, {{label:Coach.Section.Training}} zaczyna od jednego pytania z trzema odpowiedziami:
-- {{label:Coach.Training.Setup.Suggest}}: wpisz, ile godzin tygodniowo (od 1 do 40) chcesz trenować, a Studio przygotuje propozycję startową podzieloną 3:3:2:2 między cztery obszary (gra i analiza własnych partii, taktyka i liczenie wariantów, debiuty oraz końcówki i strategia), z trzema pytaniami tygodniowymi i trzema miesięcznymi. Przed zapisaniem możesz zmienić każdy element.
-- {{label:Coach.Training.Setup.HavePlan}}: otwiera pusty edytor planu, abyś mógł wprowadzić własną strukturę od zera.
-- {{label:Coach.Training.Setup.NotNow}}: pomija konfigurację na razie i zapamiętuje wybór; do tego samego pytania wrócisz w każdej chwili przez {{label:Coach.Training.Plan.StartPlan}} w widoku {{label:Coach.Training.Tab.Plan}}.
+Dopóki nie ma planu, {{label:Coach.Section.Training}} pyta, jak chcesz ułożyć swój plan:
+- {{label:Coach.Training.Setup.PlanWithCoach}}: widoczne, gdy osobisty Trener jest włączony. Otwiera Trenera w panelu bocznym i w bieżącej rozmowie prosi go o pomoc w ułożeniu planu treningowego. Plan zaproponowany przez Trenera zostaje zapisany dopiero wtedy, gdy zapiszesz go w edytorze planu.
+- {{label:Coach.Training.Setup.StartFromTemplate}}: wpisz, ile godzin tygodniowo (od 1 do 40) chcesz trenować, i wybierz {{label:Coach.Training.Setup.UseTemplate}}. Prosty szablon dzieli godziny w proporcji 3:3:2:2 na cztery obszary (gra i analiza własnych partii, taktyka i liczenie, debiuty oraz końcówki i strategia), z trzema pytaniami tygodniowymi i trzema miesięcznymi. Nic o Tobie nie wie; zmień, co chcesz, przed zapisem.
+- {{label:Coach.Training.Setup.HavePlan}}: otwiera pusty edytor planu, aby wpisać własną strukturę od zera.
+- {{label:Coach.Training.Setup.NotNow}}: na razie pomija konfigurację i zapamiętuje wybór; do tego samego pytania wrócisz w każdej chwili przez {{label:Coach.Training.Plan.StartPlan}} w {{label:Coach.Training.Tab.Plan}}.
+
+Bez osobistego Trenera wiersz pod opcjami prowadzi do {{label:Coach.Training.Setup.OpenAiSettings}}, gdzie możesz połączyć Trenera.
 
 Sekcja ma cztery widoki oraz przycisk {{label:Coach.Training.Action.LogSession}} w nagłówku:
 - {{label:Coach.Training.Tab.Week}}: pokazuje bieżący tydzień (zaczynający się od dnia ustawionego w planie, domyślnie poniedziałku), strzałki do przechodzenia do wcześniejszych i późniejszych tygodni, paski zapisanych minut obok opcjonalnego celu tygodniowego każdego obszaru, minuty bez obszaru, sumę i liczbę sesji oraz notatki z sesji w tym tygodniu, od najnowszych. Nie ma tu rankingów, wyników ani serii.

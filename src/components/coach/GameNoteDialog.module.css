@@ -1,0 +1,28 @@
+/* The game note dialog has the user's full attention: a larger title, body text and section
+   headings than a plain form dialog (Felix, 2026-11-29). */
+.dialogTitle {
+  font-size: var(--mantine-font-size-xl);
+  font-weight: 600;
+}
+
+.dialogBody {
+  font-size: var(--mantine-font-size-md);
+}
+
+/* Kept and Broken carry their meaning in colour once chosen: the chosen segment takes a tint and a
+   ring of the success or danger colour, its label stays in the foreground colour so it reads at
+   4.5:1 in light, dark and dim. Not rated keeps the neutral look. */
+.ratingControl[data-rating="kept"] .ratingIndicator {
+  background: color-mix(in srgb, var(--mantine-color-success-filled) 22%, var(--cf-card));
+  box-shadow: 0 0 0 2px var(--mantine-color-success-filled);
+}
+
+.ratingControl[data-rating="broken"] .ratingIndicator {
+  background: color-mix(in srgb, var(--mantine-color-danger-filled) 22%, var(--cf-card));
+  box-shadow: 0 0 0 2px var(--mantine-color-danger-filled);
+}
+
+.ratingControl[data-rating="kept"] .ratingLabel[data-active],
+.ratingControl[data-rating="broken"] .ratingLabel[data-active] {
+  color: var(--cf-foreground);
+}

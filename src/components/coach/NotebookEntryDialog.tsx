@@ -1,5 +1,6 @@
 import {
   Alert,
+  Autocomplete,
   Button,
   Group,
   SegmentedControl,
@@ -138,7 +139,6 @@ export function NotebookEntryDialog({
   onSaved: (saved: NotebookEntry) => void;
 }) {
   const { t } = useTranslation();
-  const groupsListId = useId();
   const kindDescriptionIdPrefix = useId();
 
   const [kind, setKind] = useState<NotebookEntryKind>(initialKind);
@@ -442,28 +442,23 @@ export function NotebookEntryDialog({
           data-testid="notebook-dialog-body"
         />
 
-        <TextInput
+        {/* The app's own suggestion list: existing groups are offered, a new name is typed. */}
+        <Autocomplete
           label={t("Coach.Notebook.Dialog.GroupLabel")}
           placeholder={t("Coach.Notebook.Dialog.GroupPlaceholder")}
-          list={groups.length > 0 ? groupsListId : undefined}
+          data={groups}
           value={group}
-          onChange={(event) => {
-            setGroup(event.currentTarget.value);
+          onChange={(value) => {
+            setGroup(value);
             if (fieldErrors.group) {
               setFieldErrors((prev) => ({ ...prev, group: undefined }));
             }
           }}
           error={formatNotebookFieldError(t, fieldErrors.group)}
           disabled={submitting}
+          comboboxProps={{ withinPortal: true }}
           data-testid="notebook-dialog-group"
         />
-        {groups.length > 0 && (
-          <datalist id={groupsListId}>
-            {groups.map((item) => (
-              <option key={item} value={item} />
-            ))}
-          </datalist>
-        )}
 
         <TextInput
           label={t("Coach.Notebook.Dialog.SourceLabel")}

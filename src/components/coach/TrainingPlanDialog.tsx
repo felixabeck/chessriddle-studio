@@ -442,7 +442,7 @@ export function TrainingPlanDialog({
             <Text size="sm">
               {isCoachProposalSuggestion(suggestion)
                 ? t("PersonalCoach.Proposal.EditorBanner")
-                : t("Coach.Training.Suggestion.Banner", { hours: suggestion.hoursPerWeek })}
+                : t("Coach.Training.Template.Banner", { hours: suggestion.hoursPerWeek })}
             </Text>
           </Alert>
         )}

@@ -2,13 +2,13 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: 854d6bd700002f58
+source: 6194002635c803b0
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
 
 Notatboken har fire faner med tellere:
-- {{label:Coach.Notebook.Tab.Principles}}: regler og vaner du vil spille etter. Sett opptil fem prinsipper i fokus slik at de vises først under {{label:Coach.Notebook.Focus.Heading}}. Studio anbefaler rundt tre; arkivering fjerner et prinsipp fra fokus. Prinsipper i fokus viser «fulgt i N av M vurderte partier» over de ti nyeste partinotatene som vurderer dem.
+- {{label:Coach.Notebook.Tab.Principles}}: regler og vaner du vil spille etter. Sett opptil fem prinsipper i fokus med blinkknappen: et prinsipp i fokus viser en fylt blink og {{label:Coach.Notebook.Badge.InFocus}} på kortet, og kortet blir stående der det er. Når listen lastes, kommer prinsipper i fokus først. Studio anbefaler rundt tre; arkivering fjerner et prinsipp fra fokus. Et prinsipp viser «fulgt i N av M vurderte partier» over de ti nyeste partinotatene som vurderer det.
 - {{label:Coach.Notebook.Tab.Lessons}}: nøkkelstillinger med en valgfri trekkrekke og notater. Klikk {{label:Coach.Notebook.Action.OpenInAnalysis}} på et leksjonskort for å åpne stillingen og linjen i en ny analysefane.
 - {{label:Coach.Notebook.Tab.Notes}}: frie studienotater, refleksjoner og påminnelser.
 - {{label:Coach.Notebook.Tab.GameNotes}}: konklusjoner, lærdommer for enkelttrekk, prinsippvurderinger og en feiltelling for partiene dine.

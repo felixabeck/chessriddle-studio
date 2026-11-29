@@ -9,10 +9,11 @@ import {
   Stack,
   Text,
   Textarea,
+  Title,
 } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
 import { AlertCircle, Info, Plus, Settings, Trash2, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatMoveLabel } from "@/utils/moveNotation";
@@ -40,9 +41,12 @@ import {
   validateGameNoteDraft,
 } from "@/utils/coach/notebook";
 import { getDefaultMistakeCategoryNames, MistakeCategoriesDialog } from "./MistakeCategoriesDialog";
+import classes from "./GameNoteDialog.module.css";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
 
 const WHOLE_GAME_VALUE = "__whole__";
+/** Wider than the `lg` form dialogs (620px), still leaving the board beside it in view. */
+const GAME_NOTE_DIALOG_WIDTH = "46rem";
 const MANAGE_CATEGORIES_VALUE = "__manage_categories__";
 
 type PrincipleRating = "none" | "kept" | "broken";
@@ -151,6 +155,7 @@ export function GameNoteDialog({
 }: GameNoteDialogProps) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
+  const conclusionHeadingId = useId();
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
@@ -521,12 +526,15 @@ export function GameNoteDialog({
         onClose={requestClose}
         pending={saving}
         title={t("Coach.Notebook.GameNote.Title")}
-        size="lg"
+        // The note has the user's attention, so it takes more room than a plain form, but stays
+        // narrow enough that the board behind it remains in view: takeaways refer to its moves.
+        size={GAME_NOTE_DIALOG_WIDTH}
         centered
+        classNames={{ title: classes.dialogTitle }}
       >
-        <Stack gap="sm" data-testid="game-note-dialog">
+        <Stack gap="md" className={classes.dialogBody} data-testid="game-note-dialog">
           {gameLabel && (
-            <Text size="sm" c="dimmed" data-testid="game-note-header">
+            <Text c="dimmed" data-testid="game-note-header">
               {gameLabel}
             </Text>
           )}
@@ -686,52 +694,60 @@ export function GameNoteDialog({
                 </Alert>
               )}
 
-              <Textarea
-                label={t("Coach.Notebook.GameNote.ConclusionLabel")}
-                placeholder={t("Coach.Notebook.GameNote.ConclusionPlaceholder")}
-                value={conclusion}
-                onChange={(event) => {
-                  setConclusion(event.currentTarget.value);
-                  setEmptyNoteHint(false);
-                  setConfirmDeleteEmpty(false);
-                  if (validation?.conclusionError) {
-                    setValidation((prev) =>
-                      prev ? { ...prev, conclusionError: undefined } : prev,
-                    );
-                  }
-                }}
-                error={formatGameNoteFieldError(t, validation?.conclusionError)}
-                disabled={saving}
-                autosize
-                minRows={3}
-                maxRows={8}
-                data-testid="game-note-conclusion"
-              />
+              <Stack gap="xs">
+                <Title order={3} size="h5" id={conclusionHeadingId}>
+                  {t("Coach.Notebook.GameNote.ConclusionLabel")}
+                </Title>
+                <Textarea
+                  aria-labelledby={conclusionHeadingId}
+                  size="md"
+                  placeholder={t("Coach.Notebook.GameNote.ConclusionPlaceholder")}
+                  value={conclusion}
+                  onChange={(event) => {
+                    setConclusion(event.currentTarget.value);
+                    setEmptyNoteHint(false);
+                    setConfirmDeleteEmpty(false);
+                    if (validation?.conclusionError) {
+                      setValidation((prev) =>
+                        prev ? { ...prev, conclusionError: undefined } : prev,
+                      );
+                    }
+                  }}
+                  error={formatGameNoteFieldError(t, validation?.conclusionError)}
+                  disabled={saving}
+                  autosize
+                  minRows={4}
+                  maxRows={12}
+                  data-testid="game-note-conclusion"
+                />
+              </Stack>
 
               {principleRows.length > 0 && (
                 <Stack gap="xs" data-testid="game-note-principles">
-                  <Text size="sm" fw={500}>
+                  <Title order={3} size="h5">
                     {t("Coach.Notebook.GameNote.PrinciplesLabel")}
-                  </Text>
+                  </Title>
                   {principleRows.map((row) => {
                     const value = principleRatings[row.id] ?? "none";
                     return (
                       <Paper
                         key={row.id}
                         withBorder
-                        p="xs"
+                        p="sm"
                         data-testid={`game-note-principle-${row.id}`}
                       >
-                        <Group justify="space-between" gap="xs" wrap="wrap">
-                          <Text
-                            size="sm"
-                            style={{ flex: 1, minWidth: "10rem", overflowWrap: "anywhere" }}
-                          >
+                        <Group justify="space-between" gap="sm" wrap="wrap">
+                          <Text style={{ flex: 1, minWidth: "10rem", overflowWrap: "anywhere" }}>
                             {row.title}
                           </Text>
                           <SegmentedControl
-                            size="xs"
                             value={value}
+                            data-rating={value}
+                            classNames={{
+                              root: classes.ratingControl,
+                              indicator: classes.ratingIndicator,
+                              label: classes.ratingLabel,
+                            }}
                             onChange={(next) => {
                               const rating: PrincipleRating =
                                 next === "kept" || next === "broken" ? next : "none";
@@ -757,12 +773,12 @@ export function GameNoteDialog({
 
               <Stack gap="xs" data-testid="game-note-takeaways">
                 <Group justify="space-between" gap="xs" wrap="wrap">
-                  <Text size="sm" fw={500}>
+                  <Title order={3} size="h5">
                     {t("Coach.Notebook.GameNote.TakeawaysLabel")}
-                  </Text>
+                  </Title>
                   <Group gap="xs" wrap="wrap">
                     <Button
-                      size="xs"
+                      size="sm"
                       variant="subtle"
                       leftSection={<Settings size="0.875rem" aria-hidden />}
                       onClick={() => setCategoriesDialogOpen(true)}
@@ -772,7 +788,7 @@ export function GameNoteDialog({
                       {t("Coach.Notebook.GameNote.ManageCategories")}
                     </Button>
                     <Button
-                      size="xs"
+                      size="sm"
                       variant="default"
                       leftSection={<Plus size="0.875rem" aria-hidden />}
                       onClick={handleAddTakeaway}
@@ -825,14 +841,13 @@ export function GameNoteDialog({
                       key={item.localId}
                       withBorder
                       variant="inset"
-                      p="xs"
+                      p="sm"
                       data-testid={`game-note-takeaway-${idx}`}
                     >
                       <Stack gap="xs">
                         <Group justify="space-between" gap="xs" wrap="wrap" align="flex-end">
                           <Select
                             style={{ flex: "1 1 9rem", minWidth: "8rem" }}
-                            size="xs"
                             label={t("Coach.Notebook.GameNote.MoveLabel")}
                             value={moveValue}
                             data={moveOptions}
@@ -880,7 +895,6 @@ export function GameNoteDialog({
 
                           <Select
                             style={{ flex: "1 1 11rem", minWidth: "9rem" }}
-                            size="xs"
                             label={t("Coach.Notebook.GameNote.CategoryLabel")}
                             value={item.categoryId ?? ""}
                             data={categorySelectData}
@@ -904,7 +918,7 @@ export function GameNoteDialog({
 
                           <IconAction
                             label={t("Coach.Notebook.GameNote.RemoveTakeaway")}
-                            size="sm"
+                            size="lg"
                             variant="subtle"
                             color="danger"
                             disabled={saving}
@@ -916,7 +930,7 @@ export function GameNoteDialog({
                             }}
                             data-testid={`game-note-takeaway-remove-${idx}`}
                           >
-                            <Trash2 size="0.875rem" aria-hidden />
+                            <Trash2 size="1rem" aria-hidden />
                           </IconAction>
                         </Group>
 
@@ -949,9 +963,10 @@ export function GameNoteDialog({
                             validation?.takeawayErrors[item.localId],
                           )}
                           disabled={saving}
+                          size="md"
                           autosize
-                          minRows={2}
-                          maxRows={5}
+                          minRows={3}
+                          maxRows={8}
                           data-testid={`game-note-takeaway-text-${idx}`}
                         />
                       </Stack>

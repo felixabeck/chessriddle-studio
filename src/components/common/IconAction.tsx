@@ -64,7 +64,9 @@ export const IconAction = forwardRef<HTMLButtonElement, IconActionProps>(functio
 
   return (
     <Tooltip label={label} withinPortal>
-      {unavailable ? <span>{action}</span> : action}
+      {/* An inline-flex wrapper adds no line box: a plain span grew by the font's descent below
+          the button, so an action shifted its row by a few pixels while pending. */}
+      {unavailable ? <span style={{ display: "inline-flex" }}>{action}</span> : action}
     </Tooltip>
   );
 });

@@ -196,12 +196,19 @@ export function GameNoteCard({
         {note.principleMarks.length > 0 && (
           <Group gap="xs" wrap="wrap" data-testid={`game-note-marks-${note.analysisKey}`}>
             {note.principleMarks.map((mark) => (
-              <Badge key={mark.principleId} size="sm" variant="default" tt="none">
-                {mark.principleTitle}:{" "}
-                {mark.kept
-                  ? t("Coach.Notebook.GameNote.Kept")
-                  : t("Coach.Notebook.GameNote.Broken")}
-              </Badge>
+              // The principle's title, then Kept or Broken as its own coloured mark.
+              <span
+                key={mark.principleId}
+                className={classes.principleMarkChip}
+                data-testid={`game-note-mark-${note.analysisKey}-${mark.principleId}`}
+              >
+                <span className={classes.principleMarkTitle}>{mark.principleTitle}</span>
+                <span className={classes.principleMarkValue} data-kept={mark.kept}>
+                  {mark.kept
+                    ? t("Coach.Notebook.GameNote.Kept")
+                    : t("Coach.Notebook.GameNote.Broken")}
+                </span>
+              </span>
             ))}
           </Group>
         )}

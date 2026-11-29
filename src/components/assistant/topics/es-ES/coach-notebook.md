@@ -2,13 +2,13 @@
 id: coach-notebook
 title: Entrenador: tu cuaderno
 summary: Guarda tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida con recuento de errores en Studio, con copias de seguridad diarias y exportación a Markdown.
-source: 854d6bd700002f58
+source: 6194002635c803b0
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) y cambia a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir en un solo lugar tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida. El cuaderno empieza vacío, permanece en este ordenador y funciona sin conexión de IA.
 
 El cuaderno tiene cuatro pestañas con contadores:
-- {{label:Coach.Notebook.Tab.Principles}}: reglas y hábitos con los que quieres jugar. Pon hasta cinco principios en foco para que aparezcan primero bajo {{label:Coach.Notebook.Focus.Heading}}. Studio recomienda unos tres; al archivar un principio sale de foco. Los principios en foco muestran «cumplido en N de M partidas valoradas» sobre las diez notas de partida más recientes que los valoran.
+- {{label:Coach.Notebook.Tab.Principles}}: reglas y hábitos con los que quieres jugar. Pon hasta cinco principios en foco con el botón de la diana: un principio en foco muestra en su tarjeta una diana rellena y {{label:Coach.Notebook.Badge.InFocus}}, y la tarjeta se queda donde está. Al cargar la lista, los principios en foco van primero. Studio recomienda unos tres; al archivar un principio sale de foco. Un principio muestra «cumplido en N de M partidas valoradas» sobre las diez notas de partida más recientes que lo valoran.
 - {{label:Coach.Notebook.Tab.Lessons}}: posiciones clave con una variante opcional y notas. Pulsa {{label:Coach.Notebook.Action.OpenInAnalysis}} en la tarjeta de una lección para abrir esa posición con su línea en una nueva pestaña de análisis.
 - {{label:Coach.Notebook.Tab.Notes}}: notas libres de estudio, reflexiones y recordatorios.
 - {{label:Coach.Notebook.Tab.GameNotes}}: conclusiones, aprendizajes por jugada, valoraciones de principios y un recuento de errores de tus partidas.

@@ -641,8 +641,9 @@ test("Coach Notebook section shows populated principles with focus and groups, a
     }
 
     await expect(page.getByTestId("coach-notebook-section")).toBeVisible();
-    await expect(page.getByTestId("notebook-focus-section")).toBeVisible();
+    await expect(page.getByTestId("notebook-focus-section")).toHaveCount(0);
     await expect(page.getByTestId("notebook-entry-card-p-focus-1")).toBeVisible();
+    await expect(page.getByTestId("notebook-focus-badge-p-focus-1")).toBeVisible();
     await expect(page.getByTestId("notebook-group-ungrouped")).toBeVisible();
     await expect(page.getByTestId("notebook-group-Endgame")).toBeVisible();
 
@@ -1097,6 +1098,18 @@ test("Analysis board More menu opens Game note dialog with principles and takeaw
     await expect(dialog.getByTestId("game-note-principle-p-focus-1")).toBeVisible();
     await expect(dialog.getByTestId("game-note-takeaway-0")).toBeVisible();
 
+    // One heading level for the three sections, Kept marked in its colour once chosen.
+    await expect(dialog.getByRole("heading", { level: 3 })).toHaveText([
+        "Conclusion",
+        "Principles in focus",
+        "Takeaways",
+    ]);
+    await expect(dialog.getByTestId("game-note-principle-control-p-focus-1")).toHaveAttribute(
+        "data-rating",
+        "kept",
+    );
+    await expect(dialog.getByRole("textbox", { name: "Conclusion" })).toBeVisible();
+
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
@@ -1105,6 +1118,46 @@ test("Analysis board More menu opens Game note dialog with principles and takeaw
     await expect(dialog).toHaveScreenshot("board-game-note-dialog.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+
+    if (testInfo.project.name === "coach-page" || testInfo.project.name === "coach-page-dark") {
+        // On a wide window the dialog is wider than a form dialog, the conclusion has room for
+        // several lines, and the board stays in view beside it: takeaways refer to its moves.
+        await page.setViewportSize({ width: 1600, height: 1000 });
+        await waitForTransitionsSettled(page);
+        const dialogBox = (await dialog.boundingBox())!;
+        expect(dialogBox.width).toBeGreaterThan(700);
+        const boardBox = (await board.boundingBox())!;
+        expect(boardBox.x).toBeLessThan(dialogBox.x);
+        const conclusionBox = (await dialog.getByTestId("game-note-conclusion").boundingBox())!;
+        expect(conclusionBox.height).toBeGreaterThan(90);
+        await page.mouse.move(10, 10);
+        await waitForTransitionsSettled(page);
+        await expect(page).toHaveScreenshot("board-game-note-dialog-wide.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+
+    // The chosen rating takes its colour: Kept and Broken tint the chosen segment differently,
+    // and Not rated keeps the neutral look.
+    const rating = dialog.getByTestId("game-note-principle-control-p-focus-1");
+    const indicatorTint = () =>
+        rating
+            .locator(".mantine-SegmentedControl-indicator")
+            .evaluate((element) => getComputedStyle(element).backgroundColor);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    const keptTint = await indicatorTint();
+    await rating.getByText("Broken", { exact: true }).click();
+    await expect(rating).toHaveAttribute("data-rating", "broken");
+    await waitForTransitionsSettled(page);
+    const brokenTint = await indicatorTint();
+    await assertAccessible();
+    await rating.getByText("Not rated", { exact: true }).click();
+    await expect(rating).toHaveAttribute("data-rating", "none");
+    await waitForTransitionsSettled(page);
+    const neutralTint = await indicatorTint();
+    expect(new Set([keptTint, brokenTint, neutralTint]).size).toBe(3);
+    await assertAccessible();
 });
 
 test("Coach Notebook menu shows Export as Markdown and the latest backup date", async ({
@@ -1248,6 +1301,11 @@ test("Coach Notebook Game notes tab renders mistake tally bars and game note car
                                     principleTitle: "Check forcing moves before quiet ones",
                                     kept: true,
                                 },
+                                {
+                                    principleId: "p-focus-2",
+                                    principleTitle: "Take decisions quicker.",
+                                    kept: false,
+                                },
                             ],
                             takeaways: [
                                 {
@@ -1353,6 +1411,19 @@ test("Coach Notebook Game notes tab renders mistake tally bars and game note car
     await expect(page.getByTestId("tally-sum-cat-3").locator("[data-bar-fill]")).toBeVisible();
     await expect(page.getByTestId("tally-sum-cat-4").locator("[data-bar-fill]")).toHaveCount(0);
     await expect(page.getByTestId(`game-note-card-${key1}`)).toBeVisible();
+
+    // A principle chip: the title, then Kept or Broken as its own coloured mark, no colon.
+    const brokenChip = page.getByTestId(`game-note-mark-${key1}-p-focus-2`);
+    await expect(brokenChip).toHaveText("Take decisions quicker.Broken");
+    await expect(brokenChip.locator("[data-kept]")).toHaveText("Broken");
+    await expect(brokenChip.locator("[data-kept]")).toHaveAttribute("data-kept", "false");
+    const keptChip = page.getByTestId(`game-note-mark-${key1}-p-focus-1`);
+    await expect(keptChip.locator("[data-kept]")).toHaveText("Kept");
+    const markTint = (chip: typeof keptChip) =>
+        chip
+            .locator("[data-kept]")
+            .evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(await markTint(keptChip)).not.toBe(await markTint(brokenChip));
 
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
@@ -1533,6 +1604,15 @@ test("Coach Training setup builds an editable starting plan suggestion and shows
     }
 
     await expect(page.getByTestId("training-setup-card")).toBeVisible();
+    // Without the personal Coach: the template comes first and one line leads to the AI settings.
+    await expect(page.getByTestId("training-setup-plan-with-coach")).toHaveCount(0);
+    await expect(page.getByTestId("training-setup-template")).toHaveText(
+        "Start from a simple template",
+    );
+    await expect(page.getByTestId("training-setup-coach-hint")).toContainText(
+        "A connected Coach can plan it with you.",
+    );
+    await expect(page.getByTestId("training-setup-coach-settings")).toHaveText("Open AI settings");
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
@@ -1543,12 +1623,14 @@ test("Coach Training setup builds an editable starting plan suggestion and shows
     });
 
     // Request a 5-hour starting plan suggestion, verify editor rows, edit goal, and save.
-    await page.getByTestId("training-setup-suggest").click();
+    await page.getByTestId("training-setup-template").click();
     await expect(page.getByTestId("training-setup-hours-input")).toHaveValue("5");
-    await page.getByTestId("training-setup-build-suggestion").click();
+    await page.getByTestId("training-setup-use-template").click();
 
     await expect(page.getByTestId("training-plan-dialog")).toBeVisible();
-    await expect(page.getByTestId("training-plan-suggestion-banner")).toContainText("5 h/week");
+    await expect(page.getByTestId("training-plan-suggestion-banner")).toHaveText(
+        "A simple template for 5 h/week. It knows nothing about you; change anything.",
+    );
     const areaRows = page.getByTestId("training-plan-area-row");
     await expect(areaRows).toHaveCount(4);
     await expect(areaRows.nth(0).getByTestId("training-plan-area-name")).toHaveValue(
@@ -2907,4 +2989,271 @@ test("Personal Coach scripted turn shows plan proposal card and opens Training p
     await assertAccessible();
 
     await expect(dialog).toHaveScreenshot("coach-training-proposal-editor.png");
+});
+
+function focusTogglePrinciple(inFocus: boolean) {
+    return {
+        id: "p-toggle-1",
+        kind: "principle",
+        writer: "user",
+        title: "Take decisions quicker.",
+        body: "Decide within the time you planned for the move.",
+        group: null,
+        source: null,
+        inFocus,
+        archived: false,
+        positionFen: null,
+        orientation: null,
+        lineSan: [],
+        createdAt: 1700000000000,
+        updatedAt: inFocus ? 1700000002000 : 1700000001000,
+    };
+}
+
+test("Coach Notebook principle card keeps its box and contents in place when focus is toggled", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}, testInfo) => {
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+    const other = { ...focusTogglePrinciple(false), id: "p-other-1", title: "Check forcing moves" };
+    const entries = [focusTogglePrinciple(true), other];
+
+    await mockScenario({
+        commands: {
+            notebook_list_entries: {
+                result: {
+                    entries,
+                    total: entries.length,
+                    counts: { principles: 2, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+                    focusCount: 1,
+                    groups: [],
+                    latestBackupDate: null,
+                },
+            },
+            notebook_principle_counts: {
+                result: [{ principleId: "p-toggle-1", kept: 2, rated: 3 }],
+            },
+            // Held, so the busy state between click and answer is measured too.
+            notebook_set_principle_focus: {
+                hold: true,
+                results: [focusTogglePrinciple(false), focusTogglePrinciple(true)],
+            },
+        },
+    });
+
+    await page.goto("/coach?section=notebook");
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    const card = page.getByTestId("notebook-entry-card-p-toggle-1");
+    const badge = page.getByTestId("notebook-focus-badge-p-toggle-1");
+    const toggle = page.getByTestId("notebook-focus-p-toggle-1");
+    await expect(badge).toBeVisible();
+    await expect(page.getByTestId("notebook-principle-count-p-toggle-1")).toBeVisible();
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+
+    // The card's box and the box of every element inside it, to a hundredth of a pixel. While the
+    // toggle is busy its icon is a spinner and the disabled actions sit in tooltip wrappers, so that
+    // state compares the parts both states share: the title, the badges, the kept count, the body
+    // and every action button.
+    const layout = (scope: "all" | "stable" = "all") =>
+        card.evaluate(
+            (element, selector) => {
+                const box = (node: Element) => {
+                    const r = node.getBoundingClientRect();
+                    return [r.x, r.y, r.width, r.height].map((n) => n.toFixed(2)).join(",");
+                };
+                return {
+                    card: box(element),
+                    parts: [...element.querySelectorAll(selector)].map(box),
+                };
+            },
+            scope === "all" ? "*" : "h4, p, button, [data-testid]",
+        );
+    const stableInFocus = await layout("stable");
+    const inFocus = await layout();
+
+    if (["coach-page", "coach-page-dark", "coach-page-dim"].includes(testInfo.project.name)) {
+        await assertAccessible();
+        await expect(card).toHaveScreenshot("coach-notebook-principle-in-focus.png");
+    }
+
+    const release = () =>
+        page.evaluate(() =>
+            (
+                window as unknown as { __E2E_TAURI__: { release(command: string): boolean } }
+            ).__E2E_TAURI__.release("notebook_set_principle_focus"),
+        );
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-busy", "true");
+    expect(await layout("stable")).toEqual(stableInFocus);
+    expect(await release()).toBe(true);
+    await expect(badge).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    const outOfFocus = await layout();
+    expect(outOfFocus).toEqual(inFocus);
+    // The kept count stays: it belongs to the principle, not to the focus.
+    await expect(page.getByTestId("notebook-principle-count-p-toggle-1")).toBeVisible();
+
+    if (["coach-page", "coach-page-dark", "coach-page-dim"].includes(testInfo.project.name)) {
+        await expect(card).toHaveScreenshot("coach-notebook-principle-out-of-focus.png");
+    }
+
+    await toggle.click();
+    expect(await release()).toBe(true);
+    await expect(badge).toBeVisible();
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    expect(await layout()).toEqual(inFocus);
+});
+
+test("Coach Notebook entry dialog suggests existing groups in the app's own list and takes a new one", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "coach-page" && testInfo.project.name !== "coach-page-dark",
+        "The Group suggestions are pinned in the desktop light and dark projects",
+    );
+    await mockScenario({
+        commands: {
+            notebook_list_entries: {
+                result: {
+                    entries: [focusTogglePrinciple(false)],
+                    total: 1,
+                    counts: { principles: 1, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0 },
+                    focusCount: 0,
+                    groups: ["Calculation", "Endgame", "Opening habits"],
+                    latestBackupDate: null,
+                },
+            },
+        },
+    });
+    await page.goto("/coach?section=notebook");
+    await page.getByTestId("notebook-new-button").click();
+    const dialog = page.getByTestId("notebook-entry-dialog");
+    await expect(dialog).toBeVisible();
+
+    const group = dialog.getByTestId("notebook-dialog-group");
+    expect(await group.getAttribute("list")).toBeNull();
+    expect(await dialog.locator("datalist").count()).toBe(0);
+    await group.click();
+    const listbox = page.getByRole("listbox");
+    await expect(listbox.getByRole("option")).toHaveText([
+        "Calculation",
+        "Endgame",
+        "Opening habits",
+    ]);
+    await group.fill("end");
+    await expect(listbox.getByRole("option")).toHaveText(["Endgame"]);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-notebook-group-suggestions.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    await listbox.getByRole("option", { name: "Endgame" }).click();
+    await expect(group).toHaveValue("Endgame");
+
+    // A new group name is typed freely.
+    await group.fill("Time management");
+    await page.keyboard.press("Escape");
+    await expect(group).toHaveValue("Time management");
+});
+
+test("Coach Training setup card offers Plan it with the Coach first while the personal Coach is on", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await page.addInitScript(
+        ({ isDim }) => {
+            if (isDim) {
+                localStorage.setItem("mantine-color-scheme-value", "dark");
+                localStorage.setItem("theme-variant", JSON.stringify("dim"));
+            }
+            localStorage.setItem("personal-coach-notice-accepted", JSON.stringify(["conn-1"]));
+            localStorage.setItem(
+                "coach-selection",
+                JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+            );
+        },
+        { isDim: testInfo.project.name === "coach-page-dim" },
+    );
+
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: false } },
+            // Held, so the running turn is observed before it ends.
+            personal_turn: {
+                result: {
+                    type: "completed",
+                    text: "Gladly. What would you like to reach in the next three months?",
+                },
+                hold: true,
+            },
+        },
+    });
+
+    await page.goto("/coach?section=training");
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    const setupCard = page.getByTestId("training-setup-card");
+    await expect(setupCard).toBeVisible();
+    await expect(setupCard.getByRole("button")).toHaveText([
+        "Plan it with the Coach",
+        "Start from a simple template",
+        "I have a plan",
+        "Not now",
+    ]);
+    await expect(page.getByTestId("training-setup-coach-hint")).toHaveCount(0);
+
+    if (["coach-page", "coach-page-dark", "coach-page-dim"].includes(testInfo.project.name)) {
+        await page.mouse.move(10, 10);
+        await waitForTransitionsSettled(page);
+        await assertNoHorizontalOverflow();
+        await assertAccessible();
+        await expect(setupCard).toHaveScreenshot("coach-training-setup-with-coach.png", {
+            stylePath: coachCardScreenshot,
+        });
+    }
+
+    // The Coach opens where it is and gets the starting question through its own send.
+    await page.getByTestId("training-setup-plan-with-coach").click();
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute("data-mode", "coach");
+    await expect(panel).toContainText("Help me build a training plan.");
+    // While the turn runs, the button cannot send a second question.
+    await expect(page.getByTestId("training-setup-plan-with-coach")).toBeDisabled();
+    await expect
+        .poll(() =>
+            page.evaluate(() =>
+                (
+                    window as unknown as { __E2E_TAURI__: { release(command: string): boolean } }
+                ).__E2E_TAURI__.release("personal_turn"),
+            ),
+        )
+        .toBe(true);
+    await expect(panel).toContainText(
+        "Gladly. What would you like to reach in the next three months?",
+    );
+    await expect(page.getByTestId("training-setup-plan-with-coach")).toBeEnabled();
 });

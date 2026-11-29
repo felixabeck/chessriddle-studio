@@ -718,6 +718,30 @@ describe("GameNoteDialog", () => {
     await clickSegment("p-focus-2", "kept");
     await clickSegment("p-focus-3", "broken");
 
+    // The rating carries its meaning once chosen: Kept and Broken style the control by value.
+    const ratingOf = (principleId: string) =>
+      document
+        .querySelector(`[data-testid="game-note-principle-control-${principleId}"]`)!
+        .getAttribute("data-rating");
+    expect(ratingOf("p-focus-1")).toBe("none");
+    expect(ratingOf("p-focus-2")).toBe("kept");
+    expect(ratingOf("p-focus-3")).toBe("broken");
+
+    // Conclusion, Principles in focus and Takeaways are headings of one level, and the conclusion
+    // field is named by its heading.
+    const dialog = document.querySelector('[data-testid="game-note-dialog"]')!;
+    expect(Array.from(dialog.querySelectorAll("h3")).map((h) => h.textContent)).toEqual([
+      "Coach.Notebook.GameNote.ConclusionLabel",
+      "Coach.Notebook.GameNote.PrinciplesLabel",
+      "Coach.Notebook.GameNote.TakeawaysLabel",
+    ]);
+    const conclusionHeading = dialog.querySelector("h3")!;
+    expect(
+      document
+        .querySelector('[data-testid="game-note-conclusion"]')!
+        .getAttribute("aria-labelledby"),
+    ).toBe(conclusionHeading.id);
+
     // Save and assert exact payload
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!.click();

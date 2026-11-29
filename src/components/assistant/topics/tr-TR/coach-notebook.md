@@ -2,13 +2,13 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: 854d6bd700002f58
+source: 6194002635c803b0
 ---
 
 Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
 
 Defterde sayaçlı dört sekme vardır:
-- {{label:Coach.Notebook.Tab.Principles}}: uygulamak istediğiniz kurallar ve alışkanlıklar. {{label:Coach.Notebook.Focus.Heading}} altında en üstte görünmeleri için en fazla beş ilkeyi odağa alın. Studio yaklaşık üç ilke önerir; bir ilkeyi arşivlemek onu odaktan çıkarır. Odaktaki ilkeler, kendilerini puanlayan en yeni on oyun notu üzerinden «değerlendirilen M oyunun N tanesinde uyuldu» bilgisini gösterir.
+- {{label:Coach.Notebook.Tab.Principles}}: uygulamak istediğiniz kurallar ve alışkanlıklar. Hedef düğmesiyle en fazla beş ilkeyi odağa alın: odaktaki bir ilkenin kartında dolu bir hedef ve {{label:Coach.Notebook.Badge.InFocus}} görünür, kart da yerinde kalır. Liste yüklendiğinde odaktaki ilkeler önce gelir. Studio yaklaşık üç ilke önerir; bir ilkeyi arşivlemek onu odaktan çıkarır. Bir ilke, kendisini puanlayan en yeni on oyun notu üzerinden «değerlendirilen M oyunun N tanesinde uyuldu» bilgisini gösterir.
 - {{label:Coach.Notebook.Tab.Lessons}}: isteğe bağlı bir hamle dizisi ve notlar içeren kilit konumlar. Bu konumu ve devam yolunu yeni bir analiz sekmesinde açmak için ders kartındaki {{label:Coach.Notebook.Action.OpenInAnalysis}} düğmesine tıklayın.
 - {{label:Coach.Notebook.Tab.Notes}}: serbest çalışma notları, değerlendirmeler ve hatırlatmalar.
 - {{label:Coach.Notebook.Tab.GameNotes}}: oyunlarınıza dair sonuçlar, hamle çıkarımları, ilke puanlamaları ve hata dökümü.

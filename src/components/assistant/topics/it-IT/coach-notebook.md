@@ -2,13 +2,13 @@
 id: coach-notebook
 title: Coach: il tuo taccuino
 summary: Conserva i tuoi principi scacchistici, le lezioni con posizione, gli appunti di studio e le note di partita con il conteggio degli errori in Studio, con backup giornalieri ed esportazione in Markdown.
-source: 854d6bd700002f58
+source: 6194002635c803b0
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) per tenere in un solo posto i tuoi principi scacchistici, le lezioni su posizione, gli appunti di studio e le note di partita. Il taccuino parte vuoto, resta su questo computer e funziona senza alcuna connessione AI.
 
 Il taccuino ha quattro schede con contatori:
-- {{label:Coach.Notebook.Tab.Principles}}: regole e abitudini con cui vuoi giocare. Metti in evidenza fino a cinque principi per mostrarli per primi sotto {{label:Coach.Notebook.Focus.Heading}}. Studio ne consiglia circa tre; archiviare un principio lo toglie dall'evidenza. I principi in evidenza mostrano «rispettato in N di M partite valutate» sulle dieci note di partita più recenti che li valutano.
+- {{label:Coach.Notebook.Tab.Principles}}: regole e abitudini con cui vuoi giocare. Metti in evidenza fino a cinque principi con il pulsante del bersaglio: un principio in evidenza mostra sulla sua scheda un bersaglio pieno e {{label:Coach.Notebook.Badge.InFocus}}, e la scheda resta al suo posto. Al caricamento dell'elenco i principi in evidenza vengono per primi. Studio ne consiglia circa tre; archiviare un principio lo toglie dall'evidenza. Un principio mostra «rispettato in N di M partite valutate» sulle dieci note di partita più recenti che lo valutano.
 - {{label:Coach.Notebook.Tab.Lessons}}: posizioni chiave con una sequenza di mosse facoltativa e note. Fai clic su {{label:Coach.Notebook.Action.OpenInAnalysis}} su una scheda lezione per aprire quella posizione e la sua linea in una nuova scheda di analisi.
 - {{label:Coach.Notebook.Tab.Notes}}: appunti liberi di studio, riflessioni e promemoria.
 - {{label:Coach.Notebook.Tab.GameNotes}}: conclusioni, spunti sulle singole mosse, valutazioni dei principi e conteggio degli errori delle tue partite.

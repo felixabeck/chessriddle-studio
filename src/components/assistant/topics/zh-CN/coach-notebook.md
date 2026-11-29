@@ -2,13 +2,13 @@
 id: coach-notebook
 title: 教练：你的笔记本
 summary: 在 Studio 中记录你自己的国际象棋原则、局面课程、学习笔记和带有错误统计的对局笔记，支持每日自动备份与 Markdown 导出。
-source: 854d6bd700002f58
+source: 6194002635c803b0
 ---
 
 打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可集中记录你自己的国际象棋原则、局面课程、学习笔记和对局笔记。笔记本初始为空，所有内容都保留在这台电脑上，无需 AI 连接即可使用。
 
 笔记本有四个带计数的标签页：
-- {{label:Coach.Notebook.Tab.Principles}}：你在对局中希望遵循的规则与习惯。最多可将五条原则设为重点，使它们显示在 {{label:Coach.Notebook.Focus.Heading}} 最上方。Studio 建议保留约三条；归档原则会将其移出重点。重点原则会按最新十条对其评分的对局笔记，显示“在 M 局已评分对局中做到 N 局”。
+- {{label:Coach.Notebook.Tab.Principles}}：你在对局中希望遵循的规则与习惯。用靶心按钮最多可将五条原则设为重点：重点原则的卡片上会显示实心靶心和 {{label:Coach.Notebook.Badge.InFocus}}，卡片保持原位。加载列表时，重点原则排在前面。Studio 建议保留约三条；归档原则会将其移出重点。原则会按最新十条对其评分的对局笔记，显示“在 M 局已评分对局中做到 N 局”。
 - {{label:Coach.Notebook.Tab.Lessons}}：带有可选着法序列和笔记的关键局面。点击课程卡片上的 {{label:Coach.Notebook.Action.OpenInAnalysis}}，即可在新的分析标签页中打开该局面及其着法线。
 - {{label:Coach.Notebook.Tab.Notes}}：自由形式的学习笔记、复盘感想与提醒。
 - {{label:Coach.Notebook.Tab.GameNotes}}：对局总结、单步心得、原则评分以及对局的错误统计表。
