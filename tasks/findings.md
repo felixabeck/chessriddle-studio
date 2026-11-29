@@ -30751,7 +30751,7 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 
 ### board-arrange drag-preview screenshot differs by 1748 px on CI after passing on the two runs before
 
-* **ID:** f-20261128-13 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261128-13 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** acc52c5e-335e-4a1b-aee3-47959960ef97
 
 * **Impact class:** tooling
@@ -30760,6 +30760,10 @@ Filed from the player-card cleanup build (2026-11-28). Related: f-20261110-02 (G
 * **Defect:** Test run 46140176479 on `aa572792b` failed e2e only in `board-arrange: drag Database below board and reload, move notation beside tabs, return by button` — "1748 pixels (ratio 0.01 of all image pixels) are different", screenshot stable across two captures. The same test passed on runs 46137791487 (`35659adec`) and 46139578453 (`35b0a08ae`). `35b0a08ae..aa572792b` touches only `e2e/workspace-tabs.spec.ts`, a `#[tokio::test]` in `src-tauri/src/fs.rs` and `tasks/findings.md`, none of which reach this spec, so the drag preview renders non-deterministically mid-drag (pointer position or preview transition at the moment of capture is the first suspect). Related: f-20261127-16 / f-20261127-18 re-recorded this same snapshot for a real 10936 px change; this diff is smaller and appears without a code change.
 * **Proof:** `gh api repos/felixabeck/chessriddle-studio/actions/jobs/140964160941/logs | grep -A40 'board-arrange'`; rerun the spec several times in the container (`node scripts/run-e2e-container.mjs --repeat-each=10 e2e/board-arrange.spec.ts:242`) to reproduce.
 * **CI run:** 46140176479
+* **Handled (2026-11-29, drain 13e9087f):** CI run 46140176479's diff image (`board-arrange-drag-preview-diff.png` from the `frontend-browser-audit` artifact) shows the only differing pixels are the Info tab panel's Mantine hover-scrollbar thumb at the right edge of the tabs area: visible in the baseline, hidden in the CI capture. The drag starts with a press on the Database tab over that panel, so the hover scrollbar fades on `scrollHideDelay` while the capture runs. Its timing decides the image. This is the defect class of f-20261121-03, whose fix is the `scrollbarFreeScreenshot` stylePath in `e2e/fixtures.ts`. The capture now uses that stylePath, and the baseline was re-recorded in the container. Only the thumb disappeared. The spec repeated 10/10 green in the container (`--repeat-each=10 --project=board-arrange --grep "drag Database below board"`). The other three screenshots in the spec are taken without a pointer pass over a scroll area and were left alone.
+* **Commit:** f8bca27e8 (the re-record also picked up the active-tab label colour from c81535d99, which had stayed under the pixel threshold).
+* **Rejected:** waiting for the scrollbar to hide before capture — f-20261121-03 measured that the hover scrollbar unmounts and remounts during overflow re-measurement, so no DOM state proves it is hidden for good.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"84c4e62faf049ee05d16a3aff32d3eb42c124e60163a4209a268bad11260eda0","header_sha256":"c68d17068c6078d82544035402cf24d852e337dc5b87900d5af1706cfeedb38f","header_status":"handled","input_sha256":"b88e42361aa5a73f7ea359dc9460c40662cbd44808a1a37583884acb5f9c4ed8","kind":"mutation-receipt","operation":"d03e8f6a14eeffa2152ebefb101be8c448a14c997c8a92639d0b6e75dc8733c5","options":{"section":null},"request_id_sha256":null,"results":["f-20261128-13"],"target":"f-20261128-13","v":1} -->
 
 ---
 
