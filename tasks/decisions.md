@@ -16165,3 +16165,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** It continues the tally Felix keeps by hand (MANDATE 3, 4) and stays separate from the engine's view. Reversal path: show the computed kinds beside it on the same page.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"78c9228cd7d83130997244ece55813e5131960cd4f44e6988406a59a5ae64843","input_sha256":"891f4b7a5715c0a985e0bb8ed3dbfcba3d05604bbbf5068ec97a51677176dee4","kind":"mutation-receipt","operation":"ec92d1ef3b4d31d1b6c90dccbd967f36f54c5b2d44e1292e153da9d3845dfb8d","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-08"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-09 — Is a Coach game note carried over when the game's moves change?
+
+* **Question:** Coach step 2b (D8): a corrected game has another analysis key. Should its earlier note follow it?
+* **Governs:** -
+* **Chosen:** No. A game whose moves change starts without a note; the earlier note stays in the Game notes tab with everything in it.
+* **Rejected:** Matching an old note to the changed game by names, dates or positions.
+* **Reason:** Such matching needs guesses about names, unknown dates and repeated positions; keeping the note intact is the safe answer. Reversal path: a manual "move this note to the open game" action.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"adb612a9182a996b27994e1a170fa74f134aa4dea25da88ddffa80bbc7cafe6a","input_sha256":"218616aef00c7752efc1287de0195a9e0a62ec601fe33500fecc6cf0eb710b51","kind":"mutation-receipt","operation":"1cebf5f5530d551376ba4326b1ba498d5529e0fea5dd3e00f4e39dba711a8a60","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-09"],"target":"decisions-ledger","v":1} -->
