@@ -39,6 +39,13 @@ export const tableViewAtom = atomWithStorage<boolean>(
     createPreferenceStorage(false),
 );
 
+/** Recorded clock times after each move in the notation (View menu); on unless switched off. */
+export const showClockTimesAtom = atomWithStorage<boolean>(
+    "notation-clock-times",
+    true,
+    createPreferenceStorage(true),
+);
+
 export const fontSizeAtom = atomWithStorage(
     "font-size",
     FONT_SCALE_DEFAULT,

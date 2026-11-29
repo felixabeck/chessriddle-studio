@@ -1,8 +1,8 @@
 import { WorkspaceTabScope, EphemeralTabScope } from "@/state/tabScope";
 import { parseUci } from "chessops";
-import { act, useContext } from "react";
+import { act, useContext, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useStore } from "zustand";
 import type { SwitchFileChapter } from "@/components/boards/FileChapterSwitch";
 import { removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
@@ -31,6 +31,14 @@ const { currentTabAtom, moveCell, tab, playFromHere, setGameNoteRequest, mocks }
       countPgnGames: vi.fn(),
       readGames: vi.fn(),
       lexPgn: vi.fn(),
+      clockTimes: {
+        value: true,
+        listeners: new Set<() => void>(),
+        set(next: boolean) {
+          this.value = next;
+          for (const listener of this.listeners) listener();
+        },
+      },
     },
   }),
 );
@@ -44,11 +52,23 @@ vi.mock("@/state/atoms", async () => {
     showCommentsFamily: Object.assign((id: string) => `comments:${id}`, { remove: () => {} }),
     gameNoteRequestFamily: Object.assign((id: string) => `gameNote:${id}`, { remove: () => {} }),
     moveNotationTypeAtom: "type",
+    showClockTimesAtom: "clock-times",
   };
 });
 vi.mock("jotai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("jotai")>()),
-  useAtomValue: () => mocks.tabs ?? [tab],
+  // The clock-times switch is a subscribed store, like the real atom, so a change re-renders a
+  // memoised cell whose props did not change.
+  useAtomValue: (atom: unknown) => {
+    const clockTimes = useSyncExternalStore(
+      (listener) => {
+        mocks.clockTimes.listeners.add(listener);
+        return () => mocks.clockTimes.listeners.delete(listener);
+      },
+      () => mocks.clockTimes.value,
+    );
+    return atom === "clock-times" ? clockTimes : (mocks.tabs ?? [tab]);
+  },
   useSetAtom: (atom: unknown) =>
     typeof atom === "string" && atom.startsWith("gameNote:") ? setGameNoteRequest : vi.fn(),
   useAtom: () => [true],
@@ -212,6 +232,7 @@ beforeEach(() => {
   setGameNoteRequest.mockReset();
   mocks.tabs = null;
   mocks.switchChapter = null;
+  mocks.clockTimes.value = true;
   mocks.countPgnGames.mockReset();
   mocks.readGames.mockReset();
   mocks.lexPgn.mockReset().mockImplementation(async (pgn: string) => lex(pgn));
@@ -2033,4 +2054,106 @@ test("G4 move context menu offers Add takeaway only on mainline moves of an anal
     expect(menuLabels()).not.toContain("Coach.Notebook.GameNote.AddTakeaway");
     await openMenuOn("Bd7");
   }
+});
+
+describe("recorded clock times", () => {
+  async function renderClockCell(options: {
+    clock?: number;
+    tableLayout?: boolean;
+    scoreText?: string;
+  }) {
+    moveCell.useReal = true;
+    const tree = defaultTree();
+    const node = createNode({
+      fen: "after-e4 b - - 0 1",
+      move: parseUci("e2e4")!,
+      san: "e4",
+      halfMoves: 1,
+    });
+    if (options.clock !== undefined) node.clock = options.clock;
+    tree.root.children = [node];
+    const store = createTreeStore();
+    store.setState({ root: tree.root });
+    const nodeIndex = createNotationNodeIndex(tree.root);
+    const annotations: [] = [];
+    const render = () =>
+      act(async () =>
+        root.render(
+          <TreeStateContext.Provider value={store}>
+            <WorkspaceTabScope tabId="tab">
+              <CompleteMoveCell
+                node={node}
+                nodeIndex={nodeIndex}
+                root={tree.root}
+                halfMoves={1}
+                move="e4"
+                fen={node.fen}
+                comment=""
+                annotations={annotations}
+                showComments={false}
+                isStart={false}
+                isCurrentVariation={false}
+                tableLayout={options.tableLayout}
+                scoreText={options.scoreText}
+              />
+            </WorkspaceTabScope>
+          </TreeStateContext.Provider>,
+        ),
+      );
+    await render();
+    return render;
+  }
+
+  const clockTime = () => host.querySelector<HTMLElement>("[data-notation-clock]");
+  const moveButton = () => {
+    const button = [...host.querySelectorAll("button")].find((el) =>
+      el.textContent?.includes("e4"),
+    );
+    if (!button) throw new Error("move button not rendered");
+    return button;
+  };
+
+  test("shows a recorded clock after the move, outside the move button", async () => {
+    await renderClockCell({ clock: 5340 });
+    expect(clockTime()?.textContent).toBe("1:29:00");
+    expect(clockTime()?.getAttribute("aria-label")).toBe("Notation.ClockTime: 1:29:00");
+    expect(moveButton().contains(clockTime())).toBe(false);
+    expect(moveButton().textContent).toBe("e4");
+  });
+
+  test("keeps the clock outside the button in table layout, beside the score", async () => {
+    await renderClockCell({ clock: 5340, tableLayout: true, scoreText: "+0.3" });
+    expect(clockTime()?.textContent).toBe("1:29:00");
+    expect(moveButton().contains(clockTime())).toBe(false);
+    expect(moveButton().textContent).toContain("+0.3");
+    expect(clockTime()?.parentElement).toBe(moveButton().parentElement);
+    expect(clockTime()?.parentElement?.style.display).toBe("flex");
+  });
+
+  test("shows a recorded flag fall (0 seconds) like the board clock", async () => {
+    await renderClockCell({ clock: 0 });
+    expect(clockTime()?.textContent).toBe("00:00.0");
+  });
+
+  test("shows nothing for a move without a clock or with a corrupt one", async () => {
+    await renderClockCell({});
+    expect(clockTime()).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await renderClockCell({ clock: Number.NaN });
+    expect(clockTime()).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await renderClockCell({ clock: -5 });
+    expect(clockTime()).toBeNull();
+  });
+
+  test("follows the View-menu switch on a memoised cell with unchanged props", async () => {
+    const render = await renderClockCell({ clock: 5340 });
+    expect(clockTime()).not.toBeNull();
+    await act(async () => mocks.clockTimes.set(false));
+    await render();
+    // The memo comparator ignores the switch; the cell reads it itself and re-renders on change.
+    expect(clockTime()).toBeNull();
+  });
 });

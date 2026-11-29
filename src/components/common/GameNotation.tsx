@@ -22,6 +22,7 @@ import {
   Grid2x2,
   SlidersHorizontal,
   TableProperties,
+  Timer,
   Minus,
   Plus,
 } from "lucide-react";
@@ -57,6 +58,7 @@ import {
   showVariationsFamily,
   tabPreparationViewFamily,
   tableViewAtom,
+  showClockTimesAtom,
 } from "@/state/atoms";
 import { classifyTreeNodes, preparationViewForSource } from "@/utils/opponentPreparation";
 import { lastMoveSquares, positionFromFen } from "@/utils/chessops";
@@ -804,6 +806,7 @@ function NotationHeader({
   const [showVariations, setShowVariations] = useAtom(useTabAtom(showVariationsFamily));
   const [showDiagrams, setShowDiagrams] = useAtom(useTabAtom(showDiagramsFamily));
   const [tableView, setTableView] = useAtom(tableViewAtom);
+  const [showClockTimes, setShowClockTimes] = useAtom(showClockTimesAtom);
 
   return (
     <Stack gap={0}>
@@ -856,6 +859,15 @@ function NotationHeader({
                   onClick={() => setShowComments((value) => !value)}
                 >
                   {t("Notation.ShowComments")}
+                </Menu.Item>
+                <Menu.Item
+                  role="menuitemcheckbox"
+                  aria-checked={showClockTimes}
+                  leftSection={<Timer size="0.875rem" />}
+                  rightSection={showClockTimes ? <Check size="0.875rem" /> : null}
+                  onClick={() => setShowClockTimes((value) => !value)}
+                >
+                  {t("Notation.ShowClockTimes")}
                 </Menu.Item>
                 <Menu.Item
                   role="menuitemcheckbox"

@@ -38,6 +38,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A recorded clock time after its move, like the minutes written beside a move on a scoresheet. */
+.clockTime {
+  margin-left: 3px;
+  color: var(--mantine-color-dimmed);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 /* Named variation scale: variation SAN/comment size = scale x main-line size. */
 .variationBlock {
   --notation-scale: 0.9;

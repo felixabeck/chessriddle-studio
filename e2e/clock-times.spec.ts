@@ -8,6 +8,7 @@ import {
     gameOpeningFixture,
     type MockScenario,
     pgnFileCommands,
+    preserveStorageForReload,
     scrollbarFreeScreenshot,
     selectFilesTreeRow,
     test,
@@ -184,6 +185,60 @@ test("Annotate clock entry shows board clocks without a tag and Info preset upda
     await expect(topRight).toHaveScreenshot("clock-times-info-custom.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("recorded clock times show after their moves in the notation until switched off in View", async ({
+    page,
+    mockScenario,
+}) => {
+    await openClockGame(page, mockScenario);
+
+    const notation = page.locator("#bottomRight");
+    await page.getByRole("tab", { name: "Annotate", exact: true }).click();
+    await notation.getByRole("button", { name: "e4", exact: true }).click();
+    await page.getByLabel("Clock", { exact: true }).click();
+    await page.keyboard.type("86");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("85");
+    await page.keyboard.press("Enter");
+
+    // Each recorded time follows its move, outside the move's button.
+    const times = notation.locator("[data-notation-clock]");
+    await expect(times).toHaveText(["1:26:00", "1:25:00"]);
+    await expect(notation.getByRole("button", { name: "e4", exact: true })).toBeVisible();
+    await expect(notation.getByLabel("Clock time: 1:26:00", { exact: true })).toBeVisible();
+
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(notation).toHaveScreenshot("clock-times-notation.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    const viewOptions = notation.getByRole("button", { name: "View options", exact: true });
+    const clockItem = page.getByRole("menuitem", { name: "Show clock times", exact: true });
+    await viewOptions.click();
+    await expect(clockItem).toHaveAttribute("aria-checked", "true");
+    await clockItem.click();
+    await expect(clockItem).toHaveAttribute("aria-checked", "false");
+    await expect(times).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // The switch is a preference: it stays off after a restart.
+    await preserveStorageForReload(page);
+    await expect(page).toHaveURL("/");
+    await page
+        .locator("#bottomRight")
+        .getByRole("button", { name: "View options", exact: true })
+        .click();
+    await expect(clockItem).toHaveAttribute("aria-checked", "false");
+    await page.keyboard.press("Escape");
+    // The restored game still has its clocks; they stay hidden until switched back on.
+    await expect(notation.getByRole("button", { name: "e4", exact: true })).toBeVisible();
+    await expect(times).toHaveCount(0);
+    await notation.getByRole("button", { name: "View options", exact: true }).click();
+    await clockItem.click();
+    await expect(times).toHaveText(["1:26:00", "1:25:00"]);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 

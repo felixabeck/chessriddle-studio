@@ -24,6 +24,7 @@ const atoms = vi.hoisted(() => ({
   opponentPreparation: Symbol("opponent-preparation"),
   preparationView: Symbol("preparation-view"),
   table: Symbol("table"),
+  clockTimes: Symbol("clock-times"),
   keyMap: Symbol("key-map"),
 }));
 const prepState = vi.hoisted(() => {
@@ -61,7 +62,7 @@ const notationSettings = vi.hoisted(() => {
     for (const listener of listeners) listener();
   };
   const apply = (
-    key: "showComments" | "showVariations" | "showDiagrams" | "tableView",
+    key: "showComments" | "showVariations" | "showDiagrams" | "tableView" | "clockTimes",
     updater: boolean | ((prev: boolean) => boolean),
   ) => {
     state[key] = typeof updater === "function" ? updater(state[key]) : updater;
@@ -72,6 +73,7 @@ const notationSettings = vi.hoisted(() => {
     showVariations: true,
     showDiagrams: true,
     tableView: false,
+    clockTimes: true,
     invisible: false,
     realMenu: false,
     subscribe: (listener: () => void) => {
@@ -92,6 +94,9 @@ const notationSettings = vi.hoisted(() => {
     setTableView: vi.fn((updater: boolean | ((prev: boolean) => boolean)) =>
       apply("tableView", updater),
     ),
+    setClockTimes: vi.fn((updater: boolean | ((prev: boolean) => boolean)) =>
+      apply("clockTimes", updater),
+    ),
   };
   return state;
 });
@@ -105,6 +110,7 @@ vi.mock("@/state/atoms", () => ({
   opponentPreparationAtom: atoms.opponentPreparation,
   tabPreparationViewFamily: () => atoms.preparationView,
   tableViewAtom: atoms.table,
+  showClockTimesAtom: atoms.clockTimes,
 }));
 vi.mock("@/state/keybinds", () => ({ keyMapAtom: atoms.keyMap }));
 vi.mock("jotai", async () => {
@@ -128,7 +134,12 @@ vi.mock("jotai", async () => {
         notationSettings.subscribe,
         () => notationSettings.showDiagrams,
       );
+      const clockTimes = useSyncExternalStore(
+        notationSettings.subscribe,
+        () => notationSettings.clockTimes,
+      );
       if (atom === atoms.table) return [tableView, notationSettings.setTableView];
+      if (atom === atoms.clockTimes) return [clockTimes, notationSettings.setClockTimes];
       if (atom === atoms.comments) return [showComments, notationSettings.setShowComments];
       if (atom === atoms.variations) return [showVariations, notationSettings.setShowVariations];
       if (atom === atoms.diagrams) return [showDiagrams, notationSettings.setShowDiagrams];
@@ -166,6 +177,7 @@ vi.mock("lucide-react", async (importOriginal) => {
     ListOrdered: Icon,
     SlidersHorizontal: Icon,
     TableProperties: Icon,
+    Timer: Icon,
     Minus: Icon,
     Plus: Icon,
   };
@@ -355,12 +367,14 @@ beforeEach(() => {
   notationSettings.showVariations = true;
   notationSettings.showDiagrams = true;
   notationSettings.tableView = false;
+  notationSettings.clockTimes = true;
   notationSettings.invisible = false;
   notationSettings.realMenu = false;
   notationSettings.setShowComments.mockClear();
   notationSettings.setShowVariations.mockClear();
   notationSettings.setShowDiagrams.mockClear();
   notationSettings.setTableView.mockClear();
+  notationSettings.setClockTimes.mockClear();
   prepState.preparation = null;
   prepState.view = null;
   prepState.setView.mockClear();
@@ -2631,6 +2645,11 @@ describe("notation header frame and View menu", () => {
       await act(async () => findItem("Notation.TableView")!.click());
       expect(notationSettings.setTableView).toHaveBeenCalledOnce();
       expect(findItem("Notation.TableView")!.getAttribute("aria-checked")).toBe("true");
+
+      expect(findItem("Notation.ShowClockTimes")!.getAttribute("aria-checked")).toBe("true");
+      await act(async () => findItem("Notation.ShowClockTimes")!.click());
+      expect(notationSettings.setClockTimes).toHaveBeenCalledOnce();
+      expect(findItem("Notation.ShowClockTimes")!.getAttribute("aria-checked")).toBe("false");
     } finally {
       notationSettings.realMenu = false;
     }

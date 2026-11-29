@@ -12,7 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import equal from "fast-deep-equal";
-import { useSetAtom } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import {
   createContext,
   memo,
@@ -27,7 +27,8 @@ import { useFileChapterSwitch } from "@/components/boards/FileChapterSwitch";
 import { usePlayFromHere } from "@/components/boards/usePlayFromHere";
 import Comment from "@/components/common/Comment";
 import IconAction from "@/components/common/IconAction";
-import { canAddTakeawayForMove, gameNoteRequestFamily } from "@/state/atoms";
+import { formatClock } from "@/components/boards/Clock";
+import { canAddTakeawayForMove, gameNoteRequestFamily, showClockTimesAtom } from "@/state/atoms";
 import { useFileFreshness } from "@/state/fileFreshness";
 import {
   getFileChapterOccurrences,
@@ -162,6 +163,8 @@ function CompleteMoveCell({
     );
   }, [boardState, boardStateMap, fileIndex, openChapter, path, root]);
   const [open, setOpen] = useState(false);
+  const { t } = useTranslation();
+  const showClockTimes = useAtomValue(showClockTimesAtom);
 
   const isWhite = halfMoves % 2 === 1;
   const hasNumber = !tableLayout && halfMoves > 0 && (first || isWhite);
@@ -181,6 +184,19 @@ function CompleteMoveCell({
     ) : undefined;
 
   const hasReviewMark = reviewMark ?? node.reviewMark === true;
+  const clockTime = move && showClockTimes ? recordedClockText(node.clock) : undefined;
+  // Outside the move button: neither its accessible name nor its click target.
+  const clockElement =
+    clockTime !== undefined ? (
+      <span
+        className={classes.clockTime}
+        title={t("Notation.ClockTime")}
+        aria-label={`${t("Notation.ClockTime")}: ${clockTime}`}
+        data-notation-clock
+      >
+        {clockTime}
+      </span>
+    ) : null;
   const moveCell = move ? (
     <MoveCell
       move={move}
@@ -214,7 +230,9 @@ function CompleteMoveCell({
         component="span"
         data-notation-current={isCurrentVariation ? "true" : undefined}
         style={{
-          display: tableLayout ? "block" : "inline-block",
+          // Table layout keeps the clock time on the move button's row.
+          display: tableLayout ? "flex" : "inline-block",
+          alignItems: tableLayout ? "center" : undefined,
           marginLeft: hasNumber ? 6 : 0,
           fontSize: "80%",
           width: tableLayout ? "100%" : undefined,
@@ -258,6 +276,7 @@ function CompleteMoveCell({
         ) : (
           moveCell
         )}
+        {clockElement}
         {transpositionTarget && (
           <TranspositionAction
             target={transpositionTarget}
@@ -280,6 +299,13 @@ function CompleteMoveCell({
       )}
     </>
   );
+}
+
+/** A recorded clock (seconds) as the board shows it, or nothing for a missing or corrupt value. */
+function recordedClockText(clock: number | undefined): string | undefined {
+  return clock !== undefined && Number.isFinite(clock) && clock >= 0
+    ? formatClock(clock)
+    : undefined;
 }
 
 function TranspositionAction({
