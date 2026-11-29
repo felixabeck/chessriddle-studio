@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach und KI-Verbindungen
 summary: Verbinde einen KI-Anbieter oder ein lokales Modell, um den Coach auf dem Analysebrett und den Assistant zu nutzen.
-source: eac73d15e14729e1
+source: e3cd2c920609bcfa
 ---
 
 KI-Verbindungen versorgen sowohl den Coach (auf dem Analysebrett) als auch den Assistant. Verwalte deine Verbindungen unter [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -23,3 +23,11 @@ So nutzt du den Coach auf dem Analysebrett:
 - Der Coach benötigt eine lokale Schach-Engine, um seine Analysevarianten zu prüfen. Wähle unter [[setting:coach-engine]] ({{label:Settings.Coach.Engine}}), welche Engine er nutzt, oder installiere eine unter [[page:engines]] ({{label:SideBar.Engines}}).
 - Stelle Fragen zur aktuellen Stellung. Vor der ersten Nachricht an eine Verbindung zeigt Studio einen Hinweis mit allen gesendeten Daten (Stellung, PGN der aktuellen Partie, Engine-Analyse, Zugstatistiken der Referenzdatenbank falls gewählt sowie passende Repertoire-Varianten).
 - Zugfolgen in Antworten des Coach kannst du mit dem Mauszeiger überfahren oder anklicken, um sie auf einem Minibrett anzusehen, ohne die Partie zu verändern. Klicke neben einer Variante auf {{label:Coach.InsertLine}}, um sie als Variante einzufügen.
+
+So nutzt du deinen persönlichen Coach:
+- Dein persönlicher Coach kennt deinen Trainingsplan, dein Notizbuch, dein Trainingsprotokoll samt Rückblicken sowie deine überprüften Partien und spricht mit dir über dein Training, deine Partien und deine Fortschritte.
+- Schalte ihn pro KI-Verbindung mit {{label:PersonalCoach.TurnOn}} auf der Einführungskarte unter [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) oder im Modus {{label:PersonalCoach.Title}} der Seitenleiste ein. Schalte ihn pro Verbindung unter [[settings-category:coach]] ({{label:Settings.AI}}) → [[setting:coach-personal]] ({{label:Settings.Coach.PersonalCoach}}) wieder aus.
+- Vor dem Einschalten zeigt Studio einen Hinweis mit allem, was jede Frage an den Anbieter dieser Verbindung sendet: deine Frage und das aktuelle Gespräch; die Notizen des Coach; deinen Trainingsplan; deine Prinzipien im Fokus; dein Trainingsprotokoll und deine Rückblicke; Notizbucheinträge und Partienotizen, die der Coach nachschlägt; eine Zusammenfassung deiner überprüften Partien mit Daten, Ergebnissen und Namen der Gegner; sowie das, was die geöffnete Seite zeigt. Studio teilt dem Coach bei jeder Frage mit, was die geöffnete Seite zeigt.
+- Nach dem Einschalten öffnet {{label:Navigation.AskCoach}} in der Kopfzeile die Seitenleiste im Modus {{label:PersonalCoach.Title}} neben jeder Nicht-Analyse-Seite (ein Schalter oben wechselt zwischen {{label:PersonalCoach.Title}} und {{label:Assistant.Title}}), oder öffne [[page:coach]] ({{label:SideBar.Coach}}). Auf einem Analysebrett öffnet {{label:Navigation.AskCoach}} den Bereich {{label:Board.Tabs.Coach}} des Bretts, der zur Stellung antwortet.
+- Der Coach führt eigene Notizen in [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) unter {{label:Coach.Notebook.Tab.CoachNotes}}, markiert mit „{{label:Coach.Notebook.Badge.WrittenByCoach}}“. Klicke unter einer Antwort oder in {{label:Coach.Notebook.Tab.CoachNotes}} auf {{label:Coach.Notebook.Changes.Action.Undo}}, um eine Änderung rückgängig zu machen.
+- Trainingspläne schlägt er nur vor, sodass du sie mit {{label:PersonalCoach.Proposal.Review}} in [[page:coach-training]] ({{label:Coach.Section.Training}}) öffnest und selbst speicherst. Dein Gespräch bleibt nach dem Schließen des Fensters nicht erhalten.

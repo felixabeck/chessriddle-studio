@@ -37,6 +37,7 @@ const PAGE_TARGETS = [
     "page:new-tab",
     "page:library",
     "page:coach",
+    "page:personal-coach",
     "page:coach-notebook",
     "page:coach-training",
     "page:engines",

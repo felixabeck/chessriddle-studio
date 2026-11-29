@@ -24,7 +24,7 @@ It holds no bare collections; each concern is behind a type that owns its own cl
 | `credentials` | `Arc<CredentialManager>` | tokens, in the OS keyring — never in the renderer |
 | `coach` | `Arc<std::sync::OnceLock<coach::Coach>>` | AI Coach runtime state |
 | `review_cache` | `Arc<coach::ReviewCache>` | rebuildable SQLite cache (`coach/reviews.db3`) for own-game reviews |
-| `notebook` | `Arc<coach::NotebookStore>` | SQLite store (`coach/notebook.db3`, schema v3) for user principles, lessons, notes, game notes, mistake categories, training plan, materials, session notes, and reviews, with daily and pre-upgrade backups in `coach/backups/` |
+| `notebook` | `Arc<coach::NotebookStore>` | SQLite store (`coach/notebook.db3`, schema v4) for user principles, lessons, notes, Coach's notes (`coachNote`), change log (`CoachChanges`), game notes, mistake categories, training plan, materials, session notes, and reviews, with daily and pre-upgrade backups in `coach/backups/` |
 | `game_manager` | `Arc<GameManager>` | active games |
 | `progress_state` | `progress::ProgressStore` | background-task progress |
 | `puzzle_cache` | `Arc<tokio::sync::Mutex<PuzzleCache>>` | puzzle sets |
@@ -34,7 +34,7 @@ It holds no bare collections; each concern is behind a type that owns its own cl
 `sound::SoundServerPort` and `sound::SoundShutdownTx` are managed separately (`main.rs`),
 because the local sound server (Linux) may fail to bind and the app must still start.
 
-Modules: `chess` (engine analysis commands), `coach` (AI turns, Assistant, scoresheet reading, `sqlite_store`, `review_cache`, and `notebook`), `engine/{process,types,uci}` (UCI supervision),
+Modules: `chess` (engine analysis commands), `coach` (AI turns, Assistant, personal Coach (`personal`, `personal_briefing`, `personal_tools`), scoresheet reading, `sqlite_store`, `review_cache`, and `notebook`), `engine/{process,types,uci}` (UCI supervision),
 `db/{mod,search,repository,ops,encoding,search_index,models,schema,migrations}`, `game` (active game
 lifecycle), `pgn` + `lexer` (parsing and the offset index), `opening`, `puzzle`, `fs`, `oauth`,
 `credentials`, `lichess`, `chesscom`, `progress`, `sound`, `file_workspace`, and `infra/*`
@@ -66,6 +66,7 @@ Where the bindings are consumed:
 | Review cache & background review | `src/utils/coach/backgroundReviewer.ts`, `src/components/coach/CoachPage.tsx`, `src/components/panels/analysis/ReportPanel.tsx` | `reviewCacheReconcileSource`, `reviewCachePruneSources`, `reviewCacheGetAnalysis`, `reviewCachePutAnalysis`, `reviewCachePutGameSummary`, `reviewCacheReportInvalid`, `reviewCacheQueryReviewedWindow` (closed error codes via `src/platform/coach.ts`) |
 | Coach notebook | `src/components/coach/NotebookSection.tsx`, `src/components/coach/NotebookEntryDialog.tsx`, `src/components/coach/GameNoteDialog.tsx`, `src/components/coach/MistakeCategoriesDialog.tsx`, `src/components/coach/MistakeTallyCard.tsx`, `src/components/boards/SavePositionToNotebookModal.tsx`, `src/components/boards/GameNoteModal.tsx` | `notebookListEntries`, `notebookCreateEntry`, `notebookUpdateEntry`, `notebookSetEntryArchived`, `notebookSetPrincipleFocus`, `notebookDeleteEntry`, `notebookExportMarkdown`, `notebookDamagedStatus`, `notebookRestoreBackup`, `notebookStartEmpty`, `notebookListMistakeCategories`, `notebookCreateMistakeCategory`, `notebookRenameMistakeCategory`, `notebookReorderMistakeCategories`, `notebookDeleteMistakeCategory`, `notebookGetGameNote`, `notebookSaveGameNote`, `notebookDeleteGameNote`, `notebookListGameNotes`, `notebookMistakeTally`, `notebookPrincipleCounts` (closed error codes via `src/platform/coach.ts`) |
 | Coach training | `src/components/coach/CoachPage.tsx`, `src/components/coach/TrainingSection.tsx`, `src/components/coach/TrainingPlanDialog.tsx`, `src/components/coach/TrainingMaterialsView.tsx`, `src/components/coach/TrainingMaterialDialog.tsx`, `src/components/coach/TrainingThisWeekView.tsx`, `src/components/coach/TrainingSessionNoteDialog.tsx`, `src/components/coach/TrainingReviewsView.tsx`, `src/components/coach/TrainingReviewDialog.tsx` | `notebookGetTrainingPlan`, `notebookDismissTrainingSetup`, `notebookSaveTrainingPlan`, `notebookListMaterials`, `notebookCreateMaterial`, `notebookUpdateMaterial`, `notebookSetMaterialFinished`, `notebookDeleteMaterial`, `notebookListSessionNotes`, `notebookCreateSessionNote`, `notebookUpdateSessionNote`, `notebookDeleteSessionNote`, `notebookTrainingMinutesSummary`, `notebookTrainingReviewOfferFacts`, `notebookCreateTrainingReview`, `notebookSkipTrainingReview`, `notebookUpdateTrainingReview`, `notebookDeleteTrainingReview`, `notebookListTrainingReviews`, `notebookGetTrainingReview`, `notebookEarlierMonthlyRatings`, `notebookGameNoteFactsSummary` (closed error codes via `src/platform/coach.ts`) |
+| Personal Coach | `src/state/personalCoachTurns.ts`, `src/state/coachAvailability.ts`, `src/components/assistant/PersonalCoachPanel.tsx`, `src/components/assistant/PersonalCoachTurnListener.tsx`, `src/components/coach/CoachChangeLine.tsx`, `src/components/coach/NotebookSection.tsx` | `personalTurn`, `coachConnectionHandles`, `notebookListCoachChanges`, `notebookUndoCoachChange`; `personalTurnEvent` (closed error codes via `src/platform/coach.ts`) |
 | Progress | `src/hooks/useProgress.ts`, `src/components/home/AccountCard.tsx` | `progressEvent` |
 
 ## 3. Engine connection and the UCI protocol
@@ -178,23 +179,48 @@ applied on open tabs only on user request via `applyStoredReview` in `ReportPane
 ### Coach notebook store and lesson tree boundary
 
 `src-tauri/src/coach/notebook.rs` owns `NotebookStore` (`AppState.notebook`), storing user-authored
-`principle`, `lesson`, and `note` entries (`Entries`), game notes and mistake categories
+`principle`, `lesson`, and `note` entries (`Entries`), Coach's notes (`coachNote`, `Writer = 'coach'`),
+the Coach change log (`CoachChanges`, schema v4), game notes and mistake categories
 (`NotebookMeta`, `MistakeCategories`, `GameNotes`, `GameNoteTakeaways`, `GameNotePrincipleMarks`,
 schema v2), and training plan, materials, session notes, and reviews (`TrainingPlan`, `TrainingAreas`,
 `TrainingReviewQuestions`, `TrainingMaterials`, `TrainingSessionNotes`, `TrainingReviews`, schema v3)
 in `coach/notebook.db3` through `CoachSqliteStore`.
 Unlike `reviews.db3`, `notebook.db3` is never deleted or recreated automatically: an unopenable or
 corrupt file enters `Damaged` and a newer schema version enters `TooNew`, leaving the file untouched.
-Sequential migrations (`MIGRATION_STEPS` for v1→v2 and v2→v3) write staged pre-upgrade backups
-(`coach/backups/notebook-before-v2.db3`, `coach/backups/notebook-before-v3.db3`) before altering the
-schema. Before the first validated write of each local calendar day, `maybe_run_daily_backup` writes an
-online SQLite snapshot via `backup_connection_to_target` (`src-tauri/src/db/bound_sqlite.rs`) to
+Sequential migrations (`MIGRATION_STEPS` for v1→v2, v2→v3, and v3→v4) write staged pre-upgrade backups
+(`coach/backups/notebook-before-v2.db3`, `coach/backups/notebook-before-v3.db3`,
+`coach/backups/notebook-before-v4.db3`) before altering the schema. Before the first validated write
+of each local calendar day, `maybe_run_daily_backup` writes an online SQLite snapshot via
+`backup_connection_to_target` (`src-tauri/src/db/bound_sqlite.rs`) to
 `coach/backups/notebook-<yyyymmdd>.db3` and keeps the newest `7` backups. Explicit recovery commands
 (`notebook_restore_backup`, `notebook_start_empty`) close handles, move `notebook.db3` and its side
 files to `notebook.damaged-<yyyymmdd-hhmmss>.db3` (with rollback on failure), and install the
-replacement. `notebook_export_markdown` writes one Markdown document (entries, archived appendix,
-game notes, training plan, materials, session notes by month, and written reviews) via
-`workspace_commands::save_native_export`.
+replacement. `notebook_export_markdown` writes one Markdown document (entries with writer attribution,
+archived appendix, game notes, training plan, materials, session notes by month, and written reviews)
+via `workspace_commands::save_native_export`.
+
+Personal Coach turns (`src-tauri/src/coach/personal.rs`, `personal_briefing.rs`, `personal_tools.rs`)
+run through `coach::personal_turn(id, ticket, turn)` under a window-owned `prepare_native_read`
+reservation and `Coach.personal_turns` (`MAX_PERSONAL_TURNS = 2`, 1 per window):
+- `personal_briefing::build_briefing` reads `NotebookStore` (date/language, active `coachNote` entries,
+  training plan, focus principles, this/last week training, newest weekly/monthly reviews, notebook
+  counts) and joins them with the renderer-supplied `PersonalGamesDigest` (`src/utils/coach/gamesDigest.ts`
+  and shared `src/utils/coach/reviewedWindow.ts`) inside bounded `<tag>…</tag>` fences (`<= 32 KiB`).
+- `PersonalTurnInput` also carries `PersonalPageKind` (`src/utils/coach/pageKind.ts`) and optional
+  fenced `<open_page>` text (`<= 6 KiB`) captured at send time from `src/state/pageContext.ts`
+  (Coach page providers in `src/components/coach/coachPageContext.ts`).
+- `PersonalTools` exposes `search_notebook`, `read_notebook`, `training_log`, `reviews`,
+  `write_note`, `change_note`, `archive_note` (at most `6` Coach store changes per turn, atomic with
+  `CoachChanges`, reversible via `notebook_undo_coach_change` while untouched by the user), and
+  `propose_plan` (returns `PersonalPlanProposal` for `TrainingPlanDialog` without storing).
+- After `personal::drive_turn` returns, `personal::wait_for_store` awaits pending `NotebookStore`
+  operations before resolving `personal_turn`; `src/state/personalCoachTurns.ts` shares turn
+  lifecycle and bounded window-only conversation logic (`src/state/aiTurnController.ts`) with the
+  Assistant, ending turns on command settlement and fetching `notebook_list_coach_changes(turnId)`.
+- `src/state/dockMode.ts`, `src/state/coachAvailability.ts`, and `src/components/assistant/AssistantPanelHost.tsx`
+  render the Coach mode inside the shared right dock on non-analysis pages (with `PersonalCoachPanel`
+  lazily loaded) and hide Coach-mode dock on analysis tabs, where "Ask the Coach" focuses the board's
+  `coach` strip tab (`selectStripTab`).
 
 Lessons meet the chess tree in `src/utils/coach/notebook.ts`:
 - `validateLessonPosition` runs the board's setup validation (`positionFromFen`) and normalises via

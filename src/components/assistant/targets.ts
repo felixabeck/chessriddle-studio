@@ -1,5 +1,6 @@
 import type { createStore } from "jotai";
 import type { AssistantFeedbackDraft, AssistantLinkTarget, AssistantSetting } from "@/bindings";
+import type { FeedbackDraft } from "@/components/feedback/openFeedbackContext";
 import {
     describeSettings,
     settingCategoryTitle,
@@ -7,7 +8,11 @@ import {
     type SettingsBuildFacts,
     type SettingsTranslator,
 } from "@/components/settings/settingsDescription";
-import type { FeedbackDraft } from "@/components/feedback/openFeedbackContext";
+import {
+    assistantDockModeAtom,
+    assistantPanelOpenAtom,
+    personalCoachOnAtom,
+} from "@/state/coachAvailability";
 import { requestSettingsNavigation } from "@/state/settingsNavigation";
 
 export type AssistantTargetActions = {
@@ -60,6 +65,19 @@ export function buildAssistantTargets(
         label: t("SideBar.Coach"),
         open: (actions) => actions.openCoach(),
     });
+    if (facts.coachEnabled) {
+        add({
+            id: "page:personal-coach",
+            label: t("PersonalCoach.Intro.Title"),
+            open: (actions) => {
+                if (actions.store.get(personalCoachOnAtom)) {
+                    actions.store.set(assistantDockModeAtom, "coach");
+                    actions.store.set(assistantPanelOpenAtom, true);
+                }
+                return actions.openCoach();
+            },
+        });
+    }
     add({
         id: "page:coach-notebook",
         label: t("Coach.Section.Notebook"),

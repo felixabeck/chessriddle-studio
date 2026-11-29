@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach et connexions IA
 summary: Connectez un fournisseur d’IA ou un modèle local pour activer le Coach sur l’échiquier d’analyse ainsi que l’Assistant.
-source: eac73d15e14729e1
+source: e3cd2c920609bcfa
 ---
 
 Les connexions IA alimentent à la fois le Coach (sur l’échiquier d’analyse) et l’Assistant. Gérez vos connexions dans [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -23,3 +23,11 @@ Pour utiliser le Coach sur l’échiquier d’analyse :
 - Le Coach a besoin d’un moteur d’échecs local pour vérifier ses variantes d’analyse. Choisissez le moteur utilisé dans [[setting:coach-engine]] ({{label:Settings.Coach.Engine}}), ou installez un moteur depuis [[page:engines]] ({{label:SideBar.Engines}}).
 - Posez des questions sur la position actuelle. Avant le premier message envoyé à une connexion, Studio affiche un avis indiquant ce qui est transmis (la position, le PGN de la partie en cours, l’analyse du moteur, les statistiques de coups de la base de données de référence si elle est sélectionnée, ainsi que les lignes correspondantes du répertoire).
 - Les suites de coups dans les réponses du Coach peuvent être survolées ou cliquées pour les prévisualiser sur un mini-échiquier sans modifier la partie. Cliquez sur {{label:Coach.InsertLine}} à côté d’une ligne pour l’insérer comme variante.
+
+Pour utiliser votre Coach personnel :
+- Votre Coach personnel connaît votre plan d’entraînement, votre carnet, votre journal et vos bilans d’entraînement ainsi que vos parties analysées, et échange avec vous sur votre entraînement, vos parties et vos progrès.
+- Activez-le par connexion IA avec {{label:PersonalCoach.TurnOn}} sur la carte de présentation de [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) ou dans le mode {{label:PersonalCoach.Title}} du panneau latéral. Désactivez-le par connexion sous [[settings-category:coach]] ({{label:Settings.AI}}) → [[setting:coach-personal]] ({{label:Settings.Coach.PersonalCoach}}).
+- Avant l’activation, Studio affiche un avis détaillant ce que chaque question envoie au fournisseur de cette connexion : votre question et la conversation en cours ; les notes du Coach ; votre plan d’entraînement ; vos principes prioritaires ; votre journal et vos bilans d’entraînement ; les entrées du carnet et notes de partie consultées par le Coach ; un résumé de vos parties analysées avec dates, résultats et noms des adversaires ; ainsi que ce qu’affiche la page ouverte. Studio indique au Coach ce qu’affiche la page ouverte à chaque question.
+- Une fois activé, cliquez sur {{label:Navigation.AskCoach}} dans l’en-tête pour ouvrir le panneau latéral en mode {{label:PersonalCoach.Title}} à côté de toute page hors analyse (un sélecteur en haut bascule entre {{label:PersonalCoach.Title}} et {{label:Assistant.Title}}), ou ouvrez [[page:coach]] ({{label:SideBar.Coach}}). Sur un échiquier d’analyse, {{label:Navigation.AskCoach}} ouvre le panneau {{label:Board.Tabs.Coach}} de l’échiquier, qui répond sur la position.
+- Le Coach enregistre des notes dans [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) sous {{label:Coach.Notebook.Tab.CoachNotes}}, marquées « {{label:Coach.Notebook.Badge.WrittenByCoach}} ». Cliquez sur {{label:Coach.Notebook.Changes.Action.Undo}} sous une réponse ou dans {{label:Coach.Notebook.Tab.CoachNotes}} pour annuler une modification.
+- Il propose seulement des plans d’entraînement à ouvrir avec {{label:PersonalCoach.Proposal.Review}} dans [[page:coach-training]] ({{label:Coach.Section.Training}}) et à enregistrer vous-même. Votre conversation n’est pas conservée après la fermeture de la fenêtre.

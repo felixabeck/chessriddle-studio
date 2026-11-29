@@ -9200,6 +9200,46 @@ export function evaluateCoachNotebookGameNotesView({
   }
 }
 
+export function evaluateCoachNotebookCoachNotesTab({
+  tabPresent,
+  tabText,
+  emptyCardVisible,
+  entryCardCount,
+}) {
+  if (!tabPresent) {
+    throw new Error("Notebook Coach's notes tab is missing");
+  }
+  if (typeof tabText !== "string" || !tabText.includes("0")) {
+    throw new Error(`Coach's notes tab missing empty count 0: ${String(tabText)}`);
+  }
+  if (!emptyCardVisible) {
+    throw new Error("Coach's notes tab did not show the empty state card");
+  }
+  if (entryCardCount !== 0) {
+    throw new Error(`Coach's notes tab expected 0 entry cards, got ${String(entryCardCount)}`);
+  }
+}
+
+export function evaluateCoachPersonalIntroState({
+  introCardVisible,
+  hasOpenSettingsButton,
+  headerNavPresent,
+  headerHasAskCoachButton,
+}) {
+  if (!introCardVisible) {
+    throw new Error("Coach page introduction card is missing without an AI connection");
+  }
+  if (!hasOpenSettingsButton) {
+    throw new Error('Coach page introduction card missing "Open settings" button');
+  }
+  if (!headerNavPresent) {
+    throw new Error("Header navigation element is missing");
+  }
+  if (headerHasAskCoachButton) {
+    throw new Error('Header showed "Ask the Coach" without an AI connection');
+  }
+}
+
 async function selectMantineOption(session, inputTarget, optionLabel, label) {
   const inputExpr =
     typeof inputTarget === "string"
@@ -9382,11 +9422,11 @@ async function verifyTrainingThisWeekView(session) {
 
 async function verifyCoachNotebook() {
   let session = null;
-  const writeCoachTrainingScreenshot = async (name) => {
+  const writeCoachFlowScreenshot = async (name, label = "coach training") => {
     if (!screenshotPath) return;
     const path = `${screenshotPath}.${name}.png`;
     await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
-    console.log(`  .. coach training screenshot: ${path}`);
+    console.log(`  .. ${label} screenshot: ${path}`);
   };
   try {
     session = await Session.open(APP_BINARY);
@@ -9638,7 +9678,7 @@ async function verifyCoachNotebook() {
               !!document.querySelector('[data-testid="training-setup-not-now"]')
           `),
         );
-        await writeCoachTrainingScreenshot("setup-question");
+        await writeCoachFlowScreenshot("setup-question");
       },
     );
 
@@ -9684,7 +9724,7 @@ async function verifyCoachNotebook() {
           };
         `);
         evaluateCoachTrainingSuggestionEditor(editorObservation);
-        await writeCoachTrainingScreenshot("suggestion-editor");
+        await writeCoachFlowScreenshot("suggestion-editor");
 
         const savePlanButton = await reachableStableCoordinates(
           session,
@@ -9857,7 +9897,7 @@ async function verifyCoachNotebook() {
           await clickAt(session, weekTab.x, weekTab.y);
         }
         await verifyTrainingThisWeekView(session);
-        await writeCoachTrainingScreenshot("this-week-after-restart");
+        await writeCoachFlowScreenshot("this-week-after-restart");
       },
     );
 
@@ -9880,6 +9920,75 @@ async function verifyCoachNotebook() {
           `),
         );
         evaluateCoachTrainingPlanView(await readTrainingPlanViewObservation(session));
+      },
+    );
+
+    await assertion("CN16 Coach notebook shows the Coach's notes tab and it is empty", async () => {
+      if (!restarted) throw new Error("CN4 restart did not succeed");
+      await openCoachNotebookSection(session);
+      const coachNotesTab = await reachableStableCoordinates(
+        session,
+        "Notebook Coach's notes tab",
+        "document.querySelector('[data-testid=\"notebook-tab-coachNote\"]')",
+      );
+      await clickAt(session, coachNotesTab.x, coachNotesTab.y);
+      await waitFor("Coach's notes tab settled", () =>
+        session.execute(`
+            return !document.querySelector('[data-testid="notebook-loading"]') &&
+              !!document.querySelector('[data-testid="notebook-empty-coach-notes"]')
+          `),
+      );
+      const coachNotesObservation = await session.execute(`
+          return {
+            tabPresent: !!document.querySelector('[data-testid="notebook-tab-coachNote"]'),
+            tabText: document.querySelector('[data-testid="notebook-tab-coachNote"]')?.innerText ?? "",
+            emptyCardVisible: !!document.querySelector('[data-testid="notebook-empty-coach-notes"]'),
+            entryCardCount: document.querySelectorAll('[data-testid^="notebook-entry-card-"]').length,
+          };
+        `);
+      evaluateCoachNotebookCoachNotesTab(coachNotesObservation);
+    });
+
+    await assertion(
+      "CN17 without an AI connection, Coach page shows the introduction card with Open settings and header has no Ask the Coach button",
+      async () => {
+        if (!restarted) throw new Error("CN4 restart did not succeed");
+        await openCoachSection(session, {
+          label: "My games",
+          sectionTestId: "coach-your-games-card",
+          settledExpr: "return !!document.querySelector('[data-testid=\"coach-your-games-card\"]')",
+        });
+        await waitFor("personal coach introduction card with Open settings", () =>
+          session.execute(`
+            const card = document.querySelector('[data-testid="coach-intro-card"]');
+            if (!card) return false;
+            return [...card.querySelectorAll('button')].some(
+              btn => btn.textContent.trim() === 'Open settings',
+            );
+          `),
+        );
+        const introObservation = await session.execute(`
+          const card = document.querySelector('[data-testid="coach-intro-card"]');
+          const nav = document.querySelector('header nav[data-tauri-drag-region]');
+          const hasAskCoach = [...(nav?.querySelectorAll('button') ?? [])].some(
+            btn =>
+              btn.getAttribute('aria-label') === 'Ask the Coach' ||
+              btn.textContent.trim() === 'Ask the Coach',
+          );
+          return {
+            introCardVisible: !!card,
+            hasOpenSettingsButton: !!(
+              card &&
+              [...card.querySelectorAll('button')].some(
+                btn => btn.textContent.trim() === 'Open settings',
+              )
+            ),
+            headerNavPresent: !!nav,
+            headerHasAskCoachButton: hasAskCoach,
+          };
+        `);
+        evaluateCoachPersonalIntroState(introObservation);
+        await writeCoachFlowScreenshot("coach-intro-card", "coach intro card");
       },
     );
 

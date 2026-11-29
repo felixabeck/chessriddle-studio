@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 與 AI 連線
 summary: 連線 AI 供應商或本機模型，以啟用分析棋盤上的 Coach 與 Assistant。
-source: eac73d15e14729e1
+source: e3cd2c920609bcfa
 ---
 
 AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的連線。
@@ -23,3 +23,11 @@ AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[setting
 - Coach 需要本機西洋棋引擎來驗證其分析變化。請在 [[setting:coach-engine]] ({{label:Settings.Coach.Engine}}) 中選擇它使用的引擎，或在 [[page:engines]] ({{label:SideBar.Engines}}) 中安裝引擎。
 - 針對目前局面提問。在向某個連線發送第一則訊息前，Studio 會顯示提示，列出即將傳送的內容（局面、目前對局 PGN、引擎分析、若有選取則包含參考資料庫著法統計，以及相符的開局庫變化）。
 - 將滑鼠移至或點擊 Coach 回覆中的著法變化，即可在不更動對局的情況下於迷你棋盤預覽。點擊變化旁的 {{label:Coach.InsertLine}} 可將其插入為變例。
+
+使用您的個人 Coach：
+- 您的個人 Coach 了解您的訓練計畫、筆記本、訓練紀錄與回顧以及已覆盤對局，並與您討論訓練、對局與進展。
+- 在 [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) 的介紹卡片或側邊欄的 {{label:PersonalCoach.Title}} 模式中點擊 {{label:PersonalCoach.TurnOn}}，即可依 AI 連線分別開啟。可在 [[settings-category:coach]] ({{label:Settings.AI}}) → [[setting:coach-personal]] ({{label:Settings.Coach.PersonalCoach}}) 中依連線關閉。
+- 開啟前，Studio 會顯示提示，列出每次提問傳送給該連線供應商的內容：您的問題與目前對話、Coach 的筆記、您的訓練計畫、焦點原則、訓練紀錄與回顧、Coach 查閱的筆記本條目與對局筆記、含日期、結果與對手姓名的已覆盤對局摘要，以及目前開啟頁面顯示的內容。每次提問時 Studio 都會告知 Coach 目前開啟頁面顯示的內容。
+- 開啟後，點擊頂端列中的 {{label:Navigation.AskCoach}} 可在任何非分析頁面旁以 {{label:PersonalCoach.Title}} 模式開啟側邊欄（頂端的開關可在 {{label:PersonalCoach.Title}} 與 {{label:Assistant.Title}} 之間切換），或開啟 [[page:coach]] ({{label:SideBar.Coach}})。在分析棋盤上，{{label:Navigation.AskCoach}} 會開啟棋盤的 {{label:Board.Tabs.Coach}} 面板來回答局面問題。
+- Coach 會在 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) 的 {{label:Coach.Notebook.Tab.CoachNotes}} 分頁中記錄筆記，並標示「{{label:Coach.Notebook.Badge.WrittenByCoach}}」。點擊回覆下方或 {{label:Coach.Notebook.Tab.CoachNotes}} 中的 {{label:Coach.Notebook.Changes.Action.Undo}} 可復原變更。
+- 它只會提出訓練計畫建議；點擊回覆下方的 {{label:PersonalCoach.Proposal.Review}} 即可在 [[page:coach-training]] ({{label:Coach.Section.Training}}) 中開啟，並由您自己儲存。關閉視窗後對話不會保留。

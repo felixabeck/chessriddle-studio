@@ -28,8 +28,10 @@ import {
   buildCoachReviewSeedGames,
   createScoresheetTestPng,
   createSinceOpenLogReader,
+  evaluateCoachNotebookCoachNotesTab,
   evaluateCoachNotebookGameNotesView,
   evaluateCoachNotebookPersistedView,
+  evaluateCoachPersonalIntroState,
   evaluateCoachReviewPollState,
   evaluateCoachTrainingPlanView,
   evaluateCoachTrainingSuggestionEditor,
@@ -1882,5 +1884,55 @@ test("coach-training helpers validate suggestion editor, plan view, and This wee
         noteCards: ["Nov 29, 2026\n30 MIN\n\n\nOther work", validWeek.noteCards[1]],
       }),
     /missing without-area session note card/u,
+  );
+});
+
+test("coach-notebook helpers validate empty Coach's notes tab and personal intro card without connection", () => {
+  const validCoachNotes = {
+    tabPresent: true,
+    tabText: "Coach’s notes 0",
+    emptyCardVisible: true,
+    entryCardCount: 0,
+  };
+  assert.doesNotThrow(() => evaluateCoachNotebookCoachNotesTab(validCoachNotes));
+  assert.throws(
+    () => evaluateCoachNotebookCoachNotesTab({ ...validCoachNotes, tabPresent: false }),
+    /tab is missing/u,
+  );
+  assert.throws(
+    () => evaluateCoachNotebookCoachNotesTab({ ...validCoachNotes, tabText: "Coach’s notes 1" }),
+    /empty count 0/u,
+  );
+  assert.throws(
+    () => evaluateCoachNotebookCoachNotesTab({ ...validCoachNotes, emptyCardVisible: false }),
+    /empty state card/u,
+  );
+  assert.throws(
+    () => evaluateCoachNotebookCoachNotesTab({ ...validCoachNotes, entryCardCount: 1 }),
+    /expected 0 entry cards/u,
+  );
+
+  const validIntro = {
+    introCardVisible: true,
+    hasOpenSettingsButton: true,
+    headerNavPresent: true,
+    headerHasAskCoachButton: false,
+  };
+  assert.doesNotThrow(() => evaluateCoachPersonalIntroState(validIntro));
+  assert.throws(
+    () => evaluateCoachPersonalIntroState({ ...validIntro, introCardVisible: false }),
+    /introduction card is missing/u,
+  );
+  assert.throws(
+    () => evaluateCoachPersonalIntroState({ ...validIntro, hasOpenSettingsButton: false }),
+    /Open settings/u,
+  );
+  assert.throws(
+    () => evaluateCoachPersonalIntroState({ ...validIntro, headerNavPresent: false }),
+    /Header navigation element is missing/u,
+  );
+  assert.throws(
+    () => evaluateCoachPersonalIntroState({ ...validIntro, headerHasAskCoachButton: true }),
+    /Ask the Coach/u,
   );
 });

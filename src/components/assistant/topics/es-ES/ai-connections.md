@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach y conexiones de IA
 summary: Conecta un proveedor de IA o un modelo local para habilitar el Coach en el tablero de análisis y el Assistant.
-source: eac73d15e14729e1
+source: e3cd2c920609bcfa
 ---
 
 Las conexiones de IA dan soporte tanto al Coach (en el tablero de análisis) como al Assistant. Gestiona tus conexiones en [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -23,3 +23,11 @@ Para usar el Coach en el tablero de análisis:
 - El Coach necesita un motor de ajedrez local para verificar sus líneas de análisis. Elige qué motor usa en [[setting:coach-engine]] ({{label:Settings.Coach.Engine}}) o instala uno en [[page:engines]] ({{label:SideBar.Engines}}).
 - Haz preguntas sobre la posición actual. Antes del primer mensaje a una conexión, Studio muestra un aviso con lo que se envía (la posición, el PGN de la partida actual, el análisis del motor, las estadísticas de jugadas de la base de datos de referencia si hay una seleccionada y las líneas coincidentes del repertorio).
 - Puedes pasar el cursor o hacer clic sobre las líneas de jugadas en las respuestas del Coach para previsualizarlas en un minitablero sin modificar la partida. Haz clic en {{label:Coach.InsertLine}} junto a una línea para insertarla como variante.
+
+Para usar tu Coach personal:
+- Tu Coach personal conoce tu plan de entrenamiento, tu cuaderno, tu registro y tus revisiones de entrenamiento, así como tus partidas revisadas, y habla contigo sobre tu entrenamiento, tus partidas y tu progreso.
+- Actívalo por cada conexión de IA con {{label:PersonalCoach.TurnOn}} en la tarjeta de presentación de [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) o en el modo {{label:PersonalCoach.Title}} del panel lateral. Desactívalo por conexión en [[settings-category:coach]] ({{label:Settings.AI}}) → [[setting:coach-personal]] ({{label:Settings.Coach.PersonalCoach}}).
+- Antes de activarlo, Studio muestra un aviso con lo que cada pregunta envía al proveedor de esa conexión: tu pregunta y la conversación actual; las notas del Coach; tu plan de entrenamiento; tus principios en foco; tu registro y tus revisiones de entrenamiento; entradas del cuaderno y notas de partidas que el Coach consulta; un resumen de tus partidas revisadas con fechas, resultados y nombres de los rivales; y lo que muestra la página abierta. Studio indica al Coach qué muestra la página abierta en cada pregunta.
+- Una vez activado, haz clic en {{label:Navigation.AskCoach}} en la cabecera para abrir el panel lateral en el modo {{label:PersonalCoach.Title}} junto a cualquier página que no sea de análisis (un selector arriba alterna entre {{label:PersonalCoach.Title}} y {{label:Assistant.Title}}), o abre [[page:coach]] ({{label:SideBar.Coach}}). En un tablero de análisis, {{label:Navigation.AskCoach}} abre el panel {{label:Board.Tabs.Coach}} del tablero, que responde sobre la posición.
+- El Coach guarda notas en [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bajo {{label:Coach.Notebook.Tab.CoachNotes}}, marcadas como «{{label:Coach.Notebook.Badge.WrittenByCoach}}». Haz clic en {{label:Coach.Notebook.Changes.Action.Undo}} bajo una respuesta o en {{label:Coach.Notebook.Tab.CoachNotes}} para deshacer un cambio.
+- Solo propone planes de entrenamiento para que los abras con {{label:PersonalCoach.Proposal.Review}} en [[page:coach-training]] ({{label:Coach.Section.Training}}) y los guardes tú mismo. Tu conversación no se conserva al cerrar la ventana.

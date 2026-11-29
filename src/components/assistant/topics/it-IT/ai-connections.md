@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach e connessioni IA
 summary: Collega un provider di IA o un modello locale per abilitare il Coach sulla scacchiera di analisi e l’Assistant.
-source: eac73d15e14729e1
+source: e3cd2c920609bcfa
 ---
 
 Le connessioni IA alimentano sia il Coach (sulla scacchiera di analisi) sia l’Assistant. Gestisci le tue connessioni in [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -23,3 +23,11 @@ Per usare il Coach sulla scacchiera di analisi:
 - Il Coach richiede un motore scacchistico locale per verificare le proprie varianti di analisi. Scegli quale motore usa in [[setting:coach-engine]] ({{label:Settings.Coach.Engine}}), oppure installane uno su [[page:engines]] ({{label:SideBar.Engines}}).
 - Fai domande sulla posizione corrente. Prima del primo messaggio a una connessione, Studio mostra un avviso con ciò che viene inviato (la posizione, il PGN della partita corrente, l’analisi del motore, le statistiche delle mosse del database di riferimento se selezionato e le linee corrispondenti del repertorio).
 - Puoi passare il cursore o fare clic sulle sequenze di mosse nelle risposte del Coach per vederle in anteprima su una mini-scacchiera senza modificare la partita. Fai clic su {{label:Coach.InsertLine}} accanto a una linea per inserirla come variante.
+
+Per usare il tuo Coach personale:
+- Il tuo Coach personale conosce il tuo piano di allenamento, il tuo taccuino, il diario e le revisioni dell’allenamento e le tue partite analizzate, e parla con te di allenamento, partite e progressi.
+- Attivalo per ciascuna connessione IA con {{label:PersonalCoach.TurnOn}} sulla scheda introduttiva in [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) oppure nella modalità {{label:PersonalCoach.Title}} del pannello laterale. Disattivalo per ciascuna connessione in [[settings-category:coach]] ({{label:Settings.AI}}) → [[setting:coach-personal]] ({{label:Settings.Coach.PersonalCoach}}).
+- Prima dell’attivazione, Studio mostra un avviso con ciò che ogni domanda invia al provider di quella connessione: la tua domanda e la conversazione attuale; le note del Coach; il tuo piano di allenamento; i tuoi principi in primo piano; il tuo diario e le revisioni dell’allenamento; le voci del taccuino e le note di partita consultate dal Coach; un riepilogo delle partite analizzate con date, risultati e nomi degli avversari; e ciò che mostra la pagina aperta. Studio informa il Coach su ciò che mostra la pagina aperta a ogni domanda.
+- Una volta attivato, fai clic su {{label:Navigation.AskCoach}} nell’intestazione per aprire il pannello laterale in modalità {{label:PersonalCoach.Title}} accanto a qualsiasi pagina non di analisi (un selettore in alto alterna tra {{label:PersonalCoach.Title}} e {{label:Assistant.Title}}), oppure apri [[page:coach]] ({{label:SideBar.Coach}}). Su una scacchiera di analisi, {{label:Navigation.AskCoach}} apre il pannello {{label:Board.Tabs.Coach}} della scacchiera, che risponde sulla posizione.
+- Il Coach salva note in [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) sotto {{label:Coach.Notebook.Tab.CoachNotes}}, contrassegnate con «{{label:Coach.Notebook.Badge.WrittenByCoach}}». Fai clic su {{label:Coach.Notebook.Changes.Action.Undo}} sotto una risposta o in {{label:Coach.Notebook.Tab.CoachNotes}} per annullare una modifica.
+- Propone soltanto piani di allenamento da aprire con {{label:PersonalCoach.Proposal.Review}} in [[page:coach-training]] ({{label:Coach.Section.Training}}) e salvare in autonomia. La conversazione non viene conservata alla chiusura della finestra.

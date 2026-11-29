@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach ve yapay zekâ bağlantıları
 summary: Analiz tahtasındaki Coach ve Assistant özelliklerini etkinleştirmek için bir yapay zekâ sağlayıcısı veya yerel model bağlayın.
-source: eac73d15e14729e1
+source: e3cd2c920609bcfa
 ---
 
 Yapay zekâ bağlantıları hem Coach (analiz tahtasında) hem de Assistant için çalışır. Bağlantılarınızı [[settings-category:coach]] ({{label:Settings.AI}}) altında yönetin.
@@ -23,3 +23,11 @@ Analiz tahtasında Coach özelliğini kullanmak için:
 - Coach, analiz varyantlarını doğrulamak için yerel bir satranç motoruna ihtiyaç duyar. Hangi motorun kullanılacağını [[setting:coach-engine]] ({{label:Settings.Coach.Engine}}) ayarından seçin veya [[page:engines]] ({{label:SideBar.Engines}}) sayfasından bir motor yükleyin.
 - Geçerli konum hakkında sorular sorun. Bir bağlantıya ilk mesajı göndermeden önce Studio, gönderilen verileri (konum, geçerli oyunun PGN'i, motor analizi, seçiliyse referans veritabanı hamle istatistikleri ve eşleşen repertuvar hatları) listeleyen bir bildirim gösterir.
 - Coach yanıtlarındaki hamle hatlarının üzerine gelerek veya tıklayarak oyunu değiştirmeden mini bir tahtada önizleyebilirsiniz. Bir hattı varyasyon olarak eklemek için yanındaki {{label:Coach.InsertLine}} düğmesine tıklayın.
+
+Kişisel Coach özelliğini kullanmak için:
+- Kişisel Coach eğitim planınızı, not defterinizi, eğitim günlüğünüzü, değerlendirmelerinizi ve incelenen oyunlarınızı bilir; eğitiminiz, oyunlarınız ve gelişiminiz hakkında sizinle konuşur.
+- [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) sayfasındaki tanıtım kartından veya yan panelin {{label:PersonalCoach.Title}} modundan {{label:PersonalCoach.TurnOn}} ile her yapay zekâ bağlantısı için ayrı açın. [[settings-category:coach]] ({{label:Settings.AI}}) → [[setting:coach-personal]] ({{label:Settings.Coach.PersonalCoach}}) altından her bağlantı için kapatın.
+- Açmadan önce Studio, her sorunun o bağlantının sağlayıcısına neler gönderdiğini listeleyen bir bildirim gösterir: sorunuz ve geçerli konuşma; Coach notları; eğitim planınız; odaktaki ilkeleriniz; eğitim günlüğünüz ve değerlendirmeleriniz; Coach tarafından bakılan not defteri kayıtları ve oyun notları; tarihler, sonuçlar ve rakip adlarıyla incelenen oyunlarınızın özeti; ayrıca açık sayfada görünenler. Studio her soruda açık sayfada ne göründüğünü Coach'a bildirir.
+- Açtıktan sonra üst çubuktaki {{label:Navigation.AskCoach}} düğmesine tıklayarak analiz tahtası dışındaki her sayfanın yanında yan paneli {{label:PersonalCoach.Title}} modunda açın (üstteki anahtar {{label:PersonalCoach.Title}} ile {{label:Assistant.Title}} arasında geçiş yapar) veya [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın. Analiz tahtasında {{label:Navigation.AskCoach}}, konum hakkında yanıt veren tahtanın {{label:Board.Tabs.Coach}} panelini açar.
+- Coach, [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) içinde {{label:Coach.Notebook.Tab.CoachNotes}} sekmesinde "{{label:Coach.Notebook.Badge.WrittenByCoach}}" işaretiyle not tutar. Bir değişikliği geri almak için yanıtın altındaki veya {{label:Coach.Notebook.Tab.CoachNotes}} içindeki {{label:Coach.Notebook.Changes.Action.Undo}} düğmesine tıklayın.
+- Yalnızca eğitim planı önerir; planı [[page:coach-training]] ({{label:Coach.Section.Training}}) içinde {{label:PersonalCoach.Proposal.Review}} ile açıp kendiniz kaydedersiniz. Konuşmanız pencere kapandıktan sonra saklanmaz.
