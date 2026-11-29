@@ -98,10 +98,12 @@ vi.mock("@/chessground/useNodeDrawables", () => ({ useNodeDrawables: () => ({}) 
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("./BoardFrame", () => ({ default: ({ children }: { children: ReactNode }) => children }));
 const boardBar = vi.hoisted(() =>
-  vi.fn(({ children, actions, placement }: ComponentProps<typeof BoardBar>) => (
+  vi.fn(({ children, material, actions, clock, placement }: ComponentProps<typeof BoardBar>) => (
     <div data-bar={placement}>
+      <div data-slot="material">{material}</div>
       {children}
       {actions}
+      <div data-slot="clock">{clock}</div>
     </div>
   )),
 );
@@ -308,12 +310,10 @@ test("a game keeps the move input, the position error and each side's material i
   await render({}, true);
   const above = host.querySelector('[data-bar="above"]')!;
   const below = host.querySelector('[data-bar="below"]')!;
-  expect(above.querySelector("[data-show-material]")?.getAttribute("data-show-material")).toBe(
-    "black",
-  );
-  expect(below.querySelector("[data-show-material]")?.getAttribute("data-show-material")).toBe(
-    "white",
-  );
+  // Material goes to the material slot after the name, so it never moves the buttons or clock.
+  const material = '[data-slot="material"] [data-show-material]';
+  expect(above.querySelector(material)?.getAttribute("data-show-material")).toBe("black");
+  expect(below.querySelector(material)?.getAttribute("data-show-material")).toBe("white");
   expect(below.querySelector('[aria-label="MoveInput.EnterMove"]')).not.toBeNull();
   expect(above.querySelector('[aria-label="MoveInput.EnterMove"]')).toBeNull();
   expect(below.textContent).toContain("Errors.EmptyBoard");
@@ -395,8 +395,11 @@ test.each(["white", "black"] as const)(
       time_control: "300+0",
     });
     await render();
+    // Each clock goes to its bar's clock slot (always the last item), never the children.
     const clock = (placement: string) =>
-      host.querySelector(`[data-bar="${placement}"] [data-clock]`)?.getAttribute("data-clock");
+      host
+        .querySelector(`[data-bar="${placement}"] [data-slot="clock"] [data-clock]`)
+        ?.getAttribute("data-clock");
     expect(clock("below")).toBe(orientation);
     expect(clock("above")).toBe(orientation === "white" ? "black" : "white");
   },

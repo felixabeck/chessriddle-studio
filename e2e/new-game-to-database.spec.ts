@@ -213,13 +213,28 @@ test("Autosave on a database game shows Saving then Saved in the board bar witho
         .toMatchObject({ kind: "database", gameId: gameOpeningFixture.games[0].id });
 
     const topBar = page.locator('[data-board-bar="above"]');
-    await expect(topBar.getByText("Saved", { exact: true })).toBeVisible();
+    const status = topBar.getByRole("status");
+    await expect(status).toHaveText("Saved");
+    // The status is an icon in a fixed box: Saving (spinner) and Saved (check) never move the
+    // buttons to its left (the bar's controls are right-aligned).
+    const flip = topBar.getByRole("button", { name: /^Flip Board/ });
+    const savedX = (await flip.boundingBox())!.x;
+    // Equal material: the empty material box takes no room (and no gap) after the name.
+    await expect(topBar.locator('[class*="_material_"]')).toHaveCSS("display", "none");
 
     await page.getByRole("tab", { name: "Info", exact: true }).click();
     const eventField = page.getByLabel("Event", { exact: true });
     await eventField.fill("Club Championship");
-    await expect(topBar.getByText("Saving…", { exact: true })).toBeVisible();
-    await expect(topBar.getByText("Saved", { exact: true })).toBeVisible();
+    await expect(status).toHaveText("Saving…");
+    await expect(status.locator(".mantine-Loader-root")).toBeVisible();
+    expect((await flip.boundingBox())!.x).toBe(savedX);
+    await expect(status).toHaveText("Saved");
+    expect((await flip.boundingBox())!.x).toBe(savedX);
+    // The words live in the tooltip; the bar shows only the check icon.
+    await status.hover();
+    await expect(page.getByRole("tooltip")).toHaveText("Saved");
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
     await expect(page.locator(".mantine-Notification-root")).toHaveCount(0);
     await assertNothingClipped(topBar);
     await waitForFontsSettled(page);

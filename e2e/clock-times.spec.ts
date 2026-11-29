@@ -87,6 +87,38 @@ test("Annotate clock entry shows board clocks without a tag and Info preset upda
     await expect(page.locator("#left").getByText("1:24:00")).toBeVisible();
     await expect(page.locator("#left").getByText("02:00")).toBeVisible();
 
+    // Stepping through the moves never moves the board buttons or the clock: the move time keeps
+    // its slot even while empty, and the clock is always the bar's last item.
+    // Flipped, White's bar (the one with a move time on Nf3) sits on top beside the buttons.
+    const topBar = page.locator('[data-board-bar="above"]');
+    const bottomBar = page.locator('[data-board-bar="below"]');
+    await topBar.getByRole("button", { name: /^Flip Board/ }).click();
+    const more = topBar.getByRole("button", { name: "More actions", exact: true });
+    const clockIn = (bar: typeof topBar) =>
+        bar.locator('[class*="whiteClock"], [class*="blackClock"]');
+    const positions = [];
+    for (const move of ["e4", "e5", "♘f3"]) {
+        await notation.getByRole("button", { name: move, exact: true }).click();
+        // White's move time shows only on its second move; measure once it is drawn.
+        if (move === "♘f3") await expect(topBar.getByText("02:00")).toBeVisible();
+        else await expect(topBar.getByText("02:00")).toHaveCount(0);
+        const [button, topClock, bottomClock] = await Promise.all([
+            more.boundingBox(),
+            clockIn(topBar).boundingBox(),
+            clockIn(bottomBar).boundingBox(),
+        ]);
+        positions.push({ button: button!.x, clockRight: topClock!.x + topClock!.width });
+        // Both pills keep one fixed width whatever they show, the hidden one included.
+        expect(topClock!.width).toBe(bottomClock!.width);
+        // Both clocks end at the same right edge.
+        expect(
+            Math.abs(topClock!.x + topClock!.width - (bottomClock!.x + bottomClock!.width)),
+        ).toBeLessThan(0.5);
+    }
+    expect(new Set(positions.map((p) => p.button)).size).toBe(1);
+    expect(new Set(positions.map((p) => p.clockRight)).size).toBe(1);
+    await topBar.getByRole("button", { name: /^Flip Board/ }).click();
+
     await page.mouse.move(0, 0);
     await waitForFontsSettled(page);
     await expect(page).toHaveScreenshot("clock-times-annotate.png", {

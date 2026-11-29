@@ -318,6 +318,11 @@ describe("BoardControls", () => {
     const saveFile = vi.fn();
     const liveStatus = () =>
       container.querySelector<HTMLElement>('[role="status"][aria-live="polite"]');
+    // Icon only, in one fixed box for both states, so the buttons beside it never move.
+    const expectStatusBox = (status: HTMLElement) => {
+      expect(status.style.width).toBe("calc(1.375rem * var(--mantine-scale))");
+      expect(status.style.height).toBe("calc(1.375rem * var(--mantine-scale))");
+    };
 
     // Clean + autoSaveActive: non-interactive Saved status, no Save button.
     await renderControls({ dirty: false, saveFile, autoSaveActive: true, autoSaveFailed: false });
@@ -330,6 +335,8 @@ describe("BoardControls", () => {
     expect(actionButton("Board.Action.SavePGN")).toBeNull();
     expect(saved!.querySelector('[data-icon="Check"]')).not.toBeNull();
     expect(saved!.querySelector('[data-icon="Check"]')!.getAttribute("aria-hidden")).toBe("true");
+    expect(saved!.querySelector(".mantine-Loader-root")).toBeNull();
+    expectStatusBox(saved!);
 
     // Dirty + autoSaveActive: Saving status in the same polite live region, no Save button.
     await renderControls({ dirty: true, saveFile, autoSaveActive: true, autoSaveFailed: false });
@@ -339,6 +346,8 @@ describe("BoardControls", () => {
     expect(saving!.closest("button")).toBeNull();
     expect(actionButton("Board.Action.SavePGN")).toBeNull();
     expect(saving!.querySelector('[data-icon="Check"]')).toBeNull();
+    expect(saving!.querySelector(".mantine-Loader-root")).not.toBeNull();
+    expectStatusBox(saving!);
 
     // autoSaveFailed: no status text; Save button shown when dirty.
     await renderControls({ dirty: true, saveFile, autoSaveActive: true, autoSaveFailed: true });

@@ -19,6 +19,41 @@
   box-shadow: inset 0 0 0 1.5px var(--cf-primary);
 }
 
-.digits {
+/* The visible text and two invisible sizer strings (data-sizer-a/-b) share one grid cell, so the
+   slot is as wide as the widest of them and keeps that width while the text changes between
+   moves. The text stays in flow: a rarer, wider value grows the slot instead of overlapping its
+   neighbours. Pseudo-elements keep the sizers out of the text content and accessibility tree. */
+.slot {
+  display: grid;
+  justify-items: end;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.slot > *,
+.slot::before,
+.slot::after {
+  grid-area: 1 / 1;
+}
+
+/* Tabular digits are equal in WebKitGTK, but Chromium snaps each advance to whole pixels, so one
+   digit can be up to 1px wider than another (measured 2026-11-29 with the bundled Inter). The
+   reserve keeps every everyday value inside the sizer in both engines. */
+.slot::before,
+.slot::after {
+  padding-inline-start: 0.1em;
+}
+
+.slot::before {
+  content: attr(data-sizer-a);
+  visibility: hidden;
+}
+
+.slot::after {
+  content: attr(data-sizer-b);
+  visibility: hidden;
+}
+
+.centered {
+  justify-items: center;
 }

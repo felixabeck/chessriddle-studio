@@ -133,17 +133,20 @@ test("a placeholder is not shown when the title cannot be clicked", async () => 
   expect(host.querySelector("[data-board-bar]")?.textContent).toBe("");
 });
 
-test("renders actions at the right end after children and keeps the name truncatable before actions wrap", async () => {
+test("puts material after the name and the clock after the actions, keeping the name truncatable", async () => {
   await act(async () =>
     root.render(
       <MantineProvider>
         <BoardBar
           name="Very long player name that truncates"
+          rating={2077}
           height="1.9rem"
           placement="above"
+          material={<span data-testid="material">Mat</span>}
           actions={<button type="button">Flip</button>}
+          clock={<span>05:52</span>}
         >
-          <span data-testid="material">Mat</span>
+          <span>Input</span>
         </BoardBar>
       </MantineProvider>,
     ),
@@ -158,6 +161,11 @@ test("renders actions at the right end after children and keeps the name truncat
   expect(nameText.dataset.truncate).toBe("end");
   expect(nameText.style.minWidth).toBe("0px");
   expect(nameText.style.flex).toBe("0 1 auto");
+  expect(Array.from(leftGroup.children, (child) => child.textContent)).toEqual([
+    "Very long player name that truncates",
+    "(2077)",
+    "Mat",
+  ]);
   expect(rightGroup.style.flexGrow).toBe("0");
   expect(rightGroup.style.flexShrink).toBe("1");
   expect(rightGroup.style.minWidth).toBe("0px");
@@ -168,5 +176,9 @@ test("renders actions at the right end after children and keeps the name truncat
   expect(bar.style.paddingRight).toBe("var(--mantine-spacing-xs)");
   expect(bar.style.marginLeft).toBe("");
   expect(bar.style.marginRight).toBe("");
-  expect(Array.from(rightGroup.children, (child) => child.textContent)).toEqual(["Mat", "Flip"]);
+  expect(Array.from(rightGroup.children, (child) => child.textContent)).toEqual([
+    "Input",
+    "Flip",
+    "05:52",
+  ]);
 });

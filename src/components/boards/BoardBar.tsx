@@ -1,5 +1,6 @@
 import { Group, Text, UnstyledButton } from "@mantine/core";
 import type { ReactNode } from "react";
+import classes from "./BoardBar.module.css";
 
 interface BoardBarProps {
   name: string;
@@ -12,8 +13,13 @@ interface BoardBarProps {
   height: string;
   /** Which side of the board the bar sits on; its content always hugs the board. */
   placement: "above" | "below";
-  /** Board action controls rendered at the right end of the bar, after material and clock. */
+  /** Captured material, shown right after the name so its changing width moves nothing else. */
+  material?: ReactNode;
+  /** Board action controls, placed left of the clock. */
   actions?: ReactNode;
+  /** The clock, always the last item so both bars' clocks line up at the right edge. */
+  clock?: ReactNode;
+  /** Transient content (move input, errors) shown before the actions. */
   children?: ReactNode;
 }
 
@@ -25,7 +31,9 @@ export function BoardBar({
   placeholder,
   height,
   placement,
+  material,
   actions,
+  clock,
   children,
 }: BoardBarProps) {
   const hasPlayerName = name.trim().length > 0 && name !== "?";
@@ -79,11 +87,17 @@ export function BoardBar({
             ({rating})
           </Text>
         )}
+        {material && (
+          <div className={classes.material} style={{ alignSelf: towardBoard }}>
+            {material}
+          </div>
+        )}
       </Group>
 
       <Group align={towardBoard} wrap="nowrap" gap="xs" style={{ flex: "0 1 auto", minWidth: 0 }}>
         {children}
         {actions}
+        {clock}
       </Group>
     </Group>
   );

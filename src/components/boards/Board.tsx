@@ -137,7 +137,7 @@ interface ChessboardProps {
   onMove?: (uci: string) => Promise<boolean>;
   cgRef?: React.Ref<ChessgroundRef>;
   enablePremoves?: boolean;
-  /** Action controls rendered at the right end of the top board bar. */
+  /** Action controls in the top board bar, left of the clock (at the right end without one). */
   actions?: ReactNode;
 }
 
@@ -545,17 +545,21 @@ function Board({
             height={BAR_HEIGHT}
             placement="above"
             actions={actions}
+            material={
+              <ShowMaterial
+                fen={currentNode.fen}
+                color={repertoire ? undefined : topColor}
+                mode={materialDisplay}
+              />
+            }
+            clock={
+              hasClock && (
+                <Clock color={topColor} turn={turn} whiteTime={whiteTime} blackTime={blackTime} />
+              )
+            }
           >
             {repertoire && errorText}
             {repertoire && moveInputField}
-            <ShowMaterial
-              fen={currentNode.fen}
-              color={repertoire ? undefined : topColor}
-              mode={materialDisplay}
-            />
-            {hasClock && (
-              <Clock color={topColor} turn={turn} whiteTime={whiteTime} blackTime={blackTime} />
-            )}
           </BoardBar>
           {/* Gutters can shrink when the square board leaves less than the bars' minimum height. */}
           <Box h={BAR_GUTTER} />
@@ -765,18 +769,26 @@ function Board({
           {!repertoire && (
             <>
               <Box h={BAR_GUTTER} />
-              <BoardBar {...playerBar(bottomColor)} height={BAR_HEIGHT} placement="below">
+              <BoardBar
+                {...playerBar(bottomColor)}
+                height={BAR_HEIGHT}
+                placement="below"
+                material={
+                  <ShowMaterial fen={currentNode.fen} color={bottomColor} mode={materialDisplay} />
+                }
+                clock={
+                  hasClock && (
+                    <Clock
+                      color={bottomColor}
+                      turn={turn}
+                      whiteTime={whiteTime}
+                      blackTime={blackTime}
+                    />
+                  )
+                }
+              >
                 {errorText}
                 {moveInputField}
-                <ShowMaterial fen={currentNode.fen} color={bottomColor} mode={materialDisplay} />
-                {hasClock && (
-                  <Clock
-                    color={bottomColor}
-                    turn={turn}
-                    whiteTime={whiteTime}
-                    blackTime={blackTime}
-                  />
-                )}
               </BoardBar>
             </>
           )}

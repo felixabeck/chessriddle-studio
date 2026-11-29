@@ -106,3 +106,18 @@ test("inactive clock stays fully opaque, marks whose turn, and has no progressba
   expect(active.hasAttribute("data-active")).toBe(true);
   expect(active.querySelector("[role='progressbar']")).toBeNull();
 });
+
+test("the move time and the clock reserve the width of their widest everyday formats", async () => {
+  const store = createTreeStore();
+  const paper = await renderClock(store, "white");
+  const slots = Array.from(host.querySelectorAll<HTMLElement>("[data-sizer-a]"));
+  const sizers = slots.map((slot) => [slot.dataset.sizerA, slot.dataset.sizerB]);
+  // Move time first (tenths, minutes), then the clock pill (tenths under a minute, hours).
+  expect(sizers).toEqual([
+    ["9.9 s", "59:59"],
+    ["00:59.9", "9:59:59"],
+  ]);
+  expect(paper.contains(slots[1])).toBe(true);
+  // The sizers are attributes drawn by CSS, never text a reader or a test would see.
+  expect(host.textContent).not.toContain("59:59");
+});

@@ -1,0 +1,8 @@
+.material {
+  flex-shrink: 0;
+}
+
+/* ShowMaterial renders nothing for equal material; without its box the group adds no gap. */
+.material:empty {
+  display: none;
+}

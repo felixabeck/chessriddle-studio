@@ -42,26 +42,34 @@ function Clock({
     .with("white", () => white)
     .with("black", () => black)
     .exhaustive();
-  const spentText =
-    spent === undefined
-      ? undefined
-      : formatMoveTime(spent, i18n.language, (value) => t("Common.SecondsShort", { value }));
+  const moveTime = (value: number) =>
+    formatMoveTime(value, i18n.language, (seconds) => t("Common.SecondsShort", { value: seconds }));
+  const spentText = spent === undefined ? undefined : moveTime(spent);
+  const clockText = clock === undefined ? "0:00" : formatClock(clock);
   const resolvedControl = resolveTimeControl(headers, color);
   const clockTitle = resolvedControl ? formatTimeControl(resolvedControl, t) : undefined;
 
   return (
     <Group gap={6} wrap="nowrap" align="center">
-      {spentText !== undefined && (
-        <Text
-          size="sm"
-          c="dimmed"
-          className={classes.digits}
-          title={t("Board.Clock.MoveTime")}
-          aria-label={`${t("Board.Clock.MoveTime")}: ${spentText}`}
-        >
-          {spentText}
-        </Text>
-      )}
+      {/* The slot keeps the width of the widest everyday move time even while empty, so stepping
+          through moves never shifts the board buttons to its left. Its sizers are the two widest
+          formats, tenths ("9.9 s") and minutes ("59:59"). */}
+      <Text
+        size="sm"
+        c="dimmed"
+        className={classes.slot}
+        data-sizer-a={moveTime(9.9)}
+        data-sizer-b={moveTime(59 * 60 + 59)}
+      >
+        {spentText !== undefined && (
+          <span
+            title={t("Board.Clock.MoveTime")}
+            aria-label={`${t("Board.Clock.MoveTime")}: ${spentText}`}
+          >
+            {spentText}
+          </span>
+        )}
+      </Text>
       <Paper
         className={`${classes.clock} ${color === "black" ? classes.blackClock : classes.whiteClock}`}
         title={clockTitle}
@@ -72,8 +80,17 @@ function Clock({
           },
         }}
       >
-        <Text fz="lg" fw="bold" lh={1} className={classes.digits}>
-          {clock === undefined ? "0:00" : formatClock(clock)}
+        {/* The pill keeps the width of the widest everyday formats: tenths under a minute
+            ("00:59.9") and hours ("9:59:59"). */}
+        <Text
+          fz="lg"
+          fw="bold"
+          lh={1}
+          className={`${classes.slot} ${classes.centered}`}
+          data-sizer-a={formatClock(59.9)}
+          data-sizer-b={formatClock(9 * 3600 + 59 * 60 + 59)}
+        >
+          <span>{clockText}</span>
         </Text>
       </Paper>
     </Group>

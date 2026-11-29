@@ -233,6 +233,8 @@ vi.mock("@mantine/core", async (importOriginal) => {
     ),
     Loader: () => <span>loader</span>,
     Text: passthrough,
+    Center: stack,
+    VisuallyHidden: passthrough,
     Alert: ({ children, role }: { children?: ReactNode; role?: string }) => (
       <div role={role}>{children}</div>
     ),

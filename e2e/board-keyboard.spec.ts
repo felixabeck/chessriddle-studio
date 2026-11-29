@@ -100,7 +100,7 @@ for (const mode of ["diff", "all"] as const) {
                         bar: rect(bar),
                         name: rect(bar.querySelector("button")!),
                         indicators: Array.from(
-                            bar.lastElementChild!.querySelectorAll("[data-material-piece], p"),
+                            bar.querySelectorAll("[data-material-piece], [data-material-side] p"),
                         ).map((el) => ({
                             tag: el.hasAttribute("data-material-piece") ? "piece" : el.tagName,
                             text: el.textContent,

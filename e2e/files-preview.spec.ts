@@ -143,6 +143,11 @@ test("files-preview: repertoire clicks below the threshold select and double cli
     expect(space).toBeLessThan(8);
     // Unequal material sits in the one bar, beside the title and inside the bar.
     const board = page.locator("cg-board").first();
+    // Material follows the title, so a capture never moves the board buttons on the right.
+    const more = page
+        .locator('[data-board-bar="above"]')
+        .getByRole("button", { name: "More actions", exact: true });
+    const buttonX = (await more.boundingBox())!.x;
     for (const [from, to] of [
         ["e2", "e4"],
         ["c7", "c5"],
@@ -154,10 +159,12 @@ test("files-preview: repertoire clicks below the threshold select and double cli
     await expect(bar.locator('[data-material-side="black"]')).toHaveText("+1");
     await expect(bar.locator('[data-material-piece="black-pawn"]')).toHaveCount(1);
     await expect(bar.locator('[data-material-side="white"]')).toHaveCount(0);
+    expect((await more.boundingBox())!.x).toBe(buttonX);
     const layout = await bar.evaluate((element) => {
         const box = (node: Element) => node.getBoundingClientRect();
-        // The name and idea group on the bar's left.
-        const title = box(element.firstElementChild!);
+        // The name and idea on the bar's left; material follows them in the same group.
+        const material = element.querySelector("[data-material]")!.parentElement!;
+        const title = box(material.previousElementSibling!);
         return {
             bar: box(element).toJSON(),
             title: title.toJSON(),

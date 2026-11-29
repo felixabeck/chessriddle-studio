@@ -1,5 +1,5 @@
 import { useOwnerTab } from "@/state/tabScope";
-import { Group, Menu, Text } from "@mantine/core";
+import { Center, Group, Loader, Menu, Text, Tooltip, VisuallyHidden } from "@mantine/core";
 import {
   Undo2,
   BookmarkPlus,
@@ -35,6 +35,9 @@ import { formatKeymap } from "@/utils/formatKeymap";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { useTabCommands } from "@/components/tabs/TabCommands";
 import { usePlayFromHere } from "./usePlayFromHere";
+
+/** The autosave status box: the size of the sm IconAction buttons beside it (Mantine --ai-size-sm). */
+const SAVE_STATUS_SIZE = "calc(1.375rem * var(--mantine-scale))";
 
 interface BoardControlsProps {
   boardRef: React.RefObject<HTMLDivElement | null>;
@@ -160,6 +163,8 @@ function BoardControls({
     preventDefault: true,
   });
 
+  const saveStatusLabel = t(dirty ? "Board.SaveStatus.Saving" : "Board.SaveStatus.Saved");
+
   return (
     <Group gap={4} wrap="nowrap" miw={0} data-no-drag="true">
       {canTakeBack && onTakeBack && (
@@ -202,19 +207,27 @@ function BoardControls({
         </IconAction>
       ) : (
         showAutoSaveStatus && (
-          <Group
-            gap={4}
-            wrap="nowrap"
-            c="dimmed"
-            role="status"
-            aria-live="polite"
-            style={{ minWidth: 0 }}
-          >
-            {!dirty && <Check size="0.875rem" aria-hidden="true" />}
-            <Text size="sm" c="dimmed" truncate>
-              {t(dirty ? "Board.SaveStatus.Saving" : "Board.SaveStatus.Saved")}
-            </Text>
-          </Group>
+          // Icon only, in a box the size of the buttons beside it, so switching between Saving and
+          // Saved never moves them. Tooltip and live region carry the words.
+          <Tooltip label={saveStatusLabel}>
+            <Center
+              w={SAVE_STATUS_SIZE}
+              h={SAVE_STATUS_SIZE}
+              c="dimmed"
+              role="status"
+              aria-live="polite"
+              style={{ flexShrink: 0 }}
+            >
+              {dirty ? (
+                <Loader size="0.875rem" color="dimmed" aria-hidden="true" />
+              ) : (
+                <Check size="1rem" aria-hidden="true" />
+              )}
+              {/* Screen-reader-only by design: the crop marker tells the e2e clipping check that
+                  this zero-area clip is intended (assertNothingClipped, e2e/fixtures.ts). */}
+              <VisuallyHidden data-deliberate-crop>{saveStatusLabel}</VisuallyHidden>
+            </Center>
+          </Tooltip>
         )
       )}
       <Menu position="bottom-end" shadow="md" withinPortal>
