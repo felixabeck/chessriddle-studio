@@ -16135,3 +16135,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** No rule exists yet that turns clocks or engine values into a verdict on a principle; a later step that defines one can add it. Reversal path: add computed marks beside the manual ones in a later schema step.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d2fd9a67eff7ace8ee58c1410d60c1fd62a50ed096cfb7349381889536791e22","input_sha256":"13730d5e4cec1cfa3b840e2232d4766a8d4fe43ff1aca51f8ec7cba03fc725b4","kind":"mutation-receipt","operation":"666152535a8dd76f8ee2a82e972d9198897363717fcfc0aba3f5c2e242c8fee9","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-05"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-06 — Which moves can a Coach takeaway belong to?
+
+* **Question:** Coach step 2b (D5): a takeaway is attached to a moment of the game. Main line only, or side lines too?
+* **Governs:** -
+* **Chosen:** Mainline moves only ("Add takeaway" in the move menu of a mainline move, "Note" on a key moment), or the game as a whole. A takeaway stores the number of mainline moves played before its move (0 for the first move; none for the whole game), the position before the move, the move as SAN and its label as the notation shows it.
+* **Rejected:** Takeaways on side-line moves.
+* **Reason:** A side line is a thought about the game; the takeaway belongs to the moment in the game it came from, and only mainline moments can be reopened from the stored main line. Reversal path: store a side-line path with its own replay rule.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"ad4bf276ce18da693c650e95dcb6c26f98214a5b1da3007a1951c80b1deb80e5","input_sha256":"e57f3f41aeb7a79a01b7dff33234c756f49d2e4e46b6d9434f421349624f4a6f","kind":"mutation-receipt","operation":"5a984d49e610a0fa9121de4b319ba0625e1a22e3efa9bf22a9acd7ad0cdbb1a0","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-06"],"target":"decisions-ledger","v":1} -->
