@@ -241,7 +241,7 @@ build_payload_json() {
     LAST_SENT_COUNT=0
     return 1
   fi
-  _title="${CHECK_RUN_NAME} (${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT})"
+  _title="${CHECK_RUN_NAME} (${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}), telemetry only"
   _external_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
   _completed_at=$(utc_now)
 
@@ -320,7 +320,9 @@ if mode == "create":
         "head_sha": head_sha,
         "external_id": external_id,
         "status": "completed",
-        "conclusion": "neutral",
+        # GitHub lists this check run among the workflow run's jobs, and the push wait and
+        # check-remote-ci.mjs treat any non-success job as red (probe run 46244373416).
+        "conclusion": "success",
         "started_at": started_at,
         "completed_at": completed_at,
         "output": output_obj,
