@@ -914,7 +914,9 @@ describe("GameNoteDialog", () => {
     expect(warning?.textContent).toContain(
       'Coach.Notebook.GameNote.TakeawaySkippedFull:{"max":30}',
     );
-  });
+    // Renders the maximum note: 30 rows, each with a Select and an autosize Textarea. Measured
+    // 1.2 s alone locally; it passed 5 s under the full CI frontend job (f-20261129-04).
+  }, 15_000);
 
   test("shows a warning and does not add a takeaway when the requested path no longer resolves on the main line (G2, G4)", async () => {
     const tree = buildLessonAnalysisTree({
