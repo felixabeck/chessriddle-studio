@@ -993,6 +993,56 @@ describe("CoachPage states (O9)", () => {
     expect(host.querySelectorAll('[data-testid="coach-reviewed-game-row"]')).toHaveLength(1);
   });
 
+  test("the status line, the reviewed count, Insights and the reviewed games follow the reviewer without a reload", async () => {
+    const store = createTestStore();
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      sourceId: "database:my.db3",
+      contentId: String(i).padStart(64, "0"),
+      rowNumberHint: i + 1,
+      document: JSON.stringify(makeSummary()),
+    }));
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows, cut: false });
+    store.set(backgroundReviewStateAtom, {
+      phase: "reviewing",
+      reviewedCount: 12,
+      failedCount: 0,
+      currentGame: {
+        white: "Felix",
+        black: "Magnus",
+        date: "2026.11.27",
+        completedInPass: 1,
+        totalInPass: 166,
+      },
+      sources: {},
+    });
+
+    await renderCoach(store);
+
+    const statusText = () =>
+      host.querySelector('[data-testid="coach-review-status-text"]')?.textContent;
+    expect(statusText()).toContain("2/166");
+    expect(host.textContent).toContain('Coach.Status.ReviewedCount:{"count":12}');
+    expect(host.querySelector('[data-testid="coach-insights-metrics"]')).not.toBeNull();
+    expect(host.querySelectorAll('[data-testid="coach-reviewed-game-row"]')).toHaveLength(12);
+
+    // A source was switched off: the restarted pass removed its games from the cache and
+    // reported the new count. Nothing else tells the page.
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows: [], cut: false });
+    await act(async () => {
+      store.set(backgroundReviewStateAtom, {
+        ...INITIAL_BACKGROUND_REVIEW_STATE,
+        phase: "lookingForGames",
+        reviewedCount: 0,
+      });
+    });
+    await act(async () => {});
+
+    expect(statusText()).not.toContain("2/166");
+    expect(host.textContent).toContain('Coach.Status.ReviewedCount:{"count":0}');
+    expect(host.querySelector('[data-testid="coach-insights-metrics"]')).toBeNull();
+    expect(host.querySelectorAll('[data-testid="coach-reviewed-game-row"]')).toHaveLength(0);
+  });
+
   test("renders populated Insights with deltas, cut notice, repertoire departures, and drives filter selects across navigation", async () => {
     const store = createTestStore();
     const rows = Array.from({ length: 40 }, (_, i) => {

@@ -41,6 +41,7 @@ import {
 import {
     classifyOwnSides,
     effectiveOwnNames,
+    markedGameSourceKey,
     type OwnGamesIdentity,
 } from "@/state/ownGamesIdentity";
 import {
@@ -60,6 +61,7 @@ import {
     loadGameSources,
     resolveActiveSources,
     type ResolvedReviewSource,
+    sessionAccounts,
 } from "./gameSources";
 import { UnmatchedNameTally } from "./nameSuggestion";
 import {
@@ -234,6 +236,39 @@ function engineFingerprint(engine: LocalEngine | null): string | null {
         handleKey,
         engine.name,
         buildBackgroundEngineOptions(engine.settings),
+    ]);
+}
+
+/** What a pass reads from the store once, when it starts (the engine is tracked on its own). */
+interface PassInputs {
+    identity: OwnGamesIdentity;
+    sessions: readonly Session[];
+    ownNames: ReadonlySet<string>;
+    includeOlderGames: boolean;
+    fingerprint: string;
+}
+
+/**
+ * Fingerprint of what decides which games a pass reviews: the effective own names, the sources
+ * marked by hand, the account sources switched off, the accounts the source catalog looks
+ * databases up by, and whether older games count. It is built from what the pass itself computes
+ * with, so the order of an entry list or a session field no pass reads (a credential handle,
+ * account statistics, `updatedAt`) never changes it.
+ */
+function passInputsFingerprint(
+    identity: OwnGamesIdentity,
+    sessions: readonly Session[],
+    ownNames: ReadonlySet<string>,
+    includeOlderGames: boolean,
+): string {
+    return JSON.stringify([
+        Array.from(ownNames).sort(),
+        identity.sources.map(markedGameSourceKey).sort(),
+        identity.excluded.map(markedGameSourceKey).sort(),
+        sessionAccounts(sessions)
+            .map(({ site, username }) => `${site}:${username}`)
+            .sort(),
+        includeOlderGames,
     ]);
 }
 
@@ -465,6 +500,8 @@ export class BackgroundReviewer {
     private activeAbort: AbortController | null = null;
     private activeOperationId: string | null = null;
     private activeEngineFingerprint: string | null = null;
+    /** Fingerprint of the inputs the running pass started with; `null` while no pass has read them. */
+    private activePassInputsFingerprint: string | null = null;
     private lastSelectedEngineFingerprint: string | null = null;
     private pendingPassRequested = false;
     private consecutiveEngineFailures = 0;
@@ -543,6 +580,20 @@ export class BackgroundReviewer {
         return pickReportEngine(this.store.getReportSettings().engine, this.store.getEngines());
     }
 
+    private readPassInputs(): PassInputs {
+        const identity = this.store.getIdentity();
+        const sessions = this.store.getSessions();
+        const ownNames = effectiveOwnNames(identity.names, sessions);
+        const includeOlderGames = this.store.getSettings().includeOlderGames;
+        return {
+            identity,
+            sessions,
+            ownNames,
+            includeOlderGames,
+            fingerprint: passInputsFingerprint(identity, sessions, ownNames, includeOlderGames),
+        };
+    }
+
     private getBlockedPhase(): BackgroundReviewPhase | null {
         if (!this.store.getSettings().enabled) return "off";
         if (this.storeUnavailable) return "storeUnavailable";
@@ -600,7 +651,15 @@ export class BackgroundReviewer {
             this.activeEngineFingerprint !== null &&
             this.activeEngineFingerprint !== currentEngineFp;
 
-        if (blocked !== null || runningEngineRemovedOrChanged) {
+        // A pass reads its inputs once, when it starts, and can run for hours. A change of them
+        // must not wait for it to finish: the pass stops and a new one starts with the new choice.
+        // The game under analysis is cancelled without a record and analysed again.
+        const runningInputsChanged =
+            this.activeRunPromise !== null &&
+            this.activePassInputsFingerprint !== null &&
+            this.activePassInputsFingerprint !== this.readPassInputs().fingerprint;
+
+        if (blocked !== null || runningEngineRemovedOrChanged || runningInputsChanged) {
             this.clearTimer();
             this.pendingPassRequested = false;
             void this.stopActiveRun().then(() => {
@@ -642,6 +701,9 @@ export class BackgroundReviewer {
         const abort = this.activeAbort;
         this.activeAbort = null;
         if (abort) abort.abort();
+        // The pass this call stops. Read before the first `await`: the pass can end, and another
+        // one start, while the cancellation below is still being confirmed.
+        const running = this.activeRunPromise;
 
         const opId = this.activeOperationId;
         this.activeOperationId = null;
@@ -655,7 +717,6 @@ export class BackgroundReviewer {
             }
         }
 
-        const running = this.activeRunPromise;
         if (running) {
             await running;
         }
@@ -685,6 +746,7 @@ export class BackgroundReviewer {
                 if (this.activeRunPromise === run) {
                     this.activeRunPromise = null;
                     this.activeEngineFingerprint = null;
+                    this.activePassInputsFingerprint = null;
                 }
                 if (this.activeAbort === abort) {
                     this.activeAbort = null;
@@ -792,11 +854,9 @@ export class BackgroundReviewer {
         this.activeEngineFingerprint = engineFingerprint(initialEngine);
         this.updateState({ phase: "lookingForGames", currentGame: null }, token);
 
-        const ownNames = effectiveOwnNames(
-            this.store.getIdentity().names,
-            this.store.getSessions(),
-        );
-        const includeOlder = this.store.getSettings().includeOlderGames;
+        // Read once: a later change of any of it restarts the pass through `onStoreChanged`.
+        const inputs = this.readPassInputs();
+        this.activePassInputsFingerprint = inputs.fingerprint;
 
         let sourceData: Awaited<ReturnType<BackgroundReviewerNative["listSources"]>>;
         try {
@@ -816,8 +876,8 @@ export class BackgroundReviewer {
             collections: sourceData.collections,
             databases: sourceData.databases,
             unread: sourceData.unread,
-            sessions: this.store.getSessions(),
-            identity: this.store.getIdentity(),
+            sessions: inputs.sessions,
+            identity: inputs.identity,
         });
 
         const nextSourceStatuses: Record<string, BackgroundReviewSourceStatus> = {};
@@ -875,7 +935,7 @@ export class BackgroundReviewer {
             if (!this.isTokenCurrent(token)) return;
 
             this.updateState({ phase: "lookingForGames", currentGame: null }, token);
-            const listing = await this.listSource(source.database, ownNames, token, signal);
+            const listing = await this.listSource(source.database, inputs.ownNames, token, signal);
             if (!this.isTokenCurrent(token)) return;
             if (listing.status === "cancelled") {
                 this.finishPassToIdle(token);
@@ -947,7 +1007,7 @@ export class BackgroundReviewer {
                 const listed = listedById.get(pending.contentId);
                 if (!listed) continue;
                 const dateKey = computeReviewDateKey(listed.game.date);
-                if (!isWithinReviewWindow(dateKey, includeOlder, now)) continue;
+                if (!isWithinReviewWindow(dateKey, inputs.includeOlderGames, now)) continue;
                 workQueue.push({
                     item: listed,
                     priorFailedAttempts: pending.priorFailedAttempts,

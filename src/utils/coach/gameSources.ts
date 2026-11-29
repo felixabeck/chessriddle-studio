@@ -10,7 +10,7 @@ import {
 } from "@/state/ownGamesIdentity";
 import { isOpponentDatabaseFile } from "@/state/opponentLinks";
 import { getDatabases, type ManagedDatabaseInfo } from "@/utils/db";
-import type { Session } from "@/utils/session";
+import type { AccountSite, Session } from "@/utils/session";
 
 const EXCLUDED_COLLECTION_STATUSES = new Set(["retired", "trashed", "preservedOriginal"]);
 
@@ -41,6 +41,25 @@ export interface ResolveGameSourcesParams {
     unread: readonly { filename: string; error: string }[];
     sessions: readonly Session[];
     identity: OwnGamesIdentity;
+}
+
+/**
+ * The connected accounts the source catalog looks databases up by: per session its Lichess
+ * account, then its Chess.com account. Nothing else of a session reaches the catalog.
+ */
+export function sessionAccounts(
+    sessions: readonly Session[],
+): { site: AccountSite; username: string }[] {
+    const accounts: { site: AccountSite; username: string }[] = [];
+    for (const session of sessions) {
+        if (session.lichess?.username) {
+            accounts.push({ site: "lichess", username: session.lichess.username });
+        }
+        if (session.chessCom?.username) {
+            accounts.push({ site: "chesscom", username: session.chessCom.username });
+        }
+    }
+    return accounts;
 }
 
 export interface CatalogGameSource {
@@ -93,15 +112,9 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
             unread: [...unread],
             collections: [...collections],
         };
-        for (const session of sessions) {
-            if (session.lichess?.username) {
-                const found = findAccountDatabase(listing, "lichess", session.lichess.username);
-                if (found && "file" in found) autoDatabaseFiles.add(found.filename);
-            }
-            if (session.chessCom?.username) {
-                const found = findAccountDatabase(listing, "chesscom", session.chessCom.username);
-                if (found && "file" in found) autoDatabaseFiles.add(found.filename);
-            }
+        for (const { site, username } of sessionAccounts(sessions)) {
+            const found = findAccountDatabase(listing, site, username);
+            if (found && "file" in found) autoDatabaseFiles.add(found.filename);
         }
     }
 

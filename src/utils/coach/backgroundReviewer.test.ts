@@ -17,9 +17,12 @@ import type {
 } from "@/bindings";
 import { ReviewCacheCommandError } from "@/platform/coach";
 import {
+    backgroundReviewSettingsAtom,
     type BackgroundReviewState,
     fileWorkspaceAtom,
     INITIAL_BACKGROUND_REVIEW_STATE,
+    ownGamesIdentityAtom,
+    sessionsAtom,
 } from "@/state/atoms";
 import type { BackgroundReviewSettings } from "@/state/backgroundReviewSettings";
 import type { OwnGamesIdentity } from "@/state/ownGamesIdentity";
@@ -39,6 +42,7 @@ import {
     type BackgroundReviewerStore,
     type BackgroundReviewerTimers,
     buildBackgroundEngineOptions,
+    createJotaiBackgroundReviewerStore,
     createProductionBackgroundReviewerNative,
 } from "./backgroundReviewer";
 import { resolveActiveSources } from "./gameSources";
@@ -102,6 +106,7 @@ async function parseSimplePgn(pgn: string, initialFen = INITIAL_FEN): Promise<Tr
 }
 
 const VALID_12_PLY_MOVES = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 1-0";
+const OTHER_12_PLY_MOVES = "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3 h6 1-0";
 const SHORT_4_PLY_MOVES = "1. e4 e5 2. Nf3 Nc6 1-0";
 
 function makeLongMoves(plies: number): string {
@@ -196,6 +201,31 @@ function makeFakeAnalysis(plyCount: number): GameAnalysis {
     return { positions, novelty: { kind: "notRequested" } };
 }
 
+const MINE_SOURCE = { kind: "database", fileName: "mine.db3" } as const;
+const OTHER_SOURCE = { kind: "database", fileName: "other.db3" } as const;
+/** The database the games of the Chess.com account "Felix" are downloaded into. */
+const ACCOUNT_SOURCE = { kind: "database", fileName: "Felix_chesscom.db3" } as const;
+const MINE_SOURCE_ID = "database:mine.db3";
+const OTHER_SOURCE_ID = "database:other.db3";
+const ACCOUNT_SOURCE_ID = "database:Felix_chesscom.db3";
+const CANCELLED_ANALYSIS = { tag: "backend-error", category: "cancellation", message: "cancelled" };
+
+/** A Lichess session; `revision` varies every field a pass does not read. */
+function makeLichessSession(username: string, revision = 1): Session {
+    return {
+        lichess: {
+            handle: `credential-${revision}`,
+            username,
+            account: { id: username.toLowerCase(), revision },
+        },
+        updatedAt: revision,
+    } as unknown as Session;
+}
+
+function makeChessComSession(username: string): Session {
+    return { chessCom: { username, stats: {} }, updatedAt: 1 } as unknown as Session;
+}
+
 interface FakeSummaryRow {
     input: PutGameSummaryInput;
     unseenPasses: number;
@@ -212,6 +242,7 @@ class FakeHarness {
         names: ["Felix"],
         sources: [{ kind: "database", fileName: "mine.db3" }],
     };
+    sessions: Session[] = [];
     state: BackgroundReviewState = { ...INITIAL_BACKGROUND_REVIEW_STATE };
 
     readonly analyses = new Map<string, { rulesVersion: number; document: string }>();
@@ -413,7 +444,7 @@ class FakeHarness {
             getReportSettings: () => this.reportSettings,
             getEngines: () => this.engines,
             getIdentity: () => (this.getIdentityHook ? this.getIdentityHook() : this.identity),
-            getSessions: () => [],
+            getSessions: () => this.sessions,
             getState: () => this.state,
             setState: (next) => {
                 this.state = next;
@@ -1279,6 +1310,501 @@ describe("BackgroundReviewer (O7)", () => {
         expect(h.state.reviewedCount).toBe(2);
         expect(h.reconcileSourceMock).toHaveBeenCalledTimes(2);
         await driver.dispose();
+    });
+
+    describe("a change of what a pass reads at its start restarts a running pass", () => {
+        /**
+         * Keeps the engine analysis with the given 1-based call number open until the test
+         * settles it, as a game under analysis is while the user changes a setting.
+         */
+        function holdAnalysis(h: FakeHarness, callNumber = 1) {
+            let settle!: { resolve: (value: GameAnalysis) => void; reject: (e: unknown) => void };
+            for (let call = 1; call < callNumber; call++) {
+                h.analyzeGameMock.mockImplementationOnce(async () => makeFakeAnalysis(12));
+            }
+            h.analyzeGameMock.mockImplementationOnce(
+                () =>
+                    new Promise<GameAnalysis>((resolve, reject) => {
+                        settle = { resolve, reject };
+                    }),
+            );
+            return {
+                /** The engine answers; after a cancellation its answer comes too late. */
+                answer: () => settle.resolve(makeFakeAnalysis(12)),
+                /** The engine reports the cancellation, as the real one does. */
+                reportCancelled: () => settle.reject(CANCELLED_ANALYSIS),
+            };
+        }
+
+        function addOtherSource(h: FakeHarness): void {
+            h.dbHandles.set("other.db3", makeDbHandle("db-other"));
+            h.gamesByDb.set("db-other", [
+                makeGame(2, { date: "2026.11.21", moves: OTHER_12_PLY_MOVES }),
+            ]);
+        }
+
+        /**
+         * The new pass starts in a later microtask than the end of the cancelled one, so a bare
+         * `waitForIdle` could return between the two.
+         */
+        async function waitForRestartedPass(
+            h: FakeHarness,
+            driver: BackgroundReviewer,
+        ): Promise<void> {
+            await vi.waitFor(() => expect(h.listSourcesMock).toHaveBeenCalledTimes(2));
+            await driver.waitForIdle();
+        }
+
+        /** The downloaded games of the Chess.com account "Felix": one game under analysis. */
+        function addAccountDatabase(h: FakeHarness): void {
+            h.dbHandles.set(ACCOUNT_SOURCE.fileName, makeDbHandle("db-account"));
+            h.gamesByDb.set("db-account", [
+                makeGame(2, { date: "2026.11.21", moves: OTHER_12_PLY_MOVES }),
+            ]);
+        }
+
+        function expectNoFailedAttempt(h: FakeHarness): void {
+            expect(h.putGameSummaryMock.mock.calls.map(([input]) => input.state)).not.toContain(
+                "failed",
+            );
+            expect(h.state.failedCount).toBe(0);
+        }
+
+        test("a source switched off stops the pass, prunes that source and starts a new pass without it", async () => {
+            const h = new FakeHarness();
+            addOtherSource(h);
+            h.identity = { excluded: [], names: ["Felix"], sources: [MINE_SOURCE, OTHER_SOURCE] };
+            h.gamesByDb.set("db-mine", [makeGame(1)]);
+            // The game of mine.db3 is reviewed, the game of other.db3 is under analysis.
+            const held = holdAnalysis(h, 2);
+
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(2));
+            expect(h.state.reviewedCount).toBe(1);
+            expect(h.state.currentGame).not.toBeNull();
+
+            const eventsBeforeSwitch = h.events.length;
+            h.identity = { ...h.identity, sources: [OTHER_SOURCE] };
+            h.notifyStore();
+
+            expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-2");
+            held.answer();
+            await waitForRestartedPass(h, driver);
+
+            expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
+                [OTHER_SOURCE_ID],
+                REVIEW_RULES_VERSION,
+            );
+            expect(Array.from(h.summaries.values(), (row) => row.input.sourceId)).toEqual([
+                OTHER_SOURCE_ID,
+            ]);
+            expect(
+                h.events.slice(eventsBeforeSwitch).filter((event) => event.includes("db-mine")),
+            ).toEqual([]);
+            // The late answer of the cancelled analysis is dropped: the game is analysed again.
+            expect(h.analyzeGameMock).toHaveBeenCalledTimes(3);
+            expect(h.putAnalysisMock).toHaveBeenCalledTimes(2);
+            expectNoFailedAttempt(h);
+            expect(h.state.reviewedCount).toBe(1);
+            expect(Object.keys(h.state.sources)).toEqual([OTHER_SOURCE_ID]);
+            expect(h.state.phase).toBe("idle");
+            expect(h.state.currentGame).toBeNull();
+            await driver.dispose();
+        });
+
+        test("a source switched on is read at once, and the cancelled game counts no failed attempt", async () => {
+            const h = new FakeHarness();
+            addOtherSource(h);
+            h.gamesByDb.set("db-mine", [makeGame(1)]);
+            const held = holdAnalysis(h);
+
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+            expect(h.events.filter((event) => event.includes("db-other"))).toEqual([]);
+
+            h.identity = { ...h.identity, sources: [MINE_SOURCE, OTHER_SOURCE] };
+            h.notifyStore();
+
+            expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1");
+            held.reportCancelled();
+            await waitForRestartedPass(h, driver);
+
+            expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
+                [MINE_SOURCE_ID, OTHER_SOURCE_ID],
+                REVIEW_RULES_VERSION,
+            );
+            expect(h.events).toContain("getGames:db-other:p1:s10");
+            expectNoFailedAttempt(h);
+            expect(h.state.reviewedCount).toBe(2);
+            expect(Object.keys(h.state.sources).sort()).toEqual([MINE_SOURCE_ID, OTHER_SOURCE_ID]);
+            await driver.dispose();
+        });
+
+        test("a connected account's source switched off stops the pass and prunes that source", async () => {
+            const h = new FakeHarness();
+            addAccountDatabase(h);
+            h.sessions = [makeChessComSession("Felix")];
+            h.gamesByDb.set("db-mine", [makeGame(1)]);
+            // The game of mine.db3 is reviewed, the account's game is under analysis.
+            const held = holdAnalysis(h, 2);
+
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(2));
+            expect(h.events).toContain("getGames:db-account:p1:s10");
+
+            const eventsBeforeSwitch = h.events.length;
+            h.identity = { ...h.identity, excluded: [ACCOUNT_SOURCE] };
+            h.notifyStore();
+
+            expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-2");
+            held.reportCancelled();
+            await waitForRestartedPass(h, driver);
+
+            expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
+                [MINE_SOURCE_ID],
+                REVIEW_RULES_VERSION,
+            );
+            expect(
+                h.events.slice(eventsBeforeSwitch).filter((event) => event.includes("db-account")),
+            ).toEqual([]);
+            expect(Object.keys(h.state.sources)).toEqual([MINE_SOURCE_ID]);
+            expect(h.state.reviewedCount).toBe(1);
+            expectNoFailedAttempt(h);
+            expect(h.state.phase).toBe("idle");
+            await driver.dispose();
+        });
+
+        test("a connected account's source switched on again is read at once", async () => {
+            const h = new FakeHarness();
+            addAccountDatabase(h);
+            h.sessions = [makeChessComSession("Felix")];
+            h.identity = { ...h.identity, excluded: [ACCOUNT_SOURCE] };
+            h.gamesByDb.set("db-mine", [makeGame(1)]);
+            const held = holdAnalysis(h);
+
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+            expect(h.events.filter((event) => event.includes("db-account"))).toEqual([]);
+
+            h.identity = { ...h.identity, excluded: [] };
+            h.notifyStore();
+
+            expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1");
+            held.reportCancelled();
+            await waitForRestartedPass(h, driver);
+
+            expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
+                [MINE_SOURCE_ID, ACCOUNT_SOURCE_ID],
+                REVIEW_RULES_VERSION,
+            );
+            expect(h.events).toContain("getGames:db-account:p1:s10");
+            expect(h.state.reviewedCount).toBe(2);
+            expectNoFailedAttempt(h);
+            await driver.dispose();
+        });
+
+        test("an account connected under a name that is already an own name restarts the pass, which then reads the account's source", async () => {
+            const h = new FakeHarness();
+            addAccountDatabase(h);
+            h.gamesByDb.set("db-mine", [makeGame(1)]);
+            const held = holdAnalysis(h);
+
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+            expect(h.events.filter((event) => event.includes("db-account"))).toEqual([]);
+
+            // The own names stay "Felix": only the accounts the source catalog reads change.
+            h.sessions = [makeChessComSession("Felix")];
+            h.notifyStore();
+
+            expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1");
+            held.reportCancelled();
+            await waitForRestartedPass(h, driver);
+
+            expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
+                [MINE_SOURCE_ID, ACCOUNT_SOURCE_ID],
+                REVIEW_RULES_VERSION,
+            );
+            expect(h.state.reviewedCount).toBe(2);
+            await driver.dispose();
+        });
+
+        test("a name added restarts the pass, which then reviews the games under that name", async () => {
+            const h = new FakeHarness();
+            h.gamesByDb.set("db-mine", [
+                makeGame(1),
+                makeGame(2, {
+                    date: "2026.11.21",
+                    white: "Second Name",
+                    moves: OTHER_12_PLY_MOVES,
+                }),
+            ]);
+            const held = holdAnalysis(h);
+
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+            expect(h.state.sources[MINE_SOURCE_ID]).toMatchObject({ unmatchedGames: 1 });
+
+            h.identity = { ...h.identity, names: ["Felix", "Second Name"] };
+            h.notifyStore();
+
+            expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1");
+            held.reportCancelled();
+            await waitForRestartedPass(h, driver);
+
+            expect(h.state.reviewedCount).toBe(2);
+            expect(h.state.sources[MINE_SOURCE_ID]).toMatchObject({ unmatchedGames: 0 });
+            expectNoFailedAttempt(h);
+            await driver.dispose();
+        });
+
+        test("a connected account added restarts the pass, which then reviews that account's games", async () => {
+            const h = new FakeHarness();
+            h.identity = { ...h.identity, names: [] };
+            h.sessions = [makeLichessSession("Felix")];
+            h.gamesByDb.set("db-mine", [
+                makeGame(1),
+                makeGame(2, {
+                    date: "2026.11.21",
+                    white: "FelixBlitz",
+                    moves: OTHER_12_PLY_MOVES,
+                }),
+            ]);
+            const held = holdAnalysis(h);
+
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+
+            h.sessions = [makeLichessSession("Felix"), makeLichessSession("FelixBlitz")];
+            h.notifyStore();
+
+            expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1");
+            held.reportCancelled();
+            await waitForRestartedPass(h, driver);
+
+            expect(h.state.reviewedCount).toBe(2);
+            await driver.dispose();
+        });
+
+        test("the older-games switch restarts the pass, which then reviews the older games", async () => {
+            const h = new FakeHarness();
+            h.gamesByDb.set("db-mine", [
+                makeGame(1),
+                makeGame(2, { date: "2025.01.15", moves: OTHER_12_PLY_MOVES }),
+            ]);
+            const held = holdAnalysis(h);
+
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+            expect(h.state.currentGame).toMatchObject({ totalInPass: 1 });
+
+            h.settings = { ...h.settings, includeOlderGames: true };
+            h.notifyStore();
+
+            expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1");
+            held.reportCancelled();
+            await waitForRestartedPass(h, driver);
+
+            expect(h.state.reviewedCount).toBe(2);
+            await driver.dispose();
+        });
+
+        test("a store change that alters nothing a pass reads leaves the running pass alone", async () => {
+            const h = new FakeHarness();
+            addOtherSource(h);
+            h.identity = { excluded: [], names: [], sources: [MINE_SOURCE, OTHER_SOURCE] };
+            h.sessions = [makeLichessSession("Felix", 1)];
+            h.gamesByDb.set("db-mine", [makeGame(1)]);
+            h.gamesByDb.set("db-other", []);
+            const held = holdAnalysis(h);
+
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+
+            // An account refresh replaces the session with other statistics and credentials.
+            h.sessions = [makeLichessSession("Felix", 2)];
+            h.notifyStore();
+            // The same choice, stored again in another order.
+            h.identity = { excluded: [], names: [], sources: [OTHER_SOURCE, MINE_SOURCE] };
+            h.notifyStore();
+            h.settings = { ...h.settings };
+            h.notifyStore();
+
+            expect(h.cancelAnalysisMock).not.toHaveBeenCalled();
+            held.answer();
+            await driver.waitForIdle();
+
+            // The one analysis the pass was running is the one that was stored.
+            expect(h.analyzeGameMock).toHaveBeenCalledTimes(1);
+            expect(h.putAnalysisMock).toHaveBeenCalledTimes(1);
+            expect(h.state.reviewedCount).toBe(1);
+            await driver.dispose();
+        });
+
+        test.each([
+            {
+                label: "on, off, on",
+                toggles: [true, false, true],
+                lastSourceIds: [MINE_SOURCE_ID, OTHER_SOURCE_ID],
+                reviewed: 2,
+                analyses: 3,
+            },
+            {
+                label: "on, off",
+                toggles: [true, false],
+                lastSourceIds: [MINE_SOURCE_ID],
+                reviewed: 1,
+                analyses: 2,
+            },
+        ])(
+            "rapid switching ($label) ends in one new pass with the last choice",
+            async ({ toggles, lastSourceIds, reviewed, analyses }) => {
+                const h = new FakeHarness();
+                addOtherSource(h);
+                h.gamesByDb.set("db-mine", [makeGame(1)]);
+
+                let releaseFirst!: () => void;
+                const firstHeld = new Promise<void>((resolve) => {
+                    releaseFirst = resolve;
+                });
+                let analysesRunning = 0;
+                let mostAnalysesRunning = 0;
+                h.analyzeGameMock.mockImplementation(async (...args) => {
+                    const isFirst = h.analyzeGameMock.mock.calls.length === 1;
+                    analysesRunning += 1;
+                    mostAnalysesRunning = Math.max(mostAnalysesRunning, analysesRunning);
+                    try {
+                        if (isFirst) await firstHeld;
+                        return makeFakeAnalysis(args[5].moves.length);
+                    } finally {
+                        analysesRunning -= 1;
+                    }
+                });
+
+                const driver = h.createDriver();
+                driver.start();
+                await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+
+                for (const on of toggles) {
+                    h.identity = {
+                        ...h.identity,
+                        sources: on ? [MINE_SOURCE, OTHER_SOURCE] : [MINE_SOURCE],
+                    };
+                    h.notifyStore();
+                }
+
+                expect(h.cancelAnalysisMock.mock.calls).toEqual([["op-1"]]);
+                releaseFirst();
+                await waitForRestartedPass(h, driver);
+
+                // The pass that was running and exactly one new pass, never two at a time.
+                expect(h.listSourcesMock).toHaveBeenCalledTimes(2);
+                expect(mostAnalysesRunning).toBe(1);
+                expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
+                    lastSourceIds,
+                    REVIEW_RULES_VERSION,
+                );
+                expect(Object.keys(h.state.sources).sort()).toEqual(lastSourceIds);
+                // The cancelled pass wrote nothing: every stored analysis is the new pass's own.
+                expect(h.analyzeGameMock).toHaveBeenCalledTimes(analyses);
+                expect(h.putAnalysisMock).toHaveBeenCalledTimes(analyses - 1);
+                expect(h.state.reviewedCount).toBe(reviewed);
+                expectNoFailedAttempt(h);
+                expect(h.state.phase).toBe("idle");
+                await driver.dispose();
+            },
+        );
+
+        test("a pass started while the cancellation is still being confirmed is not followed by a second one", async () => {
+            const h = new FakeHarness();
+            addOtherSource(h);
+            h.gamesByDb.set("db-mine", [makeGame(1)]);
+            const cancelled = holdAnalysis(h);
+            let settleNext!: () => void;
+            h.analyzeGameMock.mockImplementationOnce(
+                () =>
+                    new Promise<GameAnalysis>((resolve) => {
+                        settleNext = () => resolve(makeFakeAnalysis(12));
+                    }),
+            );
+            let confirmCancellation!: () => void;
+            h.cancelAnalysisMock.mockImplementationOnce(
+                () =>
+                    new Promise<void>((resolve) => {
+                        confirmCancellation = resolve;
+                    }),
+            );
+
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(1));
+
+            h.identity = { ...h.identity, sources: [MINE_SOURCE, OTHER_SOURCE] };
+            h.notifyStore();
+            expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-1");
+
+            // The cancelled pass ends before the engine has confirmed the cancellation, and a
+            // pass is requested in between (a database write, the Coach page being opened).
+            cancelled.reportCancelled();
+            await driver.waitForIdle();
+            driver.requestPassNow();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(2));
+
+            confirmCancellation();
+            settleNext();
+            await driver.waitForIdle();
+            // One turn of the event loop: a pass relaunched after the wait would start here.
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            await driver.waitForIdle();
+
+            expect(h.listSourcesMock).toHaveBeenCalledTimes(2);
+            expect(h.state.reviewedCount).toBe(2);
+            await driver.dispose();
+        });
+    });
+
+    test("the production store reports a change of the own-games identity, the sessions and the review settings", () => {
+        const atomStore = createStore();
+        atomStore.set(ownGamesIdentityAtom, { excluded: [], names: [], sources: [MINE_SOURCE] });
+        atomStore.set(sessionsAtom, []);
+        atomStore.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: false });
+        const store = createJotaiBackgroundReviewerStore(atomStore);
+        const listener = vi.fn();
+        const unsubscribe = store.subscribe(listener);
+
+        // Subscribing may itself report the stored values once; only what follows counts.
+        listener.mockClear();
+        atomStore.set(ownGamesIdentityAtom, {
+            excluded: [ACCOUNT_SOURCE],
+            names: [],
+            sources: [MINE_SOURCE],
+        });
+        expect(listener).toHaveBeenCalled();
+        expect(store.getIdentity().excluded).toEqual([ACCOUNT_SOURCE]);
+
+        listener.mockClear();
+        atomStore.set(sessionsAtom, [makeChessComSession("Felix")]);
+        expect(listener).toHaveBeenCalled();
+        expect(store.getSessions()).toHaveLength(1);
+
+        listener.mockClear();
+        atomStore.set(backgroundReviewSettingsAtom, { enabled: true, includeOlderGames: true });
+        expect(listener).toHaveBeenCalled();
+        expect(store.getSettings().includeOlderGames).toBe(true);
+
+        unsubscribe();
+        listener.mockClear();
+        atomStore.set(ownGamesIdentityAtom, { excluded: [], names: [], sources: [] });
+        expect(listener).not.toHaveBeenCalled();
     });
 
     test("empty ownNames still lists and reconciles sources so unmatchedGames are counted", async () => {
