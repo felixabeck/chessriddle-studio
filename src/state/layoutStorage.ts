@@ -7,6 +7,7 @@ import {
     type WritableAtom,
 } from "jotai";
 import { atomWithStorage } from "jotai/utils";
+import equal from "fast-deep-equal";
 import type { SyncStorage, SyncStringStorage } from "jotai/vanilla/utils/atomWithStorage";
 import { warn } from "@/platform/native";
 import {
@@ -104,6 +105,7 @@ export type LayoutMutationError =
     | "empty-name"
     | "name-too-long"
     | "duplicate-name"
+    | "preset-name"
     | "limit-reached"
     | "not-found"
     | "storage";
@@ -173,6 +175,12 @@ function validateLayoutName(
     if (name.length < LAYOUT_NAME_MIN_LENGTH) return { ok: false, reason: "empty-name" };
     if (name.length > LAYOUT_NAME_MAX_LENGTH) return { ok: false, reason: "name-too-long" };
     return { ok: true, name };
+}
+
+function isReservedLayoutName(name: string, reservedNames: readonly string[] | undefined): boolean {
+    if (!reservedNames) return false;
+    const normalized = name.toLowerCase();
+    return reservedNames.some((reserved) => reserved.trim().toLowerCase() === normalized);
 }
 
 /**
@@ -647,30 +655,66 @@ export function applyBoardLayoutToKind(
         preset?.layout ?? state.saved.find((entry) => entry.id === layoutId);
     if (!source) return false;
 
-    const cloned = cloneBoardLayout(source);
-    const resolvedArrangement = resolveArrangementEngines(cloned.arrangement, engines, {
-        fallbackMissing: true,
-    });
-    store.set(boardLayoutFamily(kind), {
-        arrangement: resolvedArrangement,
-        tabsHidden: cloned.tabsHidden,
-    });
+    store.set(boardLayoutFamily(kind), resolveLayoutForApply(source, engines));
     return true;
+}
+
+/** The live layout that applying `source` produces: a copy with engine leaves resolved. */
+function resolveLayoutForApply(
+    source: BoardLayout,
+    engines: readonly EnginePresence[] | undefined,
+): BoardLayout {
+    const cloned = cloneBoardLayout(source);
+    return {
+        arrangement: resolveArrangementEngines(cloned.arrangement, engines, {
+            fallbackMissing: true,
+        }),
+        tabsHidden: cloned.tabsHidden,
+    };
+}
+
+/**
+ * Returns the id of the first preset or saved layout whose applied form equals `live`, or
+ * `undefined` when the live layout was rearranged after applying or the engine list is not loaded.
+ * The applied form is what `applyBoardLayoutToKind` writes, followed by the engine resolution the
+ * board runs on every stored arrangement once engines load.
+ */
+export function findActiveLayoutId(
+    live: BoardLayout,
+    list: readonly LayoutListEntry[],
+    engines: readonly EnginePresence[] | undefined,
+): string | undefined {
+    if (engines === undefined) return undefined;
+    for (const entry of list) {
+        const source = entry.kind === "preset" ? entry.preset.layout : entry.saved;
+        const applied = resolveLayoutForApply(source, engines);
+        if (
+            applied.tabsHidden === live.tabsHidden &&
+            equal(resolveArrangementEngines(applied.arrangement, engines), live.arrangement)
+        ) {
+            return entry.kind === "preset" ? entry.preset.id : entry.saved.id;
+        }
+    }
+    return undefined;
 }
 
 /**
  * Saves a copy of `kind`'s current live layout under `name`. With `replace: true`, replaces an
  * existing case-insensitive name match (preserving its id, allowed even at `MAX_SAVED_LAYOUTS`).
- * Fails closed: if writing to storage throws, in-memory state is left unchanged.
+ * Refuses a name in `reservedNames` (the built-in layouts' displayed names, case-insensitive) even
+ * with `replace`. Fails closed: if writing to storage throws, in-memory state is left unchanged.
  */
 export function saveBoardLayout(
     store: BoardLayoutsStore,
     kind: BoardLayoutKind,
     name: string,
-    options?: { replace?: boolean },
+    options?: { replace?: boolean; reservedNames?: readonly string[] },
 ): SavedLayoutMutationResult {
     const validated = validateLayoutName(name);
     if (!validated.ok) return validated;
+    if (isReservedLayoutName(validated.name, options?.reservedNames)) {
+        return { ok: false, reason: "preset-name" };
+    }
 
     const state = store.get(boardLayoutsAtom);
     const existing = findSavedLayoutByName(state, validated.name);
@@ -710,16 +754,20 @@ export function saveBoardLayout(
 
 /**
  * Renames a saved layout by id. Presets are read-only (`not-found`). Allows a casing-only rename
- * of the same entry, rejects case-insensitive collisions with other entries, and fails closed on
- * storage write errors.
+ * of the same entry, rejects case-insensitive collisions with other entries and with
+ * `reservedNames`, and fails closed on storage write errors.
  */
 export function renameBoardLayout(
     store: BoardLayoutsStore,
     id: string,
     newName: string,
+    options?: { reservedNames?: readonly string[] },
 ): SavedLayoutMutationResult {
     const validated = validateLayoutName(newName);
     if (!validated.ok) return validated;
+    if (isReservedLayoutName(validated.name, options?.reservedNames)) {
+        return { ok: false, reason: "preset-name" };
+    }
 
     const state = store.get(boardLayoutsAtom);
     const existing = state.saved.find((entry) => entry.id === id);

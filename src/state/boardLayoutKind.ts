@@ -54,11 +54,11 @@ export function showCurrentBoardTabs(store: ReturnType<typeof getDefaultStore>):
 }
 
 /**
- * Subscribes to the layout kind of an open analysis `tab`. Must be called inside a
- * `WorkspaceTabScope` for `tab.value` so re-renders after `disposeTabAtoms` cannot recreate an
+ * Subscribes to the layout kind of an open analysis `tab` (`"game"` for a missing or other tab).
+ * Must be called inside a `WorkspaceTabScope` for `tab.value` so re-renders after `disposeTabAtoms` cannot recreate an
  * orphaned `tabPreparationViewFamily` entry.
  */
-export function useAnalysisTabLayoutKind(tab: Tab): BoardLayoutKind {
+export function useAnalysisTabLayoutKind(tab: Tab | undefined): BoardLayoutKind {
     const preparation = useAtomValue(opponentPreparationAtom);
     const preparationViewAtom = useTabAtom(tabPreparationViewFamily);
     const view = useAtomValue(preparationViewAtom);

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
     assertNothingClipped,
     chooseApplicationMenuItem,
@@ -48,6 +48,11 @@ async function returnReportToTabs(page: Page) {
     await expect(page.getByRole("tab", { name: "Report", exact: true })).toBeVisible();
 }
 
+/** A layout entry in the board ⋯ menu; its accessible name ends in its shortcut, if it has one. */
+function layoutMenuItem(menu: Locator, label: string): Locator {
+    return menu.getByRole("menuitem", { name: new RegExp(`^${label}`) });
+}
+
 test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shortcuts, rename, delete, and Reset", async ({
     page,
     mockScenario,
@@ -84,17 +89,16 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
     await page.getByRole("button", { name: "More actions", exact: true }).click();
     const moreMenu = page.getByRole("menu", { name: "More actions", exact: true });
     await expect(moreMenu).toBeVisible();
-    await expect(moreMenu.getByText("Layout", { exact: true })).toBeVisible();
-    for (const label of [
-        "Repertoire",
-        "Game review",
-        "Preparation",
-        "Save layout as…",
-        "Manage layouts…",
-    ]) {
-        const item = moreMenu.getByRole("menuitem", { name: label, exact: true });
+    await expect(moreMenu.getByText("Layouts", { exact: true })).toBeVisible();
+    // Layout entries carry their shortcut in the accessible name. The game layout was rearranged
+    // after it opened, so no entry is marked as the layout in use.
+    for (const label of ["Repertoire", "Game review", "Preparation"]) {
+        const item = layoutMenuItem(moreMenu, label);
         await expect(item).toBeVisible();
-        await expect(item).not.toHaveAttribute("aria-checked");
+        await expect(item).not.toHaveAttribute("aria-current");
+    }
+    for (const label of ["Save layout as…", "Manage layouts…"]) {
+        await expect(moreMenu.getByRole("menuitem", { name: label, exact: true })).toBeVisible();
     }
     await waitForFontsSettled(page);
     await waitForTransitionsSettled(page);
@@ -176,9 +180,18 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
     await expect(
         gameMenu.getByRole("menuitem", { name: "Study setup", exact: true }),
     ).toBeVisible();
-    await gameMenu.getByRole("menuitem", { name: "Game review", exact: true }).click();
+    await layoutMenuItem(gameMenu, "Game review").click();
     await expect(page.locator('[data-panel-area="report"]')).toBeVisible();
     await expect(page.getByRole("tab", { name: "Report", exact: true })).toHaveCount(0);
+    // The applied preset is now marked as the layout in use.
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await expect(layoutMenuItem(gameMenu, "Game review")).toHaveAttribute("aria-current", "true");
+    await expect(layoutMenuItem(gameMenu, "Repertoire")).not.toHaveAttribute("aria-current");
+    await expect(
+        gameMenu.getByRole("menuitem", { name: "Study setup", exact: true }),
+    ).not.toHaveAttribute("aria-current");
+    await page.keyboard.press("Escape");
+    await expect(gameMenu).toHaveCount(0);
 
     await chooseApplicationMenuItem(page, "Layouts…");
     const manageDialog = page.getByRole("dialog", { name: "Board layouts", exact: true });
@@ -192,7 +205,7 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
     // Presets are read-only (Apply only, no Rename/Delete).
     const repertoireRow = manageDialog.locator('[data-layout-id="preset:repertoire"]');
     await expect(repertoireRow).toContainText("Repertoire");
-    await expect(repertoireRow).toContainText("Preset");
+    await expect(manageDialog).toContainText("Built-in layouts can't be renamed or deleted.");
     await expect(repertoireRow.getByRole("button")).toHaveText(["Apply"]);
 
     // Saved layout row has Apply, Rename, and Delete; clicking Apply restores it to the game kind.
@@ -202,6 +215,13 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
     await expect(manageDialog).toHaveCount(0);
     await expect(page.locator('[data-panel-area="report"]')).toHaveCount(0);
     await expect(page.locator('[data-panel-area="database"]')).toBeVisible();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await expect(
+        gameMenu.getByRole("menuitem", { name: "Study setup", exact: true }),
+    ).toHaveAttribute("aria-current", "true");
+    await expect(layoutMenuItem(gameMenu, "Game review")).not.toHaveAttribute("aria-current");
+    await page.keyboard.press("Escape");
+    await expect(gameMenu).toHaveCount(0);
 
     // Editing the live layout after applying does not mutate the saved copy.
     await page
@@ -209,6 +229,12 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
         .getByRole("button", { name: "Return to the tabs", exact: true })
         .click();
     await expect(page.locator('[data-panel-area="database"]')).toHaveCount(0);
+    // The rearranged live layout matches no entry any more, so nothing is marked in use.
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await expect(gameMenu.locator('[aria-current="true"]')).toHaveCount(0);
+    await expect(layoutMenuItem(gameMenu, "Game review")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(gameMenu).toHaveCount(0);
     const storedAfterLiveEdit = await page.evaluate(() =>
         JSON.parse(localStorage.getItem("analysis-board-layouts")!),
     );

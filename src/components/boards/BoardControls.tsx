@@ -2,6 +2,7 @@ import { useOwnerTab } from "@/state/tabScope";
 import { Center, Group, Loader, Menu, Text, Tooltip, VisuallyHidden } from "@mantine/core";
 import {
   Undo2,
+  Bookmark,
   BookmarkPlus,
   Camera,
   Check,
@@ -10,6 +11,7 @@ import {
   Ellipsis,
   FileText,
   LayoutGrid,
+  LayoutTemplate,
   NotebookPen,
   PanelTop,
   Pencil,
@@ -22,7 +24,7 @@ import {
 import { tauri } from "@/platform/tauri";
 import domtoimage from "dom-to-image";
 import { useAtomValue } from "jotai";
-import { memo, useContext, useRef } from "react";
+import { memo, useContext, useMemo, useRef } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -30,7 +32,9 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import IconAction from "@/components/common/IconAction";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { keyMapAtom } from "@/state/keybinds";
-import { boardLayoutListAtom } from "@/state/layoutStorage";
+import { useAnalysisTabLayoutKind } from "@/state/boardLayoutKind";
+import { enginesAtom } from "@/state/atoms";
+import { boardLayoutFamily, boardLayoutListAtom, findActiveLayoutId } from "@/state/layoutStorage";
 import { formatKeymap } from "@/utils/formatKeymap";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { useTabCommands } from "@/components/tabs/TabCommands";
@@ -93,6 +97,18 @@ function BoardControls({
   const keyMap = useAtomValue(keyMapAtom);
   const layoutList = useAtomValue(boardLayoutListAtom);
   const [currentTab, setCurrentTab] = useOwnerTab();
+  const layoutKind = useAnalysisTabLayoutKind(currentTab);
+  const liveLayout = useAtomValue(boardLayoutFamily(layoutKind));
+  const engines = useAtomValue(enginesAtom);
+  const activeLayoutId = useMemo(
+    () => findActiveLayoutId(liveLayout, layoutList, engines),
+    [liveLayout, layoutList, engines],
+  );
+  const layoutShortcuts = [
+    keyMap.APPLY_LAYOUT_1.keys,
+    keyMap.APPLY_LAYOUT_2.keys,
+    keyMap.APPLY_LAYOUT_3.keys,
+  ];
   const playFromHere = usePlayFromHere();
   const { newAnalysis } = useTabCommands();
   const isAnalysis = currentTab?.type === "analysis";
@@ -315,12 +331,35 @@ function BoardControls({
           {showLayouts && onApplyLayout && onSaveLayoutAs && onManageLayouts && (
             <>
               <Menu.Divider />
-              <Menu.Label>{t("Board.Layout.Section")}</Menu.Label>
-              {layoutList.map((entry) => {
-                const id = entry.kind === "preset" ? entry.preset.id : entry.saved.id;
-                const label = entry.kind === "preset" ? t(entry.preset.nameKey) : entry.saved.name;
+              <Menu.Label fw={600}>{t("Board.Layout.Section")}</Menu.Label>
+              {layoutList.map((entry, index) => {
+                const isPreset = entry.kind === "preset";
+                const id = isPreset ? entry.preset.id : entry.saved.id;
+                const label = isPreset ? t(entry.preset.nameKey) : entry.saved.name;
+                const active = id === activeLayoutId;
+                const shortcut = layoutShortcuts[index];
                 return (
-                  <Menu.Item key={id} onClick={() => onApplyLayout(id)}>
+                  <Menu.Item
+                    key={id}
+                    // Mantine fixes the role to "menuitem", so the layout in use is marked as current.
+                    aria-current={active ? "true" : undefined}
+                    leftSection={
+                      isPreset ? <LayoutTemplate size="0.875rem" /> : <Bookmark size="0.875rem" />
+                    }
+                    rightSection={
+                      active || shortcut ? (
+                        <Group gap={6} wrap="nowrap">
+                          {active && <Check size="0.875rem" />}
+                          {shortcut && (
+                            <Text size="xs" c="dimmed">
+                              {formatKeymap(shortcut)}
+                            </Text>
+                          )}
+                        </Group>
+                      ) : undefined
+                    }
+                    onClick={() => onApplyLayout(id)}
+                  >
                     {label}
                   </Menu.Item>
                 );

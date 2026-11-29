@@ -16,6 +16,7 @@ import {
     defaultBoardLayoutsState,
     defaultWindowsState,
     deleteBoardLayout,
+    findActiveLayoutId,
     findSavedLayoutByName,
     LEGACY_LAYOUT_KEYS,
     listBoardLayouts,
@@ -908,5 +909,87 @@ describe("per-kind live state, apply, CRUD, fail-closed writes, and Reset", () =
         expect(store.get(boardLayoutsAtom).kinds).toEqual(defaultKindLayouts());
         expect(store.get(boardLayoutsAtom).saved).toHaveLength(1);
         expect(store.get(boardLayoutsAtom).saved[0].name).toBe("Keep Me");
+    });
+
+    test("save and rename refuse reserved built-in names case-insensitively, even with replace, and leave storage unchanged", () => {
+        const store = createStore();
+        const reservedNames = ["Repertoire", "Game review"];
+
+        expect(saveBoardLayout(store, "game", "Study", { reservedNames }).ok).toBe(true);
+        const before = store.get(boardLayoutsAtom);
+        const storedBefore = localStorage.getItem(ANALYSIS_BOARD_LAYOUTS_KEY);
+
+        expect(saveBoardLayout(store, "game", "  repertoire ", { reservedNames })).toEqual({
+            ok: false,
+            reason: "preset-name",
+        });
+        expect(
+            saveBoardLayout(store, "game", "GAME REVIEW", { replace: true, reservedNames }),
+        ).toEqual({ ok: false, reason: "preset-name" });
+        const studyId = before.saved[0].id;
+        expect(renameBoardLayout(store, studyId, "Game Review", { reservedNames })).toEqual({
+            ok: false,
+            reason: "preset-name",
+        });
+        expect(store.get(boardLayoutsAtom)).toBe(before);
+        expect(localStorage.getItem(ANALYSIS_BOARD_LAYOUTS_KEY)).toBe(storedBefore);
+
+        // Names that are not reserved still save and rename; without reservedNames nothing is reserved.
+        expect(renameBoardLayout(store, studyId, "Repertoire 2", { reservedNames }).ok).toBe(true);
+        expect(saveBoardLayout(store, "game", "Preparation", { reservedNames }).ok).toBe(true);
+        expect(saveBoardLayout(store, "game", "Repertoire").ok).toBe(true);
+    });
+
+    test("findActiveLayoutId names the applied layout until the live layout is rearranged", () => {
+        const store = createStore();
+        const engines = [
+            { id: "sf-a", loaded: true },
+            { id: "sf-b", loaded: false },
+        ];
+        const activeId = () =>
+            findActiveLayoutId(
+                store.get(boardLayoutFamily("game")),
+                store.get(boardLayoutListAtom),
+                engines,
+            );
+
+        // A preset with engine placeholders matches right after it is applied.
+        expect(applyBoardLayoutToKind(store, "game", "preset:repertoire", engines)).toBe(true);
+        expect(activeId()).toBe("preset:repertoire");
+
+        // Without a loaded engine list nothing is marked.
+        expect(
+            findActiveLayoutId(
+                store.get(boardLayoutFamily("game")),
+                store.get(boardLayoutListAtom),
+                undefined,
+            ),
+        ).toBeUndefined();
+
+        // A saved layout matches after it is applied.
+        store.set(boardLayoutFamily("game"), {
+            arrangement: placeArea(defaultBoardArrangement(), "info", "left", "bottom"),
+            tabsHidden: true,
+        });
+        expect(activeId()).toBeUndefined();
+        expect(saveBoardLayout(store, "game", "Mine").ok).toBe(true);
+        const mineId = store.get(boardLayoutsAtom).saved[0].id;
+        expect(activeId()).toBe(mineId);
+
+        // Changing a split or the hidden tabs clears the mark.
+        const live = store.get(boardLayoutFamily("game"));
+        const arrangement = live.arrangement as Exclude<BoardArrangement, string>;
+        store.set(boardLayoutFamily("game"), {
+            ...live,
+            arrangement: { ...arrangement, splitPercentage: 33 },
+        });
+        expect(activeId()).toBeUndefined();
+        store.set(boardLayoutFamily("game"), { ...live, tabsHidden: false });
+        expect(activeId()).toBeUndefined();
+
+        // Two identical entries: the first one in list order wins.
+        store.set(boardLayoutFamily("game"), live);
+        expect(saveBoardLayout(store, "game", "Mine again").ok).toBe(true);
+        expect(activeId()).toBe(mineId);
     });
 });

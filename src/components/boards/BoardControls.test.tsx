@@ -9,12 +9,14 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import {
   activeTabAtom,
   currentTabAtom,
+  enginesAtom,
   gameInputColorAtom,
   playFromHereColorFamily,
   gameStateFamily,
   tabsAtom,
 } from "@/state/atoms";
 import { defaultBoardArrangement } from "@/state/boardArrangement";
+import { keyMapAtom } from "@/state/keybinds";
 import { defaultKindLayouts } from "@/state/layoutPresets";
 import { BOARD_LAYOUTS_VERSION, boardLayoutsAtom } from "@/state/layoutStorage";
 import {
@@ -27,6 +29,7 @@ import type { Tab } from "@/state/workspaceTypes";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { focusedDialogButton, press } from "@/tests/keyboard";
+import { formatKeymap } from "@/utils/formatKeymap";
 import BoardControls from "./BoardControls";
 
 installResizeObserverStub();
@@ -49,6 +52,7 @@ vi.mock("react-i18next", () => ({
 vi.mock("lucide-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("lucide-react")>()),
   Undo2: () => null,
+  Bookmark: () => <svg data-icon="Bookmark" />,
   BookmarkPlus: () => null,
   Camera: () => null,
   Check: (props: SVGProps<SVGSVGElement>) => <svg data-icon="Check" {...props} />,
@@ -56,6 +60,7 @@ vi.mock("lucide-react", async (importOriginal) => ({
   Database: () => null,
   Ellipsis: () => null,
   LayoutGrid: () => null,
+  LayoutTemplate: () => <svg data-icon="LayoutTemplate" />,
   Pencil: () => null,
   PencilOff: () => null,
   ArrowUpDown: () => null,
@@ -774,7 +779,7 @@ describe("BoardControls", () => {
     expect(jotaiStore.get(gameStateFamily(tabId))).toBe("playing");
   });
 
-  test("More menu shows the Layout section on the analysis board without check marks, and omits it on the play board", async () => {
+  test("More menu shows the Layouts section with icons, shortcuts on the first three entries and a check on the layout in use, and omits it on the play board", async () => {
     const onApplyLayout = vi.fn();
     const onSaveLayoutAs = vi.fn();
     const onManageLayouts = vi.fn();
@@ -790,6 +795,9 @@ describe("BoardControls", () => {
         },
       ],
     });
+    // The engine list is loaded (none installed), so the game tab's untouched live layout matches
+    // the Game review preset it starts from.
+    jotaiStore.set(enginesAtom, []);
 
     await renderControls({
       saveTo: vi.fn(),
@@ -813,11 +821,31 @@ describe("BoardControls", () => {
     expect(saveAsItem).not.toBeNull();
     expect(manageItem).not.toBeNull();
 
-    // Layout items carry no check mark / checkbox role.
-    for (const item of [repertoireItem!, gameReviewItem!, preparationItem!, savedItem!]) {
-      expect(item.getAttribute("role")).toBe("menuitem");
-      expect(item.hasAttribute("aria-checked")).toBe(false);
+    // Only the layout in use is marked current and shows the check.
+    const layoutItems = [repertoireItem!, gameReviewItem!, preparationItem!, savedItem!];
+    expect(layoutItems.map((item) => item.getAttribute("aria-current"))).toEqual([
+      null,
+      "true",
+      null,
+      null,
+    ]);
+    expect(layoutItems.map((item) => item.querySelector('[data-icon="Check"]') !== null)).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
+    // Presets and saved layouts carry their own left icon.
+    for (const item of [repertoireItem!, gameReviewItem!, preparationItem!]) {
+      expect(item.querySelector('[data-icon="LayoutTemplate"]')).not.toBeNull();
     }
+    expect(savedItem!.querySelector('[data-icon="Bookmark"]')).not.toBeNull();
+    // The first three entries show their apply shortcut; the fourth has none.
+    const keyMap = jotaiStore.get(keyMapAtom);
+    expect(repertoireItem!.textContent).toContain(formatKeymap(keyMap.APPLY_LAYOUT_1.keys));
+    expect(gameReviewItem!.textContent).toContain(formatKeymap(keyMap.APPLY_LAYOUT_2.keys));
+    expect(preparationItem!.textContent).toContain(formatKeymap(keyMap.APPLY_LAYOUT_3.keys));
+    expect(savedItem!.textContent).toBe("My Study");
 
     await act(async () => savedItem!.click());
     expect(onApplyLayout).toHaveBeenCalledWith("saved-custom");

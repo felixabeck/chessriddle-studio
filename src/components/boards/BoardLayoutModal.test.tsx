@@ -247,6 +247,77 @@ describe("BoardLayoutModal", () => {
     // Saved rows have Rename and Delete.
     expect(row("saved-1")!.querySelector('[aria-label="Files.Rename"]')).not.toBeNull();
     expect(row("saved-1")!.querySelector('[aria-label="Common.Delete"]')).not.toBeNull();
+
+    // Two groups: Built-in with its explanation and no badge, then Your layouts without the
+    // empty hint while saved layouts exist.
+    const text = host.textContent ?? "";
+    expect(text.indexOf("Board.Layout.BuiltInHeading")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("Board.Layout.BuiltInHint")).toBeGreaterThan(
+      text.indexOf("Board.Layout.BuiltInHeading"),
+    );
+    expect(text.indexOf("Board.Layout.SavedHeading")).toBeGreaterThan(
+      text.indexOf(LAYOUT_PRESETS[LAYOUT_PRESETS.length - 1].nameKey),
+    );
+    expect(text.indexOf("Board.Layout.SavedHeading")).toBeLessThan(text.indexOf("Opening Prep"));
+    expect(text).not.toContain("Board.Layout.PresetBadge");
+    expect(text).not.toContain("Board.Layout.SavedEmpty");
+  });
+
+  test("manage mode shows the empty hint under Your layouts when nothing is saved", async () => {
+    store.set(boardLayoutsAtom, {
+      version: BOARD_LAYOUTS_VERSION,
+      kinds: defaultKindLayouts(),
+      saved: [],
+    });
+
+    await renderModal("manage", "game");
+
+    const text = host.textContent ?? "";
+    expect(text).toContain("Board.Layout.SavedHeading");
+    expect(text.indexOf("Board.Layout.SavedEmpty")).toBeGreaterThan(
+      text.indexOf("Board.Layout.SavedHeading"),
+    );
+  });
+
+  test("save and rename refuse a built-in layout's displayed name, case-insensitively", async () => {
+    store.set(boardLayoutsAtom, {
+      version: BOARD_LAYOUTS_VERSION,
+      kinds: defaultKindLayouts(),
+      saved: [makeSaved("saved-1", "Study")],
+    });
+
+    // The i18n mock displays each preset name as its key.
+    await renderModal("save", "game");
+    const input = host.querySelector<HTMLInputElement>("input")!;
+    await act(async () => {
+      setInputValue(input, " board.layout.preset.repertoire ");
+    });
+    await act(async () => {
+      buttonByText("Common.Save")!.click();
+    });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "Board.Layout.Error.PresetName",
+    );
+    // No replace offer: a built-in layout cannot be replaced.
+    expect(buttonByText("Board.Layout.Replace")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(store.get(boardLayoutsAtom).saved.map((entry) => entry.name)).toEqual(["Study"]);
+
+    await renderModal("manage", "game");
+    await act(async () => {
+      row("saved-1")!.querySelector<HTMLButtonElement>('[aria-label="Files.Rename"]')!.click();
+    });
+    const renameInput = host.querySelector<HTMLInputElement>("input")!;
+    await act(async () => {
+      setInputValue(renameInput, "Board.Layout.Preset.GameReview");
+    });
+    await act(async () => {
+      buttonByText("Common.Save")!.click();
+    });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "Board.Layout.Error.PresetName",
+    );
+    expect(store.get(boardLayoutsAtom).saved[0].name).toBe("Study");
   });
 
   test("rename allows casing-only rename and rejects case-insensitive collision with another entry", async () => {
