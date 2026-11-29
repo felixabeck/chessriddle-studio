@@ -30895,3 +30895,22 @@ Fixed in 3f77d25c0 together with f-20261128-17 (same defect, same run 4618356625
 * **Failure scenario:** Lichess's game export now writes `[Site "https://lichess.org/game/<id>"]` (observed 2026-11-29 in a public unauthenticated export and in all 196 games of Felix's stored collection `lichess-ggalileo.pgn`). `provider_game_id` (`src-tauri/src/db/linked_collections.rs`, the `("lichess", Some("lichess.org"), [id] | [id, "white" | "black"])` arm) accepts only `https://lichess.org/<id>`, so every Lichess game reads as having no provider id. `record_download` then collects no ids, `account_sync_cursor` treats every coverage hold as unexported and pins the cursor at the oldest hold: Felix's registry shows `coverage_cursor_ms` 1687095070577 (his first game, 2023-06-18) and a receipt with `since_ms` equal to `through_ms`. Every Lichess account download therefore re-fetches the whole history and the merge deduplicates by the semantic fingerprint alone. For an account above one export chunk the floor path still advances, but every click re-downloads everything from 2023 on; games that share players, date, time and moves without an id are refused as ambiguous instead of told apart by id.
 * **Expected:** `provider_game_id` recognises `https://lichess.org/game/<id>` (and the `[GameId]` header Lichess writes) as the same identity, with the existing legacy-evidence and ambiguity rules deciding how stored games without a recognised id are assigned, so the cursor advances to the newest exported game.
 * **Open question:** none — technical. Changing which stored games carry an id touches the legacy-evidence checks (`legacy::check_affected_evidence`, the ambiguity query in `append_absent`); the fix needs a test with a stored collection written under the old reading.
+
+---
+
+## 2026-11-29 — filed through the inbox spool
+
+### Hosted e2e red: the home-label one-line check fails at 1.06 lines because an emoji glyph is taller than the line height
+
+* **ID:** f-20261129-03 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 6a47abde-df83-421f-9a8e-b468a6a10cd6
+* **Impact class:** tooling
+* **CI run:** 46228784875
+* **Repair owner:** drain session 6a47abde-df83-421f-9a8e-b468a6a10cd6 on tuxedo-felix, 2026-11-29T06:05Z
+* **First red:** Test run 46228784875 on master `9316bae1a` (a ledger-only commit), job `e2e` 141239692063. The run before it on `0df2e8231`, with the same code tree, passed.
+* **Failure scenario:** `e2e/workspace-tabs.spec.ts:89` "home has compact actions and one reachable Library list" fails with "🗂️All stays on one line at 1440px": `expect(received).toBeCloseTo(1, 1)`, received 1.0604395604395604. The label did not wrap. The check divides the label's content height by its CSS line-height, and the 🗂️ glyph's line box is about 6 % taller than the line height whenever the emoji font metrics apply, so the precision-1 check (difference < 0.05) fails on an unwrapped label.
+* **Where:** `e2e/workspace-tabs.spec.ts` lines 166-177.
+* **Fix:** assert the rounded line count: `Math.round(contentHeight / lineHeight)` must be 1. A real wrap measures about 2, and glyph inflation stays far below 1.5.
+* **Proof:** the spec passes in `node scripts/run-e2e-container.mjs` for this test. Its subsequent master `Test` run passes `e2e`.
+* **Spotted outside diff:** yes, during the post-push CI wait for the f-20261128-19 annotation (records-only).
+* **Found by:** Claude Code, drain session 6a47abde-df83-421f-9a8e-b468a6a10cd6, 2026-11-29
