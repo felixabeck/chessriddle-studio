@@ -1,0 +1,90 @@
+.item {
+  display: flex;
+  align-items: center;
+  height: 2.1875rem;
+  min-width: 0;
+  position: relative;
+  border-radius: 0.625rem 0.625rem 0 0;
+  color: var(--mantine-color-dimmed);
+}
+
+/* The whole tab highlights, the × included, so tab and × read as one control. */
+.item:hover {
+  background: var(--cf-bar-hover);
+  /* The dimmed label falls below 4.5:1 on the bar-hover fill in both schemes. */
+  color: var(--cf-foreground);
+}
+
+.selected,
+.selected:hover {
+  background: var(--cf-background);
+  color: var(--cf-foreground);
+}
+
+.main {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  padding: 0 0.375rem 0 0.75rem;
+  margin: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.main:focus-visible {
+  outline: 2px solid var(--cf-ring);
+  outline-offset: -2px;
+}
+
+.close {
+  box-sizing: border-box;
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-inline-end: 0.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.375rem;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: inherit;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.item:hover .close,
+.selected .close {
+  opacity: 0.8;
+}
+
+/*
+ * A translucent step of the text colour, so the × pill shows on every fill under it: the bar, the
+ * bar-hover tab and the selected tab.
+ */
+.close:hover {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.close:focus-visible {
+  outline: 2px solid var(--cf-ring);
+  outline-offset: -2px;
+}
+
+.overflowing:not(.selected) .close {
+  opacity: 0;
+}
+
+.overflowing:not(.selected):hover .close,
+.overflowing:not(.selected):focus-within .close {
+  opacity: 0.8;
+}

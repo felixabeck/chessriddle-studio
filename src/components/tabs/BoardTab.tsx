@@ -7,19 +7,13 @@ import {
   useState,
 } from "react";
 import type { DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
-import { X } from "lucide-react";
 import { AnalysisIcon, PuzzlesIcon, GameIcon, DatabaseIcon } from "@/components/common/iconCatalog";
-import cx from "clsx";
 import { getTabFile, tabLabelWithFile, type Tab } from "@/utils/tabs";
 import classes from "./BoardTab.module.css";
 import { FileIcon } from "../files/FileIcon";
 import { useTranslation } from "react-i18next";
-import {
-  boardTabId,
-  boardTabPanelId,
-  closeOnMiddleClick,
-  preventMiddleMouseAutoscroll,
-} from "./boardTabDom";
+import { boardTabId, boardTabPanelId } from "./boardTabDom";
+import { ClosableTab, closableTabMainClass } from "./ClosableTab";
 
 export function BoardTab({
   tab,
@@ -64,16 +58,14 @@ export function BoardTab({
   }, [name]);
 
   return (
-    <div
-      className={cx(classes.tabItem, {
-        [classes.selected]: selected,
-        [classes.overflowing]: overflowing,
-      })}
+    <ClosableTab
+      className={classes.tabItem}
+      selected={selected}
+      overflowing={overflowing}
+      closeLabel={t("Tab.CloseNamed", { name })}
+      inTabList
+      onClose={() => onClose(tab.value)}
       role="presentation"
-      onMouseDown={preventMiddleMouseAutoscroll}
-      onAuxClick={(event) => {
-        closeOnMiddleClick(event, () => onClose(tab.value));
-      }}
     >
       <Tooltip
         label={tooltip}
@@ -88,7 +80,7 @@ export function BoardTab({
           role="tab"
           id={boardTabId(tab.value)}
           data-tab-id={tab.value}
-          className={cx(classes.tab, { [classes.selectedTab]: selected })}
+          className={closableTabMainClass}
           aria-selected={selected}
           aria-controls={panelMounted ? boardTabPanelId(tab.value) : undefined}
           tabIndex={tabStop ? 0 : -1}
@@ -107,23 +99,7 @@ export function BoardTab({
           </span>
         </button>
       </Tooltip>
-      <button
-        type="button"
-        tabIndex={-1}
-        className={classes.close}
-        // Sibling of the tab, not nested in it. aria-hidden keeps this labelled close out of the
-        // tab list; it is not a tab stop. Keyboard users close via the tab menu or CLOSE_TAB.
-        aria-hidden
-        aria-label={t("Tab.CloseNamed", { name })}
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          onClose(tab.value);
-        }}
-      >
-        <X size="0.875rem" aria-hidden />
-      </button>
-    </div>
+    </ClosableTab>
   );
 }
 

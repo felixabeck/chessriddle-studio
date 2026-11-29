@@ -24,7 +24,6 @@ import {
   Plus,
   Save,
   SquarePlus,
-  X,
 } from "lucide-react";
 import {
   PersonIcon,
@@ -56,13 +55,12 @@ import { useActiveDatabaseViewStore } from "@/state/store/database";
 import { BoardTab, BoardTabIcon } from "./BoardTab";
 import {
   boardTabId,
-  closeOnMiddleClick,
   isBoardsPath,
   isCoachPath,
   isLibraryFamilyPath,
   pageTabOf,
-  preventMiddleMouseAutoscroll,
 } from "./boardTabDom";
+import { ClosableTab, closableTabMainClass } from "./ClosableTab";
 import { TabActionsMenu } from "./TabActionsMenu";
 import { useTabCommands } from "./TabCommands";
 import classes from "./NavigationRow.module.css";
@@ -485,23 +483,23 @@ export default function NavigationRow({
             )}
           </Link>
         </Tooltip>
+        <span className={classes.groupDivider} aria-hidden />
         {pageTabs.map((page) => {
           const { icon: Icon, label } = pageTabView[page];
           const current = currentPage === page;
           return (
-            <span
+            <ClosableTab
               key={page}
-              className={cx(classes.pinned, classes.pageTab, current && classes.current)}
+              className={cx(classes.closableSlot, classes.pageTab)}
+              selected={current}
+              closeLabel={t("Tab.CloseNamed", { name: label })}
+              onClose={() => closePageTab(page)}
               data-page-tab={page}
-              onMouseDown={preventMiddleMouseAutoscroll}
-              onAuxClick={(event) => {
-                closeOnMiddleClick(event, () => closePageTab(page));
-              }}
             >
               <Tooltip label={label} disabled={!compact} position="bottom" openDelay={400}>
                 <button
                   type="button"
-                  className={classes.pageTabButton}
+                  className={closableTabMainClass}
                   aria-label={label}
                   aria-current={current ? "page" : undefined}
                   onClick={() => showPageTab(page)}
@@ -510,15 +508,7 @@ export default function NavigationRow({
                   <span className={classes.compactLabel}>{label}</span>
                 </button>
               </Tooltip>
-              <button
-                type="button"
-                className={classes.pageTabClose}
-                aria-label={t("Tab.CloseNamed", { name: label })}
-                onClick={() => closePageTab(page)}
-              >
-                <X size="0.875rem" aria-hidden />
-              </button>
-            </span>
+            </ClosableTab>
           );
         })}
         <div className={classes.tabs} data-tab-strip>
@@ -552,7 +542,7 @@ export default function NavigationRow({
                         <div
                           ref={provided.innerRef}
                           {...provided.draggableProps}
-                          className={classes.tabSlot}
+                          className={cx(classes.closableSlot, classes.tabSlot)}
                           role="presentation"
                         >
                           <BoardTab
