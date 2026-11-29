@@ -8885,6 +8885,135 @@ export const COACH_NOTEBOOK_GAME_NOTE = {
   ],
 };
 
+export const COACH_TRAINING_SUGGESTED_AREAS = [
+  { name: "Playing and analyzing own games", minutesPerWeek: "90" },
+  { name: "Tactics and calculation", minutesPerWeek: "90" },
+  { name: "Openings", minutesPerWeek: "60" },
+  { name: "Endgames and strategy", minutesPerWeek: "60" },
+];
+
+export const COACH_TRAINING_SESSIONS = [
+  {
+    minutes: "45",
+    area: "Tactics and calculation",
+    text: "Calculated candidate moves and checks for 45 minutes.",
+  },
+  {
+    minutes: "30",
+    area: null,
+    text: "Endgame study over the board without an area.",
+  },
+];
+
+function includesIgnoreCase(haystack, needle) {
+  return typeof haystack === "string" && haystack.toLowerCase().includes(needle.toLowerCase());
+}
+
+export function evaluateCoachTrainingSuggestionEditor({ bannerText, areas }) {
+  if (!includesIgnoreCase(bannerText, "5")) {
+    throw new Error(`suggestion editor banner missing 5 hours: ${String(bannerText)}`);
+  }
+  if (!Array.isArray(areas) || areas.length !== COACH_TRAINING_SUGGESTED_AREAS.length) {
+    throw new Error(`suggestion editor expected 4 areas, got ${JSON.stringify(areas)}`);
+  }
+  for (const [index, expected] of COACH_TRAINING_SUGGESTED_AREAS.entries()) {
+    const actual = areas[index];
+    if (
+      typeof actual?.name !== "string" ||
+      actual.name.trim().toLowerCase() !== expected.name.toLowerCase() ||
+      String(actual?.target ?? "")
+        .trim()
+        .toLowerCase() !== expected.minutesPerWeek.toLowerCase()
+    ) {
+      throw new Error(
+        `suggestion editor area ${index} expected ${expected.name} (${expected.minutesPerWeek}), got ${JSON.stringify(actual)}`,
+      );
+    }
+  }
+}
+
+export function evaluateCoachTrainingPlanView({ areaItems }) {
+  if (!Array.isArray(areaItems) || areaItems.length !== COACH_TRAINING_SUGGESTED_AREAS.length) {
+    throw new Error(`training plan view expected 4 areas, got ${JSON.stringify(areaItems)}`);
+  }
+  for (const [index, expected] of COACH_TRAINING_SUGGESTED_AREAS.entries()) {
+    const text = areaItems[index];
+    if (
+      !includesIgnoreCase(text, expected.name) ||
+      !includesIgnoreCase(text, `${expected.minutesPerWeek} min / week`)
+    ) {
+      throw new Error(
+        `training plan area ${index} expected ${expected.name} with ${expected.minutesPerWeek} min / week, got ${String(text)}`,
+      );
+    }
+  }
+}
+
+export function evaluateCoachTrainingThisWeekView({
+  sessionCountText,
+  areaRows,
+  withoutAreaText,
+  totalText,
+  noteCards,
+}) {
+  if (!includesIgnoreCase(sessionCountText, "2 sessions")) {
+    throw new Error(`This week missing "2 sessions": ${String(sessionCountText)}`);
+  }
+  const tacticsRow = Array.isArray(areaRows)
+    ? areaRows.find(
+        (row) =>
+          includesIgnoreCase(row?.text, "Tactics and calculation") &&
+          includesIgnoreCase(row?.text, "45 / 90 min"),
+      )
+    : null;
+  if (!tacticsRow) {
+    throw new Error(
+      `This week missing Tactics and calculation 45 / 90 min row: ${JSON.stringify(areaRows)}`,
+    );
+  }
+  if (!tacticsRow.hasBar) {
+    throw new Error(
+      `This week Tactics and calculation row missing bar fill: ${JSON.stringify(tacticsRow)}`,
+    );
+  }
+  if (!tacticsRow.hasReference) {
+    throw new Error(
+      `This week Tactics and calculation row missing target reference tick: ${JSON.stringify(tacticsRow)}`,
+    );
+  }
+  if (
+    !includesIgnoreCase(withoutAreaText, "No area") ||
+    !includesIgnoreCase(withoutAreaText, "30 min")
+  ) {
+    throw new Error(`This week missing No area 30 min row: ${String(withoutAreaText)}`);
+  }
+  if (!includesIgnoreCase(totalText, "75 / 300 min")) {
+    throw new Error(`This week missing Total 75 / 300 min row: ${String(totalText)}`);
+  }
+  if (!Array.isArray(noteCards) || noteCards.length < 2) {
+    throw new Error(`This week expected 2 session note cards, got ${JSON.stringify(noteCards)}`);
+  }
+  const hasTacticsNote = noteCards.some(
+    (card) =>
+      includesIgnoreCase(card, "45 min") &&
+      includesIgnoreCase(card, "Tactics and calculation") &&
+      includesIgnoreCase(card, COACH_TRAINING_SESSIONS[0].text),
+  );
+  if (!hasTacticsNote) {
+    throw new Error(`This week missing Tactics session note card: ${JSON.stringify(noteCards)}`);
+  }
+  const hasWithoutAreaNote = noteCards.some(
+    (card) =>
+      includesIgnoreCase(card, "30 min") &&
+      includesIgnoreCase(card, COACH_TRAINING_SESSIONS[1].text),
+  );
+  if (!hasWithoutAreaNote) {
+    throw new Error(
+      `This week missing without-area session note card: ${JSON.stringify(noteCards)}`,
+    );
+  }
+}
+
 const STANDARD_START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 export function assertCoachNotebookLessonDefaults({ positionFen, hasBoardPreview }) {
@@ -9108,32 +9237,91 @@ async function openBoardMoreMenu(session) {
   );
 }
 
-async function openCoachNotebookSection(session) {
+async function openCoachSection(session, { label, sectionTestId, settledExpr }) {
   await goToCoach(session);
   await waitFor("Coach page root", () =>
     session.execute("return !!document.querySelector('[data-testid=\"coach-page\"]')"),
   );
-  const alreadyNotebook = await session.execute(
-    "return !!document.querySelector('[data-testid=\"coach-notebook-section\"]')",
+  const alreadyOpen = await session.execute(
+    `return !!document.querySelector(${JSON.stringify(`[data-testid="${sectionTestId}"]`)})`,
   );
-  if (!alreadyNotebook) {
-    const notebookSegment = await reachableStableCoordinates(
+  if (!alreadyOpen) {
+    const segment = await reachableStableCoordinates(
       session,
-      "Notebook section switch",
-      `[...document.querySelectorAll('[data-testid="coach-section-switch"] label')].find(label => label.textContent.trim() === "Notebook")`,
+      `${label} section switch`,
+      `[...document.querySelectorAll('[data-testid="coach-section-switch"] label')].find(label => label.textContent.trim() === ${JSON.stringify(label)})`,
     );
-    await clickAt(session, notebookSegment.x, notebookSegment.y);
+    await clickAt(session, segment.x, segment.y);
   }
-  await waitFor("Coach notebook section settled", () =>
-    session.execute(`
+  await waitFor(`Coach ${label} section settled`, () => session.execute(settledExpr));
+}
+
+async function openCoachNotebookSection(session) {
+  await openCoachSection(session, {
+    label: "Notebook",
+    sectionTestId: "coach-notebook-section",
+    settledExpr: `
       return !!document.querySelector('[data-testid="coach-notebook-section"]') &&
         !document.querySelector('[data-testid="notebook-loading"]')
+    `,
+  });
+}
+
+async function openCoachTrainingSection(session) {
+  await openCoachSection(session, {
+    label: "Training",
+    sectionTestId: "coach-training-section",
+    settledExpr: `
+      return !!document.querySelector('[data-testid="coach-training-section"]') &&
+        !document.querySelector('[data-testid="training-plan-loading"]') &&
+        (!!document.querySelector('[data-testid="training-setup-card"]') ||
+         !!document.querySelector('[data-testid="training-tab-week"]'))
+    `,
+  });
+}
+
+async function readTrainingPlanViewObservation(session) {
+  return session.execute(`
+    return {
+      areaItems: [...document.querySelectorAll('[data-testid="training-plan-area-item"]')].map(el => el.innerText),
+    };
+  `);
+}
+
+async function verifyTrainingThisWeekView(session) {
+  await waitFor("This week view settled", () =>
+    session.execute(`
+      return !document.querySelector('[data-testid="training-week-loading"]') &&
+        !!document.querySelector('[data-testid="training-week-summary"]') &&
+        document.querySelectorAll('[data-testid="training-session-note-card"]').length >= 2
     `),
   );
+  const weekObservation = await session.execute(`
+    const areaRows = [...document.querySelectorAll('[data-testid^="training-week-area-"]:not([data-testid="training-week-area-rows"])')]
+      .map(el => ({
+        text: el.innerText,
+        hasBar: !!el.querySelector('[data-bar-fill]'),
+        hasReference: !!el.querySelector('[data-reference]'),
+      }));
+    return {
+      sessionCountText: document.querySelector('[data-testid="training-week-session-count"]')?.innerText ?? "",
+      areaRows,
+      withoutAreaText: document.querySelector('[data-testid="training-week-without-area"]')?.innerText ?? "",
+      totalText: document.querySelector('[data-testid="training-week-total"]')?.innerText ?? "",
+      noteCards: [...document.querySelectorAll('[data-testid="training-session-note-card"]')].map(el => el.innerText),
+    };
+  `);
+  evaluateCoachTrainingThisWeekView(weekObservation);
 }
 
 async function verifyCoachNotebook() {
   let session = null;
+  const writeCoachTrainingScreenshot = async (name) => {
+    if (!screenshotPath) return;
+    const path = `${screenshotPath}.${name}.png`;
+    await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
+    console.log(`  .. coach training screenshot: ${path}`);
+  };
   try {
     session = await Session.open(APP_BINARY);
     await waitFor("coach-notebook renderer startup", () =>
@@ -9372,6 +9560,133 @@ async function verifyCoachNotebook() {
       },
     );
 
+    const openedTrainingSetup = await assertion(
+      "CN11 Coach page Training opens with the setup question shown",
+      async () => {
+        await openCoachTrainingSection(session);
+        await waitFor("training setup question", () =>
+          session.execute(`
+            return !!document.querySelector('[data-testid="training-setup-card"]') &&
+              !!document.querySelector('[data-testid="training-setup-suggest"]') &&
+              !!document.querySelector('[data-testid="training-setup-own"]') &&
+              !!document.querySelector('[data-testid="training-setup-not-now"]')
+          `),
+        );
+        await writeCoachTrainingScreenshot("setup-question");
+      },
+    );
+
+    const savedTrainingPlan = await assertion(
+      "CN12 Suggest a starting plan for 5 hours shows 90, 90, 60 and 60 min/week, saves, and shows Plan view",
+      async () => {
+        if (!openedTrainingSetup) throw new Error("CN11 Training setup question was not shown");
+        const suggestButton = await reachableStableCoordinates(
+          session,
+          "Suggest a starting plan button",
+          "document.querySelector('[data-testid=\"training-setup-suggest\"]')",
+        );
+        await clickAt(session, suggestButton.x, suggestButton.y);
+        await waitFor("hours per week input", () =>
+          session.execute(
+            "return !!document.querySelector('[data-testid=\"training-setup-hours-input\"]')",
+          ),
+        );
+        await fillInput(session, '[data-testid="training-setup-hours-input"]', "5");
+
+        const buildButton = await reachableStableCoordinates(
+          session,
+          "Show suggestion button",
+          "document.querySelector('[data-testid=\"training-setup-build-suggestion\"]')",
+        );
+        await clickAt(session, buildButton.x, buildButton.y);
+        await waitFor("training suggestion editor dialog", () =>
+          session.execute(`
+            return !!document.querySelector('[data-testid="training-plan-dialog"]') &&
+              !!document.querySelector('[data-testid="training-plan-suggestion-banner"]')
+          `),
+        );
+        await waitForDialogShown(session, "training suggestion editor dialog");
+
+        const editorObservation = await session.execute(`
+          const rows = [...document.querySelectorAll('[data-testid="training-plan-area-row"]')];
+          return {
+            bannerText: document.querySelector('[data-testid="training-plan-suggestion-banner"]')?.innerText ?? "",
+            areas: rows.map((row) => ({
+              name: row.querySelector('[data-testid="training-plan-area-name"]')?.value ?? "",
+              target: row.querySelector('[data-testid="training-plan-area-target"]')?.value ?? "",
+            })),
+          };
+        `);
+        evaluateCoachTrainingSuggestionEditor(editorObservation);
+        await writeCoachTrainingScreenshot("suggestion-editor");
+
+        const savePlanButton = await reachableStableCoordinates(
+          session,
+          "Save training plan button",
+          "document.querySelector('[data-testid=\"training-plan-save-button\"]')",
+        );
+        await clickAt(session, savePlanButton.x, savePlanButton.y);
+        await waitFor("training plan saved and Plan view shown", () =>
+          session.execute(`
+            return !document.querySelector('[data-testid="training-plan-dialog"]') &&
+              !!document.querySelector('[data-testid="training-plan-card"]')
+          `),
+        );
+        evaluateCoachTrainingPlanView(await readTrainingPlanViewObservation(session));
+      },
+    );
+
+    const loggedTrainingSessions = await assertion(
+      "CN13 logging two sessions shows both notes and the minutes in This week",
+      async () => {
+        if (!savedTrainingPlan) throw new Error("CN12 training plan was not saved");
+        for (const [index, item] of COACH_TRAINING_SESSIONS.entries()) {
+          const logButton = await reachableStableCoordinates(
+            session,
+            `Log a session button (${index + 1})`,
+            "document.querySelector('[data-testid=\"training-log-session-button\"]')",
+          );
+          await clickAt(session, logButton.x, logButton.y);
+          await waitFor(`log session dialog ${index + 1}`, () =>
+            session.execute(`
+              return !!document.querySelector('[data-testid="training-session-dialog"]') &&
+                !!document.querySelector('[data-testid="training-session-minutes-input"]')
+            `),
+          );
+          await waitForDialogShown(session, `log session dialog ${index + 1}`);
+          await fillInput(session, '[data-testid="training-session-minutes-input"]', item.minutes);
+          if (item.area) {
+            await selectMantineOption(
+              session,
+              '[data-testid="training-session-area-select"]',
+              item.area,
+              `Session ${index + 1} area`,
+            );
+          }
+          await fillInput(session, '[data-testid="training-session-text-input"]', item.text);
+          const saveSessionButton = await reachableStableCoordinates(
+            session,
+            `Save session ${index + 1} button`,
+            "document.querySelector('[data-testid=\"training-session-save-button\"]')",
+          );
+          await clickAt(session, saveSessionButton.x, saveSessionButton.y);
+          await waitFor(`session dialog ${index + 1} closed`, () =>
+            session.execute(
+              "return !document.querySelector('[data-testid=\"training-session-dialog\"]')",
+            ),
+          );
+        }
+
+        const weekTab = await reachableStableCoordinates(
+          session,
+          "Training This week tab",
+          "document.querySelector('[data-testid=\"training-tab-week\"]')",
+        );
+        await clickAt(session, weekTab.x, weekTab.y);
+        await verifyTrainingThisWeekView(session);
+      },
+    );
+
     const restarted = await assertion(
       "CN4 application closes cleanly through its close control and restarts on the same profile",
       async () => {
@@ -9457,6 +9772,50 @@ async function verifyCoachNotebook() {
         console.log(`  .. coach notebook screenshot: ${screenshotPath}`);
       });
     }
+
+    const verifiedTrainingWeekAfterRestart = await assertion(
+      "CN14 after restart, Training This week still shows both logged sessions and the minutes",
+      async () => {
+        if (!restarted) throw new Error("CN4 restart did not succeed");
+        if (!loggedTrainingSessions) throw new Error("CN13 training sessions were not logged");
+        await openCoachTrainingSection(session);
+        const weekTabSelected = await session.execute(
+          "return document.querySelector('[data-testid=\"training-tab-week\"]')?.getAttribute('aria-selected') === 'true'",
+        );
+        if (!weekTabSelected) {
+          const weekTab = await reachableStableCoordinates(
+            session,
+            "Training This week tab after restart",
+            "document.querySelector('[data-testid=\"training-tab-week\"]')",
+          );
+          await clickAt(session, weekTab.x, weekTab.y);
+        }
+        await verifyTrainingThisWeekView(session);
+        await writeCoachTrainingScreenshot("this-week-after-restart");
+      },
+    );
+
+    await assertion(
+      "CN15 after restart, Training Plan view still shows the saved plan",
+      async () => {
+        if (!verifiedTrainingWeekAfterRestart) {
+          throw new Error("CN14 post-restart This week check did not finish");
+        }
+        const planTab = await reachableStableCoordinates(
+          session,
+          "Training Plan tab after restart",
+          "document.querySelector('[data-testid=\"training-tab-plan\"]')",
+        );
+        await clickAt(session, planTab.x, planTab.y);
+        await waitFor("training plan card after restart", () =>
+          session.execute(`
+            return !document.querySelector('[data-testid="training-plan-loading"]') &&
+              !!document.querySelector('[data-testid="training-plan-card"]')
+          `),
+        );
+        evaluateCoachTrainingPlanView(await readTrainingPlanViewObservation(session));
+      },
+    );
 
     if (session) {
       await assertion("CN7 coach-notebook application exits cleanly", async () => {

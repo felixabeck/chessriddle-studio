@@ -352,6 +352,27 @@ test("clicking links runs through the shared target actions hook and reports lin
     search: { section: "notebook" },
   });
 
+  // Coach training target navigates to /coach with { section: "training" }.
+  const trainingTab = host.querySelector<HTMLButtonElement>(
+    '[role="tab"][data-topic-id="coach-training"]',
+  )!;
+  await act(async () => {
+    trainingTab.click();
+  });
+  const trainingPanel = host.querySelector<HTMLElement>(
+    '[role="tabpanel"][data-topic-panel="coach-training"]',
+  )!;
+  const trainingLink = trainingPanel.querySelector<HTMLButtonElement>(
+    '[data-testid="assistant-link"][data-target-id="page:coach-training"]',
+  )!;
+  await act(async () => {
+    trainingLink.click();
+  });
+  expect(mocks.navigate).toHaveBeenLastCalledWith({
+    to: "/coach",
+    search: { section: "training" },
+  });
+
   // Setting link sets the navigation request atom and opens Settings.
   const aiTab = host.querySelector<HTMLButtonElement>(
     '[role="tab"][data-topic-id="ai-connections"]',

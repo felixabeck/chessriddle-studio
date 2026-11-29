@@ -57,6 +57,7 @@ export const EMOJI_IDENTITIES = {
     account: { glyph: "👤", chessRiddle: "nav.profile" },
     coach: { glyph: "💬", chessRiddle: "common.chat" },
     coachNotebook: { glyph: "📓" },
+    coachTraining: { glyph: "📋", chessRiddle: "nav.training_plan" },
     browserExtension: { glyph: "🔗" },
     settings: { glyph: "⚙️", chessRiddle: "nav.settings" },
     keyboard: { glyph: "⌨️", chessRiddle: "common.keyboard" },

@@ -21,6 +21,7 @@ function createActions(store = createStore()) {
         openLibrary: vi.fn<() => void>(),
         openCoach: vi.fn<() => void>(),
         openCoachNotebook: vi.fn<() => void>(),
+        openCoachTraining: vi.fn<() => void>(),
         openEngines: vi.fn<() => void>(),
         openAccounts: vi.fn<() => void>(),
         openSettings: vi.fn<() => void>(),
@@ -49,6 +50,11 @@ describe("assistant target registry", () => {
         expect(coachNotebook?.label).toBe("Coach.Section.Notebook");
         coachNotebook!.open(actions);
         expect(actions.openCoachNotebook).toHaveBeenCalledOnce();
+
+        const coachTraining = targets.get("page:coach-training");
+        expect(coachTraining?.label).toBe("Coach.Section.Training");
+        coachTraining!.open(actions);
+        expect(actions.openCoachTraining).toHaveBeenCalledOnce();
 
         targets.get("page:engines")!.open(actions);
         expect(actions.openEngines).toHaveBeenCalledOnce();

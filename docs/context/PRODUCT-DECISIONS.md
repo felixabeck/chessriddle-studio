@@ -868,6 +868,26 @@ finding ids and date.
 - **Agent decisions inside that frame (not Felix's wording):** D1–D8 of the plan as `d-20261129-02` to `d-20261129-09`, the legality split as `d-20261129-10`, the bundle ceiling as `d-20261129-01` and later raises in `tasks/decisions.md`; plan `tasks/plans/2026-11-28-coach-2b-game-notes.md`.
 - **Date:** 2026-11-28.
 
+## 2026-11-28 — Coach platform step 2c — training plan, session notes and reviews
+
+- **Question:** The player keeps their training in a Word document. How should Studio hold a training plan, the materials, a short note after each session wherever it took place, and a weekly and monthly review — without AI, and without presetting how anyone should train?
+- **Choice:** A third Coach page section "Training" with four views: This week, Plan, Materials and Reviews. The plan is the user's own: a goal, a free note (for their own rules such as rest days), areas with an optional weekly target in minutes, the weekday the week starts on, and their own review questions. While no plan exists, the section asks whether the user already follows a plan or wants a suggestion from Studio ("Not now" is the third answer). The suggestion asks only the hours per week and fills four areas (own games, tactics and calculation, openings, endgames and strategy, split 3:3:2:2) and three plain questions per period; every part can be changed before saving. Session notes are logged by hand in minutes, for training inside or outside Studio. This week shows the logged minutes per area against the targets as bars, with no rating, result or streak. After a week or month ends, the Coach page offers a review of the last ended period only, with "Skip"; the review shows Studio's facts for the period (training minutes, the user's reviewed games with their mistakes by kind, the game notes with takeaways per category and kept and broken principles) beside the user's answers, and the monthly review takes rating lines the user types. Everything is stored in the notebook file and shares its backup and Markdown export; nothing leaves the computer.
+- **Ruled out:** Measuring training time automatically; a schedule or calendar by weekday; notifications or anything outside the Coach page; offering a backlog of missed reviews; computed ratings and a setting to show them on the page; the Coach writing, proposing or judging a plan (steps 3 and 4); importing an existing plan or log (step 5).
+- **Felix's reason (MANDATE items 1–10 from the plan, verbatim):**
+  1. The frame he accepted ("Yes, that sounds reasonable"), in the agent's words (agent's text, not Felix's): "Training loop around it: weekly plan, two-minute session note (also the log for training outside Studio), weekly and monthly review."
+  2. "And training time? … counting the time in studio alone is not enough."
+  3. "What I imagine is to no longer keep everything into this Word document … keep a record like this inside Studio."
+  4. Question 2 of 11, the notebook, plan, session notes and reviews also work by hand without an AI connection: "As you recommend."
+  5. Question 8 of 11, a setup conversation for users without documents, and "a form without AI": "As you recommend."
+  6. Question 9 of 11, the Coach page shows process first, ratings in the monthly review, an optional setting to show them: "As you recommend."
+  7. Question 10 of 11, weekly and monthly review offered on the Coach page when Studio is opened after the period ends, no notifications: "As you recommend."
+  8. "I just want to offer the platform to do this", not "preset how you should train". On a fixed rest day: "This has to be decided by the user".
+  9. On a starting plan: "Yes, definitely. In this case, I want to offer a plan." The setup starts "by asking the user if he already has a training plan that he follows or if he wants a suggestion from Studio."
+  10. Process: "decide everything that comes up on your own".
+- **Also binding:** the minutes, the review's facts and the ratings use the visual language of the Insights card (entry "Coach insights are shown as bars and marks, not as number tiles" above, Felix's words there). Felix, 2026-11-28 evening, on the whole Coach platform (relayed verbatim by the orchestrating session): "this whole feature should be independent of the model I use. So nothing should be saved in the model's memory somewhere in the cloud." Step 2c has no AI and stores everything in the Coach's own local files.
+- **Agent decisions inside that frame (not Felix's wording):** D1–D8 of the plan as `d-20261129-13` to `d-20261129-20`, the flat notebook error as `d-20261129-21`, periods holding only full dates as `d-20261129-22`, the bundle ceilings as `d-20261129-23` and later raises in `tasks/decisions.md`; plan `tasks/plans/2026-11-28-coach-2c-training.md`.
+- **Date:** 2026-11-28.
+
 ## 2026-11-29 — One switch row behaves the same on every page
 
 - **Question:** Felix, testing the installed app: "On this Coach General Overview page, the toggles are not like in the settings. In the settings, the whole field is clickable to switch the toggle on and off. And here this is not the case. Is this on purpose or should we reuse one toggle component that always behaves the same way on every page? I think the second approach is cleaner. What do you suggest?"

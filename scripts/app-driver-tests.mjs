@@ -17,6 +17,8 @@ import {
   COACH_NOTEBOOK_LESSON_FEN,
   COACH_NOTEBOOK_PRINCIPLE,
   COACH_REVIEW_PLAYER_NAME,
+  COACH_TRAINING_SESSIONS,
+  COACH_TRAINING_SUGGESTED_AREAS,
   EXCLUSIVE_FLOW_FLAGS,
   STARTUP_RECONCILIATION_LATENCY_PHRASE,
   assertCoachNotebookLessonDefaults,
@@ -29,6 +31,9 @@ import {
   evaluateCoachNotebookGameNotesView,
   evaluateCoachNotebookPersistedView,
   evaluateCoachReviewPollState,
+  evaluateCoachTrainingPlanView,
+  evaluateCoachTrainingSuggestionEditor,
+  evaluateCoachTrainingThisWeekView,
   evaluateWorkspaceRestoreSnapshot,
   generatePrivateDbusConfig,
   hasSecretServiceSearchItemsMatch,
@@ -1708,5 +1713,174 @@ test("coach-notebook helper validates Game notes tab card and mistake tally coun
         ],
       }),
     /missing game row with count 1 and bar in both categories/u,
+  );
+});
+
+test("coach-training helpers validate suggestion editor, plan view, and This week view", () => {
+  const validAreas = COACH_TRAINING_SUGGESTED_AREAS.map((area) => ({
+    name: area.name,
+    target: area.minutesPerWeek,
+  }));
+  assert.doesNotThrow(() =>
+    evaluateCoachTrainingSuggestionEditor({
+      bannerText: "Starting suggestion for 5 h/week. Edit anything before saving.",
+      areas: validAreas,
+    }),
+  );
+  assert.throws(
+    () =>
+      evaluateCoachTrainingSuggestionEditor({
+        bannerText: "Starting suggestion",
+        areas: validAreas,
+      }),
+    /missing 5 hours/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachTrainingSuggestionEditor({
+        bannerText: "Starting suggestion for 5 h/week.",
+        areas: validAreas.map((a, idx) => (idx === 2 ? { ...a, target: "45" } : a)),
+      }),
+    /expected Openings \(60\)/u,
+  );
+
+  const validPlanItems = COACH_TRAINING_SUGGESTED_AREAS.map(
+    (area) => `${area.name}\n${area.minutesPerWeek} min / week`,
+  );
+  assert.doesNotThrow(() => evaluateCoachTrainingPlanView({ areaItems: validPlanItems }));
+  assert.throws(
+    () => evaluateCoachTrainingPlanView({ areaItems: validPlanItems.slice(0, 3) }),
+    /expected 4 areas/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachTrainingPlanView({
+        areaItems: validPlanItems.map((item, idx) =>
+          idx === 1 ? "Tactics and calculation" : item,
+        ),
+      }),
+    /expected Tactics and calculation with 90 min \/ week/u,
+  );
+
+  const validWeek = {
+    sessionCountText: "2 sessions",
+    areaRows: [
+      {
+        text: "Playing and analyzing own games\n0 / 90 min",
+        hasBar: false,
+        hasReference: true,
+      },
+      {
+        text: "Tactics and calculation\n45 / 90 min",
+        hasBar: true,
+        hasReference: true,
+      },
+      {
+        text: "Openings\n0 / 60 min",
+        hasBar: false,
+        hasReference: true,
+      },
+      {
+        text: "Endgames and strategy\n0 / 60 min",
+        hasBar: false,
+        hasReference: true,
+      },
+    ],
+    withoutAreaText: "No area\n30 min",
+    totalText: "Total\n75 / 300 min",
+    noteCards: [
+      `Nov 29, 2026\n30 min\n${COACH_TRAINING_SESSIONS[1].text}`,
+      `Nov 29, 2026\n45 min\nTactics and calculation\n${COACH_TRAINING_SESSIONS[0].text}`,
+    ],
+  };
+  assert.doesNotThrow(() => evaluateCoachTrainingThisWeekView(validWeek));
+  assert.doesNotThrow(() =>
+    evaluateCoachTrainingThisWeekView({
+      ...validWeek,
+      noteCards: [
+        "Nov 29, 2026\n30 MIN\n\n\nEndgame study over the board without an area.\n",
+        "Nov 29, 2026\n45 MIN\nTACTICS AND CALCULATION\n\n\nCalculated candidate moves and checks for 45 minutes.\n",
+      ],
+    }),
+  );
+  assert.throws(
+    () => evaluateCoachTrainingThisWeekView({ ...validWeek, sessionCountText: "1 session" }),
+    /missing "2 sessions"/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachTrainingThisWeekView({
+        ...validWeek,
+        areaRows: [
+          {
+            text: "Tactics and calculation\n0 / 90 min",
+            hasBar: false,
+            hasReference: true,
+          },
+        ],
+      }),
+    /45 \/ 90 min/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachTrainingThisWeekView({
+        ...validWeek,
+        areaRows: validWeek.areaRows.map((row) =>
+          row.text.includes("Tactics and calculation") ? { ...row, hasBar: false } : row,
+        ),
+      }),
+    /missing bar fill/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachTrainingThisWeekView({
+        ...validWeek,
+        areaRows: validWeek.areaRows.map((row) =>
+          row.text.includes("Tactics and calculation") ? { ...row, hasReference: false } : row,
+        ),
+      }),
+    /missing target reference tick/u,
+  );
+  assert.throws(
+    () => evaluateCoachTrainingThisWeekView({ ...validWeek, withoutAreaText: "No area\n0 min" }),
+    /No area 30 min/u,
+  );
+  assert.throws(
+    () => evaluateCoachTrainingThisWeekView({ ...validWeek, totalText: "Total\n45 / 300 min" }),
+    /75 \/ 300 min/u,
+  );
+  assert.throws(
+    () => evaluateCoachTrainingThisWeekView({ ...validWeek, noteCards: [validWeek.noteCards[0]] }),
+    /expected 2 session note cards/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachTrainingThisWeekView({
+        ...validWeek,
+        noteCards: [
+          validWeek.noteCards[0],
+          `Nov 29, 2026\n45 MIN\n\n\n${COACH_TRAINING_SESSIONS[0].text}`,
+        ],
+      }),
+    /missing Tactics session note card/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachTrainingThisWeekView({
+        ...validWeek,
+        noteCards: [
+          validWeek.noteCards[0],
+          "Nov 29, 2026\n45 MIN\nTACTICS AND CALCULATION\n\n\nOther note text.",
+        ],
+      }),
+    /missing Tactics session note card/u,
+  );
+  assert.throws(
+    () =>
+      evaluateCoachTrainingThisWeekView({
+        ...validWeek,
+        noteCards: ["Nov 29, 2026\n30 MIN\n\n\nOther work", validWeek.noteCards[1]],
+      }),
+    /missing without-area session note card/u,
   );
 });

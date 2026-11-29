@@ -15,6 +15,7 @@ export type AssistantTargetActions = {
     openLibrary: () => void | Promise<unknown>;
     openCoach: () => void | Promise<unknown>;
     openCoachNotebook: () => void | Promise<unknown>;
+    openCoachTraining: () => void | Promise<unknown>;
     openEngines: () => void | Promise<unknown>;
     openAccounts: () => void | Promise<unknown>;
     openSettings: () => void | Promise<unknown>;
@@ -63,6 +64,11 @@ export function buildAssistantTargets(
         id: "page:coach-notebook",
         label: t("Coach.Section.Notebook"),
         open: (actions) => actions.openCoachNotebook(),
+    });
+    add({
+        id: "page:coach-training",
+        label: t("Coach.Section.Training"),
+        open: (actions) => actions.openCoachTraining(),
     });
     add({
         id: "page:engines",

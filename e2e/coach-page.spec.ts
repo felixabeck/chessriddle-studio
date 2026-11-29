@@ -1542,13 +1542,43 @@ test("Coach Training setup builds an editable starting plan suggestion and shows
         stylePath: scrollbarFreeScreenshot,
     });
 
-    // Request a 5-hour starting plan suggestion, edit goal, and save.
+    // Request a 5-hour starting plan suggestion, verify editor rows, edit goal, and save.
     await page.getByTestId("training-setup-suggest").click();
     await expect(page.getByTestId("training-setup-hours-input")).toHaveValue("5");
     await page.getByTestId("training-setup-build-suggestion").click();
 
-    await expect(page.getByTestId("training-plan-suggestion-banner")).toBeVisible();
-    await expect(page.getByTestId("training-plan-area-row")).toHaveCount(4);
+    await expect(page.getByTestId("training-plan-dialog")).toBeVisible();
+    await expect(page.getByTestId("training-plan-suggestion-banner")).toContainText("5 h/week");
+    const areaRows = page.getByTestId("training-plan-area-row");
+    await expect(areaRows).toHaveCount(4);
+    await expect(areaRows.nth(0).getByTestId("training-plan-area-name")).toHaveValue(
+        "Playing and analyzing own games",
+    );
+    await expect(areaRows.nth(0).getByTestId("training-plan-area-target")).toHaveValue("90");
+    await expect(areaRows.nth(1).getByTestId("training-plan-area-name")).toHaveValue(
+        "Tactics and calculation",
+    );
+    await expect(areaRows.nth(1).getByTestId("training-plan-area-target")).toHaveValue("90");
+    await expect(areaRows.nth(2).getByTestId("training-plan-area-name")).toHaveValue("Openings");
+    await expect(areaRows.nth(2).getByTestId("training-plan-area-target")).toHaveValue("60");
+    await expect(areaRows.nth(3).getByTestId("training-plan-area-name")).toHaveValue(
+        "Endgames and strategy",
+    );
+    await expect(areaRows.nth(3).getByTestId("training-plan-area-target")).toHaveValue("60");
+    await expect(page.getByTestId("training-plan-weekly-question-input")).toHaveCount(3);
+    await expect(page.getByTestId("training-plan-monthly-question-input")).toHaveCount(3);
+
+    if (testInfo.project.name === "coach-page") {
+        await page.mouse.move(10, 10);
+        await waitForTransitionsSettled(page);
+        await assertNoHorizontalOverflow();
+        await assertAccessible();
+
+        await expect(page).toHaveScreenshot("coach-training-suggestion-editor.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+
     await page.getByTestId("training-plan-goal-input").fill(savedPlan.goal);
     await page.getByTestId("training-plan-save-button").click();
 

@@ -38,6 +38,7 @@ const PAGE_TARGETS = [
     "page:library",
     "page:coach",
     "page:coach-notebook",
+    "page:coach-training",
     "page:engines",
     "page:accounts",
     "page:settings",

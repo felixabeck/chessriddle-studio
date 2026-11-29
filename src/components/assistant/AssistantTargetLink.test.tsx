@@ -36,6 +36,7 @@ function createActions(overrides: Partial<AssistantTargetActions> = {}): Assista
     openLibrary: vi.fn(),
     openCoach: vi.fn(),
     openCoachNotebook: vi.fn(),
+    openCoachTraining: vi.fn(),
     openEngines: vi.fn(),
     openAccounts: vi.fn(),
     openSettings: vi.fn(),

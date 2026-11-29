@@ -24,7 +24,7 @@ It holds no bare collections; each concern is behind a type that owns its own cl
 | `credentials` | `Arc<CredentialManager>` | tokens, in the OS keyring — never in the renderer |
 | `coach` | `Arc<std::sync::OnceLock<coach::Coach>>` | AI Coach runtime state |
 | `review_cache` | `Arc<coach::ReviewCache>` | rebuildable SQLite cache (`coach/reviews.db3`) for own-game reviews |
-| `notebook` | `Arc<coach::NotebookStore>` | SQLite store (`coach/notebook.db3`) for user principles, lessons, and notes, with daily backups in `coach/backups/` |
+| `notebook` | `Arc<coach::NotebookStore>` | SQLite store (`coach/notebook.db3`, schema v3) for user principles, lessons, notes, game notes, mistake categories, training plan, materials, session notes, and reviews, with daily and pre-upgrade backups in `coach/backups/` |
 | `game_manager` | `Arc<GameManager>` | active games |
 | `progress_state` | `progress::ProgressStore` | background-task progress |
 | `puzzle_cache` | `Arc<tokio::sync::Mutex<PuzzleCache>>` | puzzle sets |
@@ -64,7 +64,8 @@ Where the bindings are consumed:
 | Databases / PGN | `src/components/databases/{DatabasesPage,AddDatabase}.tsx` | `clearGames`, `convertPgn`, `exportToPgn`, `deleteDatabase`, `mergePlayers`, `createIndexes`, `deleteIndexes` |
 | Analysis | `src/components/boards/EvalListener.tsx`, `src/components/panels/analysis/ReportPanel.tsx`, `src/components/engines/EngineSettings.tsx` | `getEngineConfig`, `cancelAnalysis`; `bestMovesPayload` |
 | Review cache & background review | `src/utils/coach/backgroundReviewer.ts`, `src/components/coach/CoachPage.tsx`, `src/components/panels/analysis/ReportPanel.tsx` | `reviewCacheReconcileSource`, `reviewCachePruneSources`, `reviewCacheGetAnalysis`, `reviewCachePutAnalysis`, `reviewCachePutGameSummary`, `reviewCacheReportInvalid`, `reviewCacheQueryReviewedWindow` (closed error codes via `src/platform/coach.ts`) |
-| Coach notebook | `src/components/coach/NotebookSection.tsx`, `src/components/coach/NotebookEntryDialog.tsx`, `src/components/boards/SavePositionToNotebookModal.tsx` | `notebookListEntries`, `notebookCreateEntry`, `notebookUpdateEntry`, `notebookSetEntryArchived`, `notebookSetPrincipleFocus`, `notebookDeleteEntry`, `notebookExportMarkdown`, `notebookDamagedStatus`, `notebookRestoreBackup`, `notebookStartEmpty` (closed error codes via `src/platform/coach.ts`) |
+| Coach notebook | `src/components/coach/NotebookSection.tsx`, `src/components/coach/NotebookEntryDialog.tsx`, `src/components/coach/GameNoteDialog.tsx`, `src/components/coach/MistakeCategoriesDialog.tsx`, `src/components/coach/MistakeTallyCard.tsx`, `src/components/boards/SavePositionToNotebookModal.tsx`, `src/components/boards/GameNoteModal.tsx` | `notebookListEntries`, `notebookCreateEntry`, `notebookUpdateEntry`, `notebookSetEntryArchived`, `notebookSetPrincipleFocus`, `notebookDeleteEntry`, `notebookExportMarkdown`, `notebookDamagedStatus`, `notebookRestoreBackup`, `notebookStartEmpty`, `notebookListMistakeCategories`, `notebookCreateMistakeCategory`, `notebookRenameMistakeCategory`, `notebookReorderMistakeCategories`, `notebookDeleteMistakeCategory`, `notebookGetGameNote`, `notebookSaveGameNote`, `notebookDeleteGameNote`, `notebookListGameNotes`, `notebookMistakeTally`, `notebookPrincipleCounts` (closed error codes via `src/platform/coach.ts`) |
+| Coach training | `src/components/coach/CoachPage.tsx`, `src/components/coach/TrainingSection.tsx`, `src/components/coach/TrainingPlanDialog.tsx`, `src/components/coach/TrainingMaterialsView.tsx`, `src/components/coach/TrainingMaterialDialog.tsx`, `src/components/coach/TrainingThisWeekView.tsx`, `src/components/coach/TrainingSessionNoteDialog.tsx`, `src/components/coach/TrainingReviewsView.tsx`, `src/components/coach/TrainingReviewDialog.tsx` | `notebookGetTrainingPlan`, `notebookDismissTrainingSetup`, `notebookSaveTrainingPlan`, `notebookListMaterials`, `notebookCreateMaterial`, `notebookUpdateMaterial`, `notebookSetMaterialFinished`, `notebookDeleteMaterial`, `notebookListSessionNotes`, `notebookCreateSessionNote`, `notebookUpdateSessionNote`, `notebookDeleteSessionNote`, `notebookTrainingMinutesSummary`, `notebookTrainingReviewOfferFacts`, `notebookCreateTrainingReview`, `notebookSkipTrainingReview`, `notebookUpdateTrainingReview`, `notebookDeleteTrainingReview`, `notebookListTrainingReviews`, `notebookGetTrainingReview`, `notebookEarlierMonthlyRatings`, `notebookGameNoteFactsSummary` (closed error codes via `src/platform/coach.ts`) |
 | Progress | `src/hooks/useProgress.ts`, `src/components/home/AccountCard.tsx` | `progressEvent` |
 
 ## 3. Engine connection and the UCI protocol
@@ -177,15 +178,22 @@ applied on open tabs only on user request via `applyStoredReview` in `ReportPane
 ### Coach notebook store and lesson tree boundary
 
 `src-tauri/src/coach/notebook.rs` owns `NotebookStore` (`AppState.notebook`), storing user-authored
-`principle`, `lesson`, and `note` entries in `coach/notebook.db3` through `CoachSqliteStore`.
+`principle`, `lesson`, and `note` entries (`Entries`), game notes and mistake categories
+(`NotebookMeta`, `MistakeCategories`, `GameNotes`, `GameNoteTakeaways`, `GameNotePrincipleMarks`,
+schema v2), and training plan, materials, session notes, and reviews (`TrainingPlan`, `TrainingAreas`,
+`TrainingReviewQuestions`, `TrainingMaterials`, `TrainingSessionNotes`, `TrainingReviews`, schema v3)
+in `coach/notebook.db3` through `CoachSqliteStore`.
 Unlike `reviews.db3`, `notebook.db3` is never deleted or recreated automatically: an unopenable or
 corrupt file enters `Damaged` and a newer schema version enters `TooNew`, leaving the file untouched.
-Before the first validated write of each local calendar day, `maybe_run_daily_backup` writes an
+Sequential migrations (`MIGRATION_STEPS` for v1→v2 and v2→v3) write staged pre-upgrade backups
+(`coach/backups/notebook-before-v2.db3`, `coach/backups/notebook-before-v3.db3`) before altering the
+schema. Before the first validated write of each local calendar day, `maybe_run_daily_backup` writes an
 online SQLite snapshot via `backup_connection_to_target` (`src-tauri/src/db/bound_sqlite.rs`) to
 `coach/backups/notebook-<yyyymmdd>.db3` and keeps the newest `7` backups. Explicit recovery commands
 (`notebook_restore_backup`, `notebook_start_empty`) close handles, move `notebook.db3` and its side
 files to `notebook.damaged-<yyyymmdd-hhmmss>.db3` (with rollback on failure), and install the
-replacement. `notebook_export_markdown` writes one Markdown document via
+replacement. `notebook_export_markdown` writes one Markdown document (entries, archived appendix,
+game notes, training plan, materials, session notes by month, and written reviews) via
 `workspace_commands::save_native_export`.
 
 Lessons meet the chess tree in `src/utils/coach/notebook.ts`:

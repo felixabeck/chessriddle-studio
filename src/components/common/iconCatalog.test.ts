@@ -35,6 +35,7 @@ const GUIDE_TOPIC_CONCEPTS: Record<string, EmojiId> = {
     puzzles: "puzzles",
     coach: "coach",
     "coach-notebook": "coachNotebook",
+    "coach-training": "coachTraining",
     "online-accounts": "onlineAccounts",
     "chessriddle-account": "account",
     "ai-connections": "coach",

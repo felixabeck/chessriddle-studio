@@ -1,0 +1,29 @@
+---
+id: coach-training
+title: 教练：你的训练
+summary: 在 Studio 中按你自己的规则管理本地训练计划、学习材料、以分钟记录的训练笔记以及每周和每月回顾。
+source: 8ce16ab7834685f4
+---
+
+打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-training]] ({{label:Coach.Section.Training}})，即可在同一处管理你的训练计划、材料、训练笔记和回顾。这里的一切无需 AI 连接即可工作，没有任何强制要求，也不会有任何数据离开这台电脑。
+
+在还没有计划时，{{label:Coach.Section.Training}} 会先提出一个包含三个选项的问题：
+- {{label:Coach.Training.Setup.Suggest}}：输入每周想训练的小时数（1 到 40），Studio 会按 3:3:2:2 的比例划分四个训练领域（实战与分析自己的对局、战术与计算、开局、残局与策略），并附上三个每周问题和三个每月问题。保存前你可以编辑其中的任何内容。
+- {{label:Coach.Training.Setup.HavePlan}}：打开空白的计划编辑器，让你从头填写自己的安排。
+- {{label:Coach.Training.Setup.NotNow}}：暂时跳过设置并记住你的选择；之后随时可以在 {{label:Coach.Training.Tab.Plan}} 中通过 {{label:Coach.Training.Plan.StartPlan}} 回到同一问题。
+
+本版块共有四个视图，顶部还设有 {{label:Coach.Training.Action.LogSession}} 按钮：
+- {{label:Coach.Training.Tab.Week}}：显示当前周（按计划中设置的每周起始日计算，默认为星期一）、切换到更早或更晚周次的箭头、各领域已记录分钟数与可选每周目标的对比条、未分配领域的分钟数、总计与训练次数，以及本周由新到旧排列的训练笔记。此处不显示等级分、胜负结果或连续天数。
+- {{label:Coach.Training.Tab.Plan}}：显示你的目标、自由备注（用来写休息日等个人规则——Studio 没有按星期几排定的日程表）、每周起始日、带可选每周目标的训练领域，以及每周和每月回顾问题。点击 {{label:Coach.Notebook.Action.Edit}} 可修改任何内容；重命名领域会保留已记录的训练，删除领域则会保留这些训练记录并清除其领域归属。
+- {{label:Coach.Training.Tab.Materials}}：列出书籍、课程、习题集或其他资料，可附带类型、领域、位置和备注。网页地址点击后会在浏览器中打开；书架位置等其他地点则以纯文本显示。使用 {{label:Coach.Training.Materials.Finish}} 将资料标为已完成，打开 {{label:Coach.Training.Materials.ShowFinished}} 查看已完成的条目，点击 {{label:Coach.Training.Materials.Reopen}} 可重新打开。
+- {{label:Coach.Training.Tab.Reviews}}：显示当前提供的回顾以及按由新到旧排列的已保存每周和每月回顾。
+
+无论在 {{label:Coach.Section.Training}} 的哪个页面，点击 {{label:Coach.Training.Action.LogSession}} 都能以分钟手动记录一次训练——不管它是在 Studio 里、书本上还是实体棋盘前完成的。选择日期（默认为今天）、分钟数、可选领域、可选未完成资料和笔记，之后也可以随时编辑或删除。
+
+每周和每月回顾只做提示，从不强制：
+- 当你打开 [[page:coach]] 时，Studio 会检查刚结束的上一周或上一个自然月是否尚未填写或跳过回顾，且已有训练计划或在该时段内记录过训练。每次只提示最近结束的一个时段，绝不堆积待办，且在 [[page:coach]] 之外不会显示任何提示。
+- 选择 {{label:Coach.Training.Review.Skip}} 可不写回顾直接关闭提示；打开回顾后，你的问题旁会显示三块事实数据：{{label:Coach.Training.Review.Facts.Training}}（已记录分钟数与目标对比）、{{label:Coach.Training.Review.Facts.OwnGames}}（来自本地分析缓存的已分析对局数和按类型统计的失误）以及 {{label:Coach.Training.Review.Facts.GameNotes}}（对局笔记数量、按类别统计的心得，以及遵守或违背的原则次数）。
+- 每月回顾还包含 {{label:Coach.Training.Review.RatingsTitle}}，让你手动输入各项等级分（例如快棋或慢棋），旁边会列出名称以及最多六个此前月度回顾的数值。留空数值即可在保存时忽略该行。
+- 回顾会保留保存时所看到的事实数据；之后编辑回顾只会更新你的回答与等级分，不会重写已存事实，{{label:Common.Delete}} 在删除前会确认一次。
+
+训练功能与 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) 共用同一个本地数据库。在笔记本版块打开 {{label:Coach.Notebook.Menu.Label}} 菜单即可执行 {{label:Coach.Notebook.Menu.Export}}——其中同样包含你的训练计划、资料、按月份归类的训练笔记和回顾——并共享相同的每日自动备份与恢复选项。
