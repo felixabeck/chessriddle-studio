@@ -497,139 +497,148 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     reviewState.phase === "storeUnavailable" || insightsCacheUnavailable || gamesCacheUnavailable;
 
   return (
-    <div className={classes.page} data-testid="coach-page">
-      <Stack gap="md">
-        <div className={classes.pageHeader}>
-          <Group gap="xs" align="center">
-            <Emoji glyph={emojiOf("coach")} size="1.5rem" />
-            <Title order={1} size="h3">
-              {t("SideBar.Coach")}
-            </Title>
-          </Group>
+    <div className={classes.pageFrame} data-testid="coach-page-frame">
+      <div className={classes.page} data-section={activeSection} data-testid="coach-page">
+        <Stack gap="md">
+          <div className={classes.pageHeader} data-testid="coach-page-header">
+            <Group gap="xs" align="center">
+              <Emoji glyph={emojiOf("coach")} size="1.5rem" />
+              <Title order={1} size="h3">
+                {t("SideBar.Coach")}
+              </Title>
+            </Group>
 
-          <SegmentedControl
-            value={activeSection}
-            onChange={(value) => {
-              if (value === "games" || value === "notebook" || value === "training") {
-                handleSelectSection(value);
-              }
-            }}
-            data={[
-              { value: "games", label: t("Coach.Section.MyGames") },
-              { value: "notebook", label: t("Coach.Section.Notebook") },
-              { value: "training", label: t("Coach.Section.Training") },
-            ]}
-            aria-label={t("Coach.Section.SwitchLabel")}
-            data-testid="coach-section-switch"
-          />
-        </div>
+            <SegmentedControl
+              value={activeSection}
+              onChange={(value) => {
+                if (value === "games" || value === "notebook" || value === "training") {
+                  handleSelectSection(value);
+                }
+              }}
+              data={[
+                { value: "games", label: t("Coach.Section.MyGames") },
+                { value: "notebook", label: t("Coach.Section.Notebook") },
+                { value: "training", label: t("Coach.Section.Training") },
+              ]}
+              aria-label={t("Coach.Section.SwitchLabel")}
+              data-testid="coach-section-switch"
+            />
+          </div>
 
-        <CoachIntroCard />
+          <CoachIntroCard />
 
-        {(reviewOffers.weekly !== null || reviewOffers.monthly !== null) &&
-          !(activeSection === "training" && activeTrainingView === "reviews") && (
-            <div className={classes.offerBar} data-testid="coach-review-offer-bar">
-              {skipOfferError && (
-                <Text size="xs" c="danger" data-testid="coach-review-offer-skip-error">
-                  {formatTrainingErrorMessage(t, skipOfferError, "reviews")}
-                </Text>
-              )}
-              <TrainingReviewOfferList
-                offers={reviewOffers}
-                skippingByKind={skippingByKind}
-                onStartReview={(offer) => setReviewDialogTarget({ mode: "create", offer })}
-                onSkipOffer={(offer) => void handleSkipOffer(offer)}
-                startButtonVariant="light"
-                skipButtonVariant="subtle"
-                dimText
-                testIdPrefix="coach-review-offer"
-              />
-            </div>
-          )}
-
-        {activeSection === "notebook" ? (
-          <NotebookSection
-            activeKind={activeNotebookKind}
-            onKindChange={handleSelectNotebookKind}
-            onNavigateToBoard={() => navigate({ to: "/" })}
-          />
-        ) : activeSection === "training" ? (
-          <TrainingSection
-            activeView={activeTrainingView}
-            onViewChange={handleSelectTrainingView}
-            today={today}
-            offers={reviewOffers}
-            skippingByKind={skippingByKind}
-            skipError={skipOfferError}
-            reviewsReloadNonce={reviewsReloadNonce}
-            onStartReview={(offer) => setReviewDialogTarget({ mode: "create", offer })}
-            onSkipOffer={(offer) => void handleSkipOffer(offer)}
-            onEditReview={(review) => setReviewDialogTarget({ mode: "edit", reviewId: review.id })}
-            onOfferInputsChanged={() => void loadReviewOffers()}
-          />
-        ) : (
-          <>
-            {cacheUnavailable && (
-              <Alert
-                color="warning"
-                variant="light"
-                icon={<AlertCircle size="1rem" />}
-                data-testid="coach-cache-unavailable"
-              >
-                <Text size="sm">{t("Coach.CacheUnavailable")}</Text>
-              </Alert>
+          {(reviewOffers.weekly !== null || reviewOffers.monthly !== null) &&
+            !(activeSection === "training" && activeTrainingView === "reviews") && (
+              <div className={classes.offerBar} data-testid="coach-review-offer-bar">
+                {skipOfferError && (
+                  <Text size="xs" c="danger" data-testid="coach-review-offer-skip-error">
+                    {formatTrainingErrorMessage(t, skipOfferError, "reviews")}
+                  </Text>
+                )}
+                <TrainingReviewOfferList
+                  offers={reviewOffers}
+                  skippingByKind={skippingByKind}
+                  onStartReview={(offer) => setReviewDialogTarget({ mode: "create", offer })}
+                  onSkipOffer={(offer) => void handleSkipOffer(offer)}
+                  startButtonVariant="light"
+                  skipButtonVariant="subtle"
+                  dimText
+                  testIdPrefix="coach-review-offer"
+                />
+              </div>
             )}
 
-            <YourGamesCard
-              sessions={sessions}
-              identity={identity}
-              onChangeIdentity={setIdentity}
-              sources={sourceItems}
-              sourceStatuses={reviewState.sources}
-              sourcesLoadError={sourcesLoadError}
-              onRetrySources={() => setSourcesNonce((n) => n + 1)}
+          {activeSection === "notebook" ? (
+            <NotebookSection
+              activeKind={activeNotebookKind}
+              onKindChange={handleSelectNotebookKind}
+              onNavigateToBoard={() => navigate({ to: "/" })}
             />
-
-            <ReviewStatusCard
-              state={reviewState}
-              settings={settings}
-              paused={paused}
-              onChangeSettings={setSettings}
-              onTogglePause={() => setPaused((prev) => !prev)}
-              onResumeFromError={() => bumpResume((n) => n + 1)}
-              onOpenEngines={() => void showPageTab("engines")}
+          ) : activeSection === "training" ? (
+            <TrainingSection
+              activeView={activeTrainingView}
+              onViewChange={handleSelectTrainingView}
+              today={today}
+              offers={reviewOffers}
+              skippingByKind={skippingByKind}
+              skipError={skipOfferError}
+              reviewsReloadNonce={reviewsReloadNonce}
+              onStartReview={(offer) => setReviewDialogTarget({ mode: "create", offer })}
+              onSkipOffer={(offer) => void handleSkipOffer(offer)}
+              onEditReview={(review) =>
+                setReviewDialogTarget({ mode: "edit", reviewId: review.id })
+              }
+              onOfferInputsChanged={() => void loadReviewOffers()}
             />
+          ) : (
+            <>
+              {cacheUnavailable && (
+                <Alert
+                  color="warning"
+                  variant="light"
+                  icon={<AlertCircle size="1rem" />}
+                  data-testid="coach-cache-unavailable"
+                >
+                  <Text size="sm">{t("Coach.CacheUnavailable")}</Text>
+                </Alert>
+              )}
 
-            <InsightsCard
-              filters={filters}
-              onChangeFilters={setFilters}
-              insights={insights}
-              loading={insightsLoading}
-              error={insightsError}
-              onRetry={() => setInsightsNonce((n) => n + 1)}
-            />
+              <div className={classes.gamesLayout}>
+                <div className={classes.gamesColumn} data-testid="coach-games-setup">
+                  <YourGamesCard
+                    sessions={sessions}
+                    identity={identity}
+                    onChangeIdentity={setIdentity}
+                    sources={sourceItems}
+                    sourceStatuses={reviewState.sources}
+                    sourcesLoadError={sourcesLoadError}
+                    onRetrySources={() => setSourcesNonce((n) => n + 1)}
+                  />
 
-            <ReviewedGamesCard
-              games={recentGames}
-              loading={gamesLoading}
-              error={gamesError}
-              openingKey={openingKey}
-              onRetry={() => setGamesNonce((n) => n + 1)}
-              onOpenGame={(item) => void handleOpenGame(item)}
-            />
-          </>
-        )}
-      </Stack>
+                  <ReviewStatusCard
+                    state={reviewState}
+                    settings={settings}
+                    paused={paused}
+                    onChangeSettings={setSettings}
+                    onTogglePause={() => setPaused((prev) => !prev)}
+                    onResumeFromError={() => bumpResume((n) => n + 1)}
+                    onOpenEngines={() => void showPageTab("engines")}
+                  />
+                </div>
+                <div className={classes.gamesColumn} data-testid="coach-games-main">
+                  <InsightsCard
+                    filters={filters}
+                    onChangeFilters={setFilters}
+                    insights={insights}
+                    loading={insightsLoading}
+                    error={insightsError}
+                    onRetry={() => setInsightsNonce((n) => n + 1)}
+                  />
 
-      <TrainingReviewDialog
-        target={reviewDialogTarget}
-        onClose={() => setReviewDialogTarget(null)}
-        onSaved={() => {
-          setReviewDialogTarget(null);
-          setReviewsReloadNonce((n) => n + 1);
-          void loadReviewOffers();
-        }}
-      />
+                  <ReviewedGamesCard
+                    games={recentGames}
+                    loading={gamesLoading}
+                    error={gamesError}
+                    openingKey={openingKey}
+                    onRetry={() => setGamesNonce((n) => n + 1)}
+                    onOpenGame={(item) => void handleOpenGame(item)}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+        </Stack>
+
+        <TrainingReviewDialog
+          target={reviewDialogTarget}
+          onClose={() => setReviewDialogTarget(null)}
+          onSaved={() => {
+            setReviewDialogTarget(null);
+            setReviewsReloadNonce((n) => n + 1);
+            void loadReviewOffers();
+          }}
+        />
+      </div>
     </div>
   );
 }

@@ -22,6 +22,7 @@ import {
   withPersonalCoachNoticeAccepted,
 } from "@/state/personalCoach";
 import { personalCoachIntroDismissedAtom } from "@/state/personalCoachIntro";
+import classes from "./CoachPage.module.css";
 import { PersonalCoachNoticeModal } from "./PersonalCoachNoticeModal";
 
 /**
@@ -69,7 +70,9 @@ function CoachIntroCardBody() {
             {t("PersonalCoach.Intro.Dismiss")}
           </Button>
         </Group>
-        <Text size="sm">{t("PersonalCoach.Intro.Body")}</Text>
+        <Text size="sm" className={classes.introBody}>
+          {t("PersonalCoach.Intro.Body")}
+        </Text>
         <AiConnectionGate
           connectionsState={connectionsState}
           readyConnections={readyConnections}

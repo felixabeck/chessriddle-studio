@@ -1,9 +1,57 @@
+/*
+ * Page width. The frame measures the width the page really has (the window minus the docked side
+ * panel), so the switch below follows the page, not the window. Under the switch everything stacks
+ * in the reading column, as before. Above it, "My games" spreads to a wide page with the setup cards
+ * in a narrow left column and Insights and "Reviewed games" in the wide right one; the Notebook and
+ * Training keep the reading column. The header sits inside the page box, so it always spans the
+ * content's outer edges.
+ *
+ * The switch is the frame width at which the right column still gives the Insights card at least
+ * the 54rem its own two-column rule needs (InsightsCard.module.css): page padding 2rem + setup
+ * column 22rem + gap 1rem + right column 57rem (card 54rem + its padding and border).
+ */
+.pageFrame {
+  container: coach-page / inline-size;
+}
+
 .page {
   width: 100%;
   max-width: var(--cf-page-column, 60rem);
   margin: 0 auto;
   padding: var(--mantine-spacing-md);
   box-sizing: border-box;
+}
+
+.gamesLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mantine-spacing-md);
+}
+
+.gamesColumn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-md);
+  min-width: 0;
+}
+
+@container coach-page (min-width: 82rem) {
+  .page[data-section="games"] {
+    max-width: 100rem;
+  }
+
+  .gamesLayout {
+    grid-template-columns: 22rem minmax(0, 1fr);
+    align-items: start;
+  }
+
+  /*
+   * Running text above both columns keeps the line length it has in the reading column: 60rem
+   * less the page padding (2rem) and the card padding (2rem).
+   */
+  .introBody {
+    max-width: 56rem;
+  }
 }
 
 .card {

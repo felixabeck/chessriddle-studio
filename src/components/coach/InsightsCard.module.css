@@ -439,6 +439,21 @@
   }
 }
 
+/*
+ * Very wide card (the right column of a wide "My games" page): the trend chart takes more of the
+ * room beside the headline figure, and the repertoire list keeps a width at which a row still reads
+ * as one line from move to file instead of spreading across the card.
+ */
+@container (min-width: 60rem) {
+  .trend {
+    max-width: 48rem;
+  }
+
+  .departures {
+    max-width: 48rem;
+  }
+}
+
 /* Narrow card: each table row becomes its label followed by its meters at full width. */
 @container (max-width: 34rem) {
   .table,

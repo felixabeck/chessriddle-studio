@@ -265,6 +265,160 @@ test("Coach page renders all four cards, shows truthful review status, preserves
     await expect(page.getByRole("textbox", { name: "Color", exact: true })).toHaveValue("White");
 });
 
+test("Coach My games uses two columns only when the page itself is wide enough, also beside the open Coach panel", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    // The rule is measured in rem, so the narrow and font-scaled projects only repeat the narrow case.
+    test.skip(
+        testInfo.project.name === "coach-page-320" || testInfo.project.name === "coach-page-scaled",
+        "the narrow case runs in the wide projects at a narrow window",
+    );
+    await page.addInitScript(
+        ({ isDim }) => {
+            if (isDim) {
+                localStorage.setItem("mantine-color-scheme-value", "dark");
+                localStorage.setItem("theme-variant", JSON.stringify("dim"));
+            }
+            localStorage.setItem(
+                "own-games-identity",
+                JSON.stringify({
+                    names: ["Felix"],
+                    sources: [{ kind: "database", fileName: "my-games.db3" }],
+                }),
+            );
+            localStorage.setItem("personal-coach-notice-accepted", JSON.stringify(["conn-1"]));
+            localStorage.setItem(
+                "coach-selection",
+                JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+            );
+        },
+        { isDim: testInfo.project.name === "coach-page-dim" },
+    );
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            review_cache_query_reviewed_window: {
+                result: { rows: sampleReviewedRows(), cut: false },
+            },
+        },
+    });
+
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.goto("/coach");
+    await expect(page.getByTestId("coach-insights-metrics")).toContainText(
+        "Based on 30 reviewed games",
+    );
+
+    const box = async (testId: string) => {
+        const found = await page.getByTestId(testId).boundingBox();
+        expect(found, testId).not.toBeNull();
+        return found!;
+    };
+    const rem = await page.evaluate(() =>
+        Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+    );
+    // Box edges come from fractional rem layout; a pixel of rounding is not a layout difference.
+    const near = (actual: number, expected: number) =>
+        expect(Math.abs(actual - expected)).toBeLessThan(1.5);
+
+    // The header spans the content's outer edges: its left edge is the first column's, its right
+    // edge (the section switch) the last column's.
+    const expectHeaderOnContentEdges = async (left: number, right: number) => {
+        const header = await box("coach-page-header");
+        const sectionSwitch = await box("coach-section-switch");
+        near(header.x, left);
+        near(header.x + header.width, right);
+        near(sectionSwitch.x + sectionSwitch.width, right);
+    };
+
+    const expectStacked = async () => {
+        const setup = await box("coach-games-setup");
+        const main = await box("coach-games-main");
+        near(main.x, setup.x);
+        near(main.width, setup.width);
+        expect(main.y).toBeGreaterThanOrEqual(setup.y + setup.height);
+        // Stacked is today's reading column: at most 60rem less the page's 1rem padding each side.
+        expect(setup.width).toBeLessThanOrEqual(58 * rem + 1);
+        await expectHeaderOnContentEdges(setup.x, setup.x + setup.width);
+    };
+
+    // 1. Wide window, no side panel: the setup cards sit in a narrow column left of Insights.
+    expect((await box("coach-page-frame")).width).toBeGreaterThanOrEqual(82 * rem);
+    const setup = await box("coach-games-setup");
+    const main = await box("coach-games-main");
+    near(setup.y, main.y);
+    expect(setup.x + setup.width).toBeLessThan(main.x);
+    near(setup.width, 22 * rem);
+    expect(main.width).toBeGreaterThan(58 * rem);
+    for (const card of ["coach-insights-card", "coach-reviewed-games-card"]) {
+        const cardBox = await box(card);
+        near(cardBox.x, main.x);
+        near(cardBox.width, main.width);
+    }
+    await expectHeaderOnContentEdges(setup.x, main.x + main.width);
+    // Insights keeps its own two-column arrangement in the right column.
+    const kinds = page.getByRole("heading", { name: "Mistakes per game by kind", exact: true });
+    const time = page.getByRole("heading", { name: "Time management", exact: true });
+    const kindsBox = (await kinds.boundingBox())!;
+    const timeBox = (await time.boundingBox())!;
+    near(kindsBox.y, timeBox.y);
+    expect(kindsBox.x).toBeLessThan(timeBox.x);
+    await assertNoHorizontalOverflow();
+
+    // A very wide window: the page stops at its 100rem maximum and stays centred, so the header
+    // and the columns end 1rem inside it.
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    await expect
+        .poll(async () => (await box("coach-page-header")).width)
+        .toBeLessThanOrEqual(98 * rem + 1.5);
+    const veryWideHeader = await box("coach-page-header");
+    near(veryWideHeader.width, 98 * rem);
+    const veryWideFrame = await box("coach-page-frame");
+    near(
+        veryWideHeader.x - veryWideFrame.x,
+        veryWideFrame.x + veryWideFrame.width - (veryWideHeader.x + veryWideHeader.width),
+    );
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await expect.poll(async () => (await box("coach-games-setup")).x).toBeCloseTo(setup.x, 0);
+
+    // 2. Same window with the Coach's side panel open: the page is narrower than the switch, so it
+    // stacks although the window has not changed.
+    const askCoach = page.getByRole("button", { name: "Ask the Coach" });
+    await askCoach.click();
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).not.toHaveAttribute("data-overlay", "true");
+    // The switch reads the frame, the width the page has beside the panel.
+    const frameWidth = (await box("coach-page-frame")).width;
+    expect(frameWidth).toBeLessThan(82 * rem);
+    await expect.poll(async () => (await box("coach-games-main")).y).toBeGreaterThan(setup.y + 1);
+    await expectStacked();
+    await assertNoHorizontalOverflow();
+
+    // Closing the panel gives the page its width back, and the two columns return.
+    await askCoach.click();
+    await expect(panel).toBeHidden();
+    await expect
+        .poll(async () => Math.abs((await box("coach-games-main")).y - setup.y))
+        .toBeLessThan(1.5);
+
+    // 3. Narrow window: stacked as before, in the reading column.
+    await page.setViewportSize({ width: 1200, height: 1000 });
+    await expect.poll(async () => (await box("coach-games-main")).y).toBeGreaterThan(setup.y + 1);
+    await expectStacked();
+    await assertNoHorizontalOverflow();
+
+    // The Notebook and Training keep the reading column on the wide window.
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    for (const section of ["Notebook", "Training"]) {
+        await page.getByTestId("coach-section-switch").getByText(section).click();
+        const header = await box("coach-page-header");
+        expect(header.width).toBeLessThanOrEqual(58 * rem + 1);
+    }
+});
+
 test("Coach Insights trend shows a point's values on hover and by keyboard, and Time control takes a combination", async ({
     page,
     mockScenario,
