@@ -16306,3 +16306,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** One way of logging works for every session wherever it took place. Reversal path: a later step may prefill a session note from a finished practice run without changing the stored notes.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"3fde78b3a7eb76efca7ccb4b2d6bc64b39b217c0b0fb18250bebfeaca1d86183","input_sha256":"ea934f8de5a04be414c48f6ef41d24dd94a846db636b7a3c4f2bbd91a2dc69e5","kind":"mutation-receipt","operation":"ab8b1675a6077da438f9b8668786b9e0535bec9332d5c1ec4a95be9a747316aa","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-14"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-15 — What starting plan does the Coach suggest without AI?
+
+* **Question:** Coach step 2c (D3): Felix wants Studio to offer a plan to users without one. What does the suggestion contain without AI?
+* **Governs:** -
+* **Chosen:** One suggestion from the hours per week alone (whole hours 1–40): four areas (playing and analysing own games; tactics and calculation; openings; endgames and strategy) split 3:3:2:2 in units of 15 minutes, leftover units one each in that order so the targets add up to the hours entered; three questions for the week and three for the month. Marked as a suggestion, every part editable, stored only when the user saves.
+* **Rejected:** Several template plans by level or goal (a method Studio would preset); asking more than the hours (a longer setup for a starting point the user changes anyway).
+* **Reason:** Own games and tactics get the larger shares as a common starting point; the Coach of step 3 can tailor it. Reversal path: change the split or texts in the suggestion module; stored plans are unaffected.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"1059ab526a75a3e298823b1e45c1abd110d2460a54d6b3033f586cbaed52ff91","input_sha256":"e74582ef54f406f1b85b834bed80d7dbb811e693ac2a6a4f61267e6b2c730546","kind":"mutation-receipt","operation":"8e96c42e7cfe6c1eecf1e0abdee0921f32146888c59ce1be54ca5c623c020d48","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-15"],"target":"decisions-ledger","v":1} -->
