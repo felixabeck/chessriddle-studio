@@ -16115,3 +16115,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The note stays readable and its takeaways stay openable when the game is moved or deleted. Cost: "Open game" opens a copy of the moves, not the user's annotated game. Reversal path: add an optional reference to the game's source and prefer it when it still resolves.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"8f38b0b91095f24d14e2233e3b2c1a4c7f04505d78723557b421e8f8623541b2","input_sha256":"511aec84a6cd5c2a09cfd6878ebc2dfd09879daeafd97c0e9fdb3a3243e1839f","kind":"mutation-receipt","operation":"b32333cd33c6da45889e5880efdc6c68f53be43d068e3b1942b9aba9bbb25377","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-03"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-04 — Which kinds of mistake does a new Coach notebook start with?
+
+* **Question:** Coach step 2b (D3, MANDATE 3): takeaways carry a kind of mistake. Which list does a user start with, and who owns it?
+* **Governs:** -
+* **Chosen:** Four default categories in the interface language at first use: own candidate move missed, opponent's candidate move missed, calculation error, evaluation error. The store records that the defaults were given, so they are created once and do not come back after removal; from then on the user adds, renames, reorders and removes them (at most 16).
+* **Rejected:** A fixed list; an empty start; a training method built into the categories.
+* **Reason:** Felix already counts these four kinds per game, and other users get a default set they can change (MANDATE 3). They are kinds of mistake, not a training method (MANDATE 7). Reversal path: change the default names; existing notebooks keep their own list.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2b, build run coach-2b-game-notes. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"5623a75512c89da9b81d9ede217fa241d197762fd1af8845a7c4b1e2d145b798","input_sha256":"acf7faa6416a7c8b025482281ad8beeaafd17e2749246e7d891423b0f770870c","kind":"mutation-receipt","operation":"d042dae6aeca151fc5398620e3c0a50c8220158830783f8ff085c6af81e5dc43","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-04"],"target":"decisions-ledger","v":1} -->
