@@ -2,10 +2,10 @@
 id: import-game
 title: Importare una partita
 summary: Importa una partita da un file PGN, da testo PGN incollato, da un URL di Lichess o Chess.com, da una posizione FEN oppure da foto o scansioni PDF di un formulario manoscritto.
-source: bf71b9a270c61e30
+source: 4907163f2c575078
 ---
 
-Per importare una partita o una posizione, apri [[page:new-tab]] e fai clic su {{label:Home.Card.ImportGame.Button}} per aprire la finestra {{label:Home.Card.ImportGame.Title}}. Puoi anche aprire un file PGN direttamente da {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (o con la scorciatoia {{label:Settings.Keybinds.Actions.OPEN_FILE}}).
+Per importare una partita o una posizione, apri [[page:new-tab]] e fai clic su {{label:Home.Card.ImportGame.Button}} per aprire la finestra {{label:Home.Card.ImportGame.Title}}. Puoi anche aprire un file PGN direttamente da {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (o con la scorciatoia {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Quando le funzioni di IA sono disponibili, puoi anche passare direttamente alla lettura di un formulario: fai clic su {{label:Import.PhotoGame}} accanto a {{label:Databases.NewGame}} nei dettagli di un database in [[page:library]], oppure scegli {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (o la scorciatoia {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 Nella finestra {{label:Home.Card.ImportGame.Title}}, scegli una delle opzioni:
 - **PGN**: scegli un {{label:Common.PGNFile}} dal tuo computer o incolla il testo in {{label:Common.PGNGame}}. Seleziona {{label:Import.SaveToCollection}} per salvare una copia nella tua cartella di lavoro in [[page:library]], poi inserisci un {{label:Common.Name}} e scegli un {{label:Files.FileType}}.
@@ -21,7 +21,7 @@ Per importare con **{{label:Import.FromPhoto}}**:
 - Fai clic su {{label:Scoresheet.Read.Button}} per iniziare. Prima della prima lettura su una connessione, {{label:Scoresheet.Notice.Title}} spiega che le foto selezionate (inclusi i nomi dei giocatori e tutto ciò che è scritto sul formulario) vengono inviate a quel fornitore, che i metadati come la posizione della fotocamera vengono prima rimossi e che non vengono inviati altri dati.
 - Studio controlla ogni mossa secondo le regole standard degli scacchi dalla posizione iniziale e apre la partita in una nuova scheda di analisi non salvata con il pannello {{label:Board.Tabs.Photo}} accanto alla scacchiera.
 - Le mosse incerte o corrette vengono segnalate nella notazione. Scorrile nel pannello {{label:Board.Tabs.Photo}} e fai clic su {{label:Scoresheet.MarkAsChecked}} dopo averle verificate. Se correggi una mossa nel mezzo o prosegui dopo un punto di arresto, fai clic su {{label:Scoresheet.ContinueWithSheet}} per riprodurre le successive mosse legali del formulario. I contrassegni restano finché ogni mossa non viene corretta o segnata come verificata, e il pannello {{label:Board.Tabs.Photo}} può essere trascinato fuori dalle schede e posizionato come gli altri pannelli.
-- Salva la partita in un file o database con il normale flusso di salvataggio ({{label:Menu.File}} -> {{label:Common.Save}}, il pulsante di salvataggio o {{label:Board.Database.Save}}).
+- Salva la partita in un file o database con il normale flusso di salvataggio ({{label:Menu.File}} -> {{label:Common.Save}}, il pulsante di salvataggio o {{label:Board.Database.Save}}). Una partita iniziata con {{label:Import.PhotoGame}} in un database viene salvata direttamente in quel database.
 - Studio salva le foto su questo computer non appena la partita viene importata. Quando salvi la partita in un file PGN o in un database, conserva un riferimento ad esse, così il pannello {{label:Board.Tabs.Photo}} le mostra di nuovo ogni volta che la partita viene aperta. Le foto non vengono mai caricate online e la sincronizzazione della libreria non le invia.
 - Se una foto non è su questo computer (ad esempio un file PGN copiato da un altro computer), il pannello lo segnala e {{label:Scoresheet.LoadPhotoAgain}} la riallega senza inviarla da nessuna parte.
 - Le foto a cui non fa più riferimento alcuna partita nota a Studio vengono rimosse dopo un giorno, quindi una partita copiata fuori da Studio conserva solo un riferimento alle proprie foto.

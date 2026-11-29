@@ -2,6 +2,8 @@ import { act, useState, type ElementType, type MouseEvent, type ReactNode } from
 import { createRoot, type Root } from "react-dom/client";
 import { Provider as JotaiProvider, createStore } from "jotai";
 import { tabsAtom } from "@/state/atoms";
+import { coachEnabledAtom } from "@/state/coachAvailability";
+import { photoGameDialogAtom } from "@/state/photoGame";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { activeDatabaseViewStore } from "@/state/store/database";
 import { deserializeStorageValue } from "@/state/store/debouncedStorage";
@@ -20,6 +22,13 @@ const mocks = vi.hoisted(() => ({
   owner: { run: vi.fn(), supersede: vi.fn() },
 }));
 vi.mock("@/state/persistError", () => ({ reportPersistError: mocks.report }));
+vi.mock("@/state/coachAvailability", async (importOriginal) => {
+  const { atom } = await import("jotai");
+  return {
+    ...(await importOriginal<typeof import("@/state/coachAvailability")>()),
+    coachEnabledAtom: atom(false),
+  };
+});
 vi.mock("@/hooks/useDatabaseList", () => ({
   useDatabaseList: () => ({ data: mocks.data, owner: mocks.owner, mutate: mocks.mutate }),
   revalidateDatabaseList: vi.fn(),
@@ -168,6 +177,40 @@ test("New game in database detail creates an analysis draft for the selected dat
   ).toBe(true);
   expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
 });
+test("Game from photo follows New game only with AI features on and asks for this database", async () => {
+  const workspace = createStore();
+  const render = () =>
+    act(async () =>
+      root.render(
+        <JotaiProvider store={workspace}>
+          <Harness />
+        </JotaiProvider>,
+      ),
+    );
+  const labels = () => [...host.querySelectorAll("button")].map((item) => item.textContent);
+
+  await render();
+  expect(labels()).toContain("Databases.NewGame");
+  expect(labels()).not.toContain("Import.PhotoGame");
+
+  workspace.set(coachEnabledAtom as never, true as never);
+  await render();
+  const order = labels();
+  expect(order.indexOf("Import.PhotoGame")).toBe(order.indexOf("Databases.NewGame") + 1);
+
+  const button = [...host.querySelectorAll("button")].find(
+    (item) => item.textContent === "Import.PhotoGame",
+  )!;
+  await act(async () => button.click());
+  expect(workspace.get(photoGameDialogAtom)).toEqual({
+    origin: { kind: "databaseDraft", database: database.file },
+  });
+  // The draft opens only after a reading; the click alone creates no tab.
+  expect(workspace.get(tabsAtom).some((tab) => tab.gameOrigin.kind === "databaseDraft")).toBe(
+    false,
+  );
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();

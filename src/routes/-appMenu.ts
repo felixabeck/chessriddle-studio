@@ -28,6 +28,7 @@ export type AppMenuCallbacks = {
     openAssistant?: () => void;
     createNewTab: () => void | Promise<void>;
     newAnalysis: () => void;
+    openPhotoGame: () => void;
     openNewFile: () => void | Promise<void>;
     saveGame: () => void | Promise<void>;
     saveGameTo: () => void | Promise<void>;
@@ -130,11 +131,14 @@ export type AppMenuArgs = {
     t: MenuTranslator;
     isMacOS: boolean;
     showAssistant?: boolean;
+    /** Offer "Game from Photo" in File: AI features are available (the Import Game Photo tab). */
+    showPhotoGame?: boolean;
     showBoardLayouts?: boolean;
     /** Offer "Show the tabs" in View: the active analysis tab's tab strip is hidden. */
     showBoardTabsItem?: boolean;
     newTabShortcut: string;
     newAnalysisShortcut: string;
+    photoGameShortcut?: string;
     openFileShortcut: string;
     saveShortcut: string;
     focusMode: FocusModeMenuState;
@@ -146,6 +150,8 @@ function fileMenuOptions({
     t,
     newTabShortcut,
     newAnalysisShortcut,
+    showPhotoGame = false,
+    photoGameShortcut,
     openFileShortcut,
     saveShortcut,
     callbacks,
@@ -163,6 +169,16 @@ function fileMenuOptions({
             shortcut: newAnalysisShortcut,
             action: callbacks.newAnalysis,
         },
+        ...(showPhotoGame
+            ? [
+                  {
+                      label: `${t("Menu.File.GameFromPhoto")}${menuEllipsis}`,
+                      id: "game_from_photo",
+                      shortcut: photoGameShortcut,
+                      action: callbacks.openPhotoGame,
+                  },
+              ]
+            : []),
         {
             label: t("Menu.File.OpenFile"),
             id: "open_file",
@@ -428,6 +444,7 @@ export type AppMenuCommandBindings = {
     openAssistant?: () => void;
     createNewTab: () => Promise<unknown> | void;
     newAnalysis: () => void;
+    openPhotoGame: () => void;
     openNewFile: () => Promise<unknown>;
     saveGame: () => Promise<unknown>;
     saveGameTo: () => Promise<unknown>;
@@ -451,6 +468,7 @@ export function bindAppMenuCallbacks(bindings: AppMenuCommandBindings): AppMenuC
         ...(bindings.openAssistant ? { openAssistant: bindings.openAssistant } : {}),
         createNewTab: () => bindings.runMenu(async () => bindings.createNewTab()),
         newAnalysis: bindings.newAnalysis,
+        openPhotoGame: bindings.openPhotoGame,
         openNewFile: () => bindings.runMenu(bindings.openNewFile),
         saveGame: () => bindings.runMenu(bindings.saveGame),
         saveGameTo: () => bindings.runMenu(bindings.saveGameTo),

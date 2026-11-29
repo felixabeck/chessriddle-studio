@@ -16,6 +16,7 @@ import { databaseGameOpenedKey } from "@/state/lastOpened";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { chessRiddleTrainingSessions as trainingSessions } from "@/state/chessRiddleTraining";
 import { StaleFileGameError } from "@/state/fileStructureChange";
+import { coachEnabledAtom } from "@/state/coachAvailability";
 import NewTabHome from "./NewTabHome";
 import { accessibleText } from "@/tests/accessibleText";
 
@@ -125,6 +126,13 @@ vi.mock("@/components/library/openDatabaseTable", () => ({
   openDatabaseTable: mocks.openDatabase,
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
+vi.mock("@/state/coachAvailability", async (importOriginal) => {
+  const { atom } = await import("jotai");
+  return {
+    ...(await importOriginal<typeof import("@/state/coachAvailability")>()),
+    coachEnabledAtom: atom(false),
+  };
+});
 vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: mocks.notify }));
 vi.mock("react-i18next", () => {
   const t = (key: string, values?: unknown) => (values ? key + JSON.stringify(values) : key);
@@ -996,6 +1004,30 @@ test("transient validation failures retain recents and refused opening does not 
   mocks.openFile.mockResolvedValueOnce(null);
   await open("Keep");
   expect(mocks.navigate).not.toHaveBeenCalled();
+});
+
+test.each([
+  [true, "Home.Card.ImportGame.Desc"],
+  [false, "Home.Card.ImportGame.DescNoPhoto"],
+])("with AI features %s the Import Game card describes %s", async (coachEnabled, description) => {
+  store.set(coachEnabledAtom as never, coachEnabled as never);
+  await render();
+  const importAction = [...host.querySelectorAll<HTMLElement>("[data-home-action]")].find(
+    (action) => accessibleText(action) === "Home.Card.ImportGame.Button",
+  )!;
+  await act(async () => {
+    importAction.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    importAction.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+  });
+  await vi.waitFor(() =>
+    expect(document.querySelector(".mantine-Tooltip-tooltip")?.textContent).toBe(description),
+  );
+});
+
+test("the English catalogue names the photo only in the Import Game description used with AI features", () => {
+  const english = shippedCatalogues().find((entry) => entry.locale === "en-US")!.translation;
+  expect(english["Home.Card.ImportGame.Desc"]).toMatch(/photo/i);
+  expect(english["Home.Card.ImportGame.DescNoPhoto"]).not.toMatch(/photo/i);
 });
 
 test("compact actions replace their own tab and pass import ownership", async () => {

@@ -477,6 +477,21 @@ describe("help topics", () => {
         });
     });
 
+    test("the Guide names every way to start a game from a scoresheet photo", () => {
+        const importGame = englishTopicSources["./topics/import-game.md"];
+        for (const label of [
+            "Import.PhotoGame",
+            "Databases.NewGame",
+            "Menu.File.GameFromPhoto",
+            "Settings.Keybinds.Actions.PHOTO_GAME",
+        ]) {
+            expect(importGame).toContain(`{{label:${label}}}`);
+        }
+        expect(englishTopicSources["./topics/keyboard-shortcuts.md"]).toContain(
+            "{{label:Settings.Keybinds.Actions.PHOTO_GAME}} (`Ctrl/Cmd+Shift+P`",
+        );
+    });
+
     describe("localized topic translations", () => {
         test("every required non-English locale translates every English topic with matching refs and source hash", async () => {
             expect(REQUIRED_TRANSLATED_LOCALES.length).toBe(supportedLocales.length - 2);

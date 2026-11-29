@@ -17,7 +17,8 @@ import {
   UnstyledButton,
   useMatches,
 } from "@mantine/core";
-import { useAtom, useSetAtom, useStore } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
+import { coachEnabledAtom } from "@/state/coachAvailability";
 import equal from "fast-deep-equal";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -190,6 +191,8 @@ export default function NewTabHome({ id }: { id: string }) {
   }, [id]);
 
   const [openModal, setOpenModal] = useState(false);
+  // The card mentions photos only while the Import Game dialog offers its Photo tab.
+  const coachEnabled = useAtomValue(coachEnabledAtom);
   const [openRepertoireModal, setOpenRepertoireModal] = useState(false);
   const [, setTabs] = useAtom(tabsAtom);
 
@@ -619,7 +622,9 @@ export default function NewTabHome({ id }: { id: string }) {
       },
       {
         icon: <Emoji glyph={emojiOf("importGame")} size="1.125rem" />,
-        description: t("Home.Card.ImportGame.Desc"),
+        description: coachEnabled
+          ? t("Home.Card.ImportGame.Desc")
+          : t("Home.Card.ImportGame.DescNoPhoto"),
         label: t("Home.Card.ImportGame.Button"),
         onClick: () => {
           setOpenModal(true);

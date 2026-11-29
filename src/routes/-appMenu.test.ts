@@ -57,6 +57,7 @@ function callbacks(overrides: Partial<AppMenuCallbacks> = {}): AppMenuCallbacks 
         openGuide: () => undefined,
         createNewTab: () => undefined,
         newAnalysis: () => undefined,
+        openPhotoGame: () => undefined,
         openNewFile: () => undefined,
         saveGame: () => undefined,
         saveGameTo: () => undefined,
@@ -184,6 +185,39 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "about",
     ]);
     expect(item(mac, "toggle_fullscreen").shortcut).toBe("Ctrl+Cmd+F");
+});
+
+test("Game from Photo sits after New Analysis Board in both menus only when offered", () => {
+    const actions = callbacks();
+    const base = {
+        t,
+        newTabShortcut: "Ctrl+T",
+        newAnalysisShortcut: "Ctrl+N",
+        openFileShortcut: "Ctrl+O",
+        saveShortcut: "ctrl+s",
+        focusMode: { on: false, shortcut: "ctrl+shift+f" },
+        callbacks: actions,
+    };
+    expect(idsOfItems(buildInAppMenuItems({ ...base, isMacOS: false }))).not.toContain(
+        "game_from_photo",
+    );
+    expect(idsOf(buildAppMenuTree({ ...base, isMacOS: true }), "Menu.File")).not.toContain(
+        "game_from_photo",
+    );
+
+    const offered = { ...base, showPhotoGame: true, photoGameShortcut: "alt+p" };
+    const inApp = buildInAppMenuItems({ ...offered, isMacOS: false });
+    const inAppIds = idsOfItems(inApp);
+    expect(inAppIds.indexOf("game_from_photo")).toBe(inAppIds.indexOf("new_analysis") + 1);
+    expect(item(inApp, "game_from_photo")).toMatchObject({
+        label: `Menu.File.GameFromPhoto${String.fromCodePoint(0x2026)}`,
+        shortcut: "alt+p",
+        action: actions.openPhotoGame,
+    });
+    const native = buildAppMenuTree({ ...offered, isMacOS: true });
+    const fileIds = idsOf(native, "Menu.File");
+    expect(fileIds.indexOf("game_from_photo")).toBe(fileIds.indexOf("new_analysis") + 1);
+    expect(option(native, "Menu.File", "game_from_photo").shortcut).toBe("alt+p");
 });
 
 test("the focus-mode entry names what choosing it does and carries the configured shortcut", () => {
@@ -541,6 +575,9 @@ test("bindAppMenuCallbacks returns runMenu's promise for each wired command", as
         createNewTab: () => opened.promise,
         newAnalysis: () => {
             seen.push("new-analysis");
+        },
+        openPhotoGame: () => {
+            seen.push("photo-game");
         },
         openNewFile: async () => {
             throw new Error("open failed");

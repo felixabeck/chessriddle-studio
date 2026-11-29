@@ -11,6 +11,7 @@ import { useAtomValue } from "jotai";
 import { getCurrentWebviewWindow } from "@/platform/native";
 import {
   BookmarkPlus,
+  Camera,
   Castle,
   ChevronDown,
   Database,
@@ -132,6 +133,7 @@ function IconX() {
 const IN_APP_MENU_ICONS: Record<string, typeof SettingsIcon> = {
   new_tab: Plus,
   new_analysis: SquarePlus,
+  game_from_photo: Camera,
   open_file: FolderOpen,
   save: Save,
   save_to: Database,

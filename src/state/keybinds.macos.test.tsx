@@ -69,8 +69,8 @@ test("native menu accelerators name the Command key cmd", () => {
 
 test("only the shortcuts the native macOS menu carries are left to it", () => {
   expect(
-    ["NEW_TAB", "NEW_ANALYSIS", "OPEN_FILE", "SAVE_FILE", "TOGGLE_FOCUS_MODE"].every((id) =>
-      firedByNativeMenu(id as never),
+    ["NEW_TAB", "NEW_ANALYSIS", "PHOTO_GAME", "OPEN_FILE", "SAVE_FILE", "TOGGLE_FOCUS_MODE"].every(
+      (id) => firedByNativeMenu(id as never),
     ),
   ).toBe(true);
   expect(firedByNativeMenu("UNDO")).toBe(false);
@@ -78,6 +78,11 @@ test("only the shortcuts the native macOS menu carries are left to it", () => {
   expect(firedByNativeMenu("APPLY_LAYOUT_1")).toBe(false);
   expect(firedByNativeMenu("APPLY_LAYOUT_2")).toBe(false);
   expect(firedByNativeMenu("APPLY_LAYOUT_3")).toBe(false);
+});
+
+test("Game from photo defaults to Cmd+Shift+P on macOS", () => {
+  localStorage.removeItem("keybinds");
+  expect(createStore().get(keyMapAtom).PHOTO_GAME.keys).toBe("meta+shift+p");
 });
 
 test("Apply layout 1/2/3 defaults use meta+alt on macOS", () => {

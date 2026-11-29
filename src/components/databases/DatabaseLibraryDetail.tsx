@@ -15,12 +15,15 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { useDebouncedValue, useToggle } from "@mantine/hooks";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowRight, Camera, Plus } from "lucide-react";
 import { Link, type RegisteredRouter } from "@tanstack/react-router";
+import { useAtomValue, useSetAtom } from "jotai";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle, DatabaseInfo } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import { coachEnabledAtom } from "@/state/coachAvailability";
+import { openPhotoGameDialogAtom } from "@/state/photoGame";
 import { databaseHandleKey, type SuccessDatabaseInfo } from "@/utils/db";
 import { formatNumber } from "@/utils/format";
 import { PlayerSearchInput } from "./PlayerSearchInput";
@@ -31,6 +34,8 @@ import type { DatabaseLibrary } from "./useDatabaseLibrary";
 export function DatabaseLibraryDetail({ library }: { library: DatabaseLibrary }) {
   const { t } = useTranslation();
   const { selectedDatabase } = library;
+  const coachEnabled = useAtomValue(coachEnabledAtom);
+  const openPhotoGameDialog = useSetAtom(openPhotoGameDialogAtom);
   if (!selectedDatabase) return null;
 
   return (
@@ -166,6 +171,22 @@ export function DatabaseLibraryDetail({ library }: { library: DatabaseLibrary })
                   origin={{ kind: "databaseDraft", database: selectedDatabase.file }}
                   explanation={t("Databases.NewGame.Desc")}
                 />
+                {coachEnabled && (
+                  <ExplainedAction explanation={t("Databases.PhotoGame.Desc")}>
+                    <Button
+                      {...libraryButtonProps}
+                      variant="default"
+                      leftSection={<Camera size="1rem" />}
+                      onClick={() =>
+                        openPhotoGameDialog({
+                          origin: { kind: "databaseDraft", database: selectedDatabase.file },
+                        })
+                      }
+                    >
+                      {t("Import.PhotoGame")}
+                    </Button>
+                  </ExplainedAction>
+                )}
                 <ExplainedAction explanation={t("Databases.Settings.AddGames.Desc")}>
                   <Button
                     {...libraryButtonProps}

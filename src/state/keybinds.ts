@@ -56,6 +56,11 @@ const definitions = {
         name: "New analysis",
         keys: `${meta}+n`,
     },
+    PHOTO_GAME: {
+        labelKey: i18nKey("Settings.Keybinds.Actions.PHOTO_GAME"),
+        name: "Game from photo",
+        keys: `${meta}+shift+p`,
+    },
     CLOSE_TAB: {
         labelKey: i18nKey("Settings.Keybinds.Actions.CLOSE_TAB"),
         name: "Close tab",
@@ -340,6 +345,7 @@ export const KEYBIND_ACTION_IDS = Object.keys(definitions) as KeybindActionId[];
 const NATIVE_MENU_ACTIONS: ReadonlySet<KeybindActionId> = new Set([
     "NEW_TAB",
     "NEW_ANALYSIS",
+    "PHOTO_GAME",
     "OPEN_FILE",
     "SAVE_FILE",
     "TOGGLE_FOCUS_MODE",

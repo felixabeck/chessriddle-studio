@@ -23,6 +23,7 @@ export const KEYBIND_GROUPS = [
         actions: [
             "NEW_TAB",
             "NEW_ANALYSIS",
+            "PHOTO_GAME",
             "CLOSE_TAB",
             "CYCLE_TABS",
             "REVERSE_CYCLE_TABS",

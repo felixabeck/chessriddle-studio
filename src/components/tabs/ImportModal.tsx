@@ -434,7 +434,8 @@ export default function ImportModal({
         panelProps={{
           ownerId,
           onClose: () => setOpenModal(false),
-          replaceImportedTab,
+          openImportedGame: (submittingOwnerId, tab, tree) =>
+            replaceImportedTab(submittingOwnerId, { ...tab, gameOrigin: { kind: "none" } }, tree),
           onReadingChange: setPhotoReading,
         }}
         operation="scoresheet-import-pane-load"

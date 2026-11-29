@@ -295,7 +295,7 @@ async function renderPane(options?: {
   hasConnection?: boolean;
   ownerId?: string;
   onClose?: () => void;
-  replaceImportedTab?: any;
+  openImportedGame?: any;
   onReadingChange?: (reading: boolean) => void;
   noticeAccepted?: string[];
   tabs?: { value: string; name: string; type: "new" | "analysis"; gameOrigin: { kind: "none" } }[];
@@ -315,7 +315,7 @@ async function renderPane(options?: {
         <ImportPhotoPane
           ownerId={options?.ownerId ?? "owner-tab"}
           onClose={options?.onClose ?? vi.fn()}
-          replaceImportedTab={options?.replaceImportedTab ?? vi.fn()}
+          openImportedGame={options?.openImportedGame ?? vi.fn()}
           onReadingChange={options?.onReadingChange ?? vi.fn()}
         />
       </Provider>,
@@ -554,8 +554,8 @@ test("failed drop listener registration logs through warnSafely without showing 
 
 test("first-use notice blocks sending until accepted, then reads, builds tree, stores photos, selects Photo panel and closes", async () => {
   const onClose = vi.fn();
-  const replaceImportedTab = vi.fn(() => ({ kind: "committed" as const, id: "review-tab-1" }));
-  const store = await renderPane({ hasConnection: true, onClose, replaceImportedTab });
+  const openImportedGame = vi.fn(() => ({ kind: "committed" as const, id: "review-tab-1" }));
+  const store = await renderPane({ hasConnection: true, onClose, openImportedGame });
   store.set(boardLayoutFamily("game"), (prev) => ({ ...prev, tabsHidden: true }));
 
   await addOnePhoto();
@@ -580,7 +580,7 @@ test("first-use notice blocks sending until accepted, then reads, builds tree, s
     SAMPLE_GAME,
     expect.objectContaining({ photoIds: [storedId] }),
   );
-  expect(replaceImportedTab).toHaveBeenCalledOnce();
+  expect(openImportedGame).toHaveBeenCalledOnce();
   expect(getCachedScoresheetPhoto(storedId)).toEqual({ status: "ok", dataUrl: PHOTO_1 });
   expect(getUnsavedScoresheetPhotos("review-tab-1")).toEqual([]);
   expect(getScoresheetStoreError("review-tab-1")).toBeNull();
@@ -592,11 +592,11 @@ test("first-use notice blocks sending until accepted, then reads, builds tree, s
 
 test("when storing photos fails after reading, opens tab without photoIds, keeps photos tab-scoped, and records store error", async () => {
   const onClose = vi.fn();
-  const replaceImportedTab = vi.fn(() => ({ kind: "committed" as const, id: "fallback-tab-1" }));
+  const openImportedGame = vi.fn(() => ({ kind: "committed" as const, id: "fallback-tab-1" }));
   const store = await renderPane({
     hasConnection: true,
     onClose,
-    replaceImportedTab,
+    openImportedGame,
     noticeAccepted: [CONNECTION.handle],
   });
 
@@ -612,16 +612,85 @@ test("when storing photos fails after reading, opens tab without photoIds, keeps
     SAMPLE_GAME,
     expect.objectContaining({ photoIds: undefined }),
   );
-  expect(replaceImportedTab).toHaveBeenCalledOnce();
+  expect(openImportedGame).toHaveBeenCalledOnce();
   expect(getUnsavedScoresheetPhotos("fallback-tab-1")).toEqual([PHOTO_1]);
   expect(getScoresheetStoreError("fallback-tab-1")).toBe("photoStorage");
   expect(store.get(tabFamily("fallback-tab-1"))).toBe("photo");
   expect(onClose).toHaveBeenCalledOnce();
 });
 
+test("opening the game cannot be cancelled: a pending opener keeps Cancel and Read unavailable and still binds after unmount", async () => {
+  const onClose = vi.fn();
+  const onReadingChange = vi.fn();
+  let resolveOpen!: (result: { kind: "committed"; id: string }) => void;
+  const openImportedGame = vi.fn(
+    () =>
+      new Promise<{ kind: "committed"; id: string }>((resolve) => {
+        resolveOpen = resolve;
+      }),
+  );
+  const store = await renderPane({
+    hasConnection: true,
+    onClose,
+    onReadingChange,
+    openImportedGame,
+    noticeAccepted: [CONNECTION.handle],
+  });
+  await addOnePhoto();
+  mocks.scoresheetRead.mockResolvedValueOnce(SAMPLE_GAME);
+
+  await act(async () => {
+    buttonByText("Scoresheet.Read.Button").click();
+  });
+  expect(openImportedGame).toHaveBeenCalledOnce();
+  // The pane hands over a tab without an origin: the opener decides it.
+  const [, handedTab] = openImportedGame.mock.calls[0] as unknown as [string, object];
+  expect(handedTab).not.toHaveProperty("gameOrigin");
+
+  const cancel = buttonByText("Common.Cancel");
+  expect(cancel.disabled).toBe(true);
+  await act(async () => {
+    cancel.click();
+  });
+  // Still reading: no Read button, the dialog stays blocked, no second open.
+  expect(host.querySelector("[data-scoresheet-reading]")).not.toBeNull();
+  expect(() => buttonByText("Scoresheet.Read.Button")).toThrow("Button not found");
+  expect(onReadingChange).not.toHaveBeenCalledWith(false);
+  expect(openImportedGame).toHaveBeenCalledOnce();
+
+  // The pane goes away while the opener is pending; the committed tab still gets its photos.
+  await act(async () => root.unmount());
+  await act(async () => {
+    resolveOpen({ kind: "committed", id: "late-tab-1" });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  const storedId = "1".repeat(64);
+  expect(getCachedScoresheetPhoto(storedId)).toEqual({ status: "ok", dataUrl: PHOTO_1 });
+  expect(getUnsavedScoresheetPhotos("late-tab-1")).toEqual([]);
+  expect(store.get(tabFamily("late-tab-1"))).toBe("photo");
+  expect(onClose).toHaveBeenCalledOnce();
+  // afterEach unmounts again; give it a fresh root.
+  root = createRoot(host);
+});
+
+test("a rejecting opener shows could-not-open and lets the user read again", async () => {
+  const openImportedGame = vi.fn(() => Promise.reject(new Error("tab refused")));
+  await renderPane({ hasConnection: true, openImportedGame, noticeAccepted: [CONNECTION.handle] });
+  await addOnePhoto();
+  mocks.scoresheetRead.mockResolvedValueOnce(SAMPLE_GAME);
+  await act(async () => {
+    buttonByText("Scoresheet.Read.Button").click();
+  });
+  expect(host.querySelector("[data-scoresheet-read-error]")?.textContent).toBe(
+    "Scoresheet.Read.CouldNotOpen",
+  );
+  expect(buttonByText("Scoresheet.Read.Button").disabled).toBe(false);
+});
+
 test("cancel, owner tab close, and unmount abort the read signal and a cancelled or superseded read shows nothing", async () => {
   const onReadingChange = vi.fn();
-  const replaceImportedTab = vi.fn(() => ({ kind: "committed" as const, id: "review-tab-2" }));
+  const openImportedGame = vi.fn(() => ({ kind: "committed" as const, id: "review-tab-2" }));
   let capturedSignal: AbortSignal | undefined;
   let resolveFirst!: (g: ScoresheetGame) => void;
   mocks.scoresheetRead.mockImplementationOnce(
@@ -636,7 +705,7 @@ test("cancel, owner tab close, and unmount abort the read signal and a cancelled
     hasConnection: true,
     ownerId: "owner-1",
     noticeAccepted: [CONNECTION.handle],
-    replaceImportedTab,
+    openImportedGame,
     onReadingChange,
     tabs: [{ value: "owner-1", name: "New tab", type: "new", gameOrigin: { kind: "none" } }],
   });
@@ -688,7 +757,7 @@ test("cancel, owner tab close, and unmount abort the read signal and a cancelled
     await Promise.resolve();
     await Promise.resolve();
   });
-  expect(replaceImportedTab).not.toHaveBeenCalled();
+  expect(openImportedGame).not.toHaveBeenCalled();
   expect(host.querySelector("[data-scoresheet-reading]")).not.toBeNull();
   expect(onReadingChange).not.toHaveBeenCalledWith(false);
 
@@ -698,7 +767,7 @@ test("cancel, owner tab close, and unmount abort the read signal and a cancelled
     await Promise.resolve();
     await Promise.resolve();
   });
-  expect(replaceImportedTab).toHaveBeenCalledTimes(1);
+  expect(openImportedGame).toHaveBeenCalledTimes(1);
   // A finished reading releases the dialog's mode cards.
   expect(onReadingChange).toHaveBeenLastCalledWith(false);
 
@@ -744,12 +813,12 @@ test("cancel, owner tab close, and unmount abort the read signal and a cancelled
 
 test("provider failure, parse mismatch, and non-committed tab result show the right message and keep photos", async () => {
   const onClose = vi.fn();
-  const replaceImportedTab = vi.fn(() => ({ kind: "superseded" as const }));
+  const openImportedGame = vi.fn(() => ({ kind: "superseded" as const }));
   const onReadingChange = vi.fn();
   await renderPane({
     hasConnection: true,
     onClose,
-    replaceImportedTab,
+    openImportedGame,
     onReadingChange,
     noticeAccepted: [CONNECTION.handle],
   });
@@ -778,7 +847,7 @@ test("provider failure, parse mismatch, and non-committed tab result show the ri
   );
   expect(host.querySelectorAll("img")).toHaveLength(1);
 
-  // Non-committed replaceImportedTab result shows "could not open", keeps photos, does not close.
+  // Non-committed openImportedGame result shows "could not open", keeps photos, does not close.
   mocks.scoresheetRead.mockResolvedValueOnce(SAMPLE_GAME);
   mocks.buildScoresheetTree.mockResolvedValueOnce(defaultTree());
   await act(async () => {
@@ -796,7 +865,7 @@ test("provider failure, parse mismatch, and non-committed tab result show the ri
 
   // Throwing during tab opening logs via warnSafely, shows "could not open", and keeps photos.
   mocks.warnSafely.mockClear();
-  replaceImportedTab.mockImplementationOnce(() => {
+  openImportedGame.mockImplementationOnce(() => {
     throw new Error("tab storage quota exceeded");
   });
   mocks.scoresheetRead.mockResolvedValueOnce(SAMPLE_GAME);
@@ -878,7 +947,7 @@ test("Escape on the first-use notice closes only the notice and keeps the enclos
           <ImportPhotoPane
             ownerId="owner-tab"
             onClose={onOuterClose}
-            replaceImportedTab={vi.fn()}
+            openImportedGame={vi.fn()}
             onReadingChange={vi.fn()}
           />
         </AppModal>

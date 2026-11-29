@@ -29,6 +29,8 @@ import { isBoardsPath } from "@/components/tabs/boardTabDom";
 import { TabCommandsProvider, useTabCommands } from "@/components/tabs/TabCommands";
 import { useIncomingGameLinks } from "@/components/tabs/useIncomingGameLinks";
 import QuitConfirmModal from "@/components/tabs/QuitConfirmModal";
+import PhotoGameDialog from "@/components/tabs/PhotoGameDialog";
+import { openPhotoGameDialogAtom } from "@/state/photoGame";
 import { FolderSwitchDialogHost } from "@/components/settings/FolderSwitchModal";
 import { requestBoardCommand } from "@/components/boards/boardCommands";
 import { showCurrentBoardTabs } from "@/state/boardLayoutKind";
@@ -150,6 +152,12 @@ function RootShell() {
     if (coachEnabled) void refreshAssistantAvailability();
   }, [coachEnabled, refreshAssistantAvailability]);
   const jotaiStore = useJotaiStore();
+  const openPhotoGameDialog = useSetAtom(openPhotoGameDialogAtom);
+  // From the menu or shortcut there is no collection to save into: the game starts unsaved.
+  const openPhotoGame = useCallback(
+    () => openPhotoGameDialog({ origin: null }),
+    [openPhotoGameDialog],
+  );
   const { newTab, newAnalysis, showPageTab } = useTabCommands();
   useIncomingGameLinks();
 
@@ -345,6 +353,7 @@ function RootShell() {
         openAssistant,
         createNewTab: newTab,
         newAnalysis,
+        openPhotoGame,
         openNewFile,
         saveGame: () => requestSave("save"),
         saveGameTo: () => requestSave("saveTo"),
@@ -374,6 +383,7 @@ function RootShell() {
       openFeedback,
       openGuide,
       openNewFile,
+      openPhotoGame,
       openSettings,
       requestQuit,
       requestSave,
@@ -390,6 +400,11 @@ function RootShell() {
     },
     { ...backgroundHotkeyOptions, enabled: !firedByNativeMenu("OPEN_FILE") },
   );
+
+  useHotkeys(keyMap.PHOTO_GAME.keys, () => menuCallbacks.openPhotoGame(), {
+    ...backgroundHotkeyOptions,
+    enabled: coachEnabled && !firedByNativeMenu("PHOTO_GAME"),
+  });
 
   // A window command like F11, and a held key toggles once. It also acts from a text field or
   // editor, unless the user bound it to a key that could be typing.
@@ -419,10 +434,12 @@ function RootShell() {
             t,
             isMacOS,
             showAssistant: assistantAvailable,
+            showPhotoGame: coachEnabled,
             showBoardLayouts,
             showBoardTabsItem,
             newTabShortcut: keyMap.NEW_TAB.keys,
             newAnalysisShortcut: keyMap.NEW_ANALYSIS.keys,
+            photoGameShortcut: keyMap.PHOTO_GAME.keys,
             openFileShortcut: keyMap.OPEN_FILE.keys,
             saveShortcut: keyMap.SAVE_FILE.keys,
             focusMode: focusModeMenu,
@@ -431,10 +448,12 @@ function RootShell() {
         : [],
     [
       assistantAvailable,
+      coachEnabled,
       focusModeMenu,
       isMacOS,
       keyMap.NEW_ANALYSIS.keys,
       keyMap.NEW_TAB.keys,
+      keyMap.PHOTO_GAME.keys,
       keyMap.OPEN_FILE.keys,
       keyMap.SAVE_FILE.keys,
       menuCallbacks,
@@ -449,10 +468,12 @@ function RootShell() {
         t,
         isMacOS,
         showAssistant: assistantAvailable,
+        showPhotoGame: coachEnabled,
         showBoardLayouts,
         showBoardTabsItem,
         newTabShortcut: keyMap.NEW_TAB.keys,
         newAnalysisShortcut: keyMap.NEW_ANALYSIS.keys,
+        photoGameShortcut: keyMap.PHOTO_GAME.keys,
         openFileShortcut: keyMap.OPEN_FILE.keys,
         saveShortcut: keyMap.SAVE_FILE.keys,
         focusMode: focusModeMenu,
@@ -460,10 +481,12 @@ function RootShell() {
       }),
     [
       assistantAvailable,
+      coachEnabled,
       focusModeMenu,
       isMacOS,
       keyMap.NEW_ANALYSIS.keys,
       keyMap.NEW_TAB.keys,
+      keyMap.PHOTO_GAME.keys,
       keyMap.OPEN_FILE.keys,
       keyMap.SAVE_FILE.keys,
       menuCallbacks,
@@ -563,6 +586,7 @@ function RootShell() {
           onSaveAndQuit={saveAndQuit}
         />
         <FolderSwitchDialogHost />
+        <PhotoGameDialog />
         <AppShell.Header ref={headerRef} inert={headerHidden}>
           <NavigationRow
             menuActions={inAppMenuActions}

@@ -64,6 +64,7 @@ vi.mock("@/state/keybinds", async (importOriginal) => {
     keyMapAtom: atom({
       NEW_TAB: { keys: "Ctrl+T" },
       NEW_ANALYSIS: { keys: "Ctrl+N" },
+      PHOTO_GAME: { keys: "ctrl+shift+p" },
       OPEN_FILE: { keys: "Ctrl+O" },
       SAVE_FILE: { keys: "Ctrl+S" },
       TOGGLE_FOCUS_MODE: { keys: "ctrl+shift+f" },
@@ -127,6 +128,20 @@ vi.mock("@/components/tabs/NavigationRow", () => ({
 }));
 vi.mock("@/components/WindowResizeHandles", () => ({ WindowResizeHandles: () => null }));
 vi.mock("@/components/tabs/QuitConfirmModal", () => ({ default: () => null }));
+vi.mock("@/components/tabs/PhotoGameDialog", () => ({
+  default: () => <div data-testid="photo-game-dialog" />,
+}));
+vi.mock("@/components/panels/coach/CoachTurnListener", () => ({ CoachTurnListener: () => null }));
+vi.mock("@/components/assistant/AssistantTurnListener", () => ({
+  AssistantTurnListener: () => null,
+}));
+vi.mock("@/state/coachAvailability", async (importOriginal) => {
+  const { atom } = await import("jotai");
+  return {
+    ...(await importOriginal<typeof import("@/state/coachAvailability")>()),
+    coachEnabledAtom: atom(false),
+  };
+});
 vi.mock("@/components/settings/FolderSwitchModal", () => ({ FolderSwitchDialogHost: () => null }));
 vi.mock("@/components/coach/BackgroundReviewHost", () => ({ BackgroundReviewHost: () => null }));
 vi.mock("@/components/tabs/useIncomingGameLinks", () => ({
@@ -232,6 +247,9 @@ import { getDefaultStore } from "jotai";
 import { getCurrentWindow } from "@/platform/native";
 import { currentBoardTabsHiddenAtom, currentTabAtom, nativeBarAtom } from "@/state/atoms";
 import type { Tab } from "@/utils/tabs";
+import { coachEnabledAtom } from "@/state/coachAvailability";
+import { keyMapAtom } from "@/state/keybinds";
+import { photoGameDialogAtom } from "@/state/photoGame";
 
 beforeEach(() => {
   mocks.fileRevision.mockReset().mockResolvedValue("dev:ino:revision");
@@ -280,6 +298,87 @@ test.each([{ name: "OPEN_FILE", key: "o", action: mocks.pickPgnFile }])(
     }
   },
 );
+
+test("Game from photo follows AI features, the keymap and dialog keyboard ownership", async () => {
+  const store = getDefaultStore();
+  const keyMap = store.get(keyMapAtom);
+  store.set(photoGameDialogAtom, null);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const ids = () =>
+    (mocks.lastInAppMenuItems ?? []).flatMap((item) =>
+      "kind" in item || !item.id ? [] : [item.id],
+    );
+  const entry = () =>
+    (mocks.lastInAppMenuItems ?? []).find(
+      (item) => !("kind" in item) && item.id === "game_from_photo",
+    ) as { shortcut?: string; label: string } | undefined;
+  await act(async () => root.render(<RootLayout />));
+  try {
+    // The dialog every entry opens is mounted once at the root.
+    expect(host.querySelectorAll('[data-testid="photo-game-dialog"]')).toHaveLength(1);
+    // AI features off: no entry, and the shortcut does nothing.
+    expect(ids()).not.toContain("game_from_photo");
+    press("p", { ctrlKey: true, shiftKey: true });
+    expect(store.get(photoGameDialogAtom)).toBeNull();
+
+    await act(async () => store.set(coachEnabledAtom as never, true as never));
+    expect(ids().indexOf("game_from_photo")).toBe(ids().indexOf("new_analysis") + 1);
+    expect(entry()?.shortcut).toBe("ctrl+shift+p");
+
+    // A focused dialog owns the key: neither handled nor prevented.
+    const { dialog, button } = focusedDialogButton();
+    try {
+      expect(press("p", { target: button, ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(
+        false,
+      );
+      expect(store.get(photoGameDialogAtom)).toBeNull();
+    } finally {
+      dialog.remove();
+    }
+
+    press("p", { ctrlKey: true, shiftKey: true });
+    expect(store.get(photoGameDialogAtom)).toEqual({ origin: null });
+
+    store.set(photoGameDialogAtom, null);
+    mocks.lastCallbacks?.openPhotoGame();
+    expect(store.get(photoGameDialogAtom)).toEqual({ origin: null });
+
+    // A rebind in Settings reaches the menu entry.
+    await act(async () =>
+      store.set(keyMapAtom as never, { ...keyMap, PHOTO_GAME: { keys: "alt+p" } } as never),
+    );
+    expect(entry()?.shortcut).toBe("alt+p");
+  } finally {
+    store.set(keyMapAtom as never, keyMap as never);
+    store.set(coachEnabledAtom as never, false as never);
+    store.set(photoGameDialogAtom, null);
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("where the native menu fires Game from photo itself, the renderer shortcut stays off", async () => {
+  const store = getDefaultStore();
+  store.set(photoGameDialogAtom, null);
+  store.set(coachEnabledAtom as never, true as never);
+  mocks.firedByNativeMenu.mockImplementation((action: string) => action === "PHOTO_GAME");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  await act(async () => root.render(<RootLayout />));
+  try {
+    press("p", { ctrlKey: true, shiftKey: true });
+    expect(store.get(photoGameDialogAtom)).toBeNull();
+  } finally {
+    store.set(coachEnabledAtom as never, false as never);
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
 
 test("the root poll follows current file tabs, listens for focus, and stops its resources", async () => {
   vi.useFakeTimers();

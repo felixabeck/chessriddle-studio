@@ -46,15 +46,21 @@ export type ImportPhotoPaneProps = {
   ownerId: string;
   /** Called before navigating away or after opening the imported game. */
   onClose: () => void;
-  /** Replaces the owner tab with the built game tree. */
-  replaceImportedTab: (
+  /**
+   * Opens the built game tree in a tab and decides the tab's origin. `committed` means the tab
+   * exists: the pane then binds the photos to it and closes, whatever happened meanwhile.
+   */
+  openImportedGame: (
     submittingOwnerId: string,
-    tab: Omit<Tab, "value">,
+    tab: Omit<Tab, "value" | "gameOrigin">,
     tree: TreeState,
-  ) => ReplaceNewTabResult | undefined;
+  ) => ImportedGameOpenResult | Promise<ImportedGameOpenResult>;
   /** Reports whether a native scoresheet reading turn is currently in progress. */
   onReadingChange: (reading: boolean) => void;
 };
+
+/** What an opener reports; anything but `committed` means no tab was created. */
+export type ImportedGameOpenResult = ReplaceNewTabResult | undefined;
 
 function ScoresheetDropSubscription({
   onDropId,
@@ -76,7 +82,7 @@ function ScoresheetDropSubscription({
 function ImportPhotoPane({
   ownerId,
   onClose,
-  replaceImportedTab,
+  openImportedGame,
   onReadingChange,
 }: ImportPhotoPaneProps) {
   const { t } = useTranslation();
@@ -95,6 +101,9 @@ function ImportPhotoPane({
   const [intakeStatus, setIntakeStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
+  // Opening the game is one step that cannot be cancelled: the opener may already have created
+  // the tab, so a second open could duplicate it.
+  const [opening, setOpening] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
   const [noticeOpen, setNoticeOpen] = useState(false);
 
@@ -104,6 +113,8 @@ function ImportPhotoPane({
   busyRef.current = busy;
   const readingRef = useRef(reading);
   readingRef.current = reading;
+  // Set and cleared by runRead itself, not mirrored from `opening`: Cancel must see it at once.
+  const openingRef = useRef(false);
   const mountedRef = useRef(true);
   const readControllerRef = useRef<AbortController | null>(null);
   const readSubmitIdRef = useRef(0);
@@ -316,26 +327,30 @@ function ImportPhotoPane({
 
       if (!isActiveSubmit()) return;
 
-      const tab: Omit<Tab, "value"> = {
+      const tab: Omit<Tab, "value" | "gameOrigin"> = {
         name: getGameName(tree.headers),
-        gameOrigin: { kind: "none" },
         type: "analysis",
       };
-      let result: ReplaceNewTabResult | undefined;
+      let result: ImportedGameOpenResult;
+      openingRef.current = true;
+      setOpening(true);
       try {
-        result = replaceImportedTab(submittingOwnerId, tab, tree);
+        result = await openImportedGame(submittingOwnerId, tab, tree);
       } catch (cause) {
         warnSafely(`Scoresheet tab open failed: ${normalizeError(cause).message.slice(0, 200)}`);
         result = undefined;
+      } finally {
+        openingRef.current = false;
+        if (mountedRef.current) setOpening(false);
       }
 
-      if (!isActiveSubmit()) return;
-
       if (result?.kind !== "committed") {
+        if (!isActiveSubmit()) return;
         setReadError(t("Scoresheet.Read.CouldNotOpen"));
         return;
       }
 
+      // The tab exists from here on: bind its photos and close even if the pane unmounted.
       if (storedIds !== null) {
         cacheStoredScoresheetPhotos(storedIds, submittedPhotos);
         clearUnsavedScoresheetPhotos(result.id);
@@ -361,8 +376,8 @@ function ImportPhotoPane({
     errorMessages,
     onClose,
     onReadingChange,
+    openImportedGame,
     ownerId,
-    replaceImportedTab,
     store,
     t,
   ]);
@@ -379,6 +394,7 @@ function ImportPhotoPane({
   }, [chosen.connection, chosen.model, noticeAccepted, runRead]);
 
   const handleCancelRead = useCallback(() => {
+    if (openingRef.current) return;
     abortActiveRead();
     setReading(false);
     readingRef.current = false;
@@ -492,7 +508,13 @@ function ImportPhotoPane({
           >
             {t("Scoresheet.Read.Reading")}
           </Button>
-          <Button fullWidth radius="md" variant="default" onClick={handleCancelRead}>
+          <Button
+            fullWidth
+            radius="md"
+            variant="default"
+            disabled={opening}
+            onClick={handleCancelRead}
+          >
             {t("Common.Cancel")}
           </Button>
           <Text size="xs" c="dimmed" ta="center">

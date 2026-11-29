@@ -97,6 +97,23 @@ export async function importFromPhoto(
 
     const dialog = page.getByRole("dialog", { name: "Import Game" });
     await dialog.getByRole("button", { name: "Photo", exact: true }).click();
+    await readScoresheetInDialog(page, dialog, "Import Game", options);
+}
+
+/**
+ * Drives an open scoresheet reader (the Import Game Photo tab or the Game from photo dialog):
+ * adds the stubbed photo, picks the vision model, reads it and accepts the first-use notice.
+ * `title` is the dialog's heading, clicked to close the model popover.
+ */
+export async function readScoresheetInDialog(
+    page: Page,
+    dialog: Locator,
+    title: string,
+    options: {
+        expectedPhotoCount?: number;
+        onBeforeRead?: (dialog: Locator) => Promise<void>;
+    } = {},
+): Promise<void> {
     await dialog.getByRole("button", { name: "Choose photos or PDF", exact: true }).click();
     await expect(dialog.locator("[data-scoresheet-thumbnails] img")).toHaveCount(
         options.expectedPhotoCount ?? 1,
@@ -107,7 +124,7 @@ export async function importFromPhoto(
     await page.getByRole("textbox", { name: "Model" }).click();
     await page.getByRole("option", { name: "Vision Model" }).click();
     // Close popover by clicking inside the dialog header.
-    await dialog.getByText("Import Game", { exact: true }).click();
+    await dialog.getByText(title, { exact: true }).click();
 
     await options.onBeforeRead?.(dialog);
 

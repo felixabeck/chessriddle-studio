@@ -2,10 +2,10 @@
 id: import-game
 title: 匯入對局
 summary: 從 PGN 檔案、貼上的 PGN 文字、Lichess 或 Chess.com 網址、FEN 局面，或手寫紀錄紙的照片或 PDF 掃描檔匯入對局。
-source: bf71b9a270c61e30
+source: 4907163f2c575078
 ---
 
-若要匯入對局或局面，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.ImportGame.Button}} 以開啟 {{label:Home.Card.ImportGame.Title}} 對話方塊。您也可以透過 {{label:Menu.File}} -> {{label:Menu.File.OpenFile}}（或 {{label:Settings.Keybinds.Actions.OPEN_FILE}} 快捷鍵）直接開啟 PGN 檔案。
+若要匯入對局或局面，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.ImportGame.Button}} 以開啟 {{label:Home.Card.ImportGame.Title}} 對話方塊。您也可以透過 {{label:Menu.File}} -> {{label:Menu.File.OpenFile}}（或 {{label:Settings.Keybinds.Actions.OPEN_FILE}} 快捷鍵）直接開啟 PGN 檔案。如果 AI 功能可用，你也可以直接讀取記錄紙：在 [[page:library]] 的資料庫詳細資訊中點選 {{label:Databases.NewGame}} 旁邊的 {{label:Import.PhotoGame}}，或選擇 {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}}（或使用 {{label:Settings.Keybinds.Actions.PHOTO_GAME}} 快捷鍵）。
 
 在 {{label:Home.Card.ImportGame.Title}} 對話方塊中，選擇以下選項之一：
 - **PGN**：從電腦選取一個 {{label:Common.PGNFile}}，或將文字貼入 {{label:Common.PGNGame}}。勾選 {{label:Import.SaveToCollection}} 可將複本儲存至 [[page:library]] 的工作區資料夾，接著輸入 {{label:Common.Name}} 並選擇 {{label:Files.FileType}}。
@@ -21,7 +21,7 @@ source: bf71b9a270c61e30
 - 點擊 {{label:Scoresheet.Read.Button}} 開始辨識。在某個連線上首次讀取前，{{label:Scoresheet.Notice.Title}} 會說明所選照片（包含棋手姓名與紀錄紙上書寫的其他內容）會傳送給該供應商，相機位置等中繼資料會先被移除，且不會傳送其他任何資料。
 - Studio 會依標準西洋棋規則從初始局面檢查每一步棋，並在新的未儲存分析分頁中開啟對局，棋盤旁附有 {{label:Board.Tabs.Photo}} 面板。
 - 存疑或經過修正的著法會在棋譜中標記為不確定。在 {{label:Board.Tabs.Photo}} 面板中逐一查看，並在核對後點擊 {{label:Scoresheet.MarkAsChecked}}。若您在中途修正了著法或從中斷處繼續，可點擊 {{label:Scoresheet.ContinueWithSheet}} 自動重演紀錄紙上的後續合法著法。標記會一直保留，直到每一步棋被修正或標記為已核對為止；{{label:Board.Tabs.Photo}} 面板也可以像其他面板一樣從分頁中拖出並擺放。
-- 使用一般儲存流程（{{label:Menu.File}} -> {{label:Common.Save}}、儲存按鈕或 {{label:Board.Database.Save}}）將對局儲存到檔案或資料庫。
+- 使用一般儲存流程（{{label:Menu.File}} -> {{label:Common.Save}}、儲存按鈕或 {{label:Board.Database.Save}}）將對局儲存到檔案或資料庫。在資料庫中透過 {{label:Import.PhotoGame}} 開始的對局會直接儲存到該資料庫。
 - 對局一經匯入，Studio 就會將照片儲存在這台電腦上。當您將對局儲存到 PGN 檔案或資料庫時，對局會保留對照片的參照，因此每次開啟該對局時，{{label:Board.Tabs.Photo}} 面板都會再次顯示這些照片。照片絕不會上傳，棋庫同步也不會傳送它們。
 - 如果某張照片不在這台電腦上（例如從另一台電腦複製過來的 PGN 檔案），面板會顯示提示，您可以透過 {{label:Scoresheet.LoadPhotoAgain}} 重新附加照片，而不會傳送到任何地方。
 - 不再被任何 Studio 已知對局參照的照片會在一天後移除，因此複製到 Studio 外部的對局只會保留對其照片的參照。

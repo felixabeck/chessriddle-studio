@@ -2,10 +2,10 @@
 id: import-game
 title: Importere et parti
 summary: Importer et parti fra en PGN-fil, innlimt PGN-tekst, en Lichess- eller Chess.com-URL, en FEN-stilling eller bilder eller PDF-skanninger av et håndskrevet noteringsskjema.
-source: bf71b9a270c61e30
+source: 4907163f2c575078
 ---
 
-For å importere et parti eller en stilling åpner du [[page:new-tab]] og klikker {{label:Home.Card.ImportGame.Button}} for å åpne dialogen {{label:Home.Card.ImportGame.Title}}. Du kan også åpne en PGN-fil direkte fra {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (eller hurtigtasten {{label:Settings.Keybinds.Actions.OPEN_FILE}}).
+For å importere et parti eller en stilling åpner du [[page:new-tab]] og klikker {{label:Home.Card.ImportGame.Button}} for å åpne dialogen {{label:Home.Card.ImportGame.Title}}. Du kan også åpne en PGN-fil direkte fra {{label:Menu.File}} -> {{label:Menu.File.OpenFile}} (eller hurtigtasten {{label:Settings.Keybinds.Actions.OPEN_FILE}}). Når AI-funksjoner er tilgjengelige, kan du også gå rett til å lese et noteringsskjema: klikk {{label:Import.PhotoGame}} ved siden av {{label:Databases.NewGame}} i detaljene til en database i [[page:library]], eller velg {{label:Menu.File}} -> {{label:Menu.File.GameFromPhoto}} (eller snarveien {{label:Settings.Keybinds.Actions.PHOTO_GAME}}).
 
 Velg ett av alternativene i dialogen {{label:Home.Card.ImportGame.Title}}:
 - **PGN**: Velg en {{label:Common.PGNFile}} fra datamaskinen eller lim inn tekst i {{label:Common.PGNGame}}. Kryss av for {{label:Import.SaveToCollection}} for å lagre en kopi i arbeidsmappen i [[page:library]], skriv inn et {{label:Common.Name}} og velg en {{label:Files.FileType}}.
@@ -21,7 +21,7 @@ Slik importerer du med **{{label:Import.FromPhoto}}**:
 - Klikk {{label:Scoresheet.Read.Button}} for å starte. Før første avlesning på en tilkobling forklarer {{label:Scoresheet.Notice.Title}} at de valgte bildene (inkludert spillernavn og alt annet som står på skjemaet) sendes til den leverandøren, at metadata som kameraplassering fjernes først, og at ingen andre data sendes.
 - Studio kontrollerer hvert trekk mot vanlige sjakkregler fra utgangsstillingen og åpner partiet i en ny ulagret analysefane med panelet {{label:Board.Tabs.Photo}} ved siden av brettet.
 - Usikre eller rettede trekk markeres som usikre i notasjonen. Gå gjennom dem i {{label:Board.Tabs.Photo}}-panelet og klikk {{label:Scoresheet.MarkAsChecked}} etter hvert som du bekrefter hvert trekk. Hvis du retter et trekk underveis eller vil fortsette etter et stopp-punkt, klikker du {{label:Scoresheet.ContinueWithSheet}} for å spille inn de neste lovlige trekkene fra skjemaet. Markeringene blir værende til hvert trekk er rettet eller markert som kontrollert, og {{label:Board.Tabs.Photo}}-panelet kan dras ut av fanene og plasseres som de andre panelene.
-- Lagre partiet i en fil eller database med vanlig lagring ({{label:Menu.File}} -> {{label:Common.Save}}, lagre-knappen eller {{label:Board.Database.Save}}).
+- Lagre partiet i en fil eller database med vanlig lagring ({{label:Menu.File}} -> {{label:Common.Save}}, lagre-knappen eller {{label:Board.Database.Save}}). Et parti som startes med {{label:Import.PhotoGame}} i en database, lagres rett i den databasen.
 - Studio lagrer bildene på denne datamaskinen så snart partiet er importert. Når du lagrer partiet i en PGN-fil eller en database, beholder det en referanse til dem, slik at {{label:Board.Tabs.Photo}}-panelet viser dem igjen hver gang partiet åpnes. Bilder lastes aldri opp, og biblioteksynkroniseringen sender dem ikke.
 - Hvis et bilde ikke finnes på denne datamaskinen (for eksempel en PGN-fil kopiert fra en annen datamaskin), gir panelet beskjed om det, og {{label:Scoresheet.LoadPhotoAgain}} legger det til igjen uten å sende det noe sted.
 - Bilder som ikke lenger refereres til av noe parti Studio kjenner til, fjernes etter én dag, så et parti kopiert utenfor Studio beholder bare en referanse til bildene sine.

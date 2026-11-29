@@ -10,6 +10,7 @@ import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 
 const fixtures = vi.hoisted(() => ({
+  photoOpenResult: undefined as unknown,
   atoms: {
     addRecentFile: Symbol("add-recent-file"),
     coachEnabled: Symbol("coach-enabled"),
@@ -70,11 +71,26 @@ vi.mock("./ImportPhotoPane", () => ({
   default: ({
     ownerId,
     onReadingChange,
+    openImportedGame,
   }: {
     ownerId?: string;
     onReadingChange?: (reading: boolean) => void;
+    openImportedGame?: (ownerId: string, tab: object, tree: object) => unknown;
   }) => (
     <div data-testid="import-photo-pane" data-owner={ownerId}>
+      <button
+        type="button"
+        data-testid="open-photo-game"
+        onClick={() => {
+          fixtures.photoOpenResult = openImportedGame?.(
+            ownerId ?? "",
+            { name: "Read game", type: "analysis" },
+            { photoTree: true },
+          );
+        }}
+      >
+        Open
+      </button>
       <button
         type="button"
         data-testid="toggle-photo-reading"
@@ -1282,6 +1298,30 @@ test("Photo card is shown only while the Coach switch is on and mounts ImportPho
     host.querySelector<HTMLButtonElement>('[data-testid="toggle-photo-reading"]')!.click();
   });
   expect(modalElement().dataset.pending).toBe("true");
+});
+
+test("the Photo pane's opener replaces the owner New Tab with an unsaved game", async () => {
+  fixtures.coachEnabled = true;
+  fixtures.replaceNewTab.mockReturnValueOnce({ kind: "committed", id: "photo-tab" });
+  await renderModal();
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>('[data-testid="mode-Photo"]')!.click();
+  });
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="open-photo-game"]')).not.toBeNull(),
+  );
+  const owner = host.querySelector<HTMLElement>('[data-testid="import-photo-pane"]')!.dataset.owner;
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>('[data-testid="open-photo-game"]')!.click();
+  });
+  expect(fixtures.replaceNewTab).toHaveBeenCalledWith(
+    expect.objectContaining({
+      ownerId: owner,
+      tab: { name: "Read game", type: "analysis", gameOrigin: { kind: "none" } },
+      tree: { photoTree: true },
+    }),
+  );
+  expect(fixtures.photoOpenResult).toEqual({ kind: "committed", id: "photo-tab" });
 });
 
 test("mode cards cannot switch away from Photo while a reading runs", async () => {
