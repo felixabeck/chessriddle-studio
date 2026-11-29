@@ -1,0 +1,353 @@
+import type { TFunction } from "i18next";
+import { charCount, hasControlChars, utf8ByteLength } from "@/utils/coach/notebook";
+
+export const TRAINING_MAX_PLAN_GOAL_BYTES = 2 * 1024;
+export const TRAINING_MAX_PLAN_NOTE_BYTES = 4 * 1024;
+export const TRAINING_MAX_AREAS = 12;
+export const TRAINING_MAX_AREA_NAME_CHARS = 64;
+export const TRAINING_MAX_WEEKLY_TARGET_MINUTES = 10_080;
+export const TRAINING_MAX_REVIEW_QUESTIONS = 8;
+export const TRAINING_MAX_REVIEW_QUESTION_CHARS = 200;
+export const TRAINING_MAX_MATERIALS = 500;
+export const TRAINING_MAX_MATERIAL_TITLE_CHARS = 200;
+export const TRAINING_MAX_MATERIAL_KIND_CHARS = 64;
+export const TRAINING_MAX_MATERIAL_LOCATION_CHARS = 500;
+export const TRAINING_MAX_MATERIAL_NOTE_BYTES = 2 * 1024;
+export const TRAINING_LIST_PAGE_SIZE = 100;
+export const TRAINING_SUGGESTION_MIN_HOURS = 1;
+export const TRAINING_SUGGESTION_MAX_HOURS = 40;
+
+export type SuggestedArea = {
+    name: string;
+    weeklyTargetMinutes: number;
+};
+
+export type StartingPlanSuggestion = {
+    hoursPerWeek: number;
+    areas: SuggestedArea[];
+    weeklyQuestions: string[];
+    monthlyQuestions: string[];
+};
+
+const SUGGESTION_WEIGHTS = [3, 3, 2, 2] as const;
+
+/**
+ * Computes Studio's starting training plan suggestion for a whole number of hours per week
+ * between 1 and 40 (T2). Returns `null` outside that range or for non-integers.
+ *
+ * Splits total 15-minute units in ratio 3:3:2:2 rounded down, distributing leftover units
+ * one each in area order so the area targets always sum to `hoursPerWeek * 60`.
+ */
+export function buildStartingPlanSuggestion(
+    hoursPerWeek: number,
+    t: TFunction,
+): StartingPlanSuggestion | null {
+    if (
+        !Number.isInteger(hoursPerWeek) ||
+        hoursPerWeek < TRAINING_SUGGESTION_MIN_HOURS ||
+        hoursPerWeek > TRAINING_SUGGESTION_MAX_HOURS
+    ) {
+        return null;
+    }
+
+    const totalUnits = hoursPerWeek * 4;
+    const units = SUGGESTION_WEIGHTS.map((weight) => Math.floor((weight * totalUnits) / 10));
+    let remainder = totalUnits - units.reduce((acc, value) => acc + value, 0);
+    for (let i = 0; i < units.length && remainder > 0; i += 1) {
+        units[i] += 1;
+        remainder -= 1;
+    }
+
+    const areaNames = [
+        t("Coach.Training.Suggestion.Area.OwnGames"),
+        t("Coach.Training.Suggestion.Area.Tactics"),
+        t("Coach.Training.Suggestion.Area.Openings"),
+        t("Coach.Training.Suggestion.Area.Endgames"),
+    ];
+
+    return {
+        hoursPerWeek,
+        areas: areaNames.map((name, index) => ({
+            name,
+            weeklyTargetMinutes: units[index] * 15,
+        })),
+        weeklyQuestions: [
+            t("Coach.Training.Suggestion.WeeklyQuestion.WentWell"),
+            t("Coach.Training.Suggestion.WeeklyQuestion.WasHard"),
+            t("Coach.Training.Suggestion.WeeklyQuestion.ChangesNextWeek"),
+        ],
+        monthlyQuestions: [
+            t("Coach.Training.Suggestion.MonthlyQuestion.Improved"),
+            t("Coach.Training.Suggestion.MonthlyQuestion.DidNot"),
+            t("Coach.Training.Suggestion.MonthlyQuestion.NextFocus"),
+        ],
+    };
+}
+
+/**
+ * Returns a canonical URL string when `raw` parses as an `http` or `https` address with a host
+ * and without user information (`user@`, `:pass@`, `@`); otherwise returns `null` so the caller
+ * renders the location as plain text (T3).
+ */
+export function parseExternalMaterialLocation(raw: string | null | undefined): string | null {
+    const trimmed = raw?.trim();
+    if (!trimmed || hasControlChars(trimmed)) {
+        return null;
+    }
+    const lower = trimmed.toLowerCase();
+    if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+        return null;
+    }
+    const afterScheme = trimmed.slice(trimmed.indexOf("://") + 3);
+    const authorityEnd = afterScheme.search(/[/?#]/);
+    const authority = authorityEnd === -1 ? afterScheme : afterScheme.slice(0, authorityEnd);
+    if (authority.includes("@") || authority.length === 0) {
+        return null;
+    }
+
+    let parsed: URL;
+    try {
+        parsed = new URL(trimmed);
+    } catch {
+        return null;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return null;
+    }
+    if (!parsed.hostname || parsed.username !== "" || parsed.password !== "") {
+        return null;
+    }
+    return parsed.href;
+}
+
+export type PlanAreaDraftRow = {
+    key: string;
+    id: string | null;
+    name: string;
+    weeklyTargetText: string;
+};
+
+export type PlanQuestionDraftRow = {
+    key: string;
+    text: string;
+};
+
+export type TrainingPlanDraft = {
+    goal: string;
+    note: string;
+    firstWeekday: number;
+    areas: PlanAreaDraftRow[];
+    weeklyQuestions: PlanQuestionDraftRow[];
+    monthlyQuestions: PlanQuestionDraftRow[];
+};
+
+export type PlanAreaFieldError = {
+    name?: "nameRequired" | "nameTooLong" | "nameControlChars" | "nameDuplicate";
+    weeklyTarget?: "targetInvalid" | "targetOutOfRange";
+};
+
+export type PlanQuestionFieldError =
+    | "questionRequired"
+    | "questionTooLong"
+    | "questionControlChars";
+
+export type TrainingPlanDraftErrors = {
+    goal?: "goalTooLarge" | "goalInvalid";
+    note?: "noteTooLarge" | "noteInvalid";
+    firstWeekday?: "weekdayInvalid";
+    areasCount?: "tooManyAreas";
+    areaByKey: Record<string, PlanAreaFieldError>;
+    weeklyQuestionsCount?: "tooManyQuestions";
+    weeklyQuestionByKey: Record<string, PlanQuestionFieldError>;
+    monthlyQuestionsCount?: "tooManyQuestions";
+    monthlyQuestionByKey: Record<string, PlanQuestionFieldError>;
+};
+
+export type PreparedTrainingPlanDraft = {
+    errors: TrainingPlanDraftErrors;
+    hasErrors: boolean;
+    parsedTargetsByKey: Record<string, number | null>;
+};
+
+function validateQuestionList(rows: PlanQuestionDraftRow[]): {
+    countError?: "tooManyQuestions";
+    byKey: Record<string, PlanQuestionFieldError>;
+} {
+    const byKey: Record<string, PlanQuestionFieldError> = {};
+    const countError = rows.length > TRAINING_MAX_REVIEW_QUESTIONS ? "tooManyQuestions" : undefined;
+    for (const row of rows) {
+        const trimmed = row.text.trim();
+        if (trimmed.length === 0) {
+            byKey[row.key] = "questionRequired";
+        } else if (charCount(trimmed) > TRAINING_MAX_REVIEW_QUESTION_CHARS) {
+            byKey[row.key] = "questionTooLong";
+        } else if (hasControlChars(trimmed)) {
+            byKey[row.key] = "questionControlChars";
+        }
+    }
+    return { countError, byKey };
+}
+
+export function validateTrainingPlanDraft(draft: TrainingPlanDraft): PreparedTrainingPlanDraft {
+    const errors: TrainingPlanDraftErrors = {
+        areaByKey: {},
+        weeklyQuestionByKey: {},
+        monthlyQuestionByKey: {},
+    };
+    const parsedTargetsByKey: Record<string, number | null> = {};
+
+    if (utf8ByteLength(draft.goal) > TRAINING_MAX_PLAN_GOAL_BYTES) {
+        errors.goal = "goalTooLarge";
+    } else if (draft.goal.includes("\0")) {
+        errors.goal = "goalInvalid";
+    }
+
+    if (utf8ByteLength(draft.note) > TRAINING_MAX_PLAN_NOTE_BYTES) {
+        errors.note = "noteTooLarge";
+    } else if (draft.note.includes("\0")) {
+        errors.note = "noteInvalid";
+    }
+
+    if (!Number.isInteger(draft.firstWeekday) || draft.firstWeekday < 1 || draft.firstWeekday > 7) {
+        errors.firstWeekday = "weekdayInvalid";
+    }
+
+    if (draft.areas.length > TRAINING_MAX_AREAS) {
+        errors.areasCount = "tooManyAreas";
+    }
+
+    const nameCounts = new Map<string, number>();
+    for (const row of draft.areas) {
+        const trimmed = row.name.trim();
+        if (trimmed.length > 0) {
+            const lower = trimmed.toLowerCase();
+            nameCounts.set(lower, (nameCounts.get(lower) ?? 0) + 1);
+        }
+    }
+
+    for (const row of draft.areas) {
+        const rowErr: PlanAreaFieldError = {};
+        const trimmedName = row.name.trim();
+        if (trimmedName.length === 0) {
+            rowErr.name = "nameRequired";
+        } else if (charCount(trimmedName) > TRAINING_MAX_AREA_NAME_CHARS) {
+            rowErr.name = "nameTooLong";
+        } else if (hasControlChars(trimmedName)) {
+            rowErr.name = "nameControlChars";
+        } else if ((nameCounts.get(trimmedName.toLowerCase()) ?? 0) > 1) {
+            rowErr.name = "nameDuplicate";
+        }
+
+        const trimmedTarget = row.weeklyTargetText.trim();
+        if (trimmedTarget.length === 0) {
+            parsedTargetsByKey[row.key] = null;
+        } else if (!/^\d+$/.test(trimmedTarget)) {
+            rowErr.weeklyTarget = "targetInvalid";
+            parsedTargetsByKey[row.key] = null;
+        } else {
+            const parsed = Number(trimmedTarget);
+            if (!Number.isSafeInteger(parsed) || parsed > TRAINING_MAX_WEEKLY_TARGET_MINUTES) {
+                rowErr.weeklyTarget = "targetOutOfRange";
+                parsedTargetsByKey[row.key] = null;
+            } else {
+                parsedTargetsByKey[row.key] = parsed;
+            }
+        }
+
+        if (rowErr.name || rowErr.weeklyTarget) {
+            errors.areaByKey[row.key] = rowErr;
+        }
+    }
+
+    const weeklyValidated = validateQuestionList(draft.weeklyQuestions);
+    errors.weeklyQuestionsCount = weeklyValidated.countError;
+    errors.weeklyQuestionByKey = weeklyValidated.byKey;
+
+    const monthlyValidated = validateQuestionList(draft.monthlyQuestions);
+    errors.monthlyQuestionsCount = monthlyValidated.countError;
+    errors.monthlyQuestionByKey = monthlyValidated.byKey;
+
+    const hasErrors = Boolean(
+        errors.goal ||
+        errors.note ||
+        errors.firstWeekday ||
+        errors.areasCount ||
+        errors.weeklyQuestionsCount ||
+        errors.monthlyQuestionsCount ||
+        Object.keys(errors.areaByKey).length > 0 ||
+        Object.keys(errors.weeklyQuestionByKey).length > 0 ||
+        Object.keys(errors.monthlyQuestionByKey).length > 0,
+    );
+
+    return { errors, hasErrors, parsedTargetsByKey };
+}
+
+export type TrainingMaterialDraft = {
+    title: string;
+    kind: string;
+    location: string;
+    note: string;
+};
+
+export type TrainingMaterialFieldError =
+    | "titleRequired"
+    | "titleTooLong"
+    | "titleControlChars"
+    | "kindTooLong"
+    | "kindControlChars"
+    | "locationTooLong"
+    | "locationControlChars"
+    | "noteTooLarge"
+    | "noteInvalid";
+
+export type TrainingMaterialDraftErrors = {
+    title?: "titleRequired" | "titleTooLong" | "titleControlChars";
+    kind?: "kindTooLong" | "kindControlChars";
+    location?: "locationTooLong" | "locationControlChars";
+    note?: "noteTooLarge" | "noteInvalid";
+};
+
+export function validateTrainingMaterialDraft(
+    draft: TrainingMaterialDraft,
+): TrainingMaterialDraftErrors {
+    const errors: TrainingMaterialDraftErrors = {};
+
+    const trimmedTitle = draft.title.trim();
+    if (trimmedTitle.length === 0) {
+        errors.title = "titleRequired";
+    } else if (charCount(trimmedTitle) > TRAINING_MAX_MATERIAL_TITLE_CHARS) {
+        errors.title = "titleTooLong";
+    } else if (hasControlChars(trimmedTitle)) {
+        errors.title = "titleControlChars";
+    }
+
+    const trimmedKind = draft.kind.trim();
+    if (trimmedKind.length > 0) {
+        if (charCount(trimmedKind) > TRAINING_MAX_MATERIAL_KIND_CHARS) {
+            errors.kind = "kindTooLong";
+        } else if (hasControlChars(trimmedKind)) {
+            errors.kind = "kindControlChars";
+        }
+    }
+
+    const trimmedLocation = draft.location.trim();
+    if (trimmedLocation.length > 0) {
+        if (charCount(trimmedLocation) > TRAINING_MAX_MATERIAL_LOCATION_CHARS) {
+            errors.location = "locationTooLong";
+        } else if (hasControlChars(trimmedLocation)) {
+            errors.location = "locationControlChars";
+        }
+    }
+
+    if (utf8ByteLength(draft.note) > TRAINING_MAX_MATERIAL_NOTE_BYTES) {
+        errors.note = "noteTooLarge";
+    } else if (draft.note.includes("\0")) {
+        errors.note = "noteInvalid";
+    }
+
+    return errors;
+}
+
+export function hasTrainingMaterialDraftErrors(errors: TrainingMaterialDraftErrors): boolean {
+    return Boolean(errors.title || errors.kind || errors.location || errors.note);
+}

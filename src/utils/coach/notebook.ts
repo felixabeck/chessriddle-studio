@@ -110,7 +110,7 @@ export function charCount(value: string): number {
     return count;
 }
 
-function hasControlChars(value: string): boolean {
+export function hasControlChars(value: string): boolean {
     for (const ch of value) {
         const code = ch.codePointAt(0) ?? 0;
         if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {

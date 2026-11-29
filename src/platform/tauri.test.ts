@@ -65,6 +65,14 @@ const mocks = vi.hoisted(() => ({
     notebookListGameNotes: vi.fn(),
     notebookMistakeTally: vi.fn(),
     notebookPrincipleCounts: vi.fn(),
+    notebookGetTrainingPlan: vi.fn(),
+    notebookDismissTrainingSetup: vi.fn(),
+    notebookSaveTrainingPlan: vi.fn(),
+    notebookListMaterials: vi.fn(),
+    notebookCreateMaterial: vi.fn(),
+    notebookUpdateMaterial: vi.fn(),
+    notebookSetMaterialFinished: vi.fn(),
+    notebookDeleteMaterial: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -426,6 +434,14 @@ test.each([
     "notebookListGameNotes",
     "notebookMistakeTally",
     "notebookPrincipleCounts",
+    "notebookGetTrainingPlan",
+    "notebookDismissTrainingSetup",
+    "notebookSaveTrainingPlan",
+    "notebookListMaterials",
+    "notebookCreateMaterial",
+    "notebookUpdateMaterial",
+    "notebookSetMaterialFinished",
+    "notebookDeleteMaterial",
 ] as const)("%s surfaces only the notebook's closed error vocabulary", async (command) => {
     const key = "a".repeat(64);
     const invoke = () => {
@@ -523,6 +539,46 @@ test.each([
                 return tauri.notebookMistakeTally("last10");
             case "notebookPrincipleCounts":
                 return tauri.notebookPrincipleCounts(["p-1"]);
+            case "notebookGetTrainingPlan":
+                return tauri.notebookGetTrainingPlan();
+            case "notebookDismissTrainingSetup":
+                return tauri.notebookDismissTrainingSetup();
+            case "notebookSaveTrainingPlan":
+                return tauri.notebookSaveTrainingPlan({
+                    goal: "",
+                    note: "",
+                    firstWeekday: 1,
+                    areas: [],
+                    weeklyQuestions: [],
+                    monthlyQuestions: [],
+                });
+            case "notebookListMaterials":
+                return tauri.notebookListMaterials({
+                    includeFinished: false,
+                    limit: 100,
+                    offset: 0,
+                });
+            case "notebookCreateMaterial":
+                return tauri.notebookCreateMaterial({
+                    title: "Woodpecker",
+                    kind: null,
+                    areaId: null,
+                    location: null,
+                    note: "",
+                });
+            case "notebookUpdateMaterial":
+                return tauri.notebookUpdateMaterial({
+                    id: "mat-1",
+                    title: "Woodpecker",
+                    kind: null,
+                    areaId: null,
+                    location: null,
+                    note: "",
+                });
+            case "notebookSetMaterialFinished":
+                return tauri.notebookSetMaterialFinished("mat-1", true);
+            case "notebookDeleteMaterial":
+                return tauri.notebookDeleteMaterial("mat-1");
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -718,6 +774,14 @@ vi.mock("@/bindings/generated", () => ({
         notebookListGameNotes: mocks.notebookListGameNotes,
         notebookMistakeTally: mocks.notebookMistakeTally,
         notebookPrincipleCounts: mocks.notebookPrincipleCounts,
+        notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
+        notebookDismissTrainingSetup: mocks.notebookDismissTrainingSetup,
+        notebookSaveTrainingPlan: mocks.notebookSaveTrainingPlan,
+        notebookListMaterials: mocks.notebookListMaterials,
+        notebookCreateMaterial: mocks.notebookCreateMaterial,
+        notebookUpdateMaterial: mocks.notebookUpdateMaterial,
+        notebookSetMaterialFinished: mocks.notebookSetMaterialFinished,
+        notebookDeleteMaterial: mocks.notebookDeleteMaterial,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,

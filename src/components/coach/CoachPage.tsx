@@ -42,12 +42,14 @@ import {
   coachInsightsFiltersAtom,
   coachNotebookKindAtom,
   coachSectionAtom,
+  coachTrainingViewAtom,
 } from "./coachPageState";
 import { InsightsCard } from "./InsightsCard";
 import { NotebookSection } from "./NotebookSection";
 import { openReviewedGame } from "./openReviewedGame";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
 import { ReviewStatusCard } from "./ReviewStatusCard";
+import { TrainingSection } from "./TrainingSection";
 import { YourGamesCard } from "./YourGamesCard";
 
 const RECENT_GAMES_HALF_COUNT = 25; // Count(25) -> up to 50 newest reviewed games (O9)
@@ -134,11 +136,13 @@ async function fetchValidReviewedWindow(
 export default function CoachPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { section: urlSection, kind: urlKind } = Route.useSearch();
+  const { section: urlSection, kind: urlKind, view: urlView } = Route.useSearch();
   const [rememberedSection, setRememberedSection] = useAtom(coachSectionAtom);
   const [rememberedKind, setRememberedKind] = useAtom(coachNotebookKindAtom);
+  const [rememberedTrainingView, setRememberedTrainingView] = useAtom(coachTrainingViewAtom);
   const activeSection: CoachSection = urlSection ?? rememberedSection;
   const activeNotebookKind = urlKind ?? rememberedKind;
+  const activeTrainingView = urlView ?? rememberedTrainingView;
 
   useEffect(() => {
     if (urlSection) {
@@ -151,6 +155,12 @@ export default function CoachPage() {
       setRememberedKind(urlKind);
     }
   }, [urlKind, setRememberedKind]);
+
+  useEffect(() => {
+    if (urlView) {
+      setRememberedTrainingView(urlView);
+    }
+  }, [urlView, setRememberedTrainingView]);
 
   const handleSelectSection = useCallback(
     (next: CoachSection) => {
@@ -176,6 +186,20 @@ export default function CoachPage() {
       }
     },
     [navigate, setRememberedKind, urlKind],
+  );
+
+  const handleSelectTrainingView = useCallback(
+    (next: typeof activeTrainingView) => {
+      setRememberedTrainingView(next);
+      if (urlView !== undefined) {
+        void navigate({
+          to: "/coach",
+          search: coachRouteSearch("training", undefined, next),
+          replace: true,
+        });
+      }
+    },
+    [navigate, setRememberedTrainingView, urlView],
   );
 
   const jotaiStore = useJotaiStore();
@@ -430,13 +454,14 @@ export default function CoachPage() {
           <SegmentedControl
             value={activeSection}
             onChange={(value) => {
-              if (value === "games" || value === "notebook") {
+              if (value === "games" || value === "notebook" || value === "training") {
                 handleSelectSection(value);
               }
             }}
             data={[
               { value: "games", label: t("Coach.Section.MyGames") },
               { value: "notebook", label: t("Coach.Section.Notebook") },
+              { value: "training", label: t("Coach.Section.Training") },
             ]}
             aria-label={t("Coach.Section.SwitchLabel")}
             data-testid="coach-section-switch"
@@ -448,6 +473,11 @@ export default function CoachPage() {
             activeKind={activeNotebookKind}
             onKindChange={handleSelectNotebookKind}
             onNavigateToBoard={() => navigate({ to: "/" })}
+          />
+        ) : activeSection === "training" ? (
+          <TrainingSection
+            activeView={activeTrainingView}
+            onViewChange={handleSelectTrainingView}
           />
         ) : (
           <>

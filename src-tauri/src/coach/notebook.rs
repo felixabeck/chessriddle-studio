@@ -50,9 +50,10 @@ const BACKUP_DATE_STEM_LEN: usize = 8;
 const MAX_DAMAGED_NAME_COLLISIONS: u32 = 1_000;
 const SQLITE_SIDE_SUFFIXES: &[&str] = &["-wal", "-shm", "-journal"];
 const SCHEMA_VERSION_V1: i32 = 1;
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION_V2: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
-const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
+const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
     "MistakeCategories",
@@ -60,9 +61,26 @@ const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "GameNoteTakeaways",
     "GameNotePrincipleMarks",
 ];
+const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
+    "Entries",
+    "NotebookMeta",
+    "MistakeCategories",
+    "GameNotes",
+    "GameNoteTakeaways",
+    "GameNotePrincipleMarks",
+    "TrainingPlan",
+    "TrainingAreas",
+    "TrainingReviewQuestions",
+    "TrainingMaterials",
+    "TrainingSessionNotes",
+    "TrainingReviews",
+];
 const MIGRATION_V2_BACKUP_NAME: &str = "notebook-before-v2.db3";
 const MIGRATION_V2_TMP_NAME: &str = "notebook-before-v2.tmp";
+const MIGRATION_V3_BACKUP_NAME: &str = "notebook-before-v3.db3";
+const MIGRATION_V3_TMP_NAME: &str = "notebook-before-v3.tmp";
 const META_DEFAULT_CATEGORIES_SEEDED: &str = "default_categories_seeded";
+const META_TRAINING_SETUP_DISMISSED: &str = "training_setup_dismissed";
 
 /// Maximum number of stored entries (N1).
 pub(crate) const MAX_ENTRIES: usize = 5_000;
@@ -114,6 +132,34 @@ pub(crate) const MAX_MOVE_LABEL_CHARS: usize = 16;
 pub(crate) const MAX_TAKEAWAY_MOVES_BEFORE: u32 = 5_000;
 /// Maximum number of SAN moves stored in a game note's main line (G1).
 pub(crate) const MAX_GAME_MAINLINE_MOVES: usize = 600;
+/// Maximum UTF-8 byte length of a training plan goal (2 KiB, T1).
+pub(crate) const MAX_PLAN_GOAL_BYTES: usize = 2 * 1024;
+/// Maximum UTF-8 byte length of a training plan note (4 KiB, T1).
+pub(crate) const MAX_PLAN_NOTE_BYTES: usize = 4 * 1024;
+/// Maximum number of training areas in a plan (T1).
+pub(crate) const MAX_TRAINING_AREAS: usize = 12;
+/// Maximum character count of a training area name (T1).
+pub(crate) const MAX_TRAINING_AREA_NAME_CHARS: usize = 64;
+/// Maximum weekly target in minutes for a training area (7 * 24 * 60, T1).
+pub(crate) const MAX_WEEKLY_TARGET_MINUTES: u32 = 10_080;
+/// Maximum review questions per period kind (week or month, T1).
+pub(crate) const MAX_REVIEW_QUESTIONS_PER_PERIOD: usize = 8;
+/// Maximum character count of a review question (T1).
+pub(crate) const MAX_REVIEW_QUESTION_CHARS: usize = 200;
+/// Maximum number of stored training materials (T1).
+pub(crate) const MAX_TRAINING_MATERIALS: usize = 500;
+/// Maximum character count of a training material title (T1).
+pub(crate) const MAX_MATERIAL_TITLE_CHARS: usize = 200;
+/// Maximum character count of a training material kind (T1).
+pub(crate) const MAX_MATERIAL_KIND_CHARS: usize = 64;
+/// Maximum character count of a training material location (T1).
+pub(crate) const MAX_MATERIAL_LOCATION_CHARS: usize = 500;
+/// Maximum UTF-8 byte length of a training material note (2 KiB, T1).
+pub(crate) const MAX_MATERIAL_NOTE_BYTES: usize = 2 * 1024;
+/// Maximum items returned in a single training list page (T1).
+pub(crate) const MAX_TRAINING_PAGE_LIMIT: u32 = 100;
+const MIN_CALENDAR_YEAR: i32 = 1970;
+const MAX_CALENDAR_YEAR: i32 = 2199;
 const MAX_ID_CHARS: usize = 128;
 
 /// Closed, path-free error vocabulary for notebook commands (N1).
@@ -414,6 +460,114 @@ pub(crate) struct PrincipleFocusCount {
     pub(crate) rated: u32,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingArea {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) weekly_target_minutes: Option<u32>,
+    pub(crate) sort_order: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingReviewQuestion {
+    pub(crate) id: String,
+    pub(crate) text: String,
+    pub(crate) sort_order: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingPlan {
+    pub(crate) goal: String,
+    pub(crate) note: String,
+    pub(crate) first_weekday: u8,
+    pub(crate) areas: Vec<TrainingArea>,
+    pub(crate) weekly_questions: Vec<TrainingReviewQuestion>,
+    pub(crate) monthly_questions: Vec<TrainingReviewQuestion>,
+    pub(crate) created_at: f64,
+    pub(crate) updated_at: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingPlanState {
+    pub(crate) plan: Option<TrainingPlan>,
+    pub(crate) setup_dismissed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SaveTrainingAreaInput {
+    pub(crate) id: Option<String>,
+    pub(crate) name: String,
+    pub(crate) weekly_target_minutes: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SaveTrainingPlanInput {
+    pub(crate) goal: String,
+    pub(crate) note: String,
+    pub(crate) first_weekday: u8,
+    pub(crate) areas: Vec<SaveTrainingAreaInput>,
+    pub(crate) weekly_questions: Vec<String>,
+    pub(crate) monthly_questions: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingMaterial {
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) kind: Option<String>,
+    pub(crate) area_id: Option<String>,
+    pub(crate) location: Option<String>,
+    pub(crate) note: String,
+    pub(crate) finished: bool,
+    pub(crate) created_at: f64,
+    pub(crate) updated_at: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingMaterialListQuery {
+    pub(crate) include_finished: bool,
+    pub(crate) limit: u32,
+    pub(crate) offset: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingMaterialListResult {
+    pub(crate) materials: Vec<TrainingMaterial>,
+    pub(crate) total: u32,
+    pub(crate) kinds: Vec<String>,
+    pub(crate) areas: Vec<TrainingArea>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CreateTrainingMaterialInput {
+    pub(crate) title: String,
+    pub(crate) kind: Option<String>,
+    pub(crate) area_id: Option<String>,
+    pub(crate) location: Option<String>,
+    pub(crate) note: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UpdateTrainingMaterialInput {
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) kind: Option<String>,
+    pub(crate) area_id: Option<String>,
+    pub(crate) location: Option<String>,
+    pub(crate) note: String,
+}
+
 struct OpenNotebook {
     connection: BoundConnection<Connection>,
     coach_dir: AuthorizedDir,
@@ -442,6 +596,15 @@ enum MigrationFault {
     CancelBeforeMigration,
 }
 
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+struct TargetedMigrationFault {
+    fault: MigrationFault,
+    /// When `Some(v)`, only triggers on the step whose `to_version == v`;
+    /// when `None`, triggers on the first step executed.
+    to_version: Option<i32>,
+}
+
 enum RecoveryInstallError {
     Cancelled,
     Storage(String),
@@ -452,12 +615,13 @@ pub(crate) struct NotebookStore {
     store: Arc<CoachSqliteStore<OpenNotebook>>,
     max_entries: usize,
     max_game_notes: usize,
+    max_materials: usize,
     clock: ClockFn,
     local_clock: LocalDateTimeFn,
     #[cfg(test)]
     recovery_fault: std::sync::Mutex<Option<RecoveryFault>>,
     #[cfg(test)]
-    migration_fault: std::sync::Mutex<Option<MigrationFault>>,
+    migration_fault: std::sync::Mutex<Option<TargetedMigrationFault>>,
 }
 
 impl Default for NotebookStore {
@@ -471,6 +635,7 @@ impl NotebookStore {
         Self::with_config(
             MAX_ENTRIES,
             MAX_GAME_NOTES,
+            MAX_TRAINING_MATERIALS,
             Arc::new(|| chrono::Utc::now().timestamp_millis()),
             Arc::new(|| Local::now().naive_local()),
         )
@@ -479,6 +644,7 @@ impl NotebookStore {
     fn with_config(
         max_entries: usize,
         max_game_notes: usize,
+        max_materials: usize,
         clock: ClockFn,
         local_clock: LocalDateTimeFn,
     ) -> Self {
@@ -486,6 +652,7 @@ impl NotebookStore {
             store: Arc::new(CoachSqliteStore::new("notebook")),
             max_entries,
             max_game_notes,
+            max_materials,
             clock,
             local_clock,
             #[cfg(test)]
@@ -530,6 +697,7 @@ impl NotebookStore {
         let notebook = Arc::new(Self::with_config(
             max_entries,
             max_entries,
+            max_entries,
             clock,
             local_clock,
         ));
@@ -544,7 +712,18 @@ impl NotebookStore {
 
     #[cfg(test)]
     fn set_migration_fault(&self, fault: Option<MigrationFault>) {
-        *self.migration_fault.lock().unwrap() = fault;
+        *self.migration_fault.lock().unwrap() = fault.map(|fault| TargetedMigrationFault {
+            fault,
+            to_version: None,
+        });
+    }
+
+    #[cfg(test)]
+    fn set_migration_fault_for_step(&self, to_version: i32, fault: MigrationFault) {
+        *self.migration_fault.lock().unwrap() = Some(TargetedMigrationFault {
+            fault,
+            to_version: Some(to_version),
+        });
     }
 
     fn now_ms(&self) -> i64 {
@@ -1947,6 +2126,408 @@ impl NotebookStore {
         })
         .await
     }
+
+    // -----------------------------------------------------------------------
+    // Training plan & materials (T2, T3)
+    // -----------------------------------------------------------------------
+
+    pub(crate) async fn get_training_plan(
+        self: &Arc<Self>,
+    ) -> Result<TrainingPlanState, NotebookError> {
+        self.run_db("get_training_plan", move |open, _max_entries, cancel| {
+            let conn = &open.connection;
+            let plan = fetch_training_plan(conn, cancel)?;
+            let setup_dismissed = conn
+                .query_row(
+                    "SELECT Value FROM NotebookMeta WHERE Key = ?1",
+                    [META_TRAINING_SETUP_DISMISSED],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .is_some_and(|v| v == "1");
+            Ok(TrainingPlanState {
+                plan,
+                setup_dismissed,
+            })
+        })
+        .await
+    }
+
+    pub(crate) async fn dismiss_training_setup(self: &Arc<Self>) -> Result<(), NotebookError> {
+        let today = self.local_now().date();
+        self.run_db(
+            "dismiss_training_setup",
+            move |open, _max_entries, cancel| {
+                maybe_run_daily_backup(open, today, cancel);
+                let tx = open.connection.unchecked_transaction()?;
+                tx.execute(
+                    "INSERT INTO NotebookMeta (Key, Value) VALUES (?1, '1') \
+                 ON CONFLICT(Key) DO UPDATE SET Value = '1'",
+                    [META_TRAINING_SETUP_DISMISSED],
+                )?;
+                tx.commit()?;
+                Ok(())
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn save_training_plan(
+        self: &Arc<Self>,
+        input: SaveTrainingPlanInput,
+    ) -> Result<TrainingPlan, NotebookError> {
+        let validated = validate_training_plan_input(input)?;
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db("save_training_plan", move |open, _max_entries, cancel| {
+            maybe_run_daily_backup(open, today, cancel);
+            let tx = open.connection.unchecked_transaction()?;
+
+            let mut existing_ids = std::collections::HashSet::new();
+            {
+                let mut stmt = tx.prepare("SELECT Id FROM TrainingAreas")?;
+                let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    existing_ids.insert(row?);
+                }
+            }
+
+            let mut kept_ids = std::collections::HashSet::new();
+            for area in &validated.areas {
+                if let Some(id) = &area.id {
+                    if !existing_ids.contains(id) {
+                        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+                    }
+                    kept_ids.insert(id.clone());
+                }
+            }
+
+            // Remove missing areas and clear their references in session notes and materials.
+            for old_id in existing_ids {
+                if !kept_ids.contains(&old_id) {
+                    tx.execute(
+                        "UPDATE TrainingSessionNotes SET AreaId = NULL WHERE AreaId = ?1",
+                        [&old_id],
+                    )?;
+                    tx.execute(
+                        "UPDATE TrainingMaterials SET AreaId = NULL WHERE AreaId = ?1",
+                        [&old_id],
+                    )?;
+                    tx.execute("DELETE FROM TrainingAreas WHERE Id = ?1", [&old_id])?;
+                }
+            }
+
+            // Two-phase NameLower update so renaming an area beside a new one of its old name
+            // (or swapping two areas' names) never trips the UNIQUE constraint on NameLower.
+            // Leading NUL lies outside the valid name domain (validate_required_short rejects
+            // control characters), so temporary values can never collide with a real area name.
+            for kept_id in &kept_ids {
+                let tmp_lower = format!("\0tmp_{kept_id}");
+                tx.execute(
+                    "UPDATE TrainingAreas SET NameLower = ?1 WHERE Id = ?2",
+                    params![&tmp_lower, kept_id],
+                )?;
+            }
+
+            for (index, area) in validated.areas.iter().enumerate() {
+                let sort_order = index as i64;
+                let name_lower = area.name.to_lowercase();
+                let target = area.weekly_target_minutes.map(i64::from);
+                if let Some(id) = &area.id {
+                    tx.execute(
+                        "UPDATE TrainingAreas \
+                         SET Name = ?1, NameLower = ?2, WeeklyTargetMinutes = ?3, SortOrder = ?4 \
+                         WHERE Id = ?5",
+                        params![&area.name, &name_lower, target, sort_order, id],
+                    )?;
+                } else {
+                    let new_id = Uuid::new_v4().to_string();
+                    tx.execute(
+                        "INSERT INTO TrainingAreas (Id, Name, NameLower, WeeklyTargetMinutes, SortOrder) \
+                         VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![&new_id, &area.name, &name_lower, target, sort_order],
+                    )?;
+                }
+            }
+
+            tx.execute("DELETE FROM TrainingReviewQuestions", [])?;
+            for (index, text) in validated.weekly_questions.iter().enumerate() {
+                let id = Uuid::new_v4().to_string();
+                tx.execute(
+                    "INSERT INTO TrainingReviewQuestions (Id, PeriodKind, Text, SortOrder) \
+                     VALUES (?1, 'week', ?2, ?3)",
+                    params![&id, text, index as i64],
+                )?;
+            }
+            for (index, text) in validated.monthly_questions.iter().enumerate() {
+                let id = Uuid::new_v4().to_string();
+                tx.execute(
+                    "INSERT INTO TrainingReviewQuestions (Id, PeriodKind, Text, SortOrder) \
+                     VALUES (?1, 'month', ?2, ?3)",
+                    params![&id, text, index as i64],
+                )?;
+            }
+
+            let existing_created: Option<i64> = tx
+                .query_row("SELECT CreatedAt FROM TrainingPlan WHERE Id = 1", [], |row| {
+                    row.get(0)
+                })
+                .optional()?;
+            let created_at = existing_created.unwrap_or(now);
+            tx.execute(
+                "INSERT INTO TrainingPlan (Id, Goal, Note, FirstWeekday, CreatedAt, UpdatedAt) \
+                 VALUES (1, ?1, ?2, ?3, ?4, ?5) \
+                 ON CONFLICT(Id) DO UPDATE SET \
+                     Goal = excluded.Goal, \
+                     Note = excluded.Note, \
+                     FirstWeekday = excluded.FirstWeekday, \
+                     UpdatedAt = excluded.UpdatedAt",
+                params![
+                    &validated.goal,
+                    &validated.note,
+                    i64::from(validated.first_weekday),
+                    created_at,
+                    now,
+                ],
+            )?;
+
+            let plan = fetch_training_plan(&tx, cancel)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            tx.commit()?;
+            Ok(plan)
+        })
+        .await
+    }
+
+    pub(crate) async fn list_materials(
+        self: &Arc<Self>,
+        query: TrainingMaterialListQuery,
+    ) -> Result<TrainingMaterialListResult, NotebookError> {
+        if query.limit == 0 || query.limit > MAX_TRAINING_PAGE_LIMIT {
+            return Err(NotebookError::InvalidInput);
+        }
+
+        self.run_db("list_materials", move |open, _max_entries, cancel| {
+            let conn = &open.connection;
+            let include_finished = i32::from(query.include_finished);
+
+            let total: u32 = conn.query_row(
+                "SELECT COUNT(*) FROM TrainingMaterials WHERE (?1 = 1 OR Finished = 0)",
+                [include_finished],
+                |row| row.get(0),
+            )?;
+
+            let mut materials = Vec::new();
+            {
+                let mut stmt = conn.prepare(
+                    "SELECT Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt \
+                     FROM TrainingMaterials \
+                     WHERE (?1 = 1 OR Finished = 0) \
+                     ORDER BY Finished ASC, UpdatedAt DESC, Id ASC \
+                     LIMIT ?2 OFFSET ?3",
+                )?;
+                let rows = stmt.query_map(
+                    params![include_finished, query.limit, query.offset],
+                    row_to_material,
+                )?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    materials.push(row?);
+                }
+            }
+
+            let mut kinds = Vec::new();
+            {
+                let mut stmt = conn.prepare(
+                    "SELECT DISTINCT Kind FROM TrainingMaterials \
+                     WHERE Kind IS NOT NULL \
+                     ORDER BY LOWER(Kind) ASC, Kind ASC",
+                )?;
+                let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    kinds.push(row?);
+                }
+            }
+
+            let areas = fetch_all_training_areas(conn, cancel)?;
+
+            Ok(TrainingMaterialListResult {
+                materials,
+                total,
+                kinds,
+                areas,
+            })
+        })
+        .await
+    }
+
+    pub(crate) async fn create_material(
+        self: &Arc<Self>,
+        input: CreateTrainingMaterialInput,
+    ) -> Result<TrainingMaterial, NotebookError> {
+        let validated = validate_material_fields(
+            &input.title,
+            &input.kind,
+            &input.area_id,
+            &input.location,
+            &input.note,
+        )?;
+        let id = Uuid::new_v4().to_string();
+        let now = self.now_ms();
+        let today = self.local_now().date();
+        let max_materials = self.max_materials;
+
+        self.run_db("create_material", move |open, _max_entries, cancel| {
+            let count: i64 =
+                open.connection
+                    .query_row("SELECT COUNT(*) FROM TrainingMaterials", [], |row| {
+                        row.get(0)
+                    })?;
+            if count >= max_materials as i64 {
+                return Err(StoreOpError::Domain(NotebookError::Full));
+            }
+            if let Some(area_id) = &validated.area_id {
+                ensure_training_area_exists(&open.connection, area_id)?;
+            }
+
+            maybe_run_daily_backup(open, today, cancel);
+
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute(
+                "INSERT INTO TrainingMaterials ( \
+                    Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt \
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8)",
+                params![
+                    &id,
+                    &validated.title,
+                    validated.kind.as_deref(),
+                    validated.area_id.as_deref(),
+                    validated.location.as_deref(),
+                    &validated.note,
+                    now,
+                    now,
+                ],
+            )?;
+            let material = fetch_material_by_id(&tx, &id)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            tx.commit()?;
+            Ok(material)
+        })
+        .await
+    }
+
+    pub(crate) async fn update_material(
+        self: &Arc<Self>,
+        input: UpdateTrainingMaterialInput,
+    ) -> Result<TrainingMaterial, NotebookError> {
+        validate_id(&input.id)?;
+        let validated = validate_material_fields(
+            &input.title,
+            &input.kind,
+            &input.area_id,
+            &input.location,
+            &input.note,
+        )?;
+        let id = input.id;
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db("update_material", move |open, _max_entries, cancel| {
+            if fetch_material_by_id(&open.connection, &id)?.is_none() {
+                return Err(StoreOpError::Domain(NotebookError::NotFound));
+            }
+            if let Some(area_id) = &validated.area_id {
+                ensure_training_area_exists(&open.connection, area_id)?;
+            }
+
+            maybe_run_daily_backup(open, today, cancel);
+
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute(
+                "UPDATE TrainingMaterials \
+                 SET Title = ?1, Kind = ?2, AreaId = ?3, Location = ?4, Note = ?5, UpdatedAt = ?6 \
+                 WHERE Id = ?7",
+                params![
+                    &validated.title,
+                    validated.kind.as_deref(),
+                    validated.area_id.as_deref(),
+                    validated.location.as_deref(),
+                    &validated.note,
+                    now,
+                    &id,
+                ],
+            )?;
+            let material = fetch_material_by_id(&tx, &id)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            tx.commit()?;
+            Ok(material)
+        })
+        .await
+    }
+
+    pub(crate) async fn set_material_finished(
+        self: &Arc<Self>,
+        id: String,
+        finished: bool,
+    ) -> Result<TrainingMaterial, NotebookError> {
+        validate_id(&id)?;
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db(
+            "set_material_finished",
+            move |open, _max_entries, cancel| {
+                if fetch_material_by_id(&open.connection, &id)?.is_none() {
+                    return Err(StoreOpError::Domain(NotebookError::NotFound));
+                }
+
+                maybe_run_daily_backup(open, today, cancel);
+
+                let tx = open.connection.unchecked_transaction()?;
+                tx.execute(
+                    "UPDATE TrainingMaterials SET Finished = ?1, UpdatedAt = ?2 WHERE Id = ?3",
+                    params![i32::from(finished), now, &id],
+                )?;
+                let material = fetch_material_by_id(&tx, &id)?
+                    .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+                tx.commit()?;
+                Ok(material)
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn delete_material(self: &Arc<Self>, id: String) -> Result<(), NotebookError> {
+        validate_id(&id)?;
+        let today = self.local_now().date();
+
+        self.run_db("delete_material", move |open, _max_entries, cancel| {
+            if fetch_material_by_id(&open.connection, &id)?.is_none() {
+                return Err(StoreOpError::Domain(NotebookError::NotFound));
+            }
+
+            maybe_run_daily_backup(open, today, cancel);
+
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute(
+                "UPDATE TrainingSessionNotes SET MaterialId = NULL WHERE MaterialId = ?1",
+                [&id],
+            )?;
+            tx.execute("DELETE FROM TrainingMaterials WHERE Id = ?1", [&id])?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
 }
 
 fn map_store_run_outcome<R>(
@@ -2048,6 +2629,77 @@ const V1_ENTRIES_SCHEMA_SQL: &str = "\
     CREATE INDEX EntriesListOrder \
         ON Entries(Kind, Archived, InFocus DESC, GroupName, UpdatedAt DESC, Id ASC);";
 
+const V3_ADDITIONS_SQL: &str = "\
+    CREATE TABLE TrainingPlan ( \
+        Id INTEGER PRIMARY KEY NOT NULL CHECK (Id = 1), \
+        Goal TEXT NOT NULL, \
+        Note TEXT NOT NULL, \
+        FirstWeekday INTEGER NOT NULL CHECK (FirstWeekday BETWEEN 1 AND 7), \
+        CreatedAt INTEGER NOT NULL, \
+        UpdatedAt INTEGER NOT NULL \
+    ); \
+    CREATE TABLE TrainingAreas ( \
+        Id TEXT PRIMARY KEY NOT NULL, \
+        Name TEXT NOT NULL, \
+        NameLower TEXT NOT NULL UNIQUE, \
+        WeeklyTargetMinutes INTEGER CHECK (WeeklyTargetMinutes IS NULL OR WeeklyTargetMinutes BETWEEN 0 AND 10080), \
+        SortOrder INTEGER NOT NULL \
+    ); \
+    CREATE TABLE TrainingReviewQuestions ( \
+        Id TEXT PRIMARY KEY NOT NULL, \
+        PeriodKind TEXT NOT NULL CHECK (PeriodKind IN ('week', 'month')), \
+        Text TEXT NOT NULL, \
+        SortOrder INTEGER NOT NULL \
+    ); \
+    CREATE INDEX TrainingReviewQuestionsByPeriod \
+        ON TrainingReviewQuestions(PeriodKind, SortOrder ASC, Id ASC); \
+    CREATE TABLE TrainingMaterials ( \
+        Id TEXT PRIMARY KEY NOT NULL, \
+        Title TEXT NOT NULL, \
+        Kind TEXT, \
+        AreaId TEXT REFERENCES TrainingAreas(Id) ON DELETE SET NULL, \
+        Location TEXT, \
+        Note TEXT NOT NULL, \
+        Finished INTEGER NOT NULL DEFAULT 0 CHECK (Finished IN (0, 1)), \
+        CreatedAt INTEGER NOT NULL, \
+        UpdatedAt INTEGER NOT NULL \
+    ); \
+    CREATE INDEX TrainingMaterialsOrder \
+        ON TrainingMaterials(Finished ASC, UpdatedAt DESC, Id ASC); \
+    CREATE INDEX TrainingMaterialsByArea \
+        ON TrainingMaterials(AreaId); \
+    CREATE TABLE TrainingSessionNotes ( \
+        Id TEXT PRIMARY KEY NOT NULL, \
+        Date TEXT NOT NULL, \
+        Minutes INTEGER NOT NULL CHECK (Minutes BETWEEN 1 AND 1440), \
+        AreaId TEXT REFERENCES TrainingAreas(Id) ON DELETE SET NULL, \
+        MaterialId TEXT REFERENCES TrainingMaterials(Id) ON DELETE SET NULL, \
+        Text TEXT NOT NULL, \
+        CreatedAt INTEGER NOT NULL, \
+        UpdatedAt INTEGER NOT NULL \
+    ); \
+    CREATE INDEX TrainingSessionNotesByDate \
+        ON TrainingSessionNotes(Date DESC, CreatedAt DESC, Id ASC); \
+    CREATE INDEX TrainingSessionNotesByArea \
+        ON TrainingSessionNotes(AreaId); \
+    CREATE INDEX TrainingSessionNotesByMaterial \
+        ON TrainingSessionNotes(MaterialId); \
+    CREATE TABLE TrainingReviews ( \
+        Id TEXT PRIMARY KEY NOT NULL, \
+        PeriodKind TEXT NOT NULL CHECK (PeriodKind IN ('week', 'month')), \
+        StartDate TEXT NOT NULL, \
+        EndDate TEXT NOT NULL, \
+        Skipped INTEGER NOT NULL DEFAULT 0 CHECK (Skipped IN (0, 1)), \
+        AnswersJson TEXT NOT NULL, \
+        RatingsJson TEXT NOT NULL, \
+        FactsJson TEXT, \
+        CreatedAt INTEGER NOT NULL, \
+        UpdatedAt INTEGER NOT NULL, \
+        UNIQUE (PeriodKind, StartDate) \
+    ); \
+    CREATE INDEX TrainingReviewsByKindDate \
+        ON TrainingReviews(PeriodKind, StartDate DESC, EndDate DESC, Id ASC);";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -2056,6 +2708,7 @@ fn notebook_schema_sql() -> String {
          BEGIN IMMEDIATE; \
          {V1_ENTRIES_SCHEMA_SQL} \
          {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -2074,24 +2727,77 @@ fn notebook_v1_schema_sql() -> String {
     )
 }
 
-fn migrate_notebook_v1_to_v2(
-    dir: AuthorizedDir,
+#[cfg(test)]
+fn notebook_v2_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V2}; \
+         COMMIT;"
+    )
+}
+
+struct MigrationStep {
+    from_version: i32,
+    to_version: i32,
+    from_required_tables: &'static [&'static str],
+    additions_sql: &'static str,
+    backup_name: &'static str,
+    tmp_name: &'static str,
+}
+
+const MIGRATION_STEPS: &[MigrationStep] = &[
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V1,
+        to_version: SCHEMA_VERSION_V2,
+        from_required_tables: NOTEBOOK_V1_REQUIRED_TABLES,
+        additions_sql: V2_ADDITIONS_SQL,
+        backup_name: MIGRATION_V2_BACKUP_NAME,
+        tmp_name: MIGRATION_V2_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V2,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V2_REQUIRED_TABLES,
+        additions_sql: V3_ADDITIONS_SQL,
+        backup_name: MIGRATION_V3_BACKUP_NAME,
+        tmp_name: MIGRATION_V3_TMP_NAME,
+    },
+];
+
+enum MigrationStepOutcome {
+    Migrated(BoundConnection<Connection>),
+    Damaged(String),
+    Unavailable(String),
+    Cancelled,
+}
+
+fn run_migration_step(
+    dir: &AuthorizedDir,
+    step: &MigrationStep,
     cancel: &CancellationToken,
     #[cfg(test)] fault: Option<MigrationFault>,
-) -> OpenOutcome<OpenNotebook> {
+) -> MigrationStepOutcome {
     if cancel.is_cancelled() {
-        return OpenOutcome::Cancelled;
+        return MigrationStepOutcome::Cancelled;
     }
 
-    // Contract check difference 2: validate version-1 integrity and required table before copying
-    // or migrating; a corrupt version-1 file stays Damaged, untouched and not copied.
+    // Validate the old version's integrity and required tables before copying or migrating;
+    // a corrupt old file stays Damaged, untouched and not copied.
     if let Err(error) = validate_existing_readonly(
-        &dir,
+        dir,
         NOTEBOOK_FILE_NAME,
-        SCHEMA_VERSION_V1,
-        NOTEBOOK_V1_REQUIRED_TABLES,
+        step.from_version,
+        step.from_required_tables,
     ) {
-        return OpenOutcome::Damaged(format!("version 1 notebook validation failed: {error}"));
+        return MigrationStepOutcome::Damaged(format!(
+            "version {} notebook validation failed: {error}",
+            step.from_version
+        ));
     }
 
     #[cfg(test)]
@@ -2099,34 +2805,37 @@ fn migrate_notebook_v1_to_v2(
         cancel.cancel();
     }
     if cancel.is_cancelled() {
-        return OpenOutcome::Cancelled;
+        return MigrationStepOutcome::Cancelled;
     }
 
-    // G1: Copy to backups/notebook-before-v2.tmp, validate, then rename to
-    // backups/notebook-before-v2.db3 unless notebook-before-v2.db3 already exists.
+    // Copy to backups/<tmp>, validate, then rename to backups/<backup> unless it already exists.
     let backups_dir = match dir.ensure_child(OsStr::new(BACKUPS_DIR_NAME)) {
         Ok(backups_dir) => backups_dir,
         Err(error) => {
-            return OpenOutcome::Unavailable(format!("migration backup directory failed: {error}"));
+            return MigrationStepOutcome::Unavailable(format!(
+                "migration backup directory failed: {error}"
+            ));
         }
     };
 
-    let backup_exists = match entry_exists(&backups_dir, MIGRATION_V2_BACKUP_NAME) {
+    let backup_exists = match entry_exists(&backups_dir, step.backup_name) {
         Ok(exists) => exists,
         Err(reason) => {
-            return OpenOutcome::Unavailable(format!("migration backup check failed: {reason}"));
+            return MigrationStepOutcome::Unavailable(format!(
+                "migration backup check failed: {reason}"
+            ));
         }
     };
 
     if !backup_exists {
-        let tmp_os = OsStr::new(MIGRATION_V2_TMP_NAME);
+        let tmp_os = OsStr::new(step.tmp_name);
         // Overwrite any leftover .tmp file.
         remove_file_if_present(&backups_dir, tmp_os);
 
         let created = create_and_sync_regular_file(&backups_dir, tmp_os);
         if let Err(error) = created {
             remove_file_if_present(&backups_dir, tmp_os);
-            return OpenOutcome::Unavailable(format!(
+            return MigrationStepOutcome::Unavailable(format!(
                 "migration backup temp file creation failed: {error}"
             ));
         }
@@ -2135,7 +2844,7 @@ fn migrate_notebook_v1_to_v2(
             Ok(target) => target,
             Err(error) => {
                 remove_file_if_present(&backups_dir, tmp_os);
-                return OpenOutcome::Unavailable(format!(
+                return MigrationStepOutcome::Unavailable(format!(
                     "migration backup source target failed: {error}"
                 ));
             }
@@ -2144,7 +2853,7 @@ fn migrate_notebook_v1_to_v2(
             Ok(target) => target,
             Err(error) => {
                 remove_file_if_present(&backups_dir, tmp_os);
-                return OpenOutcome::Unavailable(format!(
+                return MigrationStepOutcome::Unavailable(format!(
                     "migration backup dest target failed: {error}"
                 ));
             }
@@ -2165,24 +2874,26 @@ fn migrate_notebook_v1_to_v2(
         if let Err(error) = copy_result {
             remove_file_if_present(&backups_dir, tmp_os);
             if matches!(error, Error::Cancellation) || cancel.is_cancelled() {
-                return OpenOutcome::Cancelled;
+                return MigrationStepOutcome::Cancelled;
             }
-            return OpenOutcome::Unavailable(format!("migration backup copy failed: {error}"));
+            return MigrationStepOutcome::Unavailable(format!(
+                "migration backup copy failed: {error}"
+            ));
         }
 
         if cancel.is_cancelled() {
             remove_file_if_present(&backups_dir, tmp_os);
-            return OpenOutcome::Cancelled;
+            return MigrationStepOutcome::Cancelled;
         }
 
         if let Err(error) = validate_existing_readonly(
             &backups_dir,
-            MIGRATION_V2_TMP_NAME,
-            SCHEMA_VERSION_V1,
-            NOTEBOOK_V1_REQUIRED_TABLES,
+            step.tmp_name,
+            step.from_version,
+            step.from_required_tables,
         ) {
             remove_file_if_present(&backups_dir, tmp_os);
-            return OpenOutcome::Unavailable(format!(
+            return MigrationStepOutcome::Unavailable(format!(
                 "migration backup integrity check failed: {error}"
             ));
         }
@@ -2194,18 +2905,10 @@ fn migrate_notebook_v1_to_v2(
                     "injected migration backup rename failure",
                 ))))
             } else {
-                rename_identified_regular_file(
-                    &backups_dir,
-                    tmp_os,
-                    OsStr::new(MIGRATION_V2_BACKUP_NAME),
-                )
+                rename_identified_regular_file(&backups_dir, tmp_os, OsStr::new(step.backup_name))
             }
             #[cfg(not(test))]
-            rename_identified_regular_file(
-                &backups_dir,
-                tmp_os,
-                OsStr::new(MIGRATION_V2_BACKUP_NAME),
-            )
+            rename_identified_regular_file(&backups_dir, tmp_os, OsStr::new(step.backup_name))
         };
         match rename_result {
             Ok(AtomicFileOutcome::DurableCommit) => {}
@@ -2216,7 +2919,7 @@ fn migrate_notebook_v1_to_v2(
             }
             Err(error) => {
                 remove_file_if_present(&backups_dir, tmp_os);
-                return OpenOutcome::Unavailable(format!(
+                return MigrationStepOutcome::Unavailable(format!(
                     "migration backup rename failed: {error}"
                 ));
             }
@@ -2228,18 +2931,21 @@ fn migrate_notebook_v1_to_v2(
         cancel.cancel();
     }
     if cancel.is_cancelled() {
-        return OpenOutcome::Cancelled;
+        return MigrationStepOutcome::Cancelled;
     }
 
     let connection = match open_existing_and_validate(
-        &dir,
+        dir,
         NOTEBOOK_FILE_NAME,
-        SCHEMA_VERSION_V1,
-        NOTEBOOK_V1_REQUIRED_TABLES,
+        step.from_version,
+        step.from_required_tables,
     ) {
         Ok(connection) => connection,
         Err(error) => {
-            return OpenOutcome::Unavailable(format!("migration open v1 notebook failed: {error}"));
+            return MigrationStepOutcome::Unavailable(format!(
+                "migration open v{} notebook failed: {error}",
+                step.from_version
+            ));
         }
     };
 
@@ -2248,14 +2954,14 @@ fn migrate_notebook_v1_to_v2(
             let tx = connection
                 .unchecked_transaction()
                 .map_err(|error| Error::Conflict(format!("migration tx begin failed: {error}")))?;
-            tx.execute_batch(V2_ADDITIONS_SQL).map_err(|error| {
+            tx.execute_batch(step.additions_sql).map_err(|error| {
                 Error::Conflict(format!("migration schema batch failed: {error}"))
             })?;
             #[cfg(test)]
             if matches!(fault, Some(MigrationFault::FailMigrationSql)) {
                 return Err(Error::Conflict("injected migration SQL failure".into()));
             }
-            tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))
+            tx.execute_batch(&format!("PRAGMA user_version = {};", step.to_version))
                 .map_err(|error| {
                     Error::Conflict(format!("migration user_version update failed: {error}"))
                 })?;
@@ -2265,25 +2971,82 @@ fn migrate_notebook_v1_to_v2(
         });
 
     match migration_result {
-        Ok(()) => OpenOutcome::Opened(OpenNotebook {
+        Ok(()) => MigrationStepOutcome::Migrated(connection),
+        Err(Error::Cancellation) => MigrationStepOutcome::Cancelled,
+        Err(error) if cancel.is_cancelled() => {
+            let _ = error;
+            MigrationStepOutcome::Cancelled
+        }
+        Err(error) => MigrationStepOutcome::Unavailable(format!(
+            "migration v{}->v{} failed: {error}",
+            step.from_version, step.to_version
+        )),
+    }
+}
+
+fn migrate_notebook_from(
+    dir: AuthorizedDir,
+    start_version: i32,
+    cancel: &CancellationToken,
+    #[cfg(test)] mut fault: Option<TargetedMigrationFault>,
+) -> OpenOutcome<OpenNotebook> {
+    let steps: Vec<&MigrationStep> = MIGRATION_STEPS
+        .iter()
+        .filter(|step| step.from_version >= start_version)
+        .collect();
+    if steps.is_empty() {
+        return OpenOutcome::Damaged(format!(
+            "unsupported notebook schema version {start_version}"
+        ));
+    }
+
+    let mut final_connection: Option<BoundConnection<Connection>> = None;
+    for (idx, step) in steps.iter().enumerate() {
+        #[cfg(test)]
+        let step_fault = match fault {
+            Some(targeted)
+                if targeted.to_version.is_none()
+                    || targeted.to_version == Some(step.to_version) =>
+            {
+                fault = None;
+                Some(targeted.fault)
+            }
+            _ => None,
+        };
+
+        match run_migration_step(
+            &dir,
+            step,
+            cancel,
+            #[cfg(test)]
+            step_fault,
+        ) {
+            MigrationStepOutcome::Migrated(conn) => {
+                if idx + 1 == steps.len() {
+                    final_connection = Some(conn);
+                }
+            }
+            MigrationStepOutcome::Damaged(reason) => return OpenOutcome::Damaged(reason),
+            MigrationStepOutcome::Unavailable(reason) => return OpenOutcome::Unavailable(reason),
+            MigrationStepOutcome::Cancelled => return OpenOutcome::Cancelled,
+        }
+    }
+
+    match final_connection {
+        Some(connection) => OpenOutcome::Opened(OpenNotebook {
             connection,
             coach_dir: dir,
             last_backup_attempt_date: None,
             backups_inspect_error_logged: false,
         }),
-        Err(Error::Cancellation) => OpenOutcome::Cancelled,
-        Err(error) if cancel.is_cancelled() => {
-            let _ = error;
-            OpenOutcome::Cancelled
-        }
-        Err(error) => OpenOutcome::Unavailable(format!("migration v1->v2 failed: {error}")),
+        None => OpenOutcome::Unavailable("migration produced no open connection".into()),
     }
 }
 
 fn open_notebook_store(
     app_data: &AppDataDir,
     cancel: &CancellationToken,
-    #[cfg(test)] fault: Option<MigrationFault>,
+    #[cfg(test)] fault: Option<TargetedMigrationFault>,
 ) -> OpenOutcome<OpenNotebook> {
     if cancel.is_cancelled() {
         return OpenOutcome::Cancelled;
@@ -2316,10 +3079,11 @@ fn open_notebook_store(
                 "notebook schema version {found} is newer than supported {expected}"
             )),
             Err(OpenExistingError::WrongVersion {
-                found: SCHEMA_VERSION_V1,
+                found: found @ (SCHEMA_VERSION_V1 | SCHEMA_VERSION_V2),
                 ..
-            }) => migrate_notebook_v1_to_v2(
+            }) => migrate_notebook_from(
                 dir,
+                found,
                 cancel,
                 #[cfg(test)]
                 fault,
@@ -2428,6 +3192,18 @@ fn latest_backup_date_in(coach_dir: &AuthorizedDir, error_logged: &mut bool) -> 
 fn validate_backup_version(dir: &AuthorizedDir, file_name: &str) -> Result<i32, OpenExistingError> {
     match validate_existing_readonly(dir, file_name, SCHEMA_VERSION, NOTEBOOK_REQUIRED_TABLES) {
         Ok(()) => Ok(SCHEMA_VERSION),
+        Err(OpenExistingError::WrongVersion {
+            found: SCHEMA_VERSION_V2,
+            ..
+        }) => {
+            validate_existing_readonly(
+                dir,
+                file_name,
+                SCHEMA_VERSION_V2,
+                NOTEBOOK_V2_REQUIRED_TABLES,
+            )?;
+            Ok(SCHEMA_VERSION_V2)
+        }
         Err(OpenExistingError::WrongVersion {
             found: SCHEMA_VERSION_V1,
             ..
@@ -2824,8 +3600,8 @@ fn copy_backup_to_notebook(
             RecoveryInstallError::Storage(format!("restored notebook failed validation: {error}"))
         })?;
 
-    if restored_version == SCHEMA_VERSION_V1 {
-        // Leave unopened so the next request migrates it through G1's migration path.
+    if restored_version < SCHEMA_VERSION {
+        // Leave unopened so the next request migrates it through the schema migration path.
         return Ok(None);
     }
 
@@ -3248,10 +4024,7 @@ fn validate_title(title: &str) -> Result<String, NotebookError> {
 }
 
 fn validate_body(body: &str) -> Result<(), NotebookError> {
-    if body.len() > MAX_BODY_BYTES || body.contains('\0') {
-        return Err(NotebookError::InvalidInput);
-    }
-    Ok(())
+    validate_bounded_text(body, MAX_BODY_BYTES)
 }
 
 fn validate_optional_short(
@@ -4036,6 +4809,365 @@ pub(crate) async fn notebook_principle_counts(
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<PrincipleFocusCount>, NotebookError> {
     state.notebook.principle_counts(principle_ids).await
+}
+
+// ---------------------------------------------------------------------------
+// Training plan and materials helpers and commands (T1–T3)
+// ---------------------------------------------------------------------------
+
+// Used by session notes (phase 2) and reviews (phase 3); tested in phase 1 per T1/T8.
+#[allow(dead_code)]
+fn validate_calendar_date(raw: &str) -> Result<String, NotebookError> {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return Err(NotebookError::InvalidInput);
+    }
+    if !bytes
+        .iter()
+        .enumerate()
+        .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+    {
+        return Err(NotebookError::InvalidInput);
+    }
+    let year: i32 = raw[0..4].parse().map_err(|_| NotebookError::InvalidInput)?;
+    let month: u32 = raw[5..7].parse().map_err(|_| NotebookError::InvalidInput)?;
+    let day: u32 = raw[8..10]
+        .parse()
+        .map_err(|_| NotebookError::InvalidInput)?;
+    if !(MIN_CALENDAR_YEAR..=MAX_CALENDAR_YEAR).contains(&year) {
+        return Err(NotebookError::InvalidInput);
+    }
+    if NaiveDate::from_ymd_opt(year, month, day).is_none() {
+        return Err(NotebookError::InvalidInput);
+    }
+    Ok(raw.to_owned())
+}
+
+fn validate_bounded_text(value: &str, max_bytes: usize) -> Result<(), NotebookError> {
+    if value.len() > max_bytes || value.contains('\0') {
+        return Err(NotebookError::InvalidInput);
+    }
+    Ok(())
+}
+
+struct ValidatedTrainingArea {
+    id: Option<String>,
+    name: String,
+    weekly_target_minutes: Option<u32>,
+}
+
+struct ValidatedTrainingPlan {
+    goal: String,
+    note: String,
+    first_weekday: u8,
+    areas: Vec<ValidatedTrainingArea>,
+    weekly_questions: Vec<String>,
+    monthly_questions: Vec<String>,
+}
+
+fn validate_training_plan_input(
+    input: SaveTrainingPlanInput,
+) -> Result<ValidatedTrainingPlan, NotebookError> {
+    validate_bounded_text(&input.goal, MAX_PLAN_GOAL_BYTES)?;
+    validate_bounded_text(&input.note, MAX_PLAN_NOTE_BYTES)?;
+    if !(1..=7).contains(&input.first_weekday) {
+        return Err(NotebookError::InvalidInput);
+    }
+    if input.areas.len() > MAX_TRAINING_AREAS {
+        return Err(NotebookError::InvalidInput);
+    }
+
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_names = std::collections::HashSet::new();
+    let mut areas = Vec::with_capacity(input.areas.len());
+    for area in input.areas {
+        if let Some(id) = &area.id {
+            validate_id(id)?;
+            if !seen_ids.insert(id.clone()) {
+                return Err(NotebookError::InvalidInput);
+            }
+        }
+        let name = validate_required_short(&area.name, MAX_TRAINING_AREA_NAME_CHARS)?;
+        if !seen_names.insert(name.to_lowercase()) {
+            return Err(NotebookError::InvalidInput);
+        }
+        if let Some(target) = area.weekly_target_minutes {
+            if target > MAX_WEEKLY_TARGET_MINUTES {
+                return Err(NotebookError::InvalidInput);
+            }
+        }
+        areas.push(ValidatedTrainingArea {
+            id: area.id,
+            name,
+            weekly_target_minutes: area.weekly_target_minutes,
+        });
+    }
+
+    if input.weekly_questions.len() > MAX_REVIEW_QUESTIONS_PER_PERIOD
+        || input.monthly_questions.len() > MAX_REVIEW_QUESTIONS_PER_PERIOD
+    {
+        return Err(NotebookError::InvalidInput);
+    }
+    let mut weekly_questions = Vec::with_capacity(input.weekly_questions.len());
+    for q in &input.weekly_questions {
+        weekly_questions.push(validate_required_short(q, MAX_REVIEW_QUESTION_CHARS)?);
+    }
+    let mut monthly_questions = Vec::with_capacity(input.monthly_questions.len());
+    for q in &input.monthly_questions {
+        monthly_questions.push(validate_required_short(q, MAX_REVIEW_QUESTION_CHARS)?);
+    }
+
+    Ok(ValidatedTrainingPlan {
+        goal: input.goal,
+        note: input.note,
+        first_weekday: input.first_weekday,
+        areas,
+        weekly_questions,
+        monthly_questions,
+    })
+}
+
+struct ValidatedMaterialFields {
+    title: String,
+    kind: Option<String>,
+    area_id: Option<String>,
+    location: Option<String>,
+    note: String,
+}
+
+fn validate_material_fields(
+    title: &str,
+    kind: &Option<String>,
+    area_id: &Option<String>,
+    location: &Option<String>,
+    note: &str,
+) -> Result<ValidatedMaterialFields, NotebookError> {
+    let title = validate_required_short(title, MAX_MATERIAL_TITLE_CHARS)?;
+    let kind = validate_optional_short(kind, MAX_MATERIAL_KIND_CHARS)?;
+    let area_id = match area_id.as_deref() {
+        None | Some("") => None,
+        Some(raw) => {
+            validate_id(raw)?;
+            Some(raw.to_owned())
+        }
+    };
+    let location = validate_optional_short(location, MAX_MATERIAL_LOCATION_CHARS)?;
+    validate_bounded_text(note, MAX_MATERIAL_NOTE_BYTES)?;
+    Ok(ValidatedMaterialFields {
+        title,
+        kind,
+        area_id,
+        location,
+        note: note.to_owned(),
+    })
+}
+
+fn fetch_all_training_areas(
+    conn: &Connection,
+    cancel: &CancellationToken,
+) -> Result<Vec<TrainingArea>, StoreOpError<NotebookError>> {
+    let mut stmt = conn.prepare(
+        "SELECT Id, Name, WeeklyTargetMinutes, SortOrder \
+         FROM TrainingAreas \
+         ORDER BY SortOrder ASC, Id ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        let target: Option<i64> = row.get(2)?;
+        let sort_order: i64 = row.get(3)?;
+        Ok(TrainingArea {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            weekly_target_minutes: target.map(|v| v.max(0) as u32),
+            sort_order: sort_order.max(0) as u32,
+        })
+    })?;
+    let mut areas = Vec::new();
+    for row in rows {
+        if cancel.is_cancelled() {
+            return Err(StoreOpError::Cancelled);
+        }
+        areas.push(row?);
+    }
+    Ok(areas)
+}
+
+fn fetch_training_review_questions(
+    conn: &Connection,
+    period_kind: &str,
+    cancel: &CancellationToken,
+) -> Result<Vec<TrainingReviewQuestion>, StoreOpError<NotebookError>> {
+    let mut stmt = conn.prepare(
+        "SELECT Id, Text, SortOrder \
+         FROM TrainingReviewQuestions \
+         WHERE PeriodKind = ?1 \
+         ORDER BY SortOrder ASC, Id ASC",
+    )?;
+    let rows = stmt.query_map([period_kind], |row| {
+        let sort_order: i64 = row.get(2)?;
+        Ok(TrainingReviewQuestion {
+            id: row.get(0)?,
+            text: row.get(1)?,
+            sort_order: sort_order.max(0) as u32,
+        })
+    })?;
+    let mut questions = Vec::new();
+    for row in rows {
+        if cancel.is_cancelled() {
+            return Err(StoreOpError::Cancelled);
+        }
+        questions.push(row?);
+    }
+    Ok(questions)
+}
+
+fn fetch_training_plan(
+    conn: &Connection,
+    cancel: &CancellationToken,
+) -> Result<Option<TrainingPlan>, StoreOpError<NotebookError>> {
+    let plan_row: Option<(String, String, i64, i64, i64)> = conn
+        .query_row(
+            "SELECT Goal, Note, FirstWeekday, CreatedAt, UpdatedAt FROM TrainingPlan WHERE Id = 1",
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((goal, note, first_weekday, created_at, updated_at)) = plan_row else {
+        return Ok(None);
+    };
+    let areas = fetch_all_training_areas(conn, cancel)?;
+    let weekly_questions = fetch_training_review_questions(conn, "week", cancel)?;
+    let monthly_questions = fetch_training_review_questions(conn, "month", cancel)?;
+    Ok(Some(TrainingPlan {
+        goal,
+        note,
+        first_weekday: first_weekday.clamp(1, 7) as u8,
+        areas,
+        weekly_questions,
+        monthly_questions,
+        created_at: created_at as f64,
+        updated_at: updated_at as f64,
+    }))
+}
+
+fn ensure_training_area_exists(
+    conn: &Connection,
+    area_id: &str,
+) -> Result<(), StoreOpError<NotebookError>> {
+    let exists: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM TrainingAreas WHERE Id = ?1",
+        [area_id],
+        |row| row.get(0),
+    )?;
+    if exists == 0 {
+        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+    }
+    Ok(())
+}
+
+fn row_to_material(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingMaterial> {
+    let finished: i32 = row.get(6)?;
+    let created_at: i64 = row.get(7)?;
+    let updated_at: i64 = row.get(8)?;
+    Ok(TrainingMaterial {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        kind: row.get(2)?,
+        area_id: row.get(3)?,
+        location: row.get(4)?,
+        note: row.get(5)?,
+        finished: finished != 0,
+        created_at: created_at as f64,
+        updated_at: updated_at as f64,
+    })
+}
+
+fn fetch_material_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<TrainingMaterial>> {
+    conn.query_row(
+        "SELECT Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt \
+         FROM TrainingMaterials WHERE Id = ?1",
+        [id],
+        row_to_material,
+    )
+    .optional()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_get_training_plan(
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingPlanState, NotebookError> {
+    state.notebook.get_training_plan().await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_dismiss_training_setup(
+    state: tauri::State<'_, AppState>,
+) -> Result<(), NotebookError> {
+    state.notebook.dismiss_training_setup().await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_save_training_plan(
+    input: SaveTrainingPlanInput,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingPlan, NotebookError> {
+    state.notebook.save_training_plan(input).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_list_materials(
+    query: TrainingMaterialListQuery,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingMaterialListResult, NotebookError> {
+    state.notebook.list_materials(query).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_create_material(
+    input: CreateTrainingMaterialInput,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingMaterial, NotebookError> {
+    state.notebook.create_material(input).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_update_material(
+    input: UpdateTrainingMaterialInput,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingMaterial, NotebookError> {
+    state.notebook.update_material(input).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_set_material_finished(
+    id: String,
+    finished: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<TrainingMaterial, NotebookError> {
+    state.notebook.set_material_finished(id, finished).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_delete_material(
+    id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), NotebookError> {
+    state.notebook.delete_material(id).await
 }
 
 #[cfg(test)]
@@ -7169,5 +8301,992 @@ mod tests {
         assert_eq!(tally_after.categories[0].name, "Tactical miscalculation");
         assert_eq!(tally_after.category_totals, vec![2, 0]);
         assert_eq!(tally_after.rows[0].category_counts, vec![2, 0]);
+    }
+
+    // -----------------------------------------------------------------------
+    // Step 2c Phase 1 tests: v3 migration, calendar date, plan, areas, materials
+    // -----------------------------------------------------------------------
+
+    fn create_v2_notebook_with_entry_and_game_note(
+        dir: &tempfile::TempDir,
+        entry_title: &str,
+        analysis_key: &str,
+    ) -> std::path::PathBuf {
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(&notebook_v2_schema_sql()).unwrap();
+        conn.execute(
+            "INSERT INTO Entries ( \
+                Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
+                PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
+             ) VALUES ('p-v2', 'principle', ?1, 'Body v2', NULL, NULL, 0, 0, NULL, NULL, NULL, ?2, 1000, 1000)",
+            params![entry_title, entry_title.to_lowercase()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO GameNotes ( \
+                AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
+                StartFen, Orientation, MainlineSan, Conclusion, SearchText, CreatedAt, UpdatedAt \
+             ) VALUES (?1, 'Alice', 'Bob', '2026.11.20', '20261120', '1-0', 'Club', 2, \
+                'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'white', 'e4 e5', \
+                'Good endgame', 'alice bob good endgame', 2000, 2000)",
+            [analysis_key],
+        )
+        .unwrap();
+        db_path
+    }
+
+    #[tokio::test]
+    async fn v2_notebook_migrates_to_v3_with_backup_and_preserves_entries_and_game_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = format!("{:064x}", 99);
+        let db_path = create_v2_notebook_with_entry_and_game_note(&dir, "Keep v2 entry", &key);
+
+        let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
+        fs::create_dir_all(&backups_dir).unwrap();
+        let tmp_path = backups_dir.join(MIGRATION_V3_TMP_NAME);
+        fs::write(&tmp_path, b"stale v3 tmp").unwrap();
+
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let listed = store
+            .list_entries(default_query(NotebookEntryKind::Principle))
+            .await
+            .unwrap();
+        assert_eq!(listed.entries.len(), 1);
+        assert_eq!(listed.entries[0].title, "Keep v2 entry");
+        let note = store.get_game_note(key).await.unwrap().unwrap();
+        assert_eq!(note.conclusion, "Good endgame");
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+
+        let backup_path = backups_dir.join(MIGRATION_V3_BACKUP_NAME);
+        assert!(backup_path.exists());
+        assert!(!tmp_path.exists());
+        assert_eq!(read_user_version(&backup_path), SCHEMA_VERSION_V2);
+
+        // Existing migration backup is kept on a subsequent v2 open (never overwritten).
+        store.shutdown().await;
+        fs::write(&backup_path, b"sentinel-v3-keep").unwrap();
+        fs::remove_file(&db_path).unwrap();
+        create_v2_notebook_with_entry_and_game_note(&dir, "Second v2", &format!("{:064x}", 100));
+        let store2 = make_store(&dir, true, MAX_ENTRIES);
+        let listed2 = store2
+            .list_entries(default_query(NotebookEntryKind::Principle))
+            .await
+            .unwrap();
+        assert_eq!(listed2.entries[0].title, "Second v2");
+        assert_eq!(fs::read(&backup_path).unwrap(), b"sentinel-v3-keep");
+    }
+
+    #[tokio::test]
+    async fn v1_notebook_migrates_through_v2_to_v3_with_both_backups() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = create_v1_notebook_with_entry(&dir, "From v1 to v3");
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let listed = store
+            .list_entries(default_query(NotebookEntryKind::Principle))
+            .await
+            .unwrap();
+        assert_eq!(listed.entries.len(), 1);
+        assert_eq!(listed.entries[0].title, "From v1 to v3");
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+
+        let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
+        let v2_bak = backups_dir.join(MIGRATION_V2_BACKUP_NAME);
+        let v3_bak = backups_dir.join(MIGRATION_V3_BACKUP_NAME);
+        assert!(v2_bak.exists());
+        assert!(v3_bak.exists());
+        assert_eq!(read_user_version(&v2_bak), SCHEMA_VERSION_V1);
+        assert_eq!(read_user_version(&v3_bak), SCHEMA_VERSION_V2);
+    }
+
+    #[tokio::test]
+    async fn v2_to_v3_migration_faults_leave_v2_untouched_or_cancelled() {
+        for fault in [
+            MigrationFault::FailBackupCopy,
+            MigrationFault::FailBackupRename,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let db_path = create_v2_notebook_with_entry_and_game_note(
+                &dir,
+                "Keep v2",
+                &format!("{:064x}", 101),
+            );
+            let store = make_store(&dir, true, MAX_ENTRIES);
+            store.set_migration_fault(Some(fault));
+            assert_eq!(
+                store.get_training_plan().await,
+                Err(NotebookError::Unavailable)
+            );
+            assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V2);
+            let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
+            assert!(!backups_dir.join(MIGRATION_V3_BACKUP_NAME).exists());
+            assert!(!backups_dir.join(MIGRATION_V3_TMP_NAME).exists());
+        }
+
+        // SQL failure rolls back to v2 and keeps backup.
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let db_path = create_v2_notebook_with_entry_and_game_note(
+                &dir,
+                "Rollback v2",
+                &format!("{:064x}", 102),
+            );
+            let store = make_store(&dir, true, MAX_ENTRIES);
+            store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
+            assert_eq!(
+                store.get_training_plan().await,
+                Err(NotebookError::Unavailable)
+            );
+            assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V2);
+            assert!(dir
+                .path()
+                .join("coach")
+                .join(BACKUPS_DIR_NAME)
+                .join(MIGRATION_V3_BACKUP_NAME)
+                .exists());
+        }
+
+        // Cancel on v2->v3 leaves v2 untouched and next request migrates to v3.
+        for fault in [
+            MigrationFault::CancelBeforeBackup,
+            MigrationFault::CancelBeforeMigration,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let db_path = create_v2_notebook_with_entry_and_game_note(
+                &dir,
+                "Cancel v2",
+                &format!("{:064x}", 103),
+            );
+            let store = make_store(&dir, true, MAX_ENTRIES);
+            store.set_migration_fault(Some(fault));
+            assert_eq!(
+                store.get_training_plan().await,
+                Err(NotebookError::Cancelled)
+            );
+            assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V2);
+            let state = store.get_training_plan().await.unwrap();
+            assert!(state.plan.is_none());
+            assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        }
+
+        // Fault on step 2->3 during a 1->2->3 migration leaves the file at version 2.
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let db_path = create_v1_notebook_with_entry(&dir, "Chain v1->v2->v3 fail at v3");
+            let store = make_store(&dir, true, MAX_ENTRIES);
+            store.set_migration_fault_for_step(SCHEMA_VERSION, MigrationFault::FailMigrationSql);
+            assert_eq!(
+                store.get_training_plan().await,
+                Err(NotebookError::Unavailable)
+            );
+            assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V2);
+            let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
+            assert!(backups_dir.join(MIGRATION_V2_BACKUP_NAME).exists());
+            assert!(backups_dir.join(MIGRATION_V3_BACKUP_NAME).exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn corrupt_v2_file_stays_damaged_untouched_and_not_migrated() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            // Version 2 but missing required v2 tables -> damaged, untouched, not copied.
+            conn.execute_batch("PRAGMA user_version = 2; CREATE TABLE Entries(Id TEXT);")
+                .unwrap();
+        }
+        let original = fs::read(&db_path).unwrap();
+
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        assert_eq!(store.get_training_plan().await, Err(NotebookError::Damaged));
+        assert_eq!(fs::read(&db_path).unwrap(), original);
+        assert!(!coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V3_BACKUP_NAME)
+            .exists());
+    }
+
+    #[tokio::test]
+    async fn v2_daily_backup_can_be_restored_and_migrated_on_next_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        let backups_dir = coach_dir.join(BACKUPS_DIR_NAME);
+        fs::create_dir_all(&backups_dir).unwrap();
+
+        let backup_path = backups_dir.join("notebook-20261127.db3");
+        {
+            let conn = Connection::open(&backup_path).unwrap();
+            conn.execute_batch(&notebook_v2_schema_sql()).unwrap();
+            conn.execute(
+                "INSERT INTO Entries ( \
+                    Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
+                    PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
+                 ) VALUES ('p-v2-bak', 'principle', 'From v2 backup', '', NULL, NULL, 0, 0, NULL, NULL, NULL, 'from v2 backup', 1000, 1000)",
+                [],
+            )
+            .unwrap();
+        }
+
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        fs::write(&db_path, b"corrupt bytes").unwrap();
+
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        assert_eq!(store.get_training_plan().await, Err(NotebookError::Damaged));
+
+        let status = store.damaged_status().await.unwrap();
+        assert_eq!(status.restorable_backup_date.as_deref(), Some("2026-11-27"));
+
+        store.restore_backup().await.unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V2);
+
+        let listed = store
+            .list_entries(default_query(NotebookEntryKind::Principle))
+            .await
+            .unwrap();
+        assert_eq!(listed.entries.len(), 1);
+        assert_eq!(listed.entries[0].title, "From v2 backup");
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn validate_calendar_date_checks_real_dates_and_year_bounds() {
+        assert_eq!(validate_calendar_date("1970-01-01").unwrap(), "1970-01-01");
+        assert_eq!(validate_calendar_date("2024-02-29").unwrap(), "2024-02-29");
+        assert_eq!(validate_calendar_date("2199-12-31").unwrap(), "2199-12-31");
+        for bad in [
+            "",
+            "2026-2-01",
+            "2026/02/01",
+            "1969-12-31",
+            "2200-01-01",
+            "2026-02-29",
+            "2026-04-31",
+            "2026-00-10",
+            "2026-13-01",
+            "2026-01-00",
+            "2026-01-32",
+            "2026-01-01T00:00:00",
+        ] {
+            assert_eq!(
+                validate_calendar_date(bad),
+                Err(NotebookError::InvalidInput),
+                "expected {bad:?} to be rejected"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn training_plan_save_load_and_dismiss_setup() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let initial = store.get_training_plan().await.unwrap();
+        assert!(initial.plan.is_none());
+        assert!(!initial.setup_dismissed);
+
+        store.dismiss_training_setup().await.unwrap();
+        let dismissed = store.get_training_plan().await.unwrap();
+        assert!(dismissed.plan.is_none());
+        assert!(dismissed.setup_dismissed);
+
+        // Reopen on a new store instance and verify dismissal persisted.
+        store.shutdown().await;
+        let store2 = make_store(&dir, true, MAX_ENTRIES);
+        let reopened = store2.get_training_plan().await.unwrap();
+        assert!(reopened.plan.is_none());
+        assert!(reopened.setup_dismissed);
+
+        let saved = store2
+            .save_training_plan(SaveTrainingPlanInput {
+                goal: "Reach 1800 FIDE".into(),
+                note: "Rest on Sundays.".into(),
+                first_weekday: 7,
+                areas: vec![
+                    SaveTrainingAreaInput {
+                        id: None,
+                        name: "  Tactics  ".into(),
+                        weekly_target_minutes: Some(90),
+                    },
+                    SaveTrainingAreaInput {
+                        id: None,
+                        name: "Endgames".into(),
+                        weekly_target_minutes: None,
+                    },
+                ],
+                weekly_questions: vec!["What went well?".into()],
+                monthly_questions: vec!["What improved?".into(), "Focus next month?".into()],
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(saved.goal, "Reach 1800 FIDE");
+        assert_eq!(saved.note, "Rest on Sundays.");
+        assert_eq!(saved.first_weekday, 7);
+        assert_eq!(saved.areas.len(), 2);
+        assert_eq!(saved.areas[0].name, "Tactics");
+        assert_eq!(saved.areas[0].weekly_target_minutes, Some(90));
+        assert_eq!(saved.areas[1].name, "Endgames");
+        assert_eq!(saved.areas[1].weekly_target_minutes, None);
+        assert_eq!(saved.weekly_questions.len(), 1);
+        assert_eq!(saved.monthly_questions.len(), 2);
+
+        let loaded = store2.get_training_plan().await.unwrap().plan.unwrap();
+        assert_eq!(loaded, saved);
+    }
+
+    #[tokio::test]
+    async fn training_areas_rename_swap_duplicate_and_remove_clears_notes_and_materials() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let plan1 = store
+            .save_training_plan(SaveTrainingPlanInput {
+                goal: String::new(),
+                note: String::new(),
+                first_weekday: 1,
+                areas: vec![
+                    SaveTrainingAreaInput {
+                        id: None,
+                        name: "Tactics".into(),
+                        weekly_target_minutes: Some(60),
+                    },
+                    SaveTrainingAreaInput {
+                        id: None,
+                        name: "Endgames".into(),
+                        weekly_target_minutes: Some(45),
+                    },
+                ],
+                weekly_questions: vec![],
+                monthly_questions: vec![],
+            })
+            .await
+            .unwrap();
+        let tactics_id = plan1.areas[0].id.clone();
+        let endgames_id = plan1.areas[1].id.clone();
+
+        // Create a material and a session note linked to each area.
+        let mat_tactics = store
+            .create_material(CreateTrainingMaterialInput {
+                title: "Woodpecker".into(),
+                kind: Some("Book".into()),
+                area_id: Some(tactics_id.clone()),
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+        let mat_endgames = store
+            .create_material(CreateTrainingMaterialInput {
+                title: "100 Endgames".into(),
+                kind: Some("Book".into()),
+                area_id: Some(endgames_id.clone()),
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+
+        // Insert two session notes directly into TrainingSessionNotes (table created in phase 1).
+        let db_path = dir.path().join("coach").join(NOTEBOOK_FILE_NAME);
+        store.shutdown().await;
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute(
+                "INSERT INTO TrainingSessionNotes (Id, Date, Minutes, AreaId, MaterialId, Text, CreatedAt, UpdatedAt) \
+                 VALUES ('sn-1', '2026-11-28', 30, ?1, ?2, 'Puzzles', 1000, 1000)",
+                params![&tactics_id, &mat_tactics.id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO TrainingSessionNotes (Id, Date, Minutes, AreaId, MaterialId, Text, CreatedAt, UpdatedAt) \
+                 VALUES ('sn-2', '2026-11-28', 45, ?1, ?2, 'Rook endings', 1000, 1000)",
+                params![&endgames_id, &mat_endgames.id],
+            )
+            .unwrap();
+        }
+
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        // Duplicate name without regard to case is refused.
+        assert_eq!(
+            store
+                .save_training_plan(SaveTrainingPlanInput {
+                    goal: String::new(),
+                    note: String::new(),
+                    first_weekday: 1,
+                    areas: vec![
+                        SaveTrainingAreaInput {
+                            id: Some(tactics_id.clone()),
+                            name: "Tactics".into(),
+                            weekly_target_minutes: None,
+                        },
+                        SaveTrainingAreaInput {
+                            id: None,
+                            name: "tactics".into(),
+                            weekly_target_minutes: None,
+                        },
+                    ],
+                    weekly_questions: vec![],
+                    monthly_questions: vec![],
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Unknown area id is refused.
+        assert_eq!(
+            store
+                .save_training_plan(SaveTrainingPlanInput {
+                    goal: String::new(),
+                    note: String::new(),
+                    first_weekday: 1,
+                    areas: vec![SaveTrainingAreaInput {
+                        id: Some("does-not-exist".into()),
+                        name: "Ghost".into(),
+                        weekly_target_minutes: None,
+                    }],
+                    weekly_questions: vec![],
+                    monthly_questions: vec![],
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        // Rename tactics_id to the old temporary pattern of endgames_id to prove the two-phase
+        // placeholder lies outside the valid name domain and never collides.
+        let old_tmp_pattern = format!("__tmp_{endgames_id}");
+        let plan_with_pattern = store
+            .save_training_plan(SaveTrainingPlanInput {
+                goal: String::new(),
+                note: String::new(),
+                first_weekday: 1,
+                areas: vec![
+                    SaveTrainingAreaInput {
+                        id: Some(tactics_id.clone()),
+                        name: old_tmp_pattern.clone(),
+                        weekly_target_minutes: Some(60),
+                    },
+                    SaveTrainingAreaInput {
+                        id: Some(endgames_id.clone()),
+                        name: "Endgames".into(),
+                        weekly_target_minutes: Some(45),
+                    },
+                ],
+                weekly_questions: vec![],
+                monthly_questions: vec![],
+            })
+            .await
+            .unwrap();
+        assert_eq!(plan_with_pattern.areas[0].id, tactics_id);
+        assert_eq!(plan_with_pattern.areas[0].name, old_tmp_pattern);
+        assert_eq!(plan_with_pattern.areas[1].id, endgames_id);
+
+        // Rename tactics_id to "Calculation", add a new area named "Tactics" (its old name),
+        // and remove endgames_id in one transaction.
+        let plan2 = store
+            .save_training_plan(SaveTrainingPlanInput {
+                goal: String::new(),
+                note: String::new(),
+                first_weekday: 1,
+                areas: vec![
+                    SaveTrainingAreaInput {
+                        id: Some(tactics_id.clone()),
+                        name: "Calculation".into(),
+                        weekly_target_minutes: Some(90),
+                    },
+                    SaveTrainingAreaInput {
+                        id: None,
+                        name: "Tactics".into(),
+                        weekly_target_minutes: Some(30),
+                    },
+                ],
+                weekly_questions: vec![],
+                monthly_questions: vec![],
+            })
+            .await
+            .unwrap();
+        assert_eq!(plan2.areas.len(), 2);
+        assert_eq!(plan2.areas[0].id, tactics_id);
+        assert_eq!(plan2.areas[0].name, "Calculation");
+        assert_ne!(plan2.areas[1].id, tactics_id);
+        assert_eq!(plan2.areas[1].name, "Tactics");
+
+        // Material for kept area still points to tactics_id; removed area's material lost its area.
+        let mats = store
+            .list_materials(TrainingMaterialListQuery {
+                include_finished: true,
+                limit: 100,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        let m1 = mats
+            .materials
+            .iter()
+            .find(|m| m.id == mat_tactics.id)
+            .unwrap();
+        let m2 = mats
+            .materials
+            .iter()
+            .find(|m| m.id == mat_endgames.id)
+            .unwrap();
+        assert_eq!(m1.area_id.as_deref(), Some(tactics_id.as_str()));
+        assert_eq!(m2.area_id, None);
+
+        // Session note for kept area still points to tactics_id; removed area's session note lost its area.
+        store.shutdown().await;
+        let conn = Connection::open(&db_path).unwrap();
+        let sn1_area: Option<String> = conn
+            .query_row(
+                "SELECT AreaId FROM TrainingSessionNotes WHERE Id = 'sn-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let sn2_area: Option<String> = conn
+            .query_row(
+                "SELECT AreaId FROM TrainingSessionNotes WHERE Id = 'sn-2'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(sn1_area.as_deref(), Some(tactics_id.as_str()));
+        assert_eq!(sn2_area, None);
+    }
+
+    #[tokio::test]
+    async fn training_plan_bounds_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let base = || SaveTrainingPlanInput {
+            goal: String::new(),
+            note: String::new(),
+            first_weekday: 1,
+            areas: vec![],
+            weekly_questions: vec![],
+            monthly_questions: vec![],
+        };
+
+        let mut over_goal = base();
+        over_goal.goal = "a".repeat(MAX_PLAN_GOAL_BYTES + 1);
+        assert_eq!(
+            store.save_training_plan(over_goal).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let mut nul_goal = base();
+        nul_goal.goal = "ok\0bad".into();
+        assert_eq!(
+            store.save_training_plan(nul_goal).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let mut over_note = base();
+        over_note.note = "b".repeat(MAX_PLAN_NOTE_BYTES + 1);
+        assert_eq!(
+            store.save_training_plan(over_note).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        for bad_day in [0u8, 8u8] {
+            let mut bad = base();
+            bad.first_weekday = bad_day;
+            assert_eq!(
+                store.save_training_plan(bad).await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
+
+        let mut too_many_areas = base();
+        for i in 0..=MAX_TRAINING_AREAS {
+            too_many_areas.areas.push(SaveTrainingAreaInput {
+                id: None,
+                name: format!("Area {i}"),
+                weekly_target_minutes: None,
+            });
+        }
+        assert_eq!(
+            store.save_training_plan(too_many_areas).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let mut over_target = base();
+        over_target.areas.push(SaveTrainingAreaInput {
+            id: None,
+            name: "Tactics".into(),
+            weekly_target_minutes: Some(MAX_WEEKLY_TARGET_MINUTES + 1),
+        });
+        assert_eq!(
+            store.save_training_plan(over_target).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let mut long_area = base();
+        long_area.areas.push(SaveTrainingAreaInput {
+            id: None,
+            name: "x".repeat(MAX_TRAINING_AREA_NAME_CHARS + 1),
+            weekly_target_minutes: None,
+        });
+        assert_eq!(
+            store.save_training_plan(long_area).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let mut too_many_wq = base();
+        too_many_wq.weekly_questions = (0..=MAX_REVIEW_QUESTIONS_PER_PERIOD)
+            .map(|i| format!("Q{i}"))
+            .collect();
+        assert_eq!(
+            store.save_training_plan(too_many_wq).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let mut too_many_mq = base();
+        too_many_mq.monthly_questions = (0..=MAX_REVIEW_QUESTIONS_PER_PERIOD)
+            .map(|i| format!("M{i}"))
+            .collect();
+        assert_eq!(
+            store.save_training_plan(too_many_mq).await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let mut long_q = base();
+        long_q.weekly_questions = vec!["?".repeat(MAX_REVIEW_QUESTION_CHARS + 1)];
+        assert_eq!(
+            store.save_training_plan(long_q).await,
+            Err(NotebookError::InvalidInput)
+        );
+    }
+
+    #[tokio::test]
+    async fn training_materials_crud_finish_reopen_delete_clears_session_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let plan = store
+            .save_training_plan(SaveTrainingPlanInput {
+                goal: String::new(),
+                note: String::new(),
+                first_weekday: 1,
+                areas: vec![SaveTrainingAreaInput {
+                    id: None,
+                    name: "Openings".into(),
+                    weekly_target_minutes: None,
+                }],
+                weekly_questions: vec![],
+                monthly_questions: vec![],
+            })
+            .await
+            .unwrap();
+        let area_id = plan.areas[0].id.clone();
+
+        let created = store
+            .create_material(CreateTrainingMaterialInput {
+                title: "  Sicilian Najdorf  ".into(),
+                kind: Some("  Course  ".into()),
+                area_id: Some(area_id.clone()),
+                location: Some("https://example.com/najdorf".into()),
+                note: "Chapter 1–3".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(created.title, "Sicilian Najdorf");
+        assert_eq!(created.kind.as_deref(), Some("Course"));
+        assert_eq!(created.area_id.as_deref(), Some(area_id.as_str()));
+        assert_eq!(
+            created.location.as_deref(),
+            Some("https://example.com/najdorf")
+        );
+        assert!(!created.finished);
+
+        let updated = store
+            .update_material(UpdateTrainingMaterialInput {
+                id: created.id.clone(),
+                title: "Sicilian Najdorf 2nd ed".into(),
+                kind: Some("Book".into()),
+                area_id: None,
+                location: Some("Shelf 2".into()),
+                note: "Updated note".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(updated.title, "Sicilian Najdorf 2nd ed");
+        assert_eq!(updated.kind.as_deref(), Some("Book"));
+        assert_eq!(updated.area_id, None);
+        assert_eq!(updated.location.as_deref(), Some("Shelf 2"));
+
+        // Updating a missing material returns NotFound; unknown area_id returns InvalidInput
+        // and leaves the existing material unchanged.
+        assert_eq!(
+            store
+                .update_material(UpdateTrainingMaterialInput {
+                    id: "missing-material".into(),
+                    title: "Ghost".into(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                })
+                .await,
+            Err(NotebookError::NotFound)
+        );
+        assert_eq!(
+            store
+                .update_material(UpdateTrainingMaterialInput {
+                    id: created.id.clone(),
+                    title: "Should not save".into(),
+                    kind: None,
+                    area_id: Some("unknown-area".into()),
+                    location: None,
+                    note: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        let unchanged = store
+            .list_materials(TrainingMaterialListQuery {
+                include_finished: true,
+                limit: 100,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(unchanged.materials.len(), 1);
+        assert_eq!(unchanged.materials[0].title, "Sicilian Najdorf 2nd ed");
+
+        let finished = store
+            .set_material_finished(created.id.clone(), true)
+            .await
+            .unwrap();
+        assert!(finished.finished);
+
+        let active_only = store
+            .list_materials(TrainingMaterialListQuery {
+                include_finished: false,
+                limit: 100,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(active_only.total, 0);
+        assert_eq!(active_only.kinds, vec!["Book".to_string()]);
+        assert_eq!(active_only.areas.len(), 1);
+
+        let reopened = store
+            .set_material_finished(created.id.clone(), false)
+            .await
+            .unwrap();
+        assert!(!reopened.finished);
+
+        // Link a session note to this material, then delete the material and verify MaterialId is cleared.
+        let db_path = dir.path().join("coach").join(NOTEBOOK_FILE_NAME);
+        store.shutdown().await;
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute(
+                "INSERT INTO TrainingSessionNotes (Id, Date, Minutes, AreaId, MaterialId, Text, CreatedAt, UpdatedAt) \
+                 VALUES ('sn-mat', '2026-11-28', 25, NULL, ?1, 'Lines', 1000, 1000)",
+                [&created.id],
+            )
+            .unwrap();
+        }
+
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store.delete_material(created.id.clone()).await.unwrap();
+        assert_eq!(
+            store.delete_material(created.id.clone()).await,
+            Err(NotebookError::NotFound)
+        );
+        assert_eq!(
+            store.set_material_finished("missing-id".into(), true).await,
+            Err(NotebookError::NotFound)
+        );
+
+        store.shutdown().await;
+        let conn = Connection::open(&db_path).unwrap();
+        let mat_ref: Option<String> = conn
+            .query_row(
+                "SELECT MaterialId FROM TrainingSessionNotes WHERE Id = 'sn-mat'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(mat_ref, None);
+    }
+
+    #[tokio::test]
+    async fn training_materials_paging_order_bounds_and_full_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 3);
+
+        let m1 = store
+            .create_material(CreateTrainingMaterialInput {
+                title: "First".into(),
+                kind: Some("Book".into()),
+                area_id: None,
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+        let m2 = store
+            .create_material(CreateTrainingMaterialInput {
+                title: "Second".into(),
+                kind: Some("Course".into()),
+                area_id: None,
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+        let m3 = store
+            .create_material(CreateTrainingMaterialInput {
+                title: "Third".into(),
+                kind: Some("Book".into()),
+                area_id: None,
+                location: None,
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+
+        // Full limit (3 in test config) refused with Full.
+        assert_eq!(
+            store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "Fourth".into(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                })
+                .await,
+            Err(NotebookError::Full)
+        );
+
+        // Finish m2 -> unfinished (m3, m1 newest first) come before finished (m2).
+        store
+            .set_material_finished(m2.id.clone(), true)
+            .await
+            .unwrap();
+
+        let page1 = store
+            .list_materials(TrainingMaterialListQuery {
+                include_finished: true,
+                limit: 2,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(page1.total, 3);
+        assert_eq!(page1.materials.len(), 2);
+        assert_eq!(page1.materials[0].id, m3.id);
+        assert_eq!(page1.materials[1].id, m1.id);
+
+        let page2 = store
+            .list_materials(TrainingMaterialListQuery {
+                include_finished: true,
+                limit: 2,
+                offset: 2,
+            })
+            .await
+            .unwrap();
+        assert_eq!(page2.materials.len(), 1);
+        assert_eq!(page2.materials[0].id, m2.id);
+
+        // Bounds checks on list limit and material fields.
+        for bad_limit in [0, MAX_TRAINING_PAGE_LIMIT + 1] {
+            assert_eq!(
+                store
+                    .list_materials(TrainingMaterialListQuery {
+                        include_finished: false,
+                        limit: bad_limit,
+                        offset: 0,
+                    })
+                    .await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
+        assert_eq!(
+            store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "   ".into(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "t".repeat(MAX_MATERIAL_TITLE_CHARS + 1),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "Valid".into(),
+                    kind: Some("k".repeat(MAX_MATERIAL_KIND_CHARS + 1)),
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "Valid".into(),
+                    kind: None,
+                    area_id: None,
+                    location: Some("l".repeat(MAX_MATERIAL_LOCATION_CHARS + 1)),
+                    note: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "Valid".into(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: "n".repeat(MAX_MATERIAL_NOTE_BYTES + 1),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        // Unknown area_id refused (delete m3 first so Full doesn't mask InvalidInput).
+        store.delete_material(m3.id).await.unwrap();
+        assert_eq!(
+            store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "Valid".into(),
+                    kind: None,
+                    area_id: Some("missing-area".into()),
+                    location: None,
+                    note: String::new(),
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
     }
 }

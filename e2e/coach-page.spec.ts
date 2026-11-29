@@ -1460,3 +1460,203 @@ test("Coach Notebook Principles tab renders kept-in-N-of-M meter on focused prin
         stylePath: scrollbarFreeScreenshot,
     });
 });
+
+test("Coach Training setup builds an editable starting plan suggestion and shows Plan view across widths and themes", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    const savedPlan = {
+        goal: "Reach 1800 FIDE this season",
+        note: "Sunday is a rest day.",
+        firstWeekday: 1,
+        areas: [
+            {
+                id: "area-1",
+                name: "Playing and analyzing own games",
+                weeklyTargetMinutes: 90,
+                sortOrder: 0,
+            },
+            {
+                id: "area-2",
+                name: "Tactics and calculation",
+                weeklyTargetMinutes: 90,
+                sortOrder: 1,
+            },
+            { id: "area-3", name: "Openings", weeklyTargetMinutes: 60, sortOrder: 2 },
+            {
+                id: "area-4",
+                name: "Endgames and strategy",
+                weeklyTargetMinutes: 60,
+                sortOrder: 3,
+            },
+        ],
+        weeklyQuestions: [
+            { id: "wq-1", text: "What went well?", sortOrder: 0 },
+            { id: "wq-2", text: "What was hard?", sortOrder: 1 },
+            { id: "wq-3", text: "What changes next week?", sortOrder: 2 },
+        ],
+        monthlyQuestions: [
+            { id: "mq-1", text: "What improved this month?", sortOrder: 0 },
+            { id: "mq-2", text: "What did not improve?", sortOrder: 1 },
+            { id: "mq-3", text: "What is next month’s focus?", sortOrder: 2 },
+        ],
+        createdAt: 1700000001000,
+        updatedAt: 1700000001000,
+    };
+
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: false } },
+            notebook_save_training_plan: { result: savedPlan },
+        },
+    });
+
+    await page.goto("/coach?section=training");
+
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    await expect(page.getByTestId("training-setup-card")).toBeVisible();
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-training-setup.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Request a 5-hour starting plan suggestion, edit goal, and save.
+    await page.getByTestId("training-setup-suggest").click();
+    await expect(page.getByTestId("training-setup-hours-input")).toHaveValue("5");
+    await page.getByTestId("training-setup-build-suggestion").click();
+
+    await expect(page.getByTestId("training-plan-suggestion-banner")).toBeVisible();
+    await expect(page.getByTestId("training-plan-area-row")).toHaveCount(4);
+    await page.getByTestId("training-plan-goal-input").fill(savedPlan.goal);
+    await page.getByTestId("training-plan-save-button").click();
+
+    await expect(page.getByTestId("training-plan-card")).toBeVisible();
+    await expect(page.getByTestId("training-plan-area-item")).toHaveCount(4);
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-training-plan.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});
+
+test("Coach Training Materials view renders links and plain locations across widths and themes", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: {
+                result: { plan: null, setupDismissed: true },
+            },
+            notebook_list_materials: {
+                result: {
+                    materials: [
+                        {
+                            id: "mat-1",
+                            title: "Woodpecker Method",
+                            kind: "Book",
+                            areaId: "area-2",
+                            location: "Shelf 2, blue binder",
+                            note: "Cycle 1–3, 30 minutes per day.",
+                            finished: false,
+                            createdAt: 1700000001000,
+                            updatedAt: 1700000002000,
+                        },
+                        {
+                            id: "mat-2",
+                            title: "Rook Endgames Course",
+                            kind: "Course",
+                            areaId: "area-4",
+                            location: "https://example.com/rook-endgames",
+                            note: "Lucena and Philidor drills.",
+                            finished: false,
+                            createdAt: 1700000001000,
+                            updatedAt: 1700000001500,
+                        },
+                    ],
+                    total: 2,
+                    kinds: ["Book", "Course"],
+                    areas: [
+                        {
+                            id: "area-2",
+                            name: "Tactics and calculation",
+                            weeklyTargetMinutes: 90,
+                            sortOrder: 0,
+                        },
+                        {
+                            id: "area-4",
+                            name: "Endgames and strategy",
+                            weeklyTargetMinutes: 60,
+                            sortOrder: 1,
+                        },
+                    ],
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach?section=training&view=materials");
+
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    await expect(page.getByTestId("training-materials-list")).toBeVisible();
+    await expect(page.getByTestId("training-material-link")).toHaveAttribute(
+        "href",
+        "https://example.com/rook-endgames",
+    );
+    await expect(page.getByTestId("training-material-location-text")).toHaveText(
+        "Shelf 2, blue binder",
+    );
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-training-materials.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});

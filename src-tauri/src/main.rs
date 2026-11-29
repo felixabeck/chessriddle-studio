@@ -1911,7 +1911,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_delete_game_note,
             coach::notebook::notebook_list_game_notes,
             coach::notebook::notebook_mistake_tally,
-            coach::notebook::notebook_principle_counts
+            coach::notebook::notebook_principle_counts,
+            coach::notebook::notebook_get_training_plan,
+            coach::notebook::notebook_dismiss_training_setup,
+            coach::notebook::notebook_save_training_plan,
+            coach::notebook::notebook_list_materials,
+            coach::notebook::notebook_create_material,
+            coach::notebook::notebook_update_material,
+            coach::notebook::notebook_set_material_finished,
+            coach::notebook::notebook_delete_material
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -6595,6 +6603,38 @@ mod blocking_offload_scans {
             (
                 "notebook_principle_counts",
                 "counts kept/rated game notes per principle in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_get_training_plan",
+                "reads the training plan and setup dismissal in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_dismiss_training_setup",
+                "records training setup dismissal in NotebookMeta in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_save_training_plan",
+                "saves the training plan, areas and review questions in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_list_materials",
+                "lists paged training materials in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_create_material",
+                "creates a training material in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_update_material",
+                "updates a training material in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_set_material_finished",
+                "marks a training material finished or active in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_delete_material",
+                "deletes a training material and clears session-note links in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (

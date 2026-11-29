@@ -35,12 +35,17 @@ import {
   coachInsightsFiltersAtom,
   coachNotebookKindAtom,
   coachSectionAtom,
+  coachTrainingViewAtom,
 } from "./coachPageState";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   routeSearch: vi.fn(
-    (): { section?: "games" | "notebook"; kind?: "principle" | "lesson" | "note" } => ({}),
+    (): {
+      section?: "games" | "notebook" | "training";
+      kind?: "principle" | "lesson" | "note";
+      view?: "plan" | "materials";
+    } => ({}),
   ),
   showPageTab: vi.fn(),
   notificationsShow: vi.fn(),
@@ -50,6 +55,8 @@ const mocks = vi.hoisted(() => ({
   reviewCacheQueryReviewedWindow: vi.fn(),
   reviewCacheReportInvalid: vi.fn(),
   notebookListEntries: vi.fn(),
+  notebookGetTrainingPlan: vi.fn(),
+  notebookListMaterials: vi.fn(),
   getDbGame: vi.fn(),
   getGames: vi.fn(),
   openDatabaseGame: vi.fn(),
@@ -61,9 +68,16 @@ vi.mock("@tanstack/react-router", () => ({
 
 vi.mock("@/routes/coach", () => ({
   COACH_NOTEBOOK_KINDS: ["principle", "lesson", "note", "gameNote"] as const,
-  coachRouteSearch: (section: "games" | "notebook", kind?: "principle" | "lesson" | "note") => ({
+  COACH_TRAINING_VIEWS: ["plan", "materials"] as const,
+  DEFAULT_COACH_TRAINING_VIEW: "plan" as const,
+  coachRouteSearch: (
+    section: "games" | "notebook" | "training",
+    kind?: "principle" | "lesson" | "note",
+    view?: "plan" | "materials",
+  ) => ({
     section: section === "games" ? undefined : section,
     kind: section === "notebook" ? kind : undefined,
+    view: section === "training" ? view : undefined,
   }),
   Route: {
     useSearch: () => mocks.routeSearch(),
@@ -100,6 +114,8 @@ vi.mock("@/platform/tauri", () => ({
     reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
     reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
     notebookListEntries: mocks.notebookListEntries,
+    notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
+    notebookListMaterials: mocks.notebookListMaterials,
     getDbGame: mocks.getDbGame,
     getGames: mocks.getGames,
   },
@@ -1449,5 +1465,35 @@ describe("CoachPage states (O9)", () => {
     expect(
       host.querySelector('[data-testid="notebook-tab-note"]')?.getAttribute("aria-selected"),
     ).toBe("true");
+  });
+
+  test("mounts Training section and honors training view search parameter", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: null, setupDismissed: true });
+    mocks.notebookListMaterials.mockResolvedValue({
+      materials: [],
+      total: 0,
+      kinds: [],
+      areas: [],
+    });
+
+    const store = createTestStore();
+    store.set(coachTrainingViewAtom, "plan");
+    mocks.routeSearch.mockReturnValue({ section: "training", view: "materials" });
+
+    await renderCoach(store);
+
+    expect(host.querySelector('[data-testid="coach-training-section"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="training-materials-view"]')).not.toBeNull();
+    expect(store.get(coachTrainingViewAtom)).toBe("materials");
+
+    await act(async () => {
+      (host.querySelector('[data-testid="training-tab-plan"]') as HTMLButtonElement).click();
+    });
+    expect(store.get(coachTrainingViewAtom)).toBe("plan");
+    expect(mocks.navigate).toHaveBeenLastCalledWith({
+      to: "/coach",
+      search: { section: "training", kind: undefined, view: "plan" },
+      replace: true,
+    });
   });
 });
