@@ -219,7 +219,7 @@ pub(crate) mod tests {
             }
         }
 
-        fn rounds(&self) -> usize {
+        pub(crate) fn rounds(&self) -> usize {
             self.seen.lock().unwrap().len()
         }
 

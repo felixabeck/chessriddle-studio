@@ -19,6 +19,7 @@ pub(crate) mod error;
 pub(crate) mod grok;
 pub(crate) mod http;
 pub(crate) mod lines;
+pub(crate) mod model_call;
 pub(crate) mod model_loop;
 pub(crate) mod models;
 pub(crate) mod notebook;
@@ -3569,5 +3570,128 @@ mod tests {
             Err(CoachError::Cancelled),
             "after gate release, coach start_turn must proceed past the gate (not cancel)"
         );
+    }
+
+    /// The shared call outside a conversation frees the window's slot on every way it ends.
+    #[tokio::test]
+    async fn a_model_call_frees_its_slot_after_success_failure_and_cancel() {
+        use crate::coach::model_call::{run_model_call, CallPrompt, CallTarget};
+
+        let (coach, _directory) = test_coach(true);
+        let connection = local_connection(&coach, "http://127.0.0.1:9/v1", None).await;
+        let state = crate::AppState::default();
+        assert!(state.coach.set(coach).is_ok());
+        let slots_of: fn(&Coach) -> &Arc<TurnSlots<String, MAX_SCORESHEET_READS>> =
+            |coach| &coach.scoresheet_reads;
+        let running =
+            |state: &crate::AppState| the_coach(state).scoresheet_reads.0.lock().unwrap().len();
+        let target = || CallTarget {
+            connection: connection.clone(),
+            model: "m".into(),
+            effort: None,
+        };
+        let prompt = || CallPrompt {
+            system: "s",
+            user_text: "u".into(),
+            images: vec![],
+        };
+
+        let ticket = state.operations.prepare_read("main").unwrap();
+        let answer = run_model_call(
+            &state,
+            "main",
+            Some(ticket),
+            "test_call",
+            slots_of,
+            target(),
+            prompt(),
+            |_rounds, messages| {
+                Box::pin(async move {
+                    assert_eq!(messages, vec![Message::User("u".into())]);
+                    Ok(1)
+                })
+            },
+        )
+        .await;
+        assert_eq!(answer, Ok(1));
+        assert_eq!(running(&state), 0);
+
+        let ticket = state.operations.prepare_read("main").unwrap();
+        let failed: Result<u8, _> = run_model_call(
+            &state,
+            "main",
+            Some(ticket),
+            "test_call",
+            slots_of,
+            target(),
+            prompt(),
+            |_rounds, _messages| Box::pin(async { Err(CoachError::RateLimited) }),
+        )
+        .await;
+        assert_eq!(failed, Err(CoachError::RateLimited));
+        assert_eq!(running(&state), 0);
+
+        // A running call holds the window's slot: a second call in that window is Busy.
+        let ticket = state.operations.prepare_read("main").unwrap();
+        let cancel_ticket = ticket.clone();
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let call = run_model_call(
+            &state,
+            "main",
+            Some(ticket),
+            "test_call",
+            slots_of,
+            target(),
+            prompt(),
+            move |rounds, messages| {
+                Box::pin(async move {
+                    let _ = started_tx.send(());
+                    rounds.cancellation.cancelled().await;
+                    // A round asked after the cancel never reaches the provider.
+                    crate::coach::model_call::ask_round(&rounds, &messages)
+                        .await
+                        .map(|_| 0u8)
+                })
+            },
+        );
+        let cancel = async {
+            let _ = started_rx.await;
+            assert_eq!(running(&state), 1);
+            let second = state.operations.prepare_read("main").unwrap();
+            let busy: Result<u8, _> = run_model_call(
+                &state,
+                "main",
+                Some(second),
+                "test_call",
+                slots_of,
+                target(),
+                prompt(),
+                |_rounds, _messages| Box::pin(async { Ok(9) }),
+            )
+            .await;
+            assert_eq!(busy, Err(CoachError::Busy));
+            state
+                .operations
+                .cancel_read(&cancel_ticket, "main")
+                .unwrap();
+        };
+        let (cancelled, ()) = tokio::join!(call, cancel);
+        assert_eq!(cancelled, Err(CoachError::Cancelled));
+        assert_eq!(running(&state), 0);
+
+        // A missing ticket is refused before the slot is taken.
+        let missing: Result<u8, _> = run_model_call(
+            &state,
+            "main",
+            Some("  ".into()),
+            "test_call",
+            slots_of,
+            target(),
+            prompt(),
+            |_rounds, _messages| Box::pin(async { Ok(1) }),
+        )
+        .await;
+        assert_eq!(missing, Err(CoachError::InvalidInput));
+        assert_eq!(running(&state), 0);
     }
 }

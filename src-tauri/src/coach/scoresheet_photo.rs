@@ -42,7 +42,13 @@ pub(crate) const MAX_SCORESHEET_PHOTOS: usize = 4;
 pub(crate) const MAX_INPUT_FILE_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) const MAX_DECODE_DIMENSION: u32 = 12_000;
 pub(crate) const MAX_DECODE_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
+/// Long edge of a scoresheet photo or PDF page.
 pub(crate) const MAX_LONG_EDGE: u32 = 2_048;
+// Temporary: the position reading of the next commit is the first caller.
+#[allow(dead_code)]
+/// Long edge of one picture read by the model outside a scoresheet: a board picture in the
+/// lesson dialog, and the document pictures of plan 5c.
+pub(crate) const MAX_PICTURE_LONG_EDGE: u32 = 1_024;
 pub(crate) const MAX_OUTPUT_JPEG_BYTES: usize = 1_536 * 1024;
 const JPEG_QUALITY_PRIMARY: u8 = 85;
 const JPEG_QUALITY_FALLBACK: u8 = 70;
@@ -192,16 +198,18 @@ pub(crate) fn encode_jpeg_data_url(jpeg: &[u8]) -> String {
     data_url
 }
 
+/// Scales down to at most `long_edge` px on the long edge and re-encodes as bounded JPEG.
 fn encode_processed_image(
     mut image: DynamicImage,
+    long_edge: u32,
     max_output_bytes: usize,
 ) -> Result<ScoresheetPhoto, CoachError> {
     let (width, height) = (image.width(), image.height());
     if width == 0 || height == 0 {
         return Err(CoachError::PhotoUnreadable);
     }
-    if width > MAX_LONG_EDGE || height > MAX_LONG_EDGE {
-        image = image.resize(MAX_LONG_EDGE, MAX_LONG_EDGE, FilterType::Lanczos3);
+    if width > long_edge || height > long_edge {
+        image = image.resize(long_edge, long_edge, FilterType::Lanczos3);
     }
     let rgb = flatten_to_rgb8(image);
     let jpeg = encode_rgb_jpeg_bounded(&rgb, max_output_bytes)?;
@@ -213,6 +221,14 @@ fn encode_processed_image(
 /// Decodes JPEG/PNG/WebP bytes (by magic bytes, never extension), applies EXIF orientation,
 /// scales down to at most 2,048 px on the long edge, and re-encodes as metadata-free JPEG.
 pub(crate) fn process_image_bytes(bytes: &[u8]) -> Result<ScoresheetPhoto, CoachError> {
+    process_image_bytes_within(bytes, MAX_LONG_EDGE)
+}
+
+/// [`process_image_bytes`] with the long edge given.
+pub(crate) fn process_image_bytes_within(
+    bytes: &[u8],
+    long_edge: u32,
+) -> Result<ScoresheetPhoto, CoachError> {
     if bytes.is_empty() || bytes.len() > MAX_INPUT_FILE_BYTES {
         return Err(CoachError::PhotoUnreadable);
     }
@@ -233,7 +249,7 @@ pub(crate) fn process_image_bytes(bytes: &[u8]) -> Result<ScoresheetPhoto, Coach
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut image = DynamicImage::from_decoder(decoder).map_err(|_| CoachError::PhotoUnreadable)?;
     image.apply_orientation(orientation);
-    encode_processed_image(image, MAX_OUTPUT_JPEG_BYTES)
+    encode_processed_image(image, long_edge, MAX_OUTPUT_JPEG_BYTES)
 }
 
 /// Processes raw RGBA pixels from the native clipboard through the same scaling and JPEG encoder.
@@ -241,6 +257,16 @@ pub(crate) fn process_rgba_image(
     width: usize,
     height: usize,
     bytes: &[u8],
+) -> Result<ScoresheetPhoto, CoachError> {
+    process_rgba_image_within(width, height, bytes, MAX_LONG_EDGE)
+}
+
+/// [`process_rgba_image`] with the long edge given.
+pub(crate) fn process_rgba_image_within(
+    width: usize,
+    height: usize,
+    bytes: &[u8],
+    long_edge: u32,
 ) -> Result<ScoresheetPhoto, CoachError> {
     if width == 0
         || height == 0
@@ -258,7 +284,11 @@ pub(crate) fn process_rgba_image(
     }
     let rgba = RgbaImage::from_raw(width as u32, height as u32, bytes.to_vec())
         .ok_or(CoachError::PhotoUnreadable)?;
-    encode_processed_image(DynamicImage::ImageRgba8(rgba), MAX_OUTPUT_JPEG_BYTES)
+    encode_processed_image(
+        DynamicImage::ImageRgba8(rgba),
+        long_edge,
+        MAX_OUTPUT_JPEG_BYTES,
+    )
 }
 
 fn grant_image_path(
@@ -809,16 +839,58 @@ pub(super) mod tests {
         assert!(q70_len < q85_len, "q70 ({q70_len}) < q85 ({q85_len})");
 
         // Cap between q70 and q85 succeeds via fallback.
-        let photo = encode_processed_image(DynamicImage::ImageRgb8(noisy.clone()), q70_len)
-            .expect("q70 fallback succeeds");
+        let photo = encode_processed_image(
+            DynamicImage::ImageRgb8(noisy.clone()),
+            MAX_LONG_EDGE,
+            q70_len,
+        )
+        .expect("q70 fallback succeeds");
         let (bytes, _) = decode_data_url(&photo);
         assert!(bytes.len() <= q70_len);
 
         // Cap below q70 fails with PhotoUnreadable.
         assert_eq!(
-            encode_processed_image(DynamicImage::ImageRgb8(noisy), q70_len - 1),
+            encode_processed_image(DynamicImage::ImageRgb8(noisy), MAX_LONG_EDGE, q70_len - 1),
             Err(CoachError::PhotoUnreadable)
         );
+    }
+
+    #[test]
+    fn the_long_edge_is_given_by_the_caller_on_the_file_and_the_clipboard_path() {
+        let (width, height) = (3_000u32, 1_500u32);
+        let jpeg = make_rgb_jpeg(width, height, [40, 120, 200]);
+        let rgba = vec![90u8; (width * height * 4) as usize];
+        let long_edge = |photo: &ScoresheetPhoto| {
+            let (_, image) = decode_data_url(photo);
+            image.width().max(image.height())
+        };
+
+        // A picture for the model outside a scoresheet comes out at 1,024 px from both paths.
+        let file = process_image_bytes_within(&jpeg, MAX_PICTURE_LONG_EDGE).expect("file picture");
+        assert_eq!(long_edge(&file), MAX_PICTURE_LONG_EDGE);
+        let clipboard = process_rgba_image_within(
+            width as usize,
+            height as usize,
+            &rgba,
+            MAX_PICTURE_LONG_EDGE,
+        )
+        .expect("clipboard picture");
+        assert_eq!(long_edge(&clipboard), MAX_PICTURE_LONG_EDGE);
+        assert_eq!(decode_data_url(&clipboard).1.dimensions(), (1_024, 512));
+
+        // The scoresheet paths stay at 2,048 px: a literal, so the bound cannot move with the
+        // constant unnoticed.
+        assert_eq!(long_edge(&process_image_bytes(&jpeg).unwrap()), 2_048);
+        assert_eq!(
+            long_edge(&process_rgba_image(width as usize, height as usize, &rgba).unwrap()),
+            2_048
+        );
+
+        // A small picture is never scaled up.
+        let small =
+            process_image_bytes_within(&make_rgb_jpeg(300, 200, [1, 2, 3]), MAX_PICTURE_LONG_EDGE)
+                .unwrap();
+        assert_eq!(decode_data_url(&small).1.dimensions(), (300, 200));
     }
 
     #[test]

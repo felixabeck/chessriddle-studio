@@ -3,21 +3,24 @@
 //! correction rounds on illegal moves, and returns the legal prefix plus any remaining sheet
 //! tokens.
 
-use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use shakmaty::{san::SanPlus, CastlingMode, Chess, Position};
 use specta::Type;
-use tokio_util::sync::CancellationToken;
+
+#[cfg(test)]
+use {
+    super::{backend::ModelBackend, model_call::run_call_under_deadline},
+    std::time::Duration,
+    tokio_util::sync::CancellationToken,
+};
 
 use super::{
-    backend::{Message, ModelBackend},
-    coach,
-    driver::TURN_DEADLINE,
-    effort_is_plain,
+    backend::Message,
+    coach, effort_is_plain,
     error::CoachError,
     lines::{normalize_move_token, position_fen, resolve_move_token, MAX_MOVE_TOKEN_CHARS},
+    model_call::{ask_round, extract_first_json_object, run_model_call, CallPrompt, CallTarget},
     model_loop::ModelRounds,
     plain,
     scoresheet_photo::{MAX_OUTPUT_JPEG_BYTES, MAX_SCORESHEET_PHOTOS},
@@ -216,39 +219,6 @@ struct SheetCell {
     token: String,
     unsure: bool,
     clock: Option<u32>,
-}
-
-/// Extracts the first balanced JSON object `{ ... }` from `text`, tolerating surrounding prose or
-/// markdown code fences.
-fn extract_first_json_object(text: &str) -> Option<&str> {
-    let start = text.find('{')?;
-    let mut depth = 0usize;
-    let mut in_string = false;
-    let mut escaped = false;
-    for (offset, ch) in text[start..].char_indices() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match ch {
-            '"' => in_string = true,
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(&text[start..=start + offset]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 fn clean_header_value(raw: &str) -> String {
@@ -753,19 +723,9 @@ fn correction_prompt(failed_ply: usize, failed_token: &str, position: &Chess) ->
     )
 }
 
-async fn ask_round(rounds: &ModelRounds<'_>, messages: &[Message]) -> Result<String, CoachError> {
-    if rounds.cancellation.is_cancelled() {
-        return Err(CoachError::Cancelled);
-    }
-    let round = rounds
-        .ask(messages, &mut |_| {})
-        .await
-        .map_err(|failure| failure.error)?;
-    Ok(round.text)
-}
-
-/// Core reading loop, independent of Tauri state so unit tests can drive it directly with
-/// `ScriptedBackend` and custom deadlines.
+/// The scoresheet read without Tauri state, as its tests drive it with `ScriptedBackend` and their
+/// own deadlines. The command reaches the same prompt and body through `run_model_call`.
+#[cfg(test)]
 async fn run_scoresheet_read(
     backend: &dyn ModelBackend,
     model: &str,
@@ -774,51 +734,42 @@ async fn run_scoresheet_read(
     cancellation: &CancellationToken,
     deadline: Duration,
 ) -> Result<ScoresheetGame, CoachError> {
-    match tokio::time::timeout(
+    let photo_count = photos.len();
+    run_call_under_deadline(
+        backend,
+        model,
+        effort,
+        scoresheet_prompt(photos),
+        cancellation,
         deadline,
-        run_scoresheet_rounds(backend, model, effort, photos, cancellation),
+        move |rounds, messages| {
+            Box::pin(async move { run_scoresheet_rounds(&rounds, messages, photo_count).await })
+        },
     )
     .await
-    {
-        Ok(result) => result,
-        Err(_) => {
-            if cancellation.is_cancelled() {
-                Err(CoachError::Cancelled)
-            } else {
-                Err(CoachError::LimitExceeded)
-            }
-        }
+}
+
+/// The scoresheet read's first message: the instruction with every photo.
+fn scoresheet_prompt(photos: Vec<String>) -> CallPrompt {
+    CallPrompt {
+        system: SYSTEM_PROMPT,
+        user_text: INITIAL_USER_PROMPT.into(),
+        images: photos,
     }
 }
 
 async fn run_scoresheet_rounds(
-    backend: &dyn ModelBackend,
-    model: &str,
-    effort: Option<&str>,
-    photos: Vec<String>,
-    cancellation: &CancellationToken,
+    rounds: &ModelRounds<'_>,
+    mut messages: Vec<Message>,
+    photo_count: usize,
 ) -> Result<ScoresheetGame, CoachError> {
-    let rounds = ModelRounds {
-        backend,
-        model,
-        effort,
-        system: SYSTEM_PROMPT,
-        tools: &[],
-        namespace: super::backend::CHESS_TOOL_NAMESPACE,
-        cancellation,
-    };
-    let photo_count = photos.len();
-    let mut messages = vec![Message::UserWithImages {
-        text: INITIAL_USER_PROMPT.into(),
-        images: photos,
-    }];
     let mut rounds_used = 0usize;
 
     // Initial reading (retrying malformed/out-of-bound replies within the 4-round budget). Only this
     // reply's layout is used; correction replies never change it.
     let (headers, mut cells, layout) = loop {
         rounds_used += 1;
-        let reply_text = ask_round(&rounds, &messages).await?;
+        let reply_text = ask_round(rounds, &messages).await?;
         messages.push(Message::Assistant {
             text: reply_text.clone(),
             tool_calls: Vec::new(),
@@ -908,7 +859,7 @@ async fn run_scoresheet_rounds(
         rounds_used += 1;
 
         // A provider, transport or deadline failure in any round fails the whole read.
-        let reply_text = ask_round(&rounds, &messages).await?;
+        let reply_text = ask_round(rounds, &messages).await?;
         messages.push(Message::Assistant {
             text: reply_text.clone(),
             tool_calls: Vec::new(),
@@ -976,10 +927,15 @@ pub(crate) async fn read_scoresheet(
     state: &crate::AppState,
     window: &str,
 ) -> Result<ScoresheetGame, CoachError> {
-    let coach = coach(state)?;
-    let ticket = ticket
-        .filter(|value| !value.trim().is_empty())
-        .ok_or(CoachError::InvalidInput)?;
+    // Checked here as well as in `run_model_call`, so a Coach that is off or a missing ticket
+    // still answers before a bad input does, in the order this command always had.
+    coach(state)?;
+    if ticket
+        .as_deref()
+        .is_none_or(|value| value.trim().is_empty())
+    {
+        return Err(CoachError::InvalidInput);
+    }
     read.validate()?;
     let ScoresheetReadInput {
         connection,
@@ -987,36 +943,26 @@ pub(crate) async fn read_scoresheet(
         effort,
         photos,
     } = read;
-
-    let slot = coach.scoresheet_reads.take_key(window.to_owned())?;
-    let operation = state
-        .operations
-        .claim_read(&ticket, window, "scoresheet_read")
-        .map_err(|error| match error {
-            crate::error::Error::Cancellation => CoachError::Cancelled,
-            _ => CoachError::InvalidInput,
-        })?;
-    let backend = coach.backend(connection).await?;
-    let cancellation = operation.token();
-
-    let workflow = async move {
-        let _slot = slot;
-        Ok(run_scoresheet_read(
-            backend.as_ref(),
-            &model,
-            effort.as_deref(),
-            photos,
-            &cancellation,
-            TURN_DEADLINE,
-        )
-        .await)
-    };
-    crate::infra::operations::run_native_operation(operation, "scoresheet_read", workflow)
-        .await
-        .map_err(|error| match error {
-            crate::error::Error::Cancellation => CoachError::Cancelled,
-            _ => CoachError::ProviderFailure,
-        })?
+    let photo_count = photos.len();
+    run_model_call(
+        state,
+        window,
+        ticket,
+        "scoresheet_read",
+        |coach| &coach.scoresheet_reads,
+        CallTarget {
+            connection,
+            model,
+            effort,
+        },
+        scoresheet_prompt(photos),
+        // The scoresheet's own rounds: up to four in two stages, with a partial game when the
+        // corrections run out.
+        move |rounds, messages| {
+            Box::pin(async move { run_scoresheet_rounds(&rounds, messages, photo_count).await })
+        },
+    )
+    .await
 }
 
 #[cfg(test)]

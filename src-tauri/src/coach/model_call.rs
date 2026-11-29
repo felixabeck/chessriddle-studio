@@ -1,0 +1,492 @@
+//! One model call outside a conversation, shared by the scoresheet read, the reading of a position
+//! from a picture and the later readings of notes (plan 5a, I3).
+//!
+//! [`run_model_call`] owns, in this order: the Coach check; the read ticket (missing or blank is
+//! `InvalidInput`); the window's place in the caller's slot pool (`Busy` when taken); the read
+//! reservation under the caller's command name; the backend of the connection; and the run under
+//! `run_native_operation` and the deadline (`LimitExceeded`, or `Cancelled` when the call was
+//! cancelled). The slot is a guard, so it is free again on every way the call ends.
+//!
+//! The first message is plain text without pictures and text with pictures otherwise, so a
+//! text-only call never sends a list of content parts. Every round runs without tools; a round
+//! that fails ends the call with that round's code, never retried as a malformed reply.
+//!
+//! [`ask_until_parsed`] is the one bounded loop "ask until the reply parses" for callers whose
+//! reply is a single JSON object.
+
+use std::{sync::Arc, time::Duration};
+
+use futures_util::future::BoxFuture;
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    backend::{Message, ModelBackend, CHESS_TOOL_NAMESPACE},
+    coach,
+    driver::TURN_DEADLINE,
+    error::CoachError,
+    model_loop::ModelRounds,
+    Coach, TurnSlots,
+};
+use crate::credentials::CoachConnectionHandle;
+
+/// Which connection and model a call goes to.
+pub(crate) struct CallTarget {
+    pub connection: CoachConnectionHandle,
+    pub model: String,
+    /// `None` sends no effort level: the provider's default applies.
+    pub effort: Option<String>,
+}
+
+/// What the model is told first: the system text, the first user text and its pictures (validated
+/// JPEG data URLs; none for a text-only call).
+pub(crate) struct CallPrompt {
+    pub system: &'static str,
+    pub user_text: String,
+    pub images: Vec<String>,
+}
+
+/// The first message of a call: plain text without pictures, text with pictures otherwise.
+pub(crate) fn first_message(text: String, images: Vec<String>) -> Message {
+    if images.is_empty() {
+        Message::User(text)
+    } else {
+        Message::UserWithImages { text, images }
+    }
+}
+
+/// Runs `body` with the first message under `deadline`, independent of Tauri state so tests drive
+/// it with a scripted backend. `body` drives the rounds: it receives the round settings and the
+/// conversation so far (the first message) and answers the call's result. The deadline answers
+/// `LimitExceeded`, or `Cancelled` when the call was cancelled meanwhile.
+pub(crate) async fn run_call_under_deadline<'a, T, B>(
+    backend: &'a dyn ModelBackend,
+    model: &'a str,
+    effort: Option<&'a str>,
+    prompt: CallPrompt,
+    cancellation: &'a CancellationToken,
+    deadline: Duration,
+    body: B,
+) -> Result<T, CoachError>
+where
+    B: FnOnce(ModelRounds<'a>, Vec<Message>) -> BoxFuture<'a, Result<T, CoachError>>,
+{
+    let rounds = ModelRounds {
+        backend,
+        model,
+        effort,
+        system: prompt.system,
+        tools: &[],
+        namespace: CHESS_TOOL_NAMESPACE,
+        cancellation,
+    };
+    let messages = vec![first_message(prompt.user_text, prompt.images)];
+    match tokio::time::timeout(deadline, body(rounds, messages)).await {
+        Ok(result) => result,
+        Err(_) => {
+            if cancellation.is_cancelled() {
+                Err(CoachError::Cancelled)
+            } else {
+                Err(CoachError::LimitExceeded)
+            }
+        }
+    }
+}
+
+/// One round with `messages`: its text, or the code of the failure that ends the call.
+pub(crate) async fn ask_round(
+    rounds: &ModelRounds<'_>,
+    messages: &[Message],
+) -> Result<String, CoachError> {
+    if rounds.cancellation.is_cancelled() {
+        return Err(CoachError::Cancelled);
+    }
+    let round = rounds
+        .ask(messages, &mut |_| {})
+        .await
+        .map_err(|failure| failure.error)?;
+    Ok(round.text)
+}
+
+/// Runs one model call outside a conversation for the calling window (see the module comment).
+/// `slots` names the caller's pool in the Coach; `command` is the read reservation's label.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_model_call<const MAX: usize, T, B>(
+    state: &crate::AppState,
+    window: &str,
+    ticket: Option<String>,
+    command: &'static str,
+    slots: fn(&Coach) -> &Arc<TurnSlots<String, MAX>>,
+    target: CallTarget,
+    prompt: CallPrompt,
+    body: B,
+) -> Result<T, CoachError>
+where
+    T: Send + 'static,
+    B: for<'a> FnOnce(ModelRounds<'a>, Vec<Message>) -> BoxFuture<'a, Result<T, CoachError>>
+        + Send
+        + 'static,
+{
+    let coach = coach(state)?;
+    let ticket = ticket
+        .filter(|value| !value.trim().is_empty())
+        .ok_or(CoachError::InvalidInput)?;
+    let slot = slots(coach).take_key(window.to_owned())?;
+    let operation = state
+        .operations
+        .claim_read(&ticket, window, command)
+        .map_err(|error| match error {
+            crate::error::Error::Cancellation => CoachError::Cancelled,
+            _ => CoachError::InvalidInput,
+        })?;
+    let backend = coach.backend(target.connection).await?;
+    let cancellation = operation.token();
+    let CallTarget { model, effort, .. } = target;
+
+    let workflow = async move {
+        let _slot = slot;
+        Ok(run_call_under_deadline(
+            backend.as_ref(),
+            &model,
+            effort.as_deref(),
+            prompt,
+            &cancellation,
+            TURN_DEADLINE,
+            body,
+        )
+        .await)
+    };
+    crate::infra::operations::run_native_operation(operation, command, workflow)
+        .await
+        .map_err(|error| match error {
+            crate::error::Error::Cancellation => CoachError::Cancelled,
+            _ => CoachError::ProviderFailure,
+        })?
+}
+
+/// Extracts the first balanced JSON object `{ ... }` from `text`, tolerating surrounding prose or
+/// markdown code fences.
+pub(crate) fn extract_first_json_object(text: &str) -> Option<&str> {
+    let start = text.find('{')?;
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (offset, ch) in text[start..].char_indices() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(&text[start..=start + offset]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+// Temporary: the position reading of the next commit is the first caller.
+#[allow(dead_code)]
+/// What a caller's parser says about one reply.
+pub(crate) enum Attempt<T> {
+    /// The reply is usable; the loop ends with it.
+    Accept(T),
+    /// The reply is refused; the text is sent as the next user message (the retry text).
+    Refuse(String),
+}
+
+// Temporary: the position reading of the next commit is the first caller.
+#[allow(dead_code)]
+/// Where the bounded loop ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ParseOutcome<T> {
+    Accepted(T),
+    /// Every round's reply was refused; the caller maps this to its own code.
+    Exhausted,
+}
+
+// Temporary: the position reading of the next commit is the first caller.
+#[allow(dead_code)]
+/// Asks at most `max_rounds` times. Each reply's first JSON object (`None` when the reply has
+/// none) goes to `parse`; a refused reply is answered with the parser's retry text, except after
+/// the last round. A failing round ends the loop with its code.
+pub(crate) async fn ask_until_parsed<T>(
+    rounds: &ModelRounds<'_>,
+    mut messages: Vec<Message>,
+    max_rounds: usize,
+    mut parse: impl FnMut(Option<&str>) -> Attempt<T> + Send,
+) -> Result<ParseOutcome<T>, CoachError> {
+    for round in 1..=max_rounds {
+        let reply = ask_round(rounds, &messages).await?;
+        let attempt = parse(extract_first_json_object(&reply));
+        match attempt {
+            Attempt::Accept(value) => return Ok(ParseOutcome::Accepted(value)),
+            Attempt::Refuse(retry) => {
+                if round == max_rounds {
+                    break;
+                }
+                messages.push(Message::Assistant {
+                    text: reply,
+                    tool_calls: Vec::new(),
+                    extra: serde_json::Map::new(),
+                });
+                messages.push(Message::User(retry));
+            }
+        }
+    }
+    Ok(ParseOutcome::Exhausted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::coach::{
+        backend::{Round, RoundFailure, RoundRequest, TextSink},
+        turn::tests::{text, ScriptedBackend},
+    };
+    use async_trait::async_trait;
+
+    const SYSTEM: &str = "system text";
+
+    fn prompt(images: Vec<String>) -> CallPrompt {
+        CallPrompt {
+            system: SYSTEM,
+            user_text: "read this".into(),
+            images,
+        }
+    }
+
+    /// A body that asks one round and answers its text.
+    fn one_round(
+        rounds: ModelRounds<'_>,
+        messages: Vec<Message>,
+    ) -> BoxFuture<'_, Result<String, CoachError>> {
+        Box::pin(async move { ask_round(&rounds, &messages).await })
+    }
+
+    #[tokio::test]
+    async fn a_call_without_pictures_sends_plain_text_and_one_with_pictures_sends_them() {
+        let backend = ScriptedBackend::new(vec![text("a"), text("b")]);
+        let cancellation = CancellationToken::new();
+        let answer = run_call_under_deadline(
+            &backend,
+            "m",
+            Some("low"),
+            prompt(vec![]),
+            &cancellation,
+            Duration::from_secs(10),
+            one_round,
+        )
+        .await;
+        assert_eq!(answer, Ok("a".to_owned()));
+        let seen = backend.seen_round(0);
+        assert_eq!(seen.messages, vec![Message::User("read this".into())]);
+        assert_eq!(seen.system, SYSTEM);
+        assert_eq!(seen.effort.as_deref(), Some("low"));
+        assert!(seen.tools.is_empty());
+
+        let answer = run_call_under_deadline(
+            &backend,
+            "m",
+            None,
+            prompt(vec!["data:image/jpeg;base64,AAAA".into()]),
+            &cancellation,
+            Duration::from_secs(10),
+            one_round,
+        )
+        .await;
+        assert_eq!(answer, Ok("b".to_owned()));
+        assert_eq!(
+            backend.seen_round(1).messages,
+            vec![Message::UserWithImages {
+                text: "read this".into(),
+                images: vec!["data:image/jpeg;base64,AAAA".into()],
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failing_round_ends_the_call_with_its_code_and_the_deadline_is_typed() {
+        let backend = ScriptedBackend::new(vec![Err(RoundFailure::new(CoachError::RateLimited))]);
+        let cancellation = CancellationToken::new();
+        assert_eq!(
+            run_call_under_deadline(
+                &backend,
+                "m",
+                None,
+                prompt(vec![]),
+                &cancellation,
+                Duration::from_secs(10),
+                one_round,
+            )
+            .await,
+            Err(CoachError::RateLimited)
+        );
+
+        struct HangingBackend;
+        #[async_trait]
+        impl ModelBackend for HangingBackend {
+            async fn round(
+                &self,
+                _request: RoundRequest<'_>,
+                _on_text: &mut TextSink<'_>,
+                cancellation: &CancellationToken,
+            ) -> Result<Round, RoundFailure> {
+                cancellation.cancelled().await;
+                Err(RoundFailure::new(CoachError::Cancelled))
+            }
+        }
+        assert_eq!(
+            run_call_under_deadline(
+                &HangingBackend,
+                "m",
+                None,
+                prompt(vec![]),
+                &cancellation,
+                Duration::from_millis(20),
+                one_round,
+            )
+            .await,
+            Err(CoachError::LimitExceeded)
+        );
+
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert_eq!(
+            run_call_under_deadline(
+                &backend,
+                "m",
+                None,
+                prompt(vec![]),
+                &cancelled,
+                Duration::from_secs(10),
+                one_round,
+            )
+            .await,
+            Err(CoachError::Cancelled)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_deadline_answers_cancelled_when_the_call_was_cancelled_meanwhile() {
+        // A body that never finishes, so only the deadline ends the call.
+        fn stuck(
+            _rounds: ModelRounds<'_>,
+            _messages: Vec<Message>,
+        ) -> BoxFuture<'_, Result<String, CoachError>> {
+            Box::pin(std::future::pending())
+        }
+        let backend = ScriptedBackend::new(vec![]);
+        let live = CancellationToken::new();
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        for (token, expected) in [
+            (&live, CoachError::LimitExceeded),
+            (&cancelled, CoachError::Cancelled),
+        ] {
+            assert_eq!(
+                run_call_under_deadline(
+                    &backend,
+                    "m",
+                    None,
+                    prompt(vec![]),
+                    token,
+                    Duration::from_millis(20),
+                    stuck,
+                )
+                .await,
+                Err(expected)
+            );
+        }
+        assert_eq!(backend.rounds(), 0);
+    }
+
+    fn accept_number(json: Option<&str>) -> Attempt<i64> {
+        let parsed = json
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+            .and_then(|value| value.get("n").and_then(serde_json::Value::as_i64));
+        match parsed {
+            Some(n) => Attempt::Accept(n),
+            None => Attempt::Refuse("give n".into()),
+        }
+    }
+
+    async fn bounded(
+        backend: &ScriptedBackend,
+        max_rounds: usize,
+    ) -> Result<ParseOutcome<i64>, CoachError> {
+        let cancellation = CancellationToken::new();
+        run_call_under_deadline(
+            backend,
+            "m",
+            None,
+            prompt(vec![]),
+            &cancellation,
+            Duration::from_secs(10),
+            move |rounds, messages| {
+                Box::pin(async move {
+                    ask_until_parsed(&rounds, messages, max_rounds, accept_number).await
+                })
+            },
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn the_bounded_loop_hands_over_the_first_json_object_and_retries_with_the_parsers_text() {
+        let backend = ScriptedBackend::new(vec![
+            text("no json here"),
+            text("Sure: ```json\n{\"n\": 7} {\"n\": 8}\n```"),
+        ]);
+        assert_eq!(bounded(&backend, 3).await, Ok(ParseOutcome::Accepted(7)));
+        assert_eq!(backend.rounds(), 2);
+        let second = backend.seen_round(1).messages;
+        assert_eq!(second.len(), 3);
+        assert_eq!(second[2], Message::User("give n".into()));
+        assert!(matches!(&second[1], Message::Assistant { text, .. } if text == "no json here"));
+    }
+
+    #[tokio::test]
+    async fn the_bounded_loop_stops_at_its_limit_and_answers_exhausted() {
+        let backend = ScriptedBackend::new(vec![
+            text("{}"),
+            text("{\"n\": \"x\"}"),
+            text("{}"),
+            text("{\"n\": 1}"),
+        ]);
+        assert_eq!(bounded(&backend, 3).await, Ok(ParseOutcome::Exhausted));
+        assert_eq!(backend.rounds(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_failing_round_inside_the_bounded_loop_is_not_retried() {
+        let backend = ScriptedBackend::new(vec![
+            text("{}"),
+            Err(RoundFailure::new(CoachError::ProviderTimeout)),
+            text("{\"n\": 1}"),
+        ]);
+        assert_eq!(bounded(&backend, 3).await, Err(CoachError::ProviderTimeout));
+        assert_eq!(backend.rounds(), 2);
+    }
+
+    #[test]
+    fn the_first_json_object_is_found_inside_prose_and_strings() {
+        assert_eq!(
+            extract_first_json_object("x {\"a\": \"}\"} y {\"b\": 1}"),
+            Some("{\"a\": \"}\"}")
+        );
+        assert_eq!(extract_first_json_object("no object"), None);
+        assert_eq!(extract_first_json_object("{\"open\": 1"), None);
+    }
+}
