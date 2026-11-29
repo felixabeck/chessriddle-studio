@@ -75,7 +75,7 @@ export function TrainingPlanSetupCard({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const personalCoachOn = useAtomValue(personalCoachOnAtom);
-  const [step, setStep] = useState<"question" | "hours">("question");
+  const [step, setStep] = useState<"choice" | "hours">("choice");
   const [hoursText, setHoursText] = useState("5");
   const [hoursError, setHoursError] = useState<string | null>(null);
 
@@ -125,7 +125,7 @@ export function TrainingPlanSetupCard({
           </Alert>
         )}
 
-        {step === "question" ? (
+        {step === "choice" ? (
           <>
             <Stack gap={4}>
               <Title order={2} size="h4">
@@ -226,7 +226,7 @@ export function TrainingPlanSetupCard({
                 variant="default"
                 onClick={() => {
                   setHoursError(null);
-                  setStep("question");
+                  setStep("choice");
                 }}
                 data-testid="training-setup-back"
               >

@@ -3199,13 +3199,16 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
         commands: {
             ...personalCoachMockCommands(),
             notebook_get_training_plan: { result: { plan: null, setupDismissed: false } },
-            // Held, so the running turn is observed before it ends.
+            // Held, so each running turn is observed before it ends.
             personal_turn: {
-                result: {
-                    type: "completed",
-                    text: "Gladly. What would you like to reach in the next three months?",
-                },
                 hold: true,
+                results: [
+                    { type: "completed", text: "About five hours suit most club players." },
+                    {
+                        type: "completed",
+                        text: "Gladly. What would you like to reach in the next three months?",
+                    },
+                ],
             },
         },
     });
@@ -3235,23 +3238,46 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
         });
     }
 
+    const releaseTurn = () =>
+        expect
+            .poll(() =>
+                page.evaluate(() =>
+                    (
+                        window as unknown as {
+                            __E2E_TAURI__: { release(command: string): boolean };
+                        }
+                    ).__E2E_TAURI__.release("personal_turn"),
+                ),
+            )
+            .toBe(true);
+
+    // A conversation is already under way: the starting question joins it, nothing is cleared.
+    await page.getByRole("button", { name: "Ask the Coach" }).click();
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toHaveAttribute("data-mode", "coach");
+    const composer = panel.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("How many hours a week should I train?");
+    await composer.press("Enter");
+    await releaseTurn();
+    await expect(panel).toContainText("About five hours suit most club players.");
+    // On a narrow window the panel overlays the page: put it away to reach the card.
+    if ((await panel.getAttribute("data-overlay")) === "true") {
+        await page.getByRole("button", { name: "Ask the Coach" }).click();
+        await expect(panel).toBeHidden();
+    }
+
     // The Coach opens where it is and gets the starting question through its own send.
     await page.getByTestId("training-setup-plan-with-coach").click();
-    const panel = page.getByTestId("assistant-panel");
     await expect(panel).toBeVisible();
     await expect(panel).toHaveAttribute("data-mode", "coach");
     await expect(panel).toContainText("Help me build a training plan.");
+    await expect(panel).toContainText("How many hours a week should I train?");
+    await expect(panel).toContainText("About five hours suit most club players.");
     // While the turn runs, the button cannot send a second question.
     await expect(page.getByTestId("training-setup-plan-with-coach")).toBeDisabled();
-    await expect
-        .poll(() =>
-            page.evaluate(() =>
-                (
-                    window as unknown as { __E2E_TAURI__: { release(command: string): boolean } }
-                ).__E2E_TAURI__.release("personal_turn"),
-            ),
-        )
-        .toBe(true);
+    await releaseTurn();
     await expect(panel).toContainText(
         "Gladly. What would you like to reach in the next three months?",
     );
