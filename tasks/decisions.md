@@ -16336,3 +16336,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** An offer, never a demand. Reversal path: widen the offer rule in its pure module; stored records stay valid.
 * **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"f828c25e24d15a6220cb937f8efc4cd2ab8d92d32953ddf6f813e816e9176a8d","input_sha256":"063fbbc3e777c392418c0b2ff020d9c7080c5ed917f92edadb8c4361f820d8c9","kind":"mutation-receipt","operation":"d418f540634aae255d52e496fd2b52f34ea4817d2233e8ee1e4c9d15a899dd5b","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-17"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-18 — Where do ratings appear in the Coach?
+
+* **Question:** Coach step 2c (D6): Felix chose ratings in the monthly review. Typed or computed?
+* **Governs:** -
+* **Chosen:** Rating lines the user types in the monthly review: a label and a number each; the labels of the newest earlier monthly review are offered again with up to six earlier values beside them; a line without a number is left out.
+* **Rejected:** Computed ratings from online accounts and a setting to show them on the page (wait for a step that has them).
+* **Reason:** Covers ratings no account knows, such as a national one. Reversal path: add computed lines beside the typed ones in a later step.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 2c (reviewed by Antigravity lenses), built in build run coach-2c-training. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"8ae235930452d7b3c4cd80cd12b8bfea3c63b65e8b2aa8f0304b1f4aea44bbb9","input_sha256":"4af37313c8639e67fc28d1a577238b907ebc54c5a1183f6052bfc520b8bb1698","kind":"mutation-receipt","operation":"33ab787c9529cddb31b0dc4f0714a4505ae9d527875f3981487e17c81805b226","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-18"],"target":"decisions-ledger","v":1} -->
