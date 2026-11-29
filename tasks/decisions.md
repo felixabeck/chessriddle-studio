@@ -16537,3 +16537,141 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Feature growth ordered by Felix (2026-11-28 and 2026-11-29, Coach platform MANDATE 1 to 21), measured with the procedure of d-20261127-31; supersedes the total ceilings of d-20261129-42 and d-20261129-44. Reversal path: tighten `limits.total` in `bundle-budgets.json` against a future smaller production measurement.
 * **Decided by:** Claude Code autonomously under full auto, build run coach-3-personal-coach. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a0e924fd81bd77244592df947250d1dfb781ff95fb340a1f2d4a8d3b5bf6f79b","input_sha256":"c92652c7c00a2a56b61c9ab1f163189f689bc64d46e7c7e7cb5df58fb522c6b5","kind":"mutation-receipt","operation":"947e6de5c9d8aaf900eff9845a8e34264b8290ff91e61e7a4db273d3b1a3b90c","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-45"],"target":"decisions-ledger","v":1} -->
+
+### d-20261129-46 — Where does the personal Coach keep its memory of the player?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D1): Where does the personal Coach keep its memory of the player?
+* **Governs:** -
+* **Chosen:** Entries in the notebook (a Coach's note kind beside principles and notes), not a store of its own. The player reads, searches, edits, exports and backs them up like everything else.
+* **Rejected:** A separate memory store of the Coach (a second place to back up, read and trust); anything stored in a provider's memory (Felix, MANDATE 20).
+* **Reason:** MANDATE 2 and 3 of the plan: the Coach maintains a memory itself, automatically, visibly and undoably. Reversal path: move the Coach's notes into a table of their own; the log and undo stay.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-47 — Which entries may the personal Coach write and change?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D2): Which entries may the personal Coach write and change?
+* **Governs:** -
+* **Chosen:** It writes Coach's notes, principles and notes, and changes or archives only entries it wrote that the user has not touched. Lessons are refused (they need a checked position; step 4). Anything the user does to an entry makes it the user's.
+* **Rejected:** The Coach editing or archiving the user's own entries; the Coach writing lessons in this step.
+* **Reason:** What the player wrote is never touched (MANDATE 3, Felix's rule that nothing the user wrote is overwritten without a setting). Reversal path: widen the store's Coach operations with a setting the user turns on.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-48 — Does the Coach write the training plan?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D3): Does the Coach write the training plan?
+* **Governs:** -
+* **Chosen:** No. propose_plan stores nothing; the proposal opens in the existing plan editor marked as a suggestion and only the player's Save stores it.
+* **Rejected:** The Coach writing or changing the plan, the focus, materials or session notes.
+* **Reason:** MANDATE 5: training actions are read-only first. Reversal path: a write tool for the plan behind an explicit confirmation.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-49 — How does the Coach know the player at the start of a turn?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D4): How does the Coach know the player at the start of a turn?
+* **Governs:** -
+* **Chosen:** A bounded briefing built natively from the stores for every turn (at most 32 KiB, every part fenced and cut to its own bound) plus reading tools to look up more.
+* **Rejected:** Tools only (every answer would start with lookups); sending the whole notebook (unbounded).
+* **Reason:** Every answer starts from the player's situation without a round of tool calls; the tools keep the briefing small. Reversal path: shrink or grow the parts' bounds in personal_briefing.rs.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-50 — Where is the games digest of the briefing built?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D5): Where is the games digest of the briefing built?
+* **Governs:** -
+* **Chosen:** In the renderer, from step 1's Insights function and window queries, so the numbers the Coach sees are the numbers the page shows; sent as text, none or unavailable.
+* **Rejected:** A second native reader of the review summaries.
+* **Reason:** One source of the numbers. Cost: the Coach sees the newest 20 games as lines, no single game in detail before the game look-up step. Reversal path: a native digest built from the same window queries.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-51 — Are personal conversations stored?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D6): Are personal conversations stored?
+* **Governs:** -
+* **Chosen:** No. The conversation lives in memory for the window; what should last is a note.
+* **Rejected:** A local store of conversations.
+* **Reason:** Felix, MANDATE 19: "I think if the memory is good enough, then we don't need the old conversations." Cost: closing the window loses the thread. Reversal path: a local store of conversations for the player to read, as a step of its own.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-52 — What happens to the Coach's changes when a turn is cancelled or fails?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D7): What happens to the Coach's changes when a turn is cancelled or fails?
+* **Governs:** -
+* **Chosen:** They stay; the change log is their one record, read after the command settled.
+* **Rejected:** Rolling back a whole turn (one transaction across provider calls); carrying the changes in the turn's updates as a second record.
+* **Reason:** A second record could disagree with the first, and a turn-wide transaction cannot span provider calls. Reversal path: an undo-all-of-this-turn action over the log.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-53 — Where does the acceptance of the personal coach's notice live?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D8): Where does the acceptance of the personal coach's notice live?
+* **Governs:** -
+* **Chosen:** Per connection, in the renderer, like the board Coach's and the Assistant's notices; turning it off does not delete what the Coach wrote.
+* **Rejected:** A native acceptance store.
+* **Reason:** Same model as the two existing notices. Reversal path: move the acceptance list into native settings.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-54 — Where is the personal Coach shown?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D9): Where is the personal Coach shown?
+* **Governs:** -
+* **Chosen:** In the Assistant's docked side panel (a Coach mode) on every page without an arrangeable board layout; on tabs of type analysis it is the board layout's Coach panel; no window of a third kind.
+* **Rejected:** A section of the Coach page (the first approved shape); a free-floating Coach window.
+* **Reason:** Felix, MANDATE 15 and 18. The frame is everything in C6 and nothing outside it. Reversal path: another frame replaces C6's host and switch.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-55 — Does the personal Coach write bracket links in this step?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D10): Does the personal Coach write bracket links in this step?
+* **Governs:** -
+* **Chosen:** No. Its changes are shown as lines under the answer.
+* **Rejected:** Bracket links to entries.
+* **Reason:** Keeps the answer plain text; the change lines already open each entry. Reversal path: add link targets for entries.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-56 — How does a page tell the Coach what it shows?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D11): How does a page tell the Coach what it shows?
+* **Governs:** -
+* **Chosen:** As bounded text from a provider registered by the page (one per kind of page), fenced as data; typed parts only for what a tool must check exactly.
+* **Rejected:** A typed structure per page.
+* **Reason:** Felix, MANDATE 16; a page is added by one function. Cost: the native side checks only size and form. Reversal path: a typed part beside the text for a page that needs one.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-57 — When do the header button and the panel switch appear?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D12): When do the header button and the panel switch appear?
+* **Governs:** -
+* **Chosen:** Only once the personal coach is turned on for at least one existing connection; before that the Coach page introduces it with a card.
+* **Rejected:** Showing the button to every user with a connection.
+* **Reason:** A user who never turns it on keeps today's header and dock. Cost: the personal coach is found on the Coach page first. Reversal path: show the button to every user with a connection.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-58 — What is the header button called?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D13): What is the header button called?
+* **Governs:** -
+* **Chosen:** "Ask the Coach", because the header already has the pinned link "Coach" to the Coach page.
+* **Rejected:** "Coach".
+* **Reason:** Two header items with the same label would be ambiguous. The wording is the agent's and Felix's to change. Reversal path: rename the key Navigation.AskCoach.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-59 — Does the side panel show the personal Coach on an analysis tab in step 3?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D14): Does the side panel show the personal Coach on an analysis tab in step 3?
+* **Governs:** -
+* **Chosen:** No. On a tab of type analysis the dock in the Coach's mode is hidden (not closed) and "Ask the Coach" shows the board's Coach panel, which stays today's position Coach until step 4.
+* **Rejected:** Showing the personal Coach in the dock beside the board until step 4.
+* **Reason:** The frame the player learns is the final one; step 4 changes what the board's panel knows, not where the Coach is. Cost until step 4: the personal conversation cannot be read on such a tab. Reversal path: let the dock show the Coach on analysis tabs.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-60 — Is the briefing smaller on some pages to save tokens?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D15): Is the briefing smaller on some pages to save tokens?
+* **Governs:** -
+* **Chosen:** No; the full briefing is sent with every turn on every page.
+* **Rejected:** Page-dependent smaller briefings.
+* **Reason:** Felix, MANDATE 17: "So yes, it costs more tokens, but we have to think big here". Reversal path: a per-page part selection in personal_briefing.rs.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-61 — How does the shell know which connections exist without reading the keyring?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D16): How does the shell know which connections exist without reading the keyring?
+* **Governs:** -
+* **Chosen:** One keyring-free command, coach_connection_handles, answers the registry's handles in place of the boolean coach_has_connection; the personal coach is on when the acceptance list holds one of them.
+* **Rejected:** A second command beside the boolean (two readers of the registry); rewriting the acceptance list when a connection is removed.
+* **Reason:** Startup avoids keyring reads; one command serves the Assistant's availability and the personal coach's. Reversal path: the boolean command again, with the personal coach gated on the acceptance list alone.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+### d-20261129-62 — Is putting the introduction card away remembered?
+
+* **Question:** Coach platform step 3, the personal coach (plan `tasks/plans/2026-11-28-coach-3-personal-coach.md`, D17): Is putting the introduction card away remembered?
+* **Governs:** -
+* **Chosen:** Yes, as one validated boolean in local storage; Settings > AI > Personal coach offers "Show the introduction".
+* **Rejected:** Keeping the mark only for the run like the page's other choices.
+* **Reason:** A player who put it away is not shown it again after every start. Reversal path: drop the key and keep the mark in memory.
+* **Decided by:** Claude Code autonomously under full auto, plan of the Coach platform step 3 (reviewed by Antigravity lenses in eight rounds), built in build run coach-3-personal-coach. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":136,"effect_sha256":"ffcc7b4d3bb8cbf0066c6f9b1b0f17c2c46c892ce299f887bb31fe64b9d2c523","input_sha256":"1ab63d0c35e37251cc125c02d8b1dbc056aa78b6b92b714bf6f74013091325e9","kind":"mutation-receipt","operation":"13fd5ffc8e775adfb1f0af6bca2729f57468b0b2f1a1c6e4410883c83f802b7f","options":{"section":null},"request_id_sha256":null,"results":["d-20261129-46","d-20261129-47","d-20261129-48","d-20261129-49","d-20261129-50","d-20261129-51","d-20261129-52","d-20261129-53","d-20261129-54","d-20261129-55","d-20261129-56","d-20261129-57","d-20261129-58","d-20261129-59","d-20261129-60","d-20261129-61","d-20261129-62"],"target":"decisions-ledger","v":1} -->
