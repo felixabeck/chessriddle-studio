@@ -439,6 +439,11 @@ describe("InsightsCard", () => {
     expect(trend.querySelector("path")?.getAttribute("d")).toBe(
       "M0.00 30.00 L33.33 60.00 L66.67 10.00 L100.00 45.00",
     );
+    // The dot sits on the newest point, at the right end of the plot.
+    const endDot = byTestId("coach-insights-trend-plot").querySelector<HTMLElement>(
+      ':scope > span[aria-hidden="true"][style*="left: 100%"]',
+    );
+    expect([endDot?.style.left, endDot?.style.top]).toEqual(["100%", "45%"]);
     const scale = [...trend.querySelectorAll<HTMLElement>('[aria-hidden="true"] > span')].filter(
       (label) => label.textContent?.endsWith("%"),
     );
@@ -472,6 +477,10 @@ describe("InsightsCard", () => {
     const group = trend.querySelector<HTMLElement>('[role="group"]')!;
 
     await act(async () => group.focus());
+    // On the right half the tip opens to the left of the crosshair, so it stays inside the card.
+    expect(
+      trend.querySelector<HTMLElement>('[data-testid="coach-insights-trend-tip"]')?.dataset.side,
+    ).toBe("left");
     expect(readTip(trend)).toEqual([
       "81.0%",
       'Coach.Insights.TrendPointGames:{"count":3}',
@@ -512,6 +521,9 @@ describe("InsightsCard", () => {
     });
     expect(readTip(trend)?.[0]).toBe("78.0%");
     expect(readTipLeft(trend)).toBe("33.33333333333333%");
+    expect(
+      trend.querySelector<HTMLElement>('[data-testid="coach-insights-trend-tip"]')?.dataset.side,
+    ).toBe("right");
     await act(async () => {
       group.dispatchEvent(
         new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body }),
@@ -533,6 +545,33 @@ describe("InsightsCard", () => {
       group.focus();
     });
     expect(readTip(trend)?.[0]).toBe("84.0%");
+
+    // The pointer leaving a focused chart keeps the point shown until the focus leaves too.
+    await act(async () => {
+      group.dispatchEvent(
+        new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body }),
+      );
+    });
+    expect(readTip(trend)?.[0]).toBe("84.0%");
+    await act(async () => group.blur());
+    expect(readTip(trend)).toBeNull();
+  });
+
+  test("a trend that loses points while one is shown keeps showing its newest point", async () => {
+    await renderCard(makeInsights(makeMetrics()));
+    const group = byTestId("coach-insights-trend").querySelector<HTMLElement>('[role="group"]')!;
+    await act(async () => group.focus()); // the fourth, newest point
+    expect(readTip(byTestId("coach-insights-trend"))?.[0]).toBe("81.0%");
+
+    await renderCard(
+      makeInsights(
+        makeMetrics({ accuracyTrend: { points: makePoints([70, 75]), averaged: true } }),
+      ),
+    );
+    const trend = byTestId("coach-insights-trend");
+    expect(readTip(trend)?.[0]).toBe("75.0%");
+    await press(trend.querySelector<HTMLElement>('[role="group"]')!, "ArrowLeft");
+    expect(readTip(trend)?.[0]).toBe("70.0%");
   });
 
   test("the accuracy trend says when a point is one game, keeps its axes with few points, and needs two points", async () => {
@@ -629,6 +668,12 @@ describe("InsightsCard", () => {
     await act(async () => trigger.focus());
     await press(trigger, "Space"); // opens, like the Select beside it
     expect(openList()?.parentElement?.style.display).not.toBe("none");
+    // Nothing ticked: "All" is the checked entry.
+    expect(
+      [...openList()!.querySelectorAll('[role="option"]')].map((option) =>
+        option.getAttribute("aria-checked"),
+      ),
+    ).toEqual(["true", "false", "false", "false", "false"]);
     await press(trigger, "ArrowDown"); // from All to Classical
     await press(trigger, "Enter");
     expect(onChange).toHaveBeenLastCalledWith(

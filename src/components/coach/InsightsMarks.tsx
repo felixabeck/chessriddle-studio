@@ -201,8 +201,10 @@ function TrendChart({
     setActive(Math.max(0, Math.min(lastIndex, Math.round(fraction * lastIndex))));
   };
 
-  const activePoint = active === null ? null : points[active];
-  const activeX = active === null ? 0 : xOf(active);
+  // A trend that lost points while one was shown keeps showing its newest point.
+  const shown = active === null ? null : Math.min(active, lastIndex);
+  const activePoint = shown === null ? null : points[shown];
+  const activeX = shown === null ? 0 : xOf(shown);
 
   return (
     <div className={classes.trend} data-testid="coach-insights-trend">
@@ -225,7 +227,7 @@ function TrendChart({
           setActive(null);
         }}
         onKeyDown={(event) => {
-          const current = activeRef.current ?? lastIndex;
+          const current = Math.min(activeRef.current ?? lastIndex, lastIndex);
           const next =
             event.key === "ArrowLeft"
               ? current - 1

@@ -122,11 +122,11 @@
   /* Room above the top value line for a dot and its label; the axis row gives room below. */
   padding-block: 0.5rem 0;
   border-radius: var(--cf-radius-sm);
-  outline: none;
 }
 
 .trendChart:focus-visible {
-  box-shadow: 0 0 0 2px var(--cf-ring);
+  outline: 2px solid var(--cf-ring);
+  outline-offset: 2px;
 }
 
 .trendScale {
