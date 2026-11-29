@@ -62,6 +62,9 @@ const mocks = vi.hoisted(() => ({
     notebookGetGameNote: vi.fn(),
     notebookSaveGameNote: vi.fn(),
     notebookDeleteGameNote: vi.fn(),
+    notebookListGameNotes: vi.fn(),
+    notebookMistakeTally: vi.fn(),
+    notebookPrincipleCounts: vi.fn(),
     closeSplashscreen: vi.fn(),
     releasePreviousDocumentOperations: vi.fn(),
     startGame: vi.fn(),
@@ -420,6 +423,9 @@ test.each([
     "notebookGetGameNote",
     "notebookSaveGameNote",
     "notebookDeleteGameNote",
+    "notebookListGameNotes",
+    "notebookMistakeTally",
+    "notebookPrincipleCounts",
 ] as const)("%s surfaces only the notebook's closed error vocabulary", async (command) => {
     const key = "a".repeat(64);
     const invoke = () => {
@@ -506,6 +512,16 @@ test.each([
                 });
             case "notebookDeleteGameNote":
                 return tauri.notebookDeleteGameNote(key);
+            case "notebookListGameNotes":
+                return tauri.notebookListGameNotes({
+                    search: null,
+                    limit: 50,
+                    offset: 0,
+                });
+            case "notebookMistakeTally":
+                return tauri.notebookMistakeTally("last10");
+            case "notebookPrincipleCounts":
+                return tauri.notebookPrincipleCounts(["p-1"]);
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -698,6 +714,9 @@ vi.mock("@/bindings/generated", () => ({
         notebookGetGameNote: mocks.notebookGetGameNote,
         notebookSaveGameNote: mocks.notebookSaveGameNote,
         notebookDeleteGameNote: mocks.notebookDeleteGameNote,
+        notebookListGameNotes: mocks.notebookListGameNotes,
+        notebookMistakeTally: mocks.notebookMistakeTally,
+        notebookPrincipleCounts: mocks.notebookPrincipleCounts,
         closeSplashscreen: mocks.closeSplashscreen,
         releasePreviousDocumentOperations: mocks.releasePreviousDocumentOperations,
         startGame: mocks.startGame,

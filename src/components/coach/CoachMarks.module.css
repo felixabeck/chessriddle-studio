@@ -1,0 +1,46 @@
+/*
+ * Shared proportional bar mark for the Coach page (Insights card, Mistake tally, Principles tab).
+ * Two fills carry the two measures: gold (chart-1) for higher-is-better (accuracy, principles kept)
+ * and blue (chart-6) for lower-is-better (mistakes, time trouble). Values stay readable as text.
+ */
+.bar {
+  position: relative;
+  height: 0.5rem;
+  border-radius: var(--cf-radius-full);
+}
+
+.bar[data-track] {
+  background: var(--cf-surface-inset);
+}
+
+.fill {
+  height: 100%;
+  min-width: 2px;
+  /* A bar grows from a square baseline; a meter fills a rounded track. */
+  border-radius: 0 var(--cf-radius-xs) var(--cf-radius-xs) 0;
+  --coach-mark-fill: var(--cf-chart-1);
+  background: var(--coach-mark-fill);
+}
+
+.bar[data-track] > .fill {
+  border-radius: var(--cf-radius-full);
+}
+
+.fill[data-tone="mistakes"] {
+  --coach-mark-fill: var(--cf-chart-6);
+}
+
+.fill[data-soft] {
+  background: color-mix(in srgb, var(--coach-mark-fill) 38%, var(--cf-card));
+}
+
+.reference {
+  position: absolute;
+  top: -0.1875rem;
+  bottom: -0.1875rem;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--cf-foreground);
+  box-shadow: 0 0 0 1.5px var(--cf-card);
+  transform: translateX(-50%);
+}

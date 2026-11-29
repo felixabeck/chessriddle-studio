@@ -3,6 +3,7 @@ import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { AccuracyTrend } from "@/utils/coach/insights";
+import { type CoachMarkTone, ProportionBar } from "./CoachMarks";
 import classes from "./InsightsCard.module.css";
 
 /** Which direction of a change counts as better; `none` is a plain fact without a judgement. */
@@ -86,7 +87,7 @@ export function Meter({
 }: {
   /** Bar length as a share (0..1) of the available width; `null` draws no bar. */
   fraction: number | null;
-  tone: "accuracy" | "mistakes";
+  tone: CoachMarkTone;
   /** De-emphasised fill, used for every row except the one a block points at. */
   soft?: boolean;
   /** Draws the full scale behind the bar; for bounded measures such as percentages. */
@@ -96,26 +97,15 @@ export function Meter({
   value: string;
   change?: ReactNode;
 }) {
-  const width = fraction === null ? 0 : Math.min(1, Math.max(0, fraction));
   return (
     <div className={classes.meter}>
-      <div className={classes.bar} data-track={track || undefined} aria-hidden="true">
-        {width > 0 && (
-          <div
-            className={classes.fill}
-            data-tone={tone}
-            data-soft={soft || undefined}
-            style={{ width: `${width * 100}%` }}
-          />
-        )}
-        {reference !== null && (
-          <div
-            className={classes.reference}
-            data-reference=""
-            style={{ left: `${Math.min(1, Math.max(0, reference)) * 100}%` }}
-          />
-        )}
-      </div>
+      <ProportionBar
+        fraction={fraction}
+        tone={tone}
+        soft={soft}
+        track={track}
+        reference={reference}
+      />
       <span className={classes.value}>{value}</span>
       <span className={classes.changeSlot}>{change}</span>
     </div>

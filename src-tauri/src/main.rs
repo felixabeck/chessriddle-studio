@@ -1908,7 +1908,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_delete_mistake_category,
             coach::notebook::notebook_get_game_note,
             coach::notebook::notebook_save_game_note,
-            coach::notebook::notebook_delete_game_note
+            coach::notebook::notebook_delete_game_note,
+            coach::notebook::notebook_list_game_notes,
+            coach::notebook::notebook_mistake_tally,
+            coach::notebook::notebook_principle_counts
         ))
         .events(tauri_specta::collect_events!(
             chessbase::ChessBaseSelected,
@@ -6580,6 +6583,18 @@ mod blocking_offload_scans {
             (
                 "notebook_delete_game_note",
                 "deletes a game note in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_list_game_notes",
+                "lists and searches paged game notes in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_mistake_tally",
+                "computes the mistake tally over game notes in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_principle_counts",
+                "counts kept/rated game notes per principle in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             // db/mod.rs
             (

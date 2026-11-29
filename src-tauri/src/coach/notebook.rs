@@ -85,6 +85,12 @@ pub(crate) const MAX_LINE_MOVE_CHARS: usize = 12;
 pub(crate) const MAX_FOCUS_PRINCIPLES: usize = 5;
 /// Maximum entries returned in a single list page (N2).
 pub(crate) const MAX_PAGE_LIMIT: u32 = 200;
+/// Maximum game notes returned in a single list page (G1).
+pub(crate) const MAX_GAME_NOTES_PAGE_LIMIT: u32 = 50;
+/// Maximum per-game rows returned in a mistake tally (G5).
+pub(crate) const MISTAKE_TALLY_MAX_ROWS: usize = 30;
+/// Number of newest marking game notes counted for a principle in focus (G5).
+pub(crate) const PRINCIPLE_COUNT_WINDOW: u32 = 10;
 /// Maximum character count of a search query.
 pub(crate) const MAX_SEARCH_CHARS: usize = 200;
 /// Maximum UTF-8 byte length of a game note conclusion (4 KiB, G1).
@@ -212,6 +218,7 @@ pub(crate) struct NotebookKindCounts {
     pub(crate) principles: u32,
     pub(crate) lessons: u32,
     pub(crate) notes: u32,
+    pub(crate) game_notes: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -347,6 +354,62 @@ pub(crate) struct SaveGameNoteInput {
     pub(crate) conclusion: String,
     pub(crate) principle_marks: Vec<GameNotePrincipleMark>,
     pub(crate) takeaways: Vec<SaveGameNoteTakeawayInput>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GameNoteListQuery {
+    pub(crate) search: Option<String>,
+    pub(crate) limit: u32,
+    pub(crate) offset: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GameNoteListResult {
+    pub(crate) notes: Vec<GameNote>,
+    pub(crate) total: u32,
+    pub(crate) counts: NotebookKindCounts,
+    pub(crate) categories: Vec<MistakeCategory>,
+    pub(crate) latest_backup_date: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum MistakeTallyWindow {
+    Last10,
+    Last30,
+    All,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MistakeTallyRow {
+    pub(crate) analysis_key: String,
+    pub(crate) white: String,
+    pub(crate) black: String,
+    pub(crate) date: String,
+    pub(crate) category_counts: Vec<u32>,
+    pub(crate) uncategorized_count: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MistakeTally {
+    pub(crate) window: MistakeTallyWindow,
+    pub(crate) total_notes_in_window: u32,
+    pub(crate) categories: Vec<MistakeCategory>,
+    pub(crate) category_totals: Vec<u32>,
+    pub(crate) uncategorized_total: u32,
+    pub(crate) rows: Vec<MistakeTallyRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PrincipleFocusCount {
+    pub(crate) principle_id: String,
+    pub(crate) kept: u32,
+    pub(crate) rated: u32,
 }
 
 struct OpenNotebook {
@@ -547,36 +610,11 @@ impl NotebookStore {
             let include_archived = i32::from(query.include_archived);
             let search_param = search_lower.as_deref();
 
-            let mut principles_count: u32 = 0;
-            let mut lessons_count: u32 = 0;
-            let mut notes_count: u32 = 0;
-            {
-                let mut stmt = conn.prepare(
-                    "SELECT Kind, COUNT(*) FROM Entries \
-                     WHERE (?1 = 1 OR Archived = 0) \
-                       AND (?2 IS NULL OR INSTR(SearchText, ?2) > 0) \
-                     GROUP BY Kind",
-                )?;
-                let rows = stmt.query_map(params![include_archived, search_param], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
-                })?;
-                for row in rows {
-                    if cancel.is_cancelled() {
-                        return Err(StoreOpError::Cancelled);
-                    }
-                    let (row_kind, count) = row?;
-                    match row_kind.as_str() {
-                        "principle" => principles_count = count,
-                        "lesson" => lessons_count = count,
-                        "note" => notes_count = count,
-                        _ => {}
-                    }
-                }
-            }
+            let counts = count_notebook_kinds(conn, query.include_archived, search_param, cancel)?;
             let total = match query.kind {
-                NotebookEntryKind::Principle => principles_count,
-                NotebookEntryKind::Lesson => lessons_count,
-                NotebookEntryKind::Note => notes_count,
+                NotebookEntryKind::Principle => counts.principles,
+                NotebookEntryKind::Lesson => counts.lessons,
+                NotebookEntryKind::Note => counts.notes,
             };
 
             let focus_count: u32 = conn.query_row(
@@ -638,11 +676,7 @@ impl NotebookStore {
             Ok(NotebookListResult {
                 entries,
                 total,
-                counts: NotebookKindCounts {
-                    principles: principles_count,
-                    lessons: lessons_count,
-                    notes: notes_count,
-                },
+                counts,
                 focus_count,
                 groups,
                 latest_backup_date,
@@ -892,25 +926,54 @@ impl NotebookStore {
         .await
     }
 
-    /// Reads every entry from the notebook and builds the Markdown export document (N5).
+    /// Reads every entry and game note from the notebook and builds the Markdown export document (N5, G5).
     pub(crate) async fn export_markdown(self: &Arc<Self>) -> Result<String, NotebookError> {
         self.run_db("export_markdown", move |open, _max_entries, cancel| {
-            let mut stmt = open.connection.prepare(
-                "SELECT Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
-                        PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt \
-                 FROM Entries \
-                 ORDER BY Archived ASC, InFocus DESC, (GroupName IS NOT NULL) ASC, \
-                          LOWER(COALESCE(GroupName, '')) ASC, GroupName ASC, UpdatedAt DESC, Id ASC",
-            )?;
-            let rows = stmt.query_map([], row_to_entry)?;
             let mut entries = Vec::new();
-            for row in rows {
+            {
+                let mut stmt = open.connection.prepare(
+                    "SELECT Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
+                            PositionFen, Orientation, LineSan, CreatedAt, UpdatedAt \
+                     FROM Entries \
+                     ORDER BY Archived ASC, InFocus DESC, (GroupName IS NOT NULL) ASC, \
+                              LOWER(COALESCE(GroupName, '')) ASC, GroupName ASC, UpdatedAt DESC, Id ASC",
+                )?;
+                let rows = stmt.query_map([], row_to_entry)?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    entries.push(row?);
+                }
+            }
+
+            let categories = fetch_all_mistake_categories(&open.connection, cancel)?;
+            let mut game_note_keys = Vec::new();
+            {
+                let mut stmt = open.connection.prepare(
+                    "SELECT AnalysisKey FROM GameNotes \
+                     ORDER BY (DateKey IS NULL) ASC, DateKey DESC, UpdatedAt DESC, AnalysisKey ASC",
+                )?;
+                let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    game_note_keys.push(row?);
+                }
+            }
+
+            let mut game_notes = Vec::with_capacity(game_note_keys.len());
+            for key in &game_note_keys {
                 if cancel.is_cancelled() {
                     return Err(StoreOpError::Cancelled);
                 }
-                entries.push(row?);
+                if let Some(note) = fetch_game_note_by_key(&open.connection, key, cancel)? {
+                    game_notes.push(note);
+                }
             }
-            Ok(build_notebook_markdown(&entries))
+
+            Ok(build_notebook_markdown(&entries, &game_notes, &categories))
         })
         .await
     }
@@ -1632,6 +1695,253 @@ impl NotebookStore {
             }
             tx.commit()?;
             Ok(())
+        })
+        .await
+    }
+
+    pub(crate) async fn list_game_notes(
+        self: &Arc<Self>,
+        query: GameNoteListQuery,
+    ) -> Result<GameNoteListResult, NotebookError> {
+        if query.limit == 0 || query.limit > MAX_GAME_NOTES_PAGE_LIMIT {
+            return Err(NotebookError::InvalidInput);
+        }
+        let search_lower = normalize_search(query.search.as_deref())?;
+
+        self.run_db("list_game_notes", move |open, _max_entries, cancel| {
+            let conn = &open.connection;
+            let search_param = search_lower.as_deref();
+
+            let counts = count_notebook_kinds(conn, false, search_param, cancel)?;
+            let total = counts.game_notes;
+            let categories = fetch_all_mistake_categories(conn, cancel)?;
+
+            let mut keys = Vec::new();
+            {
+                let mut stmt = conn.prepare(
+                    "SELECT AnalysisKey FROM GameNotes \
+                     WHERE (?1 IS NULL OR INSTR(SearchText, ?1) > 0) \
+                     ORDER BY (DateKey IS NULL) ASC, DateKey DESC, UpdatedAt DESC, AnalysisKey ASC \
+                     LIMIT ?2 OFFSET ?3",
+                )?;
+                let rows = stmt
+                    .query_map(params![search_param, query.limit, query.offset], |row| {
+                        row.get::<_, String>(0)
+                    })?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    keys.push(row?);
+                }
+            }
+
+            let mut notes = Vec::with_capacity(keys.len());
+            for key in &keys {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                if let Some(note) = fetch_game_note_by_key(conn, key, cancel)? {
+                    notes.push(note);
+                }
+            }
+
+            let latest_backup_date =
+                latest_backup_date_in(&open.coach_dir, &mut open.backups_inspect_error_logged);
+
+            Ok(GameNoteListResult {
+                notes,
+                total,
+                counts,
+                categories,
+                latest_backup_date,
+            })
+        })
+        .await
+    }
+
+    pub(crate) async fn mistake_tally(
+        self: &Arc<Self>,
+        window: MistakeTallyWindow,
+    ) -> Result<MistakeTally, NotebookError> {
+        self.run_db("mistake_tally", move |open, _max_entries, cancel| {
+            let conn = &open.connection;
+            let categories = fetch_all_mistake_categories(conn, cancel)?;
+            let cat_count = categories.len();
+            let cat_index: std::collections::HashMap<String, usize> = categories
+                .iter()
+                .enumerate()
+                .map(|(idx, c)| (c.id.clone(), idx))
+                .collect();
+
+            let mut window_keys = std::collections::HashSet::new();
+            let mut rows = Vec::new();
+            let mut row_index = std::collections::HashMap::new();
+            let mut total_notes_in_window: u32 = 0;
+
+            let sql_limit: i64 = match window {
+                MistakeTallyWindow::Last10 => 10,
+                MistakeTallyWindow::Last30 => 30,
+                MistakeTallyWindow::All => -1,
+            };
+            {
+                let mut stmt = conn.prepare(
+                    "SELECT AnalysisKey, White, Black, Date \
+                     FROM GameNotes \
+                     ORDER BY (DateKey IS NULL) ASC, DateKey DESC, UpdatedAt DESC, AnalysisKey ASC \
+                     LIMIT ?1",
+                )?;
+                let iter = stmt.query_map(params![sql_limit], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                })?;
+                for item in iter {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    let (analysis_key, white, black, date) = item?;
+                    total_notes_in_window = total_notes_in_window.saturating_add(1);
+                    if window != MistakeTallyWindow::All {
+                        window_keys.insert(analysis_key.clone());
+                    }
+                    if rows.len() < MISTAKE_TALLY_MAX_ROWS {
+                        let idx = rows.len();
+                        row_index.insert(analysis_key.clone(), idx);
+                        rows.push(MistakeTallyRow {
+                            analysis_key,
+                            white,
+                            black,
+                            date,
+                            category_counts: vec![0; cat_count],
+                            uncategorized_count: 0,
+                        });
+                    }
+                }
+            }
+
+            let mut category_totals = vec![0u32; cat_count];
+            let mut uncategorized_total: u32 = 0;
+
+            if total_notes_in_window > 0 {
+                let mut stmt = conn.prepare(
+                    "SELECT AnalysisKey, CategoryId, COUNT(*) \
+                     FROM GameNoteTakeaways \
+                     GROUP BY AnalysisKey, CategoryId",
+                )?;
+                let iter = stmt.query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, u32>(2)?,
+                    ))
+                })?;
+                for item in iter {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    let (analysis_key, category_id, count) = item?;
+                    if window != MistakeTallyWindow::All && !window_keys.contains(&analysis_key) {
+                        continue;
+                    }
+                    match category_id {
+                        Some(ref cid) => {
+                            if let Some(&c_idx) = cat_index.get(cid) {
+                                category_totals[c_idx] =
+                                    category_totals[c_idx].saturating_add(count);
+                                if let Some(&r_idx) = row_index.get(&analysis_key) {
+                                    rows[r_idx].category_counts[c_idx] =
+                                        rows[r_idx].category_counts[c_idx].saturating_add(count);
+                                }
+                            }
+                        }
+                        None => {
+                            uncategorized_total = uncategorized_total.saturating_add(count);
+                            if let Some(&r_idx) = row_index.get(&analysis_key) {
+                                rows[r_idx].uncategorized_count =
+                                    rows[r_idx].uncategorized_count.saturating_add(count);
+                            }
+                        }
+                    }
+                }
+            }
+
+            Ok(MistakeTally {
+                window,
+                total_notes_in_window,
+                categories,
+                category_totals,
+                uncategorized_total,
+                rows,
+            })
+        })
+        .await
+    }
+
+    pub(crate) async fn principle_counts(
+        self: &Arc<Self>,
+        principle_ids: Vec<String>,
+    ) -> Result<Vec<PrincipleFocusCount>, NotebookError> {
+        if principle_ids.len() > MAX_PAGE_LIMIT as usize {
+            return Err(NotebookError::InvalidInput);
+        }
+        let mut unique_ids = Vec::with_capacity(principle_ids.len());
+        let mut seen = std::collections::HashSet::with_capacity(principle_ids.len());
+        for id in principle_ids {
+            validate_id(&id)?;
+            if seen.insert(id.clone()) {
+                unique_ids.push(id);
+            }
+        }
+
+        if unique_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        self.run_db("principle_counts", move |open, _max_entries, cancel| {
+            let conn = &open.connection;
+            let mut stmt = conn.prepare(
+                "SELECT m.Kept \
+                 FROM GameNotePrincipleMarks m \
+                 INNER JOIN GameNotes g ON g.AnalysisKey = m.AnalysisKey \
+                 WHERE m.PrincipleId = ?1 \
+                 ORDER BY (g.DateKey IS NULL) ASC, g.DateKey DESC, g.UpdatedAt DESC, g.AnalysisKey ASC \
+                 LIMIT ?2",
+            )?;
+
+            let mut out = Vec::new();
+            for principle_id in unique_ids {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                let rows = stmt.query_map(
+                    params![&principle_id, i64::from(PRINCIPLE_COUNT_WINDOW)],
+                    |row| row.get::<_, i32>(0),
+                )?;
+                let mut rated: u32 = 0;
+                let mut kept: u32 = 0;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    let flag = row?;
+                    rated = rated.saturating_add(1);
+                    if flag != 0 {
+                        kept = kept.saturating_add(1);
+                    }
+                }
+                if rated > 0 {
+                    out.push(PrincipleFocusCount {
+                        principle_id,
+                        kept,
+                        rated,
+                    });
+                }
+            }
+            Ok(out)
         })
         .await
     }
@@ -2655,9 +2965,113 @@ fn append_markdown_entry(out: &mut String, entry: &NotebookEntry, include_group_
     out.push('\n');
 }
 
+fn append_markdown_game_note(
+    out: &mut String,
+    note: &GameNote,
+    category_names: &std::collections::HashMap<&str, &str>,
+) {
+    out.push_str("### ");
+    let white = if note.white.is_empty() {
+        "?"
+    } else {
+        note.white.as_str()
+    };
+    let black = if note.black.is_empty() {
+        "?"
+    } else {
+        note.black.as_str()
+    };
+    out.push_str(&escape_markdown_inline(white));
+    out.push_str(" – ");
+    out.push_str(&escape_markdown_inline(black));
+    out.push_str("\n\n");
+
+    if !note.date.is_empty() {
+        out.push_str("- Date: ");
+        out.push_str(&escape_markdown_inline(&note.date));
+        out.push('\n');
+    }
+    if !note.result.is_empty() {
+        out.push_str("- Result: ");
+        out.push_str(&escape_markdown_inline(&note.result));
+        out.push('\n');
+    }
+    if !note.event.is_empty() {
+        out.push_str("- Event: ");
+        out.push_str(&escape_markdown_inline(&note.event));
+        out.push('\n');
+    }
+    out.push_str("- Created: ");
+    out.push_str(&format_utc_date(note.created_at));
+    out.push('\n');
+    out.push_str("- Updated: ");
+    out.push_str(&format_utc_date(note.updated_at));
+    out.push('\n');
+
+    if !note.conclusion.trim().is_empty() {
+        out.push('\n');
+        out.push_str(note.conclusion.trim_end());
+        out.push('\n');
+    }
+
+    if !note.principle_marks.is_empty() {
+        out.push_str("\n#### Principles\n\n");
+        for mark in &note.principle_marks {
+            out.push_str("- ");
+            out.push_str(&escape_markdown_inline(&mark.principle_title));
+            out.push_str(": ");
+            out.push_str(if mark.kept { "Kept" } else { "Broken" });
+            out.push('\n');
+        }
+    }
+
+    if !note.takeaways.is_empty() {
+        out.push_str("\n#### Takeaways\n\n");
+        for takeaway in &note.takeaways {
+            out.push_str("- ");
+            if let Some(label) = takeaway.move_label.as_deref() {
+                out.push_str("**");
+                out.push_str(&escape_markdown_inline(label));
+                out.push_str("**");
+                if let Some(cat_name) = takeaway
+                    .category_id
+                    .as_deref()
+                    .and_then(|id| category_names.get(id).copied())
+                {
+                    out.push_str(" [");
+                    out.push_str(&escape_markdown_inline(cat_name));
+                    out.push(']');
+                }
+                out.push_str(": ");
+            } else if let Some(cat_name) = takeaway
+                .category_id
+                .as_deref()
+                .and_then(|id| category_names.get(id).copied())
+            {
+                out.push('[');
+                out.push_str(&escape_markdown_inline(cat_name));
+                out.push_str("]: ");
+            }
+            out.push_str(&escape_markdown_inline(&takeaway.text));
+            out.push('\n');
+            if let Some(fen) = takeaway.position_fen.as_deref() {
+                out.push_str("  - Position (FEN): `");
+                out.push_str(&fen.replace('`', ""));
+                out.push_str("`\n");
+            }
+        }
+    }
+
+    out.push('\n');
+}
+
 /// Builds a single Markdown document containing all active entries grouped by kind and group,
-/// followed by an appendix for archived entries (N5).
-fn build_notebook_markdown(entries: &[NotebookEntry]) -> String {
+/// followed by an appendix for archived entries (N5) and all game notes (G5).
+fn build_notebook_markdown(
+    entries: &[NotebookEntry],
+    game_notes: &[GameNote],
+    categories: &[MistakeCategory],
+) -> String {
     let mut out = String::from("# Coach Notebook\n\n");
 
     let kind_sections = [
@@ -2743,6 +3157,17 @@ fn build_notebook_markdown(entries: &[NotebookEntry]) -> String {
             for entry in bucket {
                 append_markdown_entry(&mut out, entry, true);
             }
+        }
+    }
+
+    if !game_notes.is_empty() {
+        let category_names: std::collections::HashMap<&str, &str> = categories
+            .iter()
+            .map(|c| (c.id.as_str(), c.name.as_str()))
+            .collect();
+        out.push_str("## Game notes\n\n");
+        for note in game_notes {
+            append_markdown_game_note(&mut out, note, &category_names);
         }
     }
 
@@ -3245,6 +3670,53 @@ fn build_game_note_search_text(
     combined.to_lowercase()
 }
 
+fn count_notebook_kinds(
+    conn: &Connection,
+    include_archived: bool,
+    search_param: Option<&str>,
+    cancel: &CancellationToken,
+) -> Result<NotebookKindCounts, StoreOpError<NotebookError>> {
+    let include_archived_flag = i32::from(include_archived);
+    let mut principles: u32 = 0;
+    let mut lessons: u32 = 0;
+    let mut notes: u32 = 0;
+    {
+        let mut stmt = conn.prepare(
+            "SELECT Kind, COUNT(*) FROM Entries \
+             WHERE (?1 = 1 OR Archived = 0) \
+               AND (?2 IS NULL OR INSTR(SearchText, ?2) > 0) \
+             GROUP BY Kind",
+        )?;
+        let rows = stmt.query_map(params![include_archived_flag, search_param], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
+        })?;
+        for row in rows {
+            if cancel.is_cancelled() {
+                return Err(StoreOpError::Cancelled);
+            }
+            let (row_kind, count) = row?;
+            match row_kind.as_str() {
+                "principle" => principles = count,
+                "lesson" => lessons = count,
+                "note" => notes = count,
+                _ => {}
+            }
+        }
+    }
+    let game_notes: u32 = conn.query_row(
+        "SELECT COUNT(*) FROM GameNotes \
+         WHERE (?1 IS NULL OR INSTR(SearchText, ?1) > 0)",
+        params![search_param],
+        |row| row.get(0),
+    )?;
+    Ok(NotebookKindCounts {
+        principles,
+        lessons,
+        notes,
+        game_notes,
+    })
+}
+
 fn fetch_all_mistake_categories(
     conn: &Connection,
     cancel: &CancellationToken,
@@ -3554,6 +4026,33 @@ pub(crate) async fn notebook_delete_game_note(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
     state.notebook.delete_game_note(analysis_key).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_list_game_notes(
+    query: GameNoteListQuery,
+    state: tauri::State<'_, AppState>,
+) -> Result<GameNoteListResult, NotebookError> {
+    state.notebook.list_game_notes(query).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_mistake_tally(
+    window: MistakeTallyWindow,
+    state: tauri::State<'_, AppState>,
+) -> Result<MistakeTally, NotebookError> {
+    state.notebook.mistake_tally(window).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_principle_counts(
+    principle_ids: Vec<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<PrincipleFocusCount>, NotebookError> {
+    state.notebook.principle_counts(principle_ids).await
 }
 
 #[cfg(test)]
@@ -4063,7 +4562,8 @@ mod tests {
             NotebookKindCounts {
                 principles: 5,
                 lessons: 0,
-                notes: 1
+                notes: 1,
+                game_notes: 0,
             }
         );
         assert_eq!(page1.focus_count, 1);
@@ -4394,6 +4894,7 @@ mod tests {
                 principles: 0,
                 lessons: 3,
                 notes: 0,
+                game_notes: 0,
             }
         );
         let found = listed.entries.iter().find(|e| e.id == created.id).unwrap();
@@ -6052,5 +6553,498 @@ mod tests {
             saved.principle_marks[0].principle_title,
             "P".repeat(MAX_TITLE_CHARS)
         );
+    }
+
+    #[tokio::test]
+    async fn list_game_notes_pages_orders_and_searches() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        // Bounds on limit and search
+        assert_eq!(
+            store
+                .list_game_notes(GameNoteListQuery {
+                    search: None,
+                    limit: 0,
+                    offset: 0,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .list_game_notes(GameNoteListQuery {
+                    search: None,
+                    limit: MAX_GAME_NOTES_PAGE_LIMIT + 1,
+                    offset: 0,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .list_game_notes(GameNoteListQuery {
+                    search: Some("a".repeat(MAX_SEARCH_CHARS + 1)),
+                    limit: 10,
+                    offset: 0,
+                })
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+
+        let key_old = sample_analysis_key("11");
+        let key_new = sample_analysis_key("22");
+        let key_same_date_newer = sample_analysis_key("33");
+        let key_nodate = sample_analysis_key("44");
+
+        let mut old_note = sample_game_note_input(key_old.clone());
+        old_note.white = "Alice".into();
+        old_note.black = "Bob".into();
+        old_note.date = "2026.10.01".into();
+        old_note.date_key = Some("20261001".into());
+        old_note.conclusion = "Endgame technique".into();
+        store.save_game_note(old_note).await.unwrap();
+
+        let mut new_note = sample_game_note_input(key_new.clone());
+        new_note.white = "Felix".into();
+        new_note.black = "Elena".into();
+        new_note.date = "2026.11.20".into();
+        new_note.date_key = Some("20261120".into());
+        new_note.conclusion = "Solid opening".into();
+        new_note.takeaways[0].text = "Missed rook lift".into();
+        store.save_game_note(new_note).await.unwrap();
+
+        let mut same_date = sample_game_note_input(key_same_date_newer.clone());
+        same_date.white = "Felix".into();
+        same_date.black = "Marcus".into();
+        same_date.date = "2026.11.20".into();
+        same_date.date_key = Some("20261120".into());
+        same_date.conclusion = "Time trouble".into();
+        store.save_game_note(same_date).await.unwrap();
+
+        let mut nodate = sample_game_note_input(key_nodate.clone());
+        nodate.white = "Clara".into();
+        nodate.black = "David".into();
+        nodate.date = "".into();
+        nodate.date_key = None;
+        nodate.conclusion = "Undated blitz".into();
+        store.save_game_note(nodate).await.unwrap();
+
+        // Page 1 of size 2: newest date first, then updated_at desc, undated last
+        let page1 = store
+            .list_game_notes(GameNoteListQuery {
+                search: None,
+                limit: 2,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(page1.total, 4);
+        assert_eq!(page1.counts.game_notes, 4);
+        assert_eq!(
+            page1
+                .notes
+                .iter()
+                .map(|n| n.analysis_key.as_str())
+                .collect::<Vec<_>>(),
+            vec![key_same_date_newer.as_str(), key_new.as_str()]
+        );
+
+        // Page 2 of size 2: older dated note, then undated note last
+        let page2 = store
+            .list_game_notes(GameNoteListQuery {
+                search: None,
+                limit: 2,
+                offset: 2,
+            })
+            .await
+            .unwrap();
+        assert_eq!(page2.total, 4);
+        assert_eq!(
+            page2
+                .notes
+                .iter()
+                .map(|n| n.analysis_key.as_str())
+                .collect::<Vec<_>>(),
+            vec![key_old.as_str(), key_nodate.as_str()]
+        );
+
+        // Search matches player name, conclusion, and takeaway text case-insensitively
+        let by_name = store
+            .list_game_notes(GameNoteListQuery {
+                search: Some("ALICE".into()),
+                limit: 50,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(by_name.total, 1);
+        assert_eq!(by_name.notes[0].analysis_key, key_old);
+
+        let by_takeaway = store
+            .list_game_notes(GameNoteListQuery {
+                search: Some("ROOK LIFT".into()),
+                limit: 50,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(by_takeaway.total, 1);
+        assert_eq!(by_takeaway.notes[0].analysis_key, key_new);
+
+        // K2: GameNoteListResult returns current mistake categories in sort order
+        store
+            .list_mistake_categories(vec!["Calculation".into(), "Evaluation".into()])
+            .await
+            .unwrap();
+        let with_cats = store
+            .list_game_notes(GameNoteListQuery {
+                search: None,
+                limit: 50,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            with_cats
+                .categories
+                .iter()
+                .map(|c| (c.name.as_str(), c.sort_order))
+                .collect::<Vec<_>>(),
+            vec![("Calculation", 0), ("Evaluation", 1)]
+        );
+    }
+
+    #[tokio::test]
+    async fn mistake_tally_windows_more_than_30_notes_and_removed_category() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let cats = store
+            .list_mistake_categories(vec!["Calculation".into(), "Evaluation".into()])
+            .await
+            .unwrap();
+        let cat_calc = cats[0].id.clone();
+        let cat_eval = cats[1].id.clone();
+
+        // Save 35 game notes ordered by date_key 20260101..=20260135 (using day offsets).
+        // Newest 10 (indices 25..35): 2 calc each, 1 eval on even index, 0 uncategorized
+        // Middle 20 (indices 5..25): 1 calc each, 1 uncategorized each
+        // Oldest 5 (indices 0..5): 3 eval each
+        for i in 0u32..35 {
+            let key = format!("{:064x}", i + 1);
+            let mut input = sample_game_note_input(key);
+            input.white = format!("Player{i}");
+            input.black = "Opponent".into();
+            let month = 1 + (i / 28);
+            let day = 1 + (i % 28);
+            input.date = format!("2026.{month:02}.{day:02}");
+            input.date_key = Some(format!("2026{month:02}{day:02}"));
+            input.principle_marks.clear();
+            input.takeaways.clear();
+            if i >= 25 {
+                for _ in 0..2 {
+                    input.takeaways.push(SaveGameNoteTakeawayInput {
+                        moves_before: None,
+                        position_fen: None,
+                        move_san: None,
+                        move_label: None,
+                        category_id: Some(cat_calc.clone()),
+                        text: "calc".into(),
+                    });
+                }
+                if i % 2 == 0 {
+                    input.takeaways.push(SaveGameNoteTakeawayInput {
+                        moves_before: None,
+                        position_fen: None,
+                        move_san: None,
+                        move_label: None,
+                        category_id: Some(cat_eval.clone()),
+                        text: "eval".into(),
+                    });
+                }
+            } else if i >= 5 {
+                input.takeaways.push(SaveGameNoteTakeawayInput {
+                    moves_before: None,
+                    position_fen: None,
+                    move_san: None,
+                    move_label: None,
+                    category_id: Some(cat_calc.clone()),
+                    text: "calc".into(),
+                });
+                input.takeaways.push(SaveGameNoteTakeawayInput {
+                    moves_before: None,
+                    position_fen: None,
+                    move_san: None,
+                    move_label: None,
+                    category_id: None,
+                    text: "uncat".into(),
+                });
+            } else {
+                for _ in 0..3 {
+                    input.takeaways.push(SaveGameNoteTakeawayInput {
+                        moves_before: None,
+                        position_fen: None,
+                        move_san: None,
+                        move_label: None,
+                        category_id: Some(cat_eval.clone()),
+                        text: "eval".into(),
+                    });
+                }
+            }
+            store.save_game_note(input).await.unwrap();
+        }
+
+        // Last 10: 10 notes (25..35), 20 calc, 5 eval (26,28,30,32,34), 0 uncategorized
+        let t10 = store
+            .mistake_tally(MistakeTallyWindow::Last10)
+            .await
+            .unwrap();
+        assert_eq!(t10.total_notes_in_window, 10);
+        assert_eq!(t10.rows.len(), 10);
+        assert_eq!(t10.category_totals, vec![20, 5]);
+        assert_eq!(t10.uncategorized_total, 0);
+        // J9: assert per-row analysis_key, category_counts, and uncategorized_count for newest rows
+        assert_eq!(t10.rows[0].analysis_key, format!("{:064x}", 35));
+        assert_eq!(t10.rows[0].category_counts, vec![2, 1]);
+        assert_eq!(t10.rows[0].uncategorized_count, 0);
+        assert_eq!(t10.rows[1].analysis_key, format!("{:064x}", 34));
+        assert_eq!(t10.rows[1].category_counts, vec![2, 0]);
+        assert_eq!(t10.rows[1].uncategorized_count, 0);
+        assert_eq!(t10.rows[9].analysis_key, format!("{:064x}", 26));
+        assert_eq!(t10.rows[9].category_counts, vec![2, 0]);
+        assert_eq!(t10.rows[9].uncategorized_count, 0);
+
+        // Last 30: 30 notes (5..35), 20+20=40 calc, 5 eval, 20 uncategorized
+        let t30 = store
+            .mistake_tally(MistakeTallyWindow::Last30)
+            .await
+            .unwrap();
+        assert_eq!(t30.total_notes_in_window, 30);
+        assert_eq!(t30.rows.len(), 30);
+        assert_eq!(t30.category_totals, vec![40, 5]);
+        assert_eq!(t30.uncategorized_total, 20);
+        assert_eq!(t30.rows[0].analysis_key, format!("{:064x}", 35));
+        assert_eq!(t30.rows[10].analysis_key, format!("{:064x}", 25));
+        assert_eq!(t30.rows[10].category_counts, vec![1, 0]);
+        assert_eq!(t30.rows[10].uncategorized_count, 1);
+        assert_eq!(t30.rows[29].analysis_key, format!("{:064x}", 6));
+        assert_eq!(t30.rows[29].category_counts, vec![1, 0]);
+        assert_eq!(t30.rows[29].uncategorized_count, 1);
+
+        // All: 35 notes in window, sums over all 35 (40 calc, 5+15=20 eval, 20 uncategorized),
+        // and rows are strictly the newest 30 (indices 34 down to 5, keys 35 down to 6).
+        let tall = store.mistake_tally(MistakeTallyWindow::All).await.unwrap();
+        assert_eq!(tall.total_notes_in_window, 35);
+        assert_eq!(tall.rows.len(), 30);
+        assert_eq!(tall.category_totals, vec![40, 20]);
+        assert_eq!(tall.uncategorized_total, 20);
+        assert_eq!(tall.rows[0].analysis_key, format!("{:064x}", 35));
+        assert_eq!(tall.rows[0].category_counts, vec![2, 1]);
+        assert_eq!(tall.rows[29].analysis_key, format!("{:064x}", 6));
+        assert_eq!(tall.rows[29].category_counts, vec![1, 0]);
+        assert_eq!(tall.rows[29].uncategorized_count, 1);
+        assert!(tall
+            .rows
+            .iter()
+            .all(|r| r.analysis_key != format!("{:064x}", 1)));
+
+        // Removing Evaluation removes its column and moves its 20 takeaways to uncategorized
+        store.delete_mistake_category(cat_eval).await.unwrap();
+        let after_del = store.mistake_tally(MistakeTallyWindow::All).await.unwrap();
+        assert_eq!(after_del.categories.len(), 1);
+        assert_eq!(after_del.categories[0].name, "Calculation");
+        assert_eq!(after_del.category_totals, vec![40]);
+        assert_eq!(after_del.uncategorized_total, 40);
+    }
+
+    #[tokio::test]
+    async fn principle_counts_uses_newest_ten_marking_notes_and_handles_deleted_principle() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let p_active = store
+            .create_entry(CreateNotebookEntryInput {
+                kind: NotebookEntryKind::Principle,
+                title: "Check candidate moves".into(),
+                body: "".into(),
+                group: None,
+                source: None,
+                in_focus: true,
+                position_fen: None,
+                orientation: None,
+                line_san: vec![],
+            })
+            .await
+            .unwrap();
+
+        let p_deleted = store
+            .create_entry(CreateNotebookEntryInput {
+                kind: NotebookEntryKind::Principle,
+                title: "Old principle".into(),
+                body: "".into(),
+                group: None,
+                source: None,
+                in_focus: true,
+                position_fen: None,
+                orientation: None,
+                line_san: vec![],
+            })
+            .await
+            .unwrap();
+
+        // Create 15 notes:
+        // Notes 1..=12 mark p_active (notes 1..=2 broken, notes 3..=12: 7 kept + 3 broken),
+        // with 3 non-marking notes interleaved (indices 100, 101, 102 with dates in between).
+        // Newest 10 marking notes for p_active should be notes 3..=12 -> 7 kept of 10 rated.
+        for i in 1u32..=12 {
+            let key = format!("{:064x}", i);
+            let mut input = sample_game_note_input(key);
+            input.date = format!("2026.11.{i:02}");
+            input.date_key = Some(format!("202611{i:02}"));
+            let kept = i >= 6; // among 3..=12: 6,7,8,9,10,11,12 = 7 kept; 3,4,5 = 3 broken
+            input.principle_marks = vec![GameNotePrincipleMark {
+                principle_id: p_active.id.clone(),
+                principle_title: p_active.title.clone(),
+                kept,
+            }];
+            if i <= 3 {
+                input.principle_marks.push(GameNotePrincipleMark {
+                    principle_id: p_deleted.id.clone(),
+                    principle_title: p_deleted.title.clone(),
+                    kept: i != 2, // 2 kept of 3 rated
+                });
+            }
+            store.save_game_note(input).await.unwrap();
+        }
+
+        // Interleave 3 notes that do NOT mark p_active (newer dates)
+        for j in 13u32..=15 {
+            let key = format!("{:064x}", j);
+            let mut input = sample_game_note_input(key);
+            input.date = format!("2026.11.{j:02}");
+            input.date_key = Some(format!("202611{j:02}"));
+            input.principle_marks.clear();
+            store.save_game_note(input).await.unwrap();
+        }
+
+        // Delete p_deleted from Entries; marks outlive the principle
+        store.delete_entry(p_deleted.id.clone()).await.unwrap();
+
+        let counts = store
+            .principle_counts(vec![
+                p_active.id.clone(),
+                p_deleted.id.clone(),
+                "unmarked-id".into(),
+            ])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            counts,
+            vec![
+                PrincipleFocusCount {
+                    principle_id: p_active.id.clone(),
+                    kept: 7,
+                    rated: 10,
+                },
+                PrincipleFocusCount {
+                    principle_id: p_deleted.id,
+                    kept: 2,
+                    rated: 3,
+                },
+            ]
+        );
+
+        // J12: empty list, duplicate ids (deduplicated), invalid id, and > MAX_PAGE_LIMIT ids
+        assert_eq!(store.principle_counts(vec![]).await.unwrap(), vec![]);
+        assert_eq!(
+            store
+                .principle_counts(vec![p_active.id.clone(), p_active.id.clone()])
+                .await
+                .unwrap(),
+            vec![PrincipleFocusCount {
+                principle_id: p_active.id,
+                kept: 7,
+                rated: 10,
+            }]
+        );
+        assert_eq!(
+            store.principle_counts(vec!["".into()]).await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store.principle_counts(vec!["bad\nid".into()]).await,
+            Err(NotebookError::InvalidInput)
+        );
+        let too_many: Vec<String> = (0..=(MAX_PAGE_LIMIT as usize))
+            .map(|i| format!("p-{i}"))
+            .collect();
+        assert_eq!(
+            store.principle_counts(too_many).await,
+            Err(NotebookError::InvalidInput)
+        );
+    }
+
+    #[tokio::test]
+    async fn export_markdown_includes_game_notes_after_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+
+        let cats = store
+            .list_mistake_categories(vec!["Calculation error".into()])
+            .await
+            .unwrap();
+
+        store
+            .create_entry(CreateNotebookEntryInput {
+                kind: NotebookEntryKind::Principle,
+                title: "Activate pieces".into(),
+                body: "Develop before attacking.".into(),
+                group: None,
+                source: None,
+                in_focus: true,
+                position_fen: None,
+                orientation: None,
+                line_san: vec![],
+            })
+            .await
+            .unwrap();
+
+        let key = sample_analysis_key("cd");
+        let mut input = sample_game_note_input(key);
+        input.white = "Felix".into();
+        input.black = "Elena".into();
+        input.date = "2026.11.28".into();
+        input.date_key = Some("20261128".into());
+        input.result = "1-0".into();
+        input.event = "Club Rapid".into();
+        input.conclusion = "Good endgame conversion.".into();
+        input.principle_marks = vec![GameNotePrincipleMark {
+            principle_id: "p-1".into(),
+            principle_title: "Activate pieces".into(),
+            kept: true,
+        }];
+        input.takeaways = vec![SaveGameNoteTakeawayInput {
+            moves_before: Some(0),
+            position_fen: Some("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into()),
+            move_san: Some("e4".into()),
+            move_label: Some("1. e4".into()),
+            category_id: Some(cats[0].id.clone()),
+            text: "Missed central break".into(),
+        }];
+        store.save_game_note(input).await.unwrap();
+
+        let md = store.export_markdown().await.unwrap();
+        let entries_pos = md.find("## Principles").expect("entries section");
+        let game_notes_pos = md.find("## Game notes").expect("game notes section");
+        assert!(game_notes_pos > entries_pos);
+        assert!(md.contains("### Felix – Elena"));
+        assert!(md.contains("Good endgame conversion."));
+        assert!(md.contains("- Activate pieces: Kept"));
+        assert!(md.contains("**1. e4** [Calculation error]: Missed central break"));
+        assert!(md.contains(
+            "Position (FEN): `rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1`"
+        ));
     }
 }

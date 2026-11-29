@@ -924,3 +924,258 @@ test("Coach Notebook damaged state offers backup restore and start empty", async
         stylePath: scrollbarFreeScreenshot,
     });
 });
+
+test("Coach Notebook Game notes tab renders mistake tally bars and game note cards", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    const key1 = "1".repeat(64);
+    const key2 = "2".repeat(64);
+    const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const afterE4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+
+    await mockScenario({
+        commands: {
+            notebook_list_game_notes: {
+                result: {
+                    notes: [
+                        {
+                            analysisKey: key1,
+                            white: "Felix",
+                            black: "Elena",
+                            date: "2026.11.28",
+                            dateKey: "20261128",
+                            result: "1-0",
+                            event: "Club Rapid",
+                            mainlinePlies: 2,
+                            startFen,
+                            orientation: "white",
+                            mainlineSan: ["e4", "e5"],
+                            conclusion: "Controlled the center and converted cleanly.",
+                            principleMarks: [
+                                {
+                                    principleId: "p-focus-1",
+                                    principleTitle: "Check forcing moves before quiet ones",
+                                    kept: true,
+                                },
+                            ],
+                            takeaways: [
+                                {
+                                    id: "tk-1",
+                                    movesBefore: 1,
+                                    positionFen: afterE4,
+                                    moveSan: "e5",
+                                    moveLabel: "1... e5",
+                                    categoryId: "cat-3",
+                                    text: "Verify tactical replies before advancing.",
+                                },
+                            ],
+                            createdAt: 1700000001000,
+                            updatedAt: 1700000005000,
+                        },
+                        {
+                            analysisKey: key2,
+                            white: "Marcus",
+                            black: "Felix",
+                            date: "2026.11.25",
+                            dateKey: "20261125",
+                            result: "0-1",
+                            event: "League Round 4",
+                            mainlinePlies: 2,
+                            startFen,
+                            orientation: "black",
+                            mainlineSan: ["d4", "d5"],
+                            conclusion: "Active rook endgame saved the full point.",
+                            principleMarks: [],
+                            takeaways: [
+                                {
+                                    id: "tk-2",
+                                    movesBefore: null,
+                                    positionFen: null,
+                                    moveSan: null,
+                                    moveLabel: null,
+                                    categoryId: "cat-1",
+                                    text: "Missed an intermediate knight check in time trouble.",
+                                },
+                            ],
+                            createdAt: 1700000000000,
+                            updatedAt: 1700000002000,
+                        },
+                    ],
+                    total: 2,
+                    counts: { principles: 3, lessons: 2, notes: 1, gameNotes: 2 },
+                    categories: [
+                        { id: "cat-1", name: "Own candidate move missed", sortOrder: 0 },
+                        { id: "cat-3", name: "Calculation error", sortOrder: 1 },
+                        { id: "cat-4", name: "Evaluation error", sortOrder: 2 },
+                    ],
+                    latestBackupDate: "2026-11-28",
+                },
+            },
+            notebook_mistake_tally: {
+                result: {
+                    window: "last10",
+                    totalNotesInWindow: 2,
+                    categories: [
+                        { id: "cat-1", name: "Own candidate move missed", sortOrder: 0 },
+                        { id: "cat-3", name: "Calculation error", sortOrder: 1 },
+                        { id: "cat-4", name: "Evaluation error", sortOrder: 2 },
+                    ],
+                    categoryTotals: [3, 2, 0],
+                    uncategorizedTotal: 0,
+                    rows: [
+                        {
+                            analysisKey: key1,
+                            white: "Felix",
+                            black: "Elena",
+                            date: "2026.11.28",
+                            categoryCounts: [1, 2, 0],
+                            uncategorizedCount: 0,
+                        },
+                        {
+                            analysisKey: key2,
+                            white: "Marcus",
+                            black: "Felix",
+                            date: "2026.11.25",
+                            categoryCounts: [2, 0, 0],
+                            uncategorizedCount: 0,
+                        },
+                    ],
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach?section=notebook&kind=gameNote");
+
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    await expect(page.getByTestId("mistake-tally-table")).toBeVisible();
+    await expect(page.getByTestId("tally-sum-cat-1").locator("[data-bar-fill]")).toBeVisible();
+    await expect(page.getByTestId("tally-sum-cat-3").locator("[data-bar-fill]")).toBeVisible();
+    await expect(page.getByTestId("tally-sum-cat-4").locator("[data-bar-fill]")).toHaveCount(0);
+    await expect(page.getByTestId(`game-note-card-${key1}`)).toBeVisible();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-notebook-game-notes.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});
+
+test("Coach Notebook Principles tab renders kept-in-N-of-M meter on focused principles", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+
+    await mockScenario({
+        commands: {
+            notebook_list_entries: {
+                result: {
+                    entries: [
+                        {
+                            id: "p-counted-1",
+                            kind: "principle",
+                            title: "Check forcing moves before quiet ones",
+                            body: "Scan checks, captures, and threats on every critical turn.",
+                            group: "Calculation",
+                            source: "Coach session",
+                            inFocus: true,
+                            archived: false,
+                            positionFen: null,
+                            orientation: null,
+                            lineSan: [],
+                            createdAt: 1700000001000,
+                            updatedAt: 1700000005000,
+                        },
+                        {
+                            id: "p-counted-2",
+                            kind: "principle",
+                            title: "Keep rooks active in endgames",
+                            body: "Place rooks behind passed pawns.",
+                            group: "Endgame",
+                            source: null,
+                            inFocus: true,
+                            archived: false,
+                            positionFen: null,
+                            orientation: null,
+                            lineSan: [],
+                            createdAt: 1700000002000,
+                            updatedAt: 1700000004000,
+                        },
+                    ],
+                    total: 2,
+                    counts: { principles: 2, lessons: 1, notes: 1, gameNotes: 10 },
+                    focusCount: 2,
+                    groups: ["Calculation", "Endgame"],
+                    latestBackupDate: "2026-11-28",
+                },
+            },
+            notebook_principle_counts: {
+                result: [
+                    { principleId: "p-counted-1", kept: 7, rated: 10 },
+                    { principleId: "p-counted-2", kept: 0, rated: 3 },
+                ],
+            },
+        },
+    });
+
+    await page.goto("/coach?section=notebook&kind=principle");
+
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+
+    const counted1 = page.getByTestId("notebook-principle-count-p-counted-1");
+    await expect(counted1).toBeVisible();
+    await expect(counted1).toContainText("Kept in 7 of 10 rated games");
+    await expect(counted1.locator("[data-bar-fill]")).toBeVisible();
+
+    const counted2 = page.getByTestId("notebook-principle-count-p-counted-2");
+    await expect(counted2).toBeVisible();
+    await expect(counted2).toContainText("Kept in 0 of 3 rated games");
+    await expect(counted2.locator("[data-bar-fill]")).toHaveCount(0);
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await expect(page).toHaveScreenshot("coach-notebook-principles-counted.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});

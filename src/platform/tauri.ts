@@ -92,6 +92,9 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["notebookGetGameNote", NotebookCommandError],
     ["notebookSaveGameNote", NotebookCommandError],
     ["notebookDeleteGameNote", NotebookCommandError],
+    ["notebookListGameNotes", NotebookCommandError],
+    ["notebookMistakeTally", NotebookCommandError],
+    ["notebookPrincipleCounts", NotebookCommandError],
 ]);
 
 type GameCounterFields = Pick<GameState, "session" | "revision">;

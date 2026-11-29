@@ -7,11 +7,13 @@ import { PlainMarkupBody } from "@/components/assistant/guide/GuideTopicBody";
 import { IconAction } from "@/components/common/IconAction";
 import { MiniBoard } from "@/components/common/MiniBoard";
 import { formatLessonLine, replayLessonLine, validateLessonPosition } from "@/utils/coach/notebook";
+import { ProportionBar } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 
 export function NotebookEntryCard({
   entry,
   pending,
+  principleCount,
   onEdit,
   onToggleFocus,
   onToggleArchived,
@@ -20,6 +22,7 @@ export function NotebookEntryCard({
 }: {
   entry: NotebookEntry;
   pending: boolean;
+  principleCount?: { kept: number; rated: number };
   onEdit: (entry: NotebookEntry) => void;
   onToggleFocus: (entry: NotebookEntry) => void;
   onToggleArchived: (entry: NotebookEntry) => void;
@@ -90,6 +93,31 @@ export function NotebookEntryCard({
                 {t("Coach.Notebook.Card.Source", { source: entry.source })}
               </Text>
             )}
+            {entry.kind === "principle" &&
+              entry.inFocus &&
+              !entry.archived &&
+              principleCount &&
+              principleCount.rated > 0 && (
+                <div
+                  className={classes.principleMeter}
+                  data-testid={`notebook-principle-count-${entry.id}`}
+                >
+                  <ProportionBar
+                    className={classes.principleMeterBar}
+                    fraction={
+                      principleCount.kept > 0 ? principleCount.kept / principleCount.rated : null
+                    }
+                    tone="accuracy"
+                    track
+                  />
+                  <span className={classes.principleMeterText}>
+                    {t("Coach.Notebook.Principle.KeptCount", {
+                      kept: principleCount.kept,
+                      rated: principleCount.rated,
+                    })}
+                  </span>
+                </div>
+              )}
           </Stack>
 
           <div className={classes.notebookCardActions}>

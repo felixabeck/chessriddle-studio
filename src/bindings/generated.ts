@@ -2086,6 +2086,30 @@ async notebookDeleteGameNote(analysisKey: string) : Promise<Result<null, Noteboo
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async notebookListGameNotes(query: GameNoteListQuery) : Promise<Result<GameNoteListResult, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_list_game_notes", { query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookMistakeTally(window: MistakeTallyWindow) : Promise<Result<MistakeTally, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_mistake_tally", { window }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookPrincipleCounts(principleIds: string[]) : Promise<Result<PrincipleFocusCount[], NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_principle_counts", { principleIds }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -2557,6 +2581,8 @@ export type GameMoveEvent = { gameId: string; session: bigint; revision: bigint;
 export type GameMoveKind = "line" | "section"
 export type GameMoveResult = { changed: boolean; start: number; order: number[] }
 export type GameNote = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: GameNoteTakeaway[]; createdAt: number; updatedAt: number }
+export type GameNoteListQuery = { search: string | null; limit: number; offset: number }
+export type GameNoteListResult = { notes: GameNote[]; total: number; counts: NotebookKindCounts; categories: MistakeCategory[]; latestBackupDate: string | null }
 export type GameNotePrincipleMark = { principleId: string; principleTitle: string; kept: boolean }
 export type GameNoteTakeaway = { id: string; movesBefore: number | null; positionFen: string | null; moveSan: string | null; moveLabel: string | null; categoryId: string | null; text: string }
 export type GameOmission = "tooLarge"
@@ -2628,6 +2654,9 @@ export type LinkedGameIdentity = { locator: LinkedGameLocator; signature: GameSi
 export type LinkedGameLocator = { collection: string; generation: string; ordinal: number; stamp: string }
 export type MigrationChoice = "pgn" | "database" | "decline"
 export type MistakeCategory = { id: string; name: string; sortOrder: number }
+export type MistakeTally = { window: MistakeTallyWindow; totalNotesInWindow: number; categories: MistakeCategory[]; categoryTotals: number[]; uncategorizedTotal: number; rows: MistakeTallyRow[] }
+export type MistakeTallyRow = { analysisKey: string; white: string; black: string; date: string; categoryCounts: number[]; uncategorizedCount: number }
+export type MistakeTallyWindow = "last10" | "last30" | "all"
 export type ModelInfo = { id: string; name: string; 
 /**
  * The effort levels the provider reports for this model; empty when it reports none.
@@ -2693,7 +2722,7 @@ export type NotebookError =
  * The operation was cancelled.
  */
 "cancelled"
-export type NotebookKindCounts = { principles: number; lessons: number; notes: number }
+export type NotebookKindCounts = { principles: number; lessons: number; notes: number; gameNotes: number }
 export type NotebookListQuery = { kind: NotebookEntryKind; includeArchived: boolean; search: string | null; limit: number; offset: number }
 export type NotebookListResult = { entries: NotebookEntry[]; total: number; counts: NotebookKindCounts; focusCount: number; groups: string[]; latestBackupDate: string | null }
 /**
@@ -2793,6 +2822,7 @@ entry: string;
 entryId: string }
 export type PracticeStoreAnomaly = { kind: PracticeStoreAnomalyKind; leaf: string; fileId: string | null; game: number | null; epoch?: string | null }
 export type PracticeStoreAnomalyKind = "OrphanShard" | "DamagedDeck" | "IdentityMismatch" | "Unreadable" | "NotARegularFile" | "StrandedMigration"
+export type PrincipleFocusCount = { principleId: string; kept: number; rated: number }
 export type ProgressEvent = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; cleared: boolean; count?: number | null; failure?: ErrorPayload | null }
 export type ProgressItem = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; count?: number | null; failure?: ErrorPayload | null }
 export type ProgressState = "running" | "succeeded" | "failed" | "cancelled"

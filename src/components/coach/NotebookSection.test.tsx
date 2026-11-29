@@ -17,6 +17,7 @@ import { coachNotebookKindAtom, coachNotebookShowArchivedAtom } from "./coachPag
 
 const mocks = vi.hoisted(() => ({
   notificationsShow: vi.fn(),
+  navigate: vi.fn(),
   notebookListEntries: vi.fn(),
   notebookCreateEntry: vi.fn(),
   notebookUpdateEntry: vi.fn(),
@@ -27,7 +28,19 @@ const mocks = vi.hoisted(() => ({
   notebookDamagedStatus: vi.fn(),
   notebookRestoreBackup: vi.fn(),
   notebookStartEmpty: vi.fn(),
+  notebookListGameNotes: vi.fn(),
+  notebookMistakeTally: vi.fn(),
+  notebookPrincipleCounts: vi.fn(),
+  notebookGetGameNote: vi.fn(),
+  notebookSaveGameNote: vi.fn(),
+  notebookDeleteGameNote: vi.fn(),
+  notebookListMistakeCategories: vi.fn(),
   createTab: vi.fn(),
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  createFileRoute: () => () => ({}),
+  useNavigate: () => mocks.navigate,
 }));
 
 vi.mock("@mantine/notifications", () => ({
@@ -64,6 +77,13 @@ vi.mock("@/platform/tauri", () => ({
     notebookDamagedStatus: mocks.notebookDamagedStatus,
     notebookRestoreBackup: mocks.notebookRestoreBackup,
     notebookStartEmpty: mocks.notebookStartEmpty,
+    notebookListGameNotes: mocks.notebookListGameNotes,
+    notebookMistakeTally: mocks.notebookMistakeTally,
+    notebookPrincipleCounts: mocks.notebookPrincipleCounts,
+    notebookGetGameNote: mocks.notebookGetGameNote,
+    notebookSaveGameNote: mocks.notebookSaveGameNote,
+    notebookDeleteGameNote: mocks.notebookDeleteGameNote,
+    notebookListMistakeCategories: mocks.notebookListMistakeCategories,
   },
 }));
 
@@ -108,7 +128,7 @@ function makeListResult(overrides: Partial<NotebookListResult> = {}): NotebookLi
   return {
     entries: [],
     total: 0,
-    counts: { principles: 0, lessons: 0, notes: 0 },
+    counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
     focusCount: 0,
     groups: [],
     latestBackupDate: null,
@@ -171,6 +191,22 @@ beforeEach(() => {
   mocks.notebookExportMarkdown.mockResolvedValue(undefined);
   mocks.notebookRestoreBackup.mockResolvedValue(undefined);
   mocks.notebookStartEmpty.mockResolvedValue(undefined);
+  mocks.notebookPrincipleCounts.mockResolvedValue([]);
+  mocks.notebookListGameNotes.mockResolvedValue({
+    notes: [],
+    total: 0,
+    counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
+    categories: [],
+    latestBackupDate: null,
+  });
+  mocks.notebookMistakeTally.mockResolvedValue({
+    window: "last10",
+    totalNotesInWindow: 0,
+    categories: [],
+    categoryTotals: [],
+    uncategorizedTotal: 0,
+    rows: [],
+  });
 });
 
 afterEach(async () => {
@@ -215,7 +251,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry()],
         total: 1,
-        counts: { principles: 1, lessons: 0, notes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
       }),
     );
     const retry = host.querySelector('[data-testid="notebook-retry-button"]') as HTMLButtonElement;
@@ -230,12 +266,12 @@ describe("NotebookSection states (N3, N7)", () => {
     const seeded = makeListResult({
       entries: [makeEntry()],
       total: 1,
-      counts: { principles: 1, lessons: 0, notes: 0 },
+      counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
     });
     const empty = makeListResult({
       entries: [],
       total: 0,
-      counts: { principles: 0, lessons: 0, notes: 0 },
+      counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
     });
     mocks.notebookListEntries.mockImplementation(async (query) =>
       query.search === "zugzwang" ? empty : seeded,
@@ -277,7 +313,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry()],
         total: 1,
-        counts: { principles: 1, lessons: 0, notes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
       }),
     );
     await renderNotebook();
@@ -300,7 +336,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [makeEntry({ id: "p-1", kind: "principle", title: "Principle One" })],
         total: 5,
-        counts: { principles: 5, lessons: 0, notes: 2 },
+        counts: { principles: 5, lessons: 0, notes: 2, gameNotes: 0 },
       }),
     );
     await renderNotebook();
@@ -336,7 +372,7 @@ describe("NotebookSection states (N3, N7)", () => {
         makeListResult({
           entries: [makeEntry({ id: "newer", title: "Newer result" })],
           total: 1,
-          counts: { principles: 1, lessons: 0, notes: 0 },
+          counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
         }),
       );
     });
@@ -347,7 +383,7 @@ describe("NotebookSection states (N3, N7)", () => {
         makeListResult({
           entries: [makeEntry({ id: "stale", title: "Stale result" })],
           total: 1,
-          counts: { principles: 1, lessons: 0, notes: 0 },
+          counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
         }),
       );
     });
@@ -366,7 +402,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: threeFocused,
         total: threeFocused.length,
-        counts: { principles: threeFocused.length, lessons: 0, notes: 0 },
+        counts: { principles: threeFocused.length, lessons: 0, notes: 0, gameNotes: 0 },
         focusCount: 3,
       }),
     );
@@ -389,7 +425,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries,
         total: entries.length,
-        counts: { principles: entries.length, lessons: 0, notes: 0 },
+        counts: { principles: entries.length, lessons: 0, notes: 0, gameNotes: 0 },
         focusCount: 4,
         groups: ["Endgame", "Opening"],
       }),
@@ -475,7 +511,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [activeEntry, archivedEntry],
         total: 2,
-        counts: { principles: 2, lessons: 0, notes: 0 },
+        counts: { principles: 2, lessons: 0, notes: 0, gameNotes: 0 },
       }),
     );
 
@@ -574,27 +610,27 @@ describe("NotebookSection states (N3, N7)", () => {
         return makeListResult({
           entries: [initialNote],
           total: 1,
-          counts: { principles: 2, lessons: 0, notes: 1 },
+          counts: { principles: 2, lessons: 0, notes: 1, gameNotes: 0 },
         });
       }
       if (query.offset > 0) {
         return makeListResult({
           entries: [secondPagePrinciple],
           total: 2,
-          counts: { principles: 2, lessons: 0, notes: 1 },
+          counts: { principles: 2, lessons: 0, notes: 1, gameNotes: 0 },
         });
       }
       if (query.includeArchived) {
         return makeListResult({
           entries: [initialPrinciple, archivedPrinciple],
           total: 2,
-          counts: { principles: 2, lessons: 0, notes: 1 },
+          counts: { principles: 2, lessons: 0, notes: 1, gameNotes: 0 },
         });
       }
       return makeListResult({
         entries: [initialPrinciple],
         total: 2,
-        counts: { principles: 2, lessons: 0, notes: 1 },
+        counts: { principles: 2, lessons: 0, notes: 1, gameNotes: 0 },
         groups: ["Opening"],
       });
     });
@@ -815,7 +851,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [validLesson, badPositionLesson, badLineLesson],
         total: 3,
-        counts: { principles: 0, lessons: 3, notes: 0 },
+        counts: { principles: 0, lessons: 3, notes: 0, gameNotes: 0 },
       }),
     );
     mocks.createTab.mockResolvedValue("tab-new-1");
@@ -877,7 +913,7 @@ describe("NotebookSection states (N3, N7)", () => {
 
   test("lesson dialog validates position and line, supports flip and clear line, and saves normalised lesson", async () => {
     mocks.notebookListEntries.mockResolvedValue(
-      makeListResult({ counts: { principles: 0, lessons: 0, notes: 0 } }),
+      makeListResult({ counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 } }),
     );
     const store = createTestStore();
     store.set(coachNotebookKindAtom, "lesson");
@@ -1003,7 +1039,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [lesson],
         total: 1,
-        counts: { principles: 0, lessons: 1, notes: 0 },
+        counts: { principles: 0, lessons: 1, notes: 0, gameNotes: 0 },
       }),
     );
 
@@ -1058,7 +1094,7 @@ describe("NotebookSection states (N3, N7)", () => {
       makeListResult({
         entries: [lesson],
         total: 1,
-        counts: { principles: 0, lessons: 1, notes: 0 },
+        counts: { principles: 0, lessons: 1, notes: 0, gameNotes: 0 },
       }),
     );
 
@@ -1216,7 +1252,7 @@ describe("NotebookSection export, backup date, and recovery (N5, N7)", () => {
       makeListResult({
         entries: [makeEntry({ id: "restored-1", title: "Restored principle" })],
         total: 1,
-        counts: { principles: 1, lessons: 0, notes: 0 },
+        counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
         latestBackupDate: "2026-11-27",
       }),
     );

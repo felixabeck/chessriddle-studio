@@ -117,6 +117,7 @@ export interface GameNoteDialogProps {
   onClose: () => void;
   onSaved?: (saved: GameNote) => void;
   onDeleted?: () => void;
+  onCategoriesChanged?: () => void;
 }
 
 export function GameNoteDialog({
@@ -130,6 +131,7 @@ export function GameNoteDialog({
   onClose,
   onSaved,
   onDeleted,
+  onCategoriesChanged,
 }: GameNoteDialogProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -269,6 +271,7 @@ export function GameNoteDialog({
 
   const handleCategoriesDialogClose = useCallback(async () => {
     setCategoriesDialogOpen(false);
+    onCategoriesChanged?.();
     const token = ++catReloadTokenRef.current;
     try {
       const reloaded = await tauri.notebookListMistakeCategories(
@@ -289,7 +292,7 @@ export function GameNoteDialog({
         setSubmitError(code);
       }
     }
-  }, []);
+  }, [onCategoriesChanged]);
 
   const principleRows = useMemo<PrincipleRow[]>(() => {
     const rows: PrincipleRow[] = [];

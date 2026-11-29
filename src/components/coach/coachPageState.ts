@@ -1,10 +1,16 @@
 import type { TFunction } from "i18next";
 import { atom } from "jotai";
-import type { NotebookEntryKind } from "@/bindings";
-import type { CoachSection } from "@/routes/coach";
+import type { NotebookError } from "@/bindings";
+import type { CoachNotebookKind, CoachSection } from "@/routes/coach";
 import { DEFAULT_INSIGHTS_FILTERS, type InsightsFilters } from "@/utils/coach/insights";
 import { formatMistakeKind, type MistakeKind } from "@/utils/gameReview";
 import type { ReviewTimeClass } from "@/utils/timeControl";
+
+export type NotebookStoreFatalState = "unavailable" | "damaged" | "tooNew";
+
+export function isNotebookStoreFatalError(code: NotebookError): code is NotebookStoreFatalState {
+    return code === "unavailable" || code === "damaged" || code === "tooNew";
+}
 
 /**
  * Session-only active section on the Coach page (N3).
@@ -15,7 +21,7 @@ export const coachSectionAtom = atom<CoachSection>("games");
 /**
  * Session-only active kind tab in the Coach Notebook section.
  */
-export const coachNotebookKindAtom = atom<NotebookEntryKind>("principle");
+export const coachNotebookKindAtom = atom<CoachNotebookKind>("principle");
 
 /**
  * Session-only "Show archived" switch in the Coach Notebook section.

@@ -7,10 +7,13 @@ import { positionFromFen } from "@/utils/chessops";
 import { computeAnalysisKey } from "@/utils/coach/reviewDocuments";
 import { createNode, defaultTree, type TreeNode } from "@/utils/treeReducer";
 import {
+    buildGameNoteAnalysisTree,
+    buildGameNoteSnapshotFromNote,
     buildGameNoteSnapshotFromTree,
     buildLessonAnalysisTree,
     buildLessonDefaultsFromTree,
     buildLessonSourceFromHeaders,
+    buildTakeawayAnalysisTree,
     cutGameMetaField,
     formatLessonLine,
     GAME_NOTE_MAX_CATEGORY_NAME_CHARS,
@@ -34,6 +37,7 @@ import {
     prepareNotebookDraft,
     replayLessonLine,
     resolveTakeawayRequest,
+    sanitizeGameNoteResult,
     validateGameNoteDraft,
     validateLessonLine,
     validateLessonPosition,
@@ -788,5 +792,189 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
         expect(validateMistakeCategoryName("calculation ERROR", existing)).toBe("nameDuplicate");
         expect(validateMistakeCategoryName("CALCULATION ERROR", existing, "c1")).toBeNull();
         expect(validateMistakeCategoryName("Time trouble", existing)).toBeNull();
+    });
+
+    test("sanitizeGameNoteResult keeps only the four valid game results and falls back to *", () => {
+        expect(sanitizeGameNoteResult("1-0")).toBe("1-0");
+        expect(sanitizeGameNoteResult("0-1")).toBe("0-1");
+        expect(sanitizeGameNoteResult("1/2-1/2")).toBe("1/2-1/2");
+        expect(sanitizeGameNoteResult("*")).toBe("*");
+        expect(sanitizeGameNoteResult("Win")).toBe("*");
+        expect(sanitizeGameNoteResult("")).toBe("*");
+        expect(sanitizeGameNoteResult(null)).toBe("*");
+    });
+
+    test("buildGameNoteAnalysisTree replays mainline with sanitized result and headers", () => {
+        const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        const tree = buildGameNoteAnalysisTree({
+            white: "Felix",
+            black: "Elena",
+            date: "2026.11.28",
+            result: "forfeit",
+            event: "Club Rapid",
+            startFen: START_FEN,
+            orientation: "black",
+            mainlineSan: ["e4", "e5", "Nf3"],
+        });
+        expect(tree).not.toBeNull();
+        expect(tree!.headers.white).toBe("Felix");
+        expect(tree!.headers.black).toBe("Elena");
+        expect(tree!.headers.date).toBe("2026.11.28");
+        expect(tree!.headers.result).toBe("*");
+        expect(tree!.headers.event).toBe("Club Rapid");
+        expect(tree!.headers.orientation).toBe("black");
+        expect(tree!.position).toEqual([]);
+        expect(tree!.root.children[0]?.san).toBe("e4");
+        expect(tree!.root.children[0]?.children[0]?.san).toBe("e5");
+        expect(tree!.root.children[0]?.children[0]?.children[0]?.san).toBe("Nf3");
+
+        // No stored mainline -> null
+        expect(
+            buildGameNoteAnalysisTree({
+                white: "Felix",
+                black: "Elena",
+                date: "",
+                result: "1-0",
+                event: "",
+                startFen: START_FEN,
+                orientation: "white",
+                mainlineSan: [],
+            }),
+        ).toBeNull();
+
+        // J11: illegal main line -> null
+        expect(
+            buildGameNoteAnalysisTree({
+                white: "Felix",
+                black: "Elena",
+                date: "",
+                result: "1-0",
+                event: "",
+                startFen: START_FEN,
+                orientation: "white",
+                mainlineSan: ["e4", "Qh8"],
+            }),
+        ).toBeNull();
+
+        // J11: invalid start FEN -> null
+        expect(
+            buildGameNoteAnalysisTree({
+                white: "Felix",
+                black: "Elena",
+                date: "",
+                result: "1-0",
+                event: "",
+                startFen: "invalid-fen",
+                orientation: "white",
+                mainlineSan: ["e4"],
+            }),
+        ).toBeNull();
+    });
+
+    test("buildTakeawayAnalysisTree opens at first move, later move, second occurrence of a repeated position, or falls back to position alone", () => {
+        const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        // Line that repeats the starting position after 4 plies (1. Nf3 Nf6 2. Ng1 Ng8 3. e4)
+        const baseNote = {
+            white: "Felix",
+            black: "Elena",
+            date: "2026.11.28",
+            result: "1/2-1/2",
+            event: "Match",
+            startFen: START_FEN,
+            orientation: "white" as const,
+            mainlineSan: ["Nf3", "Nf6", "Ng1", "Ng8", "e4"],
+        };
+
+        // 1. Before first move (movesBefore = 0)
+        const atFirst = buildTakeawayAnalysisTree(baseNote, {
+            movesBefore: 0,
+            positionFen: START_FEN,
+        });
+        expect(atFirst).not.toBeNull();
+        expect(atFirst!.position).toEqual([]);
+        expect(atFirst!.root.children[0]?.san).toBe("Nf3");
+
+        // 2. Before a later move (movesBefore = 1, after 1. Nf3)
+        const afterNf3 = "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1";
+        const atLater = buildTakeawayAnalysisTree(baseNote, {
+            movesBefore: 1,
+            positionFen: afterNf3,
+        });
+        expect(atLater).not.toBeNull();
+        expect(atLater!.position).toEqual([0]);
+        expect(atLater!.root.children[0]?.san).toBe("Nf3");
+
+        // 3. Second occurrence of the repeated start position (movesBefore = 4, before 3. e4)
+        const repeatedStartFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 4 3";
+        const atRepeat = buildTakeawayAnalysisTree(baseNote, {
+            movesBefore: 4,
+            positionFen: repeatedStartFen,
+        });
+        expect(atRepeat).not.toBeNull();
+        expect(atRepeat!.position).toEqual([0, 0, 0, 0]);
+
+        // 4. Fallback to position alone when position doesn't match the line at movesBefore
+        const mismatchFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+        const fallbackMismatch = buildTakeawayAnalysisTree(baseNote, {
+            movesBefore: 1,
+            positionFen: mismatchFen,
+        });
+        expect(fallbackMismatch).not.toBeNull();
+        expect(fallbackMismatch!.position).toEqual([]);
+        expect(fallbackMismatch!.root.children).toHaveLength(0);
+        expect(fallbackMismatch!.root.fen).toContain("4P3");
+
+        // 5. Fallback to position alone when note has no stored mainline
+        const fallbackNoLine = buildTakeawayAnalysisTree(
+            { ...baseNote, mainlineSan: [] },
+            { movesBefore: 1, positionFen: afterNf3 },
+        );
+        expect(fallbackNoLine).not.toBeNull();
+        expect(fallbackNoLine!.root.children).toHaveLength(0);
+
+        // 5b. J11: Fallback to position alone when non-empty mainline no longer replays
+        const fallbackBrokenLine = buildTakeawayAnalysisTree(
+            { ...baseNote, mainlineSan: ["Nf3", "Qh8"] },
+            { movesBefore: 1, positionFen: afterNf3 },
+        );
+        expect(fallbackBrokenLine).not.toBeNull();
+        expect(fallbackBrokenLine!.position).toEqual([]);
+        expect(fallbackBrokenLine!.root.children).toHaveLength(0);
+        expect(fallbackBrokenLine!.root.fen).toContain("5N2");
+
+        // 6. Invalid stored position -> null
+        expect(
+            buildTakeawayAnalysisTree(baseNote, {
+                movesBefore: 0,
+                positionFen: "not-a-valid-fen",
+            }),
+        ).toBeNull();
+    });
+
+    test("buildGameNoteSnapshotFromNote reconstructs mainline move options without a board tree", () => {
+        const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        const snapshot = buildGameNoteSnapshotFromNote({
+            analysisKey: "a".repeat(64),
+            white: "Felix",
+            black: "Elena",
+            date: "2026.11.28",
+            dateKey: "20261128",
+            result: "1-0",
+            event: "Rapid",
+            mainlinePlies: 2,
+            startFen: START_FEN,
+            orientation: "white",
+            mainlineSan: ["e4", "e5"],
+            conclusion: "Good",
+            principleMarks: [],
+            takeaways: [],
+            createdAt: 1,
+            updatedAt: 2,
+        });
+        expect(snapshot.mainlineMoves).toHaveLength(2);
+        expect(snapshot.mainlineMoves[0].movesBefore).toBe(0);
+        expect(snapshot.mainlineMoves[0].moveLabel).toBe("1. e4");
+        expect(snapshot.mainlineMoves[1].movesBefore).toBe(1);
+        expect(snapshot.mainlineMoves[1].moveLabel).toBe("1... e5");
     });
 });

@@ -1461,7 +1461,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             result: {
                 entries: [],
                 total: 0,
-                counts: { principles: 0, lessons: 0, notes: 0 },
+                counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
                 focusCount: 0,
                 groups: [],
                 latestBackupDate: null,
@@ -1585,6 +1585,36 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             },
         },
         notebook_delete_game_note: { result: null },
+        notebook_list_game_notes: {
+            result: {
+                notes: [],
+                total: 0,
+                counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 0 },
+                categories: [
+                    { id: "cat-1", name: "Own candidate move missed", sortOrder: 0 },
+                    { id: "cat-2", name: "Opponent's candidate move missed", sortOrder: 1 },
+                    { id: "cat-3", name: "Calculation error", sortOrder: 2 },
+                    { id: "cat-4", name: "Evaluation error", sortOrder: 3 },
+                ],
+                latestBackupDate: null,
+            },
+        },
+        notebook_mistake_tally: {
+            result: {
+                window: "last10",
+                totalNotesInWindow: 0,
+                categories: [
+                    { id: "cat-1", name: "Own candidate move missed", sortOrder: 0 },
+                    { id: "cat-2", name: "Opponent's candidate move missed", sortOrder: 1 },
+                    { id: "cat-3", name: "Calculation error", sortOrder: 2 },
+                    { id: "cat-4", name: "Evaluation error", sortOrder: 3 },
+                ],
+                categoryTotals: [0, 0, 0, 0],
+                uncategorizedTotal: 0,
+                rows: [],
+            },
+        },
+        notebook_principle_counts: { result: [] },
         revoke_legacy_lichess_token: { result: "revoked" },
         cancel_native_read: { result: null },
         reconcile_startup_path_owners: { result: null },

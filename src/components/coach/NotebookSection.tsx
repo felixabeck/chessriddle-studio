@@ -19,19 +19,28 @@ import { AlertCircle, Ellipsis, FileOutput, Plus, Search, X } from "lucide-react
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
+  GameNote,
+  GameNoteTakeaway,
+  MistakeCategory,
   NotebookEntry,
-  NotebookEntryKind,
   NotebookError,
   NotebookKindCounts,
+  PrincipleFocusCount,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import { IconAction } from "@/components/common/IconAction";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { notebookErrorCode } from "@/platform/coach";
+import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import type { CoachNotebookKind } from "@/routes/coach";
 import { tabsAtom } from "@/state/atoms";
 import {
+  buildGameNoteAnalysisTree,
+  buildGameNoteSnapshotFromNote,
   buildLessonAnalysisTree,
+  buildTakeawayAnalysisTree,
+  GAME_NOTE_PAGE_SIZE,
   groupNotebookEntries,
   NOTEBOOK_MAX_SEARCH_CHARS,
   NOTEBOOK_PAGE_SIZE,
@@ -40,12 +49,18 @@ import {
   validateNotebookSearch,
 } from "@/utils/coach/notebook";
 import { createTab } from "@/utils/tabs";
+import type { TreeState } from "@/utils/treeReducer";
 import classes from "./CoachPage.module.css";
-import { coachNotebookShowArchivedAtom } from "./coachPageState";
+import {
+  coachNotebookShowArchivedAtom,
+  isNotebookStoreFatalError,
+  type NotebookStoreFatalState,
+} from "./coachPageState";
+import { GameNoteCard } from "./GameNoteCard";
+import { GameNoteDialog } from "./GameNoteDialog";
+import { MistakeTallyCard } from "./MistakeTallyCard";
 import { NotebookEntryCard } from "./NotebookEntryCard";
 import { formatNotebookErrorMessage, NotebookEntryDialog } from "./NotebookEntryDialog";
-
-type StoreFatalState = "unavailable" | "damaged" | "tooNew";
 
 type LoadedPage = {
   queryKey: string;
@@ -53,9 +68,15 @@ type LoadedPage = {
   total: number;
 };
 
-function isStoreFatalError(code: NotebookError): code is StoreFatalState {
-  return code === "unavailable" || code === "damaged" || code === "tooNew";
-}
+type LoadedGameNotesPage = {
+  queryKey: string;
+  notes: GameNote[];
+  total: number;
+};
+
+type NotebookDeleteTarget =
+  | { kind: "entry"; entry: NotebookEntry }
+  | { kind: "gameNote"; note: GameNote };
 
 function formatNotebookSearchError(
   t: ReturnType<typeof useTranslation>["t"],
@@ -91,8 +112,8 @@ export function NotebookSection({
   onKindChange: setKind,
   onNavigateToBoard,
 }: {
-  activeKind: NotebookEntryKind;
-  onKindChange: (next: NotebookEntryKind) => void;
+  activeKind: CoachNotebookKind;
+  onKindChange: (next: CoachNotebookKind) => void;
   onNavigateToBoard?: () => void | Promise<unknown>;
 }) {
   const { t, i18n } = useTranslation();
@@ -103,22 +124,30 @@ export function NotebookSection({
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const [loadedPage, setLoadedPage] = useState<LoadedPage | null>(null);
+  const [loadedGameNotes, setLoadedGameNotes] = useState<LoadedGameNotesPage | null>(null);
   const [counts, setCounts] = useState<NotebookKindCounts>({
     principles: 0,
     lessons: 0,
     notes: 0,
+    gameNotes: 0,
   });
   const [focusCount, setFocusCount] = useState(0);
   const [groups, setGroups] = useState<string[]>([]);
   const [latestBackupDate, setLatestBackupDate] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [storeFatal, setStoreFatal] = useState<StoreFatalState | null>(null);
+  const [storeFatal, setStoreFatal] = useState<NotebookStoreFatalState | null>(null);
   const [listError, setListError] = useState<NotebookError | null>(null);
   const [exporting, setExporting] = useState(false);
   const [restorableBackupDate, setRestorableBackupDate] = useState<string | null>(null);
   const [backupCheckFailed, setBackupCheckFailed] = useState(false);
   const [recoveringAction, setRecoveringAction] = useState<"restore" | "empty" | null>(null);
+
+  const [principleCounts, setPrincipleCounts] = useState<Map<string, PrincipleFocusCount>>(
+    () => new Map(),
+  );
+  const [categories, setCategories] = useState<MistakeCategory[]>([]);
+  const [editingGameNote, setEditingGameNote] = useState<GameNote | null>(null);
 
   const [pendingEntryId, setPendingEntryId] = useState<string | null>(null);
   const [dialogState, setDialogState] = useState<
@@ -126,11 +155,12 @@ export function NotebookSection({
     | { opened: true; mode: "create" }
     | { opened: true; mode: "edit"; entry: NotebookEntry }
   >({ opened: false });
-  const [deleteTarget, setDeleteTarget] = useState<NotebookEntry | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<NotebookDeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const requestTokenRef = useRef(0);
   const damagedStatusTokenRef = useRef(0);
+  const principleCountsTokenRef = useRef(0);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -138,14 +168,16 @@ export function NotebookSection({
       mountedRef.current = false;
       requestTokenRef.current += 1;
       damagedStatusTokenRef.current += 1;
+      principleCountsTokenRef.current += 1;
     };
   }, []);
 
   const trimmedSearch = search.trim();
   const searchError = validateNotebookSearch(search);
+  const isGameNoteTab = kind === "gameNote";
   const currentQueryKey = useMemo(
-    () => JSON.stringify([kind, showArchived, trimmedSearch]),
-    [kind, showArchived, trimmedSearch],
+    () => JSON.stringify([kind, isGameNoteTab ? false : showArchived, trimmedSearch]),
+    [isGameNoteTab, kind, showArchived, trimmedSearch],
   );
 
   const fetchPage = useCallback(
@@ -154,6 +186,7 @@ export function NotebookSection({
       setListError(null);
       if (searchError !== null) {
         setLoadedPage(null);
+        setLoadedGameNotes(null);
         setLoading(false);
         setLoadingMore(false);
         return;
@@ -162,38 +195,69 @@ export function NotebookSection({
         setLoadingMore(true);
       } else {
         setLoadedPage(null);
+        setLoadedGameNotes(null);
         setLoading(true);
       }
 
       const queryKey = currentQueryKey;
       try {
-        const result = await tauri.notebookListEntries({
-          kind,
-          includeArchived: showArchived,
-          search: trimmedSearch === "" ? null : trimmedSearch,
-          limit: NOTEBOOK_PAGE_SIZE,
-          offset,
-        });
-        if (!mountedRef.current || requestTokenRef.current !== token) return;
-        setStoreFatal(null);
-        setListError(null);
-        setLoadedPage((prev) => ({
-          queryKey,
-          entries:
-            append && prev && prev.queryKey === queryKey
-              ? [...prev.entries, ...result.entries]
-              : result.entries,
-          total: result.total,
-        }));
-        setCounts(result.counts);
-        setFocusCount(result.focusCount);
-        setGroups(result.groups);
-        setLatestBackupDate(result.latestBackupDate ?? null);
+        if (kind === "gameNote") {
+          const result = await tauri.notebookListGameNotes({
+            search: trimmedSearch === "" ? null : trimmedSearch,
+            limit: GAME_NOTE_PAGE_SIZE,
+            offset,
+          });
+          if (!mountedRef.current || requestTokenRef.current !== token) return;
+          setListError(null);
+          setLoadedGameNotes((prev) => ({
+            queryKey,
+            notes:
+              append && prev && prev.queryKey === queryKey
+                ? [...prev.notes, ...result.notes]
+                : result.notes,
+            total: result.total,
+          }));
+          setCounts({
+            principles: result.counts.principles,
+            lessons: result.counts.lessons,
+            notes: result.counts.notes,
+            gameNotes: result.counts.gameNotes ?? result.total,
+          });
+          setCategories(result.categories ?? []);
+          setLatestBackupDate(result.latestBackupDate ?? null);
+        } else {
+          const result = await tauri.notebookListEntries({
+            kind,
+            includeArchived: showArchived,
+            search: trimmedSearch === "" ? null : trimmedSearch,
+            limit: NOTEBOOK_PAGE_SIZE,
+            offset,
+          });
+          if (!mountedRef.current || requestTokenRef.current !== token) return;
+          setListError(null);
+          setLoadedPage((prev) => ({
+            queryKey,
+            entries:
+              append && prev && prev.queryKey === queryKey
+                ? [...prev.entries, ...result.entries]
+                : result.entries,
+            total: result.total,
+          }));
+          setCounts({
+            principles: result.counts.principles,
+            lessons: result.counts.lessons,
+            notes: result.counts.notes,
+            gameNotes: result.counts.gameNotes ?? 0,
+          });
+          setFocusCount(result.focusCount);
+          setGroups(result.groups);
+          setLatestBackupDate(result.latestBackupDate ?? null);
+        }
       } catch (error) {
         if (!mountedRef.current || requestTokenRef.current !== token) return;
         const code = notebookErrorCode(error);
         if (code === "cancelled") return;
-        if (isStoreFatalError(code)) {
+        if (isNotebookStoreFatalError(code)) {
           setStoreFatal(code);
           setListError(null);
         } else {
@@ -263,7 +327,7 @@ export function NotebookSection({
       if (!mountedRef.current) return;
       const code = notebookErrorCode(error);
       if (code === "cancelled") return;
-      if (isStoreFatalError(code)) {
+      if (isNotebookStoreFatalError(code)) {
         setStoreFatal(code);
       }
       notifications.show({
@@ -326,7 +390,7 @@ export function NotebookSection({
     (error: unknown) => {
       const code = notebookErrorCode(error);
       if (code === "cancelled") return;
-      if (isStoreFatalError(code)) {
+      if (isNotebookStoreFatalError(code)) {
         setStoreFatal(code);
       }
       notifications.show({
@@ -358,10 +422,13 @@ export function NotebookSection({
 
   const handleConfirmDelete = useCallback(async () => {
     if (!deleteTarget) return;
-    const targetId = deleteTarget.id;
     setDeleting(true);
     try {
-      await tauri.notebookDeleteEntry(targetId);
+      if (deleteTarget.kind === "entry") {
+        await tauri.notebookDeleteEntry(deleteTarget.entry.id);
+      } else {
+        await tauri.notebookDeleteGameNote(deleteTarget.note.analysisKey);
+      }
       if (!mountedRef.current) return;
       setDeleteTarget(null);
       setReloadNonce((n) => n + 1);
@@ -376,15 +443,14 @@ export function NotebookSection({
     }
   }, [deleteTarget, handleCardActionError]);
 
-  const handleOpenLesson = useCallback(
-    async (entry: NotebookEntry) => {
-      const tree = buildLessonAnalysisTree(entry);
+  const openAnalysisTree = useCallback(
+    async (pendingKey: string, name: string, tree: TreeState | null, failureMessage: string) => {
       if (!tree) return;
-      setPendingEntryId(entry.id);
+      setPendingEntryId(pendingKey);
       try {
         const tabId = await createTab({
           tab: {
-            name: entry.title,
+            name,
             type: "analysis",
           },
           setTabs,
@@ -397,14 +463,47 @@ export function NotebookSection({
         }
       } catch (error) {
         if (!mountedRef.current) return;
-        notifyUnlessCancelled(t("Coach.Notebook.OpenLessonFailed"), error);
+        notifyUnlessCancelled(failureMessage, error);
       } finally {
         if (mountedRef.current) {
-          setPendingEntryId((current) => (current === entry.id ? null : current));
+          setPendingEntryId((current) => (current === pendingKey ? null : current));
         }
       }
     },
-    [jotaiStore, onNavigateToBoard, setTabs, t],
+    [jotaiStore, onNavigateToBoard, setTabs],
+  );
+
+  const handleOpenLesson = useCallback(
+    (entry: NotebookEntry) =>
+      openAnalysisTree(
+        entry.id,
+        entry.title,
+        buildLessonAnalysisTree(entry),
+        t("Coach.Notebook.OpenLessonFailed"),
+      ),
+    [openAnalysisTree, t],
+  );
+
+  const handleOpenGameNote = useCallback(
+    (note: GameNote) =>
+      openAnalysisTree(
+        note.analysisKey,
+        `${note.white || "?"} – ${note.black || "?"}`,
+        buildGameNoteAnalysisTree(note),
+        t("Coach.Notebook.GameNote.OpenFailed"),
+      ),
+    [openAnalysisTree, t],
+  );
+
+  const handleOpenTakeaway = useCallback(
+    (note: GameNote, takeaway: GameNoteTakeaway) =>
+      openAnalysisTree(
+        note.analysisKey,
+        `${note.white || "?"} – ${note.black || "?"}`,
+        buildTakeawayAnalysisTree(note, takeaway),
+        t("Coach.Notebook.GameNote.OpenFailed"),
+      ),
+    [openAnalysisTree, t],
   );
 
   const entries = useMemo(
@@ -413,7 +512,60 @@ export function NotebookSection({
   );
   const total = loadedPage?.queryKey === currentQueryKey ? loadedPage.total : 0;
 
+  const gameNotes = useMemo(
+    () => (loadedGameNotes?.queryKey === currentQueryKey ? loadedGameNotes.notes : []),
+    [loadedGameNotes, currentQueryKey],
+  );
+  const gameNotesTotal = loadedGameNotes?.queryKey === currentQueryKey ? loadedGameNotes.total : 0;
+
   const grouped = useMemo(() => groupNotebookEntries(entries), [entries]);
+
+  const focusedPrincipleIdsKey = useMemo(
+    () => (kind === "principle" ? grouped.focused.map((entry) => entry.id).join("\0") : ""),
+    [grouped.focused, kind],
+  );
+
+  useEffect(() => {
+    if (kind !== "principle" || focusedPrincipleIdsKey === "") {
+      principleCountsTokenRef.current += 1;
+      setPrincipleCounts(new Map());
+      return;
+    }
+    const ids = focusedPrincipleIdsKey.split("\0");
+    const token = ++principleCountsTokenRef.current;
+    void tauri
+      .notebookPrincipleCounts(ids)
+      .then((result) => {
+        if (!mountedRef.current || principleCountsTokenRef.current !== token) return;
+        const map = new Map<string, PrincipleFocusCount>();
+        for (const item of result) {
+          if (item.rated > 0) {
+            map.set(item.principleId, item);
+          }
+        }
+        setPrincipleCounts(map);
+      })
+      .catch((error) => {
+        if (!mountedRef.current || principleCountsTokenRef.current !== token) return;
+        const code = notebookErrorCode(error);
+        if (code === "cancelled") return;
+        warnSafely(`coach: failed to load principle counts (${code})`);
+        setPrincipleCounts(new Map());
+      });
+  }, [focusedPrincipleIdsKey, kind, reloadNonce]);
+
+  const categoriesById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cat of categories) {
+      map.set(cat.id, cat.name);
+    }
+    return map;
+  }, [categories]);
+
+  const editingGameNoteSnapshot = useMemo(
+    () => (editingGameNote ? buildGameNoteSnapshotFromNote(editingGameNote) : null),
+    [editingGameNote],
+  );
 
   if (storeFatal) {
     const titleKey =
@@ -504,9 +656,13 @@ export function NotebookSection({
     );
   }
 
-  const hasQueryResult = loadedPage?.queryKey === currentQueryKey;
-  const totalAcrossKinds = counts.principles + counts.lessons + counts.notes;
+  const hasQueryResult = isGameNoteTab
+    ? loadedGameNotes?.queryKey === currentQueryKey
+    : loadedPage?.queryKey === currentQueryKey;
+  const totalAcrossKinds =
+    counts.principles + counts.lessons + counts.notes + (counts.gameNotes ?? 0);
   const isWholeNotebookEmpty =
+    !isGameNoteTab &&
     hasQueryResult &&
     !loading &&
     !listError &&
@@ -519,9 +675,10 @@ export function NotebookSection({
     !loading &&
     !listError &&
     searchError === null &&
-    entries.length === 0 &&
+    (isGameNoteTab ? gameNotes.length === 0 : entries.length === 0) &&
     trimmedSearch !== "";
   const isCurrentKindEmpty =
+    !isGameNoteTab &&
     hasQueryResult &&
     !loading &&
     !listError &&
@@ -529,12 +686,23 @@ export function NotebookSection({
     entries.length === 0 &&
     !isWholeNotebookEmpty &&
     !isSearchEmpty;
+  const isGameNotesEmpty =
+    isGameNoteTab &&
+    hasQueryResult &&
+    !loading &&
+    !listError &&
+    searchError === null &&
+    gameNotes.length === 0 &&
+    trimmedSearch === "";
 
   const renderEntryCard = (entry: NotebookEntry) => (
     <NotebookEntryCard
       key={entry.id}
       entry={entry}
       pending={pendingEntryId === entry.id}
+      principleCount={
+        entry.kind === "principle" && entry.inFocus ? principleCounts.get(entry.id) : undefined
+      }
       onEdit={(item) => setDialogState({ opened: true, mode: "edit", entry: item })}
       onToggleFocus={(item) =>
         void runCardMutation(item.id, () => tauri.notebookSetPrincipleFocus(item.id, !item.inFocus))
@@ -542,7 +710,7 @@ export function NotebookSection({
       onToggleArchived={(item) =>
         void runCardMutation(item.id, () => tauri.notebookSetEntryArchived(item.id, !item.archived))
       }
-      onRequestDelete={(item) => setDeleteTarget(item)}
+      onRequestDelete={(item) => setDeleteTarget({ kind: "entry", entry: item })}
       onOpenLesson={(item) => void handleOpenLesson(item)}
     />
   );
@@ -552,7 +720,12 @@ export function NotebookSection({
       <Tabs
         value={kind}
         onChange={(value) => {
-          if (value === "principle" || value === "lesson" || value === "note") {
+          if (
+            value === "principle" ||
+            value === "lesson" ||
+            value === "note" ||
+            value === "gameNote"
+          ) {
             setKind(value);
           }
         }}
@@ -603,6 +776,19 @@ export function NotebookSection({
               </Badge>
             </span>
           </Tabs.Tab>
+          <Tabs.Tab value="gameNote" data-testid="notebook-tab-gameNote">
+            <span className={classes.notebookTabContent}>
+              <span>{t("Coach.Notebook.Tab.GameNotes")}</span>
+              <Badge
+                size="sm"
+                variant="light"
+                color="gray"
+                className={`${classes.tabular} ${classes.notebookTabBadge}`}
+              >
+                {counts.gameNotes ?? 0}
+              </Badge>
+            </span>
+          </Tabs.Tab>
         </Tabs.List>
 
         <Tabs.Panel value={kind} pt="md">
@@ -612,7 +798,11 @@ export function NotebookSection({
                 className={classes.notebookSearch}
                 value={search}
                 onChange={(event) => setSearch(event.currentTarget.value)}
-                placeholder={t("Coach.Notebook.SearchPlaceholder")}
+                placeholder={
+                  isGameNoteTab
+                    ? t("Coach.Notebook.GameNote.SearchPlaceholder")
+                    : t("Coach.Notebook.SearchPlaceholder")
+                }
                 aria-label={t("Coach.Notebook.SearchLabel")}
                 error={formatNotebookSearchError(t, searchError)}
                 leftSection={<Search size="1rem" strokeWidth={2} aria-hidden />}
@@ -634,19 +824,23 @@ export function NotebookSection({
               />
 
               <div className={classes.notebookToolbarActions}>
-                <Switch
-                  label={t("Coach.Notebook.ShowArchived")}
-                  checked={showArchived}
-                  onChange={(event) => setShowArchived(event.currentTarget.checked)}
-                  data-testid="notebook-show-archived"
-                />
-                <Button
-                  leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
-                  onClick={() => setDialogState({ opened: true, mode: "create" })}
-                  data-testid="notebook-new-button"
-                >
-                  {t("Coach.Notebook.Action.New")}
-                </Button>
+                {!isGameNoteTab && (
+                  <>
+                    <Switch
+                      label={t("Coach.Notebook.ShowArchived")}
+                      checked={showArchived}
+                      onChange={(event) => setShowArchived(event.currentTarget.checked)}
+                      data-testid="notebook-show-archived"
+                    />
+                    <Button
+                      leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
+                      onClick={() => setDialogState({ opened: true, mode: "create" })}
+                      data-testid="notebook-new-button"
+                    >
+                      {t("Coach.Notebook.Action.New")}
+                    </Button>
+                  </>
+                )}
                 <Menu position="bottom-end" withinPortal>
                   <Menu.Target>
                     <IconAction
@@ -681,6 +875,14 @@ export function NotebookSection({
               </div>
             </div>
 
+            {isGameNoteTab && (
+              <MistakeTallyCard
+                reloadKey={reloadNonce}
+                onStoreFatal={setStoreFatal}
+                onCategoriesChanged={() => setReloadNonce((n) => n + 1)}
+              />
+            )}
+
             {listError && (
               <Alert
                 color="danger"
@@ -702,11 +904,13 @@ export function NotebookSection({
               </Alert>
             )}
 
-            {loading && entries.length === 0 && !listError && (
-              <Group justify="center" py="lg" data-testid="notebook-loading">
-                <Loader size="sm" />
-              </Group>
-            )}
+            {loading &&
+              (isGameNoteTab ? gameNotes.length === 0 : entries.length === 0) &&
+              !listError && (
+                <Group justify="center" py="lg" data-testid="notebook-loading">
+                  <Loader size="sm" />
+                </Group>
+              )}
 
             {isWholeNotebookEmpty && (
               <Card
@@ -766,6 +970,20 @@ export function NotebookSection({
               </Card>
             )}
 
+            {isGameNotesEmpty && (
+              <Card
+                withBorder
+                radius="lg"
+                padding="lg"
+                className={classes.card}
+                data-testid="notebook-empty-game-notes"
+              >
+                <Text size="sm" c="dimmed">
+                  {t("Coach.Notebook.EmptyKind.GameNotes")}
+                </Text>
+              </Card>
+            )}
+
             {isSearchEmpty && (
               <Card
                 withBorder
@@ -816,7 +1034,38 @@ export function NotebookSection({
               </Card>
             )}
 
-            {!isWholeNotebookEmpty &&
+            {isGameNoteTab && !isGameNotesEmpty && !isSearchEmpty && gameNotes.length > 0 && (
+              <Stack gap="sm" data-testid="notebook-game-notes-list">
+                {gameNotes.map((note) => (
+                  <GameNoteCard
+                    key={note.analysisKey}
+                    note={note}
+                    categoriesById={categoriesById}
+                    pending={pendingEntryId === note.analysisKey}
+                    onOpenGame={(item) => void handleOpenGameNote(item)}
+                    onOpenTakeaway={(item, takeaway) => void handleOpenTakeaway(item, takeaway)}
+                    onEdit={(item) => setEditingGameNote(item)}
+                    onRequestDelete={(item) => setDeleteTarget({ kind: "gameNote", note: item })}
+                  />
+                ))}
+
+                {gameNotes.length < gameNotesTotal && (
+                  <Group justify="center">
+                    <Button
+                      variant="default"
+                      loading={loadingMore}
+                      onClick={() => void fetchPage(gameNotes.length, true)}
+                      data-testid="notebook-load-more"
+                    >
+                      {t("Coach.Notebook.Action.LoadMore")}
+                    </Button>
+                  </Group>
+                )}
+              </Stack>
+            )}
+
+            {!isGameNoteTab &&
+              !isWholeNotebookEmpty &&
               !isSearchEmpty &&
               !isCurrentKindEmpty &&
               entries.length > 0 && (
@@ -870,7 +1119,7 @@ export function NotebookSection({
               )}
           </Stack>
         </Tabs.Panel>
-        {(["principle", "lesson", "note"] as const)
+        {(["principle", "lesson", "note", "gameNote"] as const)
           .filter((tabKind) => tabKind !== kind)
           .map((tabKind) => (
             <Tabs.Panel key={tabKind} value={tabKind}>
@@ -882,7 +1131,7 @@ export function NotebookSection({
       <NotebookEntryDialog
         opened={dialogState.opened}
         mode={dialogState.opened ? dialogState.mode : "create"}
-        initialKind={kind}
+        initialKind={kind === "gameNote" ? "note" : kind}
         entry={dialogState.opened && dialogState.mode === "edit" ? dialogState.entry : null}
         groups={groups}
         onClose={() => setDialogState({ opened: false })}
@@ -896,6 +1145,21 @@ export function NotebookSection({
         }}
       />
 
+      <GameNoteDialog
+        opened={editingGameNote !== null}
+        snapshot={editingGameNoteSnapshot}
+        onClose={() => setEditingGameNote(null)}
+        onSaved={() => {
+          setEditingGameNote(null);
+          setReloadNonce((n) => n + 1);
+        }}
+        onDeleted={() => {
+          setEditingGameNote(null);
+          setReloadNonce((n) => n + 1);
+        }}
+        onCategoriesChanged={() => setReloadNonce((n) => n + 1)}
+      />
+
       <AppModal
         opened={deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}
@@ -905,7 +1169,14 @@ export function NotebookSection({
       >
         <Stack gap="md" data-testid="notebook-delete-modal">
           <Text size="sm">
-            {t("Coach.Notebook.DeleteModal.Body", { title: deleteTarget?.title ?? "" })}
+            {t("Coach.Notebook.DeleteModal.Body", {
+              title:
+                deleteTarget?.kind === "entry"
+                  ? deleteTarget.entry.title
+                  : deleteTarget?.kind === "gameNote"
+                    ? `${deleteTarget.note.white || "?"} – ${deleteTarget.note.black || "?"}`
+                    : "",
+            })}
           </Text>
           <Group justify="flex-end" gap="sm">
             <Button variant="default" onClick={() => setDeleteTarget(null)} disabled={deleting}>

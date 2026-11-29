@@ -4,7 +4,7 @@ import { z } from "zod";
 export const COACH_SECTIONS = ["games", "notebook"] as const;
 export type CoachSection = (typeof COACH_SECTIONS)[number];
 
-export const COACH_NOTEBOOK_KINDS = ["principle", "lesson", "note"] as const;
+export const COACH_NOTEBOOK_KINDS = ["principle", "lesson", "note", "gameNote"] as const;
 export type CoachNotebookKind = (typeof COACH_NOTEBOOK_KINDS)[number];
 
 export const coachSearchSchema = z

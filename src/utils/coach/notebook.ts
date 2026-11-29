@@ -4,10 +4,13 @@ import { makeSan, parseSan } from "chessops/san";
 import type { TFunction } from "i18next";
 import type {
     BoardOrientation,
+    GameNote,
     GameNotePrincipleMark,
+    GameNoteTakeaway,
     MistakeCategory,
     NotebookEntry,
     NotebookEntryKind,
+    Outcome,
     SaveGameNoteInput,
     SaveGameNoteTakeawayInput,
 } from "@/bindings";
@@ -21,6 +24,7 @@ import {
     createNode,
     defaultTree,
     type GameHeaders,
+    getBoardState,
     getNodeAtPath,
     normalizeFen,
     type TreeNode,
@@ -462,6 +466,20 @@ export function buildLessonDefaultsFromTree(state: {
     };
 }
 
+function appendReplayedSteps(root: TreeNode, steps: readonly ReplayedLessonStep[]): void {
+    let parent = root;
+    for (const step of steps) {
+        const child = createNode({
+            fen: step.fenAfter,
+            move: step.move,
+            san: step.san,
+            halfMoves: parent.halfMoves + 1,
+        });
+        parent.children.push(child);
+        parent = child;
+    }
+}
+
 /**
  * Builds an analysis `TreeState` for opening a lesson on a new board tab (N3). Returns `null` if
  * the stored position no longer passes setup validation. If the stored line no longer replays,
@@ -480,17 +498,7 @@ export function buildLessonAnalysisTree(
     if (entry.lineSan.length > 0) {
         const replay = replayLessonLine(validated.position, entry.lineSan);
         if (replay.ok) {
-            let parent = tree.root;
-            for (const step of replay.steps) {
-                const child = createNode({
-                    fen: step.fenAfter,
-                    move: step.move,
-                    san: step.san,
-                    halfMoves: parent.halfMoves + 1,
-                });
-                parent.children.push(child);
-                parent = child;
-            }
+            appendReplayedSteps(tree.root, replay.steps);
         }
     }
 
@@ -560,6 +568,8 @@ export const GAME_NOTE_MAX_META_CHARS = 200;
 export const GAME_NOTE_MAX_MOVE_LABEL_CHARS = 16;
 export const GAME_NOTE_MAX_MOVES_BEFORE = GAME_NOTE_MAX_TAKEAWAY_MOVES_BEFORE;
 export const GAME_NOTE_MAX_MAINLINE_MOVES = 600;
+/** Mirrors `MAX_GAME_NOTES_PAGE_LIMIT` in `src-tauri/src/coach/notebook.rs` (G1). */
+export const GAME_NOTE_PAGE_SIZE = 50;
 
 export type MistakeCategoryNameError =
     | "nameRequired"
@@ -934,5 +944,136 @@ export function validateGameNoteDraft(args: {
             principleMarks: cutMarks,
             takeaways: validatedTakeaways,
         },
+    };
+}
+
+const VALID_GAME_RESULTS: ReadonlySet<string> = new Set<Outcome>(["1-0", "0-1", "1/2-1/2", "*"]);
+
+/**
+ * Normalises a stored game-note result to one of the four valid chess game results (`headersSchema`
+ * in `tabStorage.ts`); any other stored string opens as `*` (G5).
+ */
+export function sanitizeGameNoteResult(raw: string | null | undefined): Outcome {
+    if (raw && VALID_GAME_RESULTS.has(raw)) {
+        return raw as Outcome;
+    }
+    return "*";
+}
+
+/**
+ * Builds an analysis `TreeState` for opening a stored game note's main line in a new tab (G5).
+ * Returns `null` when the note has no stored main line, the start position is not accepted by the
+ * board, or the line no longer replays legally.
+ */
+export function buildGameNoteAnalysisTree(
+    note: Pick<
+        GameNote,
+        "white" | "black" | "date" | "result" | "event" | "startFen" | "orientation" | "mainlineSan"
+    >,
+): TreeState | null {
+    if (note.mainlineSan.length === 0) return null;
+    const validated = validateLessonPosition(note.startFen);
+    if (validated.status !== "ok") return null;
+
+    const replay = replayLessonLine(validated.position, note.mainlineSan);
+    if (!replay.ok) return null;
+
+    const tree = defaultTree(validated.fen);
+    tree.headers.white = note.white || "?";
+    tree.headers.black = note.black || "?";
+    tree.headers.date = note.date || undefined;
+    tree.headers.result = sanitizeGameNoteResult(note.result);
+    tree.headers.event = note.event || "";
+    tree.headers.orientation = note.orientation === "black" ? "black" : "white";
+
+    appendReplayedSteps(tree.root, replay.steps);
+    tree.position = [];
+    return tree;
+}
+
+/**
+ * Builds an analysis `TreeState` for opening a takeaway's position in a new tab (G5).
+ * Returns `null` when the takeaway has no stored position or its stored position is not accepted
+ * by the board. When `movesBefore` is `n` and the note's main line replays with the position
+ * after the first `n` moves equal to the takeaway's stored position by `getBoardState`, opens
+ * the full game tab positioned at those `n` moves; otherwise opens the takeaway's position alone.
+ */
+export function buildTakeawayAnalysisTree(
+    note: Pick<
+        GameNote,
+        "white" | "black" | "date" | "result" | "event" | "startFen" | "orientation" | "mainlineSan"
+    >,
+    takeaway: Pick<GameNoteTakeaway, "movesBefore" | "positionFen">,
+): TreeState | null {
+    if (!takeaway.positionFen) return null;
+    const takeawayPos = validateLessonPosition(takeaway.positionFen);
+    if (takeawayPos.status !== "ok") return null;
+
+    if (takeaway.movesBefore !== null && note.mainlineSan.length > 0) {
+        const gameTree = buildGameNoteAnalysisTree(note);
+        if (gameTree !== null && takeaway.movesBefore <= note.mainlineSan.length) {
+            let cursor = gameTree.root;
+            let walked = true;
+            for (let i = 0; i < takeaway.movesBefore; i += 1) {
+                const next = cursor.children[0];
+                if (!next) {
+                    walked = false;
+                    break;
+                }
+                cursor = next;
+            }
+            if (walked && getBoardState(cursor.fen) === getBoardState(takeawayPos.fen)) {
+                gameTree.position = Array<number>(takeaway.movesBefore).fill(0);
+                return gameTree;
+            }
+        }
+    }
+
+    const soloTree = defaultTree(takeawayPos.fen);
+    soloTree.headers.orientation = note.orientation === "black" ? "black" : "white";
+    return soloTree;
+}
+
+/**
+ * Builds a `GameNoteBoardSnapshot` from an existing stored `GameNote` so `GameNoteDialog` can
+ * edit it from the Coach page without an open board tab (G5).
+ */
+export function buildGameNoteSnapshotFromNote(note: GameNote): GameNoteBoardSnapshot {
+    const mainlineMoves: GameNoteMainlineMoveOption[] = [];
+    const posCheck = validateLessonPosition(note.startFen);
+    if (posCheck.status === "ok" && note.mainlineSan.length > 0) {
+        const replay = replayLessonLine(posCheck.position, note.mainlineSan);
+        if (replay.ok) {
+            let fenBefore = posCheck.fen;
+            for (let i = 0; i < replay.steps.length; i += 1) {
+                const step = replay.steps[i];
+                const moveLabel = cutToChars(
+                    formatLessonLine(fenBefore, [step.san]),
+                    GAME_NOTE_MAX_MOVE_LABEL_CHARS,
+                );
+                mainlineMoves.push({
+                    movesBefore: i,
+                    positionFen: fenBefore,
+                    moveSan: step.san,
+                    moveLabel,
+                });
+                fenBefore = step.fenAfter;
+            }
+        }
+    }
+
+    return {
+        analysisKey: note.analysisKey,
+        white: note.white,
+        black: note.black,
+        date: note.date,
+        dateKey: note.dateKey,
+        result: note.result,
+        event: note.event,
+        mainlinePlies: note.mainlinePlies,
+        startFen: note.startFen,
+        orientation: note.orientation,
+        mainlineSan: note.mainlineSan,
+        mainlineMoves,
     };
 }
