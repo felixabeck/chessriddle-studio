@@ -6,6 +6,8 @@
   border: 1px solid var(--cf-border);
   border-radius: var(--cf-radius-lg);
   box-shadow: var(--cf-shadow-elevated);
+  /* Mantine's CloseButton default size (--cb-size-md), which Notification renders. */
+  --notification-close-size: 28px;
 }
 
 .body {
@@ -20,6 +22,28 @@
 .description {
   grid-column: 1 / -1;
   grid-row: 2;
+}
+
+/* Without a title the message takes the title's row instead of leaving that
+   row empty above it. It keeps the full width: the padding centres its first
+   line on the close button, a float beside the button keeps the lines next to
+   it clear, and the lines below the button use the whole width. */
+.description:not([data-with-title]) {
+  --notification-line: calc(var(--mantine-font-size-sm) * var(--mantine-line-height-sm));
+  /* Zero once a line is taller than the button (large font scales). */
+  --notification-first-line-offset: max(
+    0px,
+    calc((var(--notification-close-size) - var(--notification-line)) / 2)
+  );
+  grid-row: 1;
+  padding-top: var(--notification-first-line-offset);
+}
+
+.description:not([data-with-title])::before {
+  content: "";
+  float: right;
+  width: calc(var(--notification-close-size) + var(--mantine-spacing-xs));
+  height: calc(var(--notification-close-size) - var(--notification-first-line-offset));
 }
 
 .closeButton {
@@ -40,6 +64,10 @@
 
 .root[data-with-icon] .title {
   grid-column: 2;
+}
+
+.root[data-with-icon] .description:not([data-with-title]) {
+  grid-column: 2 / -1;
 }
 
 .root[data-with-icon] .closeButton {
