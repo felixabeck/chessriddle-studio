@@ -33,6 +33,9 @@ import {
   validateLessonPosition,
 } from "@/utils/coach/notebook";
 import classes from "./CoachPage.module.css";
+import { NotebookKindDescription, notebookKindDescriptionId } from "./NotebookKindDescription";
+
+const CHOOSABLE_KINDS: readonly NotebookEntryKind[] = ["principle", "lesson", "note"];
 
 export type NotebookDialogInitialDraft = {
   positionFen: string;
@@ -136,6 +139,7 @@ export function NotebookEntryDialog({
 }) {
   const { t } = useTranslation();
   const groupsListId = useId();
+  const kindDescriptionIdPrefix = useId();
 
   const [kind, setKind] = useState<NotebookEntryKind>(initialKind);
   const [title, setTitle] = useState("");
@@ -296,6 +300,16 @@ export function NotebookEntryDialog({
             ]}
             disabled={submitting}
             aria-label={t("Coach.Notebook.Dialog.KindLabel")}
+            aria-describedby={notebookKindDescriptionId(kindDescriptionIdPrefix, kind)}
+          />
+        )}
+
+        {mode === "create" && (
+          <NotebookKindDescription
+            kinds={lockKind ? [effectiveKind] : CHOOSABLE_KINDS}
+            active={effectiveKind}
+            idPrefix={kindDescriptionIdPrefix}
+            testId="notebook-dialog-kind-description"
           />
         )}
 

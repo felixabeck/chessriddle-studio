@@ -147,6 +147,24 @@
   }
 }
 
+.notebookKindDescription {
+  display: grid;
+  max-width: 70ch;
+}
+
+.notebookTabs .notebookKindDescription {
+  margin-top: var(--mantine-spacing-xs);
+}
+
+.notebookKindDescriptionText {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+
+.notebookKindDescriptionText[data-active] {
+  visibility: visible;
+}
+
 .notebookSearch {
   flex: 1 1 12rem;
   min-width: 0;

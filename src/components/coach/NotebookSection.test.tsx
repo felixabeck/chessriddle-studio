@@ -1474,3 +1474,238 @@ describe("NotebookSection export, backup date, and recovery (N5, N7)", () => {
     expect(host.querySelector('[data-testid="notebook-store-too-new"]')).toBeNull();
   });
 });
+
+describe("NotebookSection kind descriptions", () => {
+  const DESCRIPTION_KEYS = {
+    principle: "Coach.Notebook.KindDescription.Principle",
+    lesson: "Coach.Notebook.KindDescription.Lesson",
+    note: "Coach.Notebook.KindDescription.Note",
+    gameNote: "Coach.Notebook.KindDescription.GameNote",
+  } as const;
+  const ENTRY_KINDS = ["principle", "lesson", "note"] as const;
+  const ALL_KINDS = [...ENTRY_KINDS, "gameNote"] as const;
+
+  function activeLineKinds(prefix: string, root: ParentNode = host) {
+    return Array.from(root.querySelectorAll(`[data-testid^="${prefix}-"][data-active]`)).map(
+      (element) => element.getAttribute("data-testid")!.slice(prefix.length + 1),
+    );
+  }
+
+  function lineText(kind: (typeof ALL_KINDS)[number]) {
+    return host.querySelector(`[data-testid="notebook-kind-description-${kind}"]`)?.textContent;
+  }
+
+  async function clickTab(kind: (typeof ALL_KINDS)[number]) {
+    await act(async () => {
+      (host.querySelector(`[data-testid="notebook-tab-${kind}"]`) as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+  }
+
+  function notEmptyList() {
+    return makeListResult({
+      entries: [],
+      total: 0,
+      counts: { principles: 0, lessons: 0, notes: 0, gameNotes: 1 },
+    });
+  }
+
+  test("the line under the tabs shows only the shown tab's description and follows the tab", async () => {
+    mocks.notebookListEntries.mockResolvedValue(notEmptyList());
+    await renderNotebook();
+    expect(activeLineKinds("notebook-kind-description")).toEqual(["principle"]);
+    expect(lineText("principle")).toBe(DESCRIPTION_KEYS.principle);
+
+    for (const kind of ["lesson", "note", "gameNote", "principle"] as const) {
+      await clickTab(kind);
+      expect(activeLineKinds("notebook-kind-description")).toEqual([kind]);
+      expect(lineText(kind)).toBe(DESCRIPTION_KEYS[kind]);
+    }
+  });
+
+  test("each tab is described by its kind's description", async () => {
+    await renderNotebook();
+    for (const kind of ALL_KINDS) {
+      const tab = host.querySelector(`[data-testid="notebook-tab-${kind}"]`)!;
+      const describedBy = tab.getAttribute("aria-describedby");
+      expect(describedBy).toBeTruthy();
+      expect(document.getElementById(describedBy!)?.textContent).toBe(DESCRIPTION_KEYS[kind]);
+    }
+  });
+
+  test("a tab shows its description as a tooltip on keyboard focus", async () => {
+    vi.useFakeTimers();
+    try {
+      await renderNotebook();
+      const lessonTab = host.querySelector('[data-testid="notebook-tab-lesson"]') as HTMLElement;
+      await act(async () => {
+        lessonTab.focus();
+        lessonTab.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      const tooltip = document.querySelector('[role="tooltip"]');
+      expect(tooltip?.textContent).toBe(DESCRIPTION_KEYS.lesson);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("the New entry dialog describes the chosen kind and follows the choice", async () => {
+    mocks.notebookListEntries.mockResolvedValue(notEmptyList());
+    await renderNotebook();
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-new-button"]') as HTMLButtonElement).click();
+    });
+    const dialog = document.querySelector('[data-testid="notebook-entry-dialog"]')!;
+    expect(activeLineKinds("notebook-dialog-kind-description", dialog)).toEqual(["principle"]);
+
+    for (const kind of ["lesson", "note", "principle"] as const) {
+      await act(async () => {
+        (dialog.querySelector(`input[type="radio"][value="${kind}"]`) as HTMLInputElement).click();
+      });
+      expect(activeLineKinds("notebook-dialog-kind-description", dialog)).toEqual([kind]);
+      const active = dialog.querySelector(
+        `[data-testid="notebook-dialog-kind-description-${kind}"]`,
+      )!;
+      expect(active.textContent).toBe(DESCRIPTION_KEYS[kind]);
+      const describedBy = dialog
+        .querySelector('[aria-label="Coach.Notebook.Dialog.KindLabel"]')
+        ?.getAttribute("aria-describedby");
+      expect(describedBy).toBe(active.id);
+    }
+  });
+
+  test("the board's Save position dialog shows only the Lesson description and no kind choice", async () => {
+    const { NotebookEntryDialog } = await import("./NotebookEntryDialog");
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <NotebookEntryDialog
+            opened
+            mode="create"
+            initialKind="lesson"
+            lockKind
+            entry={null}
+            groups={[]}
+            onClose={() => {}}
+            onSaved={() => {}}
+          />
+        </MantineProvider>,
+      );
+    });
+    const dialog = document.querySelector('[data-testid="notebook-entry-dialog"]')!;
+    expect(dialog.querySelector('input[type="radio"]')).toBeNull();
+    const descriptions = dialog.querySelectorAll(
+      '[data-testid^="notebook-dialog-kind-description-"]',
+    );
+    expect(Array.from(descriptions).map((element) => element.textContent)).toEqual([
+      DESCRIPTION_KEYS.lesson,
+    ]);
+  });
+
+  test("the edit dialog has no kind choice and no kind description", async () => {
+    const { NotebookEntryDialog } = await import("./NotebookEntryDialog");
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <NotebookEntryDialog
+            opened
+            mode="edit"
+            initialKind="principle"
+            entry={makeEntry()}
+            groups={[]}
+            onClose={() => {}}
+            onSaved={() => {}}
+          />
+        </MantineProvider>,
+      );
+    });
+    const dialog = document.querySelector('[data-testid="notebook-entry-dialog"]')!;
+    expect(dialog.querySelector('input[type="radio"]')).toBeNull();
+    expect(dialog.querySelector('[data-testid="notebook-dialog-kind-description"]')).toBeNull();
+  });
+
+  test("empty tabs show their description and how to create an entry of that kind", async () => {
+    mocks.notebookListEntries.mockResolvedValue(notEmptyList());
+    await renderNotebook();
+
+    const expectations = {
+      principle: "Coach.Notebook.EmptyKind.Principles",
+      lesson: "Coach.Notebook.EmptyKind.Lessons",
+      note: "Coach.Notebook.EmptyKind.Notes",
+    } as const;
+    for (const kind of ENTRY_KINDS) {
+      await clickTab(kind);
+      const card = host.querySelector('[data-testid="notebook-empty-kind"]')!;
+      expect(card.textContent).toContain(expectations[kind]);
+      expect(
+        card.querySelector('[data-testid="notebook-empty-kind-description"]')?.textContent,
+      ).toBe(DESCRIPTION_KEYS[kind]);
+      expect(card.querySelector("button")?.textContent).toBe("Coach.Notebook.Action.New");
+      const howTo = card.querySelector('[data-testid="notebook-empty-kind-howto"]');
+      expect(howTo?.textContent ?? null).toBe(
+        kind === "lesson"
+          ? `Coach.Notebook.EmptyKind.LessonsHowTo:${JSON.stringify({
+              more: "Board.Action.More",
+              item: "Board.Action.SavePositionToNotebook",
+            })}`
+          : null,
+      );
+    }
+
+    mocks.notebookListGameNotes.mockResolvedValue({
+      notes: [],
+      total: 0,
+      counts: { principles: 1, lessons: 0, notes: 0, gameNotes: 0 },
+      categories: [],
+      latestBackupDate: null,
+    });
+    await clickTab("gameNote");
+    const gameNotesCard = host.querySelector('[data-testid="notebook-empty-game-notes"]')!;
+    expect(
+      gameNotesCard.querySelector('[data-testid="notebook-empty-kind-howto"]')?.textContent,
+    ).toBe("Coach.Notebook.EmptyKind.GameNotes");
+    expect(
+      gameNotesCard.querySelector('[data-testid="notebook-empty-kind-description"]')?.textContent,
+    ).toBe(DESCRIPTION_KEYS.gameNote);
+  });
+
+  test("every place that describes a kind uses that kind's one description key", async () => {
+    // The empty notebook's overview.
+    await renderNotebook();
+    const overview = host.querySelector('[data-testid="notebook-empty"]')!;
+    for (const kind of ENTRY_KINDS) {
+      expect(overview.textContent).toContain(DESCRIPTION_KEYS[kind]);
+    }
+    await act(async () => root.unmount());
+    root = createRoot(host);
+
+    mocks.notebookListEntries.mockResolvedValue(notEmptyList());
+    await renderNotebook();
+    for (const kind of ENTRY_KINDS) {
+      await clickTab(kind);
+      const tab = host.querySelector(`[data-testid="notebook-tab-${kind}"]`)!;
+      const places = [
+        lineText(kind),
+        document.getElementById(tab.getAttribute("aria-describedby")!)?.textContent,
+        host.querySelector('[data-testid="notebook-empty-kind-description"]')?.textContent,
+      ];
+      await act(async () => {
+        (host.querySelector('[data-testid="notebook-new-button"]') as HTMLButtonElement).click();
+      });
+      const dialog = document.querySelector('[data-testid="notebook-entry-dialog"]')!;
+      places.push(
+        dialog.querySelector('[data-testid^="notebook-dialog-kind-description-"][data-active]')
+          ?.textContent,
+      );
+      expect(places).toEqual(Array(4).fill(DESCRIPTION_KEYS[kind]));
+      const cancel = Array.from(dialog.querySelectorAll("button")).find(
+        (button) => button.textContent === "Common.Cancel",
+      )!;
+      await act(async () => cancel.click());
+      await act(async () => {});
+    }
+  });
+});

@@ -12,11 +12,12 @@ import {
   Text,
   TextInput,
   Title,
+  Tooltip,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useAtom, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { AlertCircle, Ellipsis, FileOutput, Plus, Search, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   GameNote,
@@ -28,6 +29,7 @@ import type {
   PrincipleFocusCount,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { VIEWPORT_CLAMPED_TOOLTIP_PROPS } from "@/components/common/ExplanationTooltip";
 import { IconAction } from "@/components/common/IconAction";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { notebookErrorCode } from "@/platform/coach";
@@ -60,6 +62,11 @@ import { GameNoteCard } from "./GameNoteCard";
 import { GameNoteDialog } from "./GameNoteDialog";
 import { MistakeTallyCard } from "./MistakeTallyCard";
 import { NotebookEntryCard } from "./NotebookEntryCard";
+import {
+  NotebookKindDescription,
+  notebookKindDescription,
+  notebookKindDescriptionId,
+} from "./NotebookKindDescription";
 import { formatNotebookErrorMessage, NotebookEntryDialog } from "./NotebookEntryDialog";
 
 type LoadedPage = {
@@ -120,6 +127,7 @@ export function NotebookSection({
   const [showArchived, setShowArchived] = useAtom(coachNotebookShowArchivedAtom);
   const setTabs = useSetAtom(tabsAtom);
   const jotaiStore = useJotaiStore();
+  const kindDescriptionIdPrefix = useId();
   const [search, setSearch] = useState("");
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -695,6 +703,19 @@ export function NotebookSection({
     gameNotes.length === 0 &&
     trimmedSearch === "";
 
+  const tabLabels: Record<CoachNotebookKind, string> = {
+    principle: t("Coach.Notebook.Tab.Principles"),
+    lesson: t("Coach.Notebook.Tab.Lessons"),
+    note: t("Coach.Notebook.Tab.Notes"),
+    gameNote: t("Coach.Notebook.Tab.GameNotes"),
+  };
+  const tabCounts: Record<CoachNotebookKind, number> = {
+    principle: counts.principles,
+    lesson: counts.lessons,
+    note: counts.notes,
+    gameNote: counts.gameNotes,
+  };
+
   const renderEntryCard = (entry: NotebookEntry) => (
     <NotebookEntryCard
       key={entry.id}
@@ -737,61 +758,43 @@ export function NotebookSection({
         }}
       >
         <Tabs.List>
-          <Tabs.Tab value="principle" data-testid="notebook-tab-principle">
-            <span className={classes.notebookTabContent}>
-              <span>{t("Coach.Notebook.Tab.Principles")}</span>
-              <Badge
-                size="sm"
-                variant="light"
-                color="gray"
-                className={`${classes.tabular} ${classes.notebookTabBadge}`}
+          {COACH_NOTEBOOK_KINDS.map((tabKind) => (
+            <Tooltip
+              key={tabKind}
+              label={notebookKindDescription(t, tabKind)}
+              {...VIEWPORT_CLAMPED_TOOLTIP_PROPS}
+              openDelay={400}
+              events={{ hover: true, focus: true, touch: false }}
+            >
+              <Tabs.Tab
+                value={tabKind}
+                aria-describedby={notebookKindDescriptionId(kindDescriptionIdPrefix, tabKind)}
+                data-testid={`notebook-tab-${tabKind}`}
               >
-                {counts.principles}
-              </Badge>
-            </span>
-          </Tabs.Tab>
-          <Tabs.Tab value="lesson" data-testid="notebook-tab-lesson">
-            <span className={classes.notebookTabContent}>
-              <span>{t("Coach.Notebook.Tab.Lessons")}</span>
-              <Badge
-                size="sm"
-                variant="light"
-                color="gray"
-                className={`${classes.tabular} ${classes.notebookTabBadge}`}
-              >
-                {counts.lessons}
-              </Badge>
-            </span>
-          </Tabs.Tab>
-          <Tabs.Tab value="note" data-testid="notebook-tab-note">
-            <span className={classes.notebookTabContent}>
-              <span>{t("Coach.Notebook.Tab.Notes")}</span>
-              <Badge
-                size="sm"
-                variant="light"
-                color="gray"
-                className={`${classes.tabular} ${classes.notebookTabBadge}`}
-              >
-                {counts.notes}
-              </Badge>
-            </span>
-          </Tabs.Tab>
-          <Tabs.Tab value="gameNote" data-testid="notebook-tab-gameNote">
-            <span className={classes.notebookTabContent}>
-              <span>{t("Coach.Notebook.Tab.GameNotes")}</span>
-              <Badge
-                size="sm"
-                variant="light"
-                color="gray"
-                className={`${classes.tabular} ${classes.notebookTabBadge}`}
-              >
-                {counts.gameNotes}
-              </Badge>
-            </span>
-          </Tabs.Tab>
+                <span className={classes.notebookTabContent}>
+                  <span>{tabLabels[tabKind]}</span>
+                  <Badge
+                    size="sm"
+                    variant="light"
+                    color="gray"
+                    className={`${classes.tabular} ${classes.notebookTabBadge}`}
+                  >
+                    {tabCounts[tabKind]}
+                  </Badge>
+                </span>
+              </Tabs.Tab>
+            </Tooltip>
+          ))}
         </Tabs.List>
 
-        <Tabs.Panel value={kind} pt="md">
+        <NotebookKindDescription
+          kinds={COACH_NOTEBOOK_KINDS}
+          active={kind}
+          idPrefix={kindDescriptionIdPrefix}
+          testId="notebook-kind-description"
+        />
+
+        <Tabs.Panel value={kind} pt="sm">
           <Stack gap="md">
             <div className={classes.notebookToolbar}>
               <TextInput
@@ -936,7 +939,7 @@ export function NotebookSection({
                         {t("Coach.Notebook.Empty.PrincipleTitle")}
                       </Text>
                       <Text size="xs" c="dimmed" mt={4}>
-                        {t("Coach.Notebook.Empty.PrincipleBody")}
+                        {notebookKindDescription(t, "principle")}
                       </Text>
                     </div>
                     <div className={classes.notebookEmptyKindTile}>
@@ -944,7 +947,7 @@ export function NotebookSection({
                         {t("Coach.Notebook.Empty.LessonTitle")}
                       </Text>
                       <Text size="xs" c="dimmed" mt={4}>
-                        {t("Coach.Notebook.Empty.LessonBody")}
+                        {notebookKindDescription(t, "lesson")}
                       </Text>
                     </div>
                     <div className={classes.notebookEmptyKindTile}>
@@ -952,7 +955,7 @@ export function NotebookSection({
                         {t("Coach.Notebook.Empty.NoteTitle")}
                       </Text>
                       <Text size="xs" c="dimmed" mt={4}>
-                        {t("Coach.Notebook.Empty.NoteBody")}
+                        {notebookKindDescription(t, "note")}
                       </Text>
                     </div>
                   </div>
@@ -978,9 +981,14 @@ export function NotebookSection({
                 className={classes.card}
                 data-testid="notebook-empty-game-notes"
               >
-                <Text size="sm" c="dimmed">
-                  {t("Coach.Notebook.EmptyKind.GameNotes")}
-                </Text>
+                <Stack gap={4}>
+                  <Text size="sm" data-testid="notebook-empty-kind-howto">
+                    {t("Coach.Notebook.EmptyKind.GameNotes")}
+                  </Text>
+                  <Text size="sm" c="dimmed" data-testid="notebook-empty-kind-description">
+                    {notebookKindDescription(t, "gameNote")}
+                  </Text>
+                </Stack>
               </Card>
             )}
 
@@ -1015,13 +1023,26 @@ export function NotebookSection({
                 data-testid="notebook-empty-kind"
               >
                 <Stack gap="sm" align="flex-start">
-                  <Text size="sm" c="dimmed">
-                    {kind === "principle"
-                      ? t("Coach.Notebook.EmptyKind.Principles")
-                      : kind === "lesson"
-                        ? t("Coach.Notebook.EmptyKind.Lessons")
-                        : t("Coach.Notebook.EmptyKind.Notes")}
-                  </Text>
+                  <Stack gap={4}>
+                    <Text size="sm" fw={600}>
+                      {kind === "principle"
+                        ? t("Coach.Notebook.EmptyKind.Principles")
+                        : kind === "lesson"
+                          ? t("Coach.Notebook.EmptyKind.Lessons")
+                          : t("Coach.Notebook.EmptyKind.Notes")}
+                    </Text>
+                    <Text size="sm" c="dimmed" data-testid="notebook-empty-kind-description">
+                      {notebookKindDescription(t, kind)}
+                    </Text>
+                    {kind === "lesson" && (
+                      <Text size="sm" c="dimmed" data-testid="notebook-empty-kind-howto">
+                        {t("Coach.Notebook.EmptyKind.LessonsHowTo", {
+                          more: t("Board.Action.More"),
+                          item: t("Board.Action.SavePositionToNotebook"),
+                        })}
+                      </Text>
+                    )}
+                  </Stack>
                   <Button
                     size="xs"
                     variant="default"

@@ -1,5 +1,19 @@
-import { Tooltip } from "@mantine/core";
+import { Tooltip, type TooltipProps } from "@mantine/core";
 import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useState } from "react";
+
+/**
+ * Width and placement of a multiline explanation tooltip. 260 is rem-based (16.25rem): at 200%
+ * type that is 520px, wider than a 320px window, so the width is capped to the viewport and the
+ * tooltip is pinned with shift/flip so an explanation cannot widen the page.
+ */
+export const VIEWPORT_CLAMPED_TOOLTIP_PROPS = {
+  multiline: true,
+  w: "min(16.25rem, calc(100vw - 16px))",
+  maw: "calc(100vw - 16px)",
+  withinPortal: true,
+  floatingStrategy: "fixed",
+  middlewares: { flip: true, shift: true, inline: false },
+} satisfies Partial<TooltipProps>;
 
 export interface ExplanationOpenState {
   opened: boolean;
@@ -78,14 +92,7 @@ export function ExplanationTooltip({
   return (
     <Tooltip
       label={label}
-      multiline
-      // 260 is rem-based (16.25rem). At 200% type that is 520px, wider than a 320px window.
-      // Cap to the viewport and pin with shift/flip so the explanation cannot widen the page.
-      w="min(16.25rem, calc(100vw - 16px))"
-      maw="calc(100vw - 16px)"
-      withinPortal
-      floatingStrategy="fixed"
-      middlewares={{ flip: true, shift: true, inline: false }}
+      {...VIEWPORT_CLAMPED_TOOLTIP_PROPS}
       opened={opened}
       events={{ hover: false, focus: false, touch: false }}
     >

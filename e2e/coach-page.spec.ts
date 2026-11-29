@@ -546,6 +546,118 @@ test("Coach Notebook empty state explains the three kinds", async ({
     });
 });
 
+test("Coach Notebook explains the shown kind under the tabs, in tab tooltips and in an empty tab", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "coach-page",
+        "Empty Lessons tab snapshot is pinned in the desktop light project",
+    );
+
+    await mockScenario({
+        commands: {
+            notebook_list_entries: {
+                result: {
+                    entries: [],
+                    total: 0,
+                    counts: { principles: 2, lessons: 0, notes: 1, gameNotes: 0 },
+                    focusCount: 0,
+                    groups: [],
+                    latestBackupDate: null,
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach?section=notebook&kind=lesson");
+
+    const lessonDescription =
+        "What you learned from one position, with an optional line and what to remember; it opens on the board.";
+    await expect(page.getByTestId("notebook-kind-description-lesson")).toBeVisible();
+    await expect(page.getByTestId("notebook-kind-description-lesson")).toHaveText(
+        lessonDescription,
+    );
+    await expect(page.getByTestId("notebook-kind-description-principle")).toBeHidden();
+    await expect(page.getByTestId("notebook-tab-principle")).toHaveAccessibleDescription(
+        "A rule you hold your own play to; put a few in focus to rate them kept or broken in each game note.",
+    );
+
+    const emptyCard = page.getByTestId("notebook-empty-kind");
+    await expect(emptyCard).toContainText("No lessons yet.");
+    await expect(emptyCard).toContainText(lessonDescription);
+    await expect(emptyCard).toContainText(
+        "On an analysis board, choose More actions → Save position to notebook… to save the position as a lesson.",
+    );
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-notebook-empty-lessons.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Every description shares one grid cell; the hidden ones keep their height, so the search
+    // row stays where it is whichever tab is shown.
+    const principleLine = page.getByTestId("notebook-kind-description-principle");
+    expect(await principleLine.evaluate((element) => getComputedStyle(element).visibility)).toBe(
+        "hidden",
+    );
+    expect((await principleLine.boundingBox())?.height ?? 0).toBeGreaterThan(0);
+    const searchTop = async () =>
+        (await page.getByTestId("notebook-search-input").boundingBox())?.y ?? Number.NaN;
+    const lessonSearchTop = await searchTop();
+    for (const kind of ["principle", "note", "gameNote", "lesson"] as const) {
+        await page.getByTestId(`notebook-tab-${kind}`).click();
+        await expect(page.getByTestId(`notebook-kind-description-${kind}`)).toBeVisible();
+        expect(await searchTop()).toBe(lessonSearchTop);
+    }
+
+    // The New entry dialog describes the chosen kind and follows the choice.
+    await page.getByTestId("notebook-new-button").click();
+    const dialog = page.getByTestId("notebook-entry-dialog");
+    await expect(dialog.getByTestId("notebook-dialog-kind-description-lesson")).toBeVisible();
+    await dialog.getByText("Note", { exact: true }).click();
+    await expect(dialog.getByTestId("notebook-dialog-kind-description-note")).toBeVisible();
+    await expect(dialog.getByTestId("notebook-dialog-kind-description-lesson")).toBeHidden();
+    await expect(dialog.getByRole("radiogroup")).toHaveAccessibleDescription(
+        "Everything else as free text, such as tournament reflections, reminders or thoughts on your training.",
+    );
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(dialog).toHaveScreenshot("coach-notebook-entry-dialog-note.png");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
+    // Hovering a tab shows its description, so the kinds can be compared without switching.
+    await page.getByTestId("notebook-tab-principle").hover();
+    await expect(
+        page.getByRole("tooltip", {
+            name: "A rule you hold your own play to; put a few in focus to rate them kept or broken in each game note.",
+            exact: true,
+        }),
+    ).toBeVisible();
+    await page.mouse.move(10, 10);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+
+    // The tooltip opens by keyboard focus too.
+    await page.getByTestId("notebook-tab-lesson").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("notebook-tab-note")).toBeFocused();
+    await expect(
+        page.getByRole("tooltip", {
+            name: "Everything else as free text, such as tournament reflections, reminders or thoughts on your training.",
+            exact: true,
+        }),
+    ).toBeVisible();
+    await expect(page.getByRole("tooltip")).toHaveCount(1);
+});
+
 test("Coach Notebook lessons tab renders board preview with move-numbered line and opens on analysis board", async ({
     page,
     mockScenario,

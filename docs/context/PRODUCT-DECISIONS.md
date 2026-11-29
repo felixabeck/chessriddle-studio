@@ -875,3 +875,12 @@ finding ids and date.
 - **Felix's reason:** "I think the second approach is cleaner." To the suggestion above: "Yes, have this build with Opus".
 - **Agent decisions inside that frame (not Felix's wording):** where the shared row lives and what the sweep converted and left, in `tasks/decisions.md`.
 - **Date:** 2026-11-29.
+
+## 2026-11-29 — The Notebook explains its kinds of entry on every tab
+
+- **Question:** The empty notebook explained what a principle, a lesson and a note are, but that overview disappeared with the first entry. Where should the difference between the kinds stay visible?
+- **Choice:** One description per kind, written once and shown in four places: (1) one quiet line under the tab row for the tab that is shown, always visible; (2) the same line as a tooltip on each tab, so the kinds can be compared without switching; (3) in the "New entry" dialog, the description of the chosen kind under the kind choice; (4) a fuller empty tab: the description plus how to create one. The empty notebook's overview uses the same texts.
+- **Ruled out:** Tooltips alone.
+- **Felix's reason:** "The first time that I entered the new principle, I saw an overview of what principle and lesson and note means. But now, since there already is an entry, I don't see this overview anymore. I think this should be somewhere shown as well, maybe still as a plain view or at least as a hover tooltip on the sessions, because currently it's not very clear what the difference between principle and lesson and note is not even to me." He approved the agent's four-place recommendation above with "y".
+- **Agent decisions inside that frame (not Felix's wording):** the final wording of the four descriptions; the board's "Save position to notebook…" dialog shows the Lesson description because it fits and keeps its fixed kind; Game notes keeps its existing empty sentence and gains its description.
+- **Date:** 2026-11-29.
