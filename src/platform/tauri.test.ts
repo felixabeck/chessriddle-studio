@@ -143,6 +143,7 @@ const mocks = vi.hoisted(() => ({
     getCurrentWindow: vi.fn(),
     windowListen: vi.fn(),
     listeners: new Map<string, (event: any) => void>(),
+    unlisteners: new Map<string, () => void>(),
 }));
 
 test.each(["chessriddleAccount", "connectChessriddle", "disconnectChessriddle"] as const)(
@@ -968,12 +969,24 @@ vi.mock("@/bindings/generated", () => ({
             "gameOverEvent",
             "progressEvent",
             "databaseContentFailure",
+            "chessBaseSelected",
+            "completionChanged",
+            "bestMovesPayload",
+            "coachTurnEvent",
+            "assistantTurnEvent",
+            "personalTurnEvent",
+            "scoresheetPhotosDropped",
+            "convertProgress",
+            "gameLinkPending",
+            "librarySyncChanged",
         ].map((name) => [
             name,
             {
                 listen: vi.fn(async (callback) => {
                     mocks.listeners.set(name, callback);
-                    return vi.fn();
+                    const unlisten = vi.fn();
+                    mocks.unlisteners.set(name, unlisten);
+                    return unlisten;
                 }),
             },
         ]),
@@ -1080,12 +1093,51 @@ describe("tauri command facade", () => {
         unlisten();
     });
 
-    test("database content failure subscriptions register the callback", async () => {
-        const callback = vi.fn();
-        const unlisten = await tauriSubscriptions.databaseContentFailure(callback);
-        expect(mocks.listeners.get("databaseContentFailure")).toBe(callback);
-        unlisten();
+    // Every subscription that only forwards to one generated event, with that event's name.
+    // A new entry of `tauriSubscriptions` must be listed here or among the specially tested
+    // ones below, so no subscription lands untested (f-20261129-07).
+    const PASSTHROUGH_SUBSCRIPTIONS = [
+        ["chessBaseSelected", "chessBaseSelected"],
+        ["completionChanged", "completionChanged"],
+        ["bestMoves", "bestMovesPayload"],
+        ["coachTurn", "coachTurnEvent"],
+        ["assistantTurn", "assistantTurnEvent"],
+        ["personalTurn", "personalTurnEvent"],
+        ["scoresheetPhotosDropped", "scoresheetPhotosDropped"],
+        ["convertProgress", "convertProgress"],
+        ["databaseContentFailure", "databaseContentFailure"],
+        ["gameLinkPending", "gameLinkPending"],
+        ["librarySyncChanged", "librarySyncChanged"],
+    ] as const;
+    // Subscriptions with their own tests in this file (normalisation, window events, progress).
+    const SPECIALLY_TESTED_SUBSCRIPTIONS = [
+        "windowFocus",
+        "clockUpdate",
+        "gameMove",
+        "gameOver",
+        "progress",
+    ] as const;
+
+    test("every subscription is either a tested pass-through or specially tested", () => {
+        const listed = [
+            ...PASSTHROUGH_SUBSCRIPTIONS.map(([subscription]) => subscription),
+            ...SPECIALLY_TESTED_SUBSCRIPTIONS,
+        ].sort();
+        expect(Object.keys(tauriSubscriptions).sort()).toEqual(listed);
     });
+
+    test.each(PASSTHROUGH_SUBSCRIPTIONS)(
+        "%s listens on the generated %s event and returns its unlisten",
+        async (subscription, eventName) => {
+            const callback = vi.fn();
+            const subscribe = tauriSubscriptions[subscription] as (
+                callback: (...args: never[]) => void,
+            ) => Promise<() => void>;
+            const unlisten = await subscribe(callback);
+            expect(mocks.listeners.get(eventName)).toBe(callback);
+            expect(unlisten).toBe(mocks.unlisteners.get(eventName));
+        },
+    );
 
     test.each([
         "0",
