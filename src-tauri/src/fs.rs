@@ -3367,7 +3367,7 @@ pub(crate) mod tests {
             drop(permit_tx);
         };
         let outcome = tokio::time::timeout(
-            Duration::from_millis(300),
+            HANG_GUARD,
             await_staging_deadline_with_admission(
                 Duration::from_millis(5),
                 &cancellation,
@@ -3419,7 +3419,7 @@ pub(crate) mod tests {
                 let _ = permit_tx.send(());
             };
             let outcome = tokio::time::timeout(
-                Duration::from_secs(2),
+                HANG_GUARD,
                 await_staging_deadline_with_admission(
                     Duration::from_millis(5),
                     &cancellation,
@@ -3464,13 +3464,15 @@ pub(crate) mod tests {
     };
     use tempfile::tempdir;
 
-    /// Bound for a test waiting on a worker to reach a point the test synchronises on (a held
-    /// fault point, a started transport, a fired deadline), and for a held worker waiting on the
-    /// test to release it. It only has to catch a real hang: a short bound races
-    /// the worker against host load and failed on the hosted Windows runner (f-20261120-12).
-    /// A held worker whose test panicked returns at once: its release sender drops, or its
-    /// release guard sends on drop.
-    const RENDEZVOUS_TIMEOUT: Duration = Duration::from_secs(60);
+    /// Bound for every wait in this module that only has to catch a real hang: a worker
+    /// reaching a point the test synchronises on (a held fault point, a started transport, a
+    /// fired deadline), a held worker waiting on the test to release it, and a command, task,
+    /// probe or drain finishing after the test released, cancelled or notified it. No test
+    /// asserts latency with it. A short bound races the code under test against host load and
+    /// failed on the hosted Windows runner (f-20261120-12) and in loaded local suites
+    /// (f-20261114-09). A held worker whose test panicked returns at once: its release sender
+    /// drops, or its release guard sends on drop.
+    const HANG_GUARD: Duration = Duration::from_secs(60);
 
     #[test]
     fn payload_download_staging_has_no_pathname() {
@@ -3598,7 +3600,7 @@ pub(crate) mod tests {
                 if let Some(entered) = self.entered.take() {
                     let _ = entered.send(());
                 }
-                let _ = self.release.recv_timeout(RENDEZVOUS_TIMEOUT);
+                let _ = self.release.recv_timeout(HANG_GUARD);
                 buffer[..64].fill(3);
                 Ok(64)
             }
@@ -3624,7 +3626,7 @@ pub(crate) mod tests {
                 &worker_cancellation,
             )
         });
-        entered_rx.recv_timeout(RENDEZVOUS_TIMEOUT).unwrap();
+        entered_rx.recv_timeout(HANG_GUARD).unwrap();
         cancellation.cancel();
         release_tx.send(()).unwrap();
         assert!(matches!(worker.join().unwrap(), Err(Error::Cancellation)));
@@ -8471,24 +8473,24 @@ pub(crate) mod tests {
             );
         }
         for _ in 0..4 {
-            tokio::time::timeout(RENDEZVOUS_TIMEOUT, started_rx.recv())
+            tokio::time::timeout(HANG_GUARD, started_rx.recv())
                 .await
                 .unwrap()
                 .unwrap();
         }
         let probe_path = dir.path().join("unrelated-file");
         std::fs::write(&probe_path, b"gateway probe").unwrap();
-        // Completion before stream release is the invariant, not a latency promise.
-        // Ten seconds is only a bounded safety ceiling for the shared gateway.
+        // Completion before stream release is the invariant, not a latency promise; the
+        // streams are released only after this wait, so the hang guard still enforces it.
         let probe = tokio::time::timeout(
-            Duration::from_secs(10),
+            HANG_GUARD,
             crate::infra::blocking::BLOCKING_GATEWAY.spawn(move || Ok(std::fs::read(probe_path)?)),
         )
         .await;
         // Release and drain even for the deliberately restored waiting-worker red proof.
         drop(release_guard);
         for command in commands {
-            tokio::time::timeout(Duration::from_secs(5), command)
+            tokio::time::timeout(HANG_GUARD, command)
                 .await
                 .unwrap()
                 .unwrap()
@@ -8547,7 +8549,7 @@ pub(crate) mod tests {
                 "installed",
                 integrity,
             );
-            tokio::time::timeout(RENDEZVOUS_TIMEOUT, started_rx.recv())
+            tokio::time::timeout(HANG_GUARD, started_rx.recv())
                 .await
                 .unwrap()
                 .unwrap();
@@ -8558,7 +8560,7 @@ pub(crate) mod tests {
                 state.pgn_path_authority.uninstall();
             }
             drop(release_guard);
-            tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::time::timeout(HANG_GUARD, async {
                 while !state.operations.wait_for_drain(Duration::ZERO).unwrap() {
                     tokio::task::yield_now().await;
                 }
@@ -8917,7 +8919,7 @@ pub(crate) mod tests {
                 cleanup_observed.store(true, Ordering::SeqCst);
                 let _ = cleanup_entered_tx.send(());
                 cleanup_release_rx
-                    .recv_timeout(RENDEZVOUS_TIMEOUT)
+                    .recv_timeout(HANG_GUARD)
                     .expect("terminal cleanup release");
             }),
         );
@@ -8930,7 +8932,7 @@ pub(crate) mod tests {
             "installed",
             integrity,
         );
-        tokio::time::timeout(RENDEZVOUS_TIMEOUT, started_rx.recv())
+        tokio::time::timeout(HANG_GUARD, started_rx.recv())
             .await
             .unwrap()
             .unwrap();
@@ -8948,11 +8950,11 @@ pub(crate) mod tests {
             holders.push(tokio::spawn(
                 crate::infra::blocking::BLOCKING_GATEWAY.spawn(move || {
                     let _ = entered_tx.send(());
-                    let _ = release_rx.recv_timeout(RENDEZVOUS_TIMEOUT);
+                    let _ = release_rx.recv_timeout(HANG_GUARD);
                     Ok(())
                 }),
             ));
-            tokio::time::timeout(RENDEZVOUS_TIMEOUT, entered_rx)
+            tokio::time::timeout(HANG_GUARD, entered_rx)
                 .await
                 .unwrap()
                 .unwrap();
@@ -8961,7 +8963,7 @@ pub(crate) mod tests {
             cancellation.cancel();
         }
         drop(release_guard);
-        tokio::time::timeout(Duration::from_secs(5), network_done_rx)
+        tokio::time::timeout(HANG_GUARD, network_done_rx)
             .await
             .unwrap()
             .unwrap();
@@ -9001,7 +9003,7 @@ pub(crate) mod tests {
             );
         }
         drop(holder_guards);
-        tokio::time::timeout(RENDEZVOUS_TIMEOUT, cleanup_entered_rx)
+        tokio::time::timeout(HANG_GUARD, cleanup_entered_rx)
             .await
             .unwrap()
             .unwrap();
@@ -9015,7 +9017,7 @@ pub(crate) mod tests {
             "cancelled or failed payload must not reach extraction/publication"
         );
         cleanup_guard.release();
-        let error = tokio::time::timeout(Duration::from_secs(5), command)
+        let error = tokio::time::timeout(HANG_GUARD, command)
             .await
             .unwrap()
             .unwrap()
@@ -9717,7 +9719,7 @@ pub(crate) mod tests {
             let mut threads = Vec::new();
             for entered in starts {
                 threads.push(
-                    tokio::time::timeout(RENDEZVOUS_TIMEOUT, entered)
+                    tokio::time::timeout(HANG_GUARD, entered)
                         .await
                         .unwrap()
                         .unwrap(),
@@ -9950,7 +9952,7 @@ pub(crate) mod tests {
                     set_archive_pre_install_hook(Some(Box::new(move |_| {
                         let _ = entered_tx.send(());
                         release_rx
-                            .recv_timeout(RENDEZVOUS_TIMEOUT)
+                            .recv_timeout(HANG_GUARD)
                             .expect("preparation release");
                     })));
                 })),
@@ -9979,7 +9981,7 @@ pub(crate) mod tests {
                     Box::new(accept_any_integrity),
                 ),
             ));
-            tokio::time::timeout(RENDEZVOUS_TIMEOUT, entered_rx)
+            tokio::time::timeout(HANG_GUARD, entered_rx)
                 .await
                 .unwrap()
                 .unwrap();
@@ -9996,7 +9998,7 @@ pub(crate) mod tests {
             }
             assert!(!state.operations.wait_for_drain(Duration::ZERO).unwrap());
             guard.release();
-            let result = tokio::time::timeout(Duration::from_secs(5), task)
+            let result = tokio::time::timeout(HANG_GUARD, task)
                 .await
                 .unwrap()
                 .unwrap();
@@ -10009,10 +10011,13 @@ pub(crate) mod tests {
                 "completed preparation outcome: {result:?}"
             );
             assert!(leaves(&engine_root).is_empty());
-            assert!(state
-                .operations
-                .wait_for_drain(Duration::from_secs(1))
-                .unwrap());
+            let operations = state.operations.clone();
+            assert!(
+                tokio::task::spawn_blocking(move || operations.wait_for_drain(HANG_GUARD))
+                    .await
+                    .unwrap()
+                    .unwrap()
+            );
         }
     }
 
@@ -10590,7 +10595,7 @@ pub(crate) mod tests {
             )
             .await
         });
-        tokio::time::timeout(RENDEZVOUS_TIMEOUT, async {
+        tokio::time::timeout(HANG_GUARD, async {
             while !first_seen.load(Ordering::SeqCst) {
                 tokio::task::yield_now().await;
             }
@@ -10653,7 +10658,7 @@ pub(crate) mod tests {
                 Box::new(accept_any_integrity),
             ),
         ));
-        tokio::time::timeout(RENDEZVOUS_TIMEOUT, async {
+        tokio::time::timeout(HANG_GUARD, async {
             while !first_seen.load(Ordering::SeqCst) {
                 tokio::task::yield_now().await;
             }
@@ -10706,7 +10711,7 @@ pub(crate) mod tests {
                 )
                 .await
             });
-            tokio::time::timeout(RENDEZVOUS_TIMEOUT, entered)
+            tokio::time::timeout(HANG_GUARD, entered)
                 .await
                 .unwrap()
                 .unwrap();
@@ -10756,7 +10761,7 @@ pub(crate) mod tests {
                 )
                 .await
             });
-            tokio::time::timeout(RENDEZVOUS_TIMEOUT, entered)
+            tokio::time::timeout(HANG_GUARD, entered)
                 .await
                 .unwrap()
                 .unwrap();
@@ -10814,7 +10819,7 @@ pub(crate) mod tests {
                     Box::new(accept_any_integrity),
                 ),
             ));
-            tokio::time::timeout(RENDEZVOUS_TIMEOUT, entered)
+            tokio::time::timeout(HANG_GUARD, entered)
                 .await
                 .unwrap()
                 .unwrap();
@@ -10866,7 +10871,7 @@ pub(crate) mod tests {
                     Box::new(accept_any_integrity),
                 ),
             ));
-            tokio::time::timeout(RENDEZVOUS_TIMEOUT, entered)
+            tokio::time::timeout(HANG_GUARD, entered)
                 .await
                 .unwrap()
                 .unwrap();
@@ -10955,11 +10960,7 @@ pub(crate) mod tests {
                 if let Some(entered) = self.entered.lock().unwrap().take() {
                     let _ = entered.send(());
                 }
-                let _ = self
-                    .release
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(RENDEZVOUS_TIMEOUT);
+                let _ = self.release.lock().unwrap().recv_timeout(HANG_GUARD);
             }
             Ok(())
         }
@@ -10976,7 +10977,7 @@ pub(crate) mod tests {
         let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
         let hook = Box::new(move || {
             let _ = entered_tx.send(());
-            let _ = release_rx.recv_timeout(RENDEZVOUS_TIMEOUT);
+            let _ = release_rx.recv_timeout(HANG_GUARD);
         });
         if after {
             crate::infra::operations::arm_commit_after_hook(id, hook);
@@ -12236,7 +12237,7 @@ pub(crate) mod tests {
             )
             .await
         });
-        tokio::time::timeout(RENDEZVOUS_TIMEOUT, entered_rx)
+        tokio::time::timeout(HANG_GUARD, entered_rx)
             .await
             .unwrap()
             .unwrap();
@@ -12888,7 +12889,7 @@ pub(crate) mod tests {
                 .await
             });
 
-            tokio::time::timeout(RENDEZVOUS_TIMEOUT, started_rx)
+            tokio::time::timeout(HANG_GUARD, started_rx)
                 .await
                 .unwrap()
                 .unwrap();
@@ -12899,12 +12900,11 @@ pub(crate) mod tests {
             transport.release.notify_one();
             // Await native completion notification off the runtime thread before checking tails.
             let operations = state.operations.clone();
-            let drained = tokio::task::spawn_blocking(move || {
-                operations.wait_for_drain(Duration::from_secs(10))
-            })
-            .await
-            .unwrap()
-            .unwrap();
+            let drained =
+                tokio::task::spawn_blocking(move || operations.wait_for_drain(HANG_GUARD))
+                    .await
+                    .unwrap()
+                    .unwrap();
             assert!(
                 drained,
                 "CALLER_DROP_NATIVE_DRAIN: accepted download must finish after caller drop (publication_fail={publication_fail})"
@@ -12992,7 +12992,7 @@ pub(crate) mod tests {
                     ticket,
                     Box::new(move || {
                         let _ = at_commit_tx.send(());
-                        let _ = release_rx.recv_timeout(RENDEZVOUS_TIMEOUT);
+                        let _ = release_rx.recv_timeout(HANG_GUARD);
                     }),
                 );
             }
@@ -13037,7 +13037,7 @@ pub(crate) mod tests {
             }
             if boundary == "publication" {
                 if !matches!(
-                    tokio::time::timeout(RENDEZVOUS_TIMEOUT, at_commit_rx).await,
+                    tokio::time::timeout(HANG_GUARD, at_commit_rx).await,
                     Ok(Ok(()))
                 ) {
                     panic!(
@@ -13065,7 +13065,7 @@ pub(crate) mod tests {
                 );
                 release_tx.send(()).unwrap();
             } else {
-                tokio::time::timeout(Duration::from_secs(5), async {
+                let settled = tokio::time::timeout(HANG_GUARD, async {
                     while matches!(
                         state
                             .operations
@@ -13077,17 +13077,29 @@ pub(crate) mod tests {
                         tokio::time::sleep(Duration::from_millis(5)).await;
                     }
                 })
-                .await
-                .unwrap();
+                .await;
+                if settled.is_err() {
+                    panic!(
+                        "native engine workflow never left Running at {boundary}: {:?}\nlogged: {:#?}",
+                        state.operations.engine_completion(&id, "main"),
+                        logged()
+                    );
+                }
                 drop(command_receiver);
             }
             let operations = state.operations.clone();
-            assert!(tokio::task::spawn_blocking(
-                move || operations.wait_for_drain(Duration::from_secs(5))
-            )
-            .await
-            .unwrap()
-            .unwrap());
+            let drained =
+                tokio::task::spawn_blocking(move || operations.wait_for_drain(HANG_GUARD))
+                    .await
+                    .unwrap()
+                    .unwrap();
+            if !drained {
+                panic!(
+                    "native engine workflow did not drain at {boundary}: {:?}\nlogged: {:#?}",
+                    state.operations.engine_completion(&id, "main"),
+                    logged()
+                );
+            }
             let snapshot = state.operations.engine_completion(&id, "main").unwrap();
             let CompletionOutcome::Succeeded(installed) = snapshot.outcome else {
                 panic!(
@@ -13209,7 +13221,7 @@ pub(crate) mod tests {
                 set_archive_pre_install_hook(Some(Box::new(move |_| {
                     let _ = entered_tx.send(());
                     release_rx
-                        .recv_timeout(RENDEZVOUS_TIMEOUT)
+                        .recv_timeout(HANG_GUARD)
                         .expect("extraction release");
                 })));
                 let pin = crate::infra::fs::open_parent_no_follow(&target)?;
@@ -13224,7 +13236,7 @@ pub(crate) mod tests {
             },
         ));
 
-        tokio::time::timeout(RENDEZVOUS_TIMEOUT, entered_rx)
+        tokio::time::timeout(HANG_GUARD, entered_rx)
             .await
             .unwrap()
             .unwrap();
@@ -13245,7 +13257,7 @@ pub(crate) mod tests {
                 .await
             },
         ));
-        tokio::time::timeout(RENDEZVOUS_TIMEOUT, deadline_observer.cancelled())
+        tokio::time::timeout(HANG_GUARD, deadline_observer.cancelled())
             .await
             .expect("the staging deadline must signal cancellation");
         assert!(!registry.wait_for_drain(Duration::ZERO).unwrap());
@@ -13256,12 +13268,18 @@ pub(crate) mod tests {
         assert!(!dir.path().join("published-engine").exists());
 
         guard.release();
-        let result = tokio::time::timeout(Duration::from_secs(5), task)
+        let result = tokio::time::timeout(HANG_GUARD, task)
             .await
             .unwrap()
             .unwrap();
         assert!(matches!(result, Err(Error::NetworkTimeout(_))));
-        assert!(registry.wait_for_drain(Duration::from_secs(1)).unwrap());
+        let operations = registry.clone();
+        assert!(
+            tokio::task::spawn_blocking(move || operations.wait_for_drain(HANG_GUARD))
+                .await
+                .unwrap()
+                .unwrap()
+        );
         assert!(!dir.path().join("published-engine").exists());
         assert_eq!(leaves(dir.path()), vec!["held.zip"]);
     }
@@ -13357,7 +13375,7 @@ pub(crate) mod tests {
             );
 
             state.operations.cancel_download(&job_id, "main").unwrap();
-            let result = tokio::time::timeout(Duration::from_secs(2), task)
+            let result = tokio::time::timeout(HANG_GUARD, task)
                 .await
                 .expect("cancel_download must wake parked download_file_runtime")
                 .unwrap();
@@ -13466,7 +13484,7 @@ pub(crate) mod tests {
             .operations
             .cancel_download(&cancel_job, "main")
             .unwrap();
-        let cancel_res = tokio::time::timeout(Duration::from_secs(2), cancel_task)
+        let cancel_res = tokio::time::timeout(HANG_GUARD, cancel_task)
             .await
             .expect("cancel_download must wake parked install_engine_workflow_runtime")
             .unwrap();
@@ -13478,7 +13496,7 @@ pub(crate) mod tests {
         // 2. Releasing the Engine gate lets the second install claim its reservation past TTL
         // (must NOT fail with "download reservation is unknown or expired").
         gate.release();
-        let claim_res = tokio::time::timeout(Duration::from_secs(5), claim_task)
+        let claim_res = tokio::time::timeout(HANG_GUARD, claim_task)
             .await
             .expect("releasing Engine gate must wake parked install_engine_workflow_runtime")
             .unwrap();
@@ -13609,7 +13627,7 @@ pub(crate) mod tests {
             Ok(())
         };
         let counted = tokio::time::timeout(
-            Duration::from_secs(5),
+            HANG_GUARD,
             download_payload_network(
                 OpClass::Lichess,
                 reqwest::Url::parse("https://lichess.org/api/games/user/player").unwrap(),
