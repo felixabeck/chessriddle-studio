@@ -756,7 +756,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_endpoint_or_a_closed_port_is_retried_until_the_deadline() {
+    fn a_missing_endpoint_is_retried_until_the_deadline_and_a_closed_port_fails() {
         let reads = AtomicUsize::new(0);
         let started = Instant::now();
         let missing = deliver(
@@ -774,31 +774,55 @@ mod tests {
         assert!(reads.load(Ordering::SeqCst) > 3);
         assert!(started.elapsed() >= FAST.deadline - FAST.retry_pause * 2);
 
-        // A port nobody listens on. Not one bound and released: the system may hand a released
-        // port at once to another test's listener, and port 1 lies below every ephemeral range.
-        let closed_port = 1;
-        let attempts = AtomicUsize::new(0);
-        let refused = deliver(
-            || {
-                attempts.fetch_add(1, Ordering::SeqCst);
-                Ok(Some(HandoffEndpoint {
-                    port: closed_port,
-                    token: "0".repeat(TOKEN_BYTES * 2),
-                }))
-            },
-            LINK,
-            FAST,
-        );
+        // A refused connect that outlasts the deadline is reported as such. How many attempts
+        // fit is the runner's business: a loaded Windows runner can spend most of the deadline
+        // on one connect to a closed port, so the retry itself is proven by the next test.
+        let refused = deliver(|| Ok(Some(closed_endpoint())), LINK, FAST);
         assert_eq!(
             refused,
             Delivery::Failed("the running instance did not accept a connection")
         );
-        assert!(attempts.load(Ordering::SeqCst) > 1);
 
         assert_eq!(
             deliver(|| Err(Error::InvalidInput("unreadable".into())), LINK, FAST),
             Delivery::Failed("the handoff endpoint could not be read")
         );
+    }
+
+    /// A port nobody listens on. Not one bound and released: the system may hand a released
+    /// port at once to another test's listener, and port 1 lies below every ephemeral range.
+    fn closed_endpoint() -> HandoffEndpoint {
+        HandoffEndpoint {
+            port: 1,
+            token: "0".repeat(TOKEN_BYTES * 2),
+        }
+    }
+
+    #[test]
+    fn a_refused_connect_is_retried() {
+        // Proven by order, not by the clock: the first attempt meets a closed port, the second
+        // a listening owner. A refused connect treated as final would fail the delivery after
+        // the first. The deadline only has to outlast one slow refusal, so it is generous.
+        let fixture = owner(Intake::Queued, CONNECTION_DEADLINE);
+        let endpoint = fixture.endpoint();
+        let attempts = AtomicUsize::new(0);
+        let patient = DeliveryTiming {
+            deadline: Duration::from_secs(10),
+            ..FAST
+        };
+
+        let delivery = deliver(
+            || match attempts.fetch_add(1, Ordering::SeqCst) {
+                0 => Ok(Some(closed_endpoint())),
+                _ => Ok(Some(endpoint.clone())),
+            },
+            LINK,
+            patient,
+        );
+
+        assert_eq!(delivery, Delivery::Accepted);
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(fixture.received(), [LINK]);
     }
 
     #[test]
