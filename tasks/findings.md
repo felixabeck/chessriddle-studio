@@ -30953,12 +30953,22 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 
 ### Two library-sync worker tests time out on a 5-second wall-clock wait when the whole native suite runs under load
 
-* **ID:** f-20261129-01 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261129-01 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Spotted outside diff:** observed by build run coach-2c-training (phase 1 proof after fix round 1, 2026-11-29, worktree `coach-2c-training`) while running the whole `cargo test --manifest-path src-tauri/Cargo.toml --locked --bins` suite; the diff does not touch `src-tauri/src/library_sync/**`.
 * **Failure scenario:** `library_sync::worker::tests::database_on_mode_unselected_in_cap_is_not_exported_until_reselected` and `library_sync::worker::tests::database_busy_during_scan_stays_pending_then_uploads_at_same_revision_after_clear` both panicked at `src-tauri/src/library_sync/worker.rs:2715` with "timed out waiting for state" (last snapshots `Syncing { done: 0, total: 1 }` with "Personal" still `Uploading`, and `Syncing { done: 1, total: 1 }` with "Busy DB" still `Pending`). The full suite reported 4273 passed, 2 failed. The helper `wait_for_state_for` polls the owner's snapshot against `Instant::now()` with a 5-second deadline (`wait_for_state`, `:2700`), so the outcome depends on how fast the machine schedules the worker while about 4,300 other tests run. Run alone a minute later, `cargo test --bins -- library_sync::worker::tests` passed 41 of 41 in 3.8 s. The same suite on the same machine passed in full 30 minutes earlier (4275 passed).
 * **Expected:** the worker tests must not depend on wall-clock time: drive the worker to the awaited state through an explicit signal (a state-change notification or channel from the owner, or a paused Tokio clock with `tokio::time::advance`) instead of a 5-second real deadline, so a loaded machine or CI runner cannot turn them red.
 * **Open question:** none — a test-only change. A red native suite blocks build phase proofs, the push gate's related-tests lane and CI's rust jobs.
+* **Handled 2026-11-29 (drain session 2c5371a0-976f-47c4-9c63-7c15aba1c029):** commit 29959d44a, test-only, `src-tauri/src/library_sync/worker.rs`.
+  * Every condition wait in the worker test module (`wait_for_state`, the former `wait_for_state_for` with its 30 s `WAIT_FOR_HEAVY_DATABASE_EXPORT` symptom bump, and nine ad-hoc counter loops with 2-5 s deadlines) now runs through `wait_for_state` / `wait_for_count`, bounded only by a 120 s `HANG_GUARD`. That bound exists only to turn a real hang into a failure that prints the last state.
+  * The review lens found tests that waited for a state a short real timer ended by itself. The 412 follow-up Pending state sat behind a 250 ms backoff and the lost-answer ServerError behind a 30 ms backoff. Both now hold the state open with a `HELD_OPEN` (3600 s) backoff and start the next run themselves (`sync_now` / `set_file_selected`). Two negative windows were widened: `backoff_is_kept_while_file_is_absent_...` uses a 3 s backoff against its 200 ms window, and `removed_file_during_same_interval_...` uses a 1 s scan interval. A const assertion keeps `HANG_GUARD` below the 300 s backoff that the shutdown-cancellation test measures against.
+  * **Rejected:** an owner state-change notification channel. `schedule_emit` throttles events, `snapshot()` reads disk and account state off the actor while sync is off, and the awaited mock-server counters are not owner state. **Also rejected:** a paused Tokio clock, which cannot drive the real axum mock server, `spawn_blocking` or the filesystem.
+  * **Proof:**
+    * The full `cargo test --bins` suite passed: 4292 passed, 0 failed.
+    * `library_sync::worker::tests` passed 41/41 twice when idle, and once more with 40 busy-loop CPU hogs at `--test-threads=64` (7.2 s).
+    * clippy `-D warnings` and `pnpm checks:pre-review` are green.
+    * `review-correctness` and `review-root-cause` approved after one closure round.
+<!-- ledger-meta {"command":"close","effect_lines":9,"effect_sha256":"c2a300c6b334abdfd573f53070c7f9c2dfab9e7f9664981de44e0187818dd74b","header_sha256":"9e46025a6b713281306c7f9675d7b5941f3e9935614c5e9c8b61ec990dd70674","header_status":"handled","input_sha256":"726b1b56e5167eaccad763a221a2defce845f6ff1ca954736f100ca6a63cf9be","kind":"mutation-receipt","operation":"e429e2d0fc703c406c16b292b41f9a5e1939943368b0b6f39ef188209f0d51c9","options":{"section":null},"request_id_sha256":null,"results":["f-20261129-01"],"target":"f-20261129-01","v":1} -->
 
 ---
 
