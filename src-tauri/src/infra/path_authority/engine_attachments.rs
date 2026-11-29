@@ -940,33 +940,27 @@ impl PathAuthority {
                 return;
             }
         };
-        let now = SystemTime::now();
+        Self::sweep_engine_image_entries(&image_dir, &protected, &entries, SystemTime::now());
+    }
+
+    /// Sweeps one listing in the order given. The unsupported-lock state lives for exactly
+    /// this listing, so tests can fix the entry order instead of relying on directory order.
+    pub(super) fn sweep_engine_image_entries(
+        image_dir: &AuthorizedDir,
+        protected: &BTreeSet<OsString>,
+        entries: &[DirectoryEntry],
+        now: SystemTime,
+    ) {
         let mut atomic_locks_unsupported = false;
         for entry in entries {
             Self::sweep_engine_image_candidate_with_state(
-                &image_dir,
-                &protected,
-                &entry,
+                image_dir,
+                protected,
+                entry,
                 now,
                 &mut atomic_locks_unsupported,
             );
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn sweep_engine_image_candidate(
-        image_dir: &AuthorizedDir,
-        protected: &BTreeSet<OsString>,
-        entry: &DirectoryEntry,
-    ) {
-        let mut atomic_locks_unsupported = false;
-        Self::sweep_engine_image_candidate_with_state(
-            image_dir,
-            protected,
-            entry,
-            SystemTime::now(),
-            &mut atomic_locks_unsupported,
-        );
     }
 
     fn sweep_engine_image_candidate_with_state(

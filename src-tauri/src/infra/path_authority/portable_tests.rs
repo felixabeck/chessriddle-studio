@@ -696,7 +696,12 @@ fn engine_image_cleanup_sweep_listed_candidate_preserves_replacement_inode() {
         listed.identity
     );
 
-    PathAuthority::sweep_engine_image_candidate(&f.image_dir, &BTreeSet::new(), &listed);
+    PathAuthority::sweep_engine_image_entries(
+        &f.image_dir,
+        &BTreeSet::new(),
+        std::slice::from_ref(&listed),
+        SystemTime::now(),
+    );
 
     assert!(
         replacement.is_file(),
@@ -982,48 +987,39 @@ fn engine_image_cleanup_sweep_preserves_live_atomic_writer_temp() {
 #[cfg(unix)]
 #[test]
 fn engine_image_cleanup_sweep_unsupported_atomic_lock_still_removes_bare_uuid() {
-    let mut f = EngineImageCleanupFixture::new();
+    let f = EngineImageCleanupFixture::new();
     let temp1 = f.sweep_temp();
     let temp2 = f.sweep_temp();
-    let mut bare_uuids = vec![f.leaf.clone()];
-    let mut saw_bare_after_atomic = false;
-    for _ in 0..64 {
-        let listed = read_directory_entries_at(
-            f.image_dir.directory.as_file(),
-            &CancellationToken::new(),
-            Some(MAX_ENGINE_IMAGE_SWEEP_ENTRIES),
-            &mut |_| true,
-        )
-        .unwrap();
-        saw_bare_after_atomic = listed
-            .iter()
-            .position(|entry| crate::infra::fs::is_atomic_temp_name(&entry.name))
-            .is_some_and(|first_atomic| {
-                listed[first_atomic + 1..].iter().any(|entry| {
-                    entry
-                        .name
-                        .to_str()
-                        .is_some_and(|name| Uuid::parse_str(name).is_ok())
-                })
-            });
-        if saw_bare_after_atomic {
-            break;
-        }
-        bare_uuids.push(f.sweep_leaf(Uuid::new_v4().to_string()));
+    let bare = f.sweep_leaf(Uuid::new_v4().to_string());
+    let mut listed = read_directory_entries_at(
+        f.image_dir.directory.as_file(),
+        &CancellationToken::new(),
+        Some(MAX_ENGINE_IMAGE_SWEEP_ENTRIES),
+        &mut |_| true,
+    )
+    .unwrap();
+    // Directory order hashes the random names, so fix the order the sweep sees:
+    // both atomic temporaries first, every bare UUID after them.
+    listed.sort_by_key(|entry| !crate::infra::fs::is_atomic_temp_name(&entry.name));
+    assert!(crate::infra::fs::is_atomic_temp_name(&listed[0].name));
+    assert!(crate::infra::fs::is_atomic_temp_name(&listed[1].name));
+    let bare_uuids = [f.leaf.clone(), bare];
+    for bare in &bare_uuids {
+        assert!(
+            listed[2..].iter().any(|entry| &entry.name == bare),
+            "bare-UUID orphan {bare:?} must be listed after the atomic temporaries"
+        );
     }
-    assert!(
-        saw_bare_after_atomic,
-        "at least one bare-UUID orphan must be listed after an atomic temporary"
-    );
 
-    f.authority
-        .set_engine_image_sweep_root(Some(AppDataDir::for_test(&f.app_data)));
     let _guard = crate::infra::fs::scoped_test_atomic_temp_lock_unsupported();
     let capture = crate::error::LogCaptureScope::start();
 
-    f.authority
-        .cleanup_engine_images(&f.image_dir, false)
-        .unwrap();
+    PathAuthority::sweep_engine_image_entries(
+        &f.image_dir,
+        &BTreeSet::new(),
+        &listed,
+        SystemTime::now(),
+    );
 
     assert!(f.image_dir.path().join(&temp1).is_file());
     assert!(f.image_dir.path().join(&temp2).is_file());
