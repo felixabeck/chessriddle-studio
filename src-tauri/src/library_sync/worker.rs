@@ -2685,28 +2685,29 @@ mod tests {
         .await
     }
 
-    /// Isolated this wait finishes in ~2 s. Under `cargo test --bins` the same
-    /// unoptimized debug export of 5,001 games plus a 5 MiB TooLarge fixture
-    /// shares host CPU and disk with ~4,000 other tests and exceeded the 5 s
-    /// budget (`Syncing { done: 0, total: 0 }`). Test `BLOCKING_GATEWAY` is
-    /// per-thread, so this is not permit starvation.
-    const WAIT_FOR_HEAVY_DATABASE_EXPORT: Duration = Duration::from_secs(30);
+    /// Under `cargo test --bins` the worker shares the host with ~4,300 other tests: per-wait
+    /// budgets of 2-5 s timed out there while the same tests passed alone in 3.8 s
+    /// (f-20261129-01). So the waits below carry no performance budget. They poll for a
+    /// condition that, once reached, stays reached until the test acts again (a counter
+    /// threshold, a terminal state, or a state the test holds open with a long backoff or
+    /// scan interval), so a loaded machine only makes them slower. Never wait for a state
+    /// that a short real timer ends on its own. This bound only turns a genuine hang into a
+    /// failure that prints the last observed state instead of a suite that never finishes.
+    const HANG_GUARD: Duration = Duration::from_secs(120);
+    const POLL_INTERVAL: Duration = Duration::from_millis(15);
+    /// A backoff or interval that never expires during a test, so a state it guards holds
+    /// until the test's own action ends it.
+    const HELD_OPEN: Duration = Duration::from_secs(3600);
+    // The shutdown-cancellation test proves cancellation against a 300 s backoff with
+    // `elapsed < HANG_GUARD`; a guard at or above that backoff would make it vacuous.
+    const _: () = assert!(HANG_GUARD.as_secs() < 300);
 
     async fn wait_for_state(
         owner: &LibrarySyncOwner,
         workspace: &FileWorkspaceHandle,
         predicate: impl Fn(&LibrarySyncSnapshot) -> bool,
     ) -> LibrarySyncSnapshot {
-        wait_for_state_for(owner, workspace, Duration::from_secs(5), predicate).await
-    }
-
-    async fn wait_for_state_for(
-        owner: &LibrarySyncOwner,
-        workspace: &FileWorkspaceHandle,
-        timeout: Duration,
-        predicate: impl Fn(&LibrarySyncSnapshot) -> bool,
-    ) -> LibrarySyncSnapshot {
-        let deadline = Instant::now() + timeout;
+        let deadline = Instant::now() + HANG_GUARD;
         loop {
             let snap = owner.snapshot(workspace.clone()).await.unwrap();
             if predicate(&snap) {
@@ -2714,14 +2715,28 @@ mod tests {
             }
             assert!(
                 Instant::now() < deadline,
-                "timed out waiting for state; last snapshot: {:?}; files: {:?}",
+                "worker never reached the awaited state; last snapshot: {:?}; files: {:?}",
                 snap.state,
                 snap.files
                     .iter()
                     .map(|f| (f.name.as_str(), f.selected, &f.status))
                     .collect::<Vec<_>>(),
             );
-            tokio::time::sleep(Duration::from_millis(15)).await;
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+    }
+
+    /// Waits until a mock-server request counter satisfies `predicate`, under the same
+    /// progress-only contract as [`wait_for_state`].
+    async fn wait_for_count(counter: &AtomicU32, what: &str, predicate: impl Fn(u32) -> bool) {
+        let deadline = Instant::now() + HANG_GUARD;
+        loop {
+            let value = counter.load(Ordering::SeqCst);
+            if predicate(value) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{what}; last count: {value}");
+            tokio::time::sleep(POLL_INTERVAL).await;
         }
     }
 
@@ -2736,10 +2751,10 @@ mod tests {
         let origin = start_mock_server(Arc::clone(&server)).await;
 
         let mut cfg = fast_config();
-        // Keep the follow-up backoff long enough to deterministically observe the pending state
-        // between the second 412 and the follow-up run.
-        cfg.backoff_base = Duration::from_millis(250);
-        cfg.backoff_max = Duration::from_millis(500);
+        // The follow-up backoff never expires during the test, so the pending state between the
+        // second 412 and the follow-up run holds until `sync_now` starts that run.
+        cfg.backoff_base = HELD_OPEN;
+        cfg.backoff_max = HELD_OPEN;
         let harness = build_harness_with_config(
             &origin,
             SyncState::off(),
@@ -2773,6 +2788,11 @@ mod tests {
             LibrarySyncState::Syncing { done: 0, total: 1 }
         ));
 
+        harness
+            .owner
+            .sync_now(harness.workspace.clone())
+            .await
+            .unwrap();
         let snap = wait_for_state(&harness.owner, &harness.workspace, |s| {
             s.state == LibrarySyncState::Synced
         })
@@ -2894,26 +2914,22 @@ mod tests {
             b"[Event \"T\"]\n\n1. e4 c5 *\n",
         )
         .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while server.put_count.load(Ordering::SeqCst) < 2 {
-            assert!(
-                Instant::now() < deadline,
-                "periodic scan did not upload edit"
-            );
-            tokio::time::sleep(Duration::from_millis(15)).await;
-        }
+        wait_for_count(
+            &server.put_count,
+            "periodic scan did not upload edit",
+            |n| n >= 2,
+        )
+        .await;
 
         // Remove file from disk: two consecutive complete scans (at least one interval apart)
         // must trigger exactly one DELETE even though the fingerprint stops changing after miss 1.
         std::fs::remove_file(harness.workspace_dir.join("Alpha.pgn")).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while server.delete_count.load(Ordering::SeqCst) < 1 {
-            assert!(
-                Instant::now() < deadline,
-                "removed file was not deleted after two periodic scans"
-            );
-            tokio::time::sleep(Duration::from_millis(15)).await;
-        }
+        wait_for_count(
+            &server.delete_count,
+            "removed file was not deleted after two periodic scans",
+            |n| n >= 1,
+        )
+        .await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
         assert_eq!(server.deleted_ids.lock().unwrap().len(), 1);
         assert!(server.files.lock().unwrap().is_empty());
@@ -3017,7 +3033,20 @@ mod tests {
             .store(true, Ordering::SeqCst);
         let origin = start_mock_server(Arc::clone(&server)).await;
 
-        let harness = build_harness(&origin, SyncState::off(), true).await;
+        // The retry backoff never expires during the test, so the ServerError state after the
+        // lost answer holds until the deselection below.
+        let harness = build_harness_with_config(
+            &origin,
+            SyncState::off(),
+            true,
+            &[("Alpha.pgn", ALPHA_PGN)],
+            WorkerConfig {
+                backoff_base: HELD_OPEN,
+                backoff_max: HELD_OPEN,
+                ..fast_config()
+            },
+        )
+        .await;
         harness
             .owner
             .turn_on(harness.workspace.clone(), vec![])
@@ -3272,11 +3301,7 @@ mod tests {
             .unwrap();
 
         // Wait until the first PUT (503) has entered the retry wait.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while server.put_count.load(Ordering::SeqCst) < 1 {
-            assert!(Instant::now() < deadline);
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        wait_for_count(&server.put_count, "first PUT never arrived", |n| n >= 1).await;
         let lists_at_disconnect = server.list_count.load(Ordering::SeqCst);
         harness
             .account
@@ -3443,9 +3468,11 @@ mod tests {
         })
         .await;
 
+        // Cancellation is proven against the 300 s backoff, not against a tight budget that a
+        // loaded machine could exceed.
         let started = Instant::now();
         harness.owner.shutdown().await;
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(started.elapsed() < HANG_GUARD);
     }
 
     #[tokio::test]
@@ -3454,7 +3481,9 @@ mod tests {
         let origin = start_mock_server(Arc::clone(&server)).await;
 
         let mut cfg = fast_config();
-        cfg.scan_interval = Duration::from_millis(120);
+        // Long enough that no periodic scan lands between the removal and `sync_now` below,
+        // even when the test task is descheduled for a while.
+        cfg.scan_interval = Duration::from_secs(1);
         let harness = build_harness_with_config(
             &origin,
             SyncState::off(),
@@ -3485,22 +3514,21 @@ mod tests {
             .sync_now(harness.workspace.clone())
             .await
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while server.list_count.load(Ordering::SeqCst) <= lists_before {
-            assert!(Instant::now() < deadline);
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        wait_for_count(
+            &server.list_count,
+            "sync_now never listed the server",
+            |n| n > lists_before,
+        )
+        .await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
 
         // Without any further disk change, subsequent periodic scans count both misses and delete it.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while server.delete_count.load(Ordering::SeqCst) < 1 {
-            assert!(
-                Instant::now() < deadline,
-                "removed file whose first absence happened during an intra-interval run was never deleted"
-            );
-            tokio::time::sleep(Duration::from_millis(15)).await;
-        }
+        wait_for_count(
+            &server.delete_count,
+            "removed file whose first absence happened during an intra-interval run was never deleted",
+            |n| n >= 1,
+        )
+        .await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
         assert!(server.files.lock().unwrap().is_empty());
 
@@ -3575,11 +3603,12 @@ mod tests {
 
         // Startup run completes its incomplete scan: must NOT delete, and subsequent incomplete
         // periodic scans must NOT keep listing the server every interval.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while server.list_count.load(Ordering::SeqCst) < 1 {
-            assert!(Instant::now() < deadline);
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        wait_for_count(
+            &server.list_count,
+            "startup run never listed the server",
+            |n| n >= 1,
+        )
+        .await;
         tokio::time::sleep(Duration::from_millis(130)).await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
         assert_eq!(
@@ -3591,14 +3620,12 @@ mod tests {
         // Restore directory readability: next complete periodic scan runs and deletes the file
         // even though the file fingerprint (empty) did not change.
         std::fs::set_permissions(&blocked_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while server.delete_count.load(Ordering::SeqCst) < 1 {
-            assert!(
-                Instant::now() < deadline,
-                "entry already at threshold was not deleted once scans became complete"
-            );
-            tokio::time::sleep(Duration::from_millis(15)).await;
-        }
+        wait_for_count(
+            &server.delete_count,
+            "entry already at threshold was not deleted once scans became complete",
+            |n| n >= 1,
+        )
+        .await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
         assert!(server.files.lock().unwrap().is_empty());
 
@@ -3984,8 +4011,10 @@ mod tests {
 
         let mut cfg = fast_config();
         cfg.scan_interval = Duration::from_millis(35);
-        cfg.backoff_base = Duration::from_millis(500);
-        cfg.backoff_max = Duration::from_millis(1000);
+        // Far longer than the 200 ms observation window below, so a descheduled test task cannot
+        // see the backoff expire there; the recovery wait still exercises the expiry itself.
+        cfg.backoff_base = Duration::from_secs(3);
+        cfg.backoff_max = Duration::from_secs(3);
         let harness = build_harness_with_config(
             &origin,
             SyncState::off(),
@@ -4026,13 +4055,12 @@ mod tests {
 
         // Recover the server; once backoff elapses the worker retries and deletes the file.
         server.fail_all_500.store(false, Ordering::SeqCst);
-        let deadline = Instant::now() + Duration::from_secs(4);
-        while Instant::now() < deadline {
-            if server.delete_count.load(Ordering::SeqCst) == 1 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        wait_for_count(
+            &server.delete_count,
+            "recovered worker never deleted the file",
+            |n| n >= 1,
+        )
+        .await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
         wait_for_state(&harness.owner, &harness.workspace, |s| {
             s.state == LibrarySyncState::Synced
@@ -4084,14 +4112,12 @@ mod tests {
             .sync_now(harness.workspace.clone())
             .await
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline {
-            if server.list_count.load(Ordering::SeqCst) > lists_before_absence {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert!(server.list_count.load(Ordering::SeqCst) > lists_before_absence);
+        wait_for_count(
+            &server.list_count,
+            "sync_now never listed the server",
+            |n| n > lists_before_absence,
+        )
+        .await;
 
         // Turn sync on for folder 2: once folder 2 is synced, periodic scans must not list again.
         harness
@@ -5494,17 +5520,12 @@ mod tests {
 
         drop(held_connections);
 
-        let synced = wait_for_state_for(
-            &harness.owner,
-            &harness.workspace,
-            WAIT_FOR_HEAVY_DATABASE_EXPORT,
-            |s| {
-                s.state == LibrarySyncState::Synced
-                    && s.files.iter().any(|f| {
-                        f.name == "Busy Mega" && f.status == LibrarySyncFileStatus::TooManyGames
-                    })
-            },
-        )
+        let synced = wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && s.files.iter().any(|f| {
+                    f.name == "Busy Mega" && f.status == LibrarySyncFileStatus::TooManyGames
+                })
+        })
         .await;
         let mega = synced.files.iter().find(|f| f.name == "Busy Mega").unwrap();
         assert!(!mega.selected);
@@ -5575,17 +5596,12 @@ mod tests {
             .turn_on(harness.workspace.clone(), vec![])
             .await
             .unwrap();
-        let initial = wait_for_state_for(
-            &harness.owner,
-            &harness.workspace,
-            WAIT_FOR_HEAVY_DATABASE_EXPORT,
-            |s| {
-                s.state == LibrarySyncState::Synced
-                    && s.files.iter().any(|f| f.name == "Too Large DB")
-                    && s.files.iter().any(|f| f.name == "Stale Overcap")
-                    && s.files.iter().any(|f| f.name == "Stale Empty")
-            },
-        )
+        let initial = wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && s.files.iter().any(|f| f.name == "Too Large DB")
+                && s.files.iter().any(|f| f.name == "Stale Overcap")
+                && s.files.iter().any(|f| f.name == "Stale Empty")
+        })
         .await;
         for (name, expected) in [
             ("Too Large DB", LibrarySyncFileStatus::TooLarge),
