@@ -30959,3 +30959,18 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 * **Failure scenario:** `library_sync::worker::tests::database_on_mode_unselected_in_cap_is_not_exported_until_reselected` and `library_sync::worker::tests::database_busy_during_scan_stays_pending_then_uploads_at_same_revision_after_clear` both panicked at `src-tauri/src/library_sync/worker.rs:2715` with "timed out waiting for state" (last snapshots `Syncing { done: 0, total: 1 }` with "Personal" still `Uploading`, and `Syncing { done: 1, total: 1 }` with "Busy DB" still `Pending`). The full suite reported 4273 passed, 2 failed. The helper `wait_for_state_for` polls the owner's snapshot against `Instant::now()` with a 5-second deadline (`wait_for_state`, `:2700`), so the outcome depends on how fast the machine schedules the worker while about 4,300 other tests run. Run alone a minute later, `cargo test --bins -- library_sync::worker::tests` passed 41 of 41 in 3.8 s. The same suite on the same machine passed in full 30 minutes earlier (4275 passed).
 * **Expected:** the worker tests must not depend on wall-clock time: drive the worker to the awaited state through an explicit signal (a state-change notification or channel from the owner, or a paused Tokio clock with `tokio::time::advance`) instead of a 5-second real deadline, so a loaded machine or CI runner cannot turn them red.
 * **Open question:** none — a test-only change. A red native suite blocks build phase proofs, the push gate's related-tests lane and CI's rust jobs.
+
+---
+
+## 2026-11-29 — filed through the inbox spool
+
+### Hosted e2e job runs into its 30-minute timeout: one attempt cancelled, the rerun took 28.8 minutes
+
+* **ID:** f-20261129-05 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** 954a2394-101c-47f0-88ca-e262e7595bdb
+* **Impact class:** tooling
+* **Defect:** the `e2e` job of `.github/workflows/test.yml` (`timeout-minutes: 30`) is cancelled when it runs past 30 minutes. Observed 2026-11-29 on probe run 46246130866 (branch `probe-f-20261128-19-telemetry`, SHA f06676613, a CI-script change that does not touch e2e inputs): attempt 1 started 09:11:07Z and was cancelled at 09:41:43Z with no step conclusions; the `--failed` rerun passed in 28 m 45 s (09:42:10Z–10:10:55Z). The same day's master e2e jobs took 20 m 43 s (46237715845), 22 m 51 s (46238341701) and 24 m 54 s (46244373416, probe on d05f4d309), so the margin under the bound is two to nine minutes and shrinking as specs are added.
+* **Failure scenario:** a push whose e2e attempt lands on a slower hosted runner is cancelled at 30 minutes; the push skill's CI wait reads the cancelled job as red (not a setup step, so no automatic rerun) and the install is withheld, or an owner/inherited classification is spent on a timing failure that no code change caused.
+* **Spotted outside diff:** f-20261128-19 CI probe (drain session 954a2394-101c-47f0-88ca-e262e7595bdb).
+* **Open question:** is the answer to raise the job bound (with a measured basis), shard the Playwright projects across matrix jobs, or cut the per-run cost (container image build or cache, worker count), and what does each cost per push? Read the step timings of the cancelled and slow attempts before choosing.
+* **Proof:** the chosen change keeps the hosted e2e duration under its bound with a recorded margin across several master runs, and no e2e attempt is cancelled by the timeout at current suite size.
