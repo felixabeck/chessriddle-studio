@@ -4000,6 +4000,27 @@ const IMPORT_PART_TWO = {
             group: null,
             shortened: false,
         },
+        {
+            kind: "principle",
+            title: "develop the knights  before the bishops",
+            body: "",
+            group: "Openings",
+            shortened: false,
+        },
+        {
+            kind: "lesson",
+            title: "Rook endings: the rook belongs behind the pawn",
+            body: "Put the rook behind the passed pawn, then bring the king.",
+            group: "Endgames",
+            shortened: false,
+        },
+        {
+            kind: "principle",
+            title: "Castle late in the Najdorf",
+            body: "Keep the king in the centre until the queens are off.",
+            group: "Openings",
+            shortened: false,
+        },
     ],
     plan: {
         proposal: {
@@ -4013,6 +4034,15 @@ const IMPORT_PART_TWO = {
     },
     leftOut: [],
     dropped: 1,
+};
+
+// The proposals in the document's order: 0 and 1 from part one, 2 to 6 from part two. The note
+// "Endgame study plan" (3) is in the notebook already, 4 doubles 0, the model calls 2 and 5 the
+// same and 6 a contradiction of 0.
+const IMPORT_CHECK = { inNotebook: [false, false, false, true, false, false, false], free: 4990 };
+const IMPORT_COMPARISON = {
+    same: [{ a: 2, b: 5, reason: "Both put the rook behind the passed pawn." }],
+    contradict: [{ a: 0, b: 6, reason: "One says castle early, the other castle late." }],
 };
 
 test("Coach Notebook imports notes: the dialog sends nothing before the button, then reads the parts into a review", async ({
@@ -4039,6 +4069,9 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
                 result: { text: IMPORT_DOCUMENT, name: "Schach-Training.docx", cut: false },
             },
             coach_import_part: { hold: true, results: [IMPORT_PART_ONE, IMPORT_PART_TWO] },
+            notebook_import_check: { result: IMPORT_CHECK },
+            coach_import_compare: { result: IMPORT_COMPARISON },
+            notebook_import_save: { result: 5 },
         },
     });
     await page.goto("/coach?section=notebook");
@@ -4109,7 +4142,7 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
     await release();
     const review = page.getByTestId("note-import-review");
     await expect(review).toBeVisible();
-    await expect(review.getByTestId("note-import-proposal")).toHaveCount(4);
+    await expect(review.getByTestId("note-import-proposal")).toHaveCount(7);
     await expect(review.getByTestId("note-import-kind-principle")).toContainText(
         "Rook behind the passed pawn",
     );
@@ -4120,5 +4153,73 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
     await expect(review.getByTestId("note-import-not-imported")).toContainText(
         "Sixty numbered lines that repeat the same idea",
     );
+    // I4: every kind of mark, and the switches of the double and the known entry start off.
+    await expect(review.getByTestId("note-import-mark-in-notebook")).toHaveCount(1);
+    await expect(review.getByTestId("note-import-mark-double")).toHaveCount(1);
+    await expect(review.getByTestId("note-import-link-double")).toContainText(
+        "Develop the knights before the bishops",
+    );
+    await expect(review.getByTestId("note-import-mark-same")).toHaveCount(2);
+    await expect(review.getByTestId("note-import-mark-contradiction")).toHaveCount(2);
+    await expect(review.getByTestId("note-import-link-contradiction").first()).toContainText(
+        "One says castle early, the other castle late.",
+    );
+    await expect(page.getByTestId("note-import-save-count")).toHaveText(
+        "5 of 7 proposals will be saved.",
+    );
+    // What the comparison was sent: number, kind and the starts of title and body, nothing else.
+    const compared = (await modelCommands()).filter(
+        ({ command }) => command === "coach_import_compare",
+    );
+    expect(compared).toHaveLength(1);
+    const comparedInput = (
+        compared[0].args as { input: { proposals: Record<string, unknown>[] } }
+    ).input;
+    expect(comparedInput.proposals).toHaveLength(7);
+    expect(Object.keys(comparedInput.proposals[0]).sort()).toEqual([
+        "body",
+        "kind",
+        "number",
+        "title",
+    ]);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
+    await assertAccessible();
+    // The review scrolls inside the full-size dialog: its top (the principles with a contradiction,
+    // a same-meaning pair and a double) and its end (the lessons, the note already in the
+    // notebook, the plan, what was not imported and the save) are pinned apart.
+    const scroller = page.locator(".mantine-Modal-content");
+    await scroller.evaluate((element) => element.scrollTo(0, 0));
+    await expect(page).toHaveScreenshot("note-import-review.png");
+    if (testInfo.project.name === "coach-page") {
+        // The lessons, with the shortened mark, in the middle of the wide review.
+        await review
+            .getByTestId("note-import-kind-lesson")
+            .evaluate((element) => element.scrollIntoView({ block: "start" }));
+        await waitForTransitionsSettled(page);
+        await expect(page).toHaveScreenshot("note-import-review-lessons.png");
+    }
+    await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("note-import-review-end.png");
+
+    // I5: the save stores what is switched on, with the import's source, and closes the dialog.
+    await page.getByTestId("note-import-save").click();
+    await expect(page.getByTestId("note-import-dialog")).toHaveCount(0);
+    const saves = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) => command === "notebook_import_save")
+            .map(({ args }) => args as { entries: { title: string }[]; source: string }),
+    );
+    expect(saves).toHaveLength(1);
+    expect(saves[0].entries.map(({ title }) => title)).toEqual([
+        "Develop the knights before the bishops",
+        "Najdorf: keep the bishop pair",
+        "Rook behind the passed pawn",
+        "Rook endings: the rook belongs behind the pawn",
+        "Castle late in the Najdorf",
+    ]);
+    expect(saves[0].source).toMatch(/^Import, Schach-Training\.docx, /);
 });

@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
     coachReadPosition: vi.fn(),
     coachPickDocument: vi.fn(),
     coachImportPart: vi.fn(),
+    coachImportCompare: vi.fn(),
     reviewCacheReconcileSource: vi.fn(),
     reviewCachePruneSources: vi.fn(),
     reviewCacheGetAnalysis: vi.fn(),
@@ -52,6 +53,8 @@ const mocks = vi.hoisted(() => ({
     reviewCacheQueryReviewedWindow: vi.fn(),
     notebookListEntries: vi.fn(),
     notebookCreateEntry: vi.fn(),
+    notebookImportCheck: vi.fn(),
+    notebookImportSave: vi.fn(),
     notebookUpdateEntry: vi.fn(),
     notebookSetEntryArchived: vi.fn(),
     notebookSetPrincipleFocus: vi.fn(),
@@ -295,6 +298,7 @@ test.each([
     "coachReadPosition",
     "coachPickDocument",
     "coachImportPart",
+    "coachImportCompare",
 ] as const)("%s uses the closed Coach boundary", async (command) => {
     const { tauri } = await import("./tauri");
     const invoke = async () => {
@@ -352,6 +356,8 @@ test.each([
                 return tauri.coachPickDocument();
             case "coachImportPart":
                 return tauri.coachImportPart({} as never);
+            case "coachImportCompare":
+                return tauri.coachImportCompare({} as never);
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -466,6 +472,8 @@ test.each([
 test.each([
     "notebookListEntries",
     "notebookCreateEntry",
+    "notebookImportCheck",
+    "notebookImportSave",
     "notebookUpdateEntry",
     "notebookSetEntryArchived",
     "notebookSetPrincipleFocus",
@@ -533,6 +541,13 @@ test.each([
                     orientation: null,
                     lineSan: [],
                 });
+            case "notebookImportCheck":
+                return tauri.notebookImportCheck([{ title: "Develop", body: "" }]);
+            case "notebookImportSave":
+                return tauri.notebookImportSave(
+                    [{ kind: "note", title: "Develop", body: "", group: null }],
+                    "Import, pasted text, 2026-11-30",
+                );
             case "notebookUpdateEntry":
                 return tauri.notebookUpdateEntry({
                     id: "entry-1",
@@ -895,6 +910,7 @@ vi.mock("@/bindings/generated", () => ({
         coachReadPosition: mocks.coachReadPosition,
         coachPickDocument: mocks.coachPickDocument,
         coachImportPart: mocks.coachImportPart,
+        coachImportCompare: mocks.coachImportCompare,
         reviewCacheReconcileSource: mocks.reviewCacheReconcileSource,
         reviewCachePruneSources: mocks.reviewCachePruneSources,
         reviewCacheGetAnalysis: mocks.reviewCacheGetAnalysis,
@@ -904,6 +920,8 @@ vi.mock("@/bindings/generated", () => ({
         reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
         notebookListEntries: mocks.notebookListEntries,
         notebookCreateEntry: mocks.notebookCreateEntry,
+        notebookImportCheck: mocks.notebookImportCheck,
+        notebookImportSave: mocks.notebookImportSave,
         notebookUpdateEntry: mocks.notebookUpdateEntry,
         notebookSetEntryArchived: mocks.notebookSetEntryArchived,
         notebookSetPrincipleFocus: mocks.notebookSetPrincipleFocus,

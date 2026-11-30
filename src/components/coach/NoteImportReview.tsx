@@ -1,4 +1,5 @@
 import {
+  Anchor,
   Badge,
   Button,
   Group,
@@ -46,6 +47,10 @@ export function NoteImportReview({
   const store = useStore();
   const navigate = useNavigate();
   const merged = useMemo(() => mergeImportPlans(run.plans), [run.plans]);
+  const titles = useMemo(
+    () => new Map(run.proposals.map((proposal) => [proposal.id, proposal.title])),
+    [run.proposals],
+  );
   const kindTitles: Record<ImportKind, string> = {
     principle: t("Coach.Notebook.Tab.Principles"),
     lesson: t("Coach.Notebook.Tab.Lessons"),
@@ -57,6 +62,15 @@ export function NoteImportReview({
 
   return (
     <Stack gap="lg" data-testid="note-import-review">
+      {(run.comparison === "skipped" || run.comparison === "failed") && (
+        <Text size="sm" c="dimmed" data-testid="note-import-compare-missing">
+          {t(
+            run.comparison === "skipped"
+              ? "Coach.Import.Review.CompareSkipped"
+              : "Coach.Import.Review.CompareFailed",
+          )}
+        </Text>
+      )}
       {run.proposals.length === 0 && (
         <Text size="sm" c="dimmed" data-testid="note-import-review-empty">
           {t("Coach.Import.Review.Empty")}
@@ -74,6 +88,7 @@ export function NoteImportReview({
               <ProposalCard
                 key={proposal.id}
                 proposal={proposal}
+                titles={titles}
                 onChange={(patch) => onChange(updateImportProposal(run, proposal.id, patch))}
               />
             ))}
@@ -102,18 +117,69 @@ export function NoteImportReview({
 
 type ProposalPatch = Partial<Pick<ImportProposal, "kind" | "title" | "body" | "group" | "include">>;
 
+/** The id of a proposal's card, the target of the links of the marks. */
+function proposalAnchor(id: number): string {
+  return `note-import-proposal-${id}`;
+}
+
+function showProposal(id: number) {
+  const card = document.getElementById(proposalAnchor(id));
+  card?.scrollIntoView({ block: "center" });
+  card?.focus({ preventScroll: true });
+}
+
 function ProposalCard({
   proposal,
+  titles,
   onChange,
 }: {
   proposal: ImportProposal;
+  titles: Map<number, string>;
   onChange: (patch: ProposalPatch) => void;
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
+  const links: { kind: string; label: string; other: number; reason: string | null }[] = [
+    ...(proposal.doubleOf === null
+      ? []
+      : [
+          {
+            kind: "double",
+            label: t("Coach.Import.Mark.DoubleOf"),
+            other: proposal.doubleOf,
+            reason: null,
+          },
+        ]),
+    ...proposal.same.map(({ other, reason }) => ({
+      kind: "same",
+      label: t("Coach.Import.Mark.SameAs"),
+      other,
+      reason,
+    })),
+    ...proposal.contradicts.map(({ other, reason }) => ({
+      kind: "contradiction",
+      label: t("Coach.Import.Mark.Contradicts"),
+      other,
+      reason,
+    })),
+  ];
+  const hasBadges =
+    proposal.group ||
+    proposal.shortened ||
+    proposal.inNotebook ||
+    proposal.doubleOf !== null ||
+    proposal.same.length > 0 ||
+    proposal.contradicts.length > 0;
 
   return (
-    <Paper withBorder radius="lg" p="sm" data-testid="note-import-proposal">
+    <Paper
+      withBorder
+      radius="lg"
+      p="sm"
+      id={proposalAnchor(proposal.id)}
+      tabIndex={-1}
+      data-testid="note-import-proposal"
+    >
       <Stack gap="xs">
         <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
           <Text fw={600} size="sm" style={{ overflowWrap: "anywhere", minWidth: 0 }}>
@@ -125,23 +191,66 @@ function ProposalCard({
             label={t("Coach.Import.Review.Include")}
             labelPosition="left"
             size="sm"
+            style={{ flexShrink: 0 }}
             data-testid="note-import-include"
           />
         </Group>
-        {(proposal.group || proposal.shortened) && (
+        {hasBadges && (
           <Group gap="xs" wrap="wrap">
             {proposal.group && (
               <Badge variant="light" color="gray" data-testid="note-import-group">
                 {proposal.group}
               </Badge>
             )}
+            {proposal.inNotebook && (
+              <Badge variant="light" color="gray" data-testid="note-import-mark-in-notebook">
+                {t("Coach.Import.Mark.InNotebook")}
+              </Badge>
+            )}
+            {proposal.doubleOf !== null && (
+              <Badge variant="light" color="gray" data-testid="note-import-mark-double">
+                {t("Coach.Import.Mark.Double")}
+              </Badge>
+            )}
+            {proposal.same.length > 0 && (
+              <Badge variant="light" color="gray" data-testid="note-import-mark-same">
+                {t("Coach.Import.Mark.Same")}
+              </Badge>
+            )}
+            {proposal.contradicts.length > 0 && (
+              <Badge variant="light" color="gold" data-testid="note-import-mark-contradiction">
+                {t("Coach.Import.Mark.Contradiction")}
+              </Badge>
+            )}
             {proposal.shortened && (
-              <Badge variant="light" color="warning" data-testid="note-import-mark-shortened">
+              <Badge variant="light" color="gray" data-testid="note-import-mark-shortened">
                 {t("Coach.Import.Mark.Shortened")}
               </Badge>
             )}
           </Group>
         )}
+        {links.map(({ kind, label, other, reason }) => (
+          <Stack key={`${kind}-${other}`} gap={2} data-testid={`note-import-link-${kind}`}>
+            <Text size="xs" style={{ overflowWrap: "anywhere" }}>
+              {label}{" "}
+              <Anchor
+                component="button"
+                type="button"
+                size="xs"
+                ta="start"
+                onClick={() => showProposal(other)}
+                data-testid="note-import-link"
+              >
+                {titles.get(other) ?? ""}
+              </Anchor>
+            </Text>
+            {reason && (
+              <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                {reason}
+              </Text>
+            )}
+          </Stack>
+        ))}
         {editing ? (
           <ProposalEditor
             proposal={proposal}

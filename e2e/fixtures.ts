@@ -2004,6 +2004,9 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         // Notes import (Coach 5a): a closed picker, unless a scenario scripts a document.
         coach_pick_document: { error: "cancelled" },
         coach_import_part: { error: "unavailable" },
+        coach_import_compare: { error: "unavailable" },
+        notebook_import_check: { error: "unavailable" },
+        notebook_import_save: { error: "unavailable" },
         get_engine_config: { result: { name: "E2E Stockfish", options: [] } },
         stop_engine: { result: false },
         release_engine_search: { result: null },

@@ -1,9 +1,25 @@
 import { describe, expect, test } from "vitest";
 import type { ImportPartProposals, ProposedEntry } from "@/bindings";
+import { NOTEBOOK_MAX_SOURCE_CHARS } from "@/utils/coach/notebook";
 import {
+    COMPARED_BODY_CHARS,
+    COMPARED_TITLE_CHARS,
+    comparedProposals,
+    type ImportRun,
+    importCheckFailed,
+    importChecked,
+    importCheckPages,
+    importCompareEnded,
+    importCompared,
+    importComparisonText,
+    entriesToSave,
     importPartFailed,
     importPartAnswered,
+    importSourceText,
+    keepImporting,
+    MAX_COMPARED_TEXT_BYTES,
     MAX_IMPORT_PROPOSALS,
+    retryImportCheck,
     retryImportPart,
     skipImportPart,
     startImportRun,
@@ -54,7 +70,8 @@ describe("an import run", () => {
         expect(run.next).toBe(2);
         expect(run.stage).toBe("reading");
         run = importPartAnswered(run, 2, result());
-        expect(run.stage).toBe("review");
+        // After the last part the proposals are checked against the notebook first.
+        expect(run.stage).toBe("checking");
         expect(run.proposals.map((p) => [p.id, p.part, p.title, p.kind, p.include])).toEqual([
             [0, 0, "A", "note", true],
             [1, 1, "B", "principle", true],
@@ -94,6 +111,7 @@ describe("an import run", () => {
         run = skipImportPart(run);
         run = importPartFailed(run, 2, "network");
         run = skipImportPart(run);
+        // Nothing was proposed: there is nothing to check, the review opens at once.
         expect(run.stage).toBe("review");
         expect(run.notRead).toEqual([0, 1, 2]);
     });
@@ -104,7 +122,7 @@ describe("an import run", () => {
         let run = startImportRun(SOURCE, PARTS);
         run = importPartAnswered(run, 0, result({ entries: many(590, 0) }));
         run = importPartAnswered(run, 1, result({ entries: many(11, 590), leftOut: ["kept out"] }));
-        expect(run.stage).toBe("review");
+        expect(run.stage).toBe("checking");
         expect(run.proposals).toHaveLength(590);
         expect(run.notRead).toEqual([1, 2]);
         expect(run.leftOut).toEqual([]);
@@ -128,5 +146,215 @@ describe("an import run", () => {
 
     test("a text without parts goes straight to the review", () => {
         expect(startImportRun(SOURCE, []).stage).toBe("review");
+    });
+});
+
+/** A run after its parts, at the notebook query, with these proposals. */
+function checkingRun(entries: ProposedEntry[]): ImportRun {
+    const run = importPartAnswered(
+        startImportRun(SOURCE, PARTS.slice(0, 1)),
+        0,
+        result({ entries }),
+    );
+    expect(run.stage).toBe("checking");
+    return run;
+}
+
+describe("the marks and the save of an import (I4, I5)", () => {
+    test("the notebook query is asked in pages of at most 50", () => {
+        const run = checkingRun(
+            Array.from({ length: 120 }, (_, i) => entry(`E${i}`, { body: `B${i}` })),
+        );
+        const pages = importCheckPages(run);
+        expect(pages.map((page) => page.length)).toEqual([50, 50, 20]);
+        expect(pages[2][19]).toEqual({ title: "E119", body: "B119" });
+    });
+
+    test("the comparison ignores case and runs of white space", () => {
+        expect(importComparisonText("  Develop\t your\n\nPIECES ")).toBe("develop your pieces");
+    });
+
+    test("what is in the notebook and the doubles start switched off; the first is the original", () => {
+        const long = "Bring every piece out before the queen moves.";
+        let run = checkingRun([
+            entry("Develop", { body: long }),
+            entry("develop  "),
+            entry("Other title", { body: `  ${long.toUpperCase()}` }),
+            entry("Short one", { body: "Castle early." }),
+            entry("Short two", { body: "castle  early." }),
+            entry("Known"),
+        ]);
+        run = importChecked(run, [false, false, false, false, false, true], 10);
+        expect(run.stage).toBe("comparing");
+        expect(run.free).toBe(10);
+        expect(run.proposals.map((p) => [p.doubleOf, p.inNotebook, p.include])).toEqual([
+            [null, false, true],
+            // Same title as the first.
+            [0, false, false],
+            // Same long body as the first.
+            [0, false, false],
+            // Bodies under 20 characters are not compared.
+            [null, false, true],
+            [null, false, true],
+            [null, true, false],
+        ]);
+    });
+
+    test("a body counts for the doubles from 20 characters after normalising, not from 19", () => {
+        const nineteen = "abcdefghij  klmnopqr";
+        const twenty = "abcdefghij klmnopqrs";
+        const run = importChecked(
+            checkingRun([
+                entry("One", { body: nineteen }),
+                entry("Two", { body: nineteen.toUpperCase() }),
+                entry("Three", { body: twenty }),
+                entry("Four", { body: ` ${twenty.toUpperCase()}\t` }),
+            ]),
+            [false, false, false, false],
+            9,
+        );
+        expect(run.proposals.map((p) => p.doubleOf)).toEqual([null, null, null, 2]);
+    });
+
+    test("an answer of another length changes nothing, and one proposal is not compared", () => {
+        const run = checkingRun([entry("A"), entry("B")]);
+        expect(importChecked(run, [false], 5)).toBe(run);
+        const single = importChecked(checkingRun([entry("A")]), [false], 5);
+        expect(single.stage).toBe("review");
+        expect(single.comparison).toBeNull();
+    });
+
+    test("a failed notebook query stops before the review until it is asked again", () => {
+        const failed = importCheckFailed(checkingRun([entry("A")]), "storage");
+        expect(failed.stage).toBe("checkFailed");
+        expect(failed.checkError).toBe("storage");
+        const again = retryImportCheck(failed);
+        expect(again.stage).toBe("checking");
+        expect(again.checkError).toBeNull();
+    });
+
+    test("the comparison sees the start of each title and body, within its byte bound", () => {
+        const run = checkingRun([
+            entry("t".repeat(150), { body: "b".repeat(200), kind: "lesson" }),
+            entry("Short"),
+        ]);
+        const [first, second] = comparedProposals(run);
+        expect(first).toEqual({
+            number: 0,
+            kind: "lesson",
+            title: "t".repeat(COMPARED_TITLE_CHARS),
+            body: "b".repeat(COMPARED_BODY_CHARS),
+        });
+        expect(second.number).toBe(1);
+
+        // 600 proposals in a two-byte script pass 192 KiB with whole excerpts: bodies get shorter.
+        const cyrillic = checkingRun(
+            Array.from({ length: MAX_IMPORT_PROPOSALS }, () =>
+                entry("ж".repeat(COMPARED_TITLE_CHARS), { body: "ж".repeat(COMPARED_BODY_CHARS) }),
+            ),
+        );
+        const sent = comparedProposals(cyrillic);
+        expect(sent).toHaveLength(MAX_IMPORT_PROPOSALS);
+        const bodyChars = Array.from(sent[0].body).length;
+        expect(bodyChars).toBeGreaterThan(0);
+        expect(bodyChars).toBeLessThan(COMPARED_BODY_CHARS);
+        const bytes = sent.reduce(
+            (sum, proposal) => sum + new TextEncoder().encode(JSON.stringify(proposal)).length + 1,
+            0,
+        );
+        expect(bytes).toBeLessThanOrEqual(MAX_COMPARED_TEXT_BYTES);
+    });
+
+    test("titles get shorter too when even bodyless excerpts pass the byte bound", () => {
+        const emoji = checkingRun(
+            Array.from({ length: MAX_IMPORT_PROPOSALS }, () =>
+                entry("♟️🏆".repeat(COMPARED_TITLE_CHARS), { body: "x" }),
+            ),
+        );
+        const sent = comparedProposals(emoji);
+        expect(sent).toHaveLength(MAX_IMPORT_PROPOSALS);
+        expect(sent[0].body).toBe("");
+        const titleChars = Array.from(sent[0].title).length;
+        expect(titleChars).toBeGreaterThan(0);
+        expect(titleChars).toBeLessThan(COMPARED_TITLE_CHARS);
+        const bytes = sent.reduce(
+            (sum, proposal) => sum + new TextEncoder().encode(JSON.stringify(proposal)).length + 1,
+            0,
+        );
+        expect(bytes).toBeLessThanOrEqual(MAX_COMPARED_TEXT_BYTES);
+    });
+
+    test("keep reads again only a part the cancel ended", () => {
+        const cancelled = importPartFailed(startImportRun(SOURCE, PARTS), 0, "cancelled");
+        expect(keepImporting(cancelled).stage).toBe("reading");
+        const failed = importPartFailed(startImportRun(SOURCE, PARTS), 0, "rateLimited");
+        expect(keepImporting(failed)).toBe(failed);
+        const checking = checkingRun([entry("A")]);
+        expect(keepImporting(checking)).toBe(checking);
+    });
+
+    test("pairs the model named mark both proposals with the reason; skip or failure opens the review without marks", () => {
+        const run = importChecked(
+            checkingRun([entry("A"), entry("B"), entry("C")]),
+            [false, false, false],
+            9,
+        );
+        const compared = importCompared(run, {
+            same: [{ a: 0, b: 1, reason: "Both say: develop." }],
+            contradict: [{ a: 1, b: 2, reason: "Early or late castling." }],
+        });
+        expect(compared.stage).toBe("review");
+        expect(compared.comparison).toBe("done");
+        expect(compared.proposals[1].same).toEqual([{ other: 0, reason: "Both say: develop." }]);
+        expect(compared.proposals[0].same).toEqual([{ other: 1, reason: "Both say: develop." }]);
+        expect(compared.proposals[2].contradicts).toEqual([
+            { other: 1, reason: "Early or late castling." },
+        ]);
+        // The model's marks never switch a proposal off.
+        expect(compared.proposals.every((p) => p.include)).toBe(true);
+
+        expect(importCompareEnded(run, "skipped")).toMatchObject({
+            stage: "review",
+            comparison: "skipped",
+        });
+        expect(importCompareEnded(run, "failed")).toMatchObject({
+            stage: "review",
+            comparison: "failed",
+        });
+        // A late answer after the review opened changes nothing.
+        const skipped = importCompareEnded(run, "skipped");
+        expect(
+            importCompared(skipped, { same: [{ a: 0, b: 1, reason: "late" }], contradict: [] }),
+        ).toBe(skipped);
+    });
+
+    test("the source cuts a file name of 255 characters so that it fits the notebook's bound", () => {
+        const template = (name: string) => `Import, ${name}, 30 Nov 2026`;
+        const name = `${"n".repeat(250)}.docx`;
+        const source = importSourceText(template, name);
+        expect(Array.from(source)).toHaveLength(NOTEBOOK_MAX_SOURCE_CHARS);
+        expect(source.startsWith("Import, nnn")).toBe(true);
+        expect(source.endsWith("…, 30 Nov 2026")).toBe(true);
+        expect(importSourceText(template, "notes.docx")).toBe("Import, notes.docx, 30 Nov 2026");
+    });
+
+    test("the save takes the proposals switched on, as the editor left them", () => {
+        let run = checkingRun([entry("A", { group: "G" }), entry("B")]);
+        run = updateImportProposal(run, 1, { include: false });
+        run = updateImportProposal(run, 0, { title: "A2", kind: "principle" });
+        expect(entriesToSave(run)).toEqual([
+            { kind: "principle", title: "A2", body: "", group: "G" },
+        ]);
+
+        // A double or a known entry the player switches back on is saved like any other.
+        let marked = importChecked(
+            checkingRun([entry("X"), entry("x"), entry("K")]),
+            [false, false, true],
+            9,
+        );
+        expect(entriesToSave(marked).map((e) => e.title)).toEqual(["X"]);
+        marked = updateImportProposal(marked, 1, { include: true });
+        marked = updateImportProposal(marked, 2, { include: true });
+        expect(entriesToSave(marked).map((e) => e.title)).toEqual(["X", "x", "K"]);
     });
 });

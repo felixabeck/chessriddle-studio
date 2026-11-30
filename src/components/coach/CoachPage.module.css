@@ -679,3 +679,10 @@
   max-width: 48rem;
   margin-inline: auto;
 }
+
+/* The count and "Save to notebook" stay in sight at the foot of the review while it scrolls. */
+.importSaveBar {
+  position: sticky;
+  bottom: 0;
+  background: var(--cf-card);
+}

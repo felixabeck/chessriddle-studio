@@ -4,12 +4,15 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ImportedDocument } from "@/bindings";
-import { CoachCommandError } from "@/platform/coach";
+import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 
 const mocks = vi.hoisted(() => ({
   coachPickDocument: vi.fn(),
   coachImportPart: vi.fn(),
+  coachImportCompare: vi.fn(),
+  notebookImportCheck: vi.fn(),
+  notebookImportSave: vi.fn(),
   navigate: vi.fn(),
   showPageTab: vi.fn(),
   gate: { current: "ready" as "ready" | "none" | "failed" },
@@ -87,6 +90,9 @@ vi.mock("@/platform/tauri", () => ({
           called[command] = true;
           if (command === "coachPickDocument") return mocks.coachPickDocument(...args);
           if (command === "coachImportPart") return mocks.coachImportPart(...args);
+          if (command === "coachImportCompare") return mocks.coachImportCompare(...args);
+          if (command === "notebookImportCheck") return mocks.notebookImportCheck(...args);
+          if (command === "notebookImportSave") return mocks.notebookImportSave(...args);
           if (command === "notebookGetTrainingPlan")
             return Promise.resolve({ plan: mocks.trainingPlan.current });
           throw new Error(`unexpected command ${command}`);
@@ -101,8 +107,12 @@ const { noteImportOpenAtom } = await import("@/state/noteImport");
 const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
 const { assistantDockModeAtom, assistantPanelOpenAtom } = await import("@/state/coachAvailability");
 const { MAX_IMPORT_TEXT_BYTES, splitIntoParts } = await import("@/utils/coach/importParts");
-const { coachSectionAtom, coachTrainingViewAtom, planProposalReviewRequestAtom } =
-  await import("./coachPageState");
+const {
+  coachNotebookRevisionAtom,
+  coachSectionAtom,
+  coachTrainingViewAtom,
+  planProposalReviewRequestAtom,
+} = await import("./coachPageState");
 const { TRAINING_MAX_PLAN_GOAL_BYTES } = await import("@/utils/coach/training");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -163,6 +173,15 @@ beforeEach(() => {
   mocks.trainingPlan.current = null;
   mocks.coachPickDocument.mockReset();
   mocks.coachImportPart.mockReset();
+  // By default nothing is in the notebook, it takes 5000 more, and the model pairs nothing.
+  mocks.notebookImportCheck.mockReset();
+  mocks.notebookImportCheck.mockImplementation(async (page: unknown[]) => ({
+    inNotebook: page.map(() => false),
+    free: 5000,
+  }));
+  mocks.coachImportCompare.mockReset();
+  mocks.coachImportCompare.mockResolvedValue({ same: [], contradict: [] });
+  mocks.notebookImportSave.mockReset();
   mocks.showPageTab.mockReset();
   for (const command of Object.keys(called)) delete called[command];
 });
@@ -365,7 +384,8 @@ describe("reading the parts (I3) and the review (I5)", () => {
 
   async function answer(index: number, value: unknown) {
     await act(async () => calls[index].resolve(value));
-    await act(async () => {});
+    // The notebook query and the comparison after the last part settle in later ticks.
+    for (let tick = 0; tick < 4; tick += 1) await act(async () => {});
   }
 
   const reply = (entries: unknown[], fields: Record<string, unknown> = {}) => ({
@@ -599,6 +619,276 @@ describe("reading the parts (I3) and the review (I5)", () => {
     expect(store.get(noteImportOpenAtom)).toBe(true);
     await click("note-import-discard-confirm");
     expect(store.get(noteImportOpenAtom)).toBe(false);
+  });
+
+  const note = (title: string, body = "") => ({
+    kind: "note",
+    title,
+    body,
+    group: null,
+    shortened: false,
+  });
+
+  test("the notebook query is asked in pages of 50 for 120 proposals, and the review opens after it", async () => {
+    await startReading("short notes");
+    const many = Array.from({ length: 120 }, (_, i) => note(`E${i}`));
+    await answer(0, reply(many));
+    const pages = mocks.notebookImportCheck.mock.calls.map(([page]) => (page as unknown[]).length);
+    expect(pages).toEqual([50, 50, 20]);
+    expect(mocks.notebookImportCheck.mock.calls[2][0]).toContainEqual({ title: "E119", body: "" });
+    expect(query("note-import-review")).not.toBeNull();
+  });
+
+  test("a failing page fails the whole check: no review, and try again asks again", async () => {
+    mocks.notebookImportCheck
+      .mockImplementationOnce(async (page: unknown[]) => ({
+        inNotebook: page.map(() => false),
+        free: 9,
+      }))
+      .mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await startReading("short notes");
+    await answer(0, reply(Array.from({ length: 60 }, (_, i) => note(`E${i}`))));
+    expect(query("note-import-review")).toBeNull();
+    const failed = query("note-import-check-failed");
+    expect(failed?.textContent).toContain("Coach.Import.CheckFailed");
+    expect(failed?.textContent).toContain("Coach.Notebook.Error.Storage");
+    await click("note-import-check-retry");
+    for (let tick = 0; tick < 4; tick += 1) await act(async () => {});
+    expect(mocks.notebookImportCheck).toHaveBeenCalledTimes(4);
+    expect(query("note-import-review")).not.toBeNull();
+  });
+
+  test("a check answer of another length fails the check as refused, not as storage", async () => {
+    mocks.notebookImportCheck.mockResolvedValue({ inNotebook: [false], free: 9 });
+    await startReading("short notes");
+    await answer(0, reply([note("A"), note("B")]));
+    expect(query("note-import-review")).toBeNull();
+    const failed = query("note-import-check-failed");
+    expect(failed?.textContent).toContain("Coach.Notebook.Error.InvalidInput");
+    expect(failed?.textContent).not.toContain("Coach.Notebook.Error.Storage");
+  });
+
+  test("keep after closing on a part that failed on its own does not call the model again", async () => {
+    await startReading();
+    await act(async () => calls[0].reject(new CoachCommandError("rateLimited")));
+    await act(async () => {});
+    const close = document.querySelector<HTMLButtonElement>(".mantine-Modal-close");
+    await act(async () => close!.click());
+    await click("note-import-discard-keep");
+    expect(calls).toHaveLength(1);
+    expect(query("note-import-part-failed")).not.toBeNull();
+  });
+
+  test("the review shows every mark with its links and reasons, and each switch's start", async () => {
+    const long = "Bring every piece out before the queen moves.";
+    mocks.notebookImportCheck.mockImplementation(async (page: unknown[]) => ({
+      inNotebook: page.map((_, i) => i === 4),
+      free: 100,
+    }));
+    mocks.coachImportCompare.mockImplementation(async (input: { proposals: unknown[] }) => {
+      expect(input).toMatchObject({ connection: "conn-1", model: "gpt-test", language: "en-US" });
+      expect(input.proposals).toHaveLength(5);
+      return {
+        same: [{ a: 0, b: 2, reason: "Both say: develop first." }],
+        contradict: [{ a: 2, b: 3, reason: "Castle early or late." }],
+      };
+    });
+    await startReading("short notes");
+    await answer(
+      0,
+      reply([
+        note("Develop", long),
+        note("develop  "),
+        note("Pieces out", "Knights before bishops."),
+        note("Castle late"),
+        note("Known"),
+      ]),
+    );
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="note-import-proposal"]'),
+    );
+    const switches = cards.map(
+      (card) => card.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked,
+    );
+    // The double and the entry already in the notebook start off; every other starts on.
+    expect(switches).toEqual([true, false, true, true, false]);
+    expect(cards[1].querySelector('[data-testid="note-import-mark-double"]')).not.toBeNull();
+    expect(cards[1].querySelector('[data-testid="note-import-link-double"]')?.textContent).toBe(
+      "Coach.Import.Mark.DoubleOf Develop",
+    );
+    expect(cards[4].querySelector('[data-testid="note-import-mark-in-notebook"]')).not.toBeNull();
+    expect(cards[0].querySelector('[data-testid="note-import-mark-same"]')).not.toBeNull();
+    expect(cards[2].querySelector('[data-testid="note-import-link-same"]')?.textContent).toContain(
+      "Both say: develop first.",
+    );
+    const contradiction = cards[3].querySelector('[data-testid="note-import-link-contradiction"]');
+    expect(cards[3].querySelector('[data-testid="note-import-mark-contradiction"]')).not.toBeNull();
+    expect(contradiction?.textContent).toContain("Pieces out");
+    expect(contradiction?.textContent).toContain("Castle early or late.");
+    // A link shows the proposal it names.
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    await act(async () =>
+      contradiction!.querySelector<HTMLButtonElement>('[data-testid="note-import-link"]')!.click(),
+    );
+    expect(scrolled).toEqual([cards[2]]);
+    expect(document.activeElement).toBe(cards[2]);
+    expect(query("note-import-compare-missing")).toBeNull();
+    expect(query("note-import-save-count")?.textContent).toBe(
+      'Coach.Import.Save.Count:{"count":3,"total":5}',
+    );
+  });
+
+  test("an empty comparison opens the review with no line about missing marks", async () => {
+    await startReading("short notes");
+    await answer(0, reply([note("A"), note("B")]));
+    expect(mocks.coachImportCompare).toHaveBeenCalledTimes(1);
+    expect(query("note-import-review")).not.toBeNull();
+    expect(query("note-import-compare-missing")).toBeNull();
+  });
+
+  test("cancel during the comparison asks without ending it; keep waits for its marks", async () => {
+    let compareSignal: AbortSignal | null = null;
+    let resolveCompare: (value: unknown) => void = () => {};
+    mocks.coachImportCompare.mockImplementation(
+      (_input: unknown, options: { signal: AbortSignal }) =>
+        new Promise((resolve) => {
+          compareSignal = options.signal;
+          resolveCompare = resolve;
+        }),
+    );
+    await startReading("short notes");
+    await answer(0, reply([note("A"), note("B")]));
+    await click("note-import-cancel");
+    expect(query("note-import-discard")).not.toBeNull();
+    expect(compareSignal!.aborted).toBe(false);
+    await click("note-import-discard-keep");
+    await act(async () =>
+      resolveCompare({ same: [{ a: 0, b: 1, reason: "Same idea." }], contradict: [] }),
+    );
+    for (let tick = 0; tick < 3; tick += 1) await act(async () => {});
+    expect(query("note-import-review")).not.toBeNull();
+    expect(query("note-import-compare-missing")).toBeNull();
+    expect(document.querySelectorAll('[data-testid="note-import-mark-same"]')).toHaveLength(2);
+  });
+
+  test("skip ends the comparison through its reservation, and the review says it is not marked", async () => {
+    let compareSignal: AbortSignal | null = null;
+    mocks.coachImportCompare.mockImplementation(
+      (_input: unknown, options: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          compareSignal = options.signal;
+          options.signal.addEventListener("abort", () =>
+            reject(new CoachCommandError("cancelled")),
+          );
+        }),
+    );
+    await startReading("short notes");
+    await answer(0, reply([note("A"), note("B")]));
+    expect(query("note-import-comparing")).not.toBeNull();
+    await click("note-import-compare-skip");
+    expect(compareSignal!.aborted).toBe(true);
+    expect(query("note-import-review")).not.toBeNull();
+    expect(query("note-import-compare-missing")?.textContent).toBe(
+      "Coach.Import.Review.CompareSkipped",
+    );
+  });
+
+  test("a failed comparison opens the review and says so", async () => {
+    mocks.coachImportCompare.mockRejectedValue(new CoachCommandError("network"));
+    await startReading("short notes");
+    await answer(0, reply([note("A"), note("B")]));
+    expect(query("note-import-compare-missing")?.textContent).toBe(
+      "Coach.Import.Review.CompareFailed",
+    );
+    expect(query("note-import-proposal")).not.toBeNull();
+  });
+
+  test("save sends the proposals switched on with their source, holds the dialog, then closes it", async () => {
+    let finish: (value: number) => void = () => {};
+    mocks.notebookImportSave.mockImplementation(
+      () => new Promise<number>((resolve) => (finish = resolve)),
+    );
+    await startReading("short notes");
+    await answer(0, reply([note("A", "Body A"), note("B")]));
+    const second = document.querySelectorAll<HTMLInputElement>(
+      '[data-testid="note-import-proposal"] input[type="checkbox"]',
+    )[1];
+    await act(async () => second.click());
+    expect(query("note-import-save-count")?.textContent).toBe(
+      'Coach.Import.Save.Count:{"count":1,"total":2}',
+    );
+    const revision = store.get(coachNotebookRevisionAtom);
+    await click("note-import-save");
+    const [entries, source] = mocks.notebookImportSave.mock.calls[0];
+    expect(entries).toEqual([{ kind: "note", title: "A", body: "Body A", group: null }]);
+    expect(source).toMatch(/^Coach\.Import\.SourceLine:\{"name":"notes\.txt","date":".+"\}$/);
+    // While it saves, the button waits and the dialog cannot be closed.
+    expect((query("note-import-save") as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector(".mantine-Modal-close")).toBeNull();
+    await act(async () => finish(1));
+    await act(async () => {});
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+    expect(store.get(coachNotebookRevisionAtom)).toBe(revision + 1);
+  });
+
+  test("pasted text is saved with its own source name", async () => {
+    mocks.notebookImportSave.mockResolvedValue(1);
+    await show();
+    await click("note-import-paste-text");
+    await type("note-import-paste-field", "short notes");
+    await click("note-import-read");
+    await answer(0, reply([note("A")]));
+    await click("note-import-save");
+    expect(mocks.notebookImportSave.mock.calls[0][1]).toContain(
+      '"name":"Coach.Import.SourcePasted"',
+    );
+  });
+
+  test("a refused save keeps the review as it was and shows the reason", async () => {
+    mocks.notebookImportSave.mockRejectedValue(new NotebookCommandError("full"));
+    await startReading("short notes");
+    await answer(0, reply([note("A")]));
+    await click("note-import-save");
+    expect(store.get(noteImportOpenAtom)).toBe(true);
+    expect(query("note-import-save-error")?.textContent).toBe("Coach.Notebook.Error.Full");
+    expect(query("note-import-proposal")?.textContent).toContain("A");
+    expect((query("note-import-save") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("with every switch off there is nothing to save", async () => {
+    await startReading("short notes");
+    await answer(0, reply([note("A")]));
+    expect((query("note-import-save") as HTMLButtonElement).disabled).toBe(false);
+    const toggle = document.querySelector<HTMLInputElement>(
+      '[data-testid="note-import-proposal"] input[type="checkbox"]',
+    )!;
+    await act(async () => toggle.click());
+    expect(query("note-import-save-count")?.textContent).toBe(
+      'Coach.Import.Save.Count:{"count":0,"total":1}',
+    );
+    expect((query("note-import-save") as HTMLButtonElement).disabled).toBe(true);
+    expect(query("note-import-save-over")).toBeNull();
+  });
+
+  test("more switched on than the notebook can take disables save and says by how many", async () => {
+    mocks.notebookImportCheck.mockImplementation(async (page: unknown[]) => ({
+      inNotebook: page.map(() => false),
+      free: 1,
+    }));
+    await startReading("short notes");
+    await answer(0, reply([note("A"), note("B"), note("C")]));
+    expect((query("note-import-save") as HTMLButtonElement).disabled).toBe(true);
+    expect(query("note-import-save-over")?.textContent).toBe('Coach.Import.Save.Over:{"count":2}');
+    const switches = document.querySelectorAll<HTMLInputElement>(
+      '[data-testid="note-import-proposal"] input[type="checkbox"]',
+    );
+    await act(async () => switches[1].click());
+    await act(async () => switches[2].click());
+    expect(query("note-import-save-over")).toBeNull();
+    expect((query("note-import-save") as HTMLButtonElement).disabled).toBe(false);
   });
 
   test("an acceptance stored only under the earlier key leaves the import in the personal coach off state", async () => {

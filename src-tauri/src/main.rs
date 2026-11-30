@@ -1798,6 +1798,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_read_position,
             coach::coach_pick_document,
             coach::coach_import_part,
+            coach::coach_import_compare,
             close_splashscreen,
             verify_signed_bytes,
             prepare_native_read,
@@ -2004,6 +2005,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::review_cache::review_cache_query_reviewed_window,
             coach::notebook::notebook_list_entries,
             coach::notebook::notebook_create_entry,
+            coach::notebook::notebook_import_check,
+            coach::notebook::notebook_import_save,
             coach::notebook::notebook_update_entry,
             coach::notebook::notebook_set_entry_archived,
             coach::notebook::notebook_set_principle_focus,
@@ -6745,6 +6748,10 @@ mod blocking_offload_scans {
                 "sends one part of an already-read notes import to the Coach provider over HTTPS; touches no file root",
             ),
             (
+                "coach_import_compare",
+                "sends the starts of an import's proposals to the Coach provider over HTTPS; touches no file root",
+            ),
+            (
                 "coach_pick_document",
                 "reads one user-picked document through a one-shot DocumentRead dialog grant; no Database/Puzzle/Engine root",
             ),
@@ -6791,6 +6798,14 @@ mod blocking_offload_scans {
             (
                 "notebook_create_entry",
                 "creates a notebook entry in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_import_check",
+                "compares import proposals with notebook entries in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_import_save",
+                "creates imported notebook entries in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_update_entry",

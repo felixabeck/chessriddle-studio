@@ -466,6 +466,55 @@ pub(crate) struct CreateNotebookEntryInput {
     pub(crate) line_san: Vec<String>,
 }
 
+// ---------------------------------------------------------------------------
+// Notes import (Coach 5a, I4 and I5): the query for entries already in the notebook and the
+// one-transaction save
+// ---------------------------------------------------------------------------
+
+/// Proposals asked of [`NotebookStore::import_check`] in one call.
+pub(crate) const MAX_IMPORT_CHECK_PAGE: usize = 50;
+/// Entries one import may save at once (the import's own bound of 600 proposals).
+pub(crate) const MAX_IMPORT_SAVE_ENTRIES: usize = 600;
+/// A body is compared only when it holds at least this many characters after normalising.
+pub(crate) const MIN_IMPORT_COMPARED_BODY_CHARS: usize = 20;
+
+/// One proposal asked about: its title and body as the review holds them.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ImportCheckProposal {
+    pub(crate) title: String,
+    pub(crate) body: String,
+}
+
+/// Which proposals equal an entry that is not archived, and how many entries still fit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ImportCheckResult {
+    /// One flag per asked proposal, in order.
+    pub(crate) in_notebook: Vec<bool>,
+    /// How many entries the notebook can still take.
+    pub(crate) free: u32,
+}
+
+/// One entry an import saves: what the player could have typed. A principle, a lesson (without a
+/// position) or a note; never a coach note.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ImportSaveEntry {
+    pub(crate) kind: NotebookEntryKind,
+    pub(crate) title: String,
+    pub(crate) body: String,
+    pub(crate) group: Option<String>,
+}
+
+/// Lowercase with every run of white space made one space, trimmed: the import's comparison.
+pub(crate) fn import_comparison_text(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UpdateNotebookEntryInput {
@@ -1427,6 +1476,129 @@ impl NotebookStore {
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
             Ok(entry)
+        })
+        .await
+    }
+
+    /// Which of `proposals` equal an entry that is not archived, by title or by a body of at least
+    /// [`MIN_IMPORT_COMPARED_BODY_CHARS`] characters, compared without regard to case and to runs
+    /// of white space; and how many entries the notebook can still take (Coach 5a, I4).
+    pub(crate) async fn import_check(
+        self: &Arc<Self>,
+        proposals: Vec<ImportCheckProposal>,
+    ) -> Result<ImportCheckResult, NotebookError> {
+        if proposals.len() > MAX_IMPORT_CHECK_PAGE {
+            return Err(NotebookError::InvalidInput);
+        }
+        for proposal in &proposals {
+            if proposal.title.chars().count() > MAX_TITLE_CHARS {
+                return Err(NotebookError::InvalidInput);
+            }
+            validate_body(&proposal.body)?;
+        }
+        self.run_db("import_check", move |open, max_entries, cancel| {
+            let conn = &open.connection;
+            let total: i64 =
+                conn.query_row("SELECT COUNT(*) FROM Entries", [], |row| row.get(0))?;
+            let mut titles = std::collections::HashSet::new();
+            let mut bodies = std::collections::HashSet::new();
+            {
+                let mut stmt =
+                    conn.prepare("SELECT Title, Body FROM Entries WHERE Archived = 0")?;
+                let rows = stmt.query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    let (title, body) = row?;
+                    titles.insert(import_comparison_text(&title));
+                    let body = import_comparison_text(&body);
+                    if body.chars().count() >= MIN_IMPORT_COMPARED_BODY_CHARS {
+                        bodies.insert(body);
+                    }
+                }
+            }
+            let in_notebook = proposals
+                .iter()
+                .map(|proposal| {
+                    let title = import_comparison_text(&proposal.title);
+                    let body = import_comparison_text(&proposal.body);
+                    (!title.is_empty() && titles.contains(&title))
+                        || (body.chars().count() >= MIN_IMPORT_COMPARED_BODY_CHARS
+                            && bodies.contains(&body))
+                })
+                .collect();
+            let free = (max_entries as i64 - total).max(0);
+            Ok(ImportCheckResult {
+                in_notebook,
+                free: u32::try_from(free).unwrap_or(u32::MAX),
+            })
+        })
+        .await
+    }
+
+    /// Stores every entry of an import in one transaction, as entries the user wrote, each with
+    /// `source` (Coach 5a, I5). Every entry is checked against the notebook's bounds first; when one
+    /// is refused or the notebook would pass its capacity (`Full`), nothing is stored.
+    pub(crate) async fn import_save(
+        self: &Arc<Self>,
+        entries: Vec<ImportSaveEntry>,
+        source: String,
+    ) -> Result<u32, NotebookError> {
+        if entries.is_empty() || entries.len() > MAX_IMPORT_SAVE_ENTRIES {
+            return Err(NotebookError::InvalidInput);
+        }
+        let source = validate_optional_short(&Some(source), MAX_SOURCE_CHARS)?
+            .ok_or(NotebookError::InvalidInput)?;
+        let mut rows = Vec::with_capacity(entries.len());
+        for entry in entries {
+            if entry.kind == NotebookEntryKind::CoachNote {
+                return Err(NotebookError::InvalidInput);
+            }
+            let title = validate_title(&entry.title)?;
+            validate_body(&entry.body)?;
+            let group = validate_optional_short(&entry.group, MAX_GROUP_CHARS)?;
+            let search_text =
+                build_search_text(&title, &entry.body, group.as_deref(), Some(&source));
+            rows.push((entry.kind, title, entry.body, group, search_text));
+        }
+        let now = self.now_ms();
+        let today = self.local_now().date();
+        self.run_db("import_save", move |open, max_entries, cancel| {
+            let count: i64 =
+                open.connection
+                    .query_row("SELECT COUNT(*) FROM Entries", [], |row| row.get(0))?;
+            if count + rows.len() as i64 > max_entries as i64 {
+                return Err(StoreOpError::Domain(NotebookError::Full));
+            }
+            maybe_run_daily_backup(open, today, cancel);
+            let tx = open.connection.unchecked_transaction()?;
+            for (kind, title, body, group, search_text) in &rows {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                tx.execute(
+                    "INSERT INTO Entries ( \
+                        Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
+                        PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, NULL, NULL, NULL, ?7, ?8, ?9)",
+                    params![
+                        Uuid::new_v4().to_string(),
+                        kind.as_str(),
+                        title,
+                        body,
+                        group.as_deref(),
+                        &source,
+                        search_text,
+                        now,
+                        now,
+                    ],
+                )?;
+            }
+            tx.commit()?;
+            Ok(u32::try_from(rows.len()).unwrap_or(u32::MAX))
         })
         .await
     }
@@ -7270,6 +7442,25 @@ pub(crate) async fn notebook_create_entry(
     state: tauri::State<'_, AppState>,
 ) -> Result<NotebookEntry, NotebookError> {
     state.notebook.create_entry(input).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_import_check(
+    proposals: Vec<ImportCheckProposal>,
+    state: tauri::State<'_, AppState>,
+) -> Result<ImportCheckResult, NotebookError> {
+    state.notebook.import_check(proposals).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_import_save(
+    entries: Vec<ImportSaveEntry>,
+    source: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<u32, NotebookError> {
+    state.notebook.import_save(entries, source).await
 }
 
 #[tauri::command]
@@ -14585,5 +14776,261 @@ mod tests {
                 },
             ]
         );
+    }
+
+    // -- Notes import (Coach 5a) ---------------------------------------------------------
+
+    fn check(title: &str, body: &str) -> ImportCheckProposal {
+        ImportCheckProposal {
+            title: title.into(),
+            body: body.into(),
+        }
+    }
+
+    fn import_entry(kind: NotebookEntryKind, title: &str) -> ImportSaveEntry {
+        ImportSaveEntry {
+            kind,
+            title: title.into(),
+            body: "From my notes.".into(),
+            group: Some("Openings".into()),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_import_check_compares_titles_and_long_bodies_without_case_and_white_space() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 10);
+        let mut kept = principle_input("Develop  your PIECES");
+        kept.body = "Bring every piece out before the queen moves.".into();
+        store.create_entry(kept).await.unwrap();
+        let mut short = note_input("Short body");
+        short.body = "Castle early.".into();
+        store.create_entry(short).await.unwrap();
+        // Bodies of exactly 19 and 20 characters after normalising: only the second is compared.
+        let mut nineteen = note_input("Nineteen");
+        nineteen.body = "abcdefghij  klmnopqr".into();
+        store.create_entry(nineteen).await.unwrap();
+        let mut twenty = note_input("Twenty");
+        twenty.body = "abcdefghij klmnopqrs".into();
+        store.create_entry(twenty).await.unwrap();
+        let archived = store
+            .create_entry(note_input("Archived title"))
+            .await
+            .unwrap();
+        store.set_entry_archived(archived.id, true).await.unwrap();
+
+        let result = store
+            .import_check(vec![
+                check(" develop your\tpieces ", ""),
+                check("Other", "bring every piece out   before the QUEEN moves."),
+                check("Other", "castle early."),
+                check("Archived title", ""),
+                check("New", ""),
+                check("Other", "ABCDEFGHIJ KLMNOPQR"),
+                check("Other", "ABCDEFGHIJ\tKLMNOPQRS"),
+            ])
+            .await
+            .unwrap();
+        // By title, by a body of at least 20 characters; short bodies and archived entries never.
+        assert_eq!(
+            result.in_notebook,
+            vec![true, true, false, false, false, false, true]
+        );
+        assert_eq!(result.free, 5);
+    }
+
+    #[tokio::test]
+    async fn the_import_check_refuses_a_page_over_fifty_and_a_field_over_its_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let page: Vec<_> = (0..MAX_IMPORT_CHECK_PAGE)
+            .map(|n| check(&format!("T{n}"), ""))
+            .collect();
+        assert_eq!(
+            store
+                .import_check(page.clone())
+                .await
+                .unwrap()
+                .in_notebook
+                .len(),
+            MAX_IMPORT_CHECK_PAGE
+        );
+        let mut over = page;
+        over.push(check("one more", ""));
+        assert_eq!(
+            store.import_check(over).await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .import_check(vec![check(&"t".repeat(MAX_TITLE_CHARS + 1), "")])
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .import_check(vec![check("t", &"b".repeat(MAX_BODY_BYTES + 1))])
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_import_save_stores_every_entry_as_the_users_with_its_source_in_one_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 10);
+        let saved = store
+            .import_save(
+                vec![
+                    import_entry(NotebookEntryKind::Principle, "Develop"),
+                    import_entry(NotebookEntryKind::Lesson, "Rook endgames"),
+                    import_entry(NotebookEntryKind::Note, "Trainer"),
+                ],
+                "Import, Schach-Training.docx, 30.11.2026".into(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(saved, 3);
+        for kind in [
+            NotebookEntryKind::Principle,
+            NotebookEntryKind::Lesson,
+            NotebookEntryKind::Note,
+        ] {
+            let list = store.list_entries(default_query(kind)).await.unwrap();
+            assert_eq!(list.entries.len(), 1);
+            let entry = &list.entries[0];
+            assert_eq!(entry.writer, NotebookEntryWriter::User);
+            assert_eq!(
+                entry.source.as_deref(),
+                Some("Import, Schach-Training.docx, 30.11.2026")
+            );
+            assert_eq!(entry.group.as_deref(), Some("Openings"));
+            assert!(entry.position_fen.is_none() && !entry.in_focus && !entry.archived);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_import_save_is_one_transaction_and_takes_at_most_six_hundred_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store.create_entry(note_input("Existing")).await.unwrap();
+        let source = || "Import, pasted text, 30.11.2026".to_owned();
+        let notes = || async {
+            store
+                .list_entries(default_query(NotebookEntryKind::Note))
+                .await
+                .unwrap()
+                .entries
+                .len()
+        };
+
+        // A failure in the middle of the inserts (a trigger refuses the second row after every
+        // check has passed) leaves none of the earlier rows behind.
+        let conn = Connection::open(dir.path().join("coach").join(NOTEBOOK_FILE_NAME)).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER refuse_boom BEFORE INSERT ON Entries WHEN NEW.Title = 'boom' \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+        drop(conn);
+        let refused = store
+            .import_save(
+                vec![
+                    import_entry(NotebookEntryKind::Note, "first"),
+                    import_entry(NotebookEntryKind::Note, "boom"),
+                    import_entry(NotebookEntryKind::Note, "third"),
+                ],
+                source(),
+            )
+            .await;
+        assert!(refused.is_err());
+        assert_eq!(notes().await, 1);
+
+        // 600 entries are one import's bound; 601 are refused before anything is written.
+        let many = |count: usize| -> Vec<ImportSaveEntry> {
+            (0..count)
+                .map(|n| import_entry(NotebookEntryKind::Note, &format!("Entry {n}")))
+                .collect()
+        };
+        assert_eq!(
+            store
+                .import_save(many(MAX_IMPORT_SAVE_ENTRIES + 1), source())
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(notes().await, 1);
+        assert_eq!(
+            store
+                .import_save(many(MAX_IMPORT_SAVE_ENTRIES), source())
+                .await,
+            Ok(MAX_IMPORT_SAVE_ENTRIES as u32)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_import_save_stores_nothing_when_one_entry_is_refused_or_the_notebook_would_be_full(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 3);
+        store.create_entry(note_input("Existing")).await.unwrap();
+        let source = || "Import, pasted text, 30.11.2026".to_owned();
+        let count = || async {
+            let mut total = 0;
+            for kind in [NotebookEntryKind::Principle, NotebookEntryKind::Note] {
+                total += store
+                    .list_entries(default_query(kind))
+                    .await
+                    .unwrap()
+                    .entries
+                    .len();
+            }
+            total
+        };
+
+        // One title over its bound, a coach note, an over-long source, no entries: nothing stored.
+        let mut bad = import_entry(NotebookEntryKind::Note, "b");
+        bad.title = "t".repeat(MAX_TITLE_CHARS + 1);
+        for (entries, source) in [
+            (
+                vec![import_entry(NotebookEntryKind::Principle, "a"), bad],
+                source(),
+            ),
+            (
+                vec![import_entry(NotebookEntryKind::CoachNote, "c")],
+                source(),
+            ),
+            (
+                vec![import_entry(NotebookEntryKind::Note, "d")],
+                "s".repeat(MAX_SOURCE_CHARS + 1),
+            ),
+            (
+                vec![import_entry(NotebookEntryKind::Note, "e")],
+                "  ".to_owned(),
+            ),
+            (Vec::new(), source()),
+        ] {
+            assert_eq!(
+                store.import_save(entries, source).await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
+        assert_eq!(count().await, 1);
+
+        // Three more would pass the capacity of 3: `full`, and nothing stored.
+        let three: Vec<_> = ["x", "y", "z"]
+            .iter()
+            .map(|title| import_entry(NotebookEntryKind::Principle, title))
+            .collect();
+        assert_eq!(
+            store.import_save(three.clone(), source()).await,
+            Err(NotebookError::Full)
+        );
+        assert_eq!(count().await, 1);
+        assert_eq!(
+            store.import_save(three[..2].to_vec(), source()).await,
+            Ok(2)
+        );
+        assert_eq!(count().await, 3);
+        assert_eq!(store.import_check(vec![]).await.unwrap().free, 0);
     }
 }

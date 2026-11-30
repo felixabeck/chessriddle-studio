@@ -61,7 +61,8 @@ use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::assistant::{AssistantTurnEvent, AssistantTurnInput, AssistantTurnUpdate};
 pub(crate) use self::note_import::{
-    ImportPartInput, ImportPartProposals, ImportedDocument, MAX_NOTE_IMPORT_CALLS,
+    ImportCompareInput, ImportComparison, ImportPartInput, ImportPartProposals, ImportedDocument,
+    MAX_NOTE_IMPORT_CALLS,
 };
 pub(crate) use self::notebook::NotebookStore;
 pub(crate) use self::personal::{
@@ -1033,6 +1034,18 @@ pub(crate) async fn coach_import_part(
     window: tauri::WebviewWindow,
 ) -> Result<ImportPartProposals, CoachError> {
     note_import::read_part(input, ticket, &state, window.label()).await
+}
+
+/// Asks which proposals of an import say the same or contradict each other (Coach 5a, I4).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_import_compare(
+    input: ImportCompareInput,
+    ticket: Option<String>,
+    state: tauri::State<'_, crate::AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<ImportComparison, CoachError> {
+    note_import::compare_proposals(input, ticket, &state, window.label()).await
 }
 
 /// Reads the chess position in one board picture with the chosen connection.
@@ -3692,6 +3705,87 @@ mod tests {
             .lock()
             .unwrap()
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_import_calls_send_their_instructions_and_answer_the_parsed_reply() {
+        use axum::{body::StreamBody, http::header::CONTENT_TYPE, routing::post, Json, Router};
+        use serde_json::{json, Value};
+
+        // A provider double that answers each round with the next reply, in call order (the part
+        // first, then the comparison), and records the request bodies.
+        let replies = Arc::new(Mutex::new(std::collections::VecDeque::from([
+            json!({
+                "entries": [{ "kind": "principle", "title": "Develop first", "body": "", "group": null }],
+                "plan": null,
+                "leftOut": [],
+            })
+            .to_string(),
+            json!({ "same": [{ "a": 2, "b": 1, "reason": "Both: develop." }], "contradict": [] })
+                .to_string(),
+        ])));
+        let seen = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let (record, script) = (seen.clone(), replies.clone());
+        let server = test_server::serve(Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                record.lock().unwrap().push(body);
+                let reply = script.lock().unwrap().pop_front().unwrap_or_default();
+                async move {
+                    let body = format!(
+                        "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+                        json!({ "choices": [{ "index": 0, "delta": { "content": reply } }] }),
+                        json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }] }),
+                    );
+                    let stream =
+                        futures_util::stream::iter([Ok::<_, std::convert::Infallible>(body)]);
+                    ([(CONTENT_TYPE, "text/event-stream")], StreamBody::new(stream))
+                }
+            }),
+        ));
+        let (coach, _directory) = test_coach(true);
+        let connection = local_connection(&coach, &server.url("/v1"), None).await;
+        let state = crate::AppState::default();
+        assert!(state.coach.set(coach).is_ok());
+
+        let part: note_import::ImportPartInput = serde_json::from_value(json!({
+            "connection": connection.clone(), "model": "m", "language": "de-DE",
+            "part": "Develop first, then castle.", "number": 1, "total": 1,
+        }))
+        .unwrap();
+        let ticket = state.operations.prepare_read("main").ok();
+        let read = note_import::read_part(part, ticket, &state, "main")
+            .await
+            .unwrap();
+        assert_eq!(read.entries[0].title, "Develop first");
+
+        let compare: ImportCompareInput = serde_json::from_value(json!({
+            "connection": connection, "model": "m", "language": "de-DE",
+            "proposals": [
+                { "number": 1, "kind": "principle", "title": "Develop first", "body": "" },
+                { "number": 2, "kind": "note", "title": "Pieces out early", "body": "Knights." },
+            ],
+        }))
+        .unwrap();
+        let ticket = state.operations.prepare_read("main").ok();
+        let pairs = note_import::compare_proposals(compare, ticket, &state, "main")
+            .await
+            .unwrap();
+        assert_eq!(pairs.same.len(), 1);
+        assert_eq!((pairs.same[0].a, pairs.same[0].b), (1, 2));
+        assert!(pairs.contradict.is_empty());
+
+        // Each call sent its own instructions, and the comparison only the starts of the
+        // proposals it was given.
+        let bodies = seen.lock().unwrap();
+        assert_eq!(bodies.len(), 2);
+        let text = |body: &Value| body.to_string();
+        assert!(text(&bodies[0]).contains("You read one part of a chess player's own notes"));
+        assert!(text(&bodies[0]).contains("Develop first, then castle."));
+        assert!(text(&bodies[1]).contains("You compare the entries a chess player"));
+        assert!(text(&bodies[1]).contains("Pieces out early"));
+        assert!(!text(&bodies[1]).contains("then castle"));
+        assert_eq!(the_coach(&state).note_imports.0.lock().unwrap().len(), 0);
     }
 
     #[tokio::test]

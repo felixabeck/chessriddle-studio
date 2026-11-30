@@ -408,6 +408,17 @@ async coachImportPart(input: ImportPartInput, ticket: string | null) : Promise<R
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Asks which proposals of an import say the same or contradict each other (Coach 5a, I4).
+ */
+async coachImportCompare(input: ImportCompareInput, ticket: string | null) : Promise<Result<ImportComparison, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_import_compare", { input, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async closeSplashscreen() : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("close_splashscreen") };
@@ -2121,6 +2132,22 @@ async notebookCreateEntry(input: CreateNotebookEntryInput) : Promise<Result<Note
     else return { status: "error", error: e  as any };
 }
 },
+async notebookImportCheck(proposals: ImportCheckProposal[]) : Promise<Result<ImportCheckResult, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_import_check", { proposals }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookImportSave(entries: ImportSaveEntry[], source: string) : Promise<Result<number, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_import_save", { entries, source }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookUpdateEntry(input: UpdateNotebookEntryInput) : Promise<Result<NotebookEntry, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_update_entry", { input }) };
@@ -2839,6 +2866,26 @@ export type ColorStatsData = { time_control: string; is_player_white: boolean; w
  * replacement happened but syncing its parent directory failed; callers must not retry.
  */
 export type CommitDurability = "Durable" | { DurabilityUncertain: DurabilityStage }
+/**
+ * Two proposals by number, the smaller first, and why the model paired them.
+ */
+export type ComparedPair = { a: number; b: number; 
+/**
+ * At most [`MAX_PAIR_REASON_CHARS`]; empty when the model gave none.
+ */
+reason: string }
+/**
+ * One proposal as the comparison sees it: its number, kind, and the starts of its title and body.
+ */
+export type ComparedProposal = { number: number; kind: ImportEntryKind; 
+/**
+ * At most [`MAX_COMPARED_TITLE_CHARS`].
+ */
+title: string; 
+/**
+ * At most [`MAX_COMPARED_BODY_CHARS`].
+ */
+body: string }
 export type CompletionChanged = { id: string }
 /**
  * Shared outcome shape, also usable by the account workflow without another mailbox contract.
@@ -3132,6 +3179,42 @@ verificationUrl: string; expiresInSeconds: number }
 export type HistoryMessage = { role: HistoryRole; text: string }
 export type HistoryRole = "user" | "coach"
 /**
+ * One proposal asked about: its title and body as the review holds them.
+ */
+export type ImportCheckProposal = { title: string; body: string }
+/**
+ * Which proposals equal an entry that is not archived, and how many entries still fit.
+ */
+export type ImportCheckResult = { 
+/**
+ * One flag per asked proposal, in order.
+ */
+inNotebook: boolean[]; 
+/**
+ * How many entries the notebook can still take.
+ */
+free: number }
+/**
+ * What one comparison is asked with. Unknown fields are refused.
+ */
+export type ImportCompareInput = { connection: CoachConnectionHandle; model: string; 
+/**
+ * Absent sends no effort level: the provider's default applies.
+ */
+effort?: string | null; 
+/**
+ * The interface language, a BCP 47 tag such as `de-DE`: the language of the reasons.
+ */
+language: string; 
+/**
+ * Two to [`MAX_COMPARED_PROPOSALS`] proposals with distinct numbers.
+ */
+proposals: ComparedProposal[] }
+/**
+ * The pairs that say the same and the pairs that contradict each other.
+ */
+export type ImportComparison = { same: ComparedPair[]; contradict: ComparedPair[] }
+/**
  * The kinds an import proposes: the notebook's kinds a player writes, never the Coach's notes.
  */
 export type ImportEntryKind = "principle" | "lesson" | "note"
@@ -3183,6 +3266,11 @@ export type ImportPlanProposal = { proposal: PersonalPlanProposal;
  * The goal, the note or a question was cut at its bound.
  */
 shortened: boolean }
+/**
+ * One entry an import saves: what the player could have typed. A principle, a lesson (without a
+ * position) or a note; never a coach note.
+ */
+export type ImportSaveEntry = { kind: NotebookEntryKind; title: string; body: string; group: string | null }
 /**
  * The text of a picked document. Nothing else of the file is answered.
  */
