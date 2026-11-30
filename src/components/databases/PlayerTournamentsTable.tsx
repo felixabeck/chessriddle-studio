@@ -32,6 +32,9 @@ import {
 
 type SourceState = PlayerTournamentRowsState;
 
+/** The widest the tournament name and site may grow; each is cut to one line with an ellipsis. */
+const TOURNAMENT_NAME_WIDTH = "8rem";
+
 type TournamentRecord = {
   /** `(database, event id)`: event ids are per database. */
   key: string;
@@ -285,27 +288,37 @@ export function PlayerTournamentsTable({
                 accessor: "name",
                 title: t("Databases.PlayerTournaments.Tournament"),
                 sortable: true,
-                render: ({ row, source }) => (
-                  <Stack gap={0} miw={0}>
-                    <Text fz="sm" className="wrap-anywhere">
-                      {row.name}
-                    </Text>
-                    {(row.site || (several && source.databaseTitle)) && (
-                      <Text fz="xs" c="dimmed" className="wrap-anywhere">
-                        {[row.site, several ? source.databaseTitle : undefined]
-                          .filter(Boolean)
-                          .join(" · ")}
+                render: ({ row, source }) => {
+                  const detail = [row.site, several ? source.databaseTitle : undefined]
+                    .filter(Boolean)
+                    .join(" · ");
+                  // One line each, so the figures stay in view in a narrow card; the full text
+                  // is the hover title.
+                  return (
+                    <Stack gap={0} maw={TOURNAMENT_NAME_WIDTH}>
+                      <Text fz="sm" truncate="end" title={row.name}>
+                        {row.name}
                       </Text>
-                    )}
-                  </Stack>
-                ),
+                      {detail && (
+                        <Text fz="xs" c="dimmed" truncate="end" title={detail}>
+                          {detail}
+                        </Text>
+                      )}
+                    </Stack>
+                  );
+                },
               },
               {
                 ...dateColumn,
                 accessor: "date",
                 title: t("Common.Date"),
                 sortable: true,
-                render: ({ row }) => formatEventDateRange(row.start_date, row.end_date),
+                // The start date; the whole span is the hover title.
+                render: ({ row }) => (
+                  <span title={formatEventDateRange(row.start_date, row.end_date)}>
+                    {formatEventDateRange(row.start_date, null)}
+                  </span>
+                ),
               },
               {
                 ...numericColumn,
