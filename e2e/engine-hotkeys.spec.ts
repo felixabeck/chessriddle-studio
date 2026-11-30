@@ -198,5 +198,9 @@ test("analysis engine settings explain the search limit", async ({ page }) => {
     await panel.getByRole("button", { name: "Settings", exact: true }).click();
     const help = panel.getByText("The engine keeps analyzing until you stop it.", { exact: true });
     await expect(help).toBeVisible();
+    // The enabled engine never receives lines here, so its placeholder row appears once the
+    // loading delay (ENGINE_LINES_LOADING_DELAY_MS) passes. Wait for it: a screenshot taken
+    // before or after the delay depending on runner speed was 31 px apart (f-20261130-10).
+    await expect(panel.locator(".mantine-Skeleton-root")).toHaveCount(1);
     await expect(panel).toHaveScreenshot("analysis-search-limit-help.png");
 });
