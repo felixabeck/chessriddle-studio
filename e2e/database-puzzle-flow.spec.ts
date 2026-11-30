@@ -46,22 +46,32 @@ test("a puzzle opened with hidden moves starts on Info, steps in place and is ma
     await expect(page.getByRole("button", { name: "Previous game", exact: true })).toBeDisabled();
 
     await expect(page.getByRole("tab", { name: /First White/ })).toHaveCount(1);
+    // The step works from any side panel, not only from Info.
+    await page.getByRole("tab", { name: "Annotate", exact: true }).click();
     await page.keyboard.press("PageDown");
+    await expect(page.getByRole("tab", { name: /Second White/ })).toHaveCount(1);
+    await page.getByRole("tab", { name: "Info", exact: true }).click();
     await expect(place).toHaveText("Game 2 of 2");
     await expect(page.getByRole("button", { name: "Next game", exact: true })).toBeDisabled();
     // The same tab now holds the second game.
     await expect(page.getByRole("tab", { name: /Second White/ })).toHaveCount(1);
     await expect(page.getByRole("tab", { name: /First White/ })).toHaveCount(0);
-    await expect(page.getByRole("tab", { name: "Info", exact: true })).toHaveAttribute(
-        "aria-selected",
-        "true",
-    );
+    // The next puzzle's moves are hidden again.
+    await expect(
+        page.locator("[inert]").getByRole("button", { name: "d4", exact: true }),
+    ).toHaveCount(1);
     const steps = await page.evaluate(() =>
         window.__E2E_TAURI__.invocations().filter((item) => item.command === "get_adjacent_game"),
     );
     expect(steps).toHaveLength(1);
     expect(steps[0]?.args).toMatchObject({
-        request: { gameId: first.id, position: 0, count: 2, direction: "next" },
+        request: {
+            query: { options: { sort: "id", direction: "asc" } },
+            gameId: first.id,
+            position: 0,
+            count: 2,
+            direction: "next",
+        },
     });
     await expect(place.locator("..")).toHaveScreenshot("database-game-stepper.png");
 
