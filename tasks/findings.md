@@ -31184,3 +31184,17 @@ Not a product defect, withdrawn in the same run (db-puzzle-flow, 2026-11-30). Th
 * **Proof:** the files-preview test expects the three items, the saved-layouts snapshots are re-recorded in the container, and the full e2e container suite passes locally; the next master Test run's e2e jobs are green.
 * **Fixed (2026-11-30, build session board-pgn-copy-paste):** b243aaa79 expects the three preview menu items in files-preview and re-records the saved-layouts ⋯-menu snapshot in the container; the full local e2e container suite passed 837/837. One Grok review-tests lens approved. The next master Test run's e2e jobs confirm it.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e33df894af9e6e52d04ddea5ee0982568df192263f021158f530f164615bc510","header_sha256":"8c68a19eb56e3a75fb7c27af5487976fcd7c3788eecfed4800ff5656c8e887e2","header_status":"handled","input_sha256":"f509501d802026c5728505e2913ffe19e0fc27dc06c06e4a8742e244c4f66b8a","kind":"mutation-receipt","operation":"d8fd91c1999c08f2a67819a909585d34eaedca2309757956b40e0cd53ab59743","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-06"],"target":"f-20261130-06","v":1} -->
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### rust-windows-test red on master: four new database-folder tests fail on Windows
+
+* **ID:** f-20261130-08 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 46471558060
+* **Defect:** the database folders push (68d1baec5, bundle ceiling 706d243cc) adds tests that pass on Linux and macOS but fail in `rust-windows-test`: `db::database_folders::tests::moving_a_database_keeps_its_handle_and_valid_sidecars` (src/db/database_folders.rs:745), `an_occupied_destination_slot_refuses_the_move_and_moves_nothing` (:788), `renaming_and_moving_a_folder_rebases_nested_databases` (:802) and `infra::path_authority::database_tree::tests::nested_folders_list_with_parents_and_keep_their_handles` (src/infra/path_authority/database_tree.rs:765). Every other job of the run is green. Whether the product code or only the tests mishandle Windows paths is not established.
+* **Failure scenario:** Test run 46471558060 on 706d243cc fails `rust-windows-test`; every later push to master meets the same red (8af8de56c, the database search push, inherited it) until the folder move/rename path or its tests work on Windows.
+* **Spotted outside diff:** build run db-search-tournament (feedback row 23), 2026-11-30, while pushing; that change does not touch the database folder or path-authority code.
+* **Proof:** the four tests pass in `rust-windows-test` on the next master Test run.
