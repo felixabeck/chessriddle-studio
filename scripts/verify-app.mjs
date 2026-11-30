@@ -4658,21 +4658,25 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
         `expected one newly admitted active tab: ${JSON.stringify({ admitted, activeTab: workspace.activeTab })}`,
       );
     const tab = workspace.tabs.find((entry) => entry.value === workspace.activeTab);
-    if (
-      !tab ||
-      tab.name !== `${game.white} - ${game.black}` ||
-      JSON.stringify(tab.gameOrigin) !== JSON.stringify(origin)
-    ) {
-      // File metadata contains extra fields. Identity is the handle and explicit index below.
-      const actual = tab?.gameOrigin;
-      const matches =
-        origin.kind === "file" &&
-        actual?.kind === "file" &&
-        actual.gameNumber === origin.gameNumber &&
-        actual.file.handle.id.id === origin.file.handle.id.id;
-      if (!matches || tab.name !== `${game.white} - ${game.black}`)
-        throw new Error(`wrong opened target: ${JSON.stringify(tab)}`);
-    }
+    const actual = tab?.gameOrigin;
+    // File metadata contains extra fields. Identity is the handle and explicit index.
+    // A database game carries the list it was opened from (a7adaaabe): its position and count
+    // are asserted, its query is the view's own and only has to be present.
+    const matches =
+      origin.kind === "file"
+        ? actual?.kind === "file" &&
+          actual.gameNumber === origin.gameNumber &&
+          actual.file.handle.id.id === origin.file.handle.id.id
+        : actual?.kind === "database" &&
+          JSON.stringify(actual.database) === JSON.stringify(origin.database) &&
+          actual.gameId === origin.gameId &&
+          typeof actual.list?.query === "object" &&
+          actual.list.query !== null &&
+          !Array.isArray(actual.list.query) &&
+          actual.list.position === origin.list.position &&
+          actual.list.count === origin.list.count;
+    if (!matches || tab.name !== `${game.white} - ${game.black}`)
+      throw new Error(`wrong opened target: ${JSON.stringify(tab)}`);
   };
   const saveSource = async (name) => {
     const path = `${screenshotPath ?? join(tmpdir(), `chessfable-game-opening-${process.pid}.png`)}.${name}.png`;
@@ -4808,6 +4812,22 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
       [game.white, GAME_LIST_ROW],
     );
   const enter = async (script, args) => {
+    // Keyboard focus returns to a shown board after a pointer gesture (src/utils/boardFocus.ts,
+    // fd9a79ec7) unless the user navigates by the keyboard. A real Tab enters that mode, as a
+    // keyboard user reaching the row does; a scripted focus() alone is pulled back to the board
+    // before the Enter arrives.
+    await session.call("POST", "/actions", {
+      actions: [
+        {
+          type: "key",
+          id: "opening-keyboard",
+          actions: [
+            { type: "keyDown", value: "\uE004" },
+            { type: "keyUp", value: "\uE004" },
+          ],
+        },
+      ],
+    });
     await wait(
       "game-opening row focus",
       `const row = (${script}); if (!row) return false; row.focus(); return document.activeElement === row;`,
@@ -4907,7 +4927,12 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
       await clickAt(session, open.x, open.y);
       await assertOpened(
         openingGames[1],
-        { kind: "database", database, gameId: records[1].id },
+        {
+          kind: "database",
+          database,
+          gameId: records[1].id,
+          list: { position: 1, count: records.length },
+        },
         before,
       );
     },
@@ -4923,7 +4948,12 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
       await doubleClickAt(session, row.x, row.y);
       await assertOpened(
         openingGames[1],
-        { kind: "database", database, gameId: records[1].id },
+        {
+          kind: "database",
+          database,
+          gameId: records[1].id,
+          list: { position: 1, count: records.length },
+        },
         before,
       );
     },
@@ -4938,7 +4968,12 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
       );
       await assertOpened(
         openingGames[0],
-        { kind: "database", database, gameId: records[0].id },
+        {
+          kind: "database",
+          database,
+          gameId: records[0].id,
+          list: { position: 0, count: records.length },
+        },
         before,
       );
     },
