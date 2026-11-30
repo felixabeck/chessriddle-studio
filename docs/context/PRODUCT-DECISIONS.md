@@ -1067,3 +1067,15 @@ finding ids and date.
 - **Felix's reason (verbatim):** feedback sheet row 12 (29.11.2026, Wunsch, a user's words): "In der Bibliothek will ich gerne per Drag+Drop Partien in Datenbanken schieben können. Im Idealfall auch PGNs von außerhalb ChessRiddle Studio. Auch Drag+Drop für PGNs in Brettfenster wäre cool." Felix, 2026-11-30, after the agy-reviewed plan and its three questions (duplicates, several files on the board, Guide line): "Build everything as you recommend."
 - **Agent decisions inside that frame (not Felix's wording):** `d-20261130-52` to `d-20261130-55` and `d-20261130-60` in `tasks/decisions.md`; plan `tasks/plans/2026-11-30-library-drag-drop.md`.
 - **Date:** 2026-11-30.
+
+## 2026-11-30 — Arrow keys on the player card's opening board
+
+- **Question:** Should the board on a player's Openings tab (player, opponent and account cards) take the arrow keys like a board tab, and how does "forward" choose among several continuations when the card shows only one position and its move table?
+- **Choice:**
+  - ← goes back one move like the ‹ button. → plays the only continuation at once; with several it highlights a row in the move table itself, the most played one first. ↑/↓ move the highlight, → or Enter play it, ← or Esc clear it. → without continuations does nothing.
+  - After ←, the next → starts the highlight on the move just gone back from, so ← → returns.
+  - No hidden forward history otherwise: playing a different move wipes the memory.
+- **Ruled out:** A popup or drop-down chooser like the board tabs' variation chooser; a forward history beyond the one remembered move.
+- **Felix's reason (verbatim):** "I think it would be very nice to have this option to navigate the preview board with the arrow keys."; "playing a different move should wipe the whole history. In the preview at least. We are only talking about this page now. Because I don't see any history here at all. I just see the current position and the move tree."; "And yes, that makes sense to highlight it directly in the table and not in a separate popup. And yes, the small extra that is sensible. Include this as well."
+- **Agent decisions inside that frame (not Felix's wording):** `d-20261130-63` (key ownership in the card, the highlight's look); plan `tasks/plans/2026-11-30-opening-card-arrow-keys.md`.
+- **Date:** 2026-11-30.
