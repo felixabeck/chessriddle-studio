@@ -31231,3 +31231,18 @@ Duplicate of f-20261130-09, filed for the same CI run 46471558060 by the databas
 * **Failure scenario:** a push whose renderer is unchanged meets a red `e2e` shard on this snapshot under CI load, and the push route treats it as an own red.
 * **Spotted outside diff:** build run db-search-tournament (feedback row 23), 2026-11-30, while waiting on CI for its records-only push.
 * **Proof:** the failed CI image shows what took the extra 31 px; the test waits for that layout before the screenshot; the next runs stay green.
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### Tablebase move cards play their move only on mouse click; keyboard users cannot play a tablebase move
+
+* **ID:** f-20261130-07 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Spotted outside diff:** yes (full-scope frontend review, Felix t96u, at origin/master `ae6536b44`)
+* **Where:** `src/components/panels/analysis/TablebaseInfo.tsx:56-78`. Each child move is a Mantine `Paper` with an `onClick` that parses `m.uci` and calls `makeMove`. There is no `tabIndex`, `role`, `onKeyDown`, or button element. The existing test plays a move by clicking `.mantine-Paper-root` (`TablebaseInfo.test.tsx:140`).
+* **Defect:** the analysis Tablebase panel is a list of playable endgame moves, but the cards cannot take focus, so there is no keyboard route to play one. This is the same gap that f-20261112-59 and f-20261112-57 (both handled) fixed for explorer Stats and Games rows, which now go through `gameRowActivation`. The Tablebase list was not updated.
+* **Failure scenario:** open the analysis panel's Tablebase accordion on a position with tablebase moves (for example a king-and-pawn ending) and Tab through the panel: focus never lands on a move card, and Enter or Space cannot play it. Only a mouse click does.
+* **Fix:** make each move card a button, or give it `tabIndex={0}`, a move-describing `aria-label`, and an Enter/Space handler (the same contract as `gameRowActivation` in `src/components/common/gameOpen.tsx`). Add a keyboard-activation test next to the existing click test.
+* **Found by:** full-scope review of the player-facing frontend (board and analysis, game and database browsing, practice), Felix t96u, 2026-11-30. Verified by reading `TablebaseInfo.tsx` and `TablebaseInfo.test.tsx` on `ae6536b44`. Related handled findings (not the same surface): f-20261112-59, f-20261112-57. Other tablebase findings (ranking, DTZ sign, schema) are already handled and are not this defect.
