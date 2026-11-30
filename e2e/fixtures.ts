@@ -1970,7 +1970,15 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         infer_game_orientation: { result: null },
         cancel_conversion: { result: true },
         release_conversion: { result: null },
-        get_opening_from_fens: { result: [] },
+        // As the command answers a line without a named position: `Error::NoOpeningFound`. Written
+        // inline: the bootstrap runs in the page and cannot reach module-scope values.
+        get_opening_from_fens: {
+            error: {
+                tag: "backend-error",
+                category: "missing-resource",
+                message: "No opening found",
+            },
+        },
         search_positions_stats: { result: [] },
         list_puzzle_databases: { result: [] },
         kill_engines: { result: null },

@@ -453,21 +453,33 @@ export function parseStoredGameSummaryDocument(raw: string): StoredGameSummaryDo
     }
 }
 
-function cloneMainlineWithDerivedReport(root: TreeNode, derived: DerivedReport): TreeNode {
+/**
+ * A copy of the main line with the derived evaluations. With `writeMarks` (the summary's copy, the
+ * default) the review's marks replace the move-quality marks; without it (the game sheet's review
+ * packet, which reads the review's marks from the summary's `judgement`) the player's own marks
+ * stay.
+ */
+export function cloneMainlineWithDerivedReport(
+    root: TreeNode,
+    derived: DerivedReport,
+    { writeMarks = true }: { writeMarks?: boolean } = {},
+): TreeNode {
     const basicNags = new Set(BASIC_ANNOTATIONS.map((a) => ANNOTATION_INFO[a].nag));
+    const reviewMarks = (nags: number[], index: number): number[] => {
+        const mark = derived.marks[index];
+        const filtered = nags.filter((nag) => !basicNags.has(nag));
+        if (mark) filtered.push(ANNOTATION_INFO[mark].nag);
+        return filtered;
+    };
     const cloneNode = (node: TreeNode, index: number): TreeNode => {
         const evalEntry = derived.evaluations[index];
-        const mark = derived.marks[index];
-        const filteredNags = node.nags.filter((nag) => !basicNags.has(nag));
-        if (mark) {
-            filteredNags.push(ANNOTATION_INFO[mark].nag);
-        }
+        const nags = writeMarks ? reviewMarks(node.nags, index) : node.nags;
         const nextChild = node.children.length > 0 ? [cloneNode(node.children[0], index + 1)] : [];
         return {
             ...node,
             score: evalEntry ? evalEntry.score : null,
             depth: evalEntry ? evalEntry.depth : null,
-            nags: filteredNags,
+            nags,
             children: nextChild,
         };
     };

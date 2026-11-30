@@ -8818,37 +8818,27 @@ export function assertCoachReviewGameFacts(rows, seedGames) {
   }
 }
 
-/** The distinctive accuracy CR7 stores in a version-1 cache; the engine does not produce it here. */
-export const COACH_REVIEW_SEEDED_ACCURACY = 12.3;
-
 /**
- * Turns a version-2 review cache back into a version-1 file (the three step-3c columns dropped,
- * `user_version` 1) and gives the summary `contentId` the distinctive accuracy, so the next start
- * proves an in-place migration: a reset would re-review the game and show the engine's value.
+ * Turns a version-3 review cache back into the version-2 file master wrote before step 4b, in one
+ * batch and in this order: the sheet trigger (it lives on GameSummaries), the GameSheets table
+ * (which drops its index), then `user_version` 2. The next start must migrate it in place.
  */
-export function downgradeReviewCacheToVersion1(databasePath, contentId) {
+export function downgradeReviewCacheToVersion2(databasePath) {
   const database = new DatabaseSync(databasePath);
   try {
-    const changed = database
-      .prepare(
-        "UPDATE GameSummaries SET Document = json_set(Document, '$.accuracy', ?) WHERE ContentId = ?",
-      )
-      .run(COACH_REVIEW_SEEDED_ACCURACY, contentId);
-    if (Number(changed.changes) !== 1) {
-      throw new Error(`expected one summary row for ${contentId}, changed ${changed.changes}`);
-    }
     database.exec(
-      "ALTER TABLE GameSummaries DROP COLUMN UserRating; " +
-        "ALTER TABLE GameSummaries DROP COLUMN OpponentRating; " +
-        "ALTER TABLE GameSummaries DROP COLUMN Platform; " +
-        "PRAGMA user_version = 1;",
+      "BEGIN; " +
+        "DROP TRIGGER GameSummariesDeleteSheet; " +
+        "DROP TABLE GameSheets; " +
+        "PRAGMA user_version = 2; " +
+        "COMMIT;",
     );
   } finally {
     database.close();
   }
 }
 
-/** Reads `user_version` and whether the step-3c columns exist in a review cache file. */
+/** Reads `user_version`, the tables and the GameSummaries columns of a review cache file. */
 export function readReviewCacheSchema(databasePath) {
   const database = new DatabaseSync(databasePath, { readOnly: true });
   try {
@@ -8857,9 +8847,64 @@ export function readReviewCacheSchema(databasePath) {
       .prepare("SELECT name FROM pragma_table_info('GameSummaries')")
       .all()
       .map((row) => row.name);
-    return { version, columns };
+    const tables = database
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .all()
+      .map((row) => row.name);
+    return { version, columns, tables };
   } finally {
     database.close();
+  }
+}
+
+/**
+ * Every stored analysis, byte for byte (`Document` and `UpdatedAt`): an engine run rewrites both
+ * through `put_analysis`, so an unchanged list across a pass proves that no engine ran.
+ */
+export function readReviewCacheAnalyses(databasePath) {
+  const database = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    return database
+      .prepare("SELECT AnalysisKey, Document, UpdatedAt FROM Analyses ORDER BY AnalysisKey")
+      .all()
+      .map((row) => ({ key: row.AnalysisKey, document: row.Document, updatedAt: row.UpdatedAt }));
+  } finally {
+    database.close();
+  }
+}
+
+/** The reviewed summaries and whether each has a sheet row holding a sheet (step 4b). */
+export function readReviewCacheSheets(databasePath) {
+  const database = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    return database
+      .prepare(
+        "SELECT g.ContentId AS contentId, s.SheetVersion AS sheetVersion, " +
+          "s.Sheet IS NOT NULL AS hasSheet, s.Players AS players " +
+          "FROM GameSummaries g LEFT JOIN GameSheets s " +
+          "ON s.SourceId = g.SourceId AND s.ContentId = g.ContentId " +
+          "WHERE g.State = 'reviewed' AND g.UnseenPasses = 0 ORDER BY g.ContentId",
+      )
+      .all()
+      .map((row) => ({
+        contentId: row.contentId,
+        sheetVersion: row.sheetVersion ?? null,
+        hasSheet: row.hasSheet === 1,
+        players: row.players ?? null,
+      }));
+  } finally {
+    database.close();
+  }
+}
+
+/** Throws unless every reviewed game of the seed has a sheet that names its players. */
+export function assertEveryReviewedGameHasASheet(sheets, expectedCount) {
+  if (sheets.length < expectedCount) {
+    throw new Error(`expected ${expectedCount} reviewed rows, got ${JSON.stringify(sheets)}`);
+  }
+  const missing = sheets.filter((row) => !row.hasSheet || !row.players);
+  if (missing.length > 0) {
+    throw new Error(`reviewed games without a sheet: ${JSON.stringify(missing)}`);
   }
 }
 
@@ -9189,38 +9234,40 @@ async function verifyCoachReview(session, { profileDirectory, onSessionChange } 
 
   if (!profileDirectory || !onSessionChange) return session;
   const cachePath = join(profileDirectory, ".local/share/com.chessriddle.studio/coach/reviews.db3");
-  let seededContentId = null;
-  let seededOpponent = null;
+  let analysesBefore = null;
   const restarted = await assertion(
-    "CR7 a version-1 cache with a distinctive stored accuracy is put in place and the application starts again",
+    "CR7 the cache is turned back into the version-2 file of the version before step 4b and the application starts again",
     async () => {
       if (!factsChecked) throw new Error("CR6 did not pass");
-      const windowResult = await invoke("review_cache_query_reviewed_window", windowQuery);
-      const newest = windowResult.rows[0];
-      const summary = JSON.parse(newest.document);
-      seededContentId = newest.contentId;
-      seededOpponent = summary.userSide === "white" ? summary.black : summary.white;
+      // The first pass already wrote a sheet for every reviewed game (step 4b).
+      assertEveryReviewedGameHasASheet(readReviewCacheSheets(cachePath), seedGames.length);
       const closed = await closeApplicationThroughTitlebar(session, "coach-review cache downgrade");
       if (!closed.gone || closed.survivors.length > 0) {
         throw new Error(`processes survived close: ${closed.survivors.join(", ")}`);
       }
       await session.quit().catch(() => undefined);
-      downgradeReviewCacheToVersion1(cachePath, seededContentId);
+      downgradeReviewCacheToVersion2(cachePath);
       const downgraded = readReviewCacheSchema(cachePath);
-      if (downgraded.version !== 1 || downgraded.columns.includes("Platform")) {
-        throw new Error(`cache was not turned into version 1: ${JSON.stringify(downgraded)}`);
+      if (downgraded.version !== 2 || downgraded.tables.includes("GameSheets")) {
+        throw new Error(`cache was not turned into version 2: ${JSON.stringify(downgraded)}`);
+      }
+      analysesBefore = readReviewCacheAnalyses(cachePath);
+      if (analysesBefore.length < seedGames.length) {
+        throw new Error(
+          `expected ${seedGames.length} stored analyses, got ${analysesBefore.length}`,
+        );
       }
       session = await Session.open(APP_BINARY);
       onSessionChange(session);
       await waitFor("renderer to expose Tauri after the restart", () =>
         session.execute("return typeof window.__TAURI_INTERNALS__ === 'object'").catch(() => false),
       );
-      console.log(`  .. seeded accuracy ${COACH_REVIEW_SEEDED_ACCURACY} for ${seededOpponent}`);
+      console.log(`  .. version-2 cache with ${analysesBefore.length} stored analyses`);
     },
   );
 
   await assertion(
-    "CR8 the version-1 cache was migrated in place: the seeded accuracy is still shown after the pass and the pass filled ratings and platform again",
+    "CR8 the version-2 cache was migrated in place: every stored analysis is unchanged, every reviewed game got its sheet without the engine, ratings and platform kept",
     async () => {
       if (!restarted) throw new Error("CR7 did not restart the application");
       await session.call("POST", "/window/rect", { width: 1400, height: 1000 });
@@ -9230,35 +9277,29 @@ async function verifyCoachReview(session, { profileDirectory, onSessionChange } 
         "background reviewer finishes its pass after the migration",
         seedGames.length,
       );
-      const rows = await session.execute(
-        `return [...document.querySelectorAll('[data-testid="coach-reviewed-game-row"]')].map(row => row.innerText.replace(/\\s+/g, ' '))`,
-      );
-      const seededRow = rows.find((row) => row.includes(seededOpponent));
-      if (!seededRow?.includes(`${COACH_REVIEW_SEEDED_ACCURACY.toFixed(1)}%`)) {
-        throw new Error(
-          `the row of ${seededOpponent} does not show the seeded accuracy (a reset re-reviewed it?): ${JSON.stringify(rows)}`,
-        );
-      }
       const schema = readReviewCacheSchema(cachePath);
       if (
-        schema.version !== 2 ||
+        schema.version !== 3 ||
+        !schema.tables.includes("GameSheets") ||
         !["UserRating", "OpponentRating", "Platform"].every((column) =>
           schema.columns.includes(column),
         )
       ) {
+        throw new Error(`cache is not at version 3 with GameSheets: ${JSON.stringify(schema)}`);
+      }
+      const analysesAfter = readReviewCacheAnalyses(cachePath);
+      if (JSON.stringify(analysesAfter) !== JSON.stringify(analysesBefore)) {
         throw new Error(
-          `cache is not at version 2 with the new columns: ${JSON.stringify(schema)}`,
+          `stored analyses changed across the pass (an engine ran or the cache was reset): before ${analysesBefore.length}, after ${analysesAfter.length}`,
         );
       }
+      const sheets = readReviewCacheSheets(cachePath);
+      assertEveryReviewedGameHasASheet(sheets, seedGames.length);
       const windowResult = await invoke("review_cache_query_reviewed_window", windowQuery);
       assertCoachReviewGameFacts(windowResult?.rows, seedGames);
-      const seededSummary = JSON.parse(
-        windowResult.rows.find((row) => row.contentId === seededContentId)?.document ?? "null",
+      console.log(
+        `  .. ${analysesAfter.length} analyses unchanged; ${sheets.length} sheets, e.g. ${sheets[0].players}`,
       );
-      if (seededSummary?.accuracy !== COACH_REVIEW_SEEDED_ACCURACY) {
-        throw new Error(`stored accuracy changed: ${JSON.stringify(seededSummary)}`);
-      }
-      console.log(`  .. ${seededOpponent}: ${seededRow}`);
     },
   );
   return session;

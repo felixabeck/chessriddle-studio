@@ -1,4 +1,5 @@
 import { cancellationError, tauri } from "@/platform/tauri";
+import { normalizeError } from "@/platform/errors";
 import { isAbsentHeader } from "@/state/gameSignature";
 import { type Color, type Move, makeUci, parseUci, type Role } from "chessops";
 import { type Chess, normalizeMove } from "chessops/chess";
@@ -564,6 +565,17 @@ export function openingLineFens(root: TreeNode, position: number[]): string[] {
 
 export async function getOpening(root: TreeNode, position: number[]): Promise<string> {
     return await tauri.getOpeningFromFens(openingLineFens(root, position));
+}
+
+/** Display of `Error::NoOpeningFound` in src-tauri/src/error.rs. */
+const NO_OPENING_FOUND = "No opening found";
+
+/**
+ * Whether an opening lookup rejected because no position of the line is named: the normal answer
+ * for an unusual opening or a set-up position, which means "no name", not a failure.
+ */
+export function isNoOpeningFound(error: unknown): boolean {
+    return normalizeError(error).message === NO_OPENING_FOUND;
 }
 
 function innerParsePGN(

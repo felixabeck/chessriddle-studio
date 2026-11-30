@@ -8,6 +8,7 @@ import {
     type DigestGameItem,
     formatDigestGameLine,
     formatDigestWindow,
+    GAME_LINE_MARKER,
     latestRatings,
     loadGamesDigest,
     loadGamesPacket,
@@ -16,6 +17,7 @@ import {
     MAX_PACKET_GAMES,
     platformLabel,
     ratingGroupLabel,
+    shortGameId,
 } from "./gamesDigest";
 import { computeCoachInsights } from "./insights";
 import type { ReviewedGameSummaryDocument } from "./reviewDocuments";
@@ -506,8 +508,9 @@ describe("gamesDigest ratings (step 3c)", () => {
                 "- Over the board or another site, time control not given: 1890 (2023-01-15)",
             ].join("\n"),
         );
+        // Each game line carries the game's identifier (step 4b L4): 12 characters of its content id.
         expect(text).toContain(
-            "- 2026.11.20 | White (1850) vs Opponent (2010) | 1-0 | blitz, Lichess |",
+            "- [aaaaaaaaaaaa] 2026.11.20 | White (1850) vs Opponent (2010) | 1-0 | blitz, Lichess |",
         );
     });
 });
@@ -547,8 +550,14 @@ describe("the games packet of a pattern review (step 4, K5)", () => {
         );
         expect(packet).toContain(numbers);
         expect(packet).toContain("Reviewed games, newest first (6 of 6):");
-        const first = lines.find((line) => line.startsWith("- 2026.11.20"))!;
-        expect(first).toContain(formatDigestGameLine(items[0].summary, items[0].facts));
+        const first = lines.find((line) => line.includes("] 2026.11.20"))!;
+        // The identifier, then the digest's own line (step 4b L4).
+        expect(first.startsWith(`${GAME_LINE_MARKER}[${shortGameId(items[0].contentId)}] `)).toBe(
+            true,
+        );
+        expect(first).toContain(
+            formatDigestGameLine(items[0].summary, items[0].facts).slice(GAME_LINE_MARKER.length),
+        );
         expect(first).toContain("phases opening 88%, middlegame 80%, endgame 78%");
         expect(first).toContain("mistakes by kind: losesMaterial 1, decisive 1");
         expect(first).toContain("by phase: middlegame 1, endgame 1");

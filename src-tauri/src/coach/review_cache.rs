@@ -42,16 +42,44 @@ const CACHE_SIDE_FILES: &[&str] = &[
     "reviews.db3-shm",
     "reviews.db3-journal",
 ];
-const CACHE_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
-const SCHEMA_VERSION: i32 = 2;
+const CACHE_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries", "GameSheets"];
+const SCHEMA_VERSION: i32 = 3;
 const SCHEMA_VERSION_V1: i32 = 1;
+const SCHEMA_VERSION_V2: i32 = 2;
 /// Tables a version-1 file must hold before it migrates (kept apart from
 /// [`CACHE_REQUIRED_TABLES`], which names the tables of [`SCHEMA_VERSION`]).
 const CACHE_V1_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
+/// Tables a version-2 file must hold before it migrates.
+const CACHE_V2_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
 /// Version 2 adds the player's rating, the opponent's rating and the platform per game (step 3c).
 const V2_ADDITIONS_SQL: &str = "ALTER TABLE GameSummaries ADD COLUMN UserRating INTEGER; \
      ALTER TABLE GameSummaries ADD COLUMN OpponentRating INTEGER; \
      ALTER TABLE GameSummaries ADD COLUMN Platform TEXT;";
+/// The game sheets of step 4b: one row per reviewed summary, holding either the sheet the Coach
+/// reads (with its search fields) or the record that the sheet of `SheetVersion` could not be built
+/// (`Sheet` NULL, `SheetAttempts` the failed tries). The trigger deletes a sheet row with its
+/// summary inside the same statement, whichever path deletes the summary.
+const GAME_SHEETS_SQL: &str = "CREATE TABLE GameSheets ( \
+         SourceId TEXT NOT NULL, \
+         ContentId TEXT NOT NULL, \
+         SheetVersion INTEGER NOT NULL, \
+         SheetAttempts INTEGER NOT NULL, \
+         AnalysisKey TEXT, \
+         Players TEXT, \
+         OpponentLower TEXT, \
+         UserResult TEXT, \
+         OpeningLower TEXT, \
+         Eco TEXT, \
+         Line TEXT, \
+         Sheet TEXT, \
+         PRIMARY KEY (SourceId, ContentId) \
+     ); \
+     CREATE INDEX GameSheetsContentId ON GameSheets(ContentId); \
+     CREATE TRIGGER GameSummariesDeleteSheet AFTER DELETE ON GameSummaries BEGIN \
+         DELETE FROM GameSheets WHERE SourceId = old.SourceId AND ContentId = old.ContentId; \
+     END;";
+/// Version 3 adds the game sheets (step 4b); nothing stored before is touched.
+const V3_ADDITIONS_SQL: &str = GAME_SHEETS_SQL;
 
 /// One in-place cache migration from `from_version` to `to_version`, run as one transaction.
 ///
@@ -66,12 +94,20 @@ struct CacheMigrationStep {
 }
 
 /// Ordered migration table of the review cache; the last entry ends at [`SCHEMA_VERSION`].
-const CACHE_MIGRATION_STEPS: &[CacheMigrationStep] = &[CacheMigrationStep {
-    from_version: SCHEMA_VERSION_V1,
-    to_version: SCHEMA_VERSION,
-    from_required_tables: CACHE_V1_REQUIRED_TABLES,
-    additions_sql: V2_ADDITIONS_SQL,
-}];
+const CACHE_MIGRATION_STEPS: &[CacheMigrationStep] = &[
+    CacheMigrationStep {
+        from_version: SCHEMA_VERSION_V1,
+        to_version: SCHEMA_VERSION_V2,
+        from_required_tables: CACHE_V1_REQUIRED_TABLES,
+        additions_sql: V2_ADDITIONS_SQL,
+    },
+    CacheMigrationStep {
+        from_version: SCHEMA_VERSION_V2,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: CACHE_V2_REQUIRED_TABLES,
+        additions_sql: V3_ADDITIONS_SQL,
+    },
+];
 /// Maximum failed attempts before a game stops being offered again until `rules_version` changes (O7).
 const MAX_FAILED_ATTEMPTS: u32 = 2;
 /// Number of consecutive complete listings missing a game before its summary is deleted (O7).
@@ -97,6 +133,18 @@ pub(crate) const MAX_GAME_TIME_BYTES: usize = 32;
 pub(crate) const MAX_WINDOW_QUERY_ROWS: usize = 5_000;
 /// Highest game rating the cache accepts; the lowest is 1. Anything else is "no rating".
 pub(crate) const MAX_GAME_RATING: u32 = 4_000;
+/// Maximum byte size of one game sheet's text (12 KiB, step 4b L1).
+pub(crate) const MAX_GAME_SHEET_BYTES: usize = 12 * 1024;
+/// Maximum byte size of a sheet's line for `find_games` (L1).
+pub(crate) const MAX_SHEET_LINE_BYTES: usize = 512;
+/// Maximum byte size of a sheet's text with both players' names (L1, the activity line).
+pub(crate) const MAX_SHEET_PLAYERS_BYTES: usize = 200;
+/// Maximum characters of the opponent's name handed over with a sheet (the summary's own bound).
+pub(crate) const MAX_SHEET_OPPONENT_CHARS: usize = 512;
+/// Maximum characters of the opening's name handed over with a sheet (L1).
+pub(crate) const MAX_SHEET_OPENING_CHARS: usize = 128;
+/// Maximum failed tries of a sheet before it is left out until the sheet version changes (L3).
+const MAX_SHEET_ATTEMPTS: u32 = MAX_FAILED_ATTEMPTS;
 
 const SHA256_HEX_LEN: usize = 64;
 const DATE_KEY_LEN: usize = 8;
@@ -270,6 +318,78 @@ pub(crate) struct PutGameSummaryInput {
     pub(crate) user_rating: Option<u32>,
     pub(crate) opponent_rating: Option<u32>,
     pub(crate) platform: ReviewPlatform,
+    /// For a reviewed summary, and only for one: its game sheet, or the mark that the sheet could
+    /// not be built (step 4b L2). Absent for every other state.
+    #[specta(optional)]
+    #[serde(default)]
+    pub(crate) sheet: Option<GameSheetWrite>,
+}
+
+/// The result of a game from the player's side, as a game sheet stores it (step 4b L1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum SheetUserResult {
+    Win,
+    Draw,
+    Loss,
+    /// Any other result token.
+    Unknown,
+}
+
+impl SheetUserResult {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Win => "win",
+            Self::Draw => "draw",
+            Self::Loss => "loss",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// One game's sheet as the reviewer writes it (step 4b L1): the text the Coach reads and the few
+/// fields a search and the activity line need. The opponent's and the opening's names are stored
+/// only folded to lower case natively; what is shown of them is in `line` and `text`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct GameSheetInput {
+    pub(crate) analysis_key: String,
+    /// Both players' names, at most [`MAX_SHEET_PLAYERS_BYTES`].
+    pub(crate) players: String,
+    /// The other side's name as the summary has it.
+    pub(crate) opponent: String,
+    pub(crate) user_result: SheetUserResult,
+    /// The opening's name, at most [`MAX_SHEET_OPENING_CHARS`] characters.
+    pub(crate) opening: Option<String>,
+    /// The ECO code in upper case (`A00`..`E99`).
+    pub(crate) eco: Option<String>,
+    /// The game's line for `find_games`, at most [`MAX_SHEET_LINE_BYTES`].
+    pub(crate) line: String,
+    /// The sheet's text, at most [`MAX_GAME_SHEET_BYTES`].
+    pub(crate) text: String,
+}
+
+/// What `put_game_summary` writes into a reviewed game's sheet row (step 4b L2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum GameSheetWrite {
+    /// The sheet replaces the row.
+    #[serde(rename_all = "camelCase")]
+    Sheet {
+        sheet_version: u32,
+        sheet: GameSheetInput,
+    },
+    /// The sheet of `sheet_version` could not be built: the row becomes a failed row.
+    #[serde(rename_all = "camelCase")]
+    Failed { sheet_version: u32 },
+}
+
+impl GameSheetWrite {
+    fn sheet_version(&self) -> u32 {
+        match self {
+            Self::Sheet { sheet_version, .. } | Self::Failed { sheet_version } => *sheet_version,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -460,11 +580,13 @@ impl ReviewCache {
         self: &Arc<Self>,
         source_id: String,
         rules_version: u32,
+        sheet_version: u32,
         seen: Vec<SeenGameInput>,
         listing_complete: bool,
     ) -> Result<ReconcileSourceResult, ReviewCacheError> {
         validate_source_id(&source_id)?;
         validate_rules_version(rules_version)?;
+        validate_rules_version(sheet_version)?;
         if seen.len() > MAX_RECONCILE_SEEN {
             return Err(ReviewCacheError::TooLarge);
         }
@@ -491,29 +613,43 @@ impl ReviewCache {
 
         self.run_db("reconcile_source", move |open, _bounds, cancel| {
             let tx = open.connection.unchecked_transaction()?;
-            let mut existing: HashMap<String, (String, u32, u32, u32, StoredGameFacts)> = HashMap::new();
+            let mut existing: HashMap<String, ExistingSummary> = HashMap::new();
             {
                 let mut stmt = tx.prepare(
-                    "SELECT ContentId, State, RulesVersion, FailedAttempts, RowNumberHint, \
-                            UserRating, OpponentRating, Platform \
-                     FROM GameSummaries WHERE SourceId = ?1",
+                    "SELECT g.ContentId, g.State, g.RulesVersion, g.FailedAttempts, g.RowNumberHint, \
+                            g.UserRating, g.OpponentRating, g.Platform, \
+                            s.SheetVersion, s.SheetAttempts, s.Sheet IS NOT NULL \
+                     FROM GameSummaries g \
+                     LEFT JOIN GameSheets s ON s.SourceId = g.SourceId AND s.ContentId = g.ContentId \
+                     WHERE g.SourceId = ?1",
                 )?;
                 let rows = stmt.query_map(params![&source_id], |row| {
+                    let sheet = match row.get::<_, Option<u32>>(8)? {
+                        None => None,
+                        Some(version) => Some(StoredSheet {
+                            version,
+                            attempts: row.get(9)?,
+                            present: row.get(10)?,
+                        }),
+                    };
                     Ok((
                         row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, u32>(2)?,
-                        row.get::<_, u32>(3)?,
-                        row.get::<_, u32>(4)?,
-                        read_game_facts(row, 5)?,
+                        ExistingSummary {
+                            state: row.get(1)?,
+                            rules_version: row.get(2)?,
+                            failed_attempts: row.get(3)?,
+                            row_hint: row.get(4)?,
+                            facts: read_game_facts(row, 5)?,
+                            sheet,
+                        },
                     ))
                 })?;
                 for row in rows {
                     if cancel.is_cancelled() {
                         return Err(DbOpError::Cancelled);
                     }
-                    let (cid, state, rv, attempts, row_hint, facts) = row?;
-                    existing.insert(cid, (state, rv, attempts, row_hint, facts));
+                    let (cid, summary) = row?;
+                    existing.insert(cid, summary);
                 }
             }
 
@@ -536,8 +672,10 @@ impl ReviewCache {
                     seen_set.insert(content_id.as_str());
                     let (row_number, facts) = unique_seen[content_id];
                     match existing.get(content_id) {
-                        Some((state, stored_rv, attempts, stored_hint, stored_facts)) => {
-                            if *stored_hint != row_number || listing_complete || !facts.is_stored_as(*stored_facts)
+                        Some(stored) => {
+                            if stored.row_hint != row_number
+                                || listing_complete
+                                || !facts.is_stored_as(stored.facts)
                             {
                                 update_seen.execute(params![
                                     row_number,
@@ -549,15 +687,26 @@ impl ReviewCache {
                                     content_id
                                 ])?;
                             }
-                            if *stored_rv != rules_version {
+                            if stored.rules_version != rules_version {
                                 pending.push(PendingGame {
                                     content_id: content_id.clone(),
                                     prior_failed_attempts: 0,
                                 });
-                            } else if state == "failed" && *attempts < MAX_FAILED_ATTEMPTS {
+                            } else if stored.state == "failed"
+                                && stored.failed_attempts < MAX_FAILED_ATTEMPTS
+                            {
                                 pending.push(PendingGame {
                                     content_id: content_id.clone(),
-                                    prior_failed_attempts: *attempts,
+                                    prior_failed_attempts: stored.failed_attempts,
+                                });
+                            } else if stored.state == "reviewed"
+                                && sheet_is_pending(stored.sheet, sheet_version)
+                            {
+                                // A reviewed game without a current sheet goes through the pass
+                                // again; its stored analysis is found, so no engine runs (L2).
+                                pending.push(PendingGame {
+                                    content_id: content_id.clone(),
+                                    prior_failed_attempts: 0,
                                 });
                             }
                         }
@@ -749,6 +898,15 @@ impl ReviewCache {
             }
         }
         validate_game_ratings(input.user_rating, input.opponent_rating)?;
+        // A reviewed summary carries exactly one of a sheet or the mark; no other state carries
+        // either (step 4b L2).
+        match (input.state, &input.sheet) {
+            (GameSummaryState::Reviewed, Some(write)) => validate_sheet_write(write)?,
+            (GameSummaryState::Reviewed, None) | (_, Some(_)) => {
+                return Err(ReviewCacheError::InvalidInput)
+            }
+            (_, None) => {}
+        }
         let max_bytes = self.bounds.max_game_summary_bytes;
         if input.document.len() > max_bytes {
             return Err(ReviewCacheError::TooLarge);
@@ -797,6 +955,12 @@ impl ReviewCache {
                     input.platform.as_str(),
                 ],
             )?;
+            write_sheet_row(
+                &tx,
+                &input.source_id,
+                &input.content_id,
+                input.sheet.as_ref(),
+            )?;
 
             let count: i64 =
                 tx.query_row("SELECT COUNT(*) FROM GameSummaries", [], |row| row.get(0))?;
@@ -844,13 +1008,16 @@ impl ReviewCache {
         }
 
         self.run_db("report_invalid_document", move |open, _bounds, _cancel| {
+            // One transaction: the summary's delete and its sheet row's (the trigger) commit
+            // together or not at all.
+            let tx = open.connection.unchecked_transaction()?;
             let key_prefix = key.get(..12).unwrap_or(&key);
             match kind {
                 InvalidDocumentKind::Analysis => {
                     log::warn!(
                         "review cache: deleting invalid analysis document reported by renderer (key={key_prefix})"
                     );
-                    open.connection.execute(
+                    tx.execute(
                         "DELETE FROM Analyses WHERE AnalysisKey = ?1",
                         params![&key],
                     )?;
@@ -860,12 +1027,13 @@ impl ReviewCache {
                     log::warn!(
                         "review cache: deleting invalid game summary document reported by renderer (content_id={key_prefix})"
                     );
-                    open.connection.execute(
+                    tx.execute(
                         "DELETE FROM GameSummaries WHERE SourceId = ?1 AND ContentId = ?2",
                         params![sid, &key],
                     )?;
                 }
             }
+            tx.commit()?;
             Ok(())
         })
         .await
@@ -989,6 +1157,72 @@ impl ReviewCache {
     }
 }
 
+/// Writes the sheet row of the summary just written, in its transaction (step 4b L2): a sheet
+/// replaces the row; the mark makes it a failed row of that sheet version, one attempt more than
+/// before when it already was a failed row of the same version and 1 otherwise; no sheet (a
+/// summary of another state) removes the row.
+fn write_sheet_row(
+    tx: &Connection,
+    source_id: &str,
+    content_id: &str,
+    sheet: Option<&GameSheetWrite>,
+) -> Result<(), rusqlite::Error> {
+    let (sheet_version, attempts, fields) = match sheet {
+        None => {
+            tx.execute(
+                "DELETE FROM GameSheets WHERE SourceId = ?1 AND ContentId = ?2",
+                params![source_id, content_id],
+            )?;
+            return Ok(());
+        }
+        Some(GameSheetWrite::Sheet {
+            sheet_version,
+            sheet,
+        }) => (*sheet_version, 0, Some(sheet)),
+        Some(GameSheetWrite::Failed { sheet_version }) => {
+            let prior: Option<(u32, u32)> = {
+                let mut stmt = tx.prepare(
+                    "SELECT SheetVersion, SheetAttempts FROM GameSheets \
+                     WHERE SourceId = ?1 AND ContentId = ?2 AND Sheet IS NULL",
+                )?;
+                let mut rows = stmt.query(params![source_id, content_id])?;
+                match rows.next()? {
+                    Some(row) => Some((row.get(0)?, row.get(1)?)),
+                    None => None,
+                }
+            };
+            let attempts = match prior {
+                Some((version, attempts)) if version == *sheet_version => {
+                    attempts.saturating_add(1)
+                }
+                _ => 1,
+            };
+            (*sheet_version, attempts, None)
+        }
+    };
+    tx.execute(
+        "INSERT OR REPLACE INTO GameSheets ( \
+            SourceId, ContentId, SheetVersion, SheetAttempts, AnalysisKey, Players, \
+            OpponentLower, UserResult, OpeningLower, Eco, Line, Sheet \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            source_id,
+            content_id,
+            sheet_version,
+            attempts,
+            fields.map(|f| f.analysis_key.as_str()),
+            fields.map(|f| f.players.as_str()),
+            fields.map(|f| f.opponent.to_lowercase()),
+            fields.map(|f| f.user_result.as_str()),
+            fields.and_then(|f| f.opening.as_deref().map(str::to_lowercase)),
+            fields.and_then(|f| f.eco.as_deref()),
+            fields.map(|f| f.line.as_str()),
+            fields.map(|f| f.text.as_str()),
+        ],
+    )?;
+    Ok(())
+}
+
 #[derive(Debug)]
 enum DbOpError {
     Sqlite(rusqlite::Error),
@@ -1007,6 +1241,36 @@ impl From<DbOpError> for Error {
             DbOpError::Sqlite(err) => Error::Conflict(err.to_string()),
             DbOpError::Cancelled => Error::Cancellation,
         }
+    }
+}
+
+/// One stored summary as `reconcile_source` reads it, with its sheet row.
+struct ExistingSummary {
+    state: String,
+    rules_version: u32,
+    /// The summary's `FailedAttempts`.
+    failed_attempts: u32,
+    row_hint: u32,
+    facts: StoredGameFacts,
+    sheet: Option<StoredSheet>,
+}
+
+/// The sheet row of a summary: its version, its failed tries (`SheetAttempts`) and whether it
+/// holds a sheet.
+#[derive(Clone, Copy)]
+struct StoredSheet {
+    version: u32,
+    attempts: u32,
+    present: bool,
+}
+
+/// Whether a reviewed game of the current rules version needs its sheet (re)built (step 4b L2):
+/// no sheet row, a row of another sheet version, or a failed row with tries left.
+fn sheet_is_pending(sheet: Option<StoredSheet>, sheet_version: u32) -> bool {
+    match sheet {
+        None => true,
+        Some(sheet) if sheet.version != sheet_version => true,
+        Some(sheet) => !sheet.present && sheet.attempts < MAX_SHEET_ATTEMPTS,
     }
 }
 
@@ -1036,6 +1300,49 @@ fn validate_source_id(source_id: &str) -> Result<(), ReviewCacheError> {
 
 fn validate_rules_version(rules_version: u32) -> Result<(), ReviewCacheError> {
     if rules_version == 0 {
+        return Err(ReviewCacheError::InvalidInput);
+    }
+    Ok(())
+}
+
+/// An ECO code as a sheet stores it: one upper-case letter `A`..`E` and two digits.
+pub(crate) fn is_valid_eco(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 3
+        && (b'A'..=b'E').contains(&bytes[0])
+        && bytes[1].is_ascii_digit()
+        && bytes[2].is_ascii_digit()
+}
+
+/// Checks a sheet write against every bound of step 4b L1/L2; a refusal writes nothing.
+fn validate_sheet_write(write: &GameSheetWrite) -> Result<(), ReviewCacheError> {
+    // A sheet version is at least 1, like the rules version.
+    validate_rules_version(write.sheet_version())?;
+    let GameSheetWrite::Sheet { sheet, .. } = write else {
+        return Ok(());
+    };
+    let no_nul = |text: &str| !text.contains('\0');
+    if !is_valid_sha256_hex(&sheet.analysis_key)
+        || sheet.text.is_empty()
+        || sheet.text.len() > MAX_GAME_SHEET_BYTES
+        || sheet.line.trim().is_empty()
+        || sheet.line.len() > MAX_SHEET_LINE_BYTES
+        || sheet.players.len() > MAX_SHEET_PLAYERS_BYTES
+        || sheet.opponent.chars().count() > MAX_SHEET_OPPONENT_CHARS
+        || sheet.opening.as_deref().is_some_and(|name| {
+            name.trim().is_empty() || name.chars().count() > MAX_SHEET_OPENING_CHARS
+        })
+        || sheet.eco.as_deref().is_some_and(|eco| !is_valid_eco(eco))
+        || ![
+            sheet.text.as_str(),
+            sheet.line.as_str(),
+            sheet.players.as_str(),
+            sheet.opponent.as_str(),
+            sheet.opening.as_deref().unwrap_or(""),
+        ]
+        .into_iter()
+        .all(no_nul)
+    {
         return Err(ReviewCacheError::InvalidInput);
     }
     Ok(())
@@ -1382,6 +1689,7 @@ fn create_fresh_cache(dir: &AuthorizedDir) -> Result<OpenCache, String> {
          CREATE INDEX GameSummariesUpdatedAt ON GameSummaries(UpdatedAt, SourceId, ContentId); \
          CREATE INDEX GameSummariesReviewedOrder \
              ON GameSummaries(State, TimeClass, UserSide, DateKey DESC, GameTime DESC, SourceId, ContentId); \
+         {GAME_SHEETS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     );
@@ -1419,13 +1727,20 @@ fn read_next_seq(connection: &Connection) -> Result<i64, String> {
 pub(crate) async fn review_cache_reconcile_source(
     source_id: String,
     rules_version: u32,
+    sheet_version: u32,
     seen: Vec<SeenGameInput>,
     listing_complete: bool,
     state: tauri::State<'_, AppState>,
 ) -> Result<ReconcileSourceResult, ReviewCacheError> {
     state
         .review_cache
-        .reconcile_source(source_id, rules_version, seen, listing_complete)
+        .reconcile_source(
+            source_id,
+            rules_version,
+            sheet_version,
+            seen,
+            listing_complete,
+        )
         .await
 }
 
@@ -1514,6 +1829,29 @@ mod tests {
         format!("{n:064x}")
     }
 
+    const TEST_SHEET_VERSION: u32 = 1;
+
+    /// A valid sheet write of [`TEST_SHEET_VERSION`] whose analysis key is the content id.
+    fn sample_sheet_write(content_id: String) -> GameSheetWrite {
+        GameSheetWrite::Sheet {
+            sheet_version: TEST_SHEET_VERSION,
+            sheet: sample_sheet(content_id),
+        }
+    }
+
+    fn sample_sheet(analysis_key: String) -> GameSheetInput {
+        GameSheetInput {
+            analysis_key,
+            players: "Me – Müller".into(),
+            opponent: "Müller".into(),
+            user_result: SheetUserResult::Win,
+            opening: Some("Sicilian Defense: Najdorf Variation".into()),
+            eco: Some("B90".into()),
+            line: "2026-11-20 | White vs Müller | 1-0 | blitz | acc 90.0% | 1 mistake(s) | opening Sicilian Defense: Najdorf Variation (B90)".into(),
+            text: "Game: Me vs Müller\n1. e4 c5 *".into(),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn sample_summary(
         source_id: &str,
@@ -1527,6 +1865,7 @@ mod tests {
         row_number_hint: u32,
         failed_attempts: u32,
     ) -> PutGameSummaryInput {
+        let content_id_for_sheet = content_id.clone();
         PutGameSummaryInput {
             source_id: source_id.to_string(),
             content_id,
@@ -1542,6 +1881,8 @@ mod tests {
             user_rating: None,
             opponent_rating: None,
             platform: ReviewPlatform::Other,
+            sheet: (state == GameSummaryState::Reviewed)
+                .then(|| sample_sheet_write(content_id_for_sheet)),
         }
     }
 
@@ -1837,6 +2178,7 @@ mod tests {
             .reconcile_source(
                 "src".into(),
                 1,
+                TEST_SHEET_VERSION,
                 vec![
                     SeenGameInput {
                         content_id: s1.clone(),
@@ -1920,6 +2262,7 @@ mod tests {
             .reconcile_source(
                 "src".into(),
                 1,
+                TEST_SHEET_VERSION,
                 vec![SeenGameInput {
                     content_id: cid.clone(),
                     row_number: 1,
@@ -2035,6 +2378,7 @@ mod tests {
             .reconcile_source(
                 "s1".into(),
                 2,
+                TEST_SHEET_VERSION,
                 vec![
                     SeenGameInput {
                         content_id: unknown.clone(),
@@ -2117,11 +2461,11 @@ mod tests {
 
         // Incomplete listing does not bump unseen passes.
         cache
-            .reconcile_source("s1".into(), 2, vec![], false)
+            .reconcile_source("s1".into(), 2, TEST_SHEET_VERSION, vec![], false)
             .await
             .unwrap();
         cache
-            .reconcile_source("s1".into(), 2, vec![], false)
+            .reconcile_source("s1".into(), 2, TEST_SHEET_VERSION, vec![], false)
             .await
             .unwrap();
         let still_there = cache
@@ -2137,7 +2481,7 @@ mod tests {
 
         // One complete listing missing `reviewed` raises unseen to 1 (still kept).
         cache
-            .reconcile_source("s1".into(), 2, vec![], true)
+            .reconcile_source("s1".into(), 2, TEST_SHEET_VERSION, vec![], true)
             .await
             .unwrap();
         // Seeing it again resets unseen to 0.
@@ -2145,6 +2489,7 @@ mod tests {
             .reconcile_source(
                 "s1".into(),
                 2,
+                TEST_SHEET_VERSION,
                 vec![SeenGameInput {
                     content_id: reviewed.clone(),
                     row_number: 100,
@@ -2168,6 +2513,7 @@ mod tests {
             cache.reconcile_source(
                 "s1".into(),
                 2,
+                TEST_SHEET_VERSION,
                 vec![SeenGameInput {
                     content_id: reviewed.clone(),
                     row_number: 100,
@@ -2180,7 +2526,7 @@ mod tests {
         };
         // Missing once -> unseen = 1: kept for reuse, but neither shown nor counted.
         let missed = cache
-            .reconcile_source("s1".into(), 2, vec![], true)
+            .reconcile_source("s1".into(), 2, TEST_SHEET_VERSION, vec![], true)
             .await
             .unwrap();
         assert_eq!(missed.counts.reviewed, 0);
@@ -2194,7 +2540,7 @@ mod tests {
         // Missing two complete listings -> unseen = 2 -> deleted, so it is reviewed anew.
         for _ in 0..2 {
             cache
-                .reconcile_source("s1".into(), 2, vec![], true)
+                .reconcile_source("s1".into(), 2, TEST_SHEET_VERSION, vec![], true)
                 .await
                 .unwrap();
         }
@@ -2308,6 +2654,7 @@ mod tests {
             .reconcile_source(
                 "s".into(),
                 1,
+                TEST_SHEET_VERSION,
                 vec![SeenGameInput {
                     content_id: with_clocks.clone(),
                     row_number: 1,
@@ -2846,7 +3193,7 @@ mod tests {
             Err(ReviewCacheError::InvalidInput)
         );
         assert!(cache
-            .reconcile_source(exact_multibyte_db, 1, vec![], true)
+            .reconcile_source(exact_multibyte_db, 1, TEST_SHEET_VERSION, vec![], true)
             .await
             .is_ok());
     }
@@ -2942,6 +3289,13 @@ mod tests {
             .unwrap()
     }
 
+    fn sheet_count(db_path: &std::path::Path) -> i64 {
+        Connection::open(db_path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM GameSheets", [], |r| r.get(0))
+            .unwrap()
+    }
+
     fn summary_count(db_path: &std::path::Path) -> i64 {
         Connection::open(db_path)
             .unwrap()
@@ -2994,8 +3348,13 @@ mod tests {
             cache.get_analysis(hex_key('a'), 1).await.unwrap(),
             Some("{\"accuracy\":12.3}".into())
         );
-        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
         assert_eq!(summary_count(&db_path), 3);
+        assert_eq!(
+            sheet_count(&db_path),
+            0,
+            "the chain created GameSheets empty"
+        );
         for cid in [hex_key('1'), hex_key('2'), hex_key('3')] {
             assert_eq!(stored_facts(&db_path, &cid), (None, None, None));
         }
@@ -3013,12 +3372,14 @@ mod tests {
         assert_eq!(window.rows[0].document, "{\"doc\":0}");
         assert_eq!(window.rows[0].user_rating, None);
         assert_eq!(window.rows[0].platform, None);
-        // A reconcile at the current rules version right after the migration offers nothing for
-        // the reviewed and skipped rows (the failed row has used up its attempts).
+        // A reconcile at the current rules version right after the migration offers the reviewed
+        // row once more, for its sheet only (its analysis is stored, so no engine runs); nothing
+        // for the skipped row, and nothing for the failed row (it has used up its attempts).
         let rec = cache
             .reconcile_source(
                 "src".into(),
                 1,
+                TEST_SHEET_VERSION,
                 vec![
                     seen_with(
                         hex_key('1'),
@@ -3034,7 +3395,13 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(rec.pending.is_empty(), "{:?}", rec.pending);
+        assert_eq!(
+            rec.pending,
+            vec![PendingGame {
+                content_id: hex_key('1'),
+                prior_failed_attempts: 0
+            }]
+        );
         assert_eq!(rec.counts.reviewed, 1);
         // The next_seq continues after the stored rows.
         cache
@@ -3053,8 +3420,8 @@ mod tests {
         cache.shutdown().await;
         drop(cache);
 
-        // A second open is a plain open of a version-2 file: no step runs (the open at version 2
-        // succeeds directly), nothing is reset.
+        // A second open is a plain open of a current-version file: no step runs (the open at the
+        // current version succeeds directly), nothing is reset.
         let dir_handle = test_dir(dir.path());
         assert!(matches!(
             open_existing_cache(&dir_handle, &CancellationToken::new()),
@@ -3197,7 +3564,7 @@ mod tests {
             ExistingCacheOpen::Opened(_)
         ));
 
-        // The token set after the last commit and the check failing: cancelled, the version-2
+        // The token set after the last commit and the check failing: cancelled, the current-version
         // file stays, and the next operation opens it plainly with every row.
         let dir = tempfile::tempdir().unwrap();
         let db_path = write_v1_cache(dir.path());
@@ -3211,7 +3578,7 @@ mod tests {
             ),
             ExistingCacheOpen::Cancelled
         ));
-        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
         let cache = ReviewCache::for_test(
             AppDataDir::for_test(dir.path()),
             true,
@@ -3222,7 +3589,7 @@ mod tests {
             Some("{\"accuracy\":12.3}".into())
         );
         assert_eq!(summary_count(&db_path), 3);
-        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
     }
 
     #[tokio::test]
@@ -3239,9 +3606,9 @@ mod tests {
             true,
             CacheBounds::default(),
         );
-        // The reset removed the file (no handle kept it) and created a fresh version-2 cache.
+        // The reset removed the file (no handle kept it) and created a fresh current-version cache.
         assert_eq!(cache.get_analysis(hex_key('a'), 1).await.unwrap(), None);
-        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
         assert_eq!(summary_count(&db_path), 0);
         assert_eq!(cache.lock_inner().consecutive_failures, 0);
         assert!(!cache.lock_inner().closed);
@@ -3298,7 +3665,7 @@ mod tests {
             cache.get_analysis(hex_key('a'), 1).await.unwrap(),
             Some("{\"accuracy\":12.3}".into())
         );
-        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
         assert_eq!(summary_count(&db_path), 3);
     }
 
@@ -3343,7 +3710,7 @@ mod tests {
             cache.get_analysis(hex_key('a'), 1).await.unwrap(),
             Some("{\"accuracy\":12.3}".into())
         );
-        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
     }
 
     #[tokio::test]
@@ -3360,7 +3727,7 @@ mod tests {
             CacheBounds::default(),
         );
         assert_eq!(cache.get_analysis(hex_key('a'), 1).await.unwrap(), None);
-        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
         assert_eq!(summary_count(&db_path), 0);
     }
 
@@ -3415,6 +3782,7 @@ mod tests {
             .reconcile_source(
                 "src".into(),
                 1,
+                TEST_SHEET_VERSION,
                 vec![
                     seen_with(
                         hex_key('1'),
@@ -3449,6 +3817,7 @@ mod tests {
             .reconcile_source(
                 "src".into(),
                 1,
+                TEST_SHEET_VERSION,
                 vec![
                     seen_with(
                         hex_key('1'),
@@ -3471,6 +3840,7 @@ mod tests {
             .reconcile_source(
                 "src".into(),
                 1,
+                TEST_SHEET_VERSION,
                 vec![seen_with(
                     hex_key('1'),
                     1,
@@ -3496,6 +3866,7 @@ mod tests {
                         .reconcile_source(
                             "src".into(),
                             1,
+                            TEST_SHEET_VERSION,
                             vec![seen_with(
                                 hex_key('1'),
                                 1,
@@ -3515,6 +3886,7 @@ mod tests {
             .reconcile_source(
                 "src".into(),
                 1,
+                TEST_SHEET_VERSION,
                 vec![seen_with(
                     hex_key('1'),
                     1,
@@ -3676,6 +4048,7 @@ mod tests {
             .reconcile_source(
                 "src".into(),
                 1,
+                TEST_SHEET_VERSION,
                 vec![seen_with(
                     hex_key('1'),
                     1,
@@ -3716,5 +4089,469 @@ mod tests {
                 Some(platform)
             );
         }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Step 4b: the game sheets (schema version 3).
+    // ---------------------------------------------------------------------------------------
+
+    /// The sheet row of `(src, content_id)`: version, attempts, whether a sheet is held, and the
+    /// folded search fields.
+    type SheetRow = (u32, u32, bool, Option<String>, Option<String>);
+
+    fn sheet_row(db_path: &std::path::Path, content_id: &str) -> Option<SheetRow> {
+        let conn = Connection::open(db_path).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT SheetVersion, SheetAttempts, Sheet IS NOT NULL, OpponentLower, OpeningLower \
+                 FROM GameSheets WHERE ContentId = ?1",
+            )
+            .unwrap();
+        let mut rows = stmt.query(params![content_id]).unwrap();
+        rows.next().unwrap().map(|r| {
+            (
+                r.get(0).unwrap(),
+                r.get(1).unwrap(),
+                r.get(2).unwrap(),
+                r.get(3).unwrap(),
+                r.get(4).unwrap(),
+            )
+        })
+    }
+
+    fn fresh_cache(dir: &tempfile::TempDir) -> (Arc<ReviewCache>, std::path::PathBuf) {
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        (cache, dir.path().join("coach").join("reviews.db3"))
+    }
+
+    fn reviewed(content_id: String) -> PutGameSummaryInput {
+        sample_summary(
+            "src",
+            content_id,
+            GameSummaryState::Reviewed,
+            1,
+            Some("20261120"),
+            None,
+            Some(ReviewTimeClass::Blitz),
+            Some(ReviewUserSide::White),
+            1,
+            0,
+        )
+    }
+
+    fn with_mark(mut input: PutGameSummaryInput, sheet_version: u32) -> PutGameSummaryInput {
+        input.sheet = Some(GameSheetWrite::Failed { sheet_version });
+        input
+    }
+
+    /// Writes a version-2 cache (step 3c's schema): the version-1 fixture plus the three rating
+    /// columns, with ratings and a platform on the reviewed row.
+    fn write_v2_cache(app_data_root: &std::path::Path) -> std::path::PathBuf {
+        let db_path = write_v1_cache(app_data_root);
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(&format!(
+                "{V2_ADDITIONS_SQL} \
+                 UPDATE GameSummaries SET UserRating = 1850, OpponentRating = 1900, Platform = 'lichess' \
+                 WHERE ContentId = '{}'; \
+                 PRAGMA user_version = 2;",
+                hex_key('1')
+            ))
+            .unwrap();
+        db_path
+    }
+
+    #[test]
+    fn the_first_step_ends_at_version_2_and_the_last_at_the_schema_version() {
+        assert_eq!(CACHE_MIGRATION_STEPS[0].to_version, SCHEMA_VERSION_V2);
+        assert_eq!(CACHE_MIGRATION_STEPS[1].from_version, SCHEMA_VERSION_V2);
+        assert_eq!(
+            CACHE_MIGRATION_STEPS[1].from_required_tables,
+            CACHE_V2_REQUIRED_TABLES
+        );
+        assert!(!CACHE_V2_REQUIRED_TABLES.contains(&"GameSheets"));
+        assert!(CACHE_REQUIRED_TABLES.contains(&"GameSheets"));
+        assert_eq!(SCHEMA_VERSION, 3);
+    }
+
+    #[tokio::test]
+    async fn version_2_cache_migrates_to_3_keeping_rows_ratings_and_platform() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = write_v2_cache(dir.path());
+        let (cache, _) = fresh_cache(&dir);
+        assert_eq!(
+            cache.get_analysis(hex_key('a'), 1).await.unwrap(),
+            Some("{\"accuracy\":12.3}".into())
+        );
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(summary_count(&db_path), 3);
+        assert_eq!(sheet_count(&db_path), 0);
+        assert_eq!(
+            stored_facts(&db_path, &hex_key('1')),
+            (Some(1850), Some(1900), Some("lichess".into()))
+        );
+        let window = cache
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 1,
+                mode: ReviewedWindowMode::Count { count: 10 },
+                time_classes: vec![],
+                user_side: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(window.rows.len(), 1);
+        assert_eq!(window.rows[0].document, "{\"doc\":0}");
+        // The reviewed game is pending once for its sheet; its analysis is kept, so the pass
+        // builds the sheet without the engine.
+        let rec = cache
+            .reconcile_source(
+                "src".into(),
+                1,
+                TEST_SHEET_VERSION,
+                vec![seen_with(
+                    hex_key('1'),
+                    1,
+                    Some(1850),
+                    Some(1900),
+                    ReviewPlatform::Lichess,
+                )],
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(rec.pending.len(), 1);
+        assert_eq!(rec.pending[0].prior_failed_attempts, 0);
+    }
+
+    #[tokio::test]
+    async fn a_failing_step_2_to_3_rolls_back_and_resets_with_side_files_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = write_v2_cache(dir.path());
+        // A version-2 file that already holds a GameSheets table: the step's CREATE fails.
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch("CREATE TABLE GameSheets (Id INTEGER PRIMARY KEY);")
+            .unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::write(coach_dir.join("reviews.db3-journal"), b"stale-journal").unwrap();
+        // The step alone rolls back: the file stays at version 2 with its rows.
+        assert!(matches!(
+            migrate_cache_from(
+                &test_dir(dir.path()),
+                2,
+                CACHE_MIGRATION_STEPS,
+                &CancellationToken::new(),
+                None
+            ),
+            ExistingCacheOpen::Failed(_)
+        ));
+        assert_eq!(user_version(&db_path), 2);
+        assert_eq!(summary_count(&db_path), 3);
+        // Through the cache's open the failed migration is reset like any unopenable file.
+        let (cache, _) = fresh_cache(&dir);
+        assert_eq!(cache.get_analysis(hex_key('a'), 1).await.unwrap(), None);
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(summary_count(&db_path), 0);
+        assert_eq!(sheet_count(&db_path), 0);
+        assert!(!coach_dir.join("reviews.db3-journal").exists());
+    }
+
+    #[tokio::test]
+    async fn a_sheet_is_written_with_its_summary_and_rolled_back_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        cache
+            .put_game_summary(reviewed(hex_key('1')))
+            .await
+            .unwrap();
+        assert_eq!(
+            sheet_row(&db_path, &hex_key('1')),
+            Some((
+                TEST_SHEET_VERSION,
+                0,
+                true,
+                Some("müller".into()),
+                Some("sicilian defense: najdorf variation".into())
+            ))
+        );
+        // A failing sheet write rolls the summary back with it.
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER FailSheet BEFORE INSERT ON GameSheets BEGIN SELECT RAISE(ABORT, 'no'); END;",
+            )
+            .unwrap();
+        let err = cache
+            .put_game_summary(reviewed(hex_key('2')))
+            .await
+            .unwrap_err();
+        assert_eq!(err, ReviewCacheError::Storage);
+        assert_eq!(summary_count(&db_path), 1);
+        assert_eq!(sheet_row(&db_path, &hex_key('2')), None);
+    }
+
+    #[tokio::test]
+    async fn every_summary_delete_path_deletes_its_sheet_row() {
+        // A pruned source.
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        cache
+            .put_game_summary(reviewed(hex_key('1')))
+            .await
+            .unwrap();
+        cache.prune_sources(vec!["other".into()], 1).await.unwrap();
+        assert_eq!((summary_count(&db_path), sheet_count(&db_path)), (0, 0));
+
+        // A game gone for two complete listings.
+        cache
+            .put_game_summary(reviewed(hex_key('1')))
+            .await
+            .unwrap();
+        for _ in 0..UNSEEN_PASSES_FOR_DELETION {
+            cache
+                .reconcile_source("src".into(), 1, TEST_SHEET_VERSION, vec![], true)
+                .await
+                .unwrap();
+        }
+        assert_eq!((summary_count(&db_path), sheet_count(&db_path)), (0, 0));
+
+        // An invalid document reported by the renderer.
+        cache
+            .put_game_summary(reviewed(hex_key('1')))
+            .await
+            .unwrap();
+        cache
+            .report_invalid_document(
+                InvalidDocumentKind::GameSummary,
+                hex_key('1'),
+                Some("src".into()),
+            )
+            .await
+            .unwrap();
+        assert_eq!((summary_count(&db_path), sheet_count(&db_path)), (0, 0));
+
+        // Eviction at the bound.
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds {
+                max_game_summaries: 2,
+                ..CacheBounds::default()
+            },
+        );
+        let db_path = dir.path().join("coach").join("reviews.db3");
+        for ch in ['1', '2', '3'] {
+            cache.put_game_summary(reviewed(hex_key(ch))).await.unwrap();
+        }
+        assert_eq!((summary_count(&db_path), sheet_count(&db_path)), (2, 2));
+        assert_eq!(
+            sheet_row(&db_path, &hex_key('1')),
+            None,
+            "the oldest went with its summary"
+        );
+    }
+
+    #[tokio::test]
+    async fn another_state_or_the_mark_leaves_no_sheet_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        let mut failed = reviewed(hex_key('1'));
+        failed.state = GameSummaryState::Failed;
+        failed.failed_attempts = 1;
+        failed.sheet = None;
+        let mut skipped = reviewed(hex_key('1'));
+        skipped.state = GameSummaryState::Skipped;
+        skipped.sheet = None;
+        for other in [failed, skipped] {
+            cache
+                .put_game_summary(reviewed(hex_key('1')))
+                .await
+                .unwrap();
+            assert!(sheet_row(&db_path, &hex_key('1')).is_some_and(|row| row.2));
+            cache.put_game_summary(other).await.unwrap();
+            assert_eq!(sheet_row(&db_path, &hex_key('1')), None);
+        }
+        cache
+            .put_game_summary(reviewed(hex_key('1')))
+            .await
+            .unwrap();
+        cache
+            .put_game_summary(with_mark(reviewed(hex_key('1')), TEST_SHEET_VERSION))
+            .await
+            .unwrap();
+        assert_eq!(
+            sheet_row(&db_path, &hex_key('1')),
+            Some((TEST_SHEET_VERSION, 1, false, None, None))
+        );
+    }
+
+    #[tokio::test]
+    async fn sheets_and_marks_out_of_bounds_or_out_of_place_are_refused_with_nothing_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        let with_sheet = |edit: &dyn Fn(&mut GameSheetInput)| {
+            let mut input = reviewed(hex_key('1'));
+            let mut sheet = sample_sheet(hex_key('1'));
+            edit(&mut sheet);
+            input.sheet = Some(GameSheetWrite::Sheet {
+                sheet_version: TEST_SHEET_VERSION,
+                sheet,
+            });
+            input
+        };
+        let mut refused = vec![
+            with_sheet(&|s| s.text = "x".repeat(MAX_GAME_SHEET_BYTES + 1)),
+            with_sheet(&|s| s.text = String::new()),
+            with_sheet(&|s| s.line = "x".repeat(MAX_SHEET_LINE_BYTES + 1)),
+            with_sheet(&|s| s.line = " ".into()),
+            with_sheet(&|s| s.players = "x".repeat(MAX_SHEET_PLAYERS_BYTES + 1)),
+            with_sheet(&|s| s.opponent = "x".repeat(MAX_SHEET_OPPONENT_CHARS + 1)),
+            with_sheet(&|s| s.opening = Some("x".repeat(MAX_SHEET_OPENING_CHARS + 1))),
+            with_sheet(&|s| s.opening = Some(" ".into())),
+            with_sheet(&|s| s.eco = Some("b90".into())),
+            with_sheet(&|s| s.eco = Some("F00".into())),
+            with_sheet(&|s| s.analysis_key = "abc".into()),
+            with_sheet(&|s| s.text = "a\0b".into()),
+            with_mark(reviewed(hex_key('1')), 0),
+        ];
+        // A reviewed summary with neither a sheet nor the mark.
+        let mut neither = reviewed(hex_key('1'));
+        neither.sheet = None;
+        refused.push(neither);
+        // A sheet or the mark with a summary that is not reviewed.
+        let mut skipped_with_sheet = reviewed(hex_key('1'));
+        skipped_with_sheet.state = GameSummaryState::Skipped;
+        refused.push(skipped_with_sheet);
+        let mut failed_with_mark = with_mark(reviewed(hex_key('1')), TEST_SHEET_VERSION);
+        failed_with_mark.state = GameSummaryState::Failed;
+        failed_with_mark.failed_attempts = 1;
+        refused.push(failed_with_mark);
+        for input in refused {
+            assert_eq!(
+                cache.put_game_summary(input).await.unwrap_err(),
+                ReviewCacheError::InvalidInput
+            );
+        }
+        // Every bound itself is accepted.
+        cache
+            .put_game_summary(with_sheet(&|s| {
+                s.text = "x".repeat(MAX_GAME_SHEET_BYTES);
+                s.line = "x".repeat(MAX_SHEET_LINE_BYTES);
+                s.players = "x".repeat(MAX_SHEET_PLAYERS_BYTES);
+                s.opponent = "ü".repeat(MAX_SHEET_OPPONENT_CHARS);
+                s.opening = Some("ü".repeat(MAX_SHEET_OPENING_CHARS));
+                s.eco = None;
+            }))
+            .await
+            .unwrap();
+        assert_eq!((summary_count(&db_path), sheet_count(&db_path)), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn the_mark_counts_attempts_per_sheet_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        for expected in 1..=3 {
+            cache
+                .put_game_summary(with_mark(reviewed(hex_key('1')), 1))
+                .await
+                .unwrap();
+            assert_eq!(
+                sheet_row(&db_path, &hex_key('1')),
+                Some((1, expected, false, None, None))
+            );
+        }
+        cache
+            .put_game_summary(with_mark(reviewed(hex_key('1')), 2))
+            .await
+            .unwrap();
+        assert_eq!(
+            sheet_row(&db_path, &hex_key('1')),
+            Some((2, 1, false, None, None))
+        );
+        // A sheet in between starts the count again.
+        cache
+            .put_game_summary(reviewed(hex_key('1')))
+            .await
+            .unwrap();
+        cache
+            .put_game_summary(with_mark(reviewed(hex_key('1')), TEST_SHEET_VERSION))
+            .await
+            .unwrap();
+        assert_eq!(sheet_row(&db_path, &hex_key('1')).map(|row| row.1), Some(1));
+    }
+
+    #[tokio::test]
+    async fn reconcile_answers_reviewed_games_without_a_current_sheet_as_pending() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        // '1' current sheet, '2' no sheet row, '3' a sheet of version 2, '4' a failed row below
+        // the bound, '5' a failed row at the bound.
+        for ch in ['1', '2', '3', '4', '5'] {
+            cache.put_game_summary(reviewed(hex_key(ch))).await.unwrap();
+        }
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "DELETE FROM GameSheets WHERE ContentId = ?1",
+            params![hex_key('2')],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE GameSheets SET SheetVersion = 2 WHERE ContentId = ?1",
+            params![hex_key('3')],
+        )
+        .unwrap();
+        drop(conn);
+        cache
+            .put_game_summary(with_mark(reviewed(hex_key('4')), TEST_SHEET_VERSION))
+            .await
+            .unwrap();
+        for _ in 0..MAX_SHEET_ATTEMPTS {
+            cache
+                .put_game_summary(with_mark(reviewed(hex_key('5')), TEST_SHEET_VERSION))
+                .await
+                .unwrap();
+        }
+        let seen: Vec<SeenGameInput> = ['1', '2', '3', '4', '5']
+            .into_iter()
+            .map(|ch| seen_with(hex_key(ch), 1, None, None, ReviewPlatform::Other))
+            .collect();
+        let pending = |rec: ReconcileSourceResult| {
+            let mut ids: Vec<String> = rec.pending.into_iter().map(|p| p.content_id).collect();
+            ids.sort();
+            ids
+        };
+        let rec = cache
+            .reconcile_source("src".into(), 1, TEST_SHEET_VERSION, seen.clone(), false)
+            .await
+            .unwrap();
+        assert!(rec.pending.iter().all(|p| p.prior_failed_attempts == 0));
+        assert_eq!(pending(rec), vec![hex_key('2'), hex_key('3'), hex_key('4')]);
+        // A new sheet version (2) makes every row of another version pending again, the one at
+        // the bound included; '3' already holds a sheet of version 2.
+        let rec = cache
+            .reconcile_source("src".into(), 1, TEST_SHEET_VERSION + 1, seen, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            pending(rec),
+            ['1', '2', '4', '5']
+                .into_iter()
+                .map(hex_key)
+                .collect::<Vec<_>>()
+        );
+        // A sheet version of 0 is refused.
+        assert_eq!(
+            cache
+                .reconcile_source("src".into(), 1, 0, vec![], false)
+                .await
+                .unwrap_err(),
+            ReviewCacheError::InvalidInput
+        );
     }
 }

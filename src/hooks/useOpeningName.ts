@@ -1,11 +1,8 @@
 import { useEffect, useState } from "react";
 import { normalizeError, warnSafely } from "@/platform/errors";
-import { getOpening, openingLineFens } from "@/utils/chess";
+import { getOpening, isNoOpeningFound, openingLineFens } from "@/utils/chess";
 import { LruCache } from "@/utils/lruCache";
 import type { TreeNode } from "@/utils/treeReducer";
-
-// Display of `Error::NoOpeningFound` in src-tauri/src/error.rs.
-const NO_OPENING_FOUND = "No opening found";
 
 /** Lines whose opening name is remembered app-wide; the least recently used one is dropped first. */
 export const OPENING_NAME_CACHE_CAPACITY = 256;
@@ -60,8 +57,7 @@ export function useOpeningName(root: TreeNode, position: number[]): string {
                 if (!cancelled) setLastLookup({ key, name: normalized });
             },
             (error: unknown) => {
-                const message = normalizeError(error).message;
-                if (message === NO_OPENING_FOUND) {
+                if (isNoOpeningFound(error)) {
                     // A line without an opening is a result, remembered like a name.
                     openingNameCache.set(key, "");
                     if (!cancelled) setLastLookup({ key, name: "" });
@@ -70,7 +66,7 @@ export function useOpeningName(root: TreeNode, position: number[]): string {
                 if (cancelled) return;
                 // Not cached, so the next mount retries; this mount stops showing a prefix's name.
                 setLastLookup({ key, name: "" });
-                warnSafely(message);
+                warnSafely(normalizeError(error).message);
             },
         );
         return () => {

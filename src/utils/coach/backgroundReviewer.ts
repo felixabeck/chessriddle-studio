@@ -5,6 +5,7 @@ import type {
     EngineOption,
     GameAnalysis,
     GameListQuery,
+    GameSheetWrite,
     NormalizedGame,
     PutGameSummaryInput,
     QueryResponse,
@@ -51,14 +52,14 @@ import {
     type RepertoireSnapshot,
 } from "@/state/repertoireIndex";
 import { pickReportEngine, type ReportGoMode, type ReportSettings } from "@/state/reportSettings";
-import { getMainLine, parsePGN } from "@/utils/chess";
+import { getMainLine, isNoOpeningFound, openingLineFens, parsePGN } from "@/utils/chess";
 import {
     type Engine,
     type EngineSettings,
     type LocalEngine,
     withWinDrawLoss,
 } from "@/utils/engines";
-import { deriveReport, REVIEW_RULES_VERSION } from "@/utils/gameReview";
+import { type DerivedReport, deriveReport, REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import type { Session } from "@/utils/session";
 import { type TreeState, treeIteratorMainLine } from "@/utils/treeReducer";
@@ -85,6 +86,8 @@ import {
     MIN_REVIEW_MAINLINE_PLIES,
     parseUsableStoredAnalysis,
 } from "./reviewDocuments";
+import { buildGameSheet, GAME_SHEET_VERSION, type SheetAnalysisSource } from "./gameSheet";
+import { shortGameId } from "./gamesDigest";
 import { reviewGameFacts } from "./reviewGameFacts";
 
 export const BACKGROUND_REVIEW_TAB = "background-review";
@@ -143,6 +146,7 @@ export interface BackgroundReviewerNative {
     reconcileSource(
         sourceId: string,
         rulesVersion: number,
+        sheetVersion: number,
         seen: SeenGameInput[],
         listingComplete: boolean,
     ): Promise<ReconcileSourceResult>;
@@ -156,6 +160,11 @@ export interface BackgroundReviewerNative {
         sourceId: string | null,
     ): Promise<void>;
     readRepertoireSnapshot(): Promise<RepertoireSnapshot | null>;
+    /**
+     * The name of the deepest named position of a line (`get_opening_from_fens`), or `null` when
+     * no position is named (`NoOpeningFound`, the normal answer for an unusual opening).
+     */
+    getOpeningName(fens: string[]): Promise<string | null>;
     subscribeDatabaseWrites(listener: () => void): () => void;
     parsePgn(
         pgn: string,
@@ -301,6 +310,22 @@ function failureCodeOf(error: unknown): string {
     const normalized = normalizeError(error);
     return normalized.backendCategory ?? normalized.category;
 }
+
+/**
+ * One line when a game's sheet cannot be built (step 4b L3): the game's identifier, the failure
+ * code and the error's kind (such as `GameSheetTooLargeError`); never the game's text or names.
+ */
+function logSheetBuildFailure(contentId: string, error: unknown): void {
+    const kind = error instanceof Error ? `, ${error.name}` : "";
+    warnSafely(
+        `background reviewer: game sheet could not be built for ${shortGameId(contentId)} (${failureCodeOf(error)}${kind})`,
+    );
+}
+
+type OpeningLookup =
+    | { status: "ok"; name: string | null }
+    | { status: "failed"; error: unknown }
+    | { status: "cancelled" };
 
 function logDocumentBuildFailure(kind: "skipped" | "analysis" | "reviewed", error: unknown): void {
     const code = failureCodeOf(error);
@@ -965,6 +990,7 @@ export class BackgroundReviewer {
                 reconcile = await this.native.reconcileSource(
                     source.sourceId,
                     REVIEW_RULES_VERSION,
+                    GAME_SHEET_VERSION,
                     listing.ownGames.map((g) => ({
                         contentId: g.contentId,
                         rowNumber: g.rowNumber,
@@ -1243,6 +1269,22 @@ export class BackgroundReviewer {
         );
     }
 
+    /**
+     * The opening's name for the main line of `root`. `getOpeningName` already answers a line
+     * without a named position (`NoOpeningFound`) as `null`; any other rejection is a failure.
+     */
+    private async lookUpOpening(root: TreeState["root"], plyCount: number): Promise<OpeningLookup> {
+        try {
+            const name = await this.native.getOpeningName(
+                openingLineFens(root, new Array<number>(plyCount).fill(0)),
+            );
+            return { status: "ok", name };
+        } catch (error) {
+            if (isCancelledError(error)) return { status: "cancelled" };
+            return { status: "failed", error };
+        }
+    }
+
     private async processOneGame(
         source: ResolvedReviewSource,
         item: ListedOwnGame,
@@ -1351,7 +1393,8 @@ export class BackgroundReviewer {
         const analysisKey = await computeAnalysisKeyFromRoot(parsed.root);
         if (!this.isTokenCurrent(token)) return { status: "stop" };
 
-        let derived = null;
+        // The analysis the review is built from, and where it came from (the sheet names it).
+        let stored: { derived: DerivedReport; source: SheetAnalysisSource } | null = null;
         let usedEngine = false;
         try {
             const cachedRaw = await this.native.getAnalysis(analysisKey, REVIEW_RULES_VERSION);
@@ -1363,7 +1406,14 @@ export class BackgroundReviewer {
                     REVIEW_RULES_VERSION,
                 );
                 if (parsedDoc) {
-                    derived = parsedDoc.derived;
+                    stored = {
+                        derived: parsedDoc.derived,
+                        source: {
+                            engine: parsedDoc.engine,
+                            goMode: parsedDoc.goMode,
+                            analyzedAt: parsedDoc.analyzedAt,
+                        },
+                    };
                 } else {
                     await this.native.reportInvalid("analysis", analysisKey, null);
                     if (!this.isTokenCurrent(token)) return { status: "stop" };
@@ -1381,7 +1431,7 @@ export class BackgroundReviewer {
         }
 
         // 5. Run engine analysis when no valid cached analysis exists.
-        if (derived === null) {
+        if (stored === null) {
             let operationId: string;
             try {
                 operationId = await this.native.prepareAnalysis(BACKGROUND_REVIEW_TAB, { signal });
@@ -1438,15 +1488,15 @@ export class BackgroundReviewer {
                 }
 
                 this.consecutiveEngineFailures += 1;
-                const stored = await this.storeFailedSummary(
+                const failedWrite = await this.storeFailedSummary(
                     source,
                     item,
                     failureCodeOf(error),
                     priorFailedAttempts + 1,
                     token,
                 );
-                if (stored === "stop") return { status: "stop" };
-                if (stored === "retryLater") return { status: "retryLater" };
+                if (failedWrite === "stop") return { status: "stop" };
+                if (failedWrite === "retryLater") return { status: "retryLater" };
 
                 if (this.consecutiveEngineFailures >= MAX_CONSECUTIVE_ENGINE_FAILURES) {
                     this.markEngineFailed();
@@ -1463,15 +1513,19 @@ export class BackgroundReviewer {
             }
 
             this.consecutiveEngineFailures = 0;
-            derived = deriveReport(analysisResult.positions, mainlineNodes);
-
+            const derived = deriveReport(analysisResult.positions, mainlineNodes);
+            const analysisSource: SheetAnalysisSource = {
+                engine: engine.name,
+                goMode: BACKGROUND_ANALYSIS_GO_MODE,
+                analyzedAt: this.timers.now().getTime(),
+            };
             let analysisJson: string;
             try {
                 const analysisDoc = buildStoredAnalysisDocument({
                     derived,
-                    engine: engine.name,
-                    goMode: BACKGROUND_ANALYSIS_GO_MODE,
-                    analyzedAt: this.timers.now().getTime(),
+                    engine: analysisSource.engine,
+                    goMode: analysisSource.goMode,
+                    analyzedAt: analysisSource.analyzedAt,
                     rulesVersion: REVIEW_RULES_VERSION,
                 });
                 analysisJson = JSON.stringify(analysisDoc);
@@ -1500,19 +1554,22 @@ export class BackgroundReviewer {
                     token,
                 );
             }
+            stored = { derived, source: analysisSource };
         }
+        const { derived, source: analysisSource } = stored;
 
         // 6. Compute and store reviewed game summary on the driver's private parsed copy.
         let summaryDoc: ReturnType<typeof buildReviewedGameSummary>;
+        const timeControls = {
+            time_control: loaded.time_control ?? parsed.headers.time_control,
+            white_time_control: parsed.headers.white_time_control,
+            black_time_control: parsed.headers.black_time_control,
+        };
         try {
             summaryDoc = buildReviewedGameSummary({
                 game: loaded,
                 root: parsed.root,
-                headers: {
-                    time_control: loaded.time_control ?? parsed.headers.time_control,
-                    white_time_control: parsed.headers.white_time_control,
-                    black_time_control: parsed.headers.black_time_control,
-                },
+                headers: timeControls,
                 userSide: item.userSide,
                 analysisKey,
                 derived,
@@ -1531,21 +1588,71 @@ export class BackgroundReviewer {
             );
         }
 
+        // 7. The game sheet (step 4b): built from the same game, tree and analysis; a sheet that
+        // cannot be built does not fail the game, the summary carries the mark instead.
+        const facts = reviewGameFacts(loaded, item.userSide);
+        const opening = await this.lookUpOpening(parsed.root, plyCount);
+        if (!this.isTokenCurrent(token)) return { status: "stop" };
+        if (opening.status === "cancelled") return { status: "retryLater" };
+        let sheet: GameSheetWrite = { kind: "failed", sheetVersion: GAME_SHEET_VERSION };
+        if (opening.status === "failed") {
+            logSheetBuildFailure(item.contentId, opening.error);
+        } else {
+            try {
+                sheet = {
+                    kind: "sheet",
+                    sheetVersion: GAME_SHEET_VERSION,
+                    sheet: buildGameSheet({
+                        game: loaded,
+                        root: parsed.root,
+                        timeControls,
+                        userSide: item.userSide,
+                        summary: summaryDoc,
+                        facts,
+                        derived,
+                        analysis: analysisSource,
+                        analysisKey,
+                        repertoireSnapshot,
+                        openingName: opening.name,
+                    }),
+                };
+            } catch (error) {
+                logSheetBuildFailure(item.contentId, error);
+            }
+        }
+
+        const summaryInput: PutGameSummaryInput = {
+            sourceId: source.sourceId,
+            contentId: item.contentId,
+            state: "reviewed",
+            rulesVersion: REVIEW_RULES_VERSION,
+            dateKey: summaryDoc.dateKey,
+            gameTime: summaryDoc.time,
+            timeClass: summaryDoc.timeClass,
+            userSide: summaryDoc.userSide,
+            rowNumberHint: item.rowNumber,
+            failedAttempts: 0,
+            document: JSON.stringify(summaryDoc),
+            ...facts,
+            sheet,
+        };
         try {
-            const counts = await this.native.putGameSummary({
-                sourceId: source.sourceId,
-                contentId: item.contentId,
-                state: "reviewed",
-                rulesVersion: REVIEW_RULES_VERSION,
-                dateKey: summaryDoc.dateKey,
-                gameTime: summaryDoc.time,
-                timeClass: summaryDoc.timeClass,
-                userSide: summaryDoc.userSide,
-                rowNumberHint: item.rowNumber,
-                failedAttempts: 0,
-                document: JSON.stringify(summaryDoc),
-                ...reviewGameFacts(loaded, item.userSide),
-            });
+            let counts: ReviewCacheCounts;
+            try {
+                counts = await this.native.putGameSummary(summaryInput);
+            } catch (error) {
+                // The native side refuses a sheet out of its bounds as invalid input of the sheet
+                // only: the summary is written again with the mark.
+                if (sheet.kind !== "sheet" || reviewCacheErrorCode(error) !== "invalidInput") {
+                    throw error;
+                }
+                logSheetBuildFailure(item.contentId, error);
+                if (!this.isTokenCurrent(token)) return { status: "stop" };
+                counts = await this.native.putGameSummary({
+                    ...summaryInput,
+                    sheet: { kind: "failed", sheetVersion: GAME_SHEET_VERSION },
+                });
+            }
             if (!this.isTokenCurrent(token)) return { status: "stop" };
             this.updateState({ reviewedCount: counts.reviewed, failedCount: counts.failed }, token);
             return { status: "done", usedEngine };
@@ -1610,8 +1717,14 @@ export function createProductionBackgroundReviewerNative(
         cancelAnalysis: async (id) => {
             await tauri.cancelAnalysis(id);
         },
-        reconcileSource: (sourceId, rulesVersion, seen, listingComplete) =>
-            tauri.reviewCacheReconcileSource(sourceId, rulesVersion, seen, listingComplete),
+        reconcileSource: (sourceId, rulesVersion, sheetVersion, seen, listingComplete) =>
+            tauri.reviewCacheReconcileSource(
+                sourceId,
+                rulesVersion,
+                sheetVersion,
+                seen,
+                listingComplete,
+            ),
         pruneSources: (activeSourceIds, rulesVersion) =>
             tauri.reviewCachePruneSources(activeSourceIds, rulesVersion),
         getAnalysis: (analysisKey, rulesVersion) =>
@@ -1631,6 +1744,14 @@ export function createProductionBackgroundReviewerNative(
         },
         subscribeDatabaseWrites,
         parsePgn: (pgn, initialFen, options) => parsePGN(pgn, initialFen, options),
+        getOpeningName: async (fens) => {
+            try {
+                return await tauri.getOpeningFromFens(fens);
+            } catch (error) {
+                if (isNoOpeningFound(error)) return null;
+                throw error;
+            }
+        },
     };
 }
 

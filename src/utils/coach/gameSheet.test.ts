@@ -1,0 +1,404 @@
+import type { Color } from "chessops";
+import { INITIAL_FEN, makeFen } from "chessops/fen";
+import { parseSan } from "chessops/san";
+import { describe, expect, test, vi } from "vitest";
+import type { NormalizedGame } from "@/bindings";
+import type {
+    IndexedRepertoireChapter,
+    IndexedRepertoireFile,
+    RepertoireChapterNode,
+    RepertoireSnapshot,
+} from "@/state/repertoireIndex";
+import { createTreeStore } from "@/state/store/tree";
+import { ANNOTATION_INFO } from "@/utils/annotation";
+import { getMainLine, reportRootFingerprint } from "@/utils/chess";
+import { positionFromFen } from "@/utils/chessops";
+import { coachGameContext } from "@/utils/coachContext";
+import type { DerivedReport } from "@/utils/gameReview";
+import { createNode, defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
+import {
+    buildGameSheet,
+    GAME_SHEET_VERSION,
+    GameSheetTooLargeError,
+    type GameSheetSource,
+    MAX_GAME_SHEET_BYTES,
+    MAX_SHEET_GAME_TEXT_BYTES,
+    MAX_SHEET_HEAD_BYTES,
+    MAX_SHEET_LINE_BYTES,
+    MAX_SHEET_OPENING_CHARS,
+    MAX_SHEET_PACKET_BYTES,
+    MAX_SHEET_PLAYERS_BYTES,
+    sheetEco,
+    sheetOpeningName,
+    sheetUserResult,
+} from "./gameSheet";
+import { formatDigestGameLine, GAME_LINE_MARKER } from "./gamesDigest";
+import {
+    buildReviewedGameSummary,
+    cloneMainlineWithDerivedReport,
+    type ReviewedGameSummaryDocument,
+} from "./reviewDocuments";
+import { reviewPacketFromGame } from "./reviewPacket";
+
+/** The next text `coachGameContext` answers instead of its own (once), for the bound's edges. */
+const contextMock = vi.hoisted(() => ({ next: null as string | null }));
+
+vi.mock("@/utils/coachContext", async (importOriginal) => {
+    const original = await importOriginal<typeof import("@/utils/coachContext")>();
+    return {
+        ...original,
+        coachGameContext: (...args: Parameters<typeof original.coachGameContext>) => {
+            const next = contextMock.next;
+            contextMock.next = null;
+            return next ?? original.coachGameContext(...args);
+        },
+    };
+});
+
+const MAIN = ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6", "Be2", "e5"];
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+/** A main line of `sans`; the player's comment and `?!` on 5. Be2 and a side line 6. Bg5 on move 6. */
+function buildTree(sans: readonly string[], options: { annotate?: boolean } = {}): TreeNode {
+    const tree = defaultTree(INITIAL_FEN);
+    const [pos] = positionFromFen(INITIAL_FEN);
+    if (!pos) throw new Error("start position");
+    let current = tree.root;
+    sans.forEach((san) => {
+        const move = parseSan(pos, san)!;
+        pos.play(move);
+        const child = createNode({
+            fen: makeFen(pos.toSetup()),
+            move,
+            san,
+            halfMoves: current.halfMoves + 1,
+        });
+        current.children.push(child);
+        current = child;
+    });
+    if (options.annotate) {
+        // 6. Be2 (ply 11): the player's own comment and mark, and a side line 6. Bg5 instead.
+        let node = tree.root;
+        for (let i = 0; i < 10; i++) node = node.children[0];
+        const [side] = positionFromFen(node.fen);
+        const bg5 = parseSan(side!, "Bg5")!;
+        side!.play(bg5);
+        node.children.push(
+            createNode({ fen: makeFen(side!.toSetup()), move: bg5, san: "Bg5", halfMoves: 11 }),
+        );
+        const be2 = node.children[0];
+        be2.comment = "MY-OWN-THOUGHT: too slow here";
+        be2.nags = [ANNOTATION_INFO["?!"].nag];
+    }
+    return tree.root;
+}
+
+/** A white repertoire file with one chapter holding `lines`, as the repertoire index reads it. */
+function snapshotOf(lines: string[][]): RepertoireSnapshot {
+    const store = createTreeStore(undefined, undefined);
+    for (const moves of lines) {
+        store.getState().goToStart();
+        store.getState().makeMoves({ payload: moves });
+    }
+    const nodes: RepertoireChapterNode[] = [];
+    const visit = (node: TreeNode, parent: number, path: number[]) => {
+        const index = nodes.length;
+        nodes.push({
+            boardState: getBoardState(node.fen),
+            parent,
+            san: node.san,
+            path,
+            halfMoves: node.halfMoves,
+            hasContinuation: node.children.length > 0,
+        });
+        node.children.forEach((child, i) => visit(child, index, [...path, i]));
+    };
+    visit(store.getState().root, -1, []);
+    const chapter: IndexedRepertoireChapter = {
+        chapter: 0,
+        headers: { orientation: "white", start: undefined, white: "", black: "", event: "" },
+        nodes,
+    };
+    const file: IndexedRepertoireFile = {
+        workspaceKey: "ws-1",
+        file: {
+            type: "file",
+            name: "Sicilian.pgn",
+            numGames: 1,
+            lastModified: 0,
+            handle: { id: { id: "ws-1" }, kind: "fileWorkspace" },
+            metadata: { type: "repertoire", tags: [] },
+        },
+        chapters: [chapter],
+        partial: false,
+    };
+    return { files: [file], partial: false, partialReason: null };
+}
+
+function game(over: Partial<NormalizedGame> = {}): NormalizedGame {
+    return {
+        id: 7,
+        fen: INITIAL_FEN,
+        event: "Club Championship",
+        event_id: 1,
+        site: "https://lichess.org/abc",
+        site_id: 1,
+        date: "2026.09.14",
+        time: null,
+        round: "3",
+        white: "Felix",
+        white_id: 1,
+        black: "Müller, Hans",
+        black_id: 2,
+        white_elo: 1850,
+        black_elo: 1900,
+        result: "1-0",
+        time_control: "300+3",
+        eco: "B90",
+        ply_count: MAIN.length,
+        moves: "",
+        ...over,
+    };
+}
+
+function derivedFor(plies: number, marks: Record<number, "?" | "??" | "?!"> = {}): DerivedReport {
+    return {
+        evaluations: Array.from({ length: plies + 1 }, (_, i) => ({
+            score: { value: { type: "cp", value: i === 11 ? -150 : 20 }, wdl: null },
+            depth: 12,
+        })),
+        marks: Array.from({ length: plies + 1 }, (_, i) => marks[i] ?? null),
+        facts: [],
+        missingEvaluations: 0,
+    };
+}
+
+function source(over: Partial<GameSheetSource> = {}): GameSheetSource {
+    const root = over.root ?? buildTree(MAIN, { annotate: true });
+    const g = over.game ?? game();
+    const userSide: Color = over.userSide ?? "white";
+    const derived = over.derived ?? derivedFor(MAIN.length, { 11: "?" });
+    const summary: ReviewedGameSummaryDocument =
+        over.summary ??
+        buildReviewedGameSummary({
+            game: g,
+            root,
+            headers: { time_control: g.time_control },
+            userSide,
+            analysisKey: "a".repeat(64),
+            derived,
+            repertoireSnapshot: over.repertoireSnapshot ?? null,
+        });
+    return {
+        game: g,
+        root,
+        timeControls: { white_time_control: null, black_time_control: null },
+        userSide,
+        summary,
+        facts: { userRating: 1850, opponentRating: 1900, platform: "lichess" },
+        derived,
+        analysis: { engine: "Stockfish", goMode: { t: "Time", c: 500 }, analyzedAt: 1 },
+        analysisKey: "a".repeat(64),
+        repertoireSnapshot: null,
+        openingName: "Sicilian Defense: Najdorf Variation",
+        ...over,
+    };
+}
+
+describe("buildGameSheet (step 4b L1)", () => {
+    test("writes the head from the loaded game, the game with the player's comments and side lines, and the review", () => {
+        const sheet = buildGameSheet(source());
+        expect(sheet.text).toContain("Game: Felix vs Müller, Hans");
+        expect(sheet.text).toContain("Date: 2026.09.14");
+        expect(sheet.text).toContain("Event: Club Championship");
+        expect(sheet.text).toContain("Time control: 300+3");
+        expect(sheet.text).toContain("The player had White.");
+        expect(sheet.text).toContain("Opening: Sicilian Defense: Najdorf Variation (B90)");
+        // The game's text: the loaded game's headers, the player's comment, mark and side line.
+        expect(sheet.text).toContain('[White "Felix"]');
+        expect(sheet.text).toContain('[Event "Club Championship"]');
+        expect(sheet.text).not.toContain('[White "?"]');
+        expect(sheet.text).toContain("MY-OWN-THOUGHT: too slow here");
+        expect(sheet.text).toContain("Be2?!");
+        expect(sheet.text).toContain("(6. Bg5");
+        expect(sheet.text).toContain("What the review found:");
+        expect(sheet.text).toContain("The player's side: White.");
+        expect(bytes(sheet.text)).toBeLessThanOrEqual(MAX_GAME_SHEET_BYTES);
+        expect(sheet.analysisKey).toBe("a".repeat(64));
+        expect(sheet.players).toBe("Felix – Müller, Hans");
+        expect(sheet.opponent).toBe("Müller, Hans");
+        expect(sheet.userResult).toBe("win");
+        expect(sheet.opening).toBe("Sicilian Defense: Najdorf Variation");
+        expect(sheet.eco).toBe("B90");
+        expect(GAME_SHEET_VERSION).toBeGreaterThanOrEqual(1);
+    });
+
+    test("its game text and packet are what step 4's functions write for the same game and bound", () => {
+        const src = source();
+        const sheet = buildGameSheet(src);
+        const headers = {
+            id: 7,
+            fen: INITIAL_FEN,
+            event: "Club Championship",
+            site: "https://lichess.org/abc",
+            date: "2026.09.14",
+            time: null,
+            round: "3",
+            white: "Felix",
+            white_elo: 1850,
+            black: "Müller, Hans",
+            black_elo: 1900,
+            result: "1-0" as const,
+            time_control: "300+3",
+            white_time_control: null,
+            black_time_control: null,
+            eco: "B90",
+        };
+        expect(sheet.text).toContain(
+            coachGameContext(src.root, headers, [], MAX_SHEET_GAME_TEXT_BYTES),
+        );
+        const scored = cloneMainlineWithDerivedReport(src.root, src.derived, { writeMarks: false });
+        const packet = reviewPacketFromGame({
+            root: scored,
+            headers,
+            summary: {
+                engine: "Stockfish",
+                goMode: { t: "Time", c: 500 },
+                createdAt: 1,
+                missingEvaluations: 0,
+                novelty: "notRequested",
+                fingerprint: reportRootFingerprint(scored.fen, getMainLine(scored)),
+                judgement: [{ mainlineIndex: 11, mark: "?" }],
+            },
+            userSide: "white",
+            repertoire: null,
+            maxBytes: MAX_SHEET_PACKET_BYTES,
+        });
+        expect(packet).not.toBeNull();
+        expect(sheet.text.endsWith(packet!)).toBe(true);
+        // The review's mark and the player's own mark both reach the packet.
+        expect(packet).toContain("6. Be2");
+    });
+
+    test("the game's line is the digest's line for the same summary, with the opening", () => {
+        const src = source();
+        const sheet = buildGameSheet(src);
+        expect(sheet.line).toBe(
+            `${formatDigestGameLine(src.summary, src.facts).slice(GAME_LINE_MARKER.length)} | opening Sicilian Defense: Najdorf Variation (B90)`,
+        );
+        const withoutOpening = buildGameSheet(
+            source({ openingName: null, game: game({ eco: null }) }),
+        );
+        expect(withoutOpening.line).toBe(
+            formatDigestGameLine(src.summary, src.facts).slice(GAME_LINE_MARKER.length),
+        );
+        expect(withoutOpening.opening).toBeNull();
+        expect(withoutOpening.eco).toBeNull();
+        expect(withoutOpening.text).toContain("Opening: unknown");
+    });
+
+    test("an opening known by name only or by ECO only", () => {
+        const nameOnly = buildGameSheet(source({ game: game({ eco: "?" }) }));
+        expect(nameOnly.eco).toBeNull();
+        expect(nameOnly.text).toContain("Opening: Sicilian Defense: Najdorf Variation\n");
+        const ecoOnly = buildGameSheet(source({ openingName: null, game: game({ eco: "b90" }) }));
+        expect(ecoOnly.opening).toBeNull();
+        expect(ecoOnly.eco).toBe("B90");
+        expect(ecoOnly.line.endsWith("| opening B90")).toBe(true);
+    });
+
+    test("the repertoire followed and left reach the review", () => {
+        const left = buildGameSheet(
+            source({ repertoireSnapshot: snapshotOf([["e4", "c5", "Nc3"]]) }),
+        );
+        expect(left.text).toContain(
+            "Repertoire: the game left the player's repertoire with 2. Nf3",
+        );
+        const followed = buildGameSheet(
+            source({ repertoireSnapshot: snapshotOf([MAIN.slice(0, 11)]) }),
+        );
+        expect(followed.text).toContain("Repertoire: the game followed the player's repertoire");
+    });
+
+    test.each([
+        ["1-0", "white", "win"],
+        ["1-0", "black", "loss"],
+        ["0-1", "white", "loss"],
+        ["0-1", "black", "win"],
+        ["1/2-1/2", "white", "draw"],
+        ["1/2-1/2", "black", "draw"],
+        ["*", "white", "unknown"],
+        ["*", "black", "unknown"],
+    ] as const)("result %s for %s is %s", (result, side, expected) => {
+        expect(sheetUserResult(result, side)).toBe(expected);
+        const sheet = buildGameSheet(
+            source({
+                userSide: side,
+                game: game({ result }),
+            }),
+        );
+        expect(sheet.userResult).toBe(expected);
+        expect(sheet.opponent).toBe(side === "white" ? "Müller, Hans" : "Felix");
+    });
+
+    test("the game text falls back to the main line with comments, then without, then leaves it out", () => {
+        // A game whose side lines alone push it over 5.5 KiB keeps the main line with comments.
+        const root = buildTree(MAIN, { annotate: true });
+        let node = root;
+        for (let i = 0; i < 10; i++) node = node.children[0];
+        node.children[1].comment = "x".repeat(6000);
+        const commented = buildGameSheet(source({ root }));
+        expect(commented.text).toContain("MY-OWN-THOUGHT");
+        expect(commented.text).not.toContain("Bg5");
+        // A main-line comment over the bound leaves the bare main line.
+        node.children[0].comment = "y".repeat(6000);
+        const bare = buildGameSheet(source({ root }));
+        expect(bare.text).not.toContain("yyyy");
+        expect(bare.text).toContain("Be2");
+        expect(bytes(bare.text)).toBeLessThanOrEqual(MAX_GAME_SHEET_BYTES);
+    });
+
+    test("every part at its bound stays within 12 KiB and the fields within theirs", () => {
+        const long = "Ü".repeat(400);
+        const sheet = buildGameSheet(
+            source({
+                game: game({
+                    white: long,
+                    black: long,
+                    event: long,
+                    date: long,
+                    time_control: long,
+                }),
+                openingName: "N".repeat(400),
+            }),
+        );
+        expect(bytes(sheet.text)).toBeLessThanOrEqual(MAX_GAME_SHEET_BYTES);
+        expect(bytes(sheet.players)).toBeLessThanOrEqual(MAX_SHEET_PLAYERS_BYTES);
+        expect(bytes(sheet.line)).toBeLessThanOrEqual(MAX_SHEET_LINE_BYTES);
+        expect(Array.from(sheet.opening ?? "").length).toBe(MAX_SHEET_OPENING_CHARS);
+        // The head (with its headings) stays within its bound.
+        const head = sheet.text.split("\n\nThe game with")[0];
+        expect(bytes(head)).toBeLessThan(MAX_SHEET_HEAD_BYTES);
+    });
+
+    test("a text over the bound throws so the reviewer writes the mark", () => {
+        contextMock.next = "x".repeat(MAX_GAME_SHEET_BYTES);
+        expect(() => buildGameSheet(source())).toThrow(GameSheetTooLargeError);
+    });
+
+    test("a game whose bare main line does not fit says so instead of its moves", () => {
+        contextMock.next = "";
+        const sheet = buildGameSheet(source());
+        expect(sheet.text).toContain("The game is too long to include.");
+        expect(sheet.text).toContain("What the review found:");
+    });
+
+    test("ECO and opening helpers", () => {
+        expect(sheetEco(" c84 ")).toBe("C84");
+        expect(sheetEco("F00")).toBeNull();
+        expect(sheetEco("B90a")).toBeNull();
+        expect(sheetEco(null)).toBeNull();
+        expect(sheetOpeningName("   ")).toBeNull();
+        expect(sheetOpeningName(null)).toBeNull();
+    });
+});

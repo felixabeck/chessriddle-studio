@@ -234,6 +234,21 @@ export function formatDigestGameLine(
     return `- ${date} | ${side} vs ${opponent} | ${result} | ${classPart} | acc ${accuracy} | ${mistakes} mistake(s)${repertoirePart}`;
 }
 
+/** How many characters of a game's content identifier name it to the Coach (step 4b L4). */
+export const GAME_ID_LENGTH = 12;
+/** The list marker every game line starts with. */
+export const GAME_LINE_MARKER = "- ";
+
+/** The identifier by which the Coach names a game: the start of its content identifier (L4). */
+export function shortGameId(contentId: string): string {
+    return contentId.slice(0, GAME_ID_LENGTH);
+}
+
+/** A game line (`- …`) with the game's identifier after the marker: `- [abc123def456] …`. */
+export function withGameId(contentId: string, line: string): string {
+    return `${GAME_LINE_MARKER}[${shortGameId(contentId)}] ${line.slice(GAME_LINE_MARKER.length)}`;
+}
+
 /** One validated reviewed game as the digest reads it: the summary plus its row's facts. */
 export type DigestGameItem = Pick<
     ValidatedReviewedGameItem,
@@ -379,7 +394,9 @@ export function buildGamesDigestFromWindows(
 
     const newest = recentGames.slice(0, MAX_DIGEST_RECENT_GAMES);
     if (newest.length > 0) {
-        const gameLines = newest.map((item) => formatDigestGameLine(item.summary, item.facts));
+        const gameLines = newest.map((item) =>
+            withGameId(item.contentId, formatDigestGameLine(item.summary, item.facts)),
+        );
         parts.push(`Newest ${newest.length} reviewed game(s):\n${gameLines.join("\n")}`);
     }
 
@@ -497,7 +514,9 @@ export function buildGamesPacket(
     // window's games for the comparison.
     const { current } = splitInsightsWindow(items, (item) => item.summary, filters, now);
     const listed = current.slice(0, MAX_PACKET_GAMES);
-    const lines = listed.map((item) => formatPacketGameLine(item.summary, item.facts));
+    const lines = listed.map((item) =>
+        withGameId(item.contentId, formatPacketGameLine(item.summary, item.facts)),
+    );
     const total = current.length;
     const write = (count: number) => {
         const parts = [

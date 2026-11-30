@@ -46,10 +46,13 @@ import {
     createJotaiBackgroundReviewerStore,
     createProductionBackgroundReviewerNative,
 } from "./backgroundReviewer";
+import { GAME_SHEET_VERSION } from "./gameSheet";
+import { shortGameId } from "./gamesDigest";
 import { resolveActiveSources } from "./gameSources";
 import {
     buildStoredAnalysisDocument,
     computeAnalysisKeyFromRoot,
+    computeGameContentId,
     MAX_STORED_GAME_TIME_BYTES,
 } from "./reviewDocuments";
 
@@ -59,6 +62,7 @@ const prodMocks = vi.hoisted(() => ({
     refreshRepertoireIndex: vi.fn(),
     readRepertoireIndex: vi.fn(),
     warn: vi.fn().mockResolvedValue(undefined),
+    getOpeningFromFens: vi.fn(),
 }));
 
 vi.mock("@/platform/native", () => ({
@@ -69,6 +73,7 @@ vi.mock("@/platform/native", () => ({
 vi.mock("@/platform/tauri", () => ({
     tauri: {
         linkedCollectionsSupported: prodMocks.linkedCollectionsSupported,
+        getOpeningFromFens: prodMocks.getOpeningFromFens,
     },
 }));
 
@@ -230,6 +235,8 @@ function makeChessComSession(username: string): Session {
 interface FakeSummaryRow {
     input: PutGameSummaryInput;
     unseenPasses: number;
+    /** The sheet row as the native side keeps it (step 4b L2). */
+    sheet: { version: number; attempts: number; present: boolean } | null;
 }
 
 class FakeHarness {
@@ -308,6 +315,7 @@ class FakeHarness {
         async (
             sourceId: string,
             rulesVersion: number,
+            sheetVersion: number,
             seen: SeenGameInput[],
             listingComplete: boolean,
         ): Promise<ReconcileSourceResult> => {
@@ -332,6 +340,13 @@ class FakeHarness {
                             contentId: item.contentId,
                             priorFailedAttempts: existing.input.failedAttempts,
                         });
+                    } else if (
+                        existing.input.state === "reviewed" &&
+                        (existing.sheet === null ||
+                            existing.sheet.version !== sheetVersion ||
+                            (!existing.sheet.present && existing.sheet.attempts < 2))
+                    ) {
+                        pending.push({ contentId: item.contentId, priorFailedAttempts: 0 });
                     }
                 }
             }
@@ -372,12 +387,27 @@ class FakeHarness {
 
     putGameSummaryMock = vi.fn(async (input: PutGameSummaryInput): Promise<ReviewCacheCounts> => {
         this.events.push(`putSummary:${input.state}:${input.contentId.slice(0, 8)}`);
-        this.summaries.set(`${input.sourceId}::${input.contentId}`, {
-            input: { ...input },
-            unseenPasses: 0,
-        });
+        const key = `${input.sourceId}::${input.contentId}`;
+        const prior = this.summaries.get(key)?.sheet ?? null;
+        const write = input.sheet ?? null;
+        const sheet =
+            write === null
+                ? null
+                : write.kind === "sheet"
+                  ? { version: write.sheetVersion, attempts: 0, present: true }
+                  : {
+                        version: write.sheetVersion,
+                        attempts:
+                            prior && !prior.present && prior.version === write.sheetVersion
+                                ? prior.attempts + 1
+                                : 1,
+                        present: false,
+                    };
+        this.summaries.set(key, { input: { ...input }, unseenPasses: 0, sheet });
         return this.counts(input.rulesVersion);
     });
+
+    getOpeningNameMock = vi.fn(async (_fens: string[]): Promise<string | null> => null);
 
     reportInvalidMock = vi.fn(
         async (kind: "analysis" | "gameSummary", key: string, sourceId: string | null) => {
@@ -472,8 +502,8 @@ class FakeHarness {
             analyzeGame: (id, tab, eng, engId, goMode, opts, uci) =>
                 this.analyzeGameMock(id, tab, eng, engId, goMode, opts, uci),
             cancelAnalysis: (id) => this.cancelAnalysisMock(id),
-            reconcileSource: (sid, rv, seen, complete) =>
-                this.reconcileSourceMock(sid, rv, seen, complete),
+            reconcileSource: (sid, rv, sv, seen, complete) =>
+                this.reconcileSourceMock(sid, rv, sv, seen, complete),
             pruneSources: (ids, rv) => this.pruneSourcesMock(ids, rv),
             getAnalysis: (key, rv) => this.getAnalysisMock(key, rv),
             putAnalysis: (key, rv, doc) => this.putAnalysisMock(key, rv, doc),
@@ -485,6 +515,7 @@ class FakeHarness {
                 return () => this.dbWriteListeners.delete(l);
             },
             parsePgn: (pgn, initialFen, opts) => this.parsePgnMock(pgn, initialFen, opts),
+            getOpeningName: (fens) => this.getOpeningNameMock(fens),
         };
 
         const timers: BackgroundReviewerTimers = {
@@ -693,7 +724,7 @@ describe("BackgroundReviewer (O7)", () => {
         driver.start();
         await driver.waitForIdle();
 
-        const [, , seen] = h.reconcileSourceMock.mock.calls[0];
+        const [, , , seen] = h.reconcileSourceMock.mock.calls[0];
         expect(
             seen.map(({ rowNumber, userRating, opponentRating, platform }) => ({
                 rowNumber,
@@ -1088,7 +1119,7 @@ describe("BackgroundReviewer (O7)", () => {
         // Every full-page request used the exact fixed pageSize = 3 (never shrank to 2).
         expect(pageSizesSeen).toEqual([3, 3, 3]);
         expect(h.reconcileSourceMock).toHaveBeenCalledTimes(1);
-        const [, , seen, listingComplete] = h.reconcileSourceMock.mock.calls[0];
+        const [, , , seen, listingComplete] = h.reconcileSourceMock.mock.calls[0];
         expect(seen.map((s) => s.rowNumber)).toEqual([1, 3, 4, 5, 6, 7, 8]);
         expect(listingComplete).toBe(false);
         await d.dispose();
@@ -1104,8 +1135,8 @@ describe("BackgroundReviewer (O7)", () => {
         dExact.start();
         await dExact.waitForIdle();
         expect(hExact.reconcileSourceMock).toHaveBeenCalledTimes(1);
-        expect(hExact.reconcileSourceMock.mock.calls[0][2]).toHaveLength(6);
-        expect(hExact.reconcileSourceMock.mock.calls[0][3]).toBe(false);
+        expect(hExact.reconcileSourceMock.mock.calls[0][3]).toHaveLength(6);
+        expect(hExact.reconcileSourceMock.mock.calls[0][4]).toBe(false);
         await dExact.dispose();
     });
 
@@ -1123,10 +1154,11 @@ describe("BackgroundReviewer (O7)", () => {
                 time: "23:59:59 (another overly long time string for cache)",
             }),
         ]);
-        // Simulate a cache invalidInput rejection on game 1's reviewed write, while game 1's failed
-        // summary write succeeds (because gameTime is bounded <= 32 UTF-8 bytes!).
+        // Simulate a cache invalidInput rejection on game 1's reviewed write (with its sheet, and
+        // again with the mark the reviewer then falls back to), while game 1's failed summary write
+        // succeeds (because gameTime is bounded <= 32 UTF-8 bytes!).
         const origPutSummary = h.putGameSummaryMock.getMockImplementation()!;
-        let rejectedFirst = false;
+        let rejecting = true;
         h.putGameSummaryMock.mockImplementation(async (input) => {
             if (
                 input.gameTime !== null &&
@@ -1134,8 +1166,8 @@ describe("BackgroundReviewer (O7)", () => {
             ) {
                 throw new ReviewCacheCommandError("invalidInput");
             }
-            if (!rejectedFirst && input.rowNumberHint === 1 && input.state === "reviewed") {
-                rejectedFirst = true;
+            if (rejecting && input.rowNumberHint === 1 && input.state === "reviewed") {
+                if (input.sheet?.kind === "failed") rejecting = false;
                 throw new ReviewCacheCommandError("invalidInput");
             }
             return origPutSummary(input);
@@ -1151,7 +1183,7 @@ describe("BackgroundReviewer (O7)", () => {
         expect(h.state.reviewedCount).toBe(1);
 
         // Second pass retries game 1 and advances failedAttempts to 2 when it fails again.
-        rejectedFirst = false;
+        rejecting = true;
         driver.requestPassNow();
         await driver.waitForIdle();
         const attemptsForGame1 = h.putGameSummaryMock.mock.calls
@@ -1891,6 +1923,7 @@ describe("BackgroundReviewer (O7)", () => {
         expect(h.reconcileSourceMock).toHaveBeenCalledWith(
             "database:mine.db3",
             REVIEW_RULES_VERSION,
+            GAME_SHEET_VERSION,
             [],
             true,
         );
@@ -1923,6 +1956,7 @@ describe("BackgroundReviewer (O7)", () => {
         expect(h.reconcileSourceMock).toHaveBeenCalledWith(
             "database:mine.db3",
             REVIEW_RULES_VERSION,
+            GAME_SHEET_VERSION,
             [],
             true,
         );
@@ -2132,5 +2166,183 @@ describe("BackgroundReviewer (O7)", () => {
         });
         expect(winResult.resolved.map((s) => s.sourceId)).toEqual(["database:felix_lichess.db3"]);
         expect(winResult.missing).toEqual([]);
+    });
+});
+
+describe("BackgroundReviewer game sheets (step 4b L3)", () => {
+    const reviewedPuts = (h: FakeHarness) =>
+        h.putGameSummaryMock.mock.calls.map(([arg]) => arg).filter((a) => a.state === "reviewed");
+
+    test("writes the sheet with the summary, from the loaded game's headers", async () => {
+        const h = new FakeHarness();
+        h.getOpeningNameMock.mockResolvedValue("Ruy Lopez: Closed");
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        const [put] = reviewedPuts(h);
+        expect(put.sheet?.kind).toBe("sheet");
+        if (put.sheet?.kind !== "sheet") throw new Error("no sheet");
+        expect(put.sheet.sheetVersion).toBe(GAME_SHEET_VERSION);
+        expect(put.sheet.sheet.players).toBe("Felix – Opponent");
+        expect(put.sheet.sheet.opening).toBe("Ruy Lopez: Closed");
+        expect(put.sheet.sheet.eco).toBe("C84");
+        expect(put.sheet.sheet.userResult).toBe("win");
+        expect(put.sheet.sheet.text).toContain('[Event "Rated Blitz"]');
+        // The opening is looked up along the whole main line.
+        expect(h.getOpeningNameMock.mock.calls[0][0]).toHaveLength(13);
+        expect(h.state.reviewedCount).toBe(1);
+        await driver.dispose();
+    });
+
+    test("the production lookup answers NoOpeningFound as no name and passes every other result on", async () => {
+        const native = createProductionBackgroundReviewerNative(createStore());
+        prodMocks.getOpeningFromFens.mockResolvedValueOnce("Sicilian Defense");
+        await expect(native.getOpeningName(["fen"])).resolves.toBe("Sicilian Defense");
+        prodMocks.getOpeningFromFens.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "missing-resource",
+            message: "No opening found",
+        });
+        await expect(native.getOpeningName(["fen"])).resolves.toBeNull();
+        const broken = { tag: "backend-error", category: "internal", message: "lookup broke" };
+        prodMocks.getOpeningFromFens.mockRejectedValueOnce(broken);
+        await expect(native.getOpeningName(["fen"])).rejects.toBe(broken);
+    });
+
+    test("a pass stopped during the opening lookup or before the mark's retry writes nothing more", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        const driver = h.createDriver();
+        h.getOpeningNameMock.mockImplementationOnce(async () => {
+            h.paused = true;
+            h.notifyStore();
+            return "Ruy Lopez";
+        });
+        driver.start();
+        await driver.waitForIdle();
+        expect(reviewedPuts(h)).toHaveLength(0);
+        await driver.dispose();
+
+        const h2 = new FakeHarness();
+        h2.gamesByDb.set("db-mine", [makeGame(1)]);
+        const driver2 = h2.createDriver();
+        h2.putGameSummaryMock.mockImplementationOnce(async () => {
+            h2.paused = true;
+            h2.notifyStore();
+            throw new ReviewCacheCommandError("invalidInput");
+        });
+        driver2.start();
+        await driver2.waitForIdle();
+        expect(reviewedPuts(h2).map((p) => p.sheet?.kind)).toEqual(["sheet"]);
+        await driver2.dispose();
+    });
+
+    test("a line without a named position gets a sheet without an opening name", async () => {
+        const h = new FakeHarness();
+        h.getOpeningNameMock.mockResolvedValue(null);
+        h.gamesByDb.set("db-mine", [makeGame(1, { eco: null })]);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        const [put] = reviewedPuts(h);
+        expect(put.sheet?.kind === "sheet" && put.sheet.sheet.opening).toBeNull();
+        await driver.dispose();
+    });
+
+    test("an opening lookup that rejects otherwise, or a sheet function that throws, writes the mark", async () => {
+        let h0 = new FakeHarness();
+        for (const reject of [
+            () => h0.getOpeningNameMock.mockRejectedValue(new Error("lookup broke")),
+            // A value the sheet's own functions cannot handle makes buildGameSheet throw.
+            () => h0.getOpeningNameMock.mockResolvedValue({ length: 2 ** 32 } as unknown as string),
+        ]) {
+            h0 = new FakeHarness();
+            reject();
+            prodMocks.warn.mockClear();
+            h0.gamesByDb.set("db-mine", [makeGame(1)]);
+            const driver = h0.createDriver();
+            driver.start();
+            await driver.waitForIdle();
+            const [put] = reviewedPuts(h0);
+            expect(put.sheet).toEqual({ kind: "failed", sheetVersion: GAME_SHEET_VERSION });
+            expect(h0.state.reviewedCount).toBe(1);
+            expect(h0.state.failedCount).toBe(0);
+            const logged = prodMocks.warn.mock.calls
+                .map(([line]) => String(line))
+                .filter((line) => line.includes("game sheet could not be built"));
+            // One line naming the game's identifier and the error's kind, never names or text.
+            expect(logged).toHaveLength(1);
+            const id = shortGameId(await computeGameContentId(makeGame(1)));
+            expect(logged[0]).toContain(`could not be built for ${id} (`);
+            expect(logged[0]).toMatch(/, (Error|RangeError)\)$/);
+            expect(logged[0]).not.toContain("Opponent");
+            expect(logged[0]).not.toContain("Felix");
+            await driver.dispose();
+        }
+    });
+
+    test("a cancelled opening lookup writes nothing and leaves the game for later", async () => {
+        const h = new FakeHarness();
+        h.getOpeningNameMock.mockRejectedValueOnce(new ReviewCacheCommandError("cancelled"));
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        expect(reviewedPuts(h)).toHaveLength(0);
+        expect(h.summaries.size).toBe(0);
+        // The next pass reviews it from the stored analysis, without the engine.
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(reviewedPuts(h)).toHaveLength(1);
+        expect(h.analyzeGameMock).toHaveBeenCalledTimes(1);
+        await driver.dispose();
+    });
+
+    test("a reviewed game without a sheet gets it on the next pass from its stored analysis, without the engine", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        expect(h.analyzeGameMock).toHaveBeenCalledTimes(1);
+        // As after the update: the summary is there, its sheet row is not.
+        for (const row of h.summaries.values()) row.sheet = null;
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(h.analyzeGameMock).toHaveBeenCalledTimes(1);
+        const puts = reviewedPuts(h);
+        expect(puts).toHaveLength(2);
+        expect(puts[1].sheet?.kind).toBe("sheet");
+        expect(h.state.reviewedCount).toBe(1);
+        // With the sheet in place the following pass has nothing to do.
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(reviewedPuts(h)).toHaveLength(2);
+        await driver.dispose();
+    });
+
+    test("a sheet the native side refuses as invalid input is written again as the mark", async () => {
+        const h = new FakeHarness();
+        const original = h.putGameSummaryMock.getMockImplementation()!;
+        h.putGameSummaryMock.mockImplementation(async (input) => {
+            if (input.sheet?.kind === "sheet") throw new ReviewCacheCommandError("invalidInput");
+            return original(input);
+        });
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        const puts = reviewedPuts(h);
+        expect(puts.map((p) => p.sheet?.kind)).toEqual(["sheet", "failed"]);
+        expect(h.state.reviewedCount).toBe(1);
+        expect(h.state.failedCount).toBe(0);
+        // The mark is tried again at most as often as a failed game.
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(reviewedPuts(h).filter((p) => p.sheet?.kind === "failed")).toHaveLength(2);
+        await driver.dispose();
     });
 });

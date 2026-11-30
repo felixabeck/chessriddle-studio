@@ -1969,9 +1969,9 @@ async takePendingGameLinks() : Promise<Result<GameLink[], ErrorPayload>> {
     else return { status: "error", error: e  as any };
 }
 },
-async reviewCacheReconcileSource(sourceId: string, rulesVersion: number, seen: SeenGameInput[], listingComplete: boolean) : Promise<Result<ReconcileSourceResult, ReviewCacheError>> {
+async reviewCacheReconcileSource(sourceId: string, rulesVersion: number, sheetVersion: number, seen: SeenGameInput[], listingComplete: boolean) : Promise<Result<ReconcileSourceResult, ReviewCacheError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("review_cache_reconcile_source", { sourceId, rulesVersion, seen, listingComplete }) };
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_reconcile_source", { sourceId, rulesVersion, sheetVersion, seen, listingComplete }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2937,6 +2937,48 @@ export type GameNoteTakeaway = { id: string; movesBefore: number | null; positio
 export type GameOmission = "tooLarge"
 export type GameOverEvent = { gameId: string; session: bigint; revision: bigint; result: GameResult; moves: GameMove[] }
 export type GameResult = { type: "whiteWins"; reason: GameEndReason } | { type: "blackWins"; reason: GameEndReason } | { type: "draw"; reason: DrawReason } | { type: "interrupted"; reason: GameInterruptionReason; snapshot?: EngineTerminalSnapshot | null }
+/**
+ * One game's sheet as the reviewer writes it (step 4b L1): the text the Coach reads and the few
+ * fields a search and the activity line need. The opponent's and the opening's names are stored
+ * only folded to lower case natively; what is shown of them is in `line` and `text`.
+ */
+export type GameSheetInput = { analysisKey: string; 
+/**
+ * Both players' names, at most [`MAX_SHEET_PLAYERS_BYTES`].
+ */
+players: string; 
+/**
+ * The other side's name as the summary has it.
+ */
+opponent: string; userResult: SheetUserResult; 
+/**
+ * The opening's name, at most [`MAX_SHEET_OPENING_CHARS`] characters.
+ */
+opening: string | null; 
+/**
+ * The ECO code in upper case (`A00`..`E99`).
+ */
+eco: string | null; 
+/**
+ * The game's line for `find_games`, at most [`MAX_SHEET_LINE_BYTES`].
+ */
+line: string; 
+/**
+ * The sheet's text, at most [`MAX_GAME_SHEET_BYTES`].
+ */
+text: string }
+/**
+ * What `put_game_summary` writes into a reviewed game's sheet row (step 4b L2).
+ */
+export type GameSheetWrite = 
+/**
+ * The sheet replaces the row.
+ */
+{ kind: "sheet"; sheetVersion: number; sheet: GameSheetInput } | 
+/**
+ * The sheet of `sheet_version` could not be built: the row becomes a failed row.
+ */
+{ kind: "failed"; sheetVersion: number }
 export type GameSignature = { white: string | null; black: string | null; event: string | null; site: string | null; date: string | null; round: string | null }
 export type GameSort = "id" | "date" | "newest" | "whiteElo" | "blackElo" | "plyCount" | "white" | "black" | "result" | "event" | "site" | "round"
 export type GameState = { gameId: string; session: bigint; revision: bigint; status: GameStatus; initialFen: string; moves: GameMove[]; currentFen: string; ply: number; turn: string; whiteTime: bigint | null; blackTime: bigint | null; whitePlayer: string; blackPlayer: string }
@@ -3368,7 +3410,12 @@ export type ProposedTakeaway = { moveNumber: number; side: ProposedSide; categor
 export type ProposedTrainingArea = { name: string; weeklyTargetMinutes: number | null }
 export type PublicChessComRequest = { kind: "account"; player: string } | { kind: "profile"; player: string } | { kind: "game"; game_type: string; game_id: string }
 export type PublicLichessRequest = { kind: "account"; username: string } | { kind: "cloud_eval"; fen: string; multi_pv: number } | { kind: "game"; game_id: string } | { kind: "tablebase"; fen: string } | { kind: "fide"; query: string }
-export type PutGameSummaryInput = { sourceId: string; contentId: string; state: GameSummaryState; rulesVersion: number; dateKey: string | null; gameTime: string | null; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null; rowNumberHint: number; failedAttempts: number; document: string; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform }
+export type PutGameSummaryInput = { sourceId: string; contentId: string; state: GameSummaryState; rulesVersion: number; dateKey: string | null; gameTime: string | null; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null; rowNumberHint: number; failedAttempts: number; document: string; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform; 
+/**
+ * For a reviewed summary, and only for one: its game sheet, or the mark that the sheet could
+ * not be built (step 4b L2). Absent for every other state.
+ */
+sheet?: GameSheetWrite | null }
 export type Puzzle = { id: number; fen: string; moves: string; rating: number; rating_deviation: number; popularity: number; nb_plays: number }
 export type PuzzleDatabaseInfo = { title: string; description: string; puzzleCount: number; storageSize: bigint; path: PathRef }
 export type PuzzleRootDescriptor = { root: PuzzleRootHandle; displayName: string }
@@ -3520,6 +3567,14 @@ export type Segment = { type: "text"; text: string } |
  * A line that is legal from the turn position, in the library's SAN with its engine moves.
  */
 { type: "line"; san: string[]; uci: string[] }
+/**
+ * The result of a game from the player's side, as a game sheet stores it (step 4b L1).
+ */
+export type SheetUserResult = "win" | "draw" | "loss" | 
+/**
+ * Any other result token.
+ */
+"unknown"
 export type Sides = "BlackWhite" | "WhiteBlack" | "Any"
 export type SiteStatsData = { site: string; player: string; daily: DailyStatsData[]; openings: OpeningStatsData[]; colors: ColorStatsData[]; latest: LatestRatingData[] }
 export type SkipTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string }

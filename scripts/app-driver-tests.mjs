@@ -27,9 +27,11 @@ import {
   assertStoredReviewWithoutNewAnalysis,
   buildCoachReviewSeedGames,
   assertCoachReviewGameFacts,
-  COACH_REVIEW_SEEDED_ACCURACY,
-  downgradeReviewCacheToVersion1,
+  assertEveryReviewedGameHasASheet,
+  downgradeReviewCacheToVersion2,
+  readReviewCacheAnalyses,
   readReviewCacheSchema,
+  readReviewCacheSheets,
   createScoresheetTestPng,
   createSinceOpenLogReader,
   evaluateCoachNotebookCoachNotesTab,
@@ -1517,7 +1519,7 @@ test("assertCoachReviewGameFacts accepts matching rows and refuses each kind of 
   );
 });
 
-test("downgradeReviewCacheToVersion1 drops the step-3c columns, sets version 1 and seeds the accuracy", async () => {
+test("downgradeReviewCacheToVersion2 drops the sheet trigger and table, sets version 2 and keeps every analysis", async () => {
   const { DatabaseSync } = await import("node:sqlite");
   const directory = await mkdtemp(join(tmpdir(), "coach-cache-downgrade-"));
   try {
@@ -1526,28 +1528,45 @@ test("downgradeReviewCacheToVersion1 drops the step-3c columns, sets version 1 a
     database.exec(
       "CREATE TABLE Analyses (AnalysisKey TEXT PRIMARY KEY NOT NULL, RulesVersion INTEGER NOT NULL, Document TEXT NOT NULL, UpdatedAt INTEGER NOT NULL); " +
         "CREATE TABLE GameSummaries (SourceId TEXT NOT NULL, ContentId TEXT NOT NULL, State TEXT NOT NULL, RulesVersion INTEGER NOT NULL, DateKey TEXT, GameTime TEXT, TimeClass TEXT, UserSide TEXT, RowNumberHint INTEGER NOT NULL, FailedAttempts INTEGER NOT NULL, UnseenPasses INTEGER NOT NULL, Document TEXT NOT NULL, UpdatedAt INTEGER NOT NULL, UserRating INTEGER, OpponentRating INTEGER, Platform TEXT, PRIMARY KEY (SourceId, ContentId)); " +
-        "INSERT INTO GameSummaries VALUES ('s', 'a', 'reviewed', 1, NULL, NULL, NULL, 'white', 1, 0, 0, '{\"accuracy\":81.5}', 1, 1850, 1900, 'lichess'); " +
-        "PRAGMA user_version = 2;",
+        "CREATE TABLE GameSheets (SourceId TEXT NOT NULL, ContentId TEXT NOT NULL, SheetVersion INTEGER NOT NULL, SheetAttempts INTEGER NOT NULL, AnalysisKey TEXT, Players TEXT, OpponentLower TEXT, UserResult TEXT, OpeningLower TEXT, Eco TEXT, Line TEXT, Sheet TEXT, PRIMARY KEY (SourceId, ContentId)); " +
+        "CREATE INDEX GameSheetsContentId ON GameSheets(ContentId); " +
+        "CREATE TRIGGER GameSummariesDeleteSheet AFTER DELETE ON GameSummaries BEGIN DELETE FROM GameSheets WHERE SourceId = old.SourceId AND ContentId = old.ContentId; END; " +
+        "INSERT INTO Analyses VALUES ('k1', 1, '{\"derived\":1}', 4); " +
+        "INSERT INTO GameSummaries VALUES ('s', 'a', 'reviewed', 1, NULL, NULL, NULL, 'white', 1, 0, 0, '{}', 5, 1850, 1900, 'lichess'); " +
+        "INSERT INTO GameSummaries VALUES ('s', 'b', 'reviewed', 1, NULL, NULL, NULL, 'white', 2, 0, 0, '{}', 6, NULL, NULL, 'other'); " +
+        "INSERT INTO GameSheets VALUES ('s', 'a', 1, 0, 'k1', 'Me – You', 'you', 'win', NULL, NULL, 'line', 'sheet'); " +
+        "PRAGMA user_version = 3;",
     );
     database.close();
-    assert.deepEqual(readReviewCacheSchema(path).version, 2);
+    assert.deepEqual(readReviewCacheSheets(path), [
+      { contentId: "a", sheetVersion: 1, hasSheet: true, players: "Me – You" },
+      { contentId: "b", sheetVersion: null, hasSheet: false, players: null },
+    ]);
     assert.throws(
-      () => downgradeReviewCacheToVersion1(path, "missing"),
-      /expected one summary row/u,
+      () => assertEveryReviewedGameHasASheet(readReviewCacheSheets(path), 2),
+      /reviewed games without a sheet/u,
     );
-    downgradeReviewCacheToVersion1(path, "a");
+    assert.throws(
+      () => assertEveryReviewedGameHasASheet(readReviewCacheSheets(path), 3),
+      /expected 3 reviewed rows/u,
+    );
+    const analyses = readReviewCacheAnalyses(path);
+    assert.deepEqual(analyses, [{ key: "k1", document: '{"derived":1}', updatedAt: 4 }]);
+
+    downgradeReviewCacheToVersion2(path);
     const schema = readReviewCacheSchema(path);
-    assert.equal(schema.version, 1);
-    assert.deepEqual(
-      ["UserRating", "OpponentRating", "Platform"].filter((column) =>
-        schema.columns.includes(column),
-      ),
-      [],
-    );
+    assert.equal(schema.version, 2);
+    assert.deepEqual(schema.tables, ["Analyses", "GameSummaries"]);
+    assert.ok(schema.columns.includes("Platform"));
+    assert.deepEqual(readReviewCacheAnalyses(path), analyses);
     const check = new DatabaseSync(path, { readOnly: true });
-    const document = JSON.parse(check.prepare("SELECT Document FROM GameSummaries").get().Document);
+    const triggers = check
+      .prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger'")
+      .get().n;
+    const summaries = check.prepare("SELECT COUNT(*) AS n FROM GameSummaries").get().n;
     check.close();
-    assert.equal(document.accuracy, COACH_REVIEW_SEEDED_ACCURACY);
+    assert.equal(triggers, 0);
+    assert.equal(summaries, 2);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
