@@ -31107,3 +31107,16 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 * **Failure scenario:** set the text size to 200 %, open an Analysis Board, select the Coach tab and ask a question: the answer arrives but is not visible; the Playwright project `coach-board-scaled` (e2e/coach-board.spec.ts) shows the panel as the composer alone and cannot click a line's insert button ("<form class=_composer…> intercepts pointer events").
 * **Spotted outside diff:** build run coach-4-debrief (Coach platform step 4), 2026-11-30, while recording the board Coach snapshots; the layout rule predates step 4.
 * **Proof:** with text at 200 % in the default board layout the Coach panel shows at least the newest answer above the composer (the transcript keeps a readable minimum height and the panel scrolls), pinned by the `coach-board-scaled` snapshot and an insert click in that project.
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### verify:app GO14 times out waiting for the unsaved-changes confirmation on master b9c2ee62a
+
+* **ID:** f-20261130-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Defect:** the full `pnpm verify:app` run fails exactly one check, "GO14 confirmed discard replaces the owning current game without admitting a tab": "timed out waiting for actual unsaved-changes confirmation for the dirty owner, renderer state: {"selected":[],"controls":[],"path":"/","currentGameRows":["2Opening Second - Second Opponent"]}". GO1–GO13 pass just before it. It is not established whether the product no longer asks before discarding the dirty game or the harness no longer triggers the replacing open (the renderer state shows no Files selection and no controls at the moment of the wait).
+* **Failure scenario:** `pnpm verify:app` on a release build of origin/master b9c2ee62a (the installed release b9c2ee62a-20261130T031806, run from a b9c2ee62a worktree) ends "1 check(s) failed" with this GO14 line; the same failure repeats twice on the coach-4-debrief build on top of it (195 ok, 1 FAIL each time). verify:app is the only check that drives the real window, so every later run carries this red.
+* **Spotted outside diff:** build run coach-4-debrief (Coach platform step 4), 2026-11-30, in the final verify:app; the step touches no Files, tab or PGN-editor code and `scripts/verify-app.mjs` is unchanged against b9c2ee62a.
+* **Proof:** `pnpm verify:app` passes GO14 on a release build of master, and the repair says whether the product or the harness was at fault.
