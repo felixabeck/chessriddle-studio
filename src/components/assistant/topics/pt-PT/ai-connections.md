@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach e ligações de IA
 summary: Ligue um fornecedor de IA ou um modelo local para ativar o Coach no tabuleiro de análise e o Assistant.
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 As ligações de IA alimentam tanto o Coach (no tabuleiro de análise) como o Assistant. Faça a gestão das suas ligações em [[settings-category:coach]] ({{label:Settings.AI}}).
+
+Uma ligação também pode ler a posição de uma lição a partir de uma imagem em [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): só a imagem é enviada, depois de um aviso que pergunta uma vez por ligação.
 
 Para adicionar uma ligação, escolha uma destas opções em [[settings-category:coach]]:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: inicie sessão com a sua conta ChatGPT no navegador.

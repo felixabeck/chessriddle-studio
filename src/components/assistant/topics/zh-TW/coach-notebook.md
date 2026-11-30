@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教練：你的筆記本
 summary: 在 Studio 中整理你自己的西洋棋原則、局面課程、學習筆記與附帶失誤統計的對局筆記，提供每日自動備份與 Markdown 匯出。
-source: 6194002635c803b0
+source: cb73c4e8e23dc32b
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
@@ -20,6 +20,12 @@ source: 6194002635c803b0
 - 使用 {{label:Coach.Notebook.Action.Archive}} 隱藏不再使用的條目，開啟 {{label:Coach.Notebook.ShowArchived}} 可再次查看，並點擊 {{label:Coach.Notebook.Action.Restore}} 還原。{{label:Coach.Notebook.Action.Delete}} 會確認一次後永久刪除。
 
 若要直接從分析棋盤儲存局面，請開啟頂部列中的 {{label:Board.Action.More}} 並選擇 {{label:Board.Action.SavePositionToNotebook}}。Studio 會自動填入目前選取的局面、棋盤方向、最多十步後續著法，以及來自對局標頭的來源，且不會更動原對局。
+
+有了 AI 連線，課程可以從圖片中取得局面，例如書籍或線上課程的截圖：
+- 在課程對話框中按一下 {{label:Coach.Notebook.Picture.Paste}}（或在文字欄位外按 Ctrl/Cmd+V），或按一下 {{label:Coach.Notebook.Picture.Choose}} 選擇 JPEG、PNG 或 WebP 檔案。圖片會顯示在對話框中，讀出局面後，小棋盤會出現在它旁邊。
+- 按一下帶有你連線名稱的按鈕讀出局面。第一張圖片傳給某個連線之前，Studio 會詢問一次（{{label:Coach.Notebook.Picture.Notice.Title}}）。
+- 局面會出現在 {{label:Coach.Notebook.Dialog.PositionLabel}} 中，{{label:Common.Undo}} 可以還原該欄位之前的內容。讀錯的棋子請在該欄位中更正；每個課程都有的 {{label:Coach.Notebook.Dialog.SideToMove}} 用來設定輪到哪一方走棋。
+- Studio 從不儲存圖片：移除圖片、選擇其他類型或關閉對話框後，圖片就會消失。
 
 無需更動對局，即可從分析棋盤撰寫對局筆記：
 - 開啟 {{label:Board.Action.More}} 並選擇 {{label:Board.Action.GameNote}}，為目前開啟的對局撰寫或編輯筆記。

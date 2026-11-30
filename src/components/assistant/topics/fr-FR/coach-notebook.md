@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: 6194002635c803b0
+source: cb73c4e8e23dc32b
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
@@ -20,6 +20,12 @@ Cliquez sur {{label:Coach.Notebook.Action.New}} pour créer un principe, une le�
 - Utilisez {{label:Coach.Notebook.Action.Archive}} pour masquer les entrées inactives, activez {{label:Coach.Notebook.ShowArchived}} pour les afficher et cliquez sur {{label:Coach.Notebook.Action.Restore}} pour les rétablir. {{label:Coach.Notebook.Action.Delete}} demande confirmation une fois et supprime définitivement.
 
 Pour enregistrer une position directement depuis un échiquier d'analyse, ouvrez {{label:Board.Action.More}} dans la barre supérieure et choisissez {{label:Board.Action.SavePositionToNotebook}}. Studio préremplit la position sélectionnée, l'orientation de l'échiquier, jusqu'à dix coups suivants et une source issue des en-têtes de la partie sans modifier celle-ci.
+
+Avec une connexion d’IA, une leçon peut prendre sa position dans une image, par exemple une capture d’écran d’un livre ou d’un cours en ligne :
+- Dans la boîte de dialogue de la leçon, cliquez sur {{label:Coach.Notebook.Picture.Paste}} (ou appuyez sur Ctrl/Cmd+V hors d’un champ de texte) ou sur {{label:Coach.Notebook.Picture.Choose}} pour choisir un fichier JPEG, PNG ou WebP. L’image apparaît dans la boîte de dialogue et, dès qu’une position est lue, le petit échiquier apparaît à côté.
+- Cliquez sur le bouton qui nomme votre connexion pour lire la position. Avant que la première image parte vers une connexion, Studio demande une fois ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- La position apparaît dans {{label:Coach.Notebook.Dialog.PositionLabel}}, et {{label:Common.Undo}} rétablit ce que contenait le champ auparavant. Corrigez dans ce champ une pièce mal lue ; {{label:Coach.Notebook.Dialog.SideToMove}}, que possède chaque leçon, indique qui a le trait.
+- Studio n’enregistre jamais l’image : elle disparaît quand vous la retirez, choisissez un autre type ou fermez la boîte de dialogue.
 
 Rédigez une note de partie depuis un échiquier d'analyse sans modifier la partie :
 - Ouvrez {{label:Board.Action.More}} et choisissez {{label:Board.Action.GameNote}} pour écrire ou modifier la note de la partie ouverte.

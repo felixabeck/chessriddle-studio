@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教练：你的笔记本
 summary: 在 Studio 中记录你自己的国际象棋原则、局面课程、学习笔记和带有错误统计的对局笔记，支持每日自动备份与 Markdown 导出。
-source: 6194002635c803b0
+source: cb73c4e8e23dc32b
 ---
 
 打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可集中记录你自己的国际象棋原则、局面课程、学习笔记和对局笔记。笔记本初始为空，所有内容都保留在这台电脑上，无需 AI 连接即可使用。
@@ -20,6 +20,12 @@ source: 6194002635c803b0
 - 使用 {{label:Coach.Notebook.Action.Archive}} 隐藏不再活跃的条目，打开 {{label:Coach.Notebook.ShowArchived}} 可重新查看它们，点击 {{label:Coach.Notebook.Action.Restore}} 可恢复。{{label:Coach.Notebook.Action.Delete}} 会确认一次并永久删除。
 
 要直接从分析棋盘保存局面，请打开顶部栏中的 {{label:Board.Action.More}} 并选择 {{label:Board.Action.SavePositionToNotebook}}。Studio 会自动填入所选局面、棋盘朝向、最多十步后续着法以及来自对局信息头的来源，不会修改原对局。
+
+有了 AI 连接，课程可以从图片中获取局面，例如书籍或网络课程的截图：
+- 在课程对话框中点击 {{label:Coach.Notebook.Picture.Paste}}（或在文本框外按 Ctrl/Cmd+V），或点击 {{label:Coach.Notebook.Picture.Choose}} 选择 JPEG、PNG 或 WebP 文件。图片会显示在对话框中，读出局面后，小棋盘会出现在它旁边。
+- 点击带有你连接名称的按钮读出局面。第一张图片发给某个连接之前，Studio 会询问一次（{{label:Coach.Notebook.Picture.Notice.Title}}）。
+- 局面会出现在 {{label:Coach.Notebook.Dialog.PositionLabel}} 中，{{label:Common.Undo}} 可以恢复该字段之前的内容。读错的棋子请在该字段中更正；每个课程都有的 {{label:Coach.Notebook.Dialog.SideToMove}} 用来设定轮到哪一方走棋。
+- Studio 从不保存图片：移除图片、选择其他类型或关闭对话框后，图片就会消失。
 
 无需修改对局，即可从分析棋盘撰写对局笔记：
 - 打开 {{label:Board.Action.More}} 并选择 {{label:Board.Action.GameNote}}，撰写或编辑当前打开对局的笔记。

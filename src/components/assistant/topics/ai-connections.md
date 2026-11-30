@@ -6,6 +6,8 @@ summary: Connect an AI provider or local model to enable the Coach on the analys
 
 AI connections power both the Coach (on the analysis board) and the Assistant. Manage your connections in [[settings-category:coach]] ({{label:Settings.AI}}).
 
+A connection can also read a lesson's position from a picture in [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): only the picture is sent, after a notice that asks once per connection.
+
 To add a connection, choose one of these options in [[settings-category:coach]]:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: sign in with your ChatGPT account in the browser.
 - {{label:Settings.Coach.SignIn.Grok}}: sign in with Grok using a device code (unofficial).

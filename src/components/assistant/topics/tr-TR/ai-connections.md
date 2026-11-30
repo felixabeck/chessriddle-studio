@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach ve yapay zekâ bağlantıları
 summary: Analiz tahtasındaki Coach ve Assistant özelliklerini etkinleştirmek için bir yapay zekâ sağlayıcısı veya yerel model bağlayın.
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 Yapay zekâ bağlantıları hem Coach (analiz tahtasında) hem de Assistant için çalışır. Bağlantılarınızı [[settings-category:coach]] ({{label:Settings.AI}}) altında yönetin.
+
+Bir bağlantı, [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) içinde bir dersin konumunu bir resimden de okuyabilir: yalnızca resim gönderilir, her bağlantı için bir kez soran bir bildirimden sonra.
 
 Bağlantı eklemek için [[settings-category:coach]] içinde şu seçeneklerden birini seçin:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: tarayıcıda ChatGPT hesabınızla oturum açın.

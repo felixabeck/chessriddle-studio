@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: dein Notizbuch
 summary: Eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen mit Fehlerzählung direkt in Studio führen, mit täglichen Sicherungen und Markdown-Export.
-source: 6194002635c803b0
+source: cb73c4e8e23dc32b
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), um eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen an einem Ort zu sammeln. Das Notizbuch startet leer, bleibt auf diesem Computer und funktioniert ohne KI-Verbindung.
@@ -20,6 +20,12 @@ Klicke auf {{label:Coach.Notebook.Action.New}}, um ein Prinzip, eine Lektion ode
 - Mit {{label:Coach.Notebook.Action.Archive}} blendest du ältere Einträge aus; schalte {{label:Coach.Notebook.ShowArchived}} ein, um sie wiederzusehen, und hole sie mit {{label:Coach.Notebook.Action.Restore}} zurück. {{label:Coach.Notebook.Action.Delete}} fragt einmal nach und löscht endgültig.
 
 Um eine Stellung direkt vom Analysebrett zu speichern, öffne {{label:Board.Action.More}} in der oberen Leiste und wähle {{label:Board.Action.SavePositionToNotebook}}. Studio übernimmt die gewählte Stellung, die Brettausrichtung, bis zu zehn folgende Züge und eine Quelle aus den Partiedaten, ohne die Partie zu verändern.
+
+Mit einer KI-Verbindung kann eine Lektion ihre Stellung aus einem Bild übernehmen, etwa aus einem Screenshot aus einem Buch oder einem Onlinekurs:
+- Klicke im Lektionsdialog auf {{label:Coach.Notebook.Picture.Paste}} (oder drücke Strg/Cmd+V außerhalb eines Textfelds) oder auf {{label:Coach.Notebook.Picture.Choose}}, um eine JPEG-, PNG- oder WebP-Datei auszuwählen. Das Bild erscheint im Dialog, und sobald eine Stellung gelesen ist, erscheint das kleine Brett daneben.
+- Klicke auf den Knopf mit dem Namen deiner Verbindung, um die Stellung zu lesen. Bevor das erste Bild an eine Verbindung geht, fragt Studio einmal nach ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- Die Stellung erscheint in {{label:Coach.Notebook.Dialog.PositionLabel}}, und {{label:Common.Undo}} holt zurück, was vorher im Feld stand. Korrigiere eine falsch gelesene Figur in diesem Feld; {{label:Coach.Notebook.Dialog.SideToMove}}, das jede Lektion hat, legt fest, wer am Zug ist.
+- Studio speichert das Bild nie: Es ist weg, wenn du es entfernst, eine andere Art wählst oder den Dialog schließt.
 
 Schreibe eine Partienotiz vom Analysebrett aus, ohne die Partie zu verändern:
 - Öffne {{label:Board.Action.More}} und wähle {{label:Board.Action.GameNote}}, um die Notiz für die geöffnete Partie zu schreiben oder zu bearbeiten.

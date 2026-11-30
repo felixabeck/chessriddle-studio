@@ -20,6 +20,12 @@ Click {{label:Coach.Notebook.Action.New}} to create a principle, lesson, or note
 
 To save a position from an analysis board, open {{label:Board.Action.More}} in the top bar and choose {{label:Board.Action.SavePositionToNotebook}}. Studio prefills the selected position, board orientation, up to ten following moves, and a source from the game headers without changing the game.
 
+With an AI connection, a lesson can take its position from a picture, such as a screenshot from a book or an online course:
+- In the lesson dialog, click {{label:Coach.Notebook.Picture.Paste}} (or press Ctrl/Cmd+V outside a text field) or {{label:Coach.Notebook.Picture.Choose}} to pick a JPEG, PNG, or WebP file. The picture appears in the dialog, and once a position is read, the small board appears beside it.
+- Click the button that names your connection to read the position. Before the first picture goes to a connection, Studio asks once ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- The position appears in {{label:Coach.Notebook.Dialog.PositionLabel}}, and {{label:Common.Undo}} brings back what the field held before. Correct a misread piece in that field; {{label:Coach.Notebook.Dialog.SideToMove}}, which every lesson has, sets whose move it is.
+- Studio never saves the picture: it is gone when you remove it, choose another kind, or close the dialog.
+
 Write a game note from an analysis board without changing the game:
 - Open {{label:Board.Action.More}} and choose {{label:Board.Action.GameNote}} to write or edit the note for the open game.
 - Click {{label:Board.Analysis.Report.Note}} on a key moment in the {{label:Board.Analysis.Report}} panel to add a prefilled takeaway for that move.

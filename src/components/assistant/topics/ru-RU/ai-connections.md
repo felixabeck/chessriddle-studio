@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach и подключения ИИ
 summary: Подключение провайдера ИИ или локальной модели для работы Coach на доске анализа и Assistant.
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 Подключения ИИ обеспечивают работу как Coach (на доске анализа), так и Assistant. Управляйте подключениями в разделе [[settings-category:coach]] ({{label:Settings.AI}}).
+
+Подключение также может прочитать позицию урока по изображению в [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): отправляется только изображение, после уведомления, которое спрашивает один раз для каждого подключения.
 
 Чтобы добавить подключение, выберите один из вариантов в [[settings-category:coach]]:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: вход через учётную запись ChatGPT в браузере.

@@ -2,10 +2,10 @@
 id: coach
 title: Trener: dine partier og innsikt
 summary: Analyser egne partier automatisk i bakgrunnen med din lokale motor, følg mønstre på tvers av partier, og vis lagrede analyser uten å kjøre motoren på nytt.
-source: 895353619e48ecbb
+source: 522c0a1eafea76a2
 ---
 
-Åpne [[page:coach]] ({{label:SideBar.Coach}}) fra den festede lenken øverst eller fra programmenyen for å gå gjennom egne partier og se mønstre over tid. Alt kjøres lokalt med din egen sjakkmotor og blir værende på denne datamaskinen — ingenting sendes til noen KI-leverandør eller nettjeneste.
+Åpne [[page:coach]] ({{label:SideBar.Coach}}) fra den festede lenken i toppfeltet eller fra programmenyen for å gå gjennom dine egne partier og følge mønstre på tvers av dem. Gjennomgangen kjører lokalt med din egen sjakkmotor, og partiene og gjennomgangene dine blir på denne datamaskinen. Fra Coach-siden går noe til en KI-leverandør bare når du bruker det med en KI-tilkobling: spørsmål til din personlige Coach, og et brettbilde du leser stillingen til en leksjon fra i notatboken.
 
 Under {{label:Coach.YourGames.Title}} kombinerer Studio dine tilkoblede Lichess-, Chess.com- eller alias-kontoer fra [[page:accounts]] med spillernavn du legger inn med {{label:Coach.YourGames.AddName}}. Kontosamlinger og kontodatabaser tas med automatisk; andre samlinger eller databaser i biblioteket kan slås av og på som partikilder. Et parti regnes som ditt når nøyaktig én spiller samsvarer med et av navnene dine, og partier uten treff gir et varsel om å legge til et navn.
 

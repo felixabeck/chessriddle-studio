@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach et connexions IA
 summary: Connectez un fournisseur d’IA ou un modèle local pour activer le Coach sur l’échiquier d’analyse ainsi que l’Assistant.
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 Les connexions IA alimentent à la fois le Coach (sur l’échiquier d’analyse) et l’Assistant. Gérez vos connexions dans [[settings-category:coach]] ({{label:Settings.AI}}).
+
+Une connexion peut aussi lire la position d’une leçon à partir d’une image dans [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) : seule l’image est envoyée, après un avis qui demande une fois par connexion.
 
 Pour ajouter une connexion, choisissez l’une de ces options dans [[settings-category:coach]] :
 - {{label:Settings.Coach.SignIn.ChatGpt}} : connectez-vous avec votre compte ChatGPT dans le navigateur.

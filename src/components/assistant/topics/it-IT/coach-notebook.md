@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: il tuo taccuino
 summary: Conserva i tuoi principi scacchistici, le lezioni con posizione, gli appunti di studio e le note di partita con il conteggio degli errori in Studio, con backup giornalieri ed esportazione in Markdown.
-source: 6194002635c803b0
+source: cb73c4e8e23dc32b
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) per tenere in un solo posto i tuoi principi scacchistici, le lezioni su posizione, gli appunti di studio e le note di partita. Il taccuino parte vuoto, resta su questo computer e funziona senza alcuna connessione AI.
@@ -20,6 +20,12 @@ Fai clic su {{label:Coach.Notebook.Action.New}} per creare un principio, una lez
 - Usa {{label:Coach.Notebook.Action.Archive}} per nascondere le voci non più attive, attiva {{label:Coach.Notebook.ShowArchived}} per rivederle e fai clic su {{label:Coach.Notebook.Action.Restore}} per ripristinarle. {{label:Coach.Notebook.Action.Delete}} chiede conferma una sola volta ed elimina definitivamente.
 
 Per salvare una posizione direttamente da una scacchiera di analisi, apri {{label:Board.Action.More}} nella barra superiore e scegli {{label:Board.Action.SavePositionToNotebook}}. Studio precompila la posizione selezionata, l'orientamento della scacchiera, fino a dieci mosse successive e una fonte tratta dalle intestazioni della partita senza modificare la partita.
+
+Con una connessione IA, una lezione può prendere la sua posizione da un’immagine, per esempio uno screenshot di un libro o di un corso online:
+- Nella finestra della lezione, fai clic su {{label:Coach.Notebook.Picture.Paste}} (o premi Ctrl/Cmd+V fuori da un campo di testo) oppure su {{label:Coach.Notebook.Picture.Choose}} per scegliere un file JPEG, PNG o WebP. L’immagine appare nella finestra e, appena una posizione viene letta, la scacchiera piccola compare accanto.
+- Fai clic sul pulsante con il nome della tua connessione per leggere la posizione. Prima che la prima immagine vada a una connessione, Studio chiede una volta ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- La posizione compare in {{label:Coach.Notebook.Dialog.PositionLabel}}, e {{label:Common.Undo}} riporta ciò che il campo conteneva prima. Correggi in quel campo un pezzo letto male; {{label:Coach.Notebook.Dialog.SideToMove}}, presente in ogni lezione, stabilisce a chi tocca muovere.
+- Studio non salva mai l’immagine: sparisce quando la rimuovi, scegli un altro tipo o chiudi la finestra.
 
 Scrivi una nota di partita da una scacchiera di analisi senza modificare la partita:
 - Apri {{label:Board.Action.More}} e scegli {{label:Board.Action.GameNote}} per scrivere o modificare la nota della partita aperta.

@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach 및 AI 연결
 summary: 분석 보드의 Coach와 Assistant를 활성화하기 위해 AI 공급자 또는 로컬 모델 연결하기.
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 AI 연결은 분석 보드의 Coach와 Assistant 모두에 사용됩니다. [[settings-category:coach]] ({{label:Settings.AI}})에서 연결을 관리하세요.
+
+연결은 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})에서 그림으로부터 레슨의 포지션을 읽을 수도 있습니다: 연결마다 한 번 묻는 안내 후에 그림만 전송됩니다.
 
 연결을 추가하려면 [[settings-category:coach]]에서 다음 옵션 중 하나를 선택하세요:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: 브라우저에서 ChatGPT 계정으로 로그인합니다.

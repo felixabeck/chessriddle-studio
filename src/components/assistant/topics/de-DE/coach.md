@@ -2,10 +2,10 @@
 id: coach
 title: Coach: Eigene Partien und Auswertungen
 summary: Eigene Partien automatisch im Hintergrund mit der lokalen Engine analysieren lassen, übergreifende Erkenntnisse ansehen und gespeicherte Auswertungen ohne erneute Analyse öffnen.
-source: 895353619e48ecbb
+source: 522c0a1eafea76a2
 ---
 
-Öffne [[page:coach]] ({{label:SideBar.Coach}}) über den angehefteten Link in der Kopfzeile oder über das Anwendungsmenü, um deine eigenen Partien auszuwerten und Muster über viele Partien hinweg zu erkennen. Alles hier läuft lokal mit deiner eigenen Schach-Engine und bleibt auf diesem Computer — es wird nichts an KI-Anbieter oder Online-Server gesendet.
+Öffne [[page:coach]] ({{label:SideBar.Coach}}) über den angehefteten Link in der Kopfzeile oder über das Anwendungsmenü, um deine eigenen Partien auszuwerten und Muster über viele Partien hinweg zu erkennen. Die Auswertung läuft lokal mit deiner eigenen Schach-Engine, und deine Partien und Auswertungen bleiben auf diesem Computer. Von der Coach-Seite geht nur dann etwas an einen KI-Anbieter, wenn du es mit einer KI-Verbindung nutzt: Fragen an deinen persönlichen Coach und ein Brettbild, aus dem du die Stellung einer Lektion im Notizbuch liest.
 
 Unter {{label:Coach.YourGames.Title}} verbindet Studio deine verknüpften Lichess-, Chess.com- oder Alias-Konten aus [[page:accounts]] mit Spielernamen, die du über {{label:Coach.YourGames.AddName}} selbst einträgst. Konto-Sammlungen und Konto-Datenbanken werden automatisch berücksichtigt; jede andere Sammlung oder Datenbank in deiner Bibliothek lässt sich als Quelle ein- oder ausschalten. Eine Partie zählt als deine, wenn genau ein Spielername zu deinen Namen passt; bei nicht zugeordneten Partien erscheint ein Hinweis zum Ergänzen eines Namens.
 

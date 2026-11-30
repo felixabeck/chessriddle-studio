@@ -11458,9 +11458,20 @@ async function waitForScoresheetRendererReady(session, label) {
   );
 }
 
+const SCORESHEET_PASTE_WIDTH = 1600;
+const SCORESHEET_PASTE_HEIGHT = 900;
+/**
+ * The clipboard picture as the lesson dialog shows it: its long edge at `MAX_PICTURE_LONG_EDGE`
+ * (1,024 px) and its short edge scaled with it (900 × 1,024 / 1,600).
+ */
+const PASTED_LESSON_PICTURE_WIDTH = 1024;
+const PASTED_LESSON_PICTURE_HEIGHT = 576;
+
 async function verifyScoresheetPaste(profileDirectory, appEnvironment, screenshotDirectory) {
+  // Wider than the lesson picture's 1,024 px bound and inside the scoresheet's 2,048 px, so both
+  // long-edge bounds are observable on the same clipboard picture.
   const clipboardOwner = await startWaylandClipboardPng(
-    createScoresheetTestPng(64, 64),
+    createScoresheetTestPng(SCORESHEET_PASTE_WIDTH, SCORESHEET_PASTE_HEIGHT),
     appEnvironment,
   );
   let session = null;
@@ -11530,6 +11541,14 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
           console.log(
             `  .. native clipboard image rendered: ${decoded.naturalWidth}x${decoded.naturalHeight} (src length ${decoded.src.length})`,
           );
+          if (
+            decoded.naturalWidth !== SCORESHEET_PASTE_WIDTH ||
+            decoded.naturalHeight !== SCORESHEET_PASTE_HEIGHT
+          ) {
+            throw new Error(
+              `the scoresheet paste must keep ${SCORESHEET_PASTE_WIDTH}x${SCORESHEET_PASTE_HEIGHT} under its 2,048 px bound, got ${decoded.naturalWidth}x${decoded.naturalHeight}`,
+            );
+          }
           if (screenshotDirectory) {
             await mkdir(screenshotDirectory, { recursive: true });
             const nativeShotPath = join(screenshotDirectory, "scoresheet-native-paste.png");
@@ -11766,6 +11785,99 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
             const path = join(screenshotDirectory, "scoresheet-paste.png");
             await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
             console.log(`  .. scoresheet-paste screenshot: ${path}`);
+          });
+        }
+
+        // SP-L: the same clipboard picture pasted into the Notebook's lesson dialog (Coach P1).
+        const spLOpened = await assertion(
+          "SP-L1 the Notebook's lesson dialog shows the picture controls in the connected state",
+          async () => {
+            const importClose = await session.execute(
+              `return !!document.querySelector('[role="dialog"] .mantine-Modal-close')`,
+            );
+            if (importClose) {
+              const close = await reachableStableCoordinates(
+                session,
+                "Import dialog close button",
+                `document.querySelector('[role="dialog"] .mantine-Modal-close')`,
+              );
+              await clickAt(session, close.x, close.y);
+              await waitFor("Import dialog closed", () =>
+                session.execute(`return !document.querySelector('[role="dialog"]')`),
+              );
+            }
+            await openCoachNotebookSection(session);
+            const lessonTab = await reachableStableCoordinates(
+              session,
+              "Lessons tab",
+              `document.querySelector('[data-testid="notebook-tab-lesson"]')`,
+            );
+            await clickAt(session, lessonTab.x, lessonTab.y);
+            const newButton = await reachableStableCoordinates(
+              session,
+              "New notebook entry button",
+              `document.querySelector('[data-testid="notebook-new-button"]')`,
+            );
+            await clickAt(session, newButton.x, newButton.y);
+            await waitForDialogShown(session, "the lesson dialog");
+            await waitFor("the lesson dialog's Paste picture button", () =>
+              session.execute(
+                `return !!document.querySelector('[data-testid="notebook-dialog-picture-paste"]:not([disabled])')`,
+              ),
+            );
+          },
+        );
+
+        const spLPasted = await assertion(
+          "SP-L2 Paste picture shows the clipboard picture as a thumbnail scaled to 1,024 px",
+          async () => {
+            if (!spLOpened)
+              throw new Error("SP-L1 the lesson dialog did not show the picture controls");
+            const paste = await reachableStableCoordinates(
+              session,
+              "Paste picture",
+              `document.querySelector('[data-testid="notebook-dialog-picture-paste"]')`,
+            );
+            await clickAt(session, paste.x, paste.y);
+            const thumbnail = await waitFor("the lesson picture thumbnail", async () => {
+              const state = await session.execute(`
+                const error = document.querySelector('[data-testid="notebook-dialog-picture-intake-error"]')?.textContent?.trim() ?? null;
+                const img = document.querySelector('[data-testid="notebook-dialog-picture-thumbnail"] img');
+                if (!img) return error ? { error } : false;
+                return {
+                  src: img.getAttribute('src') || '',
+                  complete: img.complete,
+                  naturalWidth: img.naturalWidth,
+                  naturalHeight: img.naturalHeight,
+                };
+              `);
+              if (!state) return false;
+              if (state.error) throw new Error(`Paste picture reported: ${state.error}`);
+              if (!state.src.startsWith("data:image/jpeg;base64,")) return false;
+              if (!state.complete || state.naturalWidth <= 0) return false;
+              return state;
+            });
+            console.log(
+              `  .. lesson picture thumbnail rendered: ${thumbnail.naturalWidth}x${thumbnail.naturalHeight} (src length ${thumbnail.src.length})`,
+            );
+            if (
+              thumbnail.naturalWidth !== PASTED_LESSON_PICTURE_WIDTH ||
+              thumbnail.naturalHeight !== PASTED_LESSON_PICTURE_HEIGHT
+            ) {
+              throw new Error(
+                `the lesson picture must come out at ${PASTED_LESSON_PICTURE_WIDTH}x${PASTED_LESSON_PICTURE_HEIGHT}, got ${thumbnail.naturalWidth}x${thumbnail.naturalHeight}`,
+              );
+            }
+          },
+        );
+
+        if (screenshotDirectory) {
+          await assertion("SP-L3 lesson-picture-paste screenshot is written", async () => {
+            if (!spLPasted) throw new Error("SP-L2 the lesson picture did not render");
+            await mkdir(screenshotDirectory, { recursive: true });
+            const path = join(screenshotDirectory, "lesson-picture-paste.png");
+            await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
+            console.log(`  .. lesson-picture-paste screenshot: ${path}`);
           });
         }
       }

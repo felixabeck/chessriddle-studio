@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach 與 AI 連線
 summary: 連線 AI 供應商或本機模型，以啟用分析棋盤上的 Coach 與 Assistant。
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的連線。
+
+連線也可以在 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) 中從圖片讀出課程的局面：只傳送圖片，並且每個連線會先顯示一次提示。
 
 若要新增連線，請在 [[settings-category:coach]] 中選擇以下選項之一：
 - {{label:Settings.Coach.SignIn.ChatGpt}}：在瀏覽器中使用您的 ChatGPT 帳戶登入。

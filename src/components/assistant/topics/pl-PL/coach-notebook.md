@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: 6194002635c803b0
+source: cb73c4e8e23dc32b
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
@@ -20,6 +20,12 @@ Kliknij {{label:Coach.Notebook.Action.New}}, aby dodać zasadę, lekcję lub not
 - Użyj {{label:Coach.Notebook.Action.Archive}}, aby ukryć nieaktywne wpisy, włącz {{label:Coach.Notebook.ShowArchived}}, aby znów je zobaczyć, i kliknij {{label:Coach.Notebook.Action.Restore}}, aby je przywrócić. {{label:Coach.Notebook.Action.Delete}} pyta raz i usuwa na stałe.
 
 Aby zapisać pozycję bezpośrednio z szachownicy analizy, otwórz {{label:Board.Action.More}} na górnym pasku i wybierz {{label:Board.Action.SavePositionToNotebook}}. Studio wstępnie wypełni wybraną pozycję, orientację szachownicy, do dziesięciu kolejnych posunięć oraz źródło z nagłówków partii bez jej modyfikowania.
+
+Z połączeniem AI lekcja może wziąć pozycję z obrazu, na przykład ze zrzutu ekranu z książki lub kursu online:
+- W oknie lekcji kliknij {{label:Coach.Notebook.Picture.Paste}} (albo naciśnij Ctrl/Cmd+V poza polem tekstowym) lub {{label:Coach.Notebook.Picture.Choose}}, aby wybrać plik JPEG, PNG lub WebP. Obraz pojawia się w oknie, a gdy pozycja zostanie odczytana, obok pojawia się mała szachownica.
+- Kliknij przycisk z nazwą swojego połączenia, aby odczytać pozycję. Zanim pierwszy obraz trafi do połączenia, Studio pyta raz ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- Pozycja pojawia się w {{label:Coach.Notebook.Dialog.PositionLabel}}, a {{label:Common.Undo}} przywraca to, co było wcześniej w polu. Popraw w tym polu źle odczytaną bierkę; {{label:Coach.Notebook.Dialog.SideToMove}}, które ma każda lekcja, ustala, kto jest na posunięciu.
+- Studio nigdy nie zapisuje obrazu: znika, gdy go usuniesz, wybierzesz inny rodzaj lub zamkniesz okno.
 
 Zapisuj notatkę z partii na szachownicy analizy bez zmieniania samej partii:
 - Otwórz {{label:Board.Action.More}} i wybierz {{label:Board.Action.GameNote}}, aby napisać lub zmienić notatkę do otwartej partii.

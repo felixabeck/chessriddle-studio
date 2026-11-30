@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach e connessioni IA
 summary: Collega un provider di IA o un modello locale per abilitare il Coach sulla scacchiera di analisi e l’Assistant.
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 Le connessioni IA alimentano sia il Coach (sulla scacchiera di analisi) sia l’Assistant. Gestisci le tue connessioni in [[settings-category:coach]] ({{label:Settings.AI}}).
+
+Una connessione può anche leggere la posizione di una lezione da un’immagine in [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): viene inviata solo l’immagine, dopo un avviso che chiede una volta per connessione.
 
 Per aggiungere una connessione, scegli una di queste opzioni in [[settings-category:coach]]:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: accedi con il tuo account ChatGPT nel browser.

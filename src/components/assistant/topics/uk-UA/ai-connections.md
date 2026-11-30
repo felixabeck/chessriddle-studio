@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach та підключення ШІ
 summary: Підключіть провайдера ШІ або локальну модель, щоб використовувати Coach на дошці аналізу та Assistant.
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 Підключення ШІ забезпечують роботу як Coach (на дошці аналізу), так і Assistant. Керуйте своїми підключеннями в розділі [[settings-category:coach]] ({{label:Settings.AI}}).
+
+Підключення також може прочитати позицію уроку із зображення в [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): надсилається лише зображення, після повідомлення, яке запитує один раз для кожного підключення.
 
 Щоб додати підключення, виберіть один із варіантів у [[settings-category:coach]]:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: увійдіть за допомогою облікового запису ChatGPT у браузері.

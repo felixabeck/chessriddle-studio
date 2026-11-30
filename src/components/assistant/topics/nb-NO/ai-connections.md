@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach og KI-tilkoblinger
 summary: Koble til en KI-leverandør eller lokal modell for å aktivere Coach på analysebrettet og Assistant.
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 KI-tilkoblinger driver både Coach (på analysebrettet) og Assistant. Administrer tilkoblingene dine under [[settings-category:coach]] ({{label:Settings.AI}}).
+
+En tilkobling kan også lese stillingen til en leksjon fra et bilde i [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): bare bildet sendes, etter en melding som spør én gang per tilkobling.
 
 For å legge til en tilkobling velger du ett av disse alternativene i [[settings-category:coach]]:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: logg inn med ChatGPT-kontoen din i nettleseren.

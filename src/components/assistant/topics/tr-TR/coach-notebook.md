@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: 6194002635c803b0
+source: cb73c4e8e23dc32b
 ---
 
 Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
@@ -20,6 +20,12 @@ Yeni ilke, ders veya not eklemek için {{label:Coach.Notebook.Action.New}} düğ
 - Eski kayıtları gizlemek için {{label:Coach.Notebook.Action.Archive}} kullanın, tekrar görmek için {{label:Coach.Notebook.ShowArchived}} seçeneğini açın ve geri almak için {{label:Coach.Notebook.Action.Restore}} düğmesine tıklayın. {{label:Coach.Notebook.Action.Delete}} bir kez onay ister ve kalıcı olarak siler.
 
 Bir konumu doğrudan analiz tahtasından kaydetmek için üst çubukta {{label:Board.Action.More}} menüsünü açın ve {{label:Board.Action.SavePositionToNotebook}} seçeneğini seçin. Studio oyunu değiştirmeden seçili konumu, tahta yönünü, en fazla on sonraki hamleyi ve oyun başlıklarından bir kaynağı önceden doldurur.
+
+Bir yapay zekâ bağlantısıyla bir ders konumunu bir resimden alabilir; örneğin bir kitaptan veya çevrim içi bir kurstan alınmış bir ekran görüntüsünden:
+- Ders iletişim kutusunda {{label:Coach.Notebook.Picture.Paste}} düğmesine tıklayın (veya bir metin alanının dışında Ctrl/Cmd+V tuşlarına basın) ya da bir JPEG, PNG veya WebP dosyası seçmek için {{label:Coach.Notebook.Picture.Choose}} düğmesine tıklayın. Resim iletişim kutusunda görünür; bir konum okunduğunda küçük tahta yanında belirir.
+- Konumu okumak için bağlantınızın adını taşıyan düğmeye tıklayın. İlk resim bir bağlantıya gitmeden önce Studio bir kez sorar ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- Konum {{label:Coach.Notebook.Dialog.PositionLabel}} alanında görünür ve {{label:Common.Undo}} alanın önceki içeriğini geri getirir. Yanlış okunan bir taşı bu alanda düzeltin; her derste bulunan {{label:Coach.Notebook.Dialog.SideToMove}}, hamle sırasının kimde olduğunu belirler.
+- Studio resmi hiçbir zaman kaydetmez: resmi kaldırdığınızda, başka bir tür seçtiğinizde veya iletişim kutusunu kapattığınızda resim gider.
 
 Oyunu değiştirmeden analiz tahtasından oyun notu yazın:
 - Açık oyunun notunu yazmak veya düzenlemek için {{label:Board.Action.More}} menüsünü açın ve {{label:Board.Action.GameNote}} seçeneğini seçin.

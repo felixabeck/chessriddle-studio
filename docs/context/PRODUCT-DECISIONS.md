@@ -1008,3 +1008,17 @@ finding ids and date.
 - **Decided by the orchestrating session on Felix's behalf (not his words):** the notice text that names the newly sent data, and that the extended notice gets a new acceptance key, so a connection that accepted the earlier text is asked once more (`d-20261130-13`; nothing was released with the earlier text).
 - **Agent decisions inside that frame (not Felix's wording):** D1–D11 of the plan as `d-20261130-02` to `d-20261130-12` in `tasks/decisions.md`; plan `tasks/plans/2026-11-29-coach-3c-rating-and-materials.md`.
 - **Date:** 2026-11-29.
+
+## 2026-11-29 — Coach platform step P1 — a lesson's position from a picture
+
+- **Question:** Should a lesson in the Notebook take its position from a screenshot, read by the connected AI model, instead of the player converting it to FEN on another website?
+- **Choice:** In the lesson dialog the player pastes a screenshot or chooses a picture file, and the connected model reads it into a position. The picture is never stored.
+- **Felix's reason (MANDATE items 1 and 2 of the plan, verbatim):**
+  1. 2026-11-29, ~06:14, on the lesson dialog: "should there be the option to upload a screenshot? Because I currently only have screenshots, as you know from my Word document, I have it saved with screenshots from books or from online courses, but I don't have the FEN positions. … should we offer an AI conversion of screenshots into FEN to save them all uniformly? I think this would be better. I don't want to have any screenshots in the final files, but what I would do currently is I would open a different website and convert the position there into FEN and then copy it here, but this is a lot of effort. And I think when you watch an online course, you always get just a screenshot from a video and then you want to put it in here. So I think this would be quite useful."
+  2. 2026-11-29, ~16:43, on the collected list that names "a position from a picture in the lesson dialog": "Yes, build all of those."
+- **Still in force:**
+  - MANDATE 3 of the plan, 2026-11-28 (question 6 of 11): Felix's words were "…maybe we should include it. And if we include it, then yes, as you recommend." The decision itself, that old pictures become positions only on confirmation, is the recommendation as the orchestrator recorded it, not his wording.
+  - Standing (his words): "this whole feature should be independent of the model I use."
+- **Decided by the orchestrating session on Felix's behalf (not his words):** paste and choose a picture, no drop onto the dialog; the picture is never stored; the reading fills the dialog's own position field, with Undo; "Side to move" for every lesson; a notice of its own before the first picture per connection, and its wording; no piece editor in this step (a misread piece is corrected in the position field); without a connection, while the Coach is on, one quiet line with the way to the AI settings; with the Coach switched off nothing of this step appears in the dialog.
+- **Agent decisions inside that frame (not Felix's wording):** D1–D10 of the plan as `d-20261130-19` to `d-20261130-28` in `tasks/decisions.md`; the bundle growth as `d-20261130-18`; plan `tasks/plans/2026-11-29-coach-p1-position-from-picture.md`.
+- **Date:** 2026-11-29.

@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach und KI-Verbindungen
 summary: Verbinde einen KI-Anbieter oder ein lokales Modell, um den Coach auf dem Analysebrett und den Assistant zu nutzen.
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 KI-Verbindungen versorgen sowohl den Coach (auf dem Analysebrett) als auch den Assistant. Verwalte deine Verbindungen unter [[settings-category:coach]] ({{label:Settings.AI}}).
+
+Eine Verbindung kann in [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) auch die Stellung einer Lektion aus einem Bild lesen: Gesendet wird nur das Bild, nach einem Hinweis, der einmal pro Verbindung fragt.
 
 Um eine Verbindung hinzuzufügen, wähle unter [[settings-category:coach]] eine dieser Optionen:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: Melde dich im Browser mit deinem ChatGPT-Konto an.

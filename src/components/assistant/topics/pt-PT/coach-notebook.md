@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Treinador: o seu caderno
 summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição, notas de estudo e notas de partida com contagem de erros no Studio, com cópias de segurança diárias e exportação em Markdown.
-source: 6194002635c803b0
+source: cb73c4e8e23dc32b
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição, notas de estudo e notas de partida. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA.
@@ -20,6 +20,12 @@ Clique em {{label:Coach.Notebook.Action.New}} para criar um princípio, lição 
 - Use {{label:Coach.Notebook.Action.Archive}} para ocultar entradas inativas, ative {{label:Coach.Notebook.ShowArchived}} para as voltar a ver e clique em {{label:Coach.Notebook.Action.Restore}} para as recuperar. {{label:Coach.Notebook.Action.Delete}} pede confirmação uma vez e apaga de forma permanente.
 
 Para guardar uma posição diretamente a partir de um tabuleiro de análise, abra {{label:Board.Action.More}} na barra superior e escolha {{label:Board.Action.SavePositionToNotebook}}. O Studio pré-preenche a posição selecionada, a orientação do tabuleiro, até dez lances seguintes e uma fonte dos cabeçalhos da partida sem a alterar.
+
+Com uma ligação de IA, uma lição pode tirar a sua posição de uma imagem, como uma captura de ecrã de um livro ou de um curso online:
+- No diálogo da lição, clique em {{label:Coach.Notebook.Picture.Paste}} (ou prima Ctrl/Cmd+V fora de um campo de texto) ou em {{label:Coach.Notebook.Picture.Choose}} para escolher um ficheiro JPEG, PNG ou WebP. A imagem aparece no diálogo e, assim que uma posição é lida, o tabuleiro pequeno aparece ao lado.
+- Clique no botão com o nome da sua ligação para ler a posição. Antes de a primeira imagem ir para uma ligação, o Studio pergunta uma vez ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- A posição aparece em {{label:Coach.Notebook.Dialog.PositionLabel}}, e {{label:Common.Undo}} repõe o que o campo tinha antes. Corrija nesse campo uma peça mal lida; {{label:Coach.Notebook.Dialog.SideToMove}}, que todas as lições têm, define de quem é a vez de jogar.
+- O Studio nunca guarda a imagem: desaparece quando a remove, escolhe outro tipo ou fecha o diálogo.
 
 Escreva uma nota de partida a partir de um tabuleiro de análise sem alterar a partida:
 - Abra {{label:Board.Action.More}} e escolha {{label:Board.Action.GameNote}} para escrever ou editar a nota da partida aberta.

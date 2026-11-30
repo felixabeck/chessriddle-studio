@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach i połączenia AI
 summary: Połącz dostawcę AI lub model lokalny, aby włączyć Coach na tablicy analizy oraz Assistant.
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 Połączenia AI zasilają zarówno Coach (na tablicy analizy), jak i Assistant. Zarządzaj swoimi połączeniami w [[settings-category:coach]] ({{label:Settings.AI}}).
+
+Połączenie może też odczytać pozycję lekcji z obrazu w [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): wysyłany jest tylko obraz, po komunikacie, który pyta raz dla każdego połączenia.
 
 Aby dodać połączenie, wybierz jedną z tych opcji w [[settings-category:coach]]:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: zaloguj się za pomocą swojego konta ChatGPT w przeglądarce.

@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: 6194002635c803b0
+source: cb73c4e8e23dc32b
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
@@ -20,6 +20,12 @@ Klikk {{label:Coach.Notebook.Action.New}} for å opprette et prinsipp, en leksjo
 - Bruk {{label:Coach.Notebook.Action.Archive}} for å skjule eldre innlegg, slå på {{label:Coach.Notebook.ShowArchived}} for å vise dem igjen, og klikk {{label:Coach.Notebook.Action.Restore}} for å hente dem tilbake. {{label:Coach.Notebook.Action.Delete}} spør én gang og sletter permanent.
 
 For å lagre en stilling direkte fra et analysebrett åpner du {{label:Board.Action.More}} i topplinjen og velger {{label:Board.Action.SavePositionToNotebook}}. Studio fyller ut den valgte stillingen, brettretningen, opptil ti etterfølgende trekk og en kilde fra partidataene uten å endre partiet.
+
+Med en KI-tilkobling kan en leksjon hente stillingen sin fra et bilde, for eksempel en skjermdump fra en bok eller et nettkurs:
+- Klikk {{label:Coach.Notebook.Picture.Paste}} i leksjonsdialogen (eller trykk Ctrl/Cmd+V utenfor et tekstfelt), eller {{label:Coach.Notebook.Picture.Choose}} for å velge en JPEG-, PNG- eller WebP-fil. Bildet vises i dialogen, og når en stilling er lest, vises det lille brettet ved siden av.
+- Klikk knappen som har navnet på tilkoblingen din, for å lese stillingen. Før det første bildet går til en tilkobling, spør Studio én gang ({{label:Coach.Notebook.Picture.Notice.Title}}).
+- Stillingen vises i {{label:Coach.Notebook.Dialog.PositionLabel}}, og {{label:Common.Undo}} henter tilbake det som stod i feltet før. Rett en feillest brikke i det feltet; {{label:Coach.Notebook.Dialog.SideToMove}}, som hver leksjon har, bestemmer hvem som er i trekket.
+- Studio lagrer aldri bildet: det forsvinner når du fjerner det, velger en annen type eller lukker dialogen.
 
 Skriv et partinotat fra et analysebrett uten å endre partiet:
 - Åpne {{label:Board.Action.More}} og velg {{label:Board.Action.GameNote}} for å skrive eller redigere notatet for det åpne partiet.

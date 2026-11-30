@@ -2,10 +2,12 @@
 id: ai-connections
 title: Coach і падключэнні ШІ
 summary: Падключыце правайдэра ШІ або лакальную мадэль, каб выкарыстоўваць Coach на дошцы аналізу і Assistant.
-source: ee66b5cecdae442e
+source: ec81695bd0bce5a2
 ---
 
 Падключэнні ШІ забяспечваюць працу як Coach (на дошцы аналізу), так і Assistant. Кіруйце сваімі падключэннямі ў [[settings-category:coach]] ({{label:Settings.AI}}).
+
+Падключэнне таксама можа прачытаць пазіцыю ўрока з выявы ў [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}): адпраўляецца толькі выява, пасля паведамлення, якое пытаецца адзін раз для кожнага падключэння.
 
 Каб дадаць падключэнне, выберыце адзін з варыянтаў у [[settings-category:coach]]:
 - {{label:Settings.Coach.SignIn.ChatGpt}}: увайдзіце з дапамогай уліковага запісу ChatGPT у браўзеры.

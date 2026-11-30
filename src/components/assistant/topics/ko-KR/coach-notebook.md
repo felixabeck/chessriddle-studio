@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 코치: 내 노트북
 summary: 일일 백업과 Markdown 내보내기를 지원하며 나만의 체스 원칙, 포지션 레슨, 학습 메모, 실수 집계가 포함된 대국 노트를 Studio에 정리합니다.
-source: 6194002635c803b0
+source: cb73c4e8e23dc32b
 ---
 
 [[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})으로 전환하면 나만의 체스 원칙, 포지션 레슨, 학습 메모, 대국 노트를 한곳에 보관할 수 있습니다. 노트북은 빈 상태로 시작하며 이 컴퓨터에만 저장되고 AI 연결 없이도 동작합니다.
@@ -20,6 +20,12 @@ source: 6194002635c803b0
 - 더 이상 활성화할 필요가 없는 항목은 {{label:Coach.Notebook.Action.Archive}}로 숨기고, 다시 보려면 {{label:Coach.Notebook.ShowArchived}}를 켠 뒤 {{label:Coach.Notebook.Action.Restore}}로 되돌립니다. {{label:Coach.Notebook.Action.Delete}}는 한 번 확인한 뒤 영구 삭제합니다.
 
 분석 보드에서 바로 포지션을 저장하려면 상단 바에서 {{label:Board.Action.More}}를 열고 {{label:Board.Action.SavePositionToNotebook}}를 선택하세요. Studio가 대국을 변경하지 않고 선택한 포지션, 보드 방향, 이어지는 최대 열 수, 대국 헤더의 출처를 미리 채워 줍니다.
+
+AI 연결이 있으면 책이나 온라인 강좌의 스크린샷 같은 그림에서 레슨의 포지션을 가져올 수 있습니다:
+- 레슨 대화 상자에서 {{label:Coach.Notebook.Picture.Paste}}을(를) 클릭하거나(텍스트 필드 밖에서 Ctrl/Cmd+V를 눌러도 됩니다) {{label:Coach.Notebook.Picture.Choose}}을(를) 클릭해 JPEG, PNG 또는 WebP 파일을 고르세요. 그림이 대화 상자에 나타나고, 포지션을 읽으면 그 옆에 작은 보드가 나타납니다.
+- 연결 이름이 적힌 버튼을 클릭해 포지션을 읽으세요. 첫 그림을 어떤 연결로 보내기 전에 Studio가 한 번 묻습니다({{label:Coach.Notebook.Picture.Notice.Title}}).
+- 포지션이 {{label:Coach.Notebook.Dialog.PositionLabel}}에 나타나고, {{label:Common.Undo}}을(를) 누르면 필드에 있던 이전 내용이 돌아옵니다. 잘못 읽힌 기물은 그 필드에서 고치세요. 모든 레슨에 있는 {{label:Coach.Notebook.Dialog.SideToMove}}(으)로 누구 차례인지 정합니다.
+- Studio는 그림을 저장하지 않습니다. 그림을 제거하거나 다른 종류를 고르거나 대화 상자를 닫으면 그림은 사라집니다.
 
 대국을 변경하지 않고 분석 보드에서 대국 노트를 작성하세요:
 - {{label:Board.Action.More}}를 열고 {{label:Board.Action.GameNote}}를 선택해 열려 있는 대국의 노트를 작성하거나 수정합니다.
