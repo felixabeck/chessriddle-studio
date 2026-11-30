@@ -6,7 +6,7 @@ let root: HTMLDivElement;
 let row: HTMLDivElement;
 let detach: () => void;
 let captured: number | undefined;
-const calls = { begin: vi.fn(), move: vi.fn(), drop: vi.fn(), end: vi.fn() };
+const calls = { activate: vi.fn(), move: vi.fn(), drop: vi.fn(), end: vi.fn() };
 const start = vi.fn((_event: PointerEvent, source: Element): PointerDrag | null => {
     const preview = source.cloneNode(true) as HTMLElement;
     preview.dataset.preview = "";
@@ -55,7 +55,7 @@ test("a pointer that stays below the activation distance is a click", () => {
     expect(preview()).toBeNull();
     expect(captured).toBeUndefined();
     pointer(window, "pointerup", 14, 13);
-    expect(calls.begin).not.toHaveBeenCalled();
+    expect(calls.activate).not.toHaveBeenCalled();
     expect(calls.drop).not.toHaveBeenCalled();
     expect(calls.end).toHaveBeenCalledOnce();
     expect(click(row).defaultPrevented).toBe(false);
@@ -144,7 +144,7 @@ test("a refused capture starts no drag", () => {
     };
     begin();
     expect(preview()).toBeNull();
-    expect(calls.begin).not.toHaveBeenCalled();
+    expect(calls.activate).not.toHaveBeenCalled();
     expect(calls.end).toHaveBeenCalledOnce();
 });
 

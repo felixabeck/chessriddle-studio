@@ -157,7 +157,7 @@ export function attachLineDragController({
             preview,
             // Only a list that can reorder has a reason to scroll to places inside it.
             scrollContainer: reorder ? viewport : undefined,
-            begin: () => {
+            activate: () => {
                 if (reorder) document.body.append(marker);
             },
             move: update,

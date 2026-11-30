@@ -310,6 +310,15 @@ test("without a stored release the position decides, and a target is forgotten w
   expect(converted()).toEqual([into("second", "a"), into("first", "b"), into("second", "c")]);
 });
 
+test("releases whose files never arrive are forgotten, oldest first", async () => {
+  // Drop 1 lands on the first row; seventeen later releases push it out of the waiting list.
+  await emit(releasing(points.first, 1));
+  for (let id = 2; id <= 18; id += 1) await emit(releasing(points.elsewhere, id));
+  // Its late files now go by their own position, the second row.
+  await emit(arriving(points.second, 1, [descriptor("a")]));
+  expect(converted()).toEqual([into("second", "a")]);
+});
+
 test("unmounting removes the listener, the pending frame and the highlight", async () => {
   await emit(enter(points.first), over(points.second));
   await unmount();

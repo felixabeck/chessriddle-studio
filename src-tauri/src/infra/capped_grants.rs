@@ -27,7 +27,7 @@ pub(crate) fn grant_capped<P, T, E>(
     let mut failed = 0u32;
     for path in paths.into_iter().take(max) {
         match grant(path) {
-            Ok(grant) => granted.push(grant),
+            Ok(item) => granted.push(item),
             Err(_) => failed = failed.saturating_add(1),
         }
     }

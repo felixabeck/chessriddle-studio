@@ -22,8 +22,8 @@ export type PointerDrag = {
      * runs every frame, because the content moves under a still pointer.
      */
     scrollContainer?: HTMLElement;
-    /** The pointer crossed the activation distance. */
-    begin?: () => void;
+    /** The pointer crossed the activation distance; `start` only prepared the drag. */
+    activate?: () => void;
     move: (x: number, y: number) => void;
     /** Release of an active drag. */
     drop: (x: number, y: number) => void;
@@ -152,7 +152,7 @@ export function attachPointerDrag(
                     document.body.classList.add(classes.dragging);
                     window.getSelection()?.removeAllRanges();
                     document.body.append(drag.preview);
-                    drag.begin?.();
+                    drag.activate?.();
                     const container = drag.scrollContainer;
                     if (container)
                         current.frame = requestAnimationFrame((time) =>

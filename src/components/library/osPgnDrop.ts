@@ -16,6 +16,9 @@ import type { OsPgnDropContext } from "./osPgnDropRouting";
 // drop. A failed load is forgotten, so the next drop tries again.
 const loadRouting = createLazyModuleLoader(() => import("./osPgnDropRouting"));
 
+// Drops released but not yet granted. A person cannot release this many before the first arrives.
+const MAX_PENDING_DROPS = 16;
+
 /**
  * Routes the operating system's PGN drags. A drag highlights the database row under it that can
  * take games; the rows come from the drop target registry, which is empty without the Library.
@@ -26,7 +29,8 @@ function createOsPgnDropRouter() {
     let frame: number | null = null;
     let position: PgnFileDragPosition = { x: 0, y: 0 };
     // What each released drop landed on, by drop id; `null` is the board. An entry lives from the
-    // drop's `dropping` until its `drop`.
+    // drop's `dropping` until its `drop`, or until more than MAX_PENDING_DROPS newer releases
+    // push it out, so a `drop` that never arrives cannot keep its entry forever.
     const released = new Map<number, DatabaseDropHit | null>();
     // Board drops open their tabs one drop after another, so two drops never interleave.
     let boardDrops: Promise<void> = Promise.resolve();
@@ -74,6 +78,10 @@ function createOsPgnDropRouter() {
                     // The files arrive only after they are granted, and the window may have
                     // scrolled or changed page by then, so the target is taken now.
                     released.set(event.drop, databaseRowAt(event.position.x, event.position.y));
+                    for (const id of released.keys()) {
+                        if (released.size <= MAX_PENDING_DROPS) break;
+                        released.delete(id);
+                    }
                     return;
                 case "drop": {
                     // Any highlight or pending frame that exists now belongs to a newer drag, so leave it alone.
