@@ -194,6 +194,14 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
     const line = answer.getByTestId("coach-line");
     await expect(line).toHaveCount(1);
 
+    if (testInfo.project.name === "coach-board-scaled") {
+        // At 200 % text the composer alone is as high as the panel; the conversation keeps its
+        // own height and the panel scrolls, the composer staying in reach (f-20261130-01).
+        const transcript = await body.locator(".mantine-ScrollArea-root").first().boundingBox();
+        expect(transcript?.height ?? 0).toBeGreaterThanOrEqual(10 * 32);
+        await expect(composer).toBeInViewport();
+    }
+
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
@@ -201,10 +209,6 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
     await expect(body).toHaveScreenshot("coach-board-one-coach.png", {
         stylePath: scrollbarFreeScreenshot,
     });
-
-    // At 200 % text the default board layout leaves the conversation no height (f-20261130-01),
-    // so the insertion is proven in the other projects.
-    if (testInfo.project.name === "coach-board-scaled") return;
 
     // "Insert as variation" puts the line into the game at the position the question was about.
     await line.getByRole("button", { name: "Insert as variation" }).click();

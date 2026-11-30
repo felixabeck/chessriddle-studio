@@ -3,6 +3,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  overflow-y: auto;
 }
 
 /* One framed field: the question spans the full width, the toolbar line under it holds every
@@ -53,9 +54,11 @@
   min-width: 14rem;
 }
 
+/* Keeps a readable height when the composer would take a short panel (large text in a board
+   panel); the panel then scrolls instead (f-20261130-01). */
 .transcript {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 10rem;
 }
 
 .messages {
