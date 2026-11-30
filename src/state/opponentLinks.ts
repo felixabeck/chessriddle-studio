@@ -1,5 +1,13 @@
 import { z } from "zod";
 import type { OpponentAccount, OpponentProvider, OpponentTimeControl } from "@/bindings";
+import {
+    findByPlayerName,
+    isStorablePlayerName,
+    MAX_PLAYER_NAME_LENGTH,
+    normalizePlayerName,
+    parsePlayerNameEntries,
+    withEntryReplaced,
+} from "./playerNameLinks";
 
 /** How far back online games are fetched, in years; `null` fetches all. */
 export type OpponentPeriod = 1 | 3 | 5 | null;
@@ -24,7 +32,6 @@ export type OpponentLink = {
 export const MAX_OPPONENT_LINKS = 200;
 /** The native import accepts at most this many accounts. */
 export const MAX_OPPONENT_ACCOUNTS = 8;
-const MAX_PLAYER_NAME_LENGTH = 200;
 const MAX_USERNAME_LENGTH = 50;
 
 /** Every time control the filter offers, in the order it shows them. */
@@ -47,9 +54,7 @@ export function defaultOpponentFilter(): OpponentFilter {
 }
 
 /** The form a player name is compared in: surrounding blanks, composition and case do not count. */
-export function normalizeOpponentName(name: string): string {
-    return name.trim().normalize("NFC").toLowerCase();
-}
+export const normalizeOpponentName = normalizePlayerName;
 
 function accountKey(account: OpponentAccount): string {
     return `${account.provider}:${account.username.toLowerCase()}`;
@@ -107,39 +112,31 @@ const linkSchema = z
  */
 export const opponentLinksSchema: z.ZodType<OpponentLink[], z.ZodTypeDef, unknown> = z
     .unknown()
-    .transform((value) => {
-        if (!Array.isArray(value)) return [];
-        const ids = new Set<string>();
-        const names = new Set<string>();
-        const links: OpponentLink[] = [];
-        for (const item of value) {
-            const parsed = linkSchema.safeParse(item);
-            if (!parsed.success) continue;
-            const name = normalizeOpponentName(parsed.data.playerName);
-            if (name === "" || ids.has(parsed.data.id) || names.has(name)) continue;
-            ids.add(parsed.data.id);
-            names.add(name);
-            links.push({
-                ...parsed.data,
-                accounts: distinctAccounts(parsed.data.accounts),
-                filter: {
-                    years: parsed.data.filter.years,
-                    timeControls: orderedTimeControls(parsed.data.filter.timeControls),
-                },
-            });
-        }
-        return links.slice(-MAX_OPPONENT_LINKS);
-    });
+    .transform((value) =>
+        parsePlayerNameEntries<OpponentLink>(
+            value,
+            (item) => {
+                const parsed = linkSchema.safeParse(item);
+                if (!parsed.success) return null;
+                return {
+                    ...parsed.data,
+                    accounts: distinctAccounts(parsed.data.accounts),
+                    filter: {
+                        years: parsed.data.filter.years,
+                        timeControls: orderedTimeControls(parsed.data.filter.timeControls),
+                    },
+                };
+            },
+            MAX_OPPONENT_LINKS,
+            (link) => link.id,
+        ),
+    );
 
 export function findOpponentLink(
     links: readonly OpponentLink[],
     playerName: string | null | undefined,
 ): OpponentLink | undefined {
-    if (!playerName) return undefined;
-    const name = normalizeOpponentName(playerName);
-    return name === ""
-        ? undefined
-        : links.find((link) => normalizeOpponentName(link.playerName) === name);
+    return findByPlayerName(links, playerName);
 }
 
 export function findLinkWithAccount(
@@ -150,14 +147,11 @@ export function findLinkWithAccount(
 }
 
 /** Whether a link can be kept under this player name; what is stored must read back. */
-export function isOpponentPlayerName(playerName: string | null | undefined): playerName is string {
-    const name = playerName?.trim() ?? "";
-    return name !== "" && name.length <= MAX_PLAYER_NAME_LENGTH;
-}
+export const isOpponentPlayerName = isStorablePlayerName;
 
 /** Replaces the link with this id and makes it the most recently changed one. */
 function withLink(links: readonly OpponentLink[], link: OpponentLink): OpponentLink[] {
-    return [...links.filter((other) => other.id !== link.id), link].slice(-MAX_OPPONENT_LINKS);
+    return withEntryReplaced(links, link, (other) => other.id === link.id, MAX_OPPONENT_LINKS);
 }
 
 /**

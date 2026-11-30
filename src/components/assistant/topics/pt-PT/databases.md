@@ -2,7 +2,7 @@
 id: databases
 title: Bases de dados, explorador, pesquisa de posição, jogadores e torneios
 summary: Adicione ou transfira bases de dados de partidas, escolha uma base de referência, pesquise posições no explorador e consulte partidas, jogadores e torneios.
-source: 79c93eb50f572f36
+source: 5f8f2456854055ce
 ---
 
 As bases de dados ficam em [[page:library]] ({{label:SideBar.Library}}) junto aos seus ficheiros PGN e são guardadas em [[setting:databases-directory]].
@@ -21,6 +21,7 @@ Selecione uma base de dados em [[page:library]] para a gerir:
 Dentro da vista de tabela da base de dados, alterne entre {{label:Common.Games}}, {{label:Databases.Card.Players}} e {{label:Databases.Settings.Events}} (torneios):
 - Pesquise e ordene partidas, pré-visualize uma partida (a pré-visualização pode ocultar os lances com o botão do olho, [[setting:hide-preview-moves]]) ou abra-a no tabuleiro de análise.
 - Em {{label:Databases.Card.Players}}, selecione um jogador para consultar {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} e {{label:Home.Personal.Openings}} (uma árvore de aberturas interativa), bem como informação FIDE através de {{label:Databases.FIDE.Info}}. Utilize {{label:Databases.OpeningTree.Prepare}} nas {{label:Home.Personal.Openings}} para manter a linha, a cor e o período {{label:Databases.OpeningTree.Since}} selecionados.
+- Para ver os ratings FIDE oficiais de um jogador, abra {{label:Databases.FIDE.Info}} e escolha o jogador certo com {{label:Databases.FIDE.ThisIsThePlayer}}. O Studio lembra-se da escolha, mostra os ratings FIDE atuais sob o nome do jogador e o histórico de rating em {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} e {{label:Databases.FIDE.Unlink}} corrigem a escolha.
 - Em {{label:Databases.Settings.Events}}, pesquise torneios por nome e ordene por data, jogadores, partidas ou Elo médio.
 
 No cartão de um jogador, abra o separador {{label:Home.Personal.Preparation}} para comparar as partidas dele com os seus ficheiros de repertório:

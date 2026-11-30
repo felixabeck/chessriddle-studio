@@ -2,7 +2,7 @@
 id: databases
 title: Bazy danych, eksplorator, wyszukiwanie pozycji, gracze i turnieje
 summary: Dodawaj lub pobieraj bazy partii, wybieraj bazę odniesienia, wyszukuj pozycje w eksploratorze i przeglądaj partie, graczy oraz turnieje.
-source: 79c93eb50f572f36
+source: 5f8f2456854055ce
 ---
 
 Bazy danych znajdują się w [[page:library]] ({{label:SideBar.Library}}) obok plików PGN i są przechowywane w [[setting:databases-directory]].
@@ -21,6 +21,7 @@ Wybierz bazę danych w [[page:library]], aby nią zarządzać:
 W widoku tabeli bazy danych przełączaj się między {{label:Common.Games}}, {{label:Databases.Card.Players}} i {{label:Databases.Settings.Events}} (turnieje):
 - Wyszukuj i sortuj partie, podejrzyj partię (podgląd może ukryć ruchy przyciskiem oka, [[setting:hide-preview-moves]]) lub otwórz ją na tablicy analizy.
 - W {{label:Databases.Card.Players}} wybierz gracza, aby zobaczyć {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} i {{label:Home.Personal.Openings}} (interaktywne drzewo debiutowe), a także informacje FIDE poprzez {{label:Databases.FIDE.Info}}. Przycisk {{label:Databases.OpeningTree.Prepare}} w {{label:Home.Personal.Openings}} przenosi wybrany wariant, kolor oraz okres {{label:Databases.OpeningTree.Since}}.
+- Aby zobaczyć oficjalne rankingi FIDE zawodnika, otwórz {{label:Databases.FIDE.Info}} i wybierz właściwego zawodnika przyciskiem {{label:Databases.FIDE.ThisIsThePlayer}}. Studio zapamięta wybór, pokaże aktualne rankingi FIDE pod nazwiskiem zawodnika i historię rankingu w {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} i {{label:Databases.FIDE.Unlink}} poprawiają wybór.
 - W {{label:Databases.Settings.Events}} wyszukuj turnieje po nazwie i sortuj według daty, graczy, partii lub średniego Elo.
 
 Na karcie gracza otwórz kartę {{label:Home.Personal.Preparation}}, aby porównać jego partie z twoimi plikami repertuaru:

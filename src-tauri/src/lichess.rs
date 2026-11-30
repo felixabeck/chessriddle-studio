@@ -333,6 +333,7 @@ pub enum PublicLichessRequest {
     Game { game_id: String },
     Tablebase { fen: String },
     Fide { query: String },
+    FideRatings { player_id: String },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Type)]
@@ -545,6 +546,9 @@ pub async fn get_public_lichess_json(
     public_json(&state.json_http_client, url, require_json).await
 }
 
+/// Longest FIDE player ID accepted for the rating history (IDs have at most 10 digits today).
+const MAX_FIDE_ID_DIGITS: usize = 12;
+
 fn public_lichess_url(request: PublicLichessRequest) -> Result<(Url, bool), Error> {
     let is_game = matches!(request, PublicLichessRequest::Game { .. });
     let url = match request {
@@ -604,6 +608,19 @@ fn public_lichess_url(request: PublicLichessRequest) -> Result<(Url, bool), Erro
                     Some(encode_query_pair("q", &query)).as_deref(),
                 )?
             }
+        }
+        PublicLichessRequest::FideRatings { player_id } => {
+            if player_id.is_empty()
+                || player_id.len() > MAX_FIDE_ID_DIGITS
+                || !player_id.bytes().all(|byte| byte.is_ascii_digit())
+            {
+                return Err(Error::InvalidInput("invalid FIDE player ID".into()));
+            }
+            exact_url(
+                "https://lichess.org",
+                &format!("/api/fide/player/{player_id}/ratings"),
+                None,
+            )?
         }
     };
     Ok((url, !is_game))
@@ -1545,6 +1562,29 @@ mod tests {
             query: String::new(),
         })
         .is_err());
+    }
+
+    #[test]
+    fn fide_ratings_url_takes_only_a_digit_id() {
+        let (url, require_json) = public_lichess_url(PublicLichessRequest::FideRatings {
+            player_id: "1503014".into(),
+        })
+        .unwrap();
+        assert_eq!(url.host_str(), Some("lichess.org"));
+        assert_eq!(url.path(), "/api/fide/player/1503014/ratings");
+        assert_eq!(url.query(), None);
+        assert!(require_json);
+        for bad in ["", "1234567890123", "15030a4", "1503014/../x", " 1503014"] {
+            assert!(
+                matches!(
+                    public_lichess_url(PublicLichessRequest::FideRatings {
+                        player_id: bad.into(),
+                    }),
+                    Err(Error::InvalidInput(_))
+                ),
+                "{bad:?} must be refused"
+            );
+        }
     }
 
     #[test]

@@ -3447,7 +3447,7 @@ export type ProposedTakeaway = { moveNumber: number; side: ProposedSide; categor
  */
 export type ProposedTrainingArea = { name: string; weeklyTargetMinutes: number | null }
 export type PublicChessComRequest = { kind: "account"; player: string } | { kind: "profile"; player: string } | { kind: "game"; game_type: string; game_id: string }
-export type PublicLichessRequest = { kind: "account"; username: string } | { kind: "cloud_eval"; fen: string; multi_pv: number } | { kind: "game"; game_id: string } | { kind: "tablebase"; fen: string } | { kind: "fide"; query: string }
+export type PublicLichessRequest = { kind: "account"; username: string } | { kind: "cloud_eval"; fen: string; multi_pv: number } | { kind: "game"; game_id: string } | { kind: "tablebase"; fen: string } | { kind: "fide"; query: string } | { kind: "fide_ratings"; player_id: string }
 export type PutGameSummaryInput = { sourceId: string; contentId: string; state: GameSummaryState; rulesVersion: number; dateKey: string | null; gameTime: string | null; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null; rowNumberHint: number; failedAttempts: number; document: string; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform; 
 /**
  * For a reviewed summary, and only for one: its game sheet, or the mark that the sheet could

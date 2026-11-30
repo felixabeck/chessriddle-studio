@@ -2,7 +2,7 @@
 id: databases
 title: 数据库、开局探索器、局面搜索、棋手与赛事
 summary: 添加或下载棋局数据库、选择参考数据库、在探索器中搜索局面，以及浏览对局、棋手和赛事。
-source: 79c93eb50f572f36
+source: 5f8f2456854055ce
 ---
 
 数据库与您的 PGN 文件一起位于 [[page:library]] ({{label:SideBar.Library}}) 中，并保存在 [[setting:databases-directory]]。
@@ -21,6 +21,7 @@ source: 79c93eb50f572f36
 在数据库表格视图中，可在 {{label:Common.Games}}、{{label:Databases.Card.Players}} 和 {{label:Databases.Settings.Events}}（赛事）之间切换：
 - 搜索和排序对局、预览对局（预览可用眼睛按钮隐藏着法，[[setting:hide-preview-moves]]）或在分析棋盘上打开。
 - 在 {{label:Databases.Card.Players}} 中选择一位棋手，可查看 {{label:Home.Personal.Overview}}、{{label:Home.Personal.Ratings}} 和 {{label:Home.Personal.Openings}}（交互式开局树），以及通过 {{label:Databases.FIDE.Info}} 查看国际棋联（FIDE）信息。在 {{label:Home.Personal.Openings}} 标签页中使用 {{label:Databases.OpeningTree.Prepare}} 会保留所选变化、执色和 {{label:Databases.OpeningTree.Since}} 时间范围。
+- 要查看棋手的官方 FIDE 等级分，请打开 {{label:Databases.FIDE.Info}}，用 {{label:Databases.FIDE.ThisIsThePlayer}} 选择对应的棋手。Studio 会记住这个选择，在棋手姓名下方显示当前 FIDE 等级分，并在 {{label:Databases.FIDE.Info}} 中显示等级分历史。用 {{label:Databases.FIDE.Change}} 和 {{label:Databases.FIDE.Unlink}} 更正选择。
 - 在 {{label:Databases.Settings.Events}} 中按名称搜索赛事，并按日期、棋手数、对局数或平均等级分排序。
 
 在棋手卡片中打开 {{label:Home.Personal.Preparation}} 标签页，将其对局与您的开局库文件进行比较：

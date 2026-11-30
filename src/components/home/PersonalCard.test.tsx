@@ -1,7 +1,9 @@
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test, vi } from "vitest";
+import { getDefaultStore } from "jotai";
+import { SWRConfig } from "swr";
+import { afterEach, expect, test, vi } from "vitest";
 import { activeDatabaseViewStore } from "@/state/store/database";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -9,9 +11,25 @@ import { DatabaseViewStateContext } from "../databases/DatabaseViewStateContext"
 import type { PlayerGameInfo } from "@/bindings";
 import type { TournamentsTabView } from "../databases/usePlayerTournamentRows";
 import PersonalPlayerCard, { type OnlineStatistics } from "./PersonalCard";
+import { playerRatingLinksAtom } from "@/state/playerRatingLinks";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("../common/FideInfo", () => ({ default: () => null }));
+const fide = vi.hoisted(() => ({
+  dialog: vi.fn(),
+  getFidePlayerById: vi.fn(),
+}));
+vi.mock("../common/FideInfo", () => ({
+  default: (props: { opened: boolean; name: string }) => {
+    fide.dialog(props);
+    return null;
+  },
+}));
+vi.mock("@/platform/native", () => ({ warn: vi.fn(), error: vi.fn() }));
+vi.mock("@/utils/lichess/fide", async () => {
+  const actual =
+    await vi.importActual<typeof import("@/utils/lichess/fide")>("@/utils/lichess/fide");
+  return { ...actual, getFidePlayerById: fide.getFidePlayerById };
+});
 vi.mock("./PersonalCardPanels/OpeningsPanel", () => ({
   default: () => <div data-accounts-openings />,
 }));
@@ -540,4 +558,112 @@ test("database cards offer no Prepare on board on Overview or Ratings", async ()
       expect(container.querySelector('[role="tabpanel"] [data-prepare-on-board]')).toBeNull();
     }
   });
+});
+
+afterEach(() => {
+  getDefaultStore().set(playerRatingLinksAtom, []);
+  localStorage.clear();
+  fide.dialog.mockReset();
+  fide.getFidePlayerById.mockReset();
+});
+
+async function renderCardFor(name: string) {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <MantineProvider>
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+            <PersonalPlayerCard name={name} info={{ site_stats_data: [] }} isDatabase={false} />
+          </DatabaseViewStateContext.Provider>
+        </SWRConfig>
+      </MantineProvider>,
+    ),
+  );
+  return {
+    line: () => container.querySelector<HTMLButtonElement>("[data-linked-ratings]"),
+    async cleanup() {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
+
+function linkFide(name: string, id: string) {
+  getDefaultStore().set(playerRatingLinksAtom, [
+    { playerName: name, ids: [{ system: "fide", id }] },
+  ]);
+}
+
+test("a linked player's card shows the current FIDE ratings and opens the dialog", async () => {
+  linkFide("Carlsen, Magnus", "1503014");
+  fide.getFidePlayerById.mockResolvedValue({
+    id: 1503014,
+    name: "Carlsen, Magnus",
+    standard: 2823,
+    rapid: 2801,
+    blitz: null,
+  });
+  const card = await renderCardFor("Carlsen, Magnus");
+  try {
+    await vi.waitFor(() =>
+      expect(card.line()?.textContent).toBe("FIDE 2823 · Databases.FIDE.Rapid 2801"),
+    );
+    expect(fide.getFidePlayerById).toHaveBeenCalledExactlyOnceWith("1503014");
+    expect(fide.dialog).toHaveBeenLastCalledWith(expect.objectContaining({ opened: false }));
+    await act(async () => card.line()!.click());
+    expect(fide.dialog).toHaveBeenLastCalledWith(
+      expect.objectContaining({ opened: true, name: "Carlsen, Magnus" }),
+    );
+  } finally {
+    await card.cleanup();
+  }
+});
+
+test("the ratings line stays while loading and after a failed lookup", async () => {
+  linkFide("Player", "7");
+  let reject!: (error: Error) => void;
+  fide.getFidePlayerById.mockReturnValue(
+    new Promise((_resolve, rejectLookup) => {
+      reject = rejectLookup;
+    }),
+  );
+  const card = await renderCardFor("Player");
+  try {
+    expect(card.line()?.textContent).toBe("FIDE 7");
+    await act(async () => reject(new Error("offline")));
+    await vi.waitFor(() =>
+      expect(card.line()?.textContent).toBe("FIDE 7 · Databases.FIDE.Unavailable"),
+    );
+    await act(async () => card.line()!.click());
+    expect(fide.dialog).toHaveBeenLastCalledWith(expect.objectContaining({ opened: true }));
+  } finally {
+    await card.cleanup();
+  }
+});
+
+test("a linked player without FIDE ratings reads as not rated", async () => {
+  linkFide("Player", "7");
+  fide.getFidePlayerById.mockResolvedValue({ id: 7, name: "Player" });
+  const card = await renderCardFor("Player");
+  try {
+    await vi.waitFor(() => expect(card.line()?.textContent).toBe("FIDE: Databases.FIDE.NotRated"));
+  } finally {
+    await card.cleanup();
+  }
+});
+
+test("an unlinked player and the Stats card show no ratings line and send no lookup", async () => {
+  linkFide("Stats", "7");
+  for (const name of ["Unlinked Player", "Stats"]) {
+    const card = await renderCardFor(name);
+    try {
+      expect(card.line()).toBeNull();
+    } finally {
+      await card.cleanup();
+    }
+  }
+  expect(fide.getFidePlayerById).not.toHaveBeenCalled();
 });

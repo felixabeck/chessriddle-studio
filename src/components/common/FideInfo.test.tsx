@@ -2,12 +2,15 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MantineProvider } from "@mantine/core";
+import { createStore, Provider } from "jotai";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import "./FideInfo";
 import "swr";
 
 const mocks = vi.hoisted(() => ({
-  getFidePlayer: vi.fn(),
+  searchFidePlayers: vi.fn(),
+  getFidePlayerById: vi.fn(),
+  getFideRatingHistory: vi.fn(),
 }));
 
 type FideInfoProps = {
@@ -19,6 +22,7 @@ type FideInfoProps = {
 type FideInfoComponent = (props: FideInfoProps) => ReactNode;
 type SwrConfigComponent = (typeof import("swr"))["SWRConfig"];
 type SwrConfigValue = Parameters<SwrConfigComponent>[0]["value"];
+type Links = typeof import("@/state/playerRatingLinks");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -30,18 +34,10 @@ class MockResizeObserver {
 }
 globalThis.ResizeObserver = MockResizeObserver;
 
-// `react-i18next` and the FIDE API are mocked statically for the whole file. They were per-case
-// `vi.doMock`s until the retry case stopped using fake timers, at which point the changed ordering
-// exposed the leak the plan review had predicted: `vi.resetModules()` does not clear the mock
-// registry, and a `vi.doUnmock` in `afterEach` left a later case rendering against the real
-// `react-i18next` ("useTranslation is not a function"). Only `mantine-flagpack` varies per case,
-// so only it is registered dynamically.
-// `AppModal` is replaced by a plain dialog element. The real one is a Mantine `Modal`: it portals
-// out of the container and runs a Transition, which produced unactioned state updates and a
-// five-second timeout in the cases that re-render. Nothing here asserts modal chrome — the cases
-// cover flag-loader behavior and player-error rendering — so the shell is mocked and
-// `@mantine/core` itself is left real, because the flag components rendered by the real
-// `mantine-flagpack` need it.
+// `react-i18next` and the FIDE requests are mocked statically for the whole file; only
+// `mantine-flagpack` varies per case, so only it is registered dynamically (see
+// `mockFideInfoDependencies`). `AppModal` is replaced by a plain dialog element: the real Mantine
+// `Modal` portals out of the container and runs a Transition, and nothing here asserts modal chrome.
 vi.mock("./AppModal", () => ({
   default: ({
     children,
@@ -60,7 +56,18 @@ vi.mock("./AppModal", () => ({
     ) : null,
 }));
 
-vi.mock("@/utils/lichess/api", () => ({ getFidePlayer: mocks.getFidePlayer }));
+vi.mock("@/platform/native", () => ({ warn: vi.fn(), error: vi.fn() }));
+// The chart is replaced by the series it receives, so a case can tell which kind is drawn.
+vi.mock("@/components/home/ratingSystems/RatingHistoryChart", () => ({
+  default: ({ points }: { points: { month: string; rating: number }[] }) => (
+    <div data-chart-points={points.map((point) => `${point.month}:${point.rating}`).join(",")} />
+  ),
+}));
+vi.mock("@/utils/lichess/fide", async () => {
+  const actual =
+    await vi.importActual<typeof import("@/utils/lichess/fide")>("@/utils/lichess/fide");
+  return { ...actual, ...mocks };
+});
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: { year?: number }) =>
@@ -69,14 +76,8 @@ vi.mock("react-i18next", () => ({
 }));
 
 // Exactly one mock action for `mantine-flagpack` is queued per case — never a second one from a
-// hook. Vitest 4.1.0 resolves the queued actions concurrently and applies them in *resolution*
-// order rather than queue order (`BareModuleMocker.resolveMocks` maps them through one
-// `Promise.all`), so two actions queued for the same specifier before the next import are applied
-// in an arbitrary order. The `vi.doUnmock("mantine-flagpack")` that used to sit in `afterEach` was
-// exactly that second action, and under load it landed after this one often enough to redden CI:
-// the rejection case then rendered a real flag, and a later case waited out its timeout on a flag
-// pack that was still mocked. Measured on this tree: 50 iterations of unmock-then-mock-then-import
-// produced one iteration in which the unmock won.
+// hook. Vitest applies queued actions for one specifier in resolution order, so a second action
+// queued before the next import can win at random (measured: 1 in 50 iterations).
 function mockFideInfoDependencies({ rejectFlagpack }: { rejectFlagpack: boolean }) {
   if (rejectFlagpack) {
     vi.doMock("mantine-flagpack", () => {
@@ -92,20 +93,17 @@ async function importFideInfo({ rejectFlagpack = false } = {}) {
   mockFideInfoDependencies({ rejectFlagpack });
   const flagpack = await import("./flagpack");
   const loadFlagpack = vi.spyOn(flagpack, "loadFlagpack");
-  const [{ default: FideInfo }, { SWRConfig }] = await Promise.all([
+  const [{ default: FideInfo }, { SWRConfig }, links] = await Promise.all([
     import("./FideInfo"),
     import("swr"),
+    import("@/state/playerRatingLinks"),
   ]);
-  return {
-    FideInfo,
-    SWRConfig,
-    loadFlagpack,
-  };
+  return { FideInfo, SWRConfig, loadFlagpack, links };
 }
 
-function player(name: string) {
+function player(name: string, id = 1) {
   return {
-    id: 1,
+    id,
     name,
     title: "GM",
     federation: "NOR",
@@ -116,21 +114,33 @@ function player(name: string) {
   };
 }
 
+const EMPTY_HISTORY = { standard: [], rapid: [], blitz: [] };
+
 let container: HTMLDivElement;
 let root: Root;
+let store: ReturnType<typeof createStore>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The links atom is backed by localStorage; every case starts without links.
+  localStorage.clear();
+  mocks.getFideRatingHistory.mockResolvedValue(EMPTY_HISTORY);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  store = createStore();
 });
 
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
-  vi.useRealTimers();
 });
+
+function linkPlayer(links: Links, name: string, id: string) {
+  const change = links.withRatingId(store.get(links.playerRatingLinksAtom), name, "fide", id);
+  if (!change.ok) throw new Error(change.reason);
+  store.set(links.playerRatingLinksAtom, change.links);
+}
 
 async function renderFideInfo(
   FideInfo: FideInfoComponent,
@@ -140,63 +150,69 @@ async function renderFideInfo(
 ) {
   await act(async () => {
     root.render(
-      <MantineProvider>
-        <SWRConfig value={swrValue}>
-          <FideInfo {...props} />
-        </SWRConfig>
-      </MantineProvider>,
+      <Provider store={store}>
+        <MantineProvider>
+          <SWRConfig value={swrValue}>
+            <FideInfo {...props} />
+          </SWRConfig>
+        </MantineProvider>
+      </Provider>,
     );
   });
 }
 
-// Both queries are scoped to this test's own root, never to `document`. The mutation gate's dry
-// run executes every test file in one process, and a document-wide `svg[viewBox="0 0 32 24"]`
-// count picked up flags rendered by another file: the two-instance case asserted zero flags and
-// found two.
+// Scoped to this test's own root, never to `document`: the mutation gate's dry run executes every
+// test file in one process, and a document-wide query picked up another file's flags.
 function modalText() {
   return container.querySelector('[role="dialog"]')?.textContent || "";
 }
 
-// Below the 5 s default test timeout on purpose. The previous 15 s could never be reached, so a
-// flag that never arrived surfaced as a bare "Test timed out in 5000ms" instead of naming the
-// count that was wrong. The slowest real `mantine-flagpack` import measured on this tree was
-// 206 ms, and every later one under 2 ms.
+function button(label: string, scope: ParentNode = container) {
+  return [...scope.querySelectorAll("button")].find((b) => b.textContent === label);
+}
+
+async function click(element: Element | undefined) {
+  if (!element) throw new Error("element not found");
+  await act(async () => (element as HTMLElement).click());
+}
+
+// Below the 5 s default test timeout on purpose, so a missing flag names the wrong count. The
+// slowest real `mantine-flagpack` import measured on this tree was 206 ms.
 const FLAG_WAIT_MS = 4_000;
 
-// The retry window the no-retry case waits out: SWR's own error-retry interval, and a pause long
-// enough to cover several of them. Both are named for the same reason as `FLAG_WAIT_MS` — the
-// relation between them is the point, and a bare `200` beside a bare `10` hides it.
+// SWR's own error-retry interval in these cases, and a pause covering several of them.
 const RETRY_INTERVAL_MS = 10;
 const RETRY_WINDOW_MS = 200;
+
+function chartPoints() {
+  return container.querySelector("[data-chart-points]")?.getAttribute("data-chart-points");
+}
 
 function flagSvgs() {
   return container.querySelectorAll('svg[viewBox="0 0 32 24"]');
 }
 
-test("an open modal renders the real federation flag", async () => {
-  const { FideInfo, SWRConfig, loadFlagpack } = await importFideInfo();
-  mocks.getFidePlayer.mockResolvedValue(player("Magnus"));
+test("a linked player opens by ID with the real federation flag, without a name search", async () => {
+  const { FideInfo, SWRConfig, loadFlagpack, links } = await importFideInfo();
+  linkPlayer(links, "Magnus", "1");
+  mocks.getFidePlayerById.mockResolvedValue(player("Magnus"));
 
-  await renderFideInfo(FideInfo, SWRConfig, {
-    opened: true,
-    setOpened: vi.fn(),
-    name: "Magnus",
-  });
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened: vi.fn(), name: "Magnus" });
 
   await vi.waitFor(() => expect(flagSvgs()).toHaveLength(1), { timeout: FLAG_WAIT_MS });
   expect(loadFlagpack).toHaveBeenCalledOnce();
+  expect(mocks.getFidePlayerById).toHaveBeenCalledExactlyOnceWith("1");
+  expect(mocks.searchFidePlayers).not.toHaveBeenCalled();
   expect(modalText()).toContain("Magnus");
+  expect(modalText()).toContain("1500");
 });
 
 test("the open-profile action is one link, not a button nested in a link", async () => {
-  const { FideInfo, SWRConfig } = await importFideInfo();
-  mocks.getFidePlayer.mockResolvedValue(player("Magnus"));
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Magnus", "1");
+  mocks.getFidePlayerById.mockResolvedValue(player("Magnus"));
 
-  await renderFideInfo(FideInfo, SWRConfig, {
-    opened: true,
-    setOpened: vi.fn(),
-    name: "Magnus",
-  });
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened: vi.fn(), name: "Magnus" });
 
   const dialog = container.querySelector('[role="dialog"]')!;
   await vi.waitFor(() =>
@@ -210,10 +226,11 @@ test("the open-profile action is one link, not a button nested in a link", async
   expect(action.parentElement?.closest("a")).toBeNull();
 });
 
-test("a pending player response renders the loader and loading text", async () => {
-  const { FideInfo, SWRConfig } = await importFideInfo();
+test("a pending linked record renders the loader and loading text, with Change and Unlink", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Pending Player", "7");
   let resolvePlayer!: (value: ReturnType<typeof player>) => void;
-  mocks.getFidePlayer.mockReturnValue(
+  mocks.getFidePlayerById.mockReturnValue(
     new Promise((resolve) => {
       resolvePlayer = resolve;
     }),
@@ -225,41 +242,246 @@ test("a pending player response renders the loader and loading text", async () =
     name: "Pending Player",
   });
 
-  expect(mocks.getFidePlayer).toHaveBeenCalledWith("Pending Player");
   expect(container.querySelector(".mantine-Loader-root")).not.toBeNull();
   expect(modalText()).toContain("Common.Loading");
+  expect(button("Databases.FIDE.Change")).toBeDefined();
+  expect(button("Databases.FIDE.Unlink")).toBeDefined();
 
-  await act(async () => resolvePlayer(player("Pending Player")));
-  expect(container.querySelector(".mantine-Loader-root")).toBeNull();
-  expect(modalText()).not.toContain("Common.Loading");
+  await act(async () => resolvePlayer(player("Pending Player", 7)));
+  await vi.waitFor(() => expect(modalText()).not.toContain("Common.Loading"));
 });
 
-test("a rejected player response renders translated search error copy without its raw message", async () => {
-  const { FideInfo, SWRConfig } = await importFideInfo();
+test("a failed linked record keeps Change, Unlink and Retry and hides the raw message", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Test Player", "7");
   const rawMessage = "C:\\secret\\path diag";
-  mocks.getFidePlayer.mockRejectedValue(new Error(rawMessage));
+  mocks.getFidePlayerById.mockRejectedValue(new Error(rawMessage));
+
+  await renderFideInfo(
+    FideInfo,
+    SWRConfig,
+    { opened: true, setOpened: vi.fn(), name: "Test Player" },
+    { provider: () => new Map(), errorRetryInterval: RETRY_INTERVAL_MS },
+  );
+
+  await vi.waitFor(() => expect(modalText()).toContain("Databases.FIDE.PlayerError"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, RETRY_WINDOW_MS));
+  });
+  expect(modalText()).not.toContain(rawMessage);
+  expect(mocks.getFidePlayerById).toHaveBeenCalledOnce();
+  expect(button("Databases.FIDE.Change")).toBeDefined();
+  expect(button("Databases.FIDE.Unlink")).toBeDefined();
+
+  mocks.getFidePlayerById.mockResolvedValue(player("Test Player", 7));
+  await click(button("Common.Retry"));
+  await vi.waitFor(() => expect(modalText()).toContain("1500"));
+  expect(mocks.getFidePlayerById).toHaveBeenCalledTimes(2);
+});
+
+test("an unlinked name lists every candidate and stores nothing until a pick", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  mocks.searchFidePlayers.mockResolvedValue([
+    player("Mueller, Ralf", 4606612),
+    player("Mueller, Klaus", 4611578),
+  ]);
+  mocks.getFidePlayerById.mockResolvedValue(player("Mueller, Klaus", 4611578));
 
   await renderFideInfo(FideInfo, SWRConfig, {
     opened: true,
     setOpened: vi.fn(),
-    name: "Test Player",
+    name: "Mueller, Klaus",
   });
 
-  await vi.waitFor(() => {
-    expect(modalText()).toContain("Databases.FIDE.SearchError");
-    expect(modalText()).not.toContain(rawMessage);
+  await vi.waitFor(() =>
+    expect(container.querySelectorAll("[data-rating-candidate]")).toHaveLength(2),
+  );
+  expect(mocks.searchFidePlayers).toHaveBeenCalledExactlyOnceWith("Mueller, Klaus");
+  expect(store.get(links.playerRatingLinksAtom)).toEqual([]);
+  expect(mocks.getFidePlayerById).not.toHaveBeenCalled();
+
+  const klaus = container.querySelector('[data-rating-candidate="4611578"]')!;
+  await click(button("Databases.FIDE.ThisIsThePlayer", klaus));
+
+  expect(store.get(links.playerRatingLinksAtom)).toEqual([
+    { playerName: "Mueller, Klaus", ids: [{ system: "fide", id: "4611578" }] },
+  ]);
+  await vi.waitFor(() =>
+    expect(mocks.getFidePlayerById).toHaveBeenCalledExactlyOnceWith("4611578"),
+  );
+  expect(mocks.searchFidePlayers).toHaveBeenCalledOnce();
+});
+
+test("the PGN placeholder name sends no search and offers nothing to link", async () => {
+  const { FideInfo, SWRConfig } = await importFideInfo();
+
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened: vi.fn(), name: "?" });
+
+  await vi.waitFor(() => expect(modalText()).toContain("Databases.FIDE.PlayerNotFound"));
+  expect(mocks.searchFidePlayers).not.toHaveBeenCalled();
+  expect(button("Databases.FIDE.ThisIsThePlayer")).toBeUndefined();
+});
+
+test("Change replaces the link and Unlink removes it", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Magnus", "1");
+  mocks.getFidePlayerById.mockImplementation(async (id: string) => player("Magnus", Number(id)));
+  mocks.searchFidePlayers.mockResolvedValue([player("Magnus", 1), player("Magnus", 2)]);
+
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened: vi.fn(), name: "Magnus" });
+  await vi.waitFor(() => expect(button("Databases.FIDE.Change")).toBeDefined());
+
+  await click(button("Databases.FIDE.Change"));
+  await vi.waitFor(() =>
+    expect(container.querySelectorAll("[data-rating-candidate]")).toHaveLength(2),
+  );
+  // The linked candidate offers no pick; the other one does.
+  expect(
+    button(
+      "Databases.FIDE.ThisIsThePlayer",
+      container.querySelector('[data-rating-candidate="1"]')!,
+    ),
+  ).toBeUndefined();
+  await click(
+    button(
+      "Databases.FIDE.ThisIsThePlayer",
+      container.querySelector('[data-rating-candidate="2"]')!,
+    ),
+  );
+  expect(links.linkedRatingId(store.get(links.playerRatingLinksAtom), "Magnus", "fide")).toBe("2");
+  await vi.waitFor(() => expect(mocks.getFidePlayerById).toHaveBeenCalledWith("2"));
+
+  await click(button("Databases.FIDE.Unlink"));
+  expect(store.get(links.playerRatingLinksAtom)).toEqual([]);
+});
+
+test("the history shows standard first and offers only kinds with ratings", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Magnus", "1");
+  mocks.getFidePlayerById.mockResolvedValue(player("Magnus"));
+  mocks.getFideRatingHistory.mockResolvedValue({
+    standard: [{ month: "2001-04", rating: 2064 }],
+    rapid: [],
+    blitz: [{ month: "2010-01", rating: 2810 }],
   });
+
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened: vi.fn(), name: "Magnus" });
+
+  await vi.waitFor(() =>
+    expect(
+      container.querySelector("[data-rating-history] .mantine-SegmentedControl-root"),
+    ).not.toBeNull(),
+  );
+  const options = [
+    ...container.querySelectorAll("[data-rating-history] .mantine-SegmentedControl-label"),
+  ].map((label) => label.textContent);
+  expect(options).toEqual(["Databases.FIDE.Standard", "Databases.FIDE.Blitz"]);
+  const checked = container.querySelector<HTMLInputElement>(
+    "[data-rating-history] .mantine-SegmentedControl-input:checked",
+  );
+  expect(checked?.value).toBe("standard");
+  await vi.waitFor(() => expect(chartPoints()).toBe("2001-04:2064"));
+
+  const blitz = container.querySelector<HTMLInputElement>(
+    '[data-rating-history] .mantine-SegmentedControl-input[value="blitz"]',
+  )!;
+  await act(async () => blitz.click());
+  await vi.waitFor(() => expect(chartPoints()).toBe("2010-01:2810"));
+});
+
+test("a history with one kind shows no switch and a history without ratings says so", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Magnus", "1");
+  linkPlayer(links, "Newcomer", "5");
+  mocks.getFidePlayerById.mockImplementation(async (id: string) =>
+    player(id === "1" ? "Magnus" : "Newcomer", Number(id)),
+  );
+  mocks.getFideRatingHistory.mockImplementation(async (id: string) =>
+    id === "1"
+      ? { standard: [], rapid: [], blitz: [{ month: "2010-01", rating: 2810 }] }
+      : EMPTY_HISTORY,
+  );
+
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened: vi.fn(), name: "Magnus" });
+  await vi.waitFor(() => expect(container.querySelector("[data-rating-history]")).not.toBeNull());
+  await vi.waitFor(() => expect(modalText()).not.toContain("Common.Loading"));
+  expect(
+    container.querySelector("[data-rating-history] .mantine-SegmentedControl-root"),
+  ).toBeNull();
+  expect(modalText()).not.toContain("Databases.FIDE.HistoryEmpty");
+  // The one kind with ratings is drawn, not an empty standard line.
+  await vi.waitFor(() => expect(chartPoints()).toBe("2010-01:2810"));
+
+  await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened: vi.fn(), name: "Newcomer" });
+  await vi.waitFor(() => expect(modalText()).toContain("Databases.FIDE.HistoryEmpty"));
+});
+
+test("a failed history shows its own message, keeps the ratings and does not retry by itself", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  linkPlayer(links, "Magnus", "1");
+  mocks.getFidePlayerById.mockResolvedValue(player("Magnus"));
+  mocks.getFideRatingHistory.mockRejectedValue(new Error("rejected"));
+
+  await renderFideInfo(
+    FideInfo,
+    SWRConfig,
+    { opened: true, setOpened: vi.fn(), name: "Magnus" },
+    { provider: () => new Map(), errorRetryInterval: RETRY_INTERVAL_MS },
+  );
+
+  await vi.waitFor(() =>
+    expect(container.querySelector("[data-rating-history-error]")).not.toBeNull(),
+  );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, RETRY_WINDOW_MS));
+  });
+  expect(modalText()).toContain("Databases.FIDE.HistoryError");
+  expect(modalText()).toContain("1500");
+  expect(mocks.getFideRatingHistory).toHaveBeenCalledOnce();
+
+  mocks.getFideRatingHistory.mockResolvedValue({
+    standard: [{ month: "2001-04", rating: 2064 }],
+    rapid: [],
+    blitz: [],
+  });
+  await click(button("Common.Retry", container.querySelector("[data-rating-history]")!));
+  await vi.waitFor(() => expect(chartPoints()).toBe("2001-04:2064"));
+  expect(mocks.getFideRatingHistory).toHaveBeenCalledTimes(2);
+  expect(container.querySelector("[data-rating-history-error]")).toBeNull();
+});
+
+test("a failed search offers Retry and does not retry by itself", async () => {
+  const { FideInfo, SWRConfig } = await importFideInfo();
+  mocks.searchFidePlayers.mockRejectedValue(new Error("C:\\secret"));
+
+  await renderFideInfo(
+    FideInfo,
+    SWRConfig,
+    { opened: true, setOpened: vi.fn(), name: "Test Player" },
+    { provider: () => new Map(), errorRetryInterval: RETRY_INTERVAL_MS },
+  );
+
+  await vi.waitFor(() => expect(modalText()).toContain("Databases.FIDE.SearchError"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, RETRY_WINDOW_MS));
+  });
+  expect(modalText()).not.toContain("C:\\secret");
+  expect(mocks.searchFidePlayers).toHaveBeenCalledOnce();
+
+  mocks.searchFidePlayers.mockResolvedValue([player("Test Player")]);
+  await click(button("Common.Retry"));
+  await vi.waitFor(() =>
+    expect(container.querySelectorAll("[data-rating-candidate]")).toHaveLength(1),
+  );
 });
 
 test("a rejected flag import is silent and does not retry", async () => {
-  const { FideInfo, SWRConfig, loadFlagpack } = await importFideInfo({ rejectFlagpack: true });
-  mocks.getFidePlayer.mockResolvedValue(player("Test Player"));
+  const { FideInfo, SWRConfig, loadFlagpack, links } = await importFideInfo({
+    rejectFlagpack: true,
+  });
+  linkPlayer(links, "Test Player", "1");
+  mocks.getFidePlayerById.mockResolvedValue(player("Test Player"));
 
-  // Real timers with a short retry interval, not fake timers: this file mocks modules and
-  // imports the component dynamically, and freezing the clock across that made the case
-  // order-dependent under Stryker's full-suite dry run. `errorRetryInterval` shortens the
-  // window the assertion below waits out; it deliberately does NOT set `shouldRetryOnError`,
-  // which is the property under test — delete it from `FideInfo` and this case goes red.
   await renderFideInfo(
     FideInfo,
     SWRConfig,
@@ -267,7 +489,7 @@ test("a rejected flag import is silent and does not retry", async () => {
     { provider: () => new Map(), errorRetryInterval: RETRY_INTERVAL_MS },
   );
   await vi.waitFor(() => expect(loadFlagpack).toHaveBeenCalledOnce());
-  await vi.waitFor(() => expect(modalText()).toContain("Test Player"));
+  await vi.waitFor(() => expect(modalText()).toContain("1700"));
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, RETRY_WINDOW_MS));
   });
@@ -276,93 +498,90 @@ test("a rejected flag import is silent and does not retry", async () => {
   expect(modalText()).toContain("GM");
   expect(modalText()).toContain("1500");
   expect(modalText()).toContain("1600");
-  expect(modalText()).toContain("1700");
   expect(modalText()).not.toMatch(/error/i);
   expect(flagSvgs()).toHaveLength(0);
 });
 
-test("a fresh mount after a rejection makes one new flag-pack attempt", async () => {
-  const { FideInfo, SWRConfig, loadFlagpack } = await importFideInfo({ rejectFlagpack: true });
-  mocks.getFidePlayer.mockResolvedValue(player("Reopened Player"));
-  const swrValue = { provider: () => new Map() };
-  const props = { setOpened: vi.fn(), name: "Reopened Player" };
-
-  await renderFideInfo(FideInfo, SWRConfig, { ...props, opened: true }, swrValue);
-  await vi.waitFor(() => expect(loadFlagpack).toHaveBeenCalledOnce());
-  await vi.waitFor(() => expect(modalText()).toContain("Reopened Player"));
-
-  // The component is unmounted between the two opens, not merely closed. Closing it leaves a
-  // mounted hook whose key goes null, and whether its revalidator is deregistered before the
-  // reopen re-registers one is a React scheduling detail, not a contract: under Stryker's
-  // full-suite run this case saw one call, under a single-file run two. What SWR does guarantee
-  // is the pair this file pins at both ends — a fresh mount with no live revalidator on the key
-  // revalidates once (here), and a mount while another revalidator on that key already holds the
-  // error does not revalidate at all (the next case).
-  await act(async () => root.render(null));
-  await renderFideInfo(FideInfo, SWRConfig, { ...props, opened: true }, swrValue);
-  await vi.waitFor(() => expect(loadFlagpack).toHaveBeenCalledTimes(2));
-
-  expect(modalText()).toContain("Reopened Player");
-  expect(flagSvgs()).toHaveLength(0);
-});
-
-test("a closed modal does not start either lookup", async () => {
-  const { FideInfo, SWRConfig, loadFlagpack } = await importFideInfo();
+test("a closed modal starts no lookup", async () => {
+  const { FideInfo, SWRConfig, loadFlagpack, links } = await importFideInfo();
+  linkPlayer(links, "Linked Player", "1");
 
   await renderFideInfo(FideInfo, SWRConfig, {
     opened: false,
     setOpened: vi.fn(),
     name: "Closed Player",
   });
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: false,
+    setOpened: vi.fn(),
+    name: "Linked Player",
+  });
 
-  expect(mocks.getFidePlayer).not.toHaveBeenCalled();
+  expect(mocks.searchFidePlayers).not.toHaveBeenCalled();
+  expect(mocks.getFidePlayerById).not.toHaveBeenCalled();
+  expect(mocks.getFideRatingHistory).not.toHaveBeenCalled();
   expect(loadFlagpack).not.toHaveBeenCalled();
   expect(container.querySelector('[role="dialog"]')).toBeNull();
-  expect(flagSvgs()).toHaveLength(0);
 });
 
-test("a second mounted instance suppresses a retry after a shared failure", async () => {
-  const { FideInfo, SWRConfig, loadFlagpack } = await importFideInfo({ rejectFlagpack: true });
-  mocks.getFidePlayer.mockImplementation(async (name: string) => player(name));
+test("a rating system without history shows no history section", async () => {
+  vi.resetModules();
+  vi.doUnmock("mantine-flagpack");
+  const actual = await vi.importActual<typeof import("@/components/home/ratingSystems/fide")>(
+    "@/components/home/ratingSystems/fide",
+  );
+  const { history: _history, ...withoutHistory } = actual.fideRatingSystem;
+  vi.doMock("@/components/home/ratingSystems/fide", () => ({
+    ...actual,
+    fideRatingSystem: withoutHistory,
+  }));
+  try {
+    const [{ default: FideInfo }, { SWRConfig }, links] = await Promise.all([
+      import("./FideInfo"),
+      import("swr"),
+      import("@/state/playerRatingLinks"),
+    ]);
+    linkPlayer(links, "Magnus", "1");
+    mocks.getFidePlayerById.mockResolvedValue(player("Magnus"));
+
+    await renderFideInfo(FideInfo, SWRConfig, { opened: true, setOpened: vi.fn(), name: "Magnus" });
+
+    await vi.waitFor(() => expect(modalText()).toContain("1500"));
+    expect(container.querySelector("[data-rating-history]")).toBeNull();
+    expect(mocks.getFideRatingHistory).not.toHaveBeenCalled();
+  } finally {
+    vi.doUnmock("@/components/home/ratingSystems/fide");
+  }
+});
+
+test("the card line and the dialog share one record request", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  const [{ LinkedRatingsLine }, { fideRatingSystem }] = await Promise.all([
+    import("@/components/home/ratingSystems/LinkedRatingsLine"),
+    import("@/components/home/ratingSystems/fide"),
+  ]);
+  linkPlayer(links, "Magnus", "1");
+  mocks.getFidePlayerById.mockResolvedValue(player("Magnus"));
   const swrValue = { provider: () => new Map() };
 
-  async function renderPair(whiteOpened: boolean) {
+  async function renderBoth(opened: boolean) {
     await act(async () => {
       root.render(
-        <MantineProvider>
-          <SWRConfig value={swrValue}>
-            <FideInfo opened={whiteOpened} setOpened={vi.fn()} name="White Player" />
-            <FideInfo opened={true} setOpened={vi.fn()} name="Black Player" />
-          </SWRConfig>
-        </MantineProvider>,
+        <Provider store={store}>
+          <MantineProvider>
+            <SWRConfig value={swrValue}>
+              <LinkedRatingsLine system={fideRatingSystem} playerName="Magnus" onOpen={vi.fn()} />
+              <FideInfo opened={opened} setOpened={vi.fn()} name="Magnus" />
+            </SWRConfig>
+          </MantineProvider>
+        </Provider>,
       );
     });
   }
 
-  await renderPair(true);
-  await vi.waitFor(() => expect(loadFlagpack).toHaveBeenCalledOnce());
-  await vi.waitFor(() => expect(container.textContent).toContain("Black Player"));
-
-  await renderPair(false);
-  await renderPair(true);
-
-  expect(loadFlagpack).toHaveBeenCalledOnce();
-  expect(container.textContent).not.toContain("Common.Loading");
-  expect(flagSvgs()).toHaveLength(0);
-});
-
-test("a player named fide-flagpack keeps the player and flag SWR entries separate", async () => {
-  const { FideInfo, SWRConfig, loadFlagpack } = await importFideInfo();
-  mocks.getFidePlayer.mockResolvedValue(player("fide-flagpack"));
-
-  await renderFideInfo(FideInfo, SWRConfig, {
-    opened: true,
-    setOpened: vi.fn(),
-    name: "fide-flagpack",
-  });
-
-  await vi.waitFor(() => expect(flagSvgs()).toHaveLength(1), { timeout: FLAG_WAIT_MS });
-  expect(loadFlagpack).toHaveBeenCalledOnce();
-  expect(mocks.getFidePlayer).toHaveBeenCalledWith("fide-flagpack");
-  expect(modalText()).toContain("fide-flagpack");
+  await renderBoth(false);
+  await vi.waitFor(() => expect(container.textContent).toContain("FIDE 1500"));
+  await renderBoth(true);
+  await vi.waitFor(() => expect(modalText()).toContain("1700"));
+  expect(mocks.getFidePlayerById).toHaveBeenCalledOnce();
 });

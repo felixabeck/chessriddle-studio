@@ -18,6 +18,8 @@ import { IconAction } from "@/components/common/IconAction";
 import type { DatabaseViewStore } from "@/state/store/database";
 import { DatabaseViewStateContext } from "../databases/DatabaseViewStateContext";
 import FideInfo from "../common/FideInfo";
+import { fideRatingSystem } from "./ratingSystems/fide";
+import { LinkedRatingsLine } from "./ratingSystems/LinkedRatingsLine";
 import OpeningsPanel, { type AccountOpeningSource } from "./PersonalCardPanels/OpeningsPanel";
 import OverviewPanel from "./PersonalCardPanels/OverviewPanel";
 import {
@@ -191,6 +193,13 @@ function PersonalPlayerCard({
             </Text>
           )}
         </Box>
+      )}
+      {name !== "" && name !== "Stats" && (
+        <LinkedRatingsLine
+          system={fideRatingSystem}
+          playerName={name}
+          onOpen={() => setOpened(true)}
+        />
       )}
       {notice}
       <Tabs

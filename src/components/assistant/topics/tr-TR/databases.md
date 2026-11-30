@@ -2,7 +2,7 @@
 id: databases
 title: Veritabanları, gezgin, konum arama, oyuncular ve turnuvalar
 summary: Oyun veritabanları ekleme veya indirme, referans veritabanı seçme, gezginde konum arama ve oyunları, oyuncuları ve turnuvaları inceleme.
-source: 79c93eb50f572f36
+source: 5f8f2456854055ce
 ---
 
 Veritabanları PGN dosyalarınızla birlikte [[page:library]] ({{label:SideBar.Library}}) içinde yer alır ve [[setting:databases-directory]] konumunda saklanır.
@@ -21,6 +21,7 @@ Yönetmek için [[page:library]] içinde bir veritabanı seçin:
 Veritabanı tablo görünümünde {{label:Common.Games}}, {{label:Databases.Card.Players}} ve {{label:Databases.Settings.Events}} (turnuvalar) arasında geçiş yapın:
 - Oyunları arayın ve sıralayın, bir oyunu önizleyin (önizleme, göz düğmesiyle hamleleri gizleyebilir, [[setting:hide-preview-moves]]) veya analiz tahtasında açın.
 - {{label:Databases.Card.Players}} bölümünde bir oyuncu seçerek {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} ve {{label:Home.Personal.Openings}} (etkileşimli açılış ağacı) sekmelerini ve ayrıca {{label:Databases.FIDE.Info}} üzerinden FIDE bilgilerini görüntüleyin. {{label:Home.Personal.Openings}} sekmesindeki {{label:Databases.OpeningTree.Prepare}} düğmesi seçilen hattı, rengi ve {{label:Databases.OpeningTree.Since}} dönemini aktarır.
+- Bir oyuncunun resmî FIDE ratinglerini görmek için {{label:Databases.FIDE.Info}} bölümünü açın ve doğru oyuncuyu {{label:Databases.FIDE.ThisIsThePlayer}} ile seçin. Studio seçimi hatırlar, güncel FIDE ratinglerini oyuncunun adının altında ve rating geçmişini {{label:Databases.FIDE.Info}} içinde gösterir. {{label:Databases.FIDE.Change}} ve {{label:Databases.FIDE.Unlink}} seçimi düzeltir.
 - {{label:Databases.Settings.Events}} bölümünde turnuvaları ada göre arayın ve tarihe, oyuncu sayısına, oyun sayısına veya ortalama ELO'ya göre sıralayın.
 
 Bir oyuncunun kartında oyunlarını repertuvar dosyalarınızla karşılaştırmak için {{label:Home.Personal.Preparation}} sekmesini açın:
