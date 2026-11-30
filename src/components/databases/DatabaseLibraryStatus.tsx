@@ -3,6 +3,7 @@ import { Button, Divider, Group, Loader, Stack, Text } from "@mantine/core";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { formatDecimal } from "@/utils/format";
+import { databaseHandleKey } from "@/utils/db";
 import type { DatabaseLibrary } from "./useDatabaseLibrary";
 
 export function DatabaseLibraryStatus({ library }: { library: DatabaseLibrary }) {
@@ -65,6 +66,9 @@ export function DatabaseLibraryProgress({ library }: { library: DatabaseLibrary 
       {library.conversionState.map((entry) => (
         <Fragment key={entry.id}>
           <Group
+            data-database-drop={
+              entry.targetDatabase ? databaseHandleKey(entry.targetDatabase) : undefined
+            }
             px="xs"
             py={6}
             gap="xs"

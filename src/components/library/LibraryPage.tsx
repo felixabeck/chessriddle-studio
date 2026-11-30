@@ -19,7 +19,7 @@ import {
 } from "@mantine/core";
 import { TriangleAlert, ChevronRight, Search } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { useAtom, useAtomValue, useStore } from "jotai";
 import { fileWorkspaceDisplayNameAtom } from "@/state/atoms";
 import useSWR, { useSWRConfig } from "swr";
@@ -52,6 +52,8 @@ import { FileWorkspaceDialogs } from "@/components/files/FileWorkspaceDialogs";
 import { databaseHandleKey } from "@/utils/db";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { useCollectionCurrencies } from "@/state/linkedCollections";
+import { databaseGameCopiesAtom } from "@/components/databases/copyGameToDatabase";
+import { registerDatabaseDropTargets, type DatabaseDropTarget } from "./dropTargets";
 import { collectionsByFile, joinLibraryCollections } from "./libraryData";
 
 const LIBRARY_FILTER_EMOJI: Record<FileType | "database", string> = {
@@ -153,6 +155,33 @@ export default function LibraryPage() {
     selection?.kind === "missingCollection"
       ? missing.find((collection) => collection.id === selection.id)
       : undefined;
+  const copyingDatabases = useAtomValue(databaseGameCopiesAtom);
+  // Every visible database registers, without the search or type filter: a row the filter hides is
+  // not in the page, so no drag can hit it.
+  const dropTargets: DatabaseDropTarget[] = [
+    ...databases.visibleDatabases.map((item) => {
+      const key = databaseHandleKey(item.file);
+      return {
+        key,
+        database: item.file,
+        title: item.type === "success" ? item.title : item.filename,
+        eligible: item.type === "success" && !copyingDatabases.includes(key),
+      };
+    }),
+    ...databases.conversionState.flatMap((entry) =>
+      entry.targetDatabase
+        ? [
+            {
+              key: databaseHandleKey(entry.targetDatabase),
+              database: entry.targetDatabase,
+              title: entry.targetDatabaseTitle ?? entry.sourceFileName ?? "",
+              eligible: false,
+            },
+          ]
+        : [],
+    ),
+  ];
+  useLayoutEffect(() => registerDatabaseDropTargets(dropTargets));
   const peers: CollectionPeer[] = [
     ...missing
       .filter(
@@ -354,6 +383,7 @@ export default function LibraryPage() {
             <FileWorkspaceStatus files={files} />
             <DatabaseLibraryStatus library={databases} />
             <Box
+              data-drag-scroll
               mah={split ? undefined : "60vh"}
               mih="8rem"
               flex={split ? "1 1 0" : undefined}
@@ -369,6 +399,13 @@ export default function LibraryPage() {
                 search={search}
                 filter={filter}
                 peers={peers}
+                isCollectionSource={(file) => byFile.has(fileWorkspaceKey(file.handle))}
+                onCopyFile={(file, target) =>
+                  databases.addGames({ file: target.database, title: target.title }, async () => ({
+                    handle: file.handle,
+                    name: file.name,
+                  }))
+                }
                 grouped
                 folderName={files.workspace ? folderName : ""}
                 label={t("Library.Title", { defaultValue: "Library" })}

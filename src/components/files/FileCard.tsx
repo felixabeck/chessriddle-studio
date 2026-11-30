@@ -6,9 +6,10 @@ import { libraryGamePositionAtom } from "@/components/library/memory";
 import { Pencil } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useStore } from "jotai";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { useElementSize } from "@mantine/hooks";
 import { useTranslation } from "react-i18next";
+import { useSWRConfig } from "swr";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { tabsAtom } from "@/state/atoms";
 import { StaleFileGameError } from "@/state/fileStructureChange";
@@ -27,6 +28,7 @@ import {
   fileGameHasBlockingOpenTab,
 } from "@/utils/fileGameWrite";
 import { readFileGame, setFileGameOrientation } from "@/utils/files";
+import { copyGameToDatabase } from "../databases/copyGameToDatabase";
 import GamePreview from "../databases/GamePreview";
 import GameSelector, { type GameSelectorRow } from "../panels/info/GameSelector";
 import type { FileMetadata } from "./file";
@@ -55,6 +57,7 @@ function FileCard({
   const [tabs, setTabs] = useAtom(tabsAtom);
   const workspace = useStore();
   const navigate = useNavigate();
+  const { mutate } = useSWRConfig();
 
   const [selectedGame, setSelectedGame] = useState<string | null>(null);
   const [previewIdentity, setPreviewIdentity] = useState<{
@@ -229,6 +232,22 @@ function FileCard({
     }
   };
 
+  const onCopyGame: ComponentProps<typeof GameSelector>["onCopyGame"] = (line, database) => {
+    void copyGameToDatabase({
+      store: workspace,
+      mutate,
+      t,
+      game: {
+        file: selected.handle,
+        gameNumber: line.index,
+        stamp: line.stamp,
+        revision: line.revision,
+      },
+      target: database,
+      reloadGames: () => reloadGames(false),
+    });
+  };
+
   const reportOpenError = (error: unknown) => {
     if (error instanceof StaleFileGameError) reloadGames(false);
     notifyUnlessCancelled(t("Common.Error"), error);
@@ -342,6 +361,7 @@ function FileCard({
             repertoire={selected.metadata.type === "repertoire"}
             editableSections={selected.metadata.type === "repertoire"}
             onMoveLines={selected.metadata.type === "repertoire" ? onMoveLines : undefined}
+            onCopyGame={onCopyGame}
             reloadGeneration={reloadGeneration}
           />
           <Divider />

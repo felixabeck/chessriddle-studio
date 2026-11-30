@@ -12,12 +12,32 @@ import { notifyUnlessCancelled, runUnlessCancelled } from "@/components/files/no
 import type { DatabaseConversionOperation } from "@/state/atoms";
 import { type Cache, type ScopedMutator, unstable_serialize } from "swr";
 
-/** Keep the operation row through reload, preserving the transaction's primary outcome. */
-export async function refreshAfterDatabaseConversion<T>(
-    convert: () => Promise<T>,
+/** How a failed list reload is logged. */
+export type RefreshFailureLog = {
+    operation: string;
+    message: string;
+    fallbackLabel: string;
+    item?: string;
+};
+
+const IMPORT_REFRESH_LOG: RefreshFailureLog = {
+    operation: "failed import database refresh",
+    message: "Failed import database refresh failed",
+    fallbackLabel: "Import refresh logging failed",
+};
+
+/**
+ * Runs a database write and then reloads the list, preserving the write's primary outcome: a failed
+ * reload sets the refresh-failed state and replaces neither the result nor the error. It settles only
+ * after the reload, so an import keeps its operation row, and a game copy its database's pending
+ * entry, until the reload has finished, whether or not it succeeded.
+ */
+export async function refreshAfterDatabaseWrite<T>(
+    write: () => Promise<T>,
     refresh: () => Promise<unknown>,
     setRefreshFailed: (failed: boolean) => void,
     notifyTitle: string,
+    log: RefreshFailureLog = IMPORT_REFRESH_LOG,
 ): Promise<T> {
     const reload = async (notifyFailure: boolean) => {
         try {
@@ -27,16 +47,20 @@ export async function refreshAfterDatabaseConversion<T>(
             setRefreshFailed(true);
             const primaryFailure = safeFailureContext(cause);
             await logFailureSafely(
-                `Failed import database refresh failed: ${primaryFailure.message}`,
-                { operation: "failed import database refresh", primaryFailure },
-                "Import refresh logging failed",
+                `${log.message}: ${primaryFailure.message}`,
+                {
+                    operation: log.operation,
+                    primaryFailure,
+                    ...(log.item === undefined ? {} : { item: log.item }),
+                },
+                log.fallbackLabel,
             );
             if (notifyFailure) notifyUnlessCancelled(notifyTitle, cause, "database");
         }
     };
     let result: T;
     try {
-        result = await convert();
+        result = await write();
     } catch (cause) {
         await reload(!errorUnlessCancelled(cause));
         throw cause;
@@ -174,7 +198,8 @@ export async function runPgnExport(args: {
 }
 
 export async function runAddGamesToDatabase(args: {
-    pickPgnFile: () => Promise<{ handle: FileWorkspaceHandle; name: string } | null>;
+    /** The PGN to add: the native picker, or a file already chosen by dragging it. */
+    pgnSource: () => Promise<{ handle: FileWorkspaceHandle; name: string } | null>;
     convertPgn: (
         progressId: string,
         files: FileWorkspaceHandle[],
@@ -189,7 +214,7 @@ export async function runAddGamesToDatabase(args: {
     ) => Promise<void>;
 }): Promise<void> {
     await runUnlessCancelled(args.notifyTitle, async () => {
-        const selected = await args.pickPgnFile();
+        const selected = await args.pgnSource();
         if (!selected) return;
         await args.runConversion(selected.name, async (operation) => {
             operation.throwIfCancelled();

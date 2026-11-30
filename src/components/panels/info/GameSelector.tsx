@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from "react-i18next";
 import type { FileWorkspaceHandle, StampedGame } from "@/bindings";
 import ConfirmModal from "@/components/common/ConfirmModal";
+import type { DatabaseDropTarget } from "@/components/library/dropTargets";
 import { IconAction } from "@/components/common/IconAction";
 import { gameRowActivation } from "@/components/common/gameOpen";
 import { moveKeyReleasesFocus } from "@/components/common/MoveCell";
@@ -26,7 +27,7 @@ import { formatNumber } from "@/utils/format";
 import { getGameName } from "@/utils/treeReducer";
 import classes from "./GameSelector.module.css";
 import LineSectionEditor, { type LineSectionTarget } from "./LineSectionEditor";
-import { attachLineDragController } from "./lineDragController";
+import { attachLineDragController, type DraggedLine } from "./lineDragController";
 
 // Opening load count; the requested end index is inclusive.
 const INITIAL_LOAD_ROWS = 11;
@@ -70,6 +71,7 @@ export default function GameSelector({
   revealActivePage = false,
   reloadGeneration = 0,
   onMoveLines,
+  onCopyGame,
   maxHeight,
   repertoire = false,
   activeTitle,
@@ -86,6 +88,8 @@ export default function GameSelector({
   editableSections?: boolean;
   revealActivePage?: boolean;
   onMoveLines?: MoveLines;
+  /** Copies a dragged line into the database it was released on (the Library only). */
+  onCopyGame?: (line: DraggedLine, database: DatabaseDropTarget) => void;
   reloadGeneration?: number;
   maxHeight?: string | number;
   repertoire?: boolean;
@@ -191,16 +195,17 @@ export default function GameSelector({
 
   const parentRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const movableGames = useMemo(
+  const draggableGames = useMemo(
     () => new Map(Array.from(games).filter(([, row]) => !row.omission)),
     [games],
   );
-  const dragSnapshot = useRef({ games: movableGames, total, onMoveLines });
-  dragSnapshot.current = { games: movableGames, total, onMoveLines };
+  const dragSnapshot = useRef({ games: draggableGames, total, onMoveLines, onCopyGame });
+  dragSnapshot.current = { games: draggableGames, total, onMoveLines, onCopyGame };
   const hasRows = games.size > 0;
   const canMove = !!onMoveLines;
+  const canCopy = !!onCopyGame;
   useEffect(() => {
-    if (!canMove || !hasRows || !listRef.current || !parentRef.current) return;
+    if (!(canMove || canCopy) || !hasRows || !listRef.current || !parentRef.current) return;
     return attachLineDragController({
       list: listRef.current,
       viewport: parentRef.current,
@@ -209,13 +214,18 @@ export default function GameSelector({
         total: dragSnapshot.current.total,
         available: !reloading.current,
       }),
-      move: (movement, revision) => {
-        void dragSnapshot.current
-          .onMoveLines?.(movement, revision)
-          .catch((error) => notifyUnlessCancelled(t("Common.Error"), error));
-      },
+      reorder: canMove
+        ? (movement, revision) => {
+            void dragSnapshot.current
+              .onMoveLines?.(movement, revision)
+              .catch((error) => notifyUnlessCancelled(t("Common.Error"), error));
+          }
+        : undefined,
+      copy: canCopy
+        ? (line, database) => dragSnapshot.current.onCopyGame?.(line, database)
+        : undefined,
     });
-  }, [canMove, hasRows, path.id.id, reloadGeneration, total, t]);
+  }, [canMove, canCopy, hasRows, path.id.id, reloadGeneration, total, t]);
   const estimateSize = (index: number) =>
     (ROW_HEIGHT_PX + sectionSpacePx(games.get(index)?.section, index)) * (fontSize / 100);
   const rowVirtualizer = useVirtualizer({

@@ -368,8 +368,11 @@ test("files-preview: other file types keep their row gestures", async ({ page, m
     await page.mouse.move(box.x + 45, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + 65, box.y + box.height / 2);
-    await expect(page.locator("[data-line-drag-preview]")).toHaveCount(0);
+    // The line can be dragged to a database, but nothing in this list is a place to drop it.
+    await expect(page.locator("[data-line-drag-preview]")).toBeVisible();
+    await expect(page.locator("[data-line-drop-marker]")).toHaveCount(0);
     await page.mouse.up();
+    await expect(page.locator("[data-line-drag-preview]")).toHaveCount(0);
     expect(await lineMoves(page)).toEqual([]);
     await second.click();
     await expect(second).toHaveAttribute("aria-current", "true");
@@ -739,42 +742,28 @@ test("files-preview: a dragged row's preview keeps the row's real size and layou
     const row = page.getByRole("treeitem", { name: repertoireFile.name, exact: true });
     await expect(row).toBeVisible();
 
-    const measured = await row.evaluate((element) => {
-        const bounds = element.getBoundingClientRect();
-        const dataTransfer = new DataTransfer();
-        const fire = (target: EventTarget, type: string, x: number, y: number) =>
-            target.dispatchEvent(
-                new DragEvent(type, { bubbles: true, dataTransfer, clientX: x, clientY: y }),
-            );
-        fire(element, "dragstart", bounds.left + 40, bounds.top + 10);
-        fire(document, "dragover", bounds.left + 140, bounds.top + 110);
-        const preview = document.querySelector<HTMLElement>("body > [inert]")!;
-        const rendered = preview.getBoundingClientRect();
-        const columns = (root: Element) =>
-            getComputedStyle(root.querySelector(":scope > div")!).gridTemplateColumns;
-        const result = {
-            row: { width: bounds.width, height: bounds.height, left: bounds.left, top: bounds.top },
-            preview: {
-                width: rendered.width,
-                height: rendered.height,
-                left: rendered.left,
-                top: rendered.top,
-            },
-            position: getComputedStyle(preview).position,
-            rowColumns: columns(element),
-            previewColumns: columns(preview.querySelector('[role="treeitem"]')!),
-        };
-        fire(element, "dragend", 0, 0);
-        return { ...result, removed: document.querySelector("body > [inert]") === null };
-    });
+    // The name, not the row's centre, which can be one of its icon buttons.
+    const name = (await row.getByText(repertoireFile.name, { exact: true }).boundingBox())!;
+    const bounds = (await row.boundingBox())!;
+    const columns = (element: Element) =>
+        getComputedStyle(element.querySelector(":scope > div")!).gridTemplateColumns;
+    const rowColumns = await row.evaluate(columns);
+    const grab = { x: name.x + 4, y: name.y + name.height / 2 };
+    await page.mouse.move(grab.x, grab.y);
+    await page.mouse.down();
+    await page.mouse.move(grab.x + 100, grab.y + 100, { steps: 4 });
 
-    expect(measured.preview.width).toBeCloseTo(measured.row.width, 0);
-    expect(measured.preview.height).toBeCloseTo(measured.row.height, 0);
-    expect(measured.preview.left).toBeCloseTo(measured.row.left + 100, 0);
-    expect(measured.preview.top).toBeCloseTo(measured.row.top + 100, 0);
-    expect(measured.position).toBe("fixed");
-    expect(measured.previewColumns).toBe(measured.rowColumns);
-    expect(measured.removed).toBe(true);
+    const preview = page.locator("body > [inert]");
+    await expect(preview).toBeVisible();
+    const rendered = (await preview.boundingBox())!;
+    expect(rendered.width).toBeCloseTo(bounds.width, 0);
+    expect(rendered.height).toBeCloseTo(bounds.height, 0);
+    expect(rendered.x).toBeCloseTo(bounds.x + 100, 0);
+    expect(rendered.y).toBeCloseTo(bounds.y + 100, 0);
+    await expect(preview).toHaveCSS("position", "fixed");
+    expect(await preview.locator('[role="treeitem"]').evaluate(columns)).toBe(rowColumns);
+    await page.mouse.up();
+    await expect(preview).toHaveCount(0);
 });
 
 test("files-preview: a repertoire line shows its section icon where it can be found", async ({

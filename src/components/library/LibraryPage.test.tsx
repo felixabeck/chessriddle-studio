@@ -19,6 +19,10 @@ import { libraryFilterAtom, librarySearchAtom, librarySelectionAtom } from "./me
 import { chessBaseGuideAtom } from "./chessBaseGuideState";
 import { onlineOpponentDownloadAtom } from "@/components/databases/onlineOpponent";
 import { accessibleText } from "@/tests/accessibleText";
+import { dragOnto, stubElementFromPoint } from "@/tests/pointer";
+import { databaseGameCopiesAtom } from "@/components/databases/copyGameToDatabase";
+import { databaseHandleKey } from "@/utils/db";
+import { databaseRowAt } from "./dropTargets";
 
 const mocks = vi.hoisted(() => ({
   files: [] as Entry[] | undefined,
@@ -43,6 +47,7 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   lookupOpponentAccount: vi.fn(),
   enterOnlineOpponent: vi.fn(),
+  convertPgn: vi.fn(),
 }));
 vi.mock("swr", async () => {
   const actual = await vi.importActual<typeof import("swr")>("swr");
@@ -86,6 +91,7 @@ vi.mock("react-i18next", async () => {
 });
 vi.mock("@/platform/tauri", async () => ({
   ...(await vi.importActual<typeof import("@/platform/tauri")>("@/platform/tauri")),
+  withConversionTicket: (run: (ticket: string) => unknown) => run("ticket"),
   tauri: {
     createWorkspaceFile: mocks.createWorkspaceFile,
     createWorkspaceDirectory: mocks.createWorkspaceDirectory,
@@ -99,6 +105,9 @@ vi.mock("@/platform/tauri", async () => ({
     ),
     appendCollectionGames: mocks.appendCollectionGames,
     migrateLinkedCollection: mocks.migrateLinkedCollection,
+    convertPgn: mocks.convertPgn,
+    // The list refresh after a conversion; this file's `mutate` never awaits its result.
+    getDatabaseWorkspace: vi.fn(() => new Promise(() => {})),
   },
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -319,7 +328,7 @@ test("unread peers use root and index keys, show category copy and leave healthy
   const unreadRows = rows().filter((row) => row.getAttribute("aria-label")?.startsWith("�"));
   expect(unreadRows).toHaveLength(4);
   for (const row of unreadRows) {
-    expect(row.draggable).toBe(false);
+    expect((await dragOnto(row, rows()[0], dragState)).preview).toBe(false);
     expect(row.querySelector("button")).toBeNull();
     await act(async () => {
       row.click();
@@ -989,20 +998,105 @@ test("empty success differs from loading and source failure", async () => {
   expect(host.textContent).toContain("Loading games databases");
 });
 
-test("database rows cannot request a file move or carry a file drag payload", async () => {
-  const databaseRow = rows()[1];
-  expect(databaseRow.draggable).toBe(false);
-  const setData = vi.fn();
+/** What a drag shows before its release. */
+function dragState() {
+  return {
+    preview: document.querySelector("body > [inert]") !== null,
+    highlighted: [...host.querySelectorAll("[data-drop-highlight]")],
+  };
+}
+
+test("database rows cannot request a file move or start a pointer drag", async () => {
+  const [fileRow, databaseRow] = rows();
   await act(async () => {
     databaseRow.dispatchEvent(new KeyboardEvent("keydown", { key: "m", bubbles: true }));
-    const drag = new Event("dragstart", { bubbles: true });
-    Object.assign(drag, { dataTransfer: { setData } });
-    databaseRow.dispatchEvent(drag);
-    databaseRow.dispatchEvent(new Event("drop", { bubbles: true }));
   });
+  expect((await dragOnto(databaseRow, fileRow, dragState)).preview).toBe(false);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
-  expect(setData).not.toHaveBeenCalled();
   expect(mocks.moveWorkspaceEntry).not.toHaveBeenCalled();
+});
+
+test("a file dropped on a database is added as Add games would, without the picker", async () => {
+  const [fileRow, databaseRow] = rows();
+  const seen = await dragOnto(
+    fileRow,
+    databaseRow.querySelector("button[aria-pressed]"),
+    dragState,
+  );
+  expect(seen).toEqual({ preview: true, highlighted: [databaseRow] });
+  expect(mocks.pickPgnFile).not.toHaveBeenCalled();
+  expect(mocks.convertPgn).toHaveBeenCalledExactlyOnceWith(
+    expect.any(String),
+    [file.handle],
+    database.file,
+    "",
+    null,
+    "ticket",
+  );
+});
+
+test("a linked collection source file is not added to a database", async () => {
+  mocks.collections = [{ ...missingCollection, file: file.handle, status: "ready" }];
+  await render();
+  const source = rows()[0];
+  const target = rows().find((row) => row.hasAttribute("data-database-drop"))!;
+  const seen = await dragOnto(source, target, dragState);
+  expect(seen).toEqual({ preview: true, highlighted: [] });
+  expect(mocks.convertPgn).not.toHaveBeenCalled();
+});
+
+test.each([undefined, "busy", "upgrading"] as const)(
+  "a database that cannot be read (transient %s) takes no file",
+  async (transient) => {
+    mocks.databases = [
+      {
+        type: "error",
+        file: database.file,
+        filename: "same.db3",
+        indexed: false,
+        transient,
+        error: "Unreadable",
+      },
+    ];
+    await render();
+    const [fileRow, databaseRow] = rows();
+    const restore = stubElementFromPoint(() => databaseRow);
+    expect(databaseRowAt(0, 0)).toMatchObject({ database: database.file, eligible: false });
+    restore();
+    const seen = await dragOnto(fileRow, databaseRow, dragState);
+    expect(seen).toEqual({ preview: true, highlighted: [] });
+    expect(mocks.convertPgn).not.toHaveBeenCalled();
+  },
+);
+
+test("a converting database's progress row takes no file", async () => {
+  await act(async () =>
+    store.set(databaseConversionStateAtom, [
+      {
+        id: "running",
+        targetDatabase: database.file,
+        targetDatabaseTitle: database.title,
+        sourceFileName: "other",
+        totalGames: 0,
+        elapsedSeconds: 0,
+      },
+    ]),
+  );
+  const progress = host.querySelector("[data-database-drop]")!;
+  expect(progress.getAttribute("role")).toBe("group");
+  const restore = stubElementFromPoint(() => progress);
+  expect(databaseRowAt(0, 0)).toMatchObject({ database: database.file, eligible: false });
+  restore();
+  const seen = await dragOnto(rows()[0], progress, dragState);
+  expect(seen.highlighted).toEqual([]);
+  expect(mocks.convertPgn).not.toHaveBeenCalled();
+});
+
+test("a database with a game copy in flight takes no file", async () => {
+  await act(async () => store.set(databaseGameCopiesAtom, [databaseHandleKey(database.file)]));
+  const [fileRow, databaseRow] = rows();
+  expect((await dragOnto(fileRow, databaseRow, dragState)).highlighted).toEqual([]);
+  expect(mocks.convertPgn).not.toHaveBeenCalled();
 });
 
 test("an unavailable listing retains database identity without claiming conversion, and removal clears it", async () => {

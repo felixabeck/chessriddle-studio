@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PgnLineMove } from "@/bindings";
+import { pointer, stubElementFromPoint } from "@/tests/pointer";
 import type { GameSelectorRow } from "./GameSelector";
 import { allowedLineDrop, attachLineDragController } from "./lineDragController";
 
@@ -51,7 +52,8 @@ test("unloaded sources and destinations are refused", () => {
 let viewport: HTMLDivElement;
 let list: HTMLDivElement;
 let detach: () => void;
-let move: ReturnType<typeof vi.fn<(movement: PgnLineMove, revision: string) => void>>;
+let restoreHitTest: () => void;
+let reorder: ReturnType<typeof vi.fn<(movement: PgnLineMove, revision: string) => void>>;
 let captured: number | undefined;
 let frames: Map<number, FrameRequestCallback>;
 let nextFrame: number;
@@ -68,17 +70,6 @@ function bounds(top: number, height: number): DOMRect {
         height,
         toJSON: () => ({}),
     };
-}
-
-function pointer(target: EventTarget, type: string, x: number, y: number, extra = {}) {
-    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
-    Object.defineProperties(event, {
-        pointerId: { value: 1 },
-        isPrimary: { value: true, configurable: true },
-    });
-    for (const [key, value] of Object.entries(extra)) Object.defineProperty(event, key, { value });
-    target.dispatchEvent(event);
-    return event;
 }
 
 beforeEach(() => {
@@ -111,15 +102,12 @@ beforeEach(() => {
         slot.getBoundingClientRect = () => bounds(slotTop, height);
         list.append(slot);
     }
-    Object.defineProperty(document, "elementFromPoint", {
-        configurable: true,
-        value: vi.fn((_x, y) => {
-            for (const part of list.querySelectorAll<HTMLElement>("[data-line-part]")) {
-                const rect = part.getBoundingClientRect();
-                if (y >= rect.top && y < rect.bottom) return part;
-            }
-            return list;
-        }),
+    restoreHitTest = stubElementFromPoint((_x, y) => {
+        for (const part of list.querySelectorAll<HTMLElement>("[data-line-part]")) {
+            const rect = part.getBoundingClientRect();
+            if (y >= rect.top && y < rect.bottom) return part;
+        }
+        return list;
     });
     captured = undefined;
     list.setPointerCapture = (id) => {
@@ -137,14 +125,14 @@ beforeEach(() => {
         return nextFrame;
     });
     vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
-    move = vi.fn();
-    detach = attachLineDragController({ list, viewport, snapshot, move });
+    reorder = vi.fn();
+    detach = attachLineDragController({ list, viewport, snapshot, reorder });
 });
 
 afterEach(() => {
     detach();
     viewport.remove();
-    Reflect.deleteProperty(document, "elementFromPoint");
+    restoreHitTest();
     vi.unstubAllGlobals();
 });
 
@@ -170,7 +158,7 @@ test("threshold preserves click and a drag submits the source revision and suppr
     expect(captured).toBe(1);
     expect(preview()?.getAttribute("style")).toContain("height: 30px");
     pointer(window, "pointerup", 50, 115);
-    expect(move).toHaveBeenCalledExactlyOnceWith(
+    expect(reorder).toHaveBeenCalledExactlyOnceWith(
         { kind: "line", source: 1, before: 2, belowHeading: true },
         "read-revision",
     );
@@ -184,25 +172,6 @@ test("threshold preserves click and a drag submits the source revision and suppr
     const nextClick = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 });
     line(1).dispatchEvent(nextClick);
     expect(nextClick.defaultPrevented).toBe(false);
-});
-
-test.each([
-    ["secondary button", { button: 2 }],
-    ["non-primary pointer", { isPrimary: false }],
-])("%s cannot start a drag", (_label, extra) => {
-    pointer(line(1), "pointerdown", 40, 70, extra);
-    pointer(window, "pointermove", 50, 70);
-    expect(preview()).toBeNull();
-});
-
-test("a nested element inside a button cannot start a drag", () => {
-    const button = document.createElement("button");
-    const icon = document.createElement("span");
-    button.append(icon);
-    line(1).append(button);
-    pointer(icon, "pointerdown", 40, 70);
-    pointer(window, "pointermove", 50, 70);
-    expect(preview()).toBeNull();
 });
 
 test.each(["Escape", "pointercancel", "lostpointercapture", "blur", "detach"])(
@@ -221,7 +190,7 @@ test.each(["Escape", "pointercancel", "lostpointercapture", "blur", "detach"])(
         expect(frames.size).toBe(0);
         pointer(window, "pointermove", 50, 115);
         pointer(window, "pointerup", 50, 115);
-        expect(move).not.toHaveBeenCalled();
+        expect(reorder).not.toHaveBeenCalled();
     },
 );
 
@@ -235,7 +204,7 @@ test("a stationary pointer scrolls, recomputes the destination and survives sour
     expect(viewport.scrollTop).toBeGreaterThan(0);
     expect(marker()?.hidden).toBe(false);
     pointer(window, "pointerup", 50, 210);
-    expect(move).toHaveBeenCalledWith(
+    expect(reorder).toHaveBeenCalledWith(
         { kind: "line", source: 1, before: 4, belowHeading: false },
         "read-revision",
     );
@@ -251,5 +220,5 @@ test("a section has no marker inside a section and an outside drop does nothing"
     expect(marker()?.hidden).toBe(false);
     expect(marker()?.dataset.before).toBe("2");
     pointer(window, "pointerup", 350, 95);
-    expect(move).not.toHaveBeenCalled();
+    expect(reorder).not.toHaveBeenCalled();
 });

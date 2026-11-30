@@ -37,7 +37,7 @@ import {
 } from "@/platform/errors";
 import { notifyUnlessCancelled, runUnlessCancelled } from "@/components/files/notifyError";
 import { CatalogVerificationError } from "@/utils/signedCatalog";
-import { refreshAfterDatabaseConversion } from "./databaseMutation";
+import { refreshAfterDatabaseWrite } from "./databaseMutation";
 import AppModal from "../common/AppModal";
 import FileInput from "../common/FileInput";
 import CatalogDownloadCard from "../common/CatalogDownloadCard";
@@ -151,7 +151,7 @@ function AddDatabase({
         sourceFileName: "PGN",
       },
       (operation) =>
-        refreshAfterDatabaseConversion(
+        refreshAfterDatabaseWrite(
           () =>
             convertLocalDatabase(
               operation.id,

@@ -34,7 +34,7 @@ import {
     invalidateDeletedDatabase,
     runAddGamesToDatabase,
     runPgnExport,
-    refreshAfterDatabaseConversion,
+    refreshAfterDatabaseWrite,
 } from "./databaseMutation";
 import { databaseLoadFailureMessage } from "./databaseLoadFailure";
 import { forgetDeletedDatabase } from "./forgetDeletedDatabase";
@@ -145,12 +145,15 @@ export function useDatabaseLibrary(
     }
     const navigate = useNavigate();
 
-    function addGames(database: SuccessDatabaseInfo) {
+    function addGames(
+        database: Pick<SuccessDatabaseInfo, "file" | "title">,
+        pgnSource: Parameters<typeof runAddGamesToDatabase>[0]["pgnSource"] = pickPgnFile,
+    ) {
         const dest = database.file;
         void runAddGamesToDatabase({
-            pickPgnFile,
+            pgnSource,
             convertPgn: async (progressId, files, destination, ticket) => {
-                await refreshAfterDatabaseConversion(
+                await refreshAfterDatabaseWrite(
                     () => tauri.convertPgn(progressId, files, destination, "", null, ticket),
                     async () => {
                         await refreshDatabaseList(databaseOwner!, mutateCache);

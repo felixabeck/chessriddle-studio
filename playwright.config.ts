@@ -369,6 +369,16 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1920, height: 760 }, colorScheme: "light" },
         },
         {
+            name: "library-drag",
+            testMatch: /library-drag\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+        },
+        {
+            name: "library-drag-320",
+            testMatch: /library-drag\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 320, height: 720 }, colorScheme: "light" },
+        },
+        {
             name: "tree-recovery",
             testMatch: /tree-recovery\.spec\.ts/,
             use: { ...chromium, viewport: { width: 800, height: 720 }, colorScheme: "light" },

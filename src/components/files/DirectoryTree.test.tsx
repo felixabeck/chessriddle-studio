@@ -5,6 +5,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import { activeTabAtom, expandedDirectoriesAtom, fileWorkspaceAtom, tabsAtom } from "@/state/atoms";
 import { workspaceListingToEntries, type Entry, type FileMetadata, type UsableEntry } from "./file";
 import DirectoryTree, { childUnreadableMessage } from "./DirectoryTree";
+import { registerDatabaseDropTargets } from "@/components/library/dropTargets";
+import { dragOnto } from "@/tests/pointer";
 import type { ErrorCategory } from "@/bindings";
 
 const mocks = vi.hoisted(() => ({ navigate: vi.fn(), notify: vi.fn(), openFile: vi.fn() }));
@@ -176,7 +178,7 @@ test("unread siblings with colliding display names keep separate focus and no fi
     expect(row.textContent).toContain("�.pgn");
     expect(row.textContent).toContain("Files.ChildUnreadable.Permission");
     expect(row.textContent).not.toContain("Common.ConfirmationError.unexpected");
-    expect(row.draggable).toBe(false);
+    await dragOnto(row, rows[2], () => expect(dragPreview()).toBeNull());
     expect(row.querySelector("button")).toBeNull();
     await key(row, "Enter");
     await key(row, "m");
@@ -229,7 +231,7 @@ test("an invalid sidecar shows the file-child sentence and keeps its file openab
   const row = item("Root");
   expect(row.textContent).toContain("Files.ChildUnreadable.Invalid");
   expect(row.textContent).not.toContain("Common.ConfirmationError.unexpected");
-  expect(row.draggable).toBe(true);
+  await dragOnto(row, null, () => expect(dragPreview()?.textContent).toContain("Root"));
   await key(row, "Enter");
   expect(mocks.openFile).toHaveBeenCalledWith(file, expect.anything());
 });
@@ -269,6 +271,7 @@ function treeitems() {
 function item(name: string) {
   return treeitems().find((element) => element.getAttribute("aria-label") === name)!;
 }
+const dragPreview = () => document.body.querySelector<HTMLElement>("body > [inert]");
 async function key(element: HTMLElement, value: string) {
   await act(async () => {
     element.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true }));
@@ -623,7 +626,7 @@ test("a matching folder name under a type filter requires a matching descendant"
   ]);
 });
 
-test("routes context, M, and drag move intents with opaque entry handles", async () => {
+test("routes context, M, and pointer drag move intents with opaque entry handles", async () => {
   const store = createStore();
   store.set(expandedDirectoriesAtom, []);
   store.set(tabsAtom, []);
@@ -666,24 +669,237 @@ test("routes context, M, and drag move intents with opaque entry handles", async
   await key(source, "m");
   expect(onRequestMove).toHaveBeenCalledWith(rootFile);
 
-  const payload = new Map<string, string>();
-  const dataTransfer = {
-    setDragImage: vi.fn(),
-    setData: (type: string, value: string) => payload.set(type, value),
-    getData: (type: string) => payload.get(type) || "",
-  };
-  const drag = (type: string) => {
-    const event = new Event(type, { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
-    return event;
-  };
-  act(() => source.dispatchEvent(drag("dragstart")));
-  expect(dataTransfer.setDragImage).toHaveBeenCalledTimes(1);
-  expect(document.body.querySelector("[inert]")?.textContent).toContain("Root");
-  act(() => item("Folder").dispatchEvent(drag("drop")));
-  expect(document.body.querySelector("[inert]")).toBeNull();
+  await dragOnto(source, item("Folder"), () => {
+    expect(dragPreview()?.textContent).toContain("Root");
+    expect(item("Folder").hasAttribute("data-drop-highlight")).toBe(true);
+  });
+  expect(dragPreview()).toBeNull();
+  expect(item("Folder").hasAttribute("data-drop-highlight")).toBe(false);
   expect(onMove).toHaveBeenCalledTimes(1);
   expect(onMove).toHaveBeenCalledWith(rootFile, directory);
+
+  // Releasing over a file or nothing moves nothing.
+  onMove.mockClear();
+  await dragOnto(item("Root"), item("Root"));
+  await dragOnto(item("Root"), null);
+  expect(onMove).not.toHaveBeenCalled();
+});
+
+test("a folder drags onto another folder but not onto itself", async () => {
+  const store = createStore();
+  store.set(expandedDirectoriesAtom, []);
+  const other: Entry = { ...directory, handle: handle("other-folder"), name: "Other" };
+  const onMove = vi.fn();
+  const selected = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <DirectoryTree
+          files={[directory, other]}
+          selectedFile={null}
+          setSelectedFile={selected}
+          onRequestDelete={vi.fn()}
+          onMove={onMove}
+          search=""
+          filter=""
+        />
+      </Provider>,
+    ),
+  );
+
+  await dragOnto(item("Folder"), item("Folder"), () =>
+    expect(item("Folder").hasAttribute("data-drop-highlight")).toBe(false),
+  );
+  expect(onMove).not.toHaveBeenCalled();
+  // The click that ends a drag does not open or select the folder.
+  act(() => {
+    item("Folder").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  });
+  expect(selected).not.toHaveBeenCalled();
+
+  await dragOnto(item("Folder"), item("Other"));
+  expect(onMove).toHaveBeenCalledExactlyOnceWith(directory, other);
+
+  onMove.mockClear();
+  await dragOnto(item("Folder"), item("Other"), async () => {
+    await key(item("Folder"), "Escape");
+    expect(dragPreview()).toBeNull();
+  });
+  expect(onMove).not.toHaveBeenCalled();
+});
+
+test("a file drags onto an eligible database, unless it is a linked collection source", async () => {
+  const store = createStore();
+  store.set(expandedDirectoriesAtom, []);
+  const linked: FileMetadata = { ...rootFile, handle: handle("linked-source"), name: "Linked" };
+  const target = {
+    key: "db",
+    database: { id: { id: "db" }, kind: "database" as const },
+    title: "Games",
+    eligible: true,
+  };
+  const onCopyFile = vi.fn();
+  const onMove = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <DirectoryTree
+          files={[directory, rootFile, linked]}
+          selectedFile={null}
+          setSelectedFile={vi.fn()}
+          onRequestDelete={vi.fn()}
+          onMove={onMove}
+          onCopyFile={onCopyFile}
+          isCollectionSource={(file) => file.name === "Linked"}
+          peers={[
+            {
+              type: "database",
+              key: "db",
+              name: "Games",
+              selected: false,
+              content: <span>Games</span>,
+            },
+          ]}
+          search=""
+          filter=""
+        />
+      </Provider>,
+    ),
+  );
+  const database = () => item("Games");
+  let unregister = registerDatabaseDropTargets([target]);
+  try {
+    await dragOnto(item("Root"), database().firstElementChild, () =>
+      expect(database().hasAttribute("data-drop-highlight")).toBe(true),
+    );
+    expect(database().hasAttribute("data-drop-highlight")).toBe(false);
+    expect(onCopyFile).toHaveBeenCalledExactlyOnceWith(rootFile, target);
+
+    onCopyFile.mockClear();
+    for (const source of ["Linked", "Folder"]) {
+      await dragOnto(item(source), database(), () =>
+        expect(database().hasAttribute("data-drop-highlight")).toBe(false),
+      );
+    }
+    unregister();
+    unregister = registerDatabaseDropTargets([{ ...target, eligible: false }]);
+    await dragOnto(item("Root"), database(), () =>
+      expect(database().hasAttribute("data-drop-highlight")).toBe(false),
+    );
+    // A database row is a target only; it starts no drag.
+    await dragOnto(database(), item("Folder"), () => expect(dragPreview()).toBeNull());
+    expect(onCopyFile).not.toHaveBeenCalled();
+    expect(onMove).not.toHaveBeenCalled();
+  } finally {
+    unregister();
+  }
+});
+
+test("a row relisted away during its drag is neither moved nor imported", async () => {
+  const store = createStore();
+  store.set(expandedDirectoriesAtom, []);
+  const onMove = vi.fn();
+  const onCopyFile = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const render = (files: Entry[]) =>
+    act(async () =>
+      root.render(
+        <Provider store={store}>
+          <DirectoryTree
+            files={files}
+            selectedFile={null}
+            setSelectedFile={vi.fn()}
+            onRequestDelete={vi.fn()}
+            onMove={onMove}
+            onCopyFile={onCopyFile}
+            peers={[
+              {
+                type: "database",
+                key: "db",
+                name: "Games",
+                selected: false,
+                content: <span>Games</span>,
+              },
+            ]}
+            search=""
+            filter=""
+          />
+        </Provider>,
+      ),
+    );
+  const unregister = registerDatabaseDropTargets([
+    {
+      key: "db",
+      database: { id: { id: "db" }, kind: "database" },
+      title: "Games",
+      eligible: true,
+    },
+  ]);
+  try {
+    for (const target of ["Folder", "Games"]) {
+      await render([directory, rootFile]);
+      await dragOnto(item("Root"), item(target), async () => {
+        expect(item(target).hasAttribute("data-drop-highlight")).toBe(true);
+        await render([directory]);
+        expect(item("Root")).toBeUndefined();
+      });
+    }
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onCopyFile).not.toHaveBeenCalled();
+  } finally {
+    unregister();
+  }
+});
+
+test("a drag resting near the edge of the tree's scroll container scrolls it", async () => {
+  const store = createStore();
+  store.set(expandedDirectoriesAtom, []);
+  let pending: FrameRequestCallback | undefined;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    pending = callback;
+    return 1;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => (pending = undefined));
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <div data-drag-scroll>
+          <DirectoryTree
+            files={[directory, rootFile]}
+            selectedFile={null}
+            setSelectedFile={vi.fn()}
+            onRequestDelete={vi.fn()}
+            search=""
+            filter=""
+          />
+        </div>
+      </Provider>,
+    ),
+  );
+  const scroller = container.querySelector<HTMLElement>("[data-drag-scroll]")!;
+  // The drag rests at y = 10, inside the container's top edge zone.
+  scroller.getBoundingClientRect = () => DOMRect.fromRect({ width: 300, height: 400 });
+  scroller.scrollTop = 100;
+  try {
+    await dragOnto(item("Root"), null, () => {
+      act(() => pending!(0));
+      expect(scroller.scrollTop).toBeLessThan(100);
+    });
+    expect(pending).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test.each([

@@ -1,0 +1,7 @@
+/* On the body for as long as a drag is active. */
+.dragging,
+.dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}

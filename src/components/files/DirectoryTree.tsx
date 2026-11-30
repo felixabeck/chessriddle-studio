@@ -12,6 +12,14 @@ import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
+import { attachPointerDrag, type PointerDrag } from "@/components/common/pointerDrag";
+import {
+  databaseDropAt,
+  libraryDropAction,
+  setDropHighlight,
+  type DatabaseDropTarget,
+  type LibraryDragPayload,
+} from "@/components/library/dropTargets";
 import type { ErrorCategory } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { expandedDirectoriesAtom, tabsAtom } from "@/state/atoms";
@@ -19,7 +27,6 @@ import { openFile } from "@/utils/openFile";
 import { runTabCreation } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { FILE_TYPES, findEntry, type Directory, type Entry, type FileMetadata } from "./file";
-import { endRowDragPreview, preloadRowDragImage, startRowDragPreview } from "./rowDragPreview";
 import classes from "./DirectoryTree.module.css";
 
 export type CollectionPeer = {
@@ -85,6 +92,8 @@ export default function DirectoryTree({
   onRequestDelete,
   onMove,
   onRequestMove,
+  onCopyFile,
+  isCollectionSource,
   search,
   filter,
   peers = [],
@@ -99,6 +108,10 @@ export default function DirectoryTree({
   onRequestDelete: (file: Entry) => void | Promise<void>;
   onMove?: (entry: Entry, destination: Entry) => void | Promise<void>;
   onRequestMove?: (entry: Entry) => void;
+  /** A file row was released on a database that can take games. */
+  onCopyFile?: (file: FileMetadata, database: DatabaseDropTarget) => void;
+  /** Whether the file is a linked collection source, which cannot be imported into a database. */
+  isCollectionSource?: (file: FileMetadata) => boolean;
   search: string;
   filter: string;
   peers?: CollectionPeer[];
@@ -127,9 +140,66 @@ export default function DirectoryTree({
     result.push(...peers.map((entry) => ({ entry, depth: 0 })));
     return result;
   }, [expanded, filtered, peers]);
+  const treeRef = useRef<HTMLDivElement>(null);
+  const dragProps = useRef({ visible, onMove, onCopyFile, isCollectionSource });
+  dragProps.current = { visible, onMove, onCopyFile, isCollectionSource };
   useEffect(() => {
-    preloadRowDragImage();
-    return endRowDragPreview;
+    const tree = treeRef.current!;
+    const entryAt = (key: string | undefined) => {
+      const entry = dragProps.current.visible.find((item) => entryKey(item.entry) === key)?.entry;
+      return entry?.type === "file" || entry?.type === "directory" ? entry : undefined;
+    };
+    return attachPointerDrag(tree, (event, target): PointerDrag | null => {
+      const row = target.closest<HTMLElement>("[data-tree-key]");
+      const key = row?.dataset.treeKey;
+      const dragged = entryAt(key);
+      if (!row || !dragged || !tree.contains(row)) return null;
+      const payloadOf = (source: Entry): LibraryDragPayload =>
+        source.type === "file"
+          ? {
+              kind: "file",
+              key: key!,
+              canCopyToDatabase: !dragProps.current.isCollectionSource?.(source),
+            }
+          : { kind: "directory", key: key! };
+      const dropAt = (x: number, y: number) => {
+        // Read again at each move and the release, so a row that was relisted away moves nothing.
+        const source = entryAt(key);
+        if (!source) return null;
+        const database = databaseDropAt(payloadOf(source), x, y);
+        if (database) {
+          const copy = dragProps.current.onCopyFile;
+          return source.type === "file" && copy
+            ? { element: database.element, run: () => copy(source, database.target) }
+            : null;
+        }
+        const element = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-tree-key]");
+        const folder =
+          element && tree.contains(element) ? entryAt(element.dataset.treeKey) : undefined;
+        const move = dragProps.current.onMove;
+        if (folder?.type !== "directory" || !move) return null;
+        const place = { kind: "folder", key: element!.dataset.treeKey! } as const;
+        return libraryDropAction(payloadOf(source), place)
+          ? { element: element!, run: () => void move(source, folder) }
+          : null;
+      };
+
+      // The copy keeps the tree's container, whose width and variables lay out the row.
+      const bounds = row.getBoundingClientRect();
+      const preview = document.createElement("div");
+      preview.className = `${classes.tree} ${classes.dragPreview}`;
+      preview.style.width = `${bounds.width}px`;
+      preview.append(row.cloneNode(true));
+      return {
+        preview,
+        scrollContainer: tree.closest<HTMLElement>("[data-drag-scroll]") ?? undefined,
+        offsetX: event.clientX - bounds.left,
+        offsetY: event.clientY - bounds.top,
+        move: (x, y) => setDropHighlight(dropAt(x, y)?.element ?? null),
+        drop: (x, y) => dropAt(x, y)?.run(),
+        end: () => setDropHighlight(null),
+      };
+    });
   }, []);
   const fileCount = visible.filter(
     ({ entry }) => entry.type !== "database" || entry.section === "files",
@@ -182,6 +252,9 @@ export default function DirectoryTree({
         key={handleKey}
         role="treeitem"
         className={classes.item}
+        data-tree-key={handleKey}
+        // A drag finds a database row only if the drop target registry knows its key.
+        data-database-drop={node.type === "database" ? node.key : undefined}
         aria-label={node.name}
         aria-level={depth + 1}
         aria-selected={
@@ -281,37 +354,6 @@ export default function DirectoryTree({
           )
             openEntry(node);
         }}
-        draggable={node.type === "file" || node.type === "directory"}
-        onDragStart={(event) => {
-          if (node.type === "file" || node.type === "directory") {
-            event.dataTransfer.setData(
-              "application/x-en-croissant-handle",
-              fileWorkspaceKey(node.handle),
-            );
-            startRowDragPreview(event, classes.tree, classes.dragPreview);
-          }
-        }}
-        onDragOver={(event) => {
-          if (isDirectory) event.preventDefault();
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          if (node.type !== "directory" || !onMove) return;
-          const source = visible.find(
-            (item) =>
-              item.entry.type !== "database" &&
-              item.entry.type !== "unreadable" &&
-              fileWorkspaceKey(item.entry.handle) ===
-                event.dataTransfer.getData("application/x-en-croissant-handle"),
-          )?.entry;
-          if (
-            source &&
-            source.type !== "database" &&
-            source.type !== "unreadable" &&
-            fileWorkspaceKey(source.handle) !== fileWorkspaceKey(node.handle)
-          )
-            void onMove(source, node);
-        }}
       >
         {node.type === "database" ? (
           node.content
@@ -400,7 +442,7 @@ export default function DirectoryTree({
     );
   };
   return (
-    <Box role="tree" aria-label={label ?? t("Files.Title")} className={classes.tree}>
+    <Box ref={treeRef} role="tree" aria-label={label ?? t("Files.Title")} className={classes.tree}>
       {grouped && visible.length > 0 ? (
         <>
           <Box role="presentation" className={libraryClasses.section} data-section="files">

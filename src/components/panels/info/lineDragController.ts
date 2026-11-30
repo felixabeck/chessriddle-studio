@@ -1,14 +1,12 @@
 import type { PgnLineMove } from "@/bindings";
-import { capturePointer, releasePointerCaptureSafely } from "@/utils/pointerCapture";
+import { attachPointerDrag, type PointerDrag } from "@/components/common/pointerDrag";
+import {
+    databaseDropAt,
+    setDropHighlight,
+    type DatabaseDropTarget,
+} from "@/components/library/dropTargets";
 import type { GameSelectorRow } from "./GameSelector";
 import classes from "./GameSelector.module.css";
-
-const MAX_AUTOSCROLL_FRAME_MS = 32;
-const INITIAL_AUTOSCROLL_FRAME_MS = 16;
-const AUTOSCROLL_EDGE_PX = 40;
-const AUTOSCROLL_EDGE_VIEWPORT_FRACTION = 0.25;
-const MAX_AUTOSCROLL_SPEED_PX_PER_MS = 0.6;
-const DRAG_ACTIVATION_DISTANCE_PX = 6;
 
 type ListSnapshot = {
     rows: ReadonlyMap<number, GameSelectorRow>;
@@ -34,151 +32,39 @@ export function allowedLineDrop(movement: PgnLineMove, { rows, total }: ListSnap
     return true;
 }
 
+/** The row of a list a game was dragged from, as it was loaded when the drag began. */
+export type DraggedLine = { index: number; stamp: string; revision: string };
+
+/**
+ * Line dragging in a game list: `reorder` moves lines and sections inside the list, `copy` takes one
+ * line to a database row elsewhere on the page. A release does at most one of the two.
+ */
 export function attachLineDragController({
     list,
     viewport,
     snapshot,
-    move,
+    reorder,
+    copy,
 }: {
     list: HTMLElement;
     viewport: HTMLElement;
     snapshot: () => ListSnapshot;
-    move: (movement: PgnLineMove, revision: string) => void;
+    reorder?: (movement: PgnLineMove, revision: string) => void;
+    copy?: (line: DraggedLine, database: DatabaseDropTarget) => void;
 }): () => void {
-    type Session = {
-        pointerId: number;
-        movement: PgnLineMove;
-        revision: string;
-        startX: number;
-        startY: number;
-        x: number;
-        y: number;
-        offsetX: number;
-        offsetY: number;
-        preview: HTMLElement;
-        marker: HTMLElement;
-        active: boolean;
-        frame: number | undefined;
-        lastFrame: number | undefined;
-        destination: PgnLineMove | undefined;
-        listeners: AbortController;
-    };
-    let session: Session | undefined;
-    let suppressClick = false;
-
-    const cancel = () => {
-        const previous = session;
-        session = undefined;
-        if (!previous) return;
-        previous.listeners.abort();
-        if (previous.frame !== undefined) cancelAnimationFrame(previous.frame);
-        previous.preview.remove();
-        previous.marker.remove();
-        document.body.classList.remove(classes.dragging);
-        releasePointerCaptureSafely(list, previous.pointerId);
-    };
-
-    const update = (current: Session) => {
-        current.preview.style.left = `${current.x - current.offsetX}px`;
-        current.preview.style.top = `${current.y - current.offsetY}px`;
-        current.destination = undefined;
-        current.marker.hidden = true;
-        const bounds = viewport.getBoundingClientRect();
-        if (
-            current.x < bounds.left ||
-            current.x >= bounds.right ||
-            current.y < bounds.top ||
-            current.y >= bounds.bottom
-        )
-            return;
-        const hit = document.elementFromPoint(current.x, current.y);
-        if (!hit || !viewport.contains(hit)) return;
-        const slot = hit.closest<HTMLElement>("[data-line-index]");
-        const state = snapshot();
-        if (!state.available) return;
-        let before: number;
-        let belowHeading = false;
-        let top: number;
-        if (slot && list.contains(slot)) {
-            const index = Number(slot.dataset.lineIndex);
-            if (!state.rows.get(index)?.identity) return;
-            const row = slot.querySelector<HTMLElement>('[data-line-part="line"]')!;
-            const rowBounds = row.getBoundingClientRect();
-            const slotBounds = slot.getBoundingClientRect();
-            if (current.y < rowBounds.top) {
-                before = index;
-                belowHeading = current.y >= (slotBounds.top + rowBounds.top) / 2;
-                top = belowHeading ? rowBounds.top : slotBounds.top;
-            } else if (current.y < rowBounds.top + rowBounds.height / 2) {
-                before = index;
-                belowHeading = state.rows.get(index)?.section !== undefined;
-                top = rowBounds.top;
-            } else {
-                before = index + 1;
-                top = rowBounds.bottom;
-            }
-        } else {
-            const last = list.querySelector<HTMLElement>(`[data-line-index="${state.total - 1}"]`);
-            if (!last || current.y < last.getBoundingClientRect().bottom) return;
-            before = state.total;
-            top = last.getBoundingClientRect().bottom;
-        }
-        const destination = { ...current.movement, before, belowHeading };
-        if (!allowedLineDrop(destination, state)) return;
-        current.destination = destination;
-        Object.assign(current.marker.style, {
-            left: `${bounds.left}px`,
-            top: `${top - 1}px`,
-            width: `${bounds.width}px`,
-        });
-        current.marker.dataset.before = String(before);
-        current.marker.dataset.belowHeading = String(belowHeading);
-        current.marker.hidden = false;
-    };
-
-    const tick = (current: Session, now: number) => {
-        if (session !== current || !current.active) return;
-        const elapsed = Math.min(
-            MAX_AUTOSCROLL_FRAME_MS,
-            current.lastFrame === undefined ? INITIAL_AUTOSCROLL_FRAME_MS : now - current.lastFrame,
-        );
-        current.lastFrame = now;
-        const bounds = viewport.getBoundingClientRect();
-        const edge = Math.min(
-            AUTOSCROLL_EDGE_PX,
-            bounds.height * AUTOSCROLL_EDGE_VIEWPORT_FRACTION,
-        );
-        if (
-            current.x >= bounds.left &&
-            current.x < bounds.right &&
-            current.y >= bounds.top &&
-            current.y < bounds.bottom &&
-            edge > 0
-        ) {
-            const velocity =
-                current.y < bounds.top + edge
-                    ? -Math.min(1, (bounds.top + edge - current.y) / edge)
-                    : current.y > bounds.bottom - edge
-                      ? Math.min(1, (current.y - bounds.bottom + edge) / edge)
-                      : 0;
-            viewport.scrollTop += velocity * elapsed * MAX_AUTOSCROLL_SPEED_PX_PER_MS;
-        }
-        update(current);
-        current.frame = requestAnimationFrame((time) => tick(current, time));
-    };
-
-    const down = (event: PointerEvent) => {
-        if (session || event.button !== 0 || !event.isPrimary) return;
-        suppressClick = false;
-        const target = event.target;
-        if (!(target instanceof Element) || target.closest("button")) return;
+    const start = (event: PointerEvent, target: Element): PointerDrag | null => {
         const part = target.closest<HTMLElement>("[data-line-part]");
         const slot = part?.closest<HTMLElement>("[data-line-index]");
         const state = snapshot();
-        if (!part || !slot || !list.contains(slot) || !state.available) return;
+        if (!part || !slot || !list.contains(slot) || !state.available) return null;
         const source = Number(slot.dataset.lineIndex);
-        const row = state.rows.get(source);
-        if (!row?.identity) return;
+        const identity = state.rows.get(source)?.identity;
+        if (!identity) return null;
+        const kind = part.dataset.linePart === "section" ? "section" : "line";
+        // A section heading carries no game, so only reordering can move it.
+        const copies = !!copy && kind === "line";
+        if (!reorder && !copies) return null;
+
         const bounds = part.getBoundingClientRect();
         const rowBounds = slot
             .querySelector<HTMLElement>('[data-line-part="line"]')!
@@ -186,8 +72,6 @@ export function attachLineDragController({
         const preview = part.cloneNode(true) as HTMLElement;
         preview.classList.add(classes.dragPreview);
         preview.dataset.lineDragPreview = "";
-        preview.setAttribute("aria-hidden", "true");
-        preview.inert = true;
         preview.removeAttribute("role");
         preview.removeAttribute("tabindex");
         Object.assign(preview.style, {
@@ -199,115 +83,97 @@ export function attachLineDragController({
         marker.dataset.lineDropMarker = "";
         marker.setAttribute("aria-hidden", "true");
         marker.hidden = true;
-        const current: Session = {
-            pointerId: event.pointerId,
-            movement: {
-                kind: part.dataset.linePart === "section" ? "section" : "line",
-                source,
-                before: source,
-                belowHeading: false,
-            },
-            revision: row.identity.revision,
-            startX: event.clientX,
-            startY: event.clientY,
-            x: event.clientX,
-            y: event.clientY,
+
+        const movement: PgnLineMove = { kind, source, before: source, belowHeading: false };
+        let x = event.clientX;
+        let y = event.clientY;
+        let destination: PgnLineMove | undefined;
+        let database: ReturnType<typeof databaseDropAt> = null;
+
+        const reorderAt = (): PgnLineMove | undefined => {
+            const viewportBounds = viewport.getBoundingClientRect();
+            if (
+                x < viewportBounds.left ||
+                x >= viewportBounds.right ||
+                y < viewportBounds.top ||
+                y >= viewportBounds.bottom
+            )
+                return;
+            const hit = document.elementFromPoint(x, y);
+            if (!hit || !viewport.contains(hit)) return;
+            const hovered = hit.closest<HTMLElement>("[data-line-index]");
+            const current = snapshot();
+            if (!current.available) return;
+            let before: number;
+            let belowHeading = false;
+            let top: number;
+            if (hovered && list.contains(hovered)) {
+                const index = Number(hovered.dataset.lineIndex);
+                if (!current.rows.get(index)?.identity) return;
+                const hoveredLine = hovered
+                    .querySelector<HTMLElement>('[data-line-part="line"]')!
+                    .getBoundingClientRect();
+                const hoveredBounds = hovered.getBoundingClientRect();
+                if (y < hoveredLine.top) {
+                    before = index;
+                    belowHeading = y >= (hoveredBounds.top + hoveredLine.top) / 2;
+                    top = belowHeading ? hoveredLine.top : hoveredBounds.top;
+                } else if (y < hoveredLine.top + hoveredLine.height / 2) {
+                    before = index;
+                    belowHeading = current.rows.get(index)?.section !== undefined;
+                    top = hoveredLine.top;
+                } else {
+                    before = index + 1;
+                    top = hoveredLine.bottom;
+                }
+            } else {
+                const last = list.querySelector<HTMLElement>(
+                    `[data-line-index="${current.total - 1}"]`,
+                );
+                if (!last || y < last.getBoundingClientRect().bottom) return;
+                before = current.total;
+                top = last.getBoundingClientRect().bottom;
+            }
+            const candidate = { ...movement, before, belowHeading };
+            if (!allowedLineDrop(candidate, current)) return;
+            Object.assign(marker.style, {
+                left: `${viewportBounds.left}px`,
+                top: `${top - 1}px`,
+                width: `${viewportBounds.width}px`,
+            });
+            marker.dataset.before = String(before);
+            marker.dataset.belowHeading = String(belowHeading);
+            return candidate;
+        };
+        const update = (nextX: number, nextY: number) => {
+            x = nextX;
+            y = nextY;
+            destination = reorder ? reorderAt() : undefined;
+            marker.hidden = !destination;
+            database = !destination && copies ? databaseDropAt({ kind: "game" }, x, y) : null;
+            setDropHighlight(database?.element ?? null);
+        };
+
+        return {
+            preview,
             offsetX: event.clientX - bounds.left,
             offsetY: event.clientY - bounds.top,
-            preview,
-            marker,
-            active: false,
-            frame: undefined,
-            lastFrame: undefined,
-            destination: undefined,
-            listeners: new AbortController(),
+            // Only a list that can reorder has a reason to scroll to places inside it.
+            scrollContainer: reorder ? viewport : undefined,
+            begin: () => {
+                if (reorder) document.body.append(marker);
+            },
+            move: update,
+            drop: (nextX, nextY) => {
+                update(nextX, nextY);
+                if (destination) reorder?.(destination, identity.revision);
+                else if (database) copy?.({ index: source, ...identity }, database.target);
+            },
+            end: () => {
+                marker.remove();
+                setDropHighlight(null);
+            },
         };
-        session = current;
-        const options = { signal: current.listeners.signal };
-        window.addEventListener(
-            "pointermove",
-            (next) => {
-                if (next.pointerId !== current.pointerId) return;
-                current.x = next.clientX;
-                current.y = next.clientY;
-                if (!current.active) {
-                    if (
-                        Math.hypot(current.x - current.startX, current.y - current.startY) <
-                        DRAG_ACTIVATION_DISTANCE_PX
-                    )
-                        return;
-                    if (!capturePointer(list, current.pointerId)) {
-                        cancel();
-                        return;
-                    }
-                    current.active = true;
-                    suppressClick = true;
-                    document.body.classList.add(classes.dragging);
-                    window.getSelection()?.removeAllRanges();
-                    document.body.append(preview, marker);
-                    current.frame = requestAnimationFrame((time) => tick(current, time));
-                }
-                next.preventDefault();
-                update(current);
-            },
-            { ...options, passive: false },
-        );
-        window.addEventListener(
-            "pointerup",
-            (next) => {
-                if (next.pointerId !== current.pointerId) return;
-                current.x = next.clientX;
-                current.y = next.clientY;
-                if (current.active) update(current);
-                const destination = current.active ? current.destination : undefined;
-                cancel();
-                if (destination) move(destination, current.revision);
-            },
-            options,
-        );
-        window.addEventListener(
-            "pointercancel",
-            (next) => {
-                if (next.pointerId === current.pointerId) cancel();
-            },
-            options,
-        );
-        list.addEventListener(
-            "lostpointercapture",
-            (next) => {
-                if (next.pointerId === current.pointerId) cancel();
-            },
-            options,
-        );
-        window.addEventListener("blur", cancel, options);
-        window.addEventListener(
-            "keydown",
-            (next) => {
-                if (next.key === "Escape") {
-                    next.preventDefault();
-                    cancel();
-                }
-            },
-            options,
-        );
     };
-    const click = (event: MouseEvent) => {
-        if (!suppressClick || event.detail === 0) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-    };
-    const nativeDrag = (event: DragEvent) => {
-        if (session) event.preventDefault();
-    };
-    list.addEventListener("pointerdown", down);
-    list.addEventListener("click", click, true);
-    list.addEventListener("dblclick", click, true);
-    list.addEventListener("dragstart", nativeDrag);
-    return () => {
-        cancel();
-        list.removeEventListener("pointerdown", down);
-        list.removeEventListener("click", click, true);
-        list.removeEventListener("dblclick", click, true);
-        list.removeEventListener("dragstart", nativeDrag);
-    };
+    return attachPointerDrag(list, start);
 }

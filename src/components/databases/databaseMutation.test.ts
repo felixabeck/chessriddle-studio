@@ -11,7 +11,7 @@ import {
     runAddGamesToDatabase,
     runPgnExport,
     refreshDatabaseGameQueries,
-    refreshAfterDatabaseConversion,
+    refreshAfterDatabaseWrite,
     saveDbGameHeaders,
     type DatabaseRemovalState,
 } from "./databaseMutation";
@@ -59,7 +59,7 @@ describe("database conversion refresh outcome", () => {
                 logError.mockRejectedValueOnce(new Error("logger denied at /private/log"));
             try {
                 await expect(
-                    refreshAfterDatabaseConversion(
+                    refreshAfterDatabaseWrite(
                         async () => result,
                         refresh,
                         setRefreshFailed,
@@ -106,7 +106,7 @@ describe("database conversion refresh outcome", () => {
         const result = database("committed");
         const setRefreshFailed = vi.fn();
         await expect(
-            refreshAfterDatabaseConversion(
+            refreshAfterDatabaseWrite(
                 async () => result,
                 async () => undefined,
                 setRefreshFailed,
@@ -121,7 +121,7 @@ describe("database conversion refresh outcome", () => {
     it("maps a post-success reload root failure to the existing database notification", async () => {
         const result = database("committed");
         await expect(
-            refreshAfterDatabaseConversion(
+            refreshAfterDatabaseWrite(
                 async () => result,
                 async () => {
                     throw new TauriCommandError({
@@ -148,7 +148,7 @@ describe("database conversion refresh outcome", () => {
             const cause = new Error(message);
             const refreshCause = new Error("reload denied at /private/db.db3");
             const setRefreshFailed = vi.fn();
-            const conversion = refreshAfterDatabaseConversion(
+            const conversion = refreshAfterDatabaseWrite(
                 async () => {
                     throw cause;
                 },
@@ -457,7 +457,7 @@ describe("Add Games picker", () => {
             ]);
         });
         await runAddGamesToDatabase({
-            pickPgnFile: async () => selected,
+            pgnSource: async () => selected,
             convertPgn,
             dest,
             notifyTitle: "Common.Error",
@@ -477,7 +477,7 @@ describe("Add Games picker", () => {
     it("stays silent on a cancelled pick", async () => {
         const convertPgn = vi.fn();
         await runAddGamesToDatabase({
-            pickPgnFile: async () => null,
+            pgnSource: async () => null,
             convertPgn,
             dest,
             notifyTitle: "Common.Error",
@@ -492,7 +492,7 @@ describe("Add Games picker", () => {
     it("notifies a real picker failure", async () => {
         const convertPgn = vi.fn();
         await runAddGamesToDatabase({
-            pickPgnFile: async () => {
+            pgnSource: async () => {
                 throw new Error("permission denied");
             },
             convertPgn,
@@ -511,7 +511,7 @@ describe("Add Games picker", () => {
 
     it("notifies convert failure and still finishes", async () => {
         await runAddGamesToDatabase({
-            pickPgnFile: async () => selected,
+            pgnSource: async () => selected,
             convertPgn: vi.fn().mockRejectedValue(new Error("convert failed")),
             dest,
             notifyTitle: "Common.Error",
@@ -528,7 +528,7 @@ describe("Add Games picker", () => {
 
     it("a cancelled conversion removes its entry and stays silent", async () => {
         await runAddGamesToDatabase({
-            pickPgnFile: async () => selected,
+            pgnSource: async () => selected,
             convertPgn: vi.fn().mockRejectedValue(new Error("Cancellation")),
             dest,
             notifyTitle: "Common.Error",

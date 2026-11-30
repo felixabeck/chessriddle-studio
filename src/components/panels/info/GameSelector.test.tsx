@@ -1,11 +1,13 @@
 import { notifications } from "@mantine/notifications";
 import { getDefaultStore } from "jotai";
-import { act, useReducer, useState } from "react";
+import { act, useReducer, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FileWorkspaceHandle, StampedGame } from "@/bindings";
 import { cancellationError } from "@/platform/tauri";
 import { catalogueI18n } from "@/tests/catalogues";
+import { drag, pointer, stubElementFromPoint } from "@/tests/pointer";
+import { registerDatabaseDropTargets } from "@/components/library/dropTargets";
 import { fontSizeAtom } from "@/state/atoms";
 import GameSelector, { type GameSelectorRow } from "./GameSelector";
 import classes from "./GameSelector.module.css";
@@ -1299,21 +1301,13 @@ test.each(["reload", "file change", "list reset", "disabled", "unmount"])(
     const list = host.querySelector<HTMLElement>('[role="list"]')!;
     list.setPointerCapture = vi.fn();
     list.hasPointerCapture = () => false;
-    const fire = (target: EventTarget, type: string, clientX: number) => {
-      const event = new MouseEvent(type, { bubbles: true, clientX, clientY: 10 });
-      Object.defineProperties(event, {
-        pointerId: { value: 1 },
-        isPrimary: { value: true },
-      });
-      target.dispatchEvent(event);
-    };
-    fire(list.querySelector('[data-line-index] [role="button"]')!, "pointerdown", 10);
-    fire(window, "pointermove", 20);
+    pointer(list.querySelector('[data-line-index] [role="button"]')!, "pointerdown", 10, 10);
+    pointer(window, "pointermove", 20, 10);
     expect(document.querySelector("[data-line-drag-preview]")).not.toBeNull();
     await act(async () => render(true));
     expect(document.querySelector("[data-line-drag-preview]")).toBeNull();
     expect(document.querySelector("[data-line-drop-marker]")).toBeNull();
-    fire(window, "pointerup", 20);
+    pointer(window, "pointerup", 20, 10);
     expect(move).not.toHaveBeenCalled();
   },
 );
@@ -1690,4 +1684,175 @@ test("row index uses the index CSS module class with dimmed colour and no opacit
   expect(indexEl.style.opacity).toBe("");
   expect(indexEl.style.color).toBe("var(--mantine-color-dimmed)");
   expect(getComputedStyle(indexEl).opacity).not.toBe("0.5");
+});
+
+describe("line drag to a database", () => {
+  const database = {
+    key: "db",
+    database: { id: { id: "db" }, kind: "database" as const },
+    title: "Games",
+    eligible: true,
+  };
+  const dragRows = new Map<number, GameSelectorRow>([
+    [0, { name: "First", section: "Opening", identity }],
+    [1, { name: "Second", identity }],
+    [2, { name: "Huge", omission: "tooLarge", identity }],
+    [3, { name: "Unreadable", omission: "unreadable", identity }],
+    [4, { name: "Absent" }],
+  ]);
+  let databaseRow: HTMLElement;
+  let hit: Element | null;
+  let restore: () => void;
+  let unregister: () => void;
+
+  beforeEach(() => {
+    mocks.visibleIndices = [0, 1, 2, 3, 4, 5];
+    // Row 5 is never loaded.
+    mocks.readGames.mockImplementation(() => new Promise(() => {}));
+    databaseRow = document.createElement("div");
+    databaseRow.dataset.databaseDrop = "db";
+    document.body.append(databaseRow);
+    hit = null;
+    restore = stubElementFromPoint(() => hit);
+    unregister = registerDatabaseDropTargets([database]);
+  });
+  afterEach(() => {
+    unregister();
+    restore();
+    databaseRow.remove();
+  });
+
+  async function renderList(props: Partial<ComponentProps<typeof GameSelector>>) {
+    await act(async () =>
+      root.render(
+        <GameSelector
+          games={dragRows}
+          setGames={vi.fn()}
+          setPage={vi.fn()}
+          total={6}
+          path={path}
+          activePage={0}
+          {...props}
+        />,
+      ),
+    );
+    const viewport = host.firstElementChild as HTMLElement;
+    viewport.getBoundingClientRect = () => DOMRect.fromRect({ width: 300, height: 400 });
+  }
+  const line = (index: number) =>
+    host.querySelector<HTMLElement>(`[data-line-index="${index}"] [data-line-part="line"]`)!;
+  const preview = () => document.querySelector("[data-line-drag-preview]");
+  const marker = () => document.querySelector<HTMLElement>("[data-line-drop-marker]");
+  const highlighted = () => databaseRow.hasAttribute("data-drop-highlight");
+
+  async function dragTo(source: Element, target: Element | null, x: number) {
+    hit = target;
+    const seen = await drag(
+      source,
+      () => ({
+        preview: preview() !== null,
+        marker: marker() !== null && !marker()!.hidden,
+        highlighted: highlighted(),
+      }),
+      x,
+    );
+    expect(preview()).toBeNull();
+    expect(highlighted()).toBe(false);
+    return seen;
+  }
+
+  test("without either callback no controller is attached", async () => {
+    const added = vi.spyOn(HTMLElement.prototype, "addEventListener");
+    await renderList({});
+    expect(added.mock.calls.filter(([type]) => type === "pointerdown")).toEqual([]);
+    added.mockRestore();
+    expect(await dragTo(line(1), databaseRow, 500)).toEqual({
+      preview: false,
+      marker: false,
+      highlighted: false,
+    });
+  });
+
+  test("a list that cannot reorder copies over a database and does nothing inside the list", async () => {
+    const onCopyGame = vi.fn();
+    await renderList({ onCopyGame });
+    expect(await dragTo(line(1), line(0), 50)).toEqual({
+      preview: true,
+      marker: false,
+      highlighted: false,
+    });
+    expect(onCopyGame).not.toHaveBeenCalled();
+    expect((await dragTo(line(1), databaseRow, 500)).highlighted).toBe(true);
+    expect(onCopyGame).toHaveBeenCalledExactlyOnceWith(
+      { index: 1, stamp: "s1", revision: "r1" },
+      database,
+    );
+  });
+
+  test("a repertoire line copies over a database and moves inside the list, never both", async () => {
+    const onCopyGame = vi.fn();
+    const onMoveLines = vi.fn().mockResolvedValue(undefined);
+    await renderList({ onCopyGame, onMoveLines });
+    expect(await dragTo(line(1), databaseRow, 500)).toEqual({
+      preview: true,
+      marker: false,
+      highlighted: true,
+    });
+    expect(onCopyGame).toHaveBeenCalledOnce();
+    expect(onMoveLines).not.toHaveBeenCalled();
+
+    onCopyGame.mockClear();
+    const slot = line(0).parentElement!;
+    expect(await dragTo(line(1), slot, 50)).toMatchObject({ marker: true, highlighted: false });
+    expect(onMoveLines).toHaveBeenCalledOnce();
+    expect(onCopyGame).not.toHaveBeenCalled();
+  });
+
+  test("a section heading never targets a database", async () => {
+    const onCopyGame = vi.fn();
+    const onMoveLines = vi.fn().mockResolvedValue(undefined);
+    await renderList({ onCopyGame, onMoveLines });
+    const heading = host.querySelector('[data-line-part="section"]')!;
+    expect(await dragTo(heading, databaseRow, 500)).toEqual({
+      preview: true,
+      marker: false,
+      highlighted: false,
+    });
+    expect(onCopyGame).not.toHaveBeenCalled();
+    expect(onMoveLines).not.toHaveBeenCalled();
+    // Without reordering a heading starts no drag at all.
+    await renderList({ onCopyGame });
+    expect(
+      await dragTo(host.querySelector('[data-line-part="section"]')!, databaseRow, 500),
+    ).toEqual({
+      preview: false,
+      marker: false,
+      highlighted: false,
+    });
+  });
+
+  test("an ineligible database takes no line", async () => {
+    unregister();
+    unregister = registerDatabaseDropTargets([{ ...database, eligible: false }]);
+    const onCopyGame = vi.fn();
+    await renderList({ onCopyGame });
+    expect(await dragTo(line(1), databaseRow, 500)).toEqual({
+      preview: true,
+      marker: false,
+      highlighted: false,
+    });
+    expect(onCopyGame).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["an oversized", 2],
+    ["an unreadable", 3],
+    ["an absent", 4],
+    ["an unloaded", 5],
+  ])("%s row starts no database drag", async (_label, index) => {
+    const onCopyGame = vi.fn();
+    await renderList({ onCopyGame });
+    expect((await dragTo(line(index), databaseRow, 500)).preview).toBe(false);
+    expect(onCopyGame).not.toHaveBeenCalled();
+  });
 });
