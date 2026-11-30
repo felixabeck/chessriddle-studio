@@ -7,12 +7,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vi
 import type { DatabaseHandle, NormalizedGame, PlayerTournament } from "@/bindings";
 import { rootFailureMessage } from "@/components/files/listingFailure";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import { formatPoints, PlayerTournamentsTable } from "./PlayerTournamentsTable";
+import { formatPoints } from "./playerTournamentFormat";
+import { PlayerTournamentsTable } from "./PlayerTournamentsTable";
 
 const mocks = vi.hoisted(() => ({
   getPlayerTournaments: vi.fn(),
   getPlayerTournamentGames: vi.fn(),
   activate: vi.fn(),
+  unavailable: false,
   openTarget: null as null | ((game: NormalizedGame) => { database?: DatabaseHandle | null }),
 }));
 
@@ -43,7 +45,10 @@ vi.mock("@/hooks/useNativeRequestOwner", () => ({
         },
 }));
 vi.mock("@/state/linkedCollections", () => ({
-  useDatabaseContentRevision: () => ({ revision: [null, 0] as const, unavailable: false }),
+  useDatabaseContentRevision: () => ({
+    revision: [null, 0] as const,
+    unavailable: mocks.unavailable,
+  }),
 }));
 vi.mock("@/components/common/useOpenDatabaseGame", () => ({
   useOpenDatabaseGame: (target: (game: NormalizedGame) => { database?: DatabaseHandle | null }) => {
@@ -118,6 +123,7 @@ beforeEach(() => {
   mocks.getPlayerTournaments.mockReset();
   mocks.getPlayerTournamentGames.mockReset();
   mocks.activate.mockReset();
+  mocks.unavailable = false;
   mocks.openTarget = null;
   host = document.createElement("div");
   document.body.append(host);
@@ -131,12 +137,13 @@ afterEach(async () => {
 
 async function render(
   sources: { file: DatabaseHandle; playerIds: number[]; databaseTitle?: string }[],
+  notices?: string[],
 ) {
   await act(async () => {
     root.render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <MantineProvider>
-          <PlayerTournamentsTable sources={sources} />
+          <PlayerTournamentsTable sources={sources} notices={notices} />
         </MantineProvider>
       </SWRConfig>,
     );
@@ -238,6 +245,22 @@ describe("PlayerTournamentsTable", () => {
     expect(host.querySelector("[data-player-tournament-games]")).toBeNull();
   });
 
+  test("every id of a source reaches the command, also above the native cap", async () => {
+    mocks.getPlayerTournaments.mockResolvedValue([]);
+    const ids = Array.from({ length: 300 }, (_, index) => index + 1);
+    await render([{ file: fileA, playerIds: [...ids].reverse() }]);
+    expect(mocks.getPlayerTournaments).toHaveBeenCalledWith(fileA, ids, expect.anything());
+  });
+
+  test("an unavailable search index shows its message instead of loading", async () => {
+    mocks.unavailable = true;
+    await render([{ file: fileA, playerIds: [7] }]);
+    expect(host.querySelector("[data-player-tournaments-failed]")?.textContent).toBe(
+      "Collections.Unavailable",
+    );
+    expect(mocks.getPlayerTournaments).not.toHaveBeenCalled();
+  });
+
   test("a cancelled load is no error and stays loading", async () => {
     mocks.getPlayerTournaments.mockRejectedValue(new Error("Cancellation"));
     await render([{ file: fileA, playerIds: [7] }]);
@@ -285,6 +308,21 @@ describe("PlayerTournamentsTable", () => {
     const notice = host.querySelector("[data-player-tournaments-failed]");
     expect(notice?.textContent).toMatch(/^A: /);
     expect(bodyRows().map((row) => row.textContent)).toEqual([expect.stringContaining("Open B")]);
+  });
+
+  test("notices show beside the rows, and alone when there is nothing to load", async () => {
+    mocks.getPlayerTournaments.mockResolvedValue([tournament({ name: "Open A" })]);
+    await render([{ file: fileA, playerIds: [7] }], ["Locked: busy"]);
+    expect(host.querySelector("[data-player-tournaments-failed]")?.textContent).toBe(
+      "Locked: busy",
+    );
+    expect(bodyRows().map((row) => row.textContent)).toEqual([expect.stringContaining("Open A")]);
+
+    await render([], ["Locked: busy"]);
+    expect(host.querySelector("[data-player-tournaments-failed]")?.textContent).toBe(
+      "Locked: busy",
+    );
+    expect(host.querySelector(".mantine-datatable")).toBeNull();
   });
 
   test("the difference to the expected score uses the rated games", async () => {

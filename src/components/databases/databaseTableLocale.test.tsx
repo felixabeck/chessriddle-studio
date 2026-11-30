@@ -68,6 +68,9 @@ vi.mock("./PlayerSearchInput", () => ({ PlayerSearchInput: () => null }));
 vi.mock("./SideInput", () => ({ SideInput: () => null }));
 vi.mock("./GameCard", () => ({ default: () => null }));
 vi.mock("./PlayerCard", () => ({ default: () => null }));
+vi.mock("./useOwnTournamentSources", () => ({
+  useOwnTournamentSources: () => ({ data: { sources: [], failed: [] }, error: undefined }),
+}));
 
 const file = { id: { id: "locale-database" }, kind: "database" } as const;
 const tournament = {

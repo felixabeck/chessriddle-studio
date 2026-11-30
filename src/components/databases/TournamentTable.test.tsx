@@ -65,6 +65,7 @@ vi.mock("@mantine/core", () => {
     Loader: () => null,
     Menu,
     Pagination: () => null,
+    Stack: Wrapper,
     Text: Wrapper,
     TextInput: ({
       value,
@@ -107,6 +108,9 @@ vi.mock("mantine-datatable", () => ({
   },
 }));
 vi.mock("./TournamentCard", () => ({ default: () => null }));
+vi.mock("./useOwnTournamentSources", () => ({
+  useOwnTournamentSources: () => ({ data: { sources: [], failed: [] }, error: undefined }),
+}));
 vi.mock("./GridLayout", () => ({
   default: ({ search, table }: { search: ReactNode; table: ReactNode }) => (
     <div>

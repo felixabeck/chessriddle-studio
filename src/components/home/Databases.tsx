@@ -39,6 +39,7 @@ import { collectSequential } from "@/utils/collectSequential";
 import { playerGroups, sessionPlayerKeys, type AccountSite, type Session } from "@/utils/session";
 import { DatabaseViewStateContext } from "../databases/DatabaseViewStateContext";
 import PersonalPlayerCard from "./PersonalCard";
+import { ownTournamentsView, useOwnTournamentSources } from "../databases/useOwnTournamentSources";
 import type { AccountOpeningSource } from "./PersonalCardPanels/OpeningsPanel";
 import { PlayerSelect } from "./PlayerSelect";
 
@@ -211,6 +212,12 @@ function Databases() {
   const sessions = useAtomValue(sessionsAtom);
 
   const players = playerGroups(sessions);
+  const ownTournamentSources = useOwnTournamentSources();
+  const loadErrorTitle = t("Databases.LoadError.Title");
+  const ownTournaments = useMemo(
+    () => ownTournamentsView(ownTournamentSources, loadErrorTitle),
+    [ownTournamentSources, loadErrorTitle],
+  );
 
   const [selectedKey, setSelectedKey] = useState("");
   const player = players.find(({ key }) => key === selectedKey) ?? players[0];
@@ -458,6 +465,7 @@ function Databases() {
                 site_stats_data: personalInfo.entries.flatMap((i) => i.info.site_stats_data),
               }}
               openingSources={openingSources(personalInfo.entries)}
+              ownTournaments={ownTournaments}
               notice={
                 personalInfo.failed.length > 0 ? (
                   <StatisticsNotice failed={personalInfo.failed} incomplete />

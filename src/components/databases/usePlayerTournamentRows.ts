@@ -1,0 +1,75 @@
+import type { TFunction } from "i18next";
+import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import useSWRImmutable from "swr/immutable";
+import type { DatabaseHandle, PlayerTournament } from "@/bindings";
+import { inlineFailureMessage } from "@/components/files/notifyError";
+import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
+import { failureUnlessCancelled } from "@/platform/errors";
+import { tauri } from "@/platform/tauri";
+import { useDatabaseContentRevision } from "@/state/linkedCollections";
+
+/** One database and the ids its player (or the user) has there. */
+export type PlayerTournamentSource = {
+    file: DatabaseHandle;
+    playerIds: readonly number[];
+    /** Shown under each tournament when the table merges several databases. */
+    databaseTitle?: string;
+};
+
+export type PlayerTournamentRowsState =
+    | { kind: "loading" }
+    | { kind: "ready"; rows: PlayerTournament[] }
+    | { kind: "failed"; message: string };
+
+/** The ids sorted and without duplicates: the native command counts distinct ids. */
+export function distinctIds(ids: readonly number[]): number[] {
+    return [...new Set(ids)].sort((a, b) => a - b);
+}
+
+/** The message for a database whose search index cannot be read. */
+export function unavailableIndexMessage(t: TFunction): string {
+    return t("Collections.Unavailable", {
+        defaultValue:
+            "The search index is unavailable. Retry, or select the collection's source file again.",
+    });
+}
+
+/**
+ * One source's tournaments, keyed by its database content revision. A cancelled read stays
+ * loading; only a real failure gives a (typed) message. A `null` source reads nothing and its
+ * state stays loading.
+ */
+export function usePlayerTournamentRows(
+    source: PlayerTournamentSource | null,
+): PlayerTournamentRowsState {
+    const { t } = useTranslation();
+    const { revision, unavailable } = useDatabaseContentRevision(source?.file);
+    const playerIds = source?.playerIds;
+    const ids = useMemo(() => (playerIds ? distinctIds(playerIds) : []), [playerIds]);
+    const requestKey =
+        source && revision && !unavailable
+            ? (["player-tournaments", source.file, ids, ...revision] as const)
+            : null;
+    const owner = useNativeRequestOwner(requestKey);
+    const { data, error } = useSWRImmutable(requestKey, ([, file, requested]) =>
+        owner!.run((signal) => tauri.getPlayerTournaments(file, requested, { signal })),
+    );
+    const failure =
+        source && unavailable
+            ? unavailableIndexMessage(t)
+            : inlineFailureMessage(
+                  failureUnlessCancelled(error),
+                  "database",
+                  t("Databases.LoadError.Title"),
+              );
+    return useMemo(
+        () =>
+            failure !== undefined
+                ? { kind: "failed", message: failure }
+                : data
+                  ? { kind: "ready", rows: data }
+                  : { kind: "loading" },
+        [data, failure],
+    );
+}

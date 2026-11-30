@@ -30,6 +30,7 @@ import { PlayerSelect } from "./PlayerSelect";
 import PlayerOpeningTree from "../databases/PlayerOpeningTree";
 import PlayerPreparation from "../databases/PlayerPreparation";
 import { PlayerTournamentsTable } from "../databases/PlayerTournamentsTable";
+import type { OwnTournamentsView } from "../databases/useOwnTournamentSources";
 import { databaseHandleKey } from "@/utils/db";
 import type { DatabaseHandle, Player } from "@/bindings";
 
@@ -69,6 +70,7 @@ function PersonalPlayerCard({
   databasePlayer,
   openingSources,
   online,
+  ownTournaments,
 }: {
   name: string;
   /**
@@ -88,24 +90,34 @@ function PersonalPlayerCard({
   openingSources?: AccountOpeningSource[];
   /** A linked opponent's online games; absent shows the Overview and Ratings tabs without a switch. */
   online?: OnlineStatistics;
+  /**
+   * The user's own tournaments for a card without `databasePlayer` (the Personal card); absent
+   * shows no Tournaments tab there.
+   */
+  ownTournaments?: OwnTournamentsView;
 }) {
   const { t } = useTranslation();
   const store = useContext(DatabaseViewStateContext)!;
   const activeTab = useStore(store, (s) => s.players.activeTab);
   const setActiveTab = useStore(store, (s) => s.setPlayersActiveTab);
   const hasPreparation = Boolean(isDatabase && databasePlayer);
-  const tournamentSources = useMemo(
+  // Absent: the card has no Tournaments tab.
+  const tournamentsTab = useMemo<OwnTournamentsView | undefined>(
     () =>
       databasePlayer
-        ? [{ file: databasePlayer.file, playerIds: [databasePlayer.player.id] }]
-        : undefined,
-    [databasePlayer],
+        ? {
+            kind: "ready",
+            sources: [{ file: databasePlayer.file, playerIds: [databasePlayer.player.id] }],
+            notices: [],
+          }
+        : ownTournaments,
+    [databasePlayer, ownTournaments],
   );
   // A card without a Preparation or Tournaments tab shows Overview while the stored tab choice
   // stays as it is.
   const shownTab =
     (activeTab === "preparation" && !hasPreparation) ||
-    (activeTab === "tournaments" && !tournamentSources)
+    (activeTab === "tournaments" && !tournamentsTab)
       ? "overview"
       : activeTab;
 
@@ -198,7 +210,7 @@ function PersonalPlayerCard({
           <Tabs.Tab value="overview">{t("Home.Personal.Overview")}</Tabs.Tab>
           <Tabs.Tab value="ratings">{t("Home.Personal.Ratings")}</Tabs.Tab>
           <Tabs.Tab value="openings">{t("Home.Personal.Openings")}</Tabs.Tab>
-          {tournamentSources && (
+          {tournamentsTab && (
             <Tabs.Tab value="tournaments">{t("Databases.PlayerTournaments.Tab")}</Tabs.Tab>
           )}
           {hasPreparation && (
@@ -263,9 +275,24 @@ function PersonalPlayerCard({
             <RatingsPanel playerKey={playerKey ?? ""} info={info} isDatabase={isDatabase} />
           )}
         </Tabs.Panel>
-        {tournamentSources && (
+        {tournamentsTab && (
           <Tabs.Panel value="tournaments" style={SCROLLING_PANEL_STYLE}>
-            <PlayerTournamentsTable sources={tournamentSources} />
+            {tournamentsTab.kind === "ready" ? (
+              <PlayerTournamentsTable
+                sources={tournamentsTab.sources}
+                notices={tournamentsTab.notices}
+              />
+            ) : tournamentsTab.kind === "failed" ? (
+              <PlayerTournamentsTable sources={[]} notices={tournamentsTab.notices} />
+            ) : tournamentsTab.kind === "loading" ? (
+              <Center py="xl" data-own-tournaments-loading>
+                <Loader />
+              </Center>
+            ) : (
+              <Text ta="center" c="dimmed" py="xl" data-own-tournaments-hint>
+                {t("Databases.PlayerTournaments.NoOwnGames")}
+              </Text>
+            )}
           </Tabs.Panel>
         )}
         {hasPreparation && databasePlayer && (

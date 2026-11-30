@@ -44,6 +44,9 @@ vi.mock("./PlayerCard", () => ({
 vi.mock("./TournamentCard", () => ({
   default: ({ tournament }: { tournament: Event }) => <output>{tournament.id}</output>,
 }));
+vi.mock("./useOwnTournamentSources", () => ({
+  useOwnTournamentSources: () => ({ data: { sources: [], failed: [] }, error: undefined }),
+}));
 vi.mock("mantine-datatable", () => ({
   DataTable: ({
     records,

@@ -4,13 +4,12 @@ import { DataTable, type DataTableSortStatus } from "mantine-datatable";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWRImmutable from "swr/immutable";
-import type { DatabaseHandle, NormalizedGame, PlayerTournament } from "@/bindings";
+import type { NormalizedGame, PlayerTournament } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { inlineFailureMessage } from "@/components/files/notifyError";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
 import { failureUnlessCancelled } from "@/platform/errors";
-import { tauri } from "@/platform/tauri";
 import { useDatabaseContentRevision } from "@/state/linkedCollections";
 import { databaseHandleKey, getPlayerTournamentGames } from "@/utils/db";
 import { dateOrderKey } from "@/utils/pgnDate";
@@ -22,19 +21,16 @@ import {
   numericColumn,
   tableScrollAreaProps,
 } from "./databaseColumns";
+import { formatRating, formatScore } from "./playerTournamentFormat";
+import {
+  distinctIds,
+  type PlayerTournamentRowsState,
+  type PlayerTournamentSource,
+  unavailableIndexMessage,
+  usePlayerTournamentRows,
+} from "./usePlayerTournamentRows";
 
-/** One database and the ids its player (or the user) has there. */
-export type PlayerTournamentSource = {
-  file: DatabaseHandle;
-  playerIds: readonly number[];
-  /** Shown under each tournament when the table merges several databases. */
-  databaseTitle?: string;
-};
-
-type SourceState =
-  | { kind: "loading" }
-  | { kind: "ready"; rows: PlayerTournament[] }
-  | { kind: "failed"; message: string };
+type SourceState = PlayerTournamentRowsState;
 
 type TournamentRecord = {
   /** `(database, event id)`: event ids are per database. */
@@ -46,31 +42,14 @@ type TournamentRecord = {
 
 type SortKey = "date" | "name" | "points" | "elo" | "opponents" | "performance" | "difference";
 
-/** The ids sorted and without duplicates: the native command counts distinct ids. */
-function distinctIds(ids: readonly number[]): number[] {
-  return [...new Set(ids)].sort((a, b) => a - b);
-}
-
 function sourceKey(source: PlayerTournamentSource): string {
   return `${databaseHandleKey(source.file)}|${distinctIds(source.playerIds).join(",")}`;
-}
-
-/** A score in chess notation: 4½, ½, 3. */
-export function formatPoints(points: number): string {
-  const whole = Math.floor(points);
-  const half = points - whole >= 0.5;
-  if (!half) return String(whole);
-  return whole === 0 ? "½" : `${whole}½`;
 }
 
 function formatDifference(difference: number): string {
   const rounded = Math.round(difference * 10) / 10;
   if (rounded === 0) return "0.0";
   return `${rounded > 0 ? "+" : "−"}${Math.abs(rounded).toFixed(1)}`;
-}
-
-function rounded(value: number | null): string {
-  return value === null ? "–" : String(Math.round(value));
 }
 
 function sortValue(record: TournamentRecord, key: SortKey): string | number | null {
@@ -120,10 +99,7 @@ const SORT_KEYS: Record<string, SortKey> = {
   difference: "difference",
 };
 
-/**
- * Loads one source's tournaments, keyed by its database content revision, and reports the state
- * under the source's key. A cancelled read stays loading; only a real failure is reported.
- */
+/** Reports one source's state under the source's key. */
 function SourceLoader({
   source,
   sourceId,
@@ -133,34 +109,8 @@ function SourceLoader({
   sourceId: string;
   onState: (sourceId: string, state: SourceState) => void;
 }) {
-  const { t } = useTranslation();
-  const { revision, unavailable } = useDatabaseContentRevision(source.file);
-  const ids = useMemo(() => distinctIds(source.playerIds), [source.playerIds]);
-  const requestKey =
-    revision && !unavailable
-      ? (["player-tournaments", source.file, ids, ...revision] as const)
-      : null;
-  const owner = useNativeRequestOwner(requestKey);
-  const { data, error } = useSWRImmutable(requestKey, ([, file, playerIds]) =>
-    owner!.run((signal) => tauri.getPlayerTournaments(file, playerIds, { signal })),
-  );
-  const unavailableText = t("Collections.Unavailable", {
-    defaultValue:
-      "The search index is unavailable. Retry, or select the collection's source file again.",
-  });
-  const failure = unavailable
-    ? unavailableText
-    : inlineFailureMessage(
-        failureUnlessCancelled(error),
-        "database",
-        t("Databases.LoadError.Title"),
-      );
-
-  useEffect(() => {
-    if (failure !== undefined) onState(sourceId, { kind: "failed", message: failure });
-    else if (data) onState(sourceId, { kind: "ready", rows: data });
-    else onState(sourceId, { kind: "loading" });
-  }, [data, failure, onState, sourceId]);
+  const state = usePlayerTournamentRows(source);
+  useEffect(() => onState(sourceId, state), [onState, sourceId, state]);
   return null;
 }
 
@@ -182,11 +132,13 @@ function TournamentGames({ record }: { record: TournamentRecord }) {
     game,
     database: source.file,
   }));
-  const failure = inlineFailureMessage(
-    failureUnlessCancelled(error),
-    "database",
-    t("Databases.LoadError.Title"),
-  );
+  const failure = unavailable
+    ? unavailableIndexMessage(t)
+    : inlineFailureMessage(
+        failureUnlessCancelled(error),
+        "database",
+        t("Databases.LoadError.Title"),
+      );
 
   if (failure !== undefined) {
     return (
@@ -246,11 +198,15 @@ function playerResult(result: NormalizedGame["result"], white: boolean): string 
 /**
  * A player's tournaments from that player's side: points, own rating, opponents' average,
  * performance and the result against the expected score. A row expands to the player's games.
+ * `notices` are failures found before loading, such as a database whose own player could not be
+ * looked up; they show like a failed source.
  */
 export function PlayerTournamentsTable({
   sources,
+  notices = [],
 }: {
   sources: readonly PlayerTournamentSource[];
+  notices?: readonly string[];
 }) {
   const { t } = useTranslation();
   const keyed = useMemo(
@@ -296,12 +252,17 @@ export function PlayerTournamentsTable({
       {keyed.map(({ source, id }) => (
         <SourceLoader key={id} source={source} sourceId={id} onState={onState} />
       ))}
+      {notices.map((notice) => (
+        <Text key={notice} fz="sm" c="red" data-player-tournaments-failed>
+          {notice}
+        </Text>
+      ))}
       {failed.map(({ source, message }) => (
         <Text key={sourceKey(source)} fz="sm" c="red" data-player-tournaments-failed>
           {several && source.databaseTitle ? `${source.databaseTitle}: ${message}` : message}
         </Text>
       ))}
-      {(failed.length === 0 || records.length > 0 || loading) && (
+      {(failed.length + notices.length === 0 || records.length > 0 || loading) && (
         <Box>
           <DataTable<TournamentRecord>
             withTableBorder
@@ -351,7 +312,7 @@ export function PlayerTournamentsTable({
                 accessor: "points",
                 title: t("Databases.PlayerTournaments.Points"),
                 sortable: true,
-                render: ({ summary }) => `${formatPoints(summary.points)}/${summary.scoredGames}`,
+                render: ({ summary }) => formatScore(summary),
               },
               {
                 ...numericColumn,
@@ -365,14 +326,14 @@ export function PlayerTournamentsTable({
                 accessor: "opponents",
                 title: t("Databases.PlayerTournaments.AverageOpponent"),
                 sortable: true,
-                render: ({ summary }) => rounded(summary.averageOpponent),
+                render: ({ summary }) => formatRating(summary.averageOpponent),
               },
               {
                 ...numericColumn,
                 accessor: "performance",
                 title: t("Databases.PlayerTournaments.Performance"),
                 sortable: true,
-                render: ({ summary }) => rounded(summary.performance),
+                render: ({ summary }) => formatRating(summary.performance),
               },
               {
                 ...numericColumn,

@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   personalCardInfo: vi.fn(),
   personalCardNotice: vi.fn(),
   personalCardSources: vi.fn(),
+  personalCardOwnTournaments: vi.fn(),
+  ownSources: vi.fn(),
   setPlayerKey: undefined as ((playerKey: string) => void) | undefined,
   select: undefined as
     | {
@@ -54,8 +56,13 @@ vi.mock("react-i18next", () => ({
     },
   }),
 }));
-vi.mock("@/components/files/notifyError", () => ({
+vi.mock("@/components/files/notifyError", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/files/notifyError")>()),
   notifyListenerError: mocks.notifyListenerError,
+}));
+vi.mock("../databases/useOwnTournamentSources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../databases/useOwnTournamentSources")>()),
+  useOwnTournamentSources: () => mocks.ownSources(),
 }));
 vi.mock("./PersonalCard", () => ({
   default: ({
@@ -64,14 +71,17 @@ vi.mock("./PersonalCard", () => ({
     info,
     notice,
     openingSources,
+    ownTournaments,
   }: {
     name: string;
     setPlayerKey?: (playerKey: string) => void;
     info: unknown;
     notice?: React.ReactNode;
     openingSources?: unknown;
+    ownTournaments?: unknown;
   }) => {
     mocks.personalCardSources(openingSources);
+    mocks.personalCardOwnTournaments(ownTournaments);
     mocks.personalCardInfo(info);
     mocks.personalCardNotice(notice);
     mocks.setPlayerKey = setPlayerKey;
@@ -222,6 +232,7 @@ function exactOwnerScenario(ownerPresent = true) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.ownSources.mockReturnValue({ data: { sources: [], failed: [] }, error: undefined });
   mocks.setPlayerKey = undefined;
   mocks.select = undefined;
   localStorage.clear();
@@ -322,6 +333,30 @@ test("the card receives one opening source per account database and resolved pla
   expect(sources[0].info).toBe(sources[2].info);
   expect(sources[0].info).not.toBe(sources[3].info);
   expect(sources[3].info.site_stats_data.map((site) => site.daily[0].won)).toEqual([7, 8, 9]);
+});
+
+test("the card receives the user's own tournament sources with failed lookups as notices", async () => {
+  exactOwnerScenario();
+  mocks.getDatabases.mockResolvedValue({
+    databases: [database("db-1")],
+    unread: [],
+    root: { id: { id: "listing-test-root" }, kind: "databaseRoot" as const },
+  });
+  const own = { file: database("db-1").file, playerIds: [7, 8], databaseTitle: "Mine" };
+  mocks.ownSources.mockReturnValue({
+    data: {
+      sources: [own],
+      failed: [{ file: database("db-2").file, title: "Locked", error: new Error("x") }],
+    },
+    error: undefined,
+  });
+  await renderDatabases();
+  await vi.waitFor(() => expect(mocks.personalCardOwnTournaments).toHaveBeenCalled());
+  expect(mocks.personalCardOwnTournaments.mock.lastCall![0]).toEqual({
+    kind: "ready",
+    sources: [own],
+    notices: ["Locked: Databases.LoadError.Title"],
+  });
 });
 
 test("a write to a personal database refetches stats and a write to another database does not", async () => {

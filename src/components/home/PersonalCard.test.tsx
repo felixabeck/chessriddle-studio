@@ -7,6 +7,7 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { DatabaseViewStateContext } from "../databases/DatabaseViewStateContext";
 import type { PlayerGameInfo } from "@/bindings";
+import type { OwnTournamentsView } from "../databases/useOwnTournamentSources";
 import PersonalPlayerCard, { type OnlineStatistics } from "./PersonalCard";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -31,9 +32,15 @@ vi.mock("../databases/PlayerOpeningTree", () => ({
   default: () => <div data-database-openings />,
 }));
 vi.mock("../databases/PlayerTournamentsTable", () => ({
-  PlayerTournamentsTable: ({ sources }: { sources: { playerIds: number[] }[] }) => (
+  PlayerTournamentsTable: ({
+    sources,
+    notices = [],
+  }: {
+    sources: { playerIds: number[] }[];
+    notices?: string[];
+  }) => (
     <div data-player-tournaments-panel>
-      {sources.map((source) => source.playerIds.join(",")).join(";")}
+      {[sources.map((source) => source.playerIds.join(",")).join(";"), ...notices].join("|")}
     </div>
   ),
 }));
@@ -460,6 +467,59 @@ test("database player card renders the Tournaments tab for that player while acc
     expect(container.querySelector("[data-player-tournaments-panel]")).toBeNull();
     expect(container.querySelector("[data-overview]")).not.toBeNull();
     expect(activeDatabaseViewStore.getState().players.activeTab).toBe("tournaments");
+  });
+});
+
+test("the Personal card shows the user's own tournaments, the Coach hint without any, and a loader while looking up", async () => {
+  await withCard(async (container, root) => {
+    activeDatabaseViewStore.getState().setPlayersActiveTab("tournaments");
+    const render = (ownTournaments: OwnTournamentsView) =>
+      act(async () =>
+        root.render(
+          <MantineProvider>
+            <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+              <PersonalPlayerCard
+                name="Account Player"
+                playerKey="lichess:account"
+                setPlayerKey={vi.fn()}
+                info={boardInfo}
+                ownTournaments={ownTournaments}
+              />
+            </DatabaseViewStateContext.Provider>
+          </MantineProvider>,
+        ),
+      );
+    await render({
+      kind: "ready",
+      sources: [{ file: databasePlayer.file, playerIds: [4, 5] }],
+      notices: ["Locked: busy"],
+    });
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
+      "Databases.PlayerTournaments.Tab",
+    );
+    expect(container.querySelector("[data-player-tournaments-panel]")?.textContent).toBe(
+      "4,5|Locked: busy",
+    );
+
+    await render({ kind: "none" });
+    expect(container.querySelector("[data-player-tournaments-panel]")).toBeNull();
+    expect(container.querySelector("[data-own-tournaments-hint]")?.textContent).toBe(
+      "Databases.PlayerTournaments.NoOwnGames",
+    );
+
+    await render({ kind: "loading" });
+    expect(container.querySelector("[data-player-tournaments-panel]")).toBeNull();
+    expect(container.querySelector("[data-own-tournaments-hint]")).toBeNull();
+    expect(container.querySelector("[data-own-tournaments-loading]")).not.toBeNull();
+
+    await render({ kind: "failed", notices: ["Listing failed"] });
+    expect(container.querySelector("[data-player-tournaments-panel]")?.textContent).toBe(
+      "|Listing failed",
+    );
+    expect(container.querySelector("[data-own-tournaments-loading]")).toBeNull();
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
+      "Databases.PlayerTournaments.Tab",
+    );
   });
 });
 
