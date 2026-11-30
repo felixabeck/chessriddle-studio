@@ -31325,3 +31325,18 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 * **Failure scenario:** on a loaded machine one slow test turns a push gate red with eleven failures that look like contract errors, which costs a diagnosis and a gate rerun.
 * **Spotted outside diff:** next-finding drain session for f-20261130-01, 2026-12-01, during the published-range push-gate proof.
 * **Proof:** each test in `tabs.test.ts` owns its fixture, or after-each cleanup resets it, so a forced timeout in the `:984` test (for example a temporary never-resolving await) fails only that test.
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### Unmatched language tags pick the first catalogue in list order, so `en-AU` becomes British English and `zh-HK` becomes Simplified Chinese
+
+* **ID:** f-20261130-11 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Spotted outside diff:** yes (full-scope review of i18n wiring, Felix t97u, on a local master that has `f-20261130-07` and is one ledger commit behind origin/master)
+* **Where:** `src/i18n.ts:50-60`, `resolveSupportedLocale`. After an exact catalogue hit, a tag is reduced to its language code and the first `supportedLocales` entry with that prefix wins. `supportedLocales` (`src/i18n.ts:6-23`) is alphabetical, so `en-GB` precedes `en-US` and `zh-CN` precedes `zh-TW`. First-run detection (`detectedLocale`, line 75) and `changeLocale` both go through this function. The unit test (`src/i18n.test.ts:47-51`) covers `de_DE`, `fr-CA` and an unknown language, not an unmatched `en-*` or `zh-*` tag.
+* **Defect:** the declared fallback for English is `en-US` (`fallbackLocale`), but any unmatched English tag (`en`, `en-AU`, `en-CA`, `en-IN`) resolves to `en-GB`. Any unmatched Chinese tag (`zh`, `zh-HK`, `zh-MO`, `zh-SG`) resolves to `zh-CN`. The two English catalogues differ in 31 user-visible strings (color/colour, analyze/analyse, catalog/catalogue). The Simplified and Traditional Chinese catalogues differ in 2333 of 2835 shared keys, so a Hong Kong or Macau player whose OS language is `zh-HK` / `zh-MO` gets Simplified Chinese on first launch. (An explicit pick in Settings stores an exact catalogue id and is unaffected.)
+* **Failure scenario:** install on a machine whose OS language is Australian English (`en-AU`) or Hong Kong Chinese (`zh-HK`) and open the app without changing Settings → Language: the UI is British English, or Simplified Chinese, until the player picks another language.
+* **Fix:** give each language a chosen default (English → `en-US`, and `zh-HK` / `zh-MO` → `zh-TW`, with `zh-CN` remaining the default for `zh` / `zh-SG`), instead of "first in the array". Add tests for `en`, `en-AU`, `zh-HK` and `zh-SG`.
+* **Found by:** full-scope review of i18n wiring, Felix t97u, 2026-11-30. Verified by reading `resolveSupportedLocale` and comparing the `en-US`/`en-GB` and `zh-CN`/`zh-TW` catalogues on this checkout. Related handled findings (not the same defect): f-20261106-05 (dates ignoring the already-selected language).
