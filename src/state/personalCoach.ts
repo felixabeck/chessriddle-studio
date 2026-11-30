@@ -21,14 +21,13 @@ import { type CoachAnswerMessage, MAX_COACH_SEGMENTS } from "./coachSession";
 import { createNoticeAcceptedAtom, withNoticeAccepted } from "./utils";
 
 /**
- * Storage key of the personal coach's notice acceptances. Step 4's notice names what the Coach
- * newly receives at an analysis board (the position, the game with the player's comments, the
- * repertoire's lines, the game's review and game note, and the answers of the engine and the
- * reference database on this computer), so it has a new key and a connection that accepted the
- * earlier text (`personal-coach-notice-accepted-v2`, step 3c) is asked once more; the earlier keys
- * are left unread.
+ * Storage key of the personal coach's notice acceptances. Step 4b's notice names what the Coach
+ * newly receives when it looks up the player's reviewed games (their moves, the player's comments
+ * in them, their review and the player's game note), so it has a new key and a connection that
+ * accepted the earlier text (`personal-coach-notice-accepted-v3`, step 4) is asked once more; the
+ * earlier keys (`-v2` of step 3c, the unversioned one of step 3) are left unread.
  */
-export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY = "personal-coach-notice-accepted-v3";
+export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY = "personal-coach-notice-accepted-v4";
 
 /**
  * The connections for which the user has turned on the personal coach (accepted its C1 notice).

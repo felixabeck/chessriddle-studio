@@ -230,6 +230,13 @@ function formatRunningActivity(
         : t("PersonalCoach.Noting");
     case "gameNote":
       return t("PersonalCoach.WritingGameNote");
+    case "findingGames":
+      return t("PersonalCoach.FindingGames");
+    case "readingGame":
+      // The players' names come from the game sheet; rendered as text, never as markup.
+      return activity.text
+        ? t("PersonalCoach.ReadingGameDetail", { players: activity.text })
+        : t("PersonalCoach.ReadingGame");
   }
 }
 

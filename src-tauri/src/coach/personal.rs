@@ -27,12 +27,14 @@ use super::{
     game_note_proposal::{self, PersonalGameNoteProposal, PROPOSE_GAME_NOTE},
     lines::TurnPosition,
     model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor},
-    notebook::{NotebookStore, PersonalReadItem},
+    notebook::{NotebookError, NotebookStore, PersonalReadItem},
     personal_briefing::{
         self, MAX_GAMES_DIGEST_BYTES, MAX_GAMES_PACKET_BYTES, STORE_UNREADABLE_LINE,
     },
+    personal_games::{self, GameTools},
     personal_tools::{self, PersonalTools},
     prompt,
+    review_cache::ReviewCache,
     stats::Statistics,
     tools::{self, ToolActivity, ToolSource},
     turn, HistoryEntry, MAX_GAME_BYTES, MAX_MODEL_CHARS, MAX_QUESTION_CHARS, MAX_REPERTOIRE_BYTES,
@@ -55,20 +57,21 @@ pub(crate) const MAX_PAGE_TEXT_BYTES: usize = 6 * 1024;
 /// Maximum character count of an activity update's optional short text (Carried item 5).
 pub(crate) const MAX_ACTIVITY_TEXT_CHARS: usize = 120;
 
-/// ChatGPT Responses API tool namespace for personal Coach turns (C4).
+/// ChatGPT Responses API tool namespace for personal Coach turns (C4, step 4b L5).
 pub(crate) const PERSONAL_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     name: "coach_notebook",
-    description:
-        "Read the player's notebook and training records, and write or update the Coach's own notes.",
+    description: "Read the player's notebook, training records and reviewed games, and write or \
+update the Coach's own notes.",
 };
 
 /// The namespace of a personal Coach turn with a board part, which also offers the board's
 /// engine and reference database (step 4, K1).
 pub(crate) const PERSONAL_BOARD_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     name: "coach_notebook",
-    description: "Read the player's notebook and training records, write or update the Coach's \
-own notes, and ask the chess engine and the player's reference database about the position on \
-the board.",
+    description:
+        "Read the player's notebook, training records and reviewed games, write or update \
+the Coach's own notes, and ask the chess engine and the player's reference database about the \
+position on the board.",
 };
 
 /// Maximum UTF-8 byte length of the review packet of a board part (step 4, K2).
@@ -84,7 +87,7 @@ pub(crate) const MAX_BOARD_GAME_NOTE_BYTES: usize = 3 * 1024;
 pub(crate) const MAX_BOARD_PART_BYTES: usize = 45 * 1024 + 512;
 
 const NO_MISTAKE_KINDS_LINE: &str = "The player has not set up kinds of mistake.";
-const NO_GAME_NOTE_LINE: &str = "There is no game note for this game yet.";
+pub(crate) const NO_GAME_NOTE_LINE: &str = "There is no game note for this game yet.";
 /// The renderer sends no analysis key only when it could not compute one, so the game note is
 /// unknown, not absent.
 const GAME_NOTE_UNKNOWN_LINE: &str = "The game note for this game could not be looked up.";
@@ -196,6 +199,9 @@ pub(crate) struct PersonalTurnInput {
     /// the games packet in place of the digest, and only a pattern review does.
     #[specta(optional)]
     pub work: Option<PersonalTurnWork>,
+    /// The renderer's review rules version (`REVIEW_RULES_VERSION`, at least 1): the games the
+    /// look-ups see are reviewed under it (step 4b L5, D11).
+    pub rules_version: u32,
 }
 
 /// The board part of a personal turn (step 4, K1): the position, the game, the repertoire, the
@@ -240,6 +246,10 @@ pub(crate) enum PersonalActivitySource {
     Database,
     /// The Coach writes down the proposed game note (debrief only, K4).
     GameNote,
+    /// The Coach looks through the player's reviewed games (`find_games`, step 4b).
+    FindingGames,
+    /// The Coach reads one of the player's games (`read_game`); the text names its players.
+    ReadingGame,
 }
 
 /// Progress activity carried from tools to the emitter.
@@ -253,22 +263,33 @@ pub(crate) struct PersonalActivity {
 }
 
 impl PersonalActivity {
-    /// Builds a `LookingUp` activity, sanitizing and bounding its optional short text once.
-    pub(crate) fn looking_up(text: Option<&str>) -> Self {
+    /// An activity with an optional short text, sanitized and bounded once.
+    fn with_text(source: PersonalActivitySource, text: Option<&str>) -> Self {
         Self {
-            source: PersonalActivitySource::LookingUp,
+            source,
             text: text.and_then(sanitize_activity_text),
             line: Vec::new(),
         }
     }
 
-    /// Builds a `Noting` activity, sanitizing and bounding its optional short text once.
+    /// Builds a `LookingUp` activity.
+    pub(crate) fn looking_up(text: Option<&str>) -> Self {
+        Self::with_text(PersonalActivitySource::LookingUp, text)
+    }
+
+    /// Builds a `Noting` activity.
     pub(crate) fn noting(text: Option<&str>) -> Self {
-        Self {
-            source: PersonalActivitySource::Noting,
-            text: text.and_then(sanitize_activity_text),
-            line: Vec::new(),
-        }
+        Self::with_text(PersonalActivitySource::Noting, text)
+    }
+
+    /// The Coach looks through the player's reviewed games (`find_games`, step 4b L5).
+    pub(crate) fn finding_games() -> Self {
+        Self::with_text(PersonalActivitySource::FindingGames, None)
+    }
+
+    /// The Coach reads one game (`read_game`); the text is the game's players, when known.
+    pub(crate) fn reading_game(players: Option<&str>) -> Self {
+        Self::with_text(PersonalActivitySource::ReadingGame, players)
     }
 
     /// The activity of one of the board's two tools, as the board's own turn reports it.
@@ -399,6 +420,8 @@ pub(crate) struct PersonalTurnRequest {
     pub board: Option<PersonalBoardRequest>,
     /// The piece of work the turn begins, if any (K5).
     pub work: Option<PersonalTurnWork>,
+    /// The review rules version the games look-ups filter by (step 4b L5).
+    pub rules_version: u32,
 }
 
 /// The board part's text inputs, bounded and with the position resolved (K1).
@@ -547,6 +570,10 @@ impl PersonalTurnInput {
             validate_question_and_model(&self.question, &self.model, self.effort.as_deref())?;
         let language = validate_language(&self.language)?;
         let digest = validate_digest(self.digest, self.work)?;
+        // The games the look-ups see are reviewed under this version (step 4b, D11).
+        if self.rules_version == 0 {
+            return Err(CoachError::InvalidInput);
+        }
         let page_text = validate_page_text(self.page_text)?;
         let (board, board_claim) = match self.board.map(validate_board).transpose()? {
             Some((board, claim)) => (Some(board), Some(claim)),
@@ -567,6 +594,7 @@ impl PersonalTurnInput {
                 page_text,
                 board,
                 work: self.work,
+                rules_version: self.rules_version,
             },
             board_claim,
         })
@@ -623,6 +651,7 @@ pub(crate) struct BoardNotebookParts {
 pub(crate) async fn read_board_notebook_parts(
     notebook: &Arc<NotebookStore>,
     analysis_key: Option<&str>,
+    turn_id: &str,
 ) -> Result<BoardNotebookParts, CoachError> {
     let names = personal_briefing::handle_store_read(
         "mistake_kinds",
@@ -646,34 +675,62 @@ pub(crate) async fn read_board_notebook_parts(
     };
     let game_note = match analysis_key {
         None => GAME_NOTE_UNKNOWN_LINE.to_owned(),
-        Some(key) => {
-            let read = personal_briefing::handle_store_read(
-                "board_game_note",
-                notebook
-                    .read_notebook_items_for_coach(vec![key.to_owned()])
-                    .await,
-            )?;
-            match read.map(|items| items.into_iter().next()) {
-                None => STORE_UNREADABLE_LINE.to_owned(),
-                Some(Some(PersonalReadItem::GameNote {
-                    note,
-                    category_names,
-                })) => prompt::fenced(
-                    "game_note",
-                    &personal_briefing::truncate_for_fence(
-                        Some("game_note"),
-                        &personal_tools::format_game_note_full(&note, &category_names),
-                        MAX_BOARD_GAME_NOTE_BYTES,
-                        "\n(The game note was cut to fit the size limit.)",
-                    ),
-                ),
-                Some(_) => NO_GAME_NOTE_LINE.to_owned(),
-            }
-        }
+        Some(key) => match read_game_note_text(notebook, key, turn_id, "board").await? {
+            GameNoteRead::Note(text) => prompt::fenced("game_note", &text),
+            GameNoteRead::None => NO_GAME_NOTE_LINE.to_owned(),
+            GameNoteRead::Unreadable => STORE_UNREADABLE_LINE.to_owned(),
+        },
     };
     Ok(BoardNotebookParts {
         mistake_kinds,
         game_note,
+    })
+}
+
+/// The player's game note for one analysis key, as the board part and `read_game` read it.
+pub(crate) enum GameNoteRead {
+    /// The note's text, cut to [`MAX_BOARD_GAME_NOTE_BYTES`] (to be fenced by the caller).
+    Note(String),
+    /// The notebook holds no game note for the key.
+    None,
+    /// The notebook could not be read (unavailable, damaged, too new, or another error).
+    Unreadable,
+}
+
+/// Reads the game note for `analysis_key` (step 4's read, K1, shared with step 4b's `read_game`):
+/// its conclusion, takeaways with their move labels and kinds, and principle marks, cut to 3 KiB.
+/// A cancelled read ends the turn as cancelled; another failure is logged with the turn and the
+/// reader (`part`) and answered as unreadable.
+pub(crate) async fn read_game_note_text(
+    notebook: &Arc<NotebookStore>,
+    analysis_key: &str,
+    turn_id: &str,
+    part: &str,
+) -> Result<GameNoteRead, CoachError> {
+    let items = match notebook
+        .read_notebook_items_for_coach(vec![analysis_key.to_owned()])
+        .await
+    {
+        Ok(items) => items,
+        Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+        Err(err) => {
+            log::warn!(
+                "personal_coach: game note read failed (turn_id={turn_id}, part={part}): {err:?}"
+            );
+            return Ok(GameNoteRead::Unreadable);
+        }
+    };
+    Ok(match items.into_iter().next() {
+        Some(PersonalReadItem::GameNote {
+            note,
+            category_names,
+        }) => GameNoteRead::Note(personal_briefing::truncate_for_fence(
+            Some("game_note"),
+            &personal_tools::format_game_note_full(&note, &category_names),
+            MAX_BOARD_GAME_NOTE_BYTES,
+            "\n(The game note was cut to fit the size limit.)",
+        )),
+        _ => GameNoteRead::None,
     })
 }
 
@@ -717,10 +774,13 @@ pub(crate) struct PersonalBoardTools<'a, 'b> {
     pub statistics: Option<&'a mut (dyn Statistics + 'b)>,
 }
 
-/// The personal turn's executor: the notebook's tools of step 3 and, with a board part, the
-/// board's `analyse` and `opening_stats`, which go to the board's own tool execution (K1).
+/// The personal turn's executor: the notebook's tools of step 3, the games look-ups `find_games`
+/// and `read_game` of step 4b and, with a board part, the board's `analyse` and `opening_stats`,
+/// which go to the board's own tool execution (K1).
 struct PersonalExecutor<'a, 'b> {
     notes: PersonalTools,
+    /// `find_games` and `read_game`, in every personal turn (step 4b L5).
+    games: GameTools,
     board: Option<(&'a TurnPosition, PersonalBoardTools<'a, 'b>)>,
     /// `propose_game_note` is offered: the turn is a debrief (K4).
     debrief: bool,
@@ -750,6 +810,9 @@ impl ToolExecutor<PersonalActivity> for PersonalExecutor<'_, '_> {
                 Err(error) => error,
             });
         }
+        if let Some(result) = self.games.execute(call, on_activity).await {
+            return result;
+        }
         if let Some((position, board)) = self.board.as_mut() {
             if call.name == tools::ANALYSE || call.name == tools::OPENING_STATS {
                 return tools::execute(
@@ -774,7 +837,7 @@ fn cancelled_outcome() -> TurnOutcome<PersonalAnswer> {
 }
 
 /// Runs one personal Coach turn without a board part, with an injectable local date `today` for
-/// deterministic tests.
+/// deterministic tests, over an unconfigured review cache (every games read answers unavailable).
 #[cfg(test)]
 pub(crate) async fn run_turn(
     turn_id: &str,
@@ -785,10 +848,13 @@ pub(crate) async fn run_turn(
     sink: &mut dyn ProgressSink<PersonalActivity>,
     cancellation: &CancellationToken,
 ) -> TurnOutcome<PersonalAnswer> {
+    // An unconfigured cache answers every read as unavailable.
+    let review_cache = Arc::new(ReviewCache::new());
     run_turn_with_board_tools(
         turn_id,
         backend,
         notebook,
+        &review_cache,
         request,
         None,
         today,
@@ -805,6 +871,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     turn_id: &str,
     backend: &dyn ModelBackend,
     notebook: &Arc<NotebookStore>,
+    review_cache: &Arc<ReviewCache>,
     request: &'a PersonalTurnRequest,
     board_tools: Option<PersonalBoardTools<'a, '_>>,
     today: NaiveDate,
@@ -845,7 +912,8 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     };
     let notebook_parts = match &board {
         Some((board, _)) => {
-            match read_board_notebook_parts(notebook, board.analysis_key.as_deref()).await {
+            match read_board_notebook_parts(notebook, board.analysis_key.as_deref(), turn_id).await
+            {
                 Ok(parts) => Some(parts),
                 Err(error) => {
                     return TurnOutcome::Failed {
@@ -904,6 +972,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         .is_some_and(|(_, tools)| tools.statistics.is_some());
     let debrief = request.board.as_ref().is_some_and(|board| board.debrief);
     let mut tool_list = personal_tools::tool_specs();
+    tool_list.extend(personal_games::tool_specs());
     if board.is_some() {
         tool_list.extend(tools::specs(with_statistics));
     }
@@ -936,6 +1005,12 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let position = request.board.as_ref().map(|board| &board.position);
     let mut executor = PersonalExecutor {
         notes: PersonalTools::new(Arc::clone(notebook), turn_id.to_owned()),
+        games: GameTools::new(
+            Arc::clone(review_cache),
+            Arc::clone(notebook),
+            request.rules_version,
+            turn_id.to_owned(),
+        ),
         board: board.map(|(board, tools)| (&board.position, tools)),
         debrief,
         game_note_proposal: None,
@@ -1014,7 +1089,9 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 }
                 PersonalActivitySource::LookingUp
                 | PersonalActivitySource::Noting
-                | PersonalActivitySource::GameNote => None,
+                | PersonalActivitySource::GameNote
+                | PersonalActivitySource::FindingGames
+                | PersonalActivitySource::ReadingGame => None,
             },
         }
     }
@@ -1051,6 +1128,7 @@ struct PersonalTurn<'a, 'b> {
     turn_id: &'a str,
     backend: &'a dyn ModelBackend,
     notebook: &'a Arc<NotebookStore>,
+    review_cache: &'a Arc<ReviewCache>,
     request: &'a PersonalTurnRequest,
     board_tools: Option<PersonalBoardTools<'a, 'b>>,
     today: NaiveDate,
@@ -1067,6 +1145,7 @@ impl DrivenTurn<PersonalActivity, PersonalAnswer> for PersonalTurn<'_, '_> {
             self.turn_id,
             self.backend,
             self.notebook,
+            self.review_cache,
             self.request,
             self.board_tools,
             self.today,
@@ -1093,6 +1172,7 @@ pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
     turn_id: &'a str,
     backend: &'a dyn ModelBackend,
     notebook: &'a Arc<NotebookStore>,
+    review_cache: &'a Arc<ReviewCache>,
     request: &'a PersonalTurnRequest,
     board_tools: Option<PersonalBoardTools<'a, '_>>,
     cancellation: &'a CancellationToken,
@@ -1103,6 +1183,7 @@ pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
         turn_id,
         backend,
         notebook,
+        review_cache,
         request,
         board_tools,
         today: Local::now().date_naive(),
@@ -1222,6 +1303,11 @@ mod tests {
         }
     }
 
+    /// An unconfigured review cache: every read answers unavailable.
+    fn unavailable_review_cache() -> Arc<ReviewCache> {
+        Arc::new(ReviewCache::new())
+    }
+
     fn test_notebook() -> (Arc<NotebookStore>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let app_data = AppDataDir::for_test(dir.path());
@@ -1233,6 +1319,7 @@ mod tests {
 
     fn base_request(question: &str) -> PersonalTurnRequest {
         PersonalTurnRequest {
+            rules_version: 1,
             work: None,
             board: None,
             model: "gpt-test".into(),
@@ -1255,6 +1342,7 @@ mod tests {
             "history": [],
             "question": "How am I doing?",
             "language": "en-US",
+            "rulesVersion": 1,
             "digest": { "kind": "none" },
             "page": "coach",
             "extra": true
@@ -1268,6 +1356,7 @@ mod tests {
             "history": [],
             "question": "How am I doing?",
             "language": "en-US",
+            "rulesVersion": 1,
             "digest": { "kind": "none" },
             "page": "unknownPage"
         });
@@ -1275,6 +1364,7 @@ mod tests {
 
         // Digest over 10 KiB refused.
         let over_digest = PersonalTurnInput {
+            rules_version: 1,
             work: None,
             board: None,
             connection: CoachConnectionHandle("conn-1".into()),
@@ -1298,6 +1388,7 @@ mod tests {
         // comes with a packet only (step 4, K5).
         let with =
             |digest: PersonalGamesDigest, work: Option<PersonalTurnWork>| PersonalTurnInput {
+                rules_version: 1,
                 work,
                 board: None,
                 connection: CoachConnectionHandle("conn-1".into()),
@@ -1339,6 +1430,7 @@ mod tests {
 
         // Language over 32 chars refused.
         let over_lang = PersonalTurnInput {
+            rules_version: 1,
             work: None,
             board: None,
             connection: CoachConnectionHandle("conn-1".into()),
@@ -1365,6 +1457,7 @@ mod tests {
             })
             .collect();
         let valid = PersonalTurnInput {
+            rules_version: 1,
             work: None,
             board: None,
             connection: CoachConnectionHandle("conn-1".into()),
@@ -1384,6 +1477,7 @@ mod tests {
     #[test]
     fn page_text_validation_accepts_bound_and_lf_and_refuses_over_bound_tab_and_cr() {
         let make_input = |page_text: Option<String>| PersonalTurnInput {
+            rules_version: 1,
             work: None,
             board: None,
             connection: CoachConnectionHandle("conn-1".into()),
@@ -1976,6 +2070,112 @@ mod tests {
             .await
             .unwrap();
         assert!(bad_reviews.contains("\"error\""));
+    }
+
+    #[tokio::test]
+    async fn a_personal_turn_finds_and_reads_a_game_through_its_executor() {
+        use crate::coach::review_cache::{
+            GameSheetInput, GameSheetWrite, GameSummaryState, PutGameSummaryInput, ReviewPlatform,
+            ReviewTimeClass, ReviewUserSide, SheetUserResult,
+        };
+        let (store, _dir) = test_notebook();
+        let cache_dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test_default(AppDataDir::for_test(cache_dir.path()));
+        let content_id = "c".repeat(64);
+        cache
+            .put_game_summary(PutGameSummaryInput {
+                source_id: "src".into(),
+                content_id: content_id.clone(),
+                state: GameSummaryState::Reviewed,
+                rules_version: 1,
+                date_key: Some("20261120".into()),
+                game_time: None,
+                time_class: Some(ReviewTimeClass::Blitz),
+                user_side: Some(ReviewUserSide::White),
+                row_number_hint: 1,
+                failed_attempts: 0,
+                document: "{}".into(),
+                user_rating: None,
+                opponent_rating: None,
+                platform: ReviewPlatform::Lichess,
+                sheet: Some(GameSheetWrite::Sheet {
+                    sheet_version: 1,
+                    sheet: GameSheetInput {
+                        analysis_key: content_id.clone(),
+                        players: "Me – Elena".into(),
+                        opponent: "Elena".into(),
+                        user_result: SheetUserResult::Loss,
+                        opening: Some("Sicilian Defense".into()),
+                        eco: Some("B90".into()),
+                        line: "2026.11.20 | White vs Elena | 0-1 | blitz".into(),
+                        text: "THE-SHEET-TEXT 1. e4 c5 {my own comment}".into(),
+                    },
+                }),
+            })
+            .await
+            .unwrap();
+        let id = content_id[..crate::coach::review_cache::GAME_ID_LENGTH].to_owned();
+        let call = |call_id: &str, name: &str, arguments: serde_json::Value| ToolCall {
+            id: call_id.into(),
+            name: name.into(),
+            arguments: arguments.to_string(),
+            extra_content: None,
+        };
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![call(
+                    "call_find",
+                    personal_games::FIND_GAMES,
+                    json!({ "opponent": "elena" }),
+                )],
+                ..Default::default()
+            }),
+            Ok(Round {
+                tool_calls: vec![call(
+                    "call_read",
+                    personal_games::READ_GAME,
+                    json!({ "id": id }),
+                )],
+                ..Default::default()
+            }),
+            Ok(Round {
+                text: "You lost the Sicilian against Elena.".into(),
+                ..Default::default()
+            }),
+        ]);
+        let mut sink = RecordedSink::default();
+        let outcome = run_turn_with_board_tools(
+            "turn-games",
+            &backend,
+            &store,
+            &cache,
+            &base_request("What went wrong against Elena?"),
+            None,
+            NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &mut sink,
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        // The tool results reached the model through the executor, fenced.
+        let seen = backend.seen_messages.lock().unwrap();
+        let all_text = format!("{:?}", seen[2]);
+        assert!(all_text.contains(&format!("- [{id}] 2026.11.20 | White vs Elena")));
+        assert!(all_text.contains("<read_game_result>"));
+        assert!(all_text.contains("THE-SHEET-TEXT 1. e4 c5 {my own comment}"));
+        assert_eq!(
+            sink.activities
+                .iter()
+                .map(|a| (a.source, a.text.clone()))
+                .collect::<Vec<_>>(),
+            vec![
+                (PersonalActivitySource::FindingGames, None),
+                (
+                    PersonalActivitySource::ReadingGame,
+                    Some("Me – Elena".into())
+                ),
+            ]
+        );
     }
 
     #[tokio::test]
@@ -3124,6 +3324,7 @@ mod tests {
                 let cancellation = cancellation.clone();
                 async move {
                     let turn = PersonalTurn {
+                        review_cache: &unavailable_review_cache(),
                         board_tools: None,
                         turn_id: "turn-deadline-wait",
                         backend: &backend,
@@ -3211,6 +3412,7 @@ mod tests {
                 let cancellation = cancellation.clone();
                 async move {
                     let turn = PersonalTurn {
+                        review_cache: &unavailable_review_cache(),
                         board_tools: None,
                         turn_id: "turn-cancel-wait",
                         backend: &backend,
@@ -3270,6 +3472,7 @@ mod tests {
             let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
 
             let turn = PersonalTurn {
+                review_cache: &unavailable_review_cache(),
                 board_tools: None,
                 turn_id: "turn-wait-fault",
                 backend: &backend,
@@ -3690,6 +3893,7 @@ mod tests {
             "turn-drive-propose",
             &backend,
             &store,
+            &unavailable_review_cache(),
             &request,
             None,
             &cancellation,
@@ -3777,6 +3981,7 @@ mod tests {
 
     fn board_turn_input(board: Option<PersonalBoardInput>) -> PersonalTurnInput {
         PersonalTurnInput {
+            rules_version: 1,
             work: None,
             connection: CoachConnectionHandle(uuid::Uuid::new_v4().to_string()),
             model: "gpt-test".into(),
@@ -3848,6 +4053,7 @@ mod tests {
         // Unknown fields in the board part are refused by the input's shape.
         let mut json = serde_json::to_value(serde_json::json!({
             "connection": "c", "model": "m", "history": [], "question": "q", "language": "en",
+            "rulesVersion": 1,
             "digest": {"kind": "none"}, "page": "board",
             "board": {
                 "tab": "t", "startFen": BOARD_START, "moves": [], "game": "",
@@ -3865,7 +4071,7 @@ mod tests {
     async fn the_board_parts_notebook_reads_are_present_cut_absent_or_unreadable() {
         let (store, _dir) = test_notebook();
         // Nothing set up yet: no kinds of mistake, no game note, and nothing is seeded.
-        let empty = read_board_notebook_parts(&store, Some(BOARD_KEY))
+        let empty = read_board_notebook_parts(&store, Some(BOARD_KEY), "turn-board")
             .await
             .unwrap();
         assert_eq!(empty.mistake_kinds, NO_MISTAKE_KINDS_LINE);
@@ -3875,7 +4081,9 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
-        let without_key = read_board_notebook_parts(&store, None).await.unwrap();
+        let without_key = read_board_notebook_parts(&store, None, "turn-board")
+            .await
+            .unwrap();
         assert_eq!(without_key.game_note, GAME_NOTE_UNKNOWN_LINE);
 
         let tactics = store
@@ -3914,7 +4122,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let present = read_board_notebook_parts(&store, Some(BOARD_KEY))
+        let present = read_board_notebook_parts(&store, Some(BOARD_KEY), "turn-board")
             .await
             .unwrap();
         assert_eq!(
@@ -3941,7 +4149,9 @@ mod tests {
             .await
             .unwrap();
         }
-        let full_kinds = read_board_notebook_parts(&full, None).await.unwrap();
+        let full_kinds = read_board_notebook_parts(&full, None, "turn-board")
+            .await
+            .unwrap();
         let kinds_body = fence_body(&full_kinds.mistake_kinds, "mistake_kinds");
         assert!(kinds_body.len() <= MAX_MISTAKE_KINDS_BYTES);
         assert!(kinds_body.ends_with("\n…"));
@@ -3964,7 +4174,7 @@ mod tests {
             })
             .await
             .unwrap();
-        let cut = read_board_notebook_parts(&store, Some(BOARD_KEY))
+        let cut = read_board_notebook_parts(&store, Some(BOARD_KEY), "turn-board")
             .await
             .unwrap();
         let note_body = fence_body(&cut.game_note, "game_note");
@@ -3977,14 +4187,14 @@ mod tests {
         let clock = Arc::new(move || counter.fetch_add(1_000, Ordering::SeqCst));
         let unavailable =
             NotebookStore::for_test(AppDataDir::for_test(dir.path()), false, MAX_ENTRIES, clock);
-        let unreadable = read_board_notebook_parts(&unavailable, Some(BOARD_KEY))
+        let unreadable = read_board_notebook_parts(&unavailable, Some(BOARD_KEY), "turn-board")
             .await
             .unwrap();
         assert_eq!(unreadable.mistake_kinds, STORE_UNREADABLE_LINE);
         assert_eq!(unreadable.game_note, STORE_UNREADABLE_LINE);
         store.shutdown().await;
         assert_eq!(
-            read_board_notebook_parts(&store, Some(BOARD_KEY))
+            read_board_notebook_parts(&store, Some(BOARD_KEY), "turn-board")
                 .await
                 .err(),
             Some(CoachError::Cancelled)
@@ -4123,6 +4333,7 @@ mod tests {
             "turn-board",
             &backend,
             &store,
+            &unavailable_review_cache(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4172,6 +4383,8 @@ mod tests {
             READ_NOTEBOOK,
             TRAINING_LOG,
             REVIEWS,
+            personal_games::FIND_GAMES,
+            personal_games::READ_GAME,
             tools::ANALYSE,
             tools::OPENING_STATS,
         ] {
@@ -4233,6 +4446,7 @@ mod tests {
             "turn-board-2",
             &backend,
             &store,
+            &unavailable_review_cache(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4279,6 +4493,13 @@ mod tests {
             TurnOutcome::Completed(PersonalAnswer { board: None, .. })
         ));
         assert!(!backend.seen_tools.lock().unwrap()[0].contains(&tools::ANALYSE));
+        // The games look-ups are offered without a board part too (step 4b L5).
+        for name in [personal_games::FIND_GAMES, personal_games::READ_GAME] {
+            assert!(
+                backend.seen_tools.lock().unwrap()[0].contains(&name),
+                "{name}"
+            );
+        }
         assert_eq!(
             backend.seen_namespaces.lock().unwrap()[0],
             PERSONAL_TOOL_NAMESPACE
@@ -4319,6 +4540,7 @@ mod tests {
             "turn-c1",
             &backend,
             &store,
+            &unavailable_review_cache(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4341,6 +4563,7 @@ mod tests {
             "turn-c2",
             &backend,
             &store,
+            &unavailable_review_cache(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4484,6 +4707,7 @@ mod tests {
             "turn-debrief",
             &backend,
             &store,
+            &unavailable_review_cache(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4573,6 +4797,7 @@ mod tests {
                 ..Default::default()
             })]);
             let request = PersonalTurnRequest {
+                rules_version: 1,
                 work: Some(work),
                 digest: digest.clone(),
                 ..base_request("Look at these games.")
@@ -4636,6 +4861,7 @@ mod tests {
             "turn-board-no-debrief",
             &backend,
             &store,
+            &unavailable_review_cache(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4670,6 +4896,7 @@ mod tests {
             "turn-debrief-failed",
             &backend,
             &store,
+            &unavailable_review_cache(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,

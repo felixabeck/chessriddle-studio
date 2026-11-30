@@ -26,6 +26,7 @@ pub(crate) mod models;
 pub(crate) mod notebook;
 pub(crate) mod personal;
 pub(crate) mod personal_briefing;
+pub(crate) mod personal_games;
 pub(crate) mod personal_tools;
 pub(crate) mod picture_position;
 pub(crate) mod prompt;
@@ -1377,6 +1378,7 @@ async fn start_personal_turn<R: tauri::Runtime>(
     };
     let backend = coach.backend(connection).await?;
     let notebook = Arc::clone(&state.notebook);
+    let review_cache = Arc::clone(&state.review_cache);
     let cancellation = operation.token();
     let state = state.clone();
     let workflow = async move {
@@ -1430,6 +1432,7 @@ async fn start_personal_turn<R: tauri::Runtime>(
             &id,
             backend.as_ref(),
             &notebook,
+            &review_cache,
             &request,
             board_tools,
             &cancellation,
@@ -2814,6 +2817,7 @@ mod tests {
 
     fn personal_board_input(handle: CoachConnectionHandle, tab: &str) -> PersonalTurnInput {
         PersonalTurnInput {
+            rules_version: 1,
             work: None,
             connection: handle,
             model: "gpt-test".into(),
@@ -3055,6 +3059,7 @@ mod tests {
             .mount_events(&app);
 
         let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            rules_version: 1,
             work: None,
             board: None,
             connection: handle,
@@ -3223,6 +3228,7 @@ mod tests {
             .mount_events(&app);
 
         let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            rules_version: 1,
             work: None,
             board: None,
             connection: handle,

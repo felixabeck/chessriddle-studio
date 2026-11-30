@@ -444,6 +444,66 @@ pub(crate) struct ReviewedWindowResult {
     pub(crate) cut: bool,
 }
 
+/// The length of the identifier by which the Coach names a game (step 4b L4).
+pub(crate) const GAME_ID_LENGTH: usize = 12;
+/// The most games one `find_games` call answers.
+pub(crate) const MAX_FOUND_GAMES: u32 = 20;
+
+/// A search of the games the Coach's tools may see (step 4b L5). Every text is already folded to
+/// lower case with `to_lowercase` by the caller; no character is a pattern.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GameSheetQuery {
+    pub(crate) rules_version: u32,
+    /// Inclusive `YYYYMMDD` bounds; a game without a date key matches no date bound.
+    pub(crate) start_date_key: Option<String>,
+    pub(crate) end_date_key: Option<String>,
+    pub(crate) opponent_lower: Option<String>,
+    pub(crate) user_side: Option<ReviewUserSide>,
+    pub(crate) user_result: Option<SheetUserResult>,
+    /// Time classes a game must have one of; empty matches every game, including games without a
+    /// time class.
+    pub(crate) time_classes: Vec<ReviewTimeClass>,
+    /// Found anywhere in the opening's name.
+    pub(crate) opening_lower: Option<String>,
+    /// Found as the start of the ECO code (upper case), when the opening text has its form.
+    pub(crate) eco_prefix: Option<String>,
+    /// 1 to [`MAX_FOUND_GAMES`].
+    pub(crate) limit: u32,
+}
+
+/// One game `find_games` answers: its identifier and its stored line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FoundGame {
+    pub(crate) id: String,
+    pub(crate) line: String,
+}
+
+/// The games a search found, newest first, and how many matched in all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FoundGames {
+    pub(crate) games: Vec<FoundGame>,
+    pub(crate) total: u32,
+}
+
+/// One game's sheet as `read_game` reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GameSheetRead {
+    pub(crate) players: String,
+    pub(crate) analysis_key: String,
+    /// The sheet's text.
+    pub(crate) text: String,
+}
+
+/// Which games the Coach's tools see (step 4b L5): a sheet row holding a sheet, of a summary that
+/// is reviewed, of the current rules version (`?1`) and not left out by a complete listing.
+const VISIBLE_SHEETS_SQL: &str = "FROM GameSummaries g \
+     JOIN GameSheets s ON s.SourceId = g.SourceId AND s.ContentId = g.ContentId \
+     WHERE g.State = 'reviewed' AND g.RulesVersion = ?1 AND g.UnseenPasses = 0 \
+       AND s.Sheet IS NOT NULL";
+/// Newest by date, then by source, as the reviewed window orders.
+const NEWEST_FIRST_SQL: &str = "ORDER BY (g.DateKey IS NULL) ASC, g.DateKey DESC, \
+     (g.GameTime IS NULL) ASC, g.GameTime DESC, g.SourceId ASC, g.ContentId ASC";
+
 #[derive(Clone, Copy, Debug)]
 struct CacheBounds {
     max_analyses: usize,
@@ -518,6 +578,12 @@ impl ReviewCache {
         let cache = Arc::new(Self::with_bounds(bounds));
         cache.store.configure_for_test(app_data, app_data_locked);
         cache
+    }
+
+    /// A cache with the default bounds in `app_data`, for the tests of the Coach's games tools.
+    #[cfg(test)]
+    pub(crate) fn for_test_default(app_data: AppDataDir) -> Arc<Self> {
+        Self::for_test(app_data, true, CacheBounds::default())
     }
 
     #[cfg(test)]
@@ -1069,16 +1135,7 @@ impl ReviewCache {
         self.run_db("query_reviewed_window", move |open, bounds, cancel| {
             let effective_limit = limit.min(bounds.max_window_rows);
             let fetch_limit = effective_limit.saturating_add(1) as i64;
-            // One slot per class, in a fixed order, so the statement stays static and a repeated
-            // or reordered list selects the same rows. All slots NULL means no filter.
-            let tc = [
-                ReviewTimeClass::Bullet,
-                ReviewTimeClass::Blitz,
-                ReviewTimeClass::Rapid,
-                ReviewTimeClass::Classical,
-            ]
-            .map(|class| query.time_classes.contains(&class).then_some(class.as_str()));
-            let tc_filtered = tc.iter().any(Option::is_some);
+            let (tc, tc_filtered) = time_class_slots(&query.time_classes);
             let side = query.user_side.map(ReviewUserSide::as_str);
 
             let (start_date, end_date) = match &query.mode {
@@ -1155,6 +1212,123 @@ impl ReviewCache {
         })
         .await
     }
+}
+
+impl ReviewCache {
+    /// The games the Coach's tools see that match `query`, newest first, one per content (step
+    /// 4b L5), at most `query.limit`, and how many contents matched in all.
+    pub(crate) async fn find_game_sheets(
+        self: &Arc<Self>,
+        query: GameSheetQuery,
+    ) -> Result<FoundGames, ReviewCacheError> {
+        validate_rules_version(query.rules_version)?;
+        if !(1..=MAX_FOUND_GAMES).contains(&query.limit)
+            || query
+                .start_date_key
+                .iter()
+                .chain(query.end_date_key.iter())
+                .any(|key| !is_valid_date_key(key))
+        {
+            return Err(ReviewCacheError::InvalidInput);
+        }
+        self.run_db("find_game_sheets", move |open, _bounds, cancel| {
+            let (tc, tc_filtered) = time_class_slots(&query.time_classes);
+            let filter = "AND (?2 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey >= ?2)) \
+                 AND (?3 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey <= ?3)) \
+                 AND (?4 IS NULL OR INSTR(s.OpponentLower, ?4) > 0) \
+                 AND (?5 IS NULL OR g.UserSide = ?5) \
+                 AND (?6 IS NULL OR s.UserResult = ?6) \
+                 AND (?7 = 0 OR g.TimeClass IN (?8, ?9, ?10, ?11)) \
+                 AND (?12 IS NULL \
+                      OR INSTR(COALESCE(s.OpeningLower, ''), ?12) > 0 \
+                      OR (?13 IS NOT NULL AND s.Eco IS NOT NULL AND substr(s.Eco, 1, length(?13)) = ?13))";
+            let mut stmt = open.connection.prepare(&format!(
+                "SELECT g.ContentId, s.Line {VISIBLE_SHEETS_SQL} {filter} {NEWEST_FIRST_SQL}"
+            ))?;
+            let rows = stmt.query_map(
+                params![
+                    query.rules_version,
+                    query.start_date_key,
+                    query.end_date_key,
+                    query.opponent_lower,
+                    query.user_side.map(ReviewUserSide::as_str),
+                    query.user_result.map(SheetUserResult::as_str),
+                    tc_filtered,
+                    tc[0],
+                    tc[1],
+                    tc[2],
+                    tc[3],
+                    query.opening_lower,
+                    query.eco_prefix,
+                ],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )?;
+            // The same game in two sources is one game: the newest row of each content counts.
+            let mut seen: HashSet<String> = HashSet::new();
+            let mut games = Vec::new();
+            for row in rows {
+                if cancel.is_cancelled() {
+                    return Err(DbOpError::Cancelled);
+                }
+                let (content_id, line) = row?;
+                if !seen.insert(content_id.clone()) {
+                    continue;
+                }
+                if games.len() < query.limit as usize {
+                    games.push(FoundGame {
+                        id: content_id.get(..GAME_ID_LENGTH).unwrap_or(&content_id).to_owned(),
+                        line,
+                    });
+                }
+            }
+            Ok(FoundGames {
+                games,
+                total: u32::try_from(seen.len()).unwrap_or(u32::MAX),
+            })
+        })
+        .await
+    }
+
+    /// The sheet of the game the Coach names by `id` (the first [`GAME_ID_LENGTH`] characters of
+    /// its content identifier), among the games the tools see; the newest by date and source when
+    /// several match (step 4b L4). `None` when none does.
+    pub(crate) async fn read_game_sheet(
+        self: &Arc<Self>,
+        id: String,
+        rules_version: u32,
+    ) -> Result<Option<GameSheetRead>, ReviewCacheError> {
+        validate_rules_version(rules_version)?;
+        if !is_valid_game_id(&id) {
+            return Err(ReviewCacheError::InvalidInput);
+        }
+        self.run_db("read_game_sheet", move |open, _bounds, _cancel| {
+            // Hex content ids sort below `g`, so the range is exactly the ids starting with `id`
+            // and uses the index on ContentId.
+            let upper = format!("{id}g");
+            let mut stmt = open.connection.prepare(&format!(
+                "SELECT s.Players, s.AnalysisKey, s.Sheet {VISIBLE_SHEETS_SQL} \
+                 AND s.ContentId >= ?2 AND s.ContentId < ?3 {NEWEST_FIRST_SQL} LIMIT 1"
+            ))?;
+            let mut rows = stmt.query(params![rules_version, &id, &upper])?;
+            match rows.next()? {
+                Some(row) => Ok(Some(GameSheetRead {
+                    players: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                    analysis_key: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    text: row.get(2)?,
+                })),
+                None => Ok(None),
+            }
+        })
+        .await
+    }
+}
+
+/// A game identifier as the Coach writes it: exactly [`GAME_ID_LENGTH`] lower-case hex digits.
+pub(crate) fn is_valid_game_id(value: &str) -> bool {
+    value.len() == GAME_ID_LENGTH
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Writes the sheet row of the summary just written, in its transaction (step 4b L2): a sheet
@@ -1289,6 +1463,21 @@ fn query_counts(tx: &Connection, rules_version: u32) -> Result<ReviewCacheCounts
         |row| row.get(0),
     )?;
     Ok(ReviewCacheCounts { reviewed, failed })
+}
+
+/// The time-class filter as four statement slots, one per class in a fixed order, so the
+/// statement stays static and a repeated or reordered list selects the same rows; the flag is
+/// false (no filter, rows without a time class included) when the list is empty.
+fn time_class_slots(classes: &[ReviewTimeClass]) -> ([Option<&'static str>; 4], bool) {
+    let slots = [
+        ReviewTimeClass::Bullet,
+        ReviewTimeClass::Blitz,
+        ReviewTimeClass::Rapid,
+        ReviewTimeClass::Classical,
+    ]
+    .map(|class| classes.contains(&class).then_some(class.as_str()));
+    let filtered = slots.iter().any(Option::is_some);
+    (slots, filtered)
 }
 
 fn validate_source_id(source_id: &str) -> Result<(), ReviewCacheError> {

@@ -11,6 +11,7 @@ import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/gamesDigest";
+import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import {
     type AiTurnReservation,
     type Atoms,
@@ -301,6 +302,8 @@ const controller = createAiTurnController<
             pageText: prepared.pageText,
             ...(prepared.board ? { board: prepared.board } : {}),
             ...(request.work ? { work: request.work } : {}),
+            // The games the Coach's look-ups see are reviewed under this version (step 4b, D11).
+            rulesVersion: REVIEW_RULES_VERSION,
         };
         return tauri.personalTurn(turnId, ticket, input) as Promise<TerminalUpdate>;
     },

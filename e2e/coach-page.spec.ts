@@ -288,7 +288,7 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
                     sources: [{ kind: "database", fileName: "my-games.db3" }],
                 }),
             );
-            localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+            localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));
             localStorage.setItem(
                 "coach-selection",
                 JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
@@ -2607,10 +2607,11 @@ test("Personal Coach notice names the ratings and training materials it sends", 
             localStorage.setItem("theme-variant", JSON.stringify("dim"));
         });
     }
-    // An acceptance of an earlier notice text does not turn the personal coach on (steps 3c, 4).
+    // An acceptance of an earlier notice text does not turn the personal coach on (steps 3c, 4, 4b).
     await page.addInitScript(() => {
         localStorage.setItem("personal-coach-notice-accepted", JSON.stringify(["conn-1"]));
         localStorage.setItem("personal-coach-notice-accepted-v2", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
     });
 
     await mockScenario({
@@ -2634,6 +2635,10 @@ test("Personal Coach notice names the ratings and training materials it sends", 
     await expect(notice).toContainText(
         "When you ask from an analysis board, the question also sends the position, the game with your comments, what your repertoire files play from that position, the review of the game and your game note for it, and what the engine and your reference database on this computer say about the position.",
     );
+    // Step 4b: the games the Coach looks up.
+    await expect(notice).toContainText(
+        "When you ask about games you played, the Coach looks them up among your reviewed games, and the question then also sends those games: their moves, your comments in them, their review and your game note for them.",
+    );
 
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
@@ -2646,13 +2651,136 @@ test("Personal Coach notice names the ratings and training materials it sends", 
     await notice.getByRole("button", { name: "Turn on", exact: true }).click();
     await expect(notice).toHaveCount(0);
     const stored = await page.evaluate(() => ({
-        current: localStorage.getItem("personal-coach-notice-accepted-v3"),
+        current: localStorage.getItem("personal-coach-notice-accepted-v4"),
         earlier: localStorage.getItem("personal-coach-notice-accepted"),
         v2: localStorage.getItem("personal-coach-notice-accepted-v2"),
+        v3: localStorage.getItem("personal-coach-notice-accepted-v3"),
     }));
     expect(JSON.parse(stored.current ?? "[]")).toEqual(["conn-1"]);
     expect(stored.earlier).toBe(JSON.stringify(["conn-1"]));
     expect(stored.v2).toBe(JSON.stringify(["conn-1"]));
+    expect(stored.v3).toBe(JSON.stringify(["conn-1"]));
+});
+
+test("Personal Coach: a scripted turn finds and reads one of the player's games, its activity line naming the players", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await page.addInitScript(
+        ({ isDim }) => {
+            if (isDim) {
+                localStorage.setItem("mantine-color-scheme-value", "dark");
+                localStorage.setItem("theme-variant", JSON.stringify("dim"));
+            }
+            localStorage.setItem(
+                "own-games-identity",
+                JSON.stringify({
+                    names: ["Felix"],
+                    sources: [{ kind: "database", fileName: "my-games.db3" }],
+                }),
+            );
+            localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));
+            localStorage.setItem(
+                "coach-selection",
+                JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+            );
+        },
+        { isDim: testInfo.project.name === "coach-page-dim" },
+    );
+
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            review_cache_query_reviewed_window: {
+                result: { rows: sampleReviewedRows(), cut: false },
+            },
+            // Held, so the running turn with its activity line can be seen and measured.
+            personal_turn: {
+                hold: true,
+                result: {
+                    type: "completed",
+                    text: "In your game against Elena you left your Sicilian file on move 5 with Be7; your own comment there says you were unsure.",
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toHaveAttribute("data-mode", "coach");
+    await expect(page.getByTestId("coach-insights-metrics")).toContainText(
+        "Based on 30 reviewed games",
+    );
+
+    const composer = panel.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("What went wrong in my last game against Elena?");
+    await composer.press("Enter");
+
+    type TurnArgs = { id?: string; turn?: { rulesVersion?: number; digest?: { text?: string } } };
+    let args: TurnArgs | undefined;
+    await expect
+        .poll(async () => {
+            const call = await page.evaluate(() =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .find(({ command }) => command === "personal_turn"),
+            );
+            args = call?.args as TurnArgs | undefined;
+            return args?.id;
+        })
+        .toBeTruthy();
+    // The turn carries the review rules version, and every digest line names its game's identifier.
+    expect(args?.turn?.rulesVersion).toBe(1);
+    expect(args?.turn?.digest?.text).toMatch(/\n- \[[0-9a-f]{12}\] 2026\.11\./);
+
+    const running = panel.getByTestId("personal-coach-running");
+    await emitTauriEvent({
+        event: "personal-turn-event",
+        payload: {
+            turn: args!.id!,
+            update: { type: "activity", source: "findingGames", text: null },
+        },
+    });
+    await expect(running).toContainText("Looking through your games…");
+    await emitTauriEvent({
+        event: "personal-turn-event",
+        payload: {
+            turn: args!.id!,
+            update: { type: "activity", source: "readingGame", text: "Elena – Felix" },
+        },
+    });
+    await expect(running).toContainText("Reading your game Elena – Felix…");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-4b-reading-game.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    await emitTauriEvent({
+        event: "personal-turn-event",
+        payload: {
+            turn: args!.id!,
+            update: {
+                type: "text",
+                delta: "In your game against Elena you left your Sicilian file",
+            },
+        },
+    });
+    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    await expect(panel.getByTestId("personal-coach-answer")).toContainText(
+        "your own comment there says you were unsure",
+    );
+    await expect(running).toHaveCount(0);
 });
 
 test("Personal Coach dock, header button, switch, scripted turn, page persistence, and analysis tab hiding", async ({
@@ -2676,7 +2804,7 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
                     sources: [{ kind: "database", fileName: "my-games.db3" }],
                 }),
             );
-            localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+            localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));
             localStorage.setItem(
                 "coach-selection",
                 JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
@@ -2897,7 +3025,7 @@ test("Settings AI category renders Personal coach row with connection switch", a
     }
 
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));
     });
 
     await mockScenario({
@@ -2931,7 +3059,7 @@ test("Personal Coach scripted turn shows change line with Undo and Open in the d
 
     await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
@@ -3047,7 +3175,7 @@ test("Personal Coach empty dock shows setup offer when Coach has no notes and se
 
     await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
@@ -3111,7 +3239,7 @@ test("Personal Coach scripted turn shows plan proposal card and opens Training p
 
     await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
@@ -3412,7 +3540,7 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
                 localStorage.setItem("mantine-color-scheme-value", "dark");
                 localStorage.setItem("theme-variant", JSON.stringify("dim"));
             }
-            localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+            localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));
             localStorage.setItem(
                 "coach-selection",
                 JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
@@ -3639,7 +3767,7 @@ test("Personal Coach: Ask the Coach about these games starts a pattern review in
                     sources: [{ kind: "database", fileName: "my-games.db3" }],
                 }),
             );
-            localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+            localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));
             localStorage.setItem(
                 "coach-selection",
                 JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),

@@ -284,6 +284,60 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     );
     expect(el.querySelector("textarea")?.value).toBe("Saved draft");
   });
+
+  test.each([
+    [{ source: "findingGames" as const, text: null }, "Looking through your games…"],
+    [{ source: "readingGame" as const, text: null }, "Reading one of your games…"],
+    [
+      { source: "readingGame" as const, text: "Me – <b>Müller</b>" },
+      "Reading your game Me – <b>Müller</b>…",
+    ],
+  ])("the activity line of the games look-ups (step 4b): %o", async (activity, line) => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    store.set(personalRunningTurnAtom, {
+      question: "How were my last three games?",
+      text: "",
+      activity,
+      stopping: false,
+      orphaned: false,
+    });
+
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-running"]')).not.toBeNull(),
+    );
+    const running = el.querySelector('[data-testid="personal-coach-running"]')!;
+    expect(running.textContent).toContain(line);
+    // The players' names are text, never markup.
+    expect(running.querySelector("b")).toBeNull();
+  });
+
+  test("a connection accepted under step 4's notice is asked once more", async () => {
+    localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-gate"]')).not.toBeNull(),
+    );
+    expect(el.querySelector("textarea")).toBeNull();
+    const turnOnBtn = Array.from(el.querySelectorAll("button")).find((b) =>
+      /turn on the personal coach/i.test(b.textContent ?? ""),
+    );
+    await click(turnOnBtn ?? null);
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "looks them up among your reviewed games",
+    );
+    localStorage.removeItem("personal-coach-notice-accepted-v3");
+  });
 });
 
 describe("CoachIntroCard (C6)", () => {

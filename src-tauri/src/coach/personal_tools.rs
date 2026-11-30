@@ -399,11 +399,12 @@ struct ProposePlanArgs {
     monthly_questions: Vec<String>,
 }
 
-fn error_result(message: &str) -> String {
+pub(crate) fn error_result(message: &str) -> String {
     json!({ "error": message }).to_string()
 }
 
-fn bound_tool_result(tag: &str, body: &str) -> String {
+/// A tool result fenced as data under `tag` and cut to [`MAX_TOOL_RESULT_BYTES`] with a line.
+pub(crate) fn bound_tool_result(tag: &str, body: &str) -> String {
     let overhead = format!("<{tag}>\n\n</{tag}>").len();
     let inner_budget = MAX_TOOL_RESULT_BYTES.saturating_sub(overhead);
     let bounded = truncate_for_fence(Some(tag), body, inner_budget, RESULT_CUT_LINE);

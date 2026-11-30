@@ -3179,7 +3179,15 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
 /**
  * The Coach writes down the proposed game note (debrief only, K4).
  */
-"gameNote"
+"gameNote" | 
+/**
+ * The Coach looks through the player's reviewed games (`find_games`, step 4b).
+ */
+"findingGames" | 
+/**
+ * The Coach reads one of the player's games (`read_game`); the text names its players.
+ */
+"readingGame"
 /**
  * The checked answer of a turn with a board part: its prose and legal lines, and how many
  * bracketed lines were not legal (K1).
@@ -3264,7 +3272,12 @@ board?: PersonalBoardInput | null;
  * The piece of work this turn's first message begins (step 4, K5). A pattern review carries
  * the games packet in place of the digest, and only a pattern review does.
  */
-work?: PersonalTurnWork | null }
+work?: PersonalTurnWork | null; 
+/**
+ * The renderer's review rules version (`REVIEW_RULES_VERSION`, at least 1): the games the
+ * look-ups see are reviewed under it (step 4b L5, D11).
+ */
+rulesVersion: number }
 /**
  * What a running personal Coach turn tells the renderer.
  */

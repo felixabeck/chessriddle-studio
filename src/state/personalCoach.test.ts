@@ -7,6 +7,7 @@ import type {
     PersonalTurnUpdate,
 } from "@/bindings";
 import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
+import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 
 const mocks = vi.hoisted(() => ({
     coachAvailable: vi.fn(),
@@ -212,6 +213,8 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
         });
 
         await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+        // The turn carries the review rules version the games look-ups filter by (step 4b, D11).
+        expect(mocks.personalTurn.mock.calls[0][2].rulesVersion).toBe(REVIEW_RULES_VERSION);
 
         // Stream activity and text.
         applyPersonalTurnEvent(store, {
