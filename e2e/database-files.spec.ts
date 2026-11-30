@@ -589,6 +589,97 @@ for (const width of [1920, 1440, 320]) {
     });
 }
 
+test("database-files: the arrow keys step through the player opening tree and its move table", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.addInitScript(() => {
+        localStorage.setItem("font-size", "100");
+        localStorage.setItem("mantine-color-scheme", "light");
+    });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const game = gameOpeningFixture.games[0];
+    const stats = (move: string, white: number) => ({
+        move,
+        white,
+        draw: 1,
+        black: 1,
+        unknown: 0,
+        last_played: null,
+        year_counts: [],
+        recent: [],
+    });
+    await mockScenario({
+        commands: {
+            ...databaseLayoutCommands,
+            get_progress: { result: null },
+            search_position: {
+                // The start position, then 1. d4; every later position ends the games.
+                results: [
+                    [[stats("e4", 4), stats("d4", 2)], [game]],
+                    [[stats("d5", 2)], [game]],
+                ],
+                result: [[stats("*", 1)], [game]],
+            },
+        },
+    });
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    await page.getByRole("tab", { name: "Players", exact: true }).click();
+    const players = page.getByRole("tabpanel", { name: "Players", exact: true });
+    const selectedPlayer = players.locator(
+        '[data-database-pane="table"] tbody tr[aria-selected="true"]',
+    );
+    await players
+        .locator('[data-database-pane="table"] tbody tr')
+        .filter({ hasText: "First White" })
+        .click();
+    const preview = players.locator('[data-database-pane="preview"]');
+    await preview.getByRole("tab", { name: "Openings", exact: true }).click();
+    const tree = preview.locator("[data-player-opening-tree]");
+    const sequence = tree.locator("[data-opening-sequence]");
+    const moves = tree.locator("[data-opening-moves]");
+    const highlighted = moves.locator("[data-opening-highlighted]");
+    await expect(moves.locator("tbody tr")).toHaveCount(2);
+
+    await tree.locator("[data-opening-board] .cg-wrap").click();
+    await page.keyboard.press("ArrowRight");
+    await expect(highlighted).toContainText("e4");
+    await page.keyboard.press("ArrowDown");
+    await expect(highlighted).toContainText("d4");
+    // ↓ in the card leaves the Players list's selection alone.
+    await expect(selectedPlayer).toContainText("First White");
+    await page.mouse.move(0, 0);
+    await expect(moves).toHaveScreenshot("player-opening-keyboard-highlight.png");
+
+    await page.keyboard.press("Enter");
+    await expect(sequence).toHaveText("1. d4");
+    await page.keyboard.press("ArrowRight");
+    await expect(sequence).toHaveText("1. d4 d5");
+    await page.keyboard.press("ArrowLeft");
+    await expect(sequence).toHaveText("1. d4");
+    await page.keyboard.press("ArrowLeft");
+    await expect(sequence).toHaveText("Start position");
+    await page.keyboard.press("ArrowRight");
+    await expect(highlighted).toContainText("d4");
+    await page.keyboard.press("Escape");
+    await expect(highlighted).toHaveCount(0);
+
+    // Focus survives a row click and ‹ to the start.
+    await moves.locator("tbody tr").filter({ hasText: "e4" }).click();
+    await expect(sequence).toHaveText("1. e4");
+    await page.keyboard.press("ArrowLeft");
+    await expect(sequence).toHaveText("Start position");
+    await moves.locator("tbody tr").filter({ hasText: "d4" }).click();
+    await expect(sequence).toHaveText("1. d4");
+    await tree.getByRole("button", { name: "Previous move", exact: true }).click();
+    await expect(sequence).toHaveText("Start position");
+    await page.keyboard.press("ArrowRight");
+    await expect(highlighted).toContainText("d4");
+    await expect(selectedPlayer).toContainText("First White");
+    await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
+});
+
 test("database-files: owner inference opens Black and a manual flip survives autosave and reopening from a stale list", async ({
     page,
     mockScenario,

@@ -293,6 +293,14 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 afterAll(() => restoreScrollIntoView());
+/** Keys that reach the page behind the card (where the Players list's ↑/↓ hotkeys listen). */
+let pageKeys: string[] = [];
+const recordPageKey = (event: KeyboardEvent) => pageKeys.push(event.key);
+beforeEach(() => {
+  pageKeys = [];
+  document.documentElement.addEventListener("keydown", recordPageKey);
+});
+afterEach(() => document.documentElement.removeEventListener("keydown", recordPageKey));
 
 async function render(playerOverride = player, fileOverride = file, panelId?: string) {
   await act(async () =>
@@ -1804,4 +1812,286 @@ test("summary line is absent when no section has recent games", async () => {
     expect(section("online").textContent).toContain("9 games in this position"),
   );
   expect(container.querySelector("[data-opening-recent-summary]")).toBeNull();
+});
+
+// Keyboard navigation on the card's board: ← back, → forward through the moves table.
+function treeRoot() {
+  return container.querySelector<HTMLElement>("[data-player-opening-tree]")!;
+}
+function sequence() {
+  return container.querySelector("[data-opening-sequence]")!.textContent;
+}
+/** The highlighted rows as "<section>:<move>". */
+function highlighted() {
+  return [...container.querySelectorAll<HTMLTableRowElement>("[data-opening-highlighted]")].map(
+    (item) =>
+      `${item.closest("[data-opening-section]")!.getAttribute("data-opening-section")}:${
+        item.cells[0].lastChild?.textContent
+      }`,
+  );
+}
+async function press(key: string, target: Element = document.activeElement ?? document.body) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  await act(async () => {
+    target.dispatchEvent(event);
+  });
+  return event;
+}
+async function pointerDown(element: Element) {
+  await act(async () => {
+    element.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+  });
+}
+async function focusBoard() {
+  await pointerDown(container.querySelector("[data-opening-board] [data-board-fen]")!);
+  expect(document.activeElement).toBe(treeRoot());
+}
+
+test("→ highlights a row when several moves continue, ↓ moves it, Enter and → play, ← goes back", async () => {
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  await render();
+  await focusBoard();
+
+  expect((await press("ArrowRight")).defaultPrevented).toBe(true);
+  expect(highlighted()).toEqual(["primary:e4"]);
+  expect(row("e4").getAttribute("aria-selected")).toBe("true");
+  expect(scroll).toHaveBeenLastCalledWith({ block: "nearest" });
+  await press("ArrowDown");
+  expect(highlighted()).toEqual(["primary:d4"]);
+  expect(scroll).toHaveBeenCalledTimes(2);
+  expect(sequence()).toBe("Start position");
+
+  await press("Enter");
+  expect(sequence()).toBe("1. d4");
+  expect(highlighted()).toEqual([]);
+  expect(document.activeElement).toBe(treeRoot());
+
+  // One continuation: → plays it at once.
+  await press("ArrowRight");
+  expect(sequence()).toBe("1. d4 e5");
+  await press("ArrowLeft");
+  expect(sequence()).toBe("1. d4");
+  await press("ArrowLeft");
+  expect(sequence()).toBe("Start position");
+
+  // The move gone back from is highlighted first, so ← → returns.
+  await press("ArrowRight");
+  expect(highlighted()).toEqual(["primary:d4"]);
+  await press("ArrowRight");
+  expect(sequence()).toBe("1. d4");
+  expect(pageKeys).toEqual([]);
+  scroll.mockRestore();
+});
+
+test("‹ remembers the move like ←; playing another move or changing the colour or period forgets it", async () => {
+  await render();
+  await click(row("d4"));
+  expect(sequence()).toBe("1. d4");
+  await click(button("Previous move"));
+  expect(sequence()).toBe("Start position");
+  await press("ArrowRight", treeRoot());
+  expect(highlighted()).toEqual(["primary:d4"]);
+
+  // Playing another move replaces the remembered one.
+  await press("Escape");
+  await click(row("e4"));
+  await press("ArrowLeft");
+  await press("ArrowRight");
+  expect(highlighted()).toEqual(["primary:e4"]);
+
+  for (const forget of [black, () => since("1 year")]) {
+    await press("Escape");
+    await click(row("d4"));
+    await press("ArrowLeft");
+    await press("ArrowRight");
+    expect(highlighted()).toEqual(["primary:d4"]);
+    // The change clears the shown highlight and the remembered move.
+    await forget();
+    await vi.waitFor(() => expect(row("d4")).toBeTruthy());
+    expect(highlighted()).toEqual([]);
+    await press("ArrowRight", treeRoot());
+    expect(highlighted()).toEqual(["primary:e4"]);
+  }
+});
+
+test("Esc and ← clear the highlight without moving, and ‹ clears it while going back", async () => {
+  await render();
+  await focusBoard();
+  await press("ArrowRight");
+  const escape = await press("Escape");
+  expect(escape.defaultPrevented).toBe(true);
+  expect(highlighted()).toEqual([]);
+  expect(sequence()).toBe("Start position");
+  // Without a highlight Esc belongs to the page.
+  expect((await press("Escape")).defaultPrevented).toBe(false);
+  expect(pageKeys).toEqual(["Escape"]);
+
+  await press("ArrowDown");
+  expect(highlighted()).toEqual(["primary:e4"]);
+  await press("ArrowLeft");
+  expect(highlighted()).toEqual([]);
+  expect(sequence()).toBe("Start position");
+
+  await press("ArrowRight");
+  await press("Enter");
+  expect(sequence()).toBe("1. e4");
+  await press("ArrowDown");
+  expect(highlighted()).toEqual(["primary:e5"]);
+  await click(button("Previous move"));
+  expect(sequence()).toBe("Start position");
+  expect(highlighted()).toEqual([]);
+});
+
+test("arrow keys with nothing to do stay in the card", async () => {
+  linkOnlineGames("readable");
+  mocks.onlinePlayers.mockReturnValue(new Promise(() => {}));
+  await render();
+  await focusBoard();
+  // The online table is still loading: no row is highlighted or played yet.
+  expect(section("online").querySelector("[data-opening-skeleton]")).toBeTruthy();
+  for (const key of ["ArrowRight", "ArrowDown", "ArrowUp", "ArrowLeft"]) {
+    expect((await press(key)).defaultPrevented).toBe(true);
+  }
+  expect(highlighted()).toEqual([]);
+  expect(sequence()).toBe("Start position");
+  expect(pageKeys).toEqual([]);
+});
+
+test("arrow keys stay in the card without continuations and at the ends of the table", async () => {
+  await render();
+  await focusBoard();
+  await press("ArrowDown");
+  await press("ArrowDown");
+  expect(highlighted()).toEqual(["primary:d4"]);
+  expect((await press("ArrowDown")).defaultPrevented).toBe(true);
+  expect(highlighted()).toEqual(["primary:d4"]);
+  await press("ArrowUp");
+  expect((await press("ArrowUp")).defaultPrevented).toBe(true);
+  expect(highlighted()).toEqual(["primary:e4"]);
+
+  mocks.searchPosition.mockResolvedValue([[], []]);
+  await press("Escape");
+  await click(row("e4"));
+  await vi.waitFor(() => expect(container.textContent).toContain("No games in this position"));
+  for (const key of ["ArrowRight", "ArrowDown", "ArrowUp"]) {
+    expect((await press(key)).defaultPrevented).toBe(true);
+  }
+  expect(sequence()).toBe("1. e4");
+  expect(pageKeys).toEqual([]);
+});
+
+test("the highlight walks on from the over-the-board rows into the online rows", async () => {
+  linkOnlineGames("readable");
+  mocks.onlinePlayers.mockResolvedValue([{ id: 5, name: "selected_online" }]);
+  answerOnline();
+  await render();
+  await vi.waitFor(() =>
+    expect(section("online").querySelector("[data-opening-moves]")).toBeTruthy(),
+  );
+  await focusBoard();
+  await press("ArrowRight");
+  expect(highlighted()).toEqual(["primary:e4"]);
+  // The last ↓ stays on the last row.
+  for (const expected of ["primary:d4", "online:e4", "online:c4", "online:c4"]) {
+    await press("ArrowDown");
+    expect(highlighted()).toEqual([expected]);
+  }
+  await press("Enter");
+  expect(sequence()).toBe("1. c4");
+});
+
+test("keys in the toolbar fields, on the resize handle, in the games table and in the preview stay theirs", async () => {
+  await render();
+  await focusBoard();
+  const targets = [
+    sinceInput(),
+    container.querySelector('input[value="black"]')!,
+    container.querySelector("[data-opening-board-resize]")!,
+    container.querySelector("[data-opening-games] tbody tr")!,
+  ];
+  for (const target of targets) {
+    pageKeys = [];
+    await press("ArrowLeft", target);
+    await press("ArrowRight", target);
+    expect(highlighted()).toEqual([]);
+    expect(sequence()).toBe("Start position");
+  }
+  await click(container.querySelector("[data-opening-games] tbody tr")!);
+  const open = container.querySelector("[data-opening-preview] [data-opening-open]")!;
+  pageKeys = [];
+  expect((await press("ArrowRight", open)).defaultPrevented).toBe(false);
+  expect(pageKeys).toEqual(["ArrowRight"]);
+  pageKeys = [];
+  await press("ArrowDown", container.querySelector("[data-opening-games] tbody tr")!);
+  expect(pageKeys).toEqual(["ArrowDown"]);
+  expect(highlighted()).toEqual([]);
+});
+
+test("Enter plays the highlighted row, not the focused one, and leaves buttons alone", async () => {
+  await render();
+  await focusBoard();
+  await press("ArrowRight");
+  expect(highlighted()).toEqual(["primary:e4"]);
+  const prepare = button("Prepare on board");
+  prepare.focus();
+  expect((await press("Enter", prepare)).defaultPrevented).toBe(false);
+  expect(highlighted()).toEqual(["primary:e4"]);
+
+  row("d4").focus();
+  await press("Enter", row("d4"));
+  expect(sequence()).toBe("1. e4");
+  expect(
+    mocks.searchPosition.mock.calls.some(([, query]) =>
+      (query as PositionSearchQuery).position?.fen.includes("3P4"),
+    ),
+  ).toBe(false);
+});
+
+test("focus stays on the card after a row click, ‹ to the start and Reset", async () => {
+  await render();
+  await click(row("e4"));
+  expect(document.activeElement).toBe(treeRoot());
+  const previous = button("Previous move");
+  previous.focus();
+  await click(previous);
+  expect(button("Previous move").disabled).toBe(true);
+  expect(document.activeElement).toBe(treeRoot());
+  await click(row("d4"));
+  const reset = button("Reset to start");
+  reset.focus();
+  await click(reset);
+  expect(sequence()).toBe("Start position");
+  expect(document.activeElement).toBe(treeRoot());
+});
+
+test("a press on the board, the moves or the line takes the keys; toolbar controls, the handle, the games and the preview keep focus", async () => {
+  await render();
+  await click(container.querySelector("[data-opening-games] tbody tr")!);
+  for (const target of [
+    container.querySelector("[data-opening-toolbar] label")!,
+    sinceInput(),
+    button("Prepare on board"),
+    container.querySelector("[data-opening-board-resize]")!,
+    container.querySelector("[data-opening-games] tbody tr")!,
+    container.querySelector("[data-opening-preview] [data-game-preview]")!,
+  ]) {
+    (document.activeElement as HTMLElement | null)?.blur();
+    await pointerDown(target);
+    expect(document.activeElement).not.toBe(treeRoot());
+  }
+  for (const target of [
+    container.querySelector("[data-opening-sequence]")!,
+    container.querySelector("[data-opening-moves] thead th")!,
+  ]) {
+    (document.activeElement as HTMLElement | null)?.blur();
+    await pointerDown(target);
+    expect(document.activeElement).toBe(treeRoot());
+  }
+
+  // Showing a highlight from a focused button hands the keys to the card.
+  const prepare = button("Prepare on board");
+  prepare.focus();
+  await press("ArrowRight", prepare);
+  expect(highlighted()).toEqual(["primary:e4"]);
+  expect(document.activeElement).toBe(treeRoot());
 });

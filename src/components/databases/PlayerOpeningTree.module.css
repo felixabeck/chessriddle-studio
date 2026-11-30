@@ -308,3 +308,12 @@
     font-family: var(--mantine-font-family);
   }
 }
+
+/* The keyboard highlight in a moves table: a drop-down option's gold fill and its stronger
+   selected ring, so it stays visible on the table's inset surface. */
+.row[data-opening-highlighted],
+.row[data-opening-highlighted]:hover {
+  color: var(--cf-foreground);
+  background: color-mix(in srgb, var(--cf-primary) 10%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--cf-primary) 50%, transparent);
+}

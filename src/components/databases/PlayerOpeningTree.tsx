@@ -12,8 +12,19 @@ import {
 import type { Color, Move } from "chessops";
 import { makeSan } from "chessops/san";
 import dayjs from "dayjs";
+import { useMergedRef } from "@mantine/hooks";
 import { ChevronLeft, RotateCcw } from "lucide-react";
-import { Fragment, type ReactNode, useMemo, useState } from "react";
+import {
+  Fragment,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { DatabaseHandle, NormalizedGame, Player, PositionStats } from "@/bindings";
 import { useFormatSan } from "@/hooks/useFormatSan";
@@ -33,11 +44,21 @@ import { databaseGameHeaders } from "@/utils/databaseGameTree";
 import { MIN_OPENING_BOARD_SIZE_REM } from "@/state/openingBoardSize";
 import { databaseHandleKey, type LocalOptions } from "@/utils/db";
 import { formatNumberedMove, numberMoves } from "@/utils/format";
+import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { formatPgnYearMonth } from "@/utils/pgnDate";
+import { isTextField } from "@/utils/textField";
 import GamePreview from "./GamePreview";
 import { sectionYearTotals, summarizeRecentGames, type RecentGamesSummary } from "./openingRecency";
 import { type OnlineGames, useOnlineGames } from "./useOnlineGames";
 import PlayerOpeningRecency from "./PlayerOpeningRecency";
+import {
+  EMPTY_OPENING_KEY_STATE,
+  OPENING_NAVIGATION_KEYS,
+  type OpeningCandidate,
+  type OpeningKeyState,
+  openingKeyAction,
+  shownOpeningHighlight,
+} from "./openingTreeKeyboard";
 import { playerOpeningLine } from "./playerOpeningLine";
 import { usePrepareOpponentOnBoard } from "./prepareOpponentOnBoard";
 import { PrepareOnBoardButton } from "./PrepareOnBoardButton";
@@ -193,6 +214,10 @@ function OpeningTree({
   const [color, setColor] = useState<Color>("white");
   const [since, setSince] = useState({ preset: "all", startDate: undefined as string | undefined });
   const [moves, setMoves] = useState<string[]>([]);
+  const [keyState, setKeyState] = useState<OpeningKeyState>(EMPTY_OPENING_KEY_STATE);
+  // The candidate rows of the last committed tables, tagged with the position they belong to.
+  const candidatesRef = useRef<CandidateState>({ fen: "", candidates: null });
+  const rootRef = useRef<HTMLDivElement>(null);
   const line = useMemo(() => playerOpeningLine(moves, color), [moves, color]);
   const formatSan = useFormatSan();
   const lineText = useMemo(
@@ -268,15 +293,74 @@ function OpeningTree({
     }),
     { fromPreview: true },
   );
-  const changeMoves = (next: string[]) => {
+  const rootRefs = useMergedRef(board.rootRef, rootRef);
+  // A move, back or reset re-renders the rows and buttons; focus on the card root survives that.
+  const focusRoot = () => rootRef.current?.focus({ preventScroll: true });
+  const changeMoves = (next: string[], nextKeyState = EMPTY_OPENING_KEY_STATE) => {
+    focusRoot();
     setSelected(null);
     setMoves(next);
+    setKeyState(nextKeyState);
   };
   const playOnBoard = (move: Move) => {
     if (position) advance(makeSan(position, move));
   };
   const advance = (san: string) => {
     if (position && parseSanOrUci(position, san)) changeMoves([...moves, san]);
+  };
+  const goBack = () => {
+    if (moves.length > 0)
+      changeMoves(moves.slice(0, -1), { highlight: null, returnMove: moves[moves.length - 1] });
+  };
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!OPENING_NAVIGATION_KEYS.has(event.key)) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (event.nativeEvent.isComposing || event.defaultPrevented) return;
+    if (isHotkeySuppressed(event.nativeEvent, event.currentTarget)) return;
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest(OUTSIDE_KEY_REGION_SELECTOR)) return;
+    if (isTextField(target) || target.closest("input, select")) return;
+    // Buttons and other controls keep their own Enter; a move row's Enter is the card's.
+    if (
+      event.key === "Enter" &&
+      target !== event.currentTarget &&
+      !target.closest(MOVE_ROW_SELECTOR)
+    )
+      return;
+    const reported = candidatesRef.current;
+    const candidates = reported.fen === line.fen ? reported.candidates : null;
+    let action = openingKeyAction(event.key, keyState, line.fen, candidates, !moves.length);
+    // Enter on a focused move row plays that row unless a highlight is shown: one Enter path.
+    const rowMove = target.closest(MOVE_ROW_SELECTOR)?.getAttribute("data-opening-move-row");
+    if (action.kind === "ignore" && event.key === "Enter" && rowMove) {
+      action = { kind: "play", san: rowMove };
+    }
+    if (action.kind === "ignore") return;
+    event.preventDefault();
+    event.stopPropagation();
+    switch (action.kind) {
+      case "back":
+        goBack();
+        break;
+      case "play":
+        advance(action.san);
+        break;
+      case "highlight":
+        focusRoot();
+        setKeyState({ ...keyState, highlight: action.highlight });
+        break;
+      case "clear":
+        setKeyState({ ...keyState, highlight: null });
+        break;
+      case "none":
+        break;
+    }
+  };
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest(OUTSIDE_KEY_REGION_SELECTOR)) return;
+    if (target.closest(POINTER_FOCUS_SELECTOR)) focusRoot();
   };
   const prepare = () => {
     // The board's explorer reads one database, so only a single source can be pinned there.
@@ -300,7 +384,17 @@ function OpeningTree({
   };
 
   return (
-    <Stack className={classes.root} gap="sm" ref={board.rootRef} data-player-opening-tree>
+    // Focused only programmatically (a press on the board or the moves, a move), never a Tab stop,
+    // and without a ring: the board and the highlighted row show where the keys go.
+    <Stack
+      className={`${classes.root} mantine-focus-never`}
+      gap="sm"
+      ref={rootRefs}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      onPointerDown={onPointerDown}
+      data-player-opening-tree
+    >
       <div className={classes.toolbar} data-opening-toolbar>
         <Text size="sm" className="wrap-anywhere">
           {colorLabel}
@@ -311,6 +405,7 @@ function OpeningTree({
           onChange={(value) => {
             setColor(value as Color);
             setSelected(null);
+            setKeyState(EMPTY_OPENING_KEY_STATE);
           }}
           data={[
             { value: "white", label: t("Fen.White") },
@@ -333,6 +428,7 @@ function OpeningTree({
                   : dayjs().subtract(Number(preset), "year").format("YYYY.MM.DD"),
             });
             setSelected(null);
+            setKeyState(EMPTY_OPENING_KEY_STATE);
           }}
           data={sinceOptions}
           {...fitSelectProps(sinceOptions)}
@@ -344,7 +440,7 @@ function OpeningTree({
           <IconAction
             label={t("Common.MoveControls.Previous")}
             disabled={!moves.length}
-            onClick={() => changeMoves(moves.slice(0, -1))}
+            onClick={goBack}
           >
             <ChevronLeft size={16} />
           </IconAction>
@@ -425,6 +521,19 @@ function OpeningTree({
                     },
             });
           }
+          // A table still loading has no rows of the shown position yet; a failed one has none.
+          const candidates: OpeningCandidate[] | null = sections.some(
+            ({ combined }) => combined.loading,
+          )
+            ? null
+            : sections.flatMap(({ key, combined }) =>
+                combined.failed
+                  ? []
+                  : combined.openings
+                      .filter((row) => row.move !== "*")
+                      .map((row) => ({ section: key, san: row.move })),
+              );
+          const highlight = shownOpeningHighlight(keyState, line.fen, candidates);
           const isSelected = (source: OpeningTreeSource, game: NormalizedGame) =>
             selected?.source.key === source.key && selected.game.id === game.id;
           const sectionRecentGames = sections.map((section) => ({
@@ -436,6 +545,7 @@ function OpeningTree({
             .filter((part): part is ReactNode => part !== null);
           return (
             <>
+              <CandidatesReport fen={line.fen} candidates={candidates} into={candidatesRef} />
               {!primary.loading && !primary.failed && primary.failures.length > 0 && (
                 <Alert
                   color="warning"
@@ -498,6 +608,7 @@ function OpeningTree({
                       recent={recent}
                       name={name}
                       color={color}
+                      highlighted={highlight?.section === section.key ? highlight.san : null}
                       onMove={advance}
                     />
                   ))}
@@ -542,6 +653,41 @@ function OpeningTree({
       </ExplorerSources>
     </Stack>
   );
+}
+
+type CandidateState = { fen: string; candidates: OpeningCandidate[] | null };
+
+/** Keys and presses inside these belong to them, not to the card's navigation. */
+const OUTSIDE_KEY_REGION_SELECTOR =
+  "[data-opening-games-section], [data-opening-preview], [data-opening-board-resize]";
+/** A press here makes the card take the arrow keys; toolbar controls keep their own focus. */
+const POINTER_FOCUS_SELECTOR =
+  "[data-opening-board], [data-opening-moves], [data-opening-sequence]";
+const MOVE_ROW_SELECTOR = "[data-opening-move-row]";
+
+/**
+ * Hands the rendered tables' candidate rows to the card's key handler, which sits outside the
+ * explorer results. Layout effect, so the next key press already sees the rows of the shown position.
+ */
+function CandidatesReport({
+  fen,
+  candidates,
+  into,
+}: {
+  fen: string;
+  candidates: OpeningCandidate[] | null;
+  into: RefObject<CandidateState>;
+}) {
+  // After every commit, so a discarded render never publishes rows that were not shown.
+  useLayoutEffect(() => {
+    into.current = { fen, candidates };
+  });
+  return null;
+}
+
+/** Scrolls a row into view when the keyboard highlight lands on it. */
+function scrollRowIntoView(row: HTMLTableRowElement | null) {
+  row?.scrollIntoView({ block: "nearest" });
 }
 
 /** Nothing found and nothing pending: the base of a section that has no search of its own. */
@@ -617,12 +763,15 @@ function MovesPanel({
   recent,
   name,
   color,
+  highlighted,
   onMove,
 }: {
   section: OpeningSection;
   recent: RecentGamesSummary;
   name: string;
   color: Color;
+  /** The SAN of this table's keyboard-highlighted row. */
+  highlighted: string | null;
   onMove: (san: string) => void;
 }) {
   // The compiler otherwise caches Date construction for the lifetime of this mount.
@@ -730,19 +879,18 @@ function MovesPanel({
                     const terminal = row.move === "*";
                     const recentCount = recent.counts.get(row.move) ?? 0;
                     const isRecentLeader = !terminal && recent.uniqueLeader === row.move;
+                    const isHighlighted = !terminal && highlighted === row.move;
                     return (
                       <tr
                         key={row.move}
+                        ref={isHighlighted ? scrollRowIntoView : undefined}
                         className={terminal ? classes.terminal : classes.row}
                         tabIndex={terminal ? undefined : 0}
+                        aria-selected={isHighlighted ? true : undefined}
+                        data-opening-move-row={terminal ? undefined : row.move}
+                        data-opening-highlighted={isHighlighted ? true : undefined}
+                        // Enter on this row is handled by the card (plays it, or the highlight).
                         onClick={terminal ? undefined : () => onMove(row.move)}
-                        onKeyDown={
-                          terminal
-                            ? undefined
-                            : (event) => {
-                                if (event.key === "Enter") onMove(row.move);
-                              }
-                        }
                       >
                         <td
                           style={{
