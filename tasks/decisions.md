@@ -17244,3 +17244,40 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The friend's report concerns the panel a board opens on. Felix was told the docked limit with the recommendation and did not ask for the cover. Reversal path: cover the Database panel's games section while `invisibleFamily` is on.
 * **Decided by:** Claude Code orchestrator, worktree db-puzzle-flow, under full auto · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":26,"effect_sha256":"05467b7f04e3e0868543a78088b28233370cfb6e88a75eddf52efd2b61547b79","input_sha256":"69a6365064a7c8e49037d690a5cf444561c8eb8e8c4a1d07067576d46e92363f","kind":"mutation-receipt","operation":"c330805aa6dbe355f810fac08f6fb4a7483f72c861cbffbf95e7cda5a4a1c514","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-57","d-20261130-58","d-20261130-59"],"target":"decisions-ledger","v":1} -->
+
+### d-20261130-48 — How do board windows copy and paste a game (feedback sheet row 11)?
+
+* **Question:** Feedback sheet row 11 (2026-11-29): "PGN einfügen/kopieren in allen Brett Fenstern." Where do copy and paste live, what does a paste into a board with a game do, what happens with several games, and which shortcut pastes?
+* **Governs:** src/components/boards/BoardControls.tsx, src/components/boards/pasteGame.ts, src/components/boards/useBoardClipboardShortcuts.ts, src/components/tabs/TabCommands.tsx, src/components/tabs/ConfirmChangesModal.tsx, src/components/databases/GamePreview.tsx, src/state/keybinds.ts
+* **Chosen:** P1: a paste into the shown analysis board replaces its game in the same tab like New analysis (unsaved-changes dialog worded for replacing; engines, layout and tab place kept); from any other board a new analysis tab opens; refused while the shown play board's game runs or starts. P2: analysis and play boards get Copy PGN and Paste PGN or FEN in the board's ⋯ menu and as shortcuts; game previews (database, Library, opponents) get Copy PGN in their right-click menu; puzzles, including the ChessRiddle trainer, get nothing. P3: of several games on the clipboard the first opens, and a notice names the count and points to Import. P4: paste is Ctrl/Cmd+V on the focused board (text fields keep their paste), copy stays Ctrl/Cmd+K and now confirms "PGN copied"; both are reassignable.
+* **Rejected:** Always a new tab (tabs pile up); a new tab only when the board has moves; refusing several games; Ctrl/Cmd+Shift+V (avoids the macOS Edit-menu conflict but is less natural); Ctrl/Cmd+C for copy (clashes with copying selected text and the macOS Edit menu).
+* **Reason:** The recommendations reviewed by agy plan lenses (plan tasks/plans/2026-11-30-board-pgn-copy-paste.md, five rounds, all lenses approved). Reversal: P1 by delivering every paste to a fresh tab in TabCommands.pasteGame; P4 by changing the PASTE_GAME default.
+* **Decided by:** Felix Beck, 2026-11-30: "Build everything as you recommend. Full auto on a separate worktree." · **Superseded-by:** -
+
+### d-20261130-49 — Where is the clipboard read and classified for a paste?
+
+* **Question:** Should the renderer read the clipboard (navigator.clipboard.readText or a paste event) or the native side, and what may cross IPC?
+* **Governs:** src-tauri/src/clipboard_game.rs, src-tauri/src/infra/clipboard.rs, src-tauri/src/coach/scoresheet_photo.rs
+* **Chosen:** A native command `read_clipboard_game` reads the text with arboard through the blocking gateway and classifies it there; only a legal FEN or the tokens of a game whose first mainline move is legal (or a move-less game with a legal `[FEN]`) and that contains no unread text cross IPC, with the game count. Every other outcome is a closed variant (empty, tooLarge, unavailable, notChess). Clipboard text is never logged. The arboard open and its error classes move to `infra/clipboard.rs`; the scoresheet photo read uses it and keeps its CoachError mapping.
+* **Rejected:** `navigator.clipboard.readText` (a "Paste" callout on every read in macOS WKWebView, a permission prompt in WebView2); a DOM paste event as the only path (no event for a menu item); returning raw text and classifying in the renderer (a password on the clipboard would reach the renderer).
+* **Reason:** One read for menu and shortcut on every platform, the d-20261125-40 precedent for native clipboard reads, and no generic clipboard-text primitive in the renderer. Reversal: return the raw text and classify in pasteGame.ts.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-board-pgn-copy-paste (agent decision inside Felix's frame, not his words) · **Superseded-by:** -
+
+### d-20261130-50 — How does a pasted game replace a board without risking the board's engines?
+
+* **Question:** The replacement runs the New analysis teardown (engines, game abort) asynchronously before the workspace commit. How is the pasted tree stored so that a refusal costs nothing?
+* **Governs:** src/utils/tabs.ts (stageTab, commitStagedTab, rollbackStagedTab, stageAndCommitTab), src/components/tabs/TabCommands.tsx (retireTab, replaceWithNewAnalysis)
+* **Chosen:** `stageAndCommitTab` is split into an exported stage (writes the tree under a fresh id without admitting it) and a commit-or-roll-back step; createTab and replaceNewTab keep their behaviour through the recomposed function. retireTab stages a pasted tree first (a quota or size refusal tears nothing down), then tears down as today, then commits; a throwing teardown rolls the staged tree back, a refused commit removes it, and a thrown commit leaves it (it may already be admitted). The tree is also checked against the storage limits before any dialog.
+* **Rejected:** Seeding inside the synchronous commit after teardown (a refusal would leave the old board without engines); a second replacement function beside replaceWithNewAnalysis.
+* **Reason:** One replacement path shared with New analysis, and a failed paste never costs the player their engines. Reversal: seed in replaceWithNewAnalysis after teardown.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-board-pgn-copy-paste (agent decision inside Felix's frame, not his words) · **Superseded-by:** -
+
+### d-20261130-51 — How does only the visible game preview answer Ctrl/Cmd+K?
+
+* **Question:** The database view keeps its Games and Players panels mounted, each with a game preview. Which preview copies on Ctrl/Cmd+K?
+* **Governs:** src/components/databases/GamePreview.tsx, src/components/boards/useBoardClipboardShortcuts.ts (useCopyPgnShortcut)
+* **Chosen:** The preview's shortcut asks at key time whether its board has a layout box (`getClientRects().length > 0`); a preview in a hidden panel has none and stays silent. The notation no longer binds Ctrl/Cmd+K, so puzzle surfaces bind nothing and a board copies once.
+* **Rejected:** Passing the panels' `isActive` flags down GameTable → GameCard and PlayerTable → PlayerCard → PersonalCard → PlayerOpeningTree (the plan's first answer to review R3-1): six components carry a prop for one shortcut, and a future preview host would have to remember it.
+* **Reason:** Visibility is the property that matters and the DOM already knows it. Reversal: thread an `active` prop to GamePreview.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-board-pgn-copy-paste (agent decision inside Felix's frame, not his words) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":35,"effect_sha256":"3e4da6607f01ca697f5025f76be2a2e01fc733389935f2f2bdcc60a799968271","input_sha256":"9b3a3b646e2c4cb5c980c433125944e53e0689130fe7d7531584785ea780e3d1","kind":"mutation-receipt","operation":"206347700522e9e71e8fd9230beaa4064833dbc78b751f3c5f899f4ca16e1b50","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-48","d-20261130-49","d-20261130-50","d-20261130-51"],"target":"decisions-ledger","v":1} -->
