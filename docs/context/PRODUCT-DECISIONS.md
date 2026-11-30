@@ -1102,6 +1102,7 @@ finding ids and date.
 - **Ruled out:** Virtual folders kept only in Studio; a one-time automatic move of existing downloads at first start (it could not tell an account database from a user file of the same name, would change sync locators and, on Linux and macOS, move linked collection files); deleting a folder with databases in it; folder paths in drop-downs outside the Library.
 - **Felix's reason (verbatim):** feedback sheet row 13 (29.11.2026, Wunsch, a user's words): "Ich hätte gerne eine Ordnerstruktur für die Bibliothek, um zB alle Onlinepartien-Datenbanken zu gruppieren und die Übersichtlichkeit zu verbessern." Felix, 2026-11-30: "What do you think about this? Is it worth building?"; on the plan: "For the plan, go with your recommendations above for the two questions and see if anti-gravity agrees with them."; after the agy-reviewed plan: "I agree with your decisions. Do you want to build it here in this terminal or with a handover prompt in a new terminal? You should build this inline and then at the end use grog lenses for the review."
 - **Agent decisions inside that frame (not Felix's wording):** the recommendations Felix accepted (real folders, downloads filing themselves, no automatic move) and `d-20261130-82` to `d-20261130-92` in `tasks/decisions.md`; plan `tasks/plans/2026-11-30-database-folders.md`.
+- **Date:** 2026-11-30.
 
 ## 2026-11-30 — Coach platform step 5a — importing notes into the notebook
 
