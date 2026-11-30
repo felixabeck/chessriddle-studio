@@ -131,6 +131,8 @@ async function unmount() {
 async function emit(...events: PgnFileDrag[]) {
   await act(async () => {
     for (const payload of events) listener({ payload });
+    // A drop first loads the routing module, so wait for that import.
+    await vi.dynamicImportSettled();
   });
 }
 

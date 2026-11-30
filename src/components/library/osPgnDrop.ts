@@ -1,79 +1,20 @@
-import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
-import type { TFunction } from "i18next";
-import { type createStore, useSetAtom, useStore } from "jotai";
+import { useSetAtom, useStore } from "jotai";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type ScopedMutator, useSWRConfig } from "swr";
-import type { FileWorkspaceDescriptor, PgnFileDrag, PgnFileDragPosition } from "@/bindings";
-import { addGamesToDatabase } from "@/components/databases/databaseMutation";
-import { notifyListenerError, notifyUnlessCancelled } from "@/components/files/notifyError";
-import { publishDatabaseList } from "@/hooks/useDatabaseList";
+import { useSWRConfig } from "swr";
+import type { PgnFileDrag, PgnFileDragPosition } from "@/bindings";
+import { notifyListenerError } from "@/components/files/notifyError";
 import { tauriSubscriptions } from "@/platform/tauri";
 import { useTauriListener } from "@/platform/useTauriListener";
-import {
-    databaseConversionRefreshFailedAtom,
-    databaseConversionStateAtom,
-    tabsAtom,
-} from "@/state/atoms";
-import { pgnFileMetadata, pgnFileName } from "@/utils/files";
-import { formatSkippedAndFailed } from "@/utils/format";
-import { openFile } from "@/utils/openFile";
-import type { SetTabs } from "@/utils/tabs";
+import { tabsAtom } from "@/state/atoms";
+import { createLazyModuleLoader } from "@/utils/lazyModule";
 import { type DatabaseDropHit, databaseRowAt, setDropHighlight } from "./dropTargets";
+import type { OsPgnDropContext } from "./osPgnDropRouting";
 
-/** What the router acts through. It is passed per event, so a drop uses the current language. */
-type OsPgnDropContext = {
-    t: TFunction;
-    store: ReturnType<typeof createStore>;
-    mutate: ScopedMutator;
-    setTabs: SetTabs;
-    showBoard: () => void | Promise<unknown>;
-};
-
-type PgnDrop = Extract<PgnFileDrag, { kind: "drop" }>;
-
-/** Opens one board tab per file; a file that fails does not stop the others. */
-async function openAsTabs(files: FileWorkspaceDescriptor[], context: OsPgnDropContext) {
-    let opened = false;
-    for (const descriptor of files) {
-        try {
-            const file = await pgnFileMetadata(descriptor);
-            if ((await openFile(file, context.setTabs)) !== null) opened = true;
-        } catch (cause) {
-            notifyUnlessCancelled(
-                context.t("Library.DragDrop.OpenFailed", {
-                    defaultValue: "Opening {{file}} failed",
-                    file: descriptor.displayName,
-                }),
-                cause,
-            );
-        }
-    }
-    if (opened) await context.showBoard();
-}
-
-/** Adds all files of a drop in one import, which has its own progress row and Cancel. */
-function importIntoDatabase(
-    [first, ...further]: FileWorkspaceDescriptor[],
-    target: DatabaseDropHit,
-    context: OsPgnDropContext,
-) {
-    const { t, store, mutate } = context;
-    return addGamesToDatabase({
-        database: { file: target.database, title: target.title },
-        pgnSource: async () => ({
-            handle: first.handle,
-            furtherHandles: further.map((file) => file.handle),
-            name: pgnFileName(first),
-        }),
-        // The user may have left the Library, or never opened it.
-        refresh: () => publishDatabaseList(mutate),
-        setConversionState: (update) => store.set(databaseConversionStateAtom, update),
-        setRefreshFailed: (failed) => store.set(databaseConversionRefreshFailedAtom, failed),
-        errorTitle: t("Common.Error"),
-    });
-}
+// What a drop does is rarely needed, so it is not part of the entry chunk: it loads with the first
+// drop. A failed load is forgotten, so the next drop tries again.
+const loadRouting = createLazyModuleLoader(() => import("./osPgnDropRouting"));
 
 /**
  * Routes the operating system's PGN drags. A drag highlights the database row under it that can
@@ -102,33 +43,9 @@ function createOsPgnDropRouter() {
         setDropHighlight(null);
     }
 
-    /** Sends the granted files of a drop to what it was released on. */
-    function route(drop: PgnDrop, target: DatabaseDropHit | null, context: OsPgnDropContext) {
-        const { t } = context;
-        const counts = formatSkippedAndFailed(drop, {
-            skipped: (count) => t("Library.DragDrop.FilesSkipped", { count }),
-            failed: (count) => t("Library.DragDrop.FilesUnreadable", { count }),
-        });
-        if (counts) notifications.show({ color: "warning", message: counts });
-        if (drop.files.length === 0) return;
-        if (!target) {
-            boardDrops = boardDrops
-                .then(() => openAsTabs(drop.files, context))
-                .catch((cause: unknown) => notifyUnlessCancelled(t("Common.Error"), cause));
-            return boardDrops;
-        }
-        if (!target.eligible) {
-            notifications.show({
-                color: "danger",
-                message: t("Library.DragDrop.DatabaseUnavailable", {
-                    defaultValue: "{{database}} cannot take games right now.",
-                    database: target.title,
-                }),
-            });
-            return;
-        }
-        // Not queued: an import may run for minutes and holds back no other drop.
-        return importIntoDatabase(drop.files, target, context);
+    function openInTurn(open: () => Promise<void>, onError: (cause: unknown) => void) {
+        boardDrops = boardDrops.then(open).catch(onError);
+        return boardDrops;
     }
 
     return {
@@ -167,7 +84,10 @@ function createOsPgnDropRouter() {
                         stored !== undefined
                             ? stored
                             : databaseRowAt(event.position.x, event.position.y);
-                    return route(event, target, context);
+                    // Drops waiting for the load go on in the order they arrived.
+                    return loadRouting().then(({ routeDrop }) =>
+                        routeDrop(event, target, context, openInTurn),
+                    );
                 }
             }
         },

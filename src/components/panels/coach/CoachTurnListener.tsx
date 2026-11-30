@@ -1,5 +1,6 @@
 import { tauriSubscriptions } from "@/platform/tauri";
-import { createLazyModuleLoader, useLazyTurnListener } from "./useLazyTurnListener";
+import { createLazyModuleLoader } from "@/utils/lazyModule";
+import { useLazyTurnListener } from "./useLazyTurnListener";
 
 const loadCoachTurns = createLazyModuleLoader(() => import("@/state/coachTurns"));
 
