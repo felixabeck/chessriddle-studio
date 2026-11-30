@@ -31228,7 +31228,7 @@ Duplicate of f-20261130-09, filed for the same CI run 46471558060 by the databas
 
 ### e2e flake: analysis-search-limit-help rendered 31 px taller once in CI
 
-* **ID:** f-20261130-10 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261130-10 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 46483593324
 * **Defect:** `e2e (1/3)` of Test run 46483593324 on afb38a3aa failed `e2e/engine-hotkeys.spec.ts` "analysis engine settings explain the search limit": the panel screenshot was 668×239 px instead of 668×208 (1252 pixels differ). afb38a3aa changes only `tasks/findings.md`; the identical renderer passed the same test in runs 46481870672 (974acbc97), 46477184865 and 46476524238, and the test passed 20 of 20 times in the local e2e container (`--repeat-each=20`). The test takes the panel screenshot right after clicking Settings and waiting for the help line, so a later layout change (a wrapped line or a late element in the settings block) can still land in the capture. The cause is not established; the failed image sits in the run's 1.8 GB `frontend-browser-audit-1` artifact.
@@ -31239,6 +31239,9 @@ Duplicate of f-20261130-09, filed for the same CI run 46471558060 by the databas
 * **CI run:** 46519571282
 * **Repair owner:** 91211abe-adf5-4d78-aa58-7fc221e0d912 on tuxedo-atlas, 2026-11-30T23:30:27+01:00
 <!-- ledger-meta {"command":"annotate","effect_lines":3,"effect_sha256":"06b713b9c3d847cc82c23da466747e7f620362b64d3b0aa07fb8b60862226cfe","input_sha256":"837cd776ee914e18f800ca366138ad891e1a3ac19b3b8a73794c132d8dd6df07","kind":"mutation-receipt","operation":"55417e48744632fd4129dacce20530a6ba7d5c14d7b7282719e585893e0c45f0","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-10"],"target":"f-20261130-10","v":1} -->
+
+* **Closed (2026-11-30, 38b7bfb47):** cause found. `setup()` enables the engine and never emits a best-moves payload. After `ENGINE_LINES_LOADING_DELAY_MS` (1000 ms), `useEngineWaitExpired` sets `loading`, and `BestMoves.tsx` adds the "Loading..." header badge and one 26 px Skeleton row (31 px with cell padding). The screenshot ran before the delay locally and after it on a loaded runner, which is exactly the 208 → 239 px difference in both CI failures. The test now waits for the single `.mantine-Skeleton-root` (the settled state) before the screenshot, and the snapshot was re-recorded in the e2e container (668×239, the badge and placeholder row visible, inspected). Proof: the whole spec 5× in the container, 35/35 passed. Lenses review-correctness, review-root-cause and review-tests APPROVED. Rejected: freezing timers with `page.clock` (it changes every other timer in the page and the product's own wait), and sending a payload (the help text, not engine lines, is what this snapshot pins).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"8e71350ea84397350cf0c905ac8f59274c7c9f945a9b38fc984ec7888bc7b0cc","header_sha256":"52adf82e132baf070f5b94a538da1a34c26587d6fc3daa48431d6207ba078e3d","header_status":"handled","input_sha256":"b4c8fe3597b9c2aba9824c5bb4b4c2c00bb3896fcda1dd91a7408e7dce2e54cc","kind":"mutation-receipt","operation":"19a89312953bf9d67b19002874c718b85ed53f58a82b84e729dac6bfcfdc5f3f","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-10"],"target":"f-20261130-10","v":1} -->
 
 ---
 
