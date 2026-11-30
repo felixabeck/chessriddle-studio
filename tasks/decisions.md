@@ -17291,3 +17291,40 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the approved feature: about 9 KB the new strings in the 16 lazily loaded catalogues and the copy and paste passages in 15 lazily loaded topic chunks, the rest the paste facade, the shortcut hook and the board menu entries; Entry grows by en-US's share of the strings and the board controls. No library was added. Reversal path: tighten the total against a future smaller production measurement.
 * **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-board-pgn-copy-paste, full auto on Felix's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"ba03fc243f36fed7ea85cf7893bd0aacf0366534b061e322a460518e157016ea","input_sha256":"46e2449d475b70edbe44e246ce64143a572470cd00567a193730124c91a17268","kind":"mutation-receipt","operation":"35e1ad0742f20ab9b07436c0150232609cd56c6200b22e20897f78471edf032b","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-61"],"target":"decisions-ledger","v":1} -->
+
+### d-20261130-52 — How does a Library row drag work on every platform?
+
+* **Question:** Library drag and drop (feedback sheet row 12, plan `tasks/plans/2026-11-30-library-drag-drop.md`) needs one drag for folder, file and game rows. Tauri's native file drop is on (`dragDropEnabled` default), which blocks HTML5 drag and drop in the page on Windows, and the tree's existing file-to-folder move uses HTML5 drag.
+* **Governs:** `src/components/files/DirectoryTree.tsx`, `src/components/files/rowDragPreview.ts`, `src/components/panels/info/lineDragController.ts`, `src/components/panels/info/GameSelector.tsx`
+* **Chosen:** One pointer-event drag core extracted from `lineDragController`, used by the line list and the Library tree; the HTML5 row drag and its preview wrapper are deleted.
+* **Rejected:** Keeping HTML5 drag in the tree (broken on Windows, doubled drag image on WebKitGTK, `d-20261109-34`); a second pointer controller beside `lineDragController`; turning native file drop off (needed by the ChessBase, photo and PGN drops).
+* **Reason:** Consistent with `d-20261125-53` and `d-20261109-34`. Reversal path: if native file drop is ever turned off, HTML5 drag could return behind the same payload and target registry.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-library-drag-drop, full auto on Felix's order · **Superseded-by:** -
+
+### d-20261130-53 — In which unit does the operating-system PGN drop report its position?
+
+* **Question:** The renderer must find the database row under a dropped file. Tauri's `DragDropEvent` position is typed `PhysicalPosition`, but the pinned `wry` 0.54.2 fills it with GTK widget coordinates on Linux and Cocoa points on macOS (logical) and with `ScreenToClient` pixels on Windows (physical).
+* **Governs:** `src-tauri/src/pgn_drop.rs`
+* **Chosen:** The native side converts to CSS pixels: divide by the window scale factor on Windows only, keep the value on Linux and macOS; an erroring or invalid scale factor counts as 1.0. The renderer hit-tests with `elementFromPoint` against a target registry.
+* **Rejected:** Dividing on every platform (halves positions on HiDPI Linux and Retina macOS); converting in the renderer with `devicePixelRatio` (the platform split would leak into the renderer).
+* **Reason:** Verified in `wry-0.54.2/src/{webkitgtk,wkwebview,webview2}/drag_drop.rs`. Reversal path: if a Tauri/wry upgrade normalises the unit, drop the Windows branch of the helper.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-library-drag-drop, full auto on Felix's order · **Superseded-by:** -
+
+### d-20261130-54 — How do dropped PGN files reach the renderer?
+
+* **Question:** A dropped path must become a renderer handle without sending the path to the renderer.
+* **Governs:** `src-tauri/src/pgn_drop.rs`, `src-tauri/src/workspace_commands.rs`
+* **Chosen:** At drop time the native side grants each `.pgn` path through `issue_pgn_workspace_blocking` (the File → Open grant) on the accepted blocking route, at most 20 per drop, and sends the descriptors with skipped and failed counts in the `PgnFileDrag` drop event to the main window. No claim slot, no drop id.
+* **Rejected:** A claim slot as for scoresheet photos (the descriptors are the same persistent handles File → Open returns); granting on the GUI event loop; no bound.
+* **Reason:** A drop is a deliberate user gesture equivalent to choosing the file in the picker. Reversal path: switch to a claim slot if dropped grants should become short-lived.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-library-drag-drop, full auto on Felix's order · **Superseded-by:** -
+
+### d-20261130-55 — Which Library rows can be dropped on a database, and how is a single game copied?
+
+* **Question:** Dragging into databases needs a rule for linked collection source files, section headings and moveless games.
+* **Governs:** `src/components/library/`, `src/components/files/FileCard.tsx`, `src/components/panels/info/GameSelector.tsx`, `src/components/databases/databaseMutation.ts`
+* **Chosen:** A PGN file is copied through the existing Add games flow with its handle; a linked collection source file is not a database payload (the native import refuses it), its single games are. Section headings never target a database. A single game is read with `readGame`, refused when stamp/revision changed, missing or omitted, parsed, refused with a clear message when its main line has no moves, and otherwise inserted with `insertDbGame`; copies run one at a time.
+* **Rejected:** Changing `insert_db_game` or its error mapping to accept or mark moveless games; copying a section's first game.
+* **Reason:** Smallest change that keeps every existing import contract. Reversal path: accept moveless single games natively if users ask.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-library-drag-drop, full auto on Felix's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":35,"effect_sha256":"8f7183e96ecdd947d2637c4c6843b3aa247201288396252bf156844f39deefcb","input_sha256":"e1214f4e005266c69857af878e88aeb4b063074fe8fee83c1565a880ff231aea","kind":"mutation-receipt","operation":"bb4a0dc3bdf9abcb13888539321144ed99ec1c09db050ffdcc5df7236e95e67d","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-52","d-20261130-53","d-20261130-54","d-20261130-55"],"target":"decisions-ledger","v":1} -->
