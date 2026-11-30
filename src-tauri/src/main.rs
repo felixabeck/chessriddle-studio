@@ -84,9 +84,10 @@ use crate::chesscom::{download_chess_com_games, get_public_chess_com_json};
 use crate::db::{
     cancel_conversion, clear_games, convert_pgn, create_database_folder, create_indexes,
     delete_database, delete_database_folder, delete_db_game, delete_empty_games, delete_indexes,
-    export_to_pgn, get_player, get_player_tournaments, get_players_game_info, get_tournaments,
-    move_database_entry, preload_reference_db, prepare_conversion, release_conversion,
-    rename_database_folder, search_position, search_positions_stats, MmapSearchIndex,
+    export_to_pgn, fill_player_elos, get_player, get_player_missing_elo_games,
+    get_player_tournaments, get_players_game_info, get_tournaments, move_database_entry,
+    preload_reference_db, prepare_conversion, release_conversion, rename_database_folder,
+    search_position, search_positions_stats, MmapSearchIndex,
 };
 use crate::error::Error;
 use crate::game::{
@@ -1963,6 +1964,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             release_download,
             get_tournaments,
             get_player_tournaments,
+            get_player_missing_elo_games,
+            fill_player_elos,
             get_db_info::<tauri::Wry>,
             get_games,
             get_db_game,
@@ -4212,6 +4215,8 @@ mod blocking_offload_scans {
         "\n",
         include_str!("db/player_tournaments.rs"),
         "\n",
+        include_str!("db/player_elo_fill.rs"),
+        "\n",
         include_str!("db/deletion.rs"),
         "\n",
         include_str!("db/export.rs"),
@@ -5542,6 +5547,8 @@ mod blocking_offload_scans {
             "get_players",
             "get_tournaments",
             "get_player_tournaments",
+            "get_player_missing_elo_games",
+            "fill_player_elos",
             "get_players_game_info",
             "delete_database",
             "delete_duplicated_games",

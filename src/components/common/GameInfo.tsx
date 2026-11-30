@@ -22,7 +22,12 @@ import { useTranslation } from "react-i18next";
 import { createStore, useStore } from "zustand";
 import type { Outcome } from "@/bindings";
 import type { Color } from "chessops";
-import { formatTimeControl, parseTimeControl, resolveTimeControl } from "@/utils/clock";
+import {
+  formatTimeControl,
+  parseTimeControl,
+  resolveTimeControl,
+  resolveTimeControlTag,
+} from "@/utils/clock";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
 import { lineTitleOf } from "@/utils/lineTitle";
 import { externalLinkProps } from "./ExternalLink";
@@ -32,6 +37,8 @@ import {
   type GameHeaders,
 } from "@/utils/treeReducer";
 import { FidePlayerDialogs } from "./FidePlayerDialogs";
+import { fideRatingSystem } from "@/components/home/ratingSystems/fide";
+import { RatingSuggestion } from "@/components/home/ratingSystems/RatingSuggestion";
 import classes from "./GameInfo.module.css";
 import { InlineInput } from "./InlineInput";
 import { TreeStateContext } from "./TreeStateContext";
@@ -120,6 +127,12 @@ function GameInfo({
         ? undefined
         : Number.parseInt(val);
 
+  // The game facts an official rating is picked by: its date and that side's time control, as the
+  // clocks resolve it.
+  const ratingGame = (side: "white" | "black") => ({
+    date: headers.date,
+    timeControl: resolveTimeControlTag(headers, side),
+  });
   const event = headers.event === "?" ? "" : headers.event;
   const site = headers.site === "?" ? "" : headers.site;
   const round = headers.round === "?" ? "" : (headers.round ?? "");
@@ -356,6 +369,15 @@ function GameInfo({
             }
             disabled={disabled}
           />
+          <RatingSuggestion
+            system={fideRatingSystem}
+            playerName={disabled ? "" : headers.white}
+            colorLabel={t("Fen.White")}
+            game={ratingGame("white")}
+            currentElo={headers.white_elo}
+            onUse={(rating) => setHeaders({ ...headers, white_elo: rating })}
+            className={classes.whiteSuggestion}
+          />
           <Box className={classes.result}>
             <label className={classes.visuallyHidden} htmlFor={resultId}>
               {t("GameInfo.Result")}
@@ -386,6 +408,15 @@ function GameInfo({
               setHeaders({ ...headers, black_elo: parseEloInput(n.currentTarget.value) })
             }
             disabled={disabled}
+          />
+          <RatingSuggestion
+            system={fideRatingSystem}
+            playerName={disabled ? "" : headers.black}
+            colorLabel={t("Fen.Black")}
+            game={ratingGame("black")}
+            currentElo={headers.black_elo}
+            onUse={(rating) => setHeaders({ ...headers, black_elo: rating })}
+            className={classes.blackSuggestion}
           />
           <TimeControlField
             documentId={documentId}

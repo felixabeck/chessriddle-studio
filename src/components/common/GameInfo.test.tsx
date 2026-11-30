@@ -32,6 +32,26 @@ const fideInfo = vi.hoisted(() =>
   vi.fn((_props: { opened: boolean; setOpened: (opened: boolean) => void; name: string }) => null),
 );
 vi.mock("./FideInfo", () => ({ default: fideInfo }));
+// The suggestion itself is tested in its own file; here it records what Game info passes and
+// offers a button that calls back with a fixed rating.
+const suggestion = vi.hoisted(() =>
+  vi.fn(
+    (props: {
+      playerName: string;
+      colorLabel: string;
+      currentElo: number | null | undefined;
+      game: { date: string | null | undefined; timeControl: string | null | undefined };
+      onUse: (rating: number) => void;
+    }) => (
+      <button type="button" data-suggest-for={props.colorLabel} onClick={() => props.onUse(1987)}>
+        suggest
+      </button>
+    ),
+  ),
+);
+vi.mock("@/components/home/ratingSystems/RatingSuggestion", () => ({
+  RatingSuggestion: suggestion,
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -1168,3 +1188,80 @@ test.each(supportedLocales)(
     expect(rangeErr).not.toMatch(/\{\{|\}\}/);
   },
 );
+
+test("each side's rating suggestion gets that side's player, Elo and the game facts, and Use writes that side only", async () => {
+  suggestion.mockClear();
+  store.getState().setHeaders({
+    ...store.getState().headers,
+    white: "Beck, Felix",
+    black: "Carlsen, Magnus",
+    white_elo: undefined,
+    black_elo: 2830,
+    date: "2026.03.14",
+    time_control: "5400+30",
+  });
+  await act(async () => root.render(<Editor />));
+  const byColor = (color: string) =>
+    suggestion.mock.calls.findLast(([props]) => props.colorLabel === color)![0];
+  expect(byColor("Fen.White")).toMatchObject({
+    playerName: "Beck, Felix",
+    currentElo: undefined,
+    game: { date: "2026.03.14", timeControl: "5400+30" },
+  });
+  expect(byColor("Fen.Black")).toMatchObject({ playerName: "Carlsen, Magnus", currentElo: 2830 });
+
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-suggest-for="Fen.White"]')!.click(),
+  );
+  expect(store.getState().headers.white_elo).toBe(1987);
+  expect(store.getState().headers.black_elo).toBe(2830);
+});
+
+test("a read-only Game info asks for no rating suggestion", async () => {
+  suggestion.mockClear();
+  await act(async () =>
+    root.render(
+      <MantineProvider env="test">
+        <GameInfo headers={{ ...defaultTree().headers, white: "Beck, Felix", black: "B" }} />
+      </MantineProvider>,
+    ),
+  );
+  const names = suggestion.mock.calls.map(([props]) => props.playerName);
+  expect(names.length).toBeGreaterThan(0);
+  expect(names.every((name) => name === "")).toBe(true);
+});
+
+test("each side's suggestion uses that side's own time control when it reads, else the shared one", async () => {
+  suggestion.mockClear();
+  store.getState().setHeaders({
+    ...store.getState().headers,
+    white: "Beck, Felix",
+    black: "Carlsen, Magnus",
+    date: "2026.03.14",
+    time_control: "5400+30",
+    white_time_control: "180+2",
+    black_time_control: "not a control",
+  });
+  await act(async () => root.render(<Editor />));
+  const byColor = (color: string) =>
+    suggestion.mock.calls.findLast(([props]) => props.colorLabel === color)![0];
+  expect(byColor("Fen.White").game.timeControl).toBe("180+2");
+  expect(byColor("Fen.Black").game.timeControl).toBe("5400+30");
+});
+
+test("a valid black time control is used for Black's suggestion", async () => {
+  suggestion.mockClear();
+  store.getState().setHeaders({
+    ...store.getState().headers,
+    white: "A",
+    black: "B",
+    time_control: "5400+30",
+    white_time_control: undefined,
+    black_time_control: "600+5",
+  });
+  await act(async () => root.render(<Editor />));
+  const byColor = (color: string) =>
+    suggestion.mock.calls.findLast(([props]) => props.colorLabel === color)![0];
+  expect(byColor("Fen.White").game.timeControl).toBe("5400+30");
+  expect(byColor("Fen.Black").game.timeControl).toBe("600+5");
+});

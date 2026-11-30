@@ -134,17 +134,27 @@ export function parseTimeControl(timeControl: string): TimeControl | null {
     return timeControlFields.length > 0 ? timeControlFields : null;
 }
 
+type TimeControlHeaders = Pick<
+    GameHeaders,
+    "time_control" | "white_time_control" | "black_time_control"
+>;
+
+/** The time control tag that applies to one side: its own tag if it parses, else the shared tag. */
+export function resolveTimeControlTag(
+    headers: TimeControlHeaders,
+    side: "white" | "black",
+): string | null | undefined {
+    const sideTag = side === "white" ? headers.white_time_control : headers.black_time_control;
+    return sideTag && parseTimeControl(sideTag) ? sideTag : headers.time_control;
+}
+
 /** Resolves the parsed time control for one side: side-specific tag if valid, else shared tag. */
 export function resolveTimeControl(
-    headers: Pick<GameHeaders, "time_control" | "white_time_control" | "black_time_control">,
+    headers: TimeControlHeaders,
     side: "white" | "black",
 ): TimeControl | null {
-    const sideTag = side === "white" ? headers.white_time_control : headers.black_time_control;
-    if (sideTag) {
-        const parsedSide = parseTimeControl(sideTag);
-        if (parsedSide) return parsedSide;
-    }
-    return headers.time_control ? parseTimeControl(headers.time_control) : null;
+    const tag = resolveTimeControlTag(headers, side);
+    return tag ? parseTimeControl(tag) : null;
 }
 
 /** True when any node in the tree (main line or variation) carries a clock value. */

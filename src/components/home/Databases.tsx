@@ -218,6 +218,26 @@ function Databases() {
     () => ownTournamentsView(ownTournamentSources, loadErrorTitle),
     [ownTournamentSources, loadErrorTitle],
   );
+  // The own sources hold the player ids of every own name, so official ratings are filled into
+  // them only while those names belong to one player.
+  const singlePlayer = players.length === 1;
+  const ratingFillSources = useMemo(
+    () =>
+      singlePlayer
+        ? (ownTournamentSources.data?.sources ?? []).flatMap((source) =>
+            source.writable === true && source.databaseTitle !== undefined
+              ? [
+                  {
+                    file: source.file,
+                    playerIds: source.playerIds,
+                    databaseTitle: source.databaseTitle,
+                  },
+                ]
+              : [],
+          )
+        : [],
+    [singlePlayer, ownTournamentSources.data],
+  );
 
   const [selectedKey, setSelectedKey] = useState("");
   const player = players.find(({ key }) => key === selectedKey) ?? players[0];
@@ -466,6 +486,7 @@ function Databases() {
               }}
               openingSources={openingSources(personalInfo.entries)}
               ownTournaments={ownTournaments}
+              ratingFillSources={ratingFillSources}
               notice={
                 personalInfo.failed.length > 0 ? (
                   <StatisticsNotice failed={personalInfo.failed} incomplete />

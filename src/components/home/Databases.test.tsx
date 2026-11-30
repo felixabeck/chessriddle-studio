@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   personalCardNotice: vi.fn(),
   personalCardSources: vi.fn(),
   personalCardOwnTournaments: vi.fn(),
+  personalCardFillSources: vi.fn(),
   ownSources: vi.fn(),
   setPlayerKey: undefined as ((playerKey: string) => void) | undefined,
   select: undefined as
@@ -72,6 +73,7 @@ vi.mock("./PersonalCard", () => ({
     notice,
     openingSources,
     ownTournaments,
+    ratingFillSources,
   }: {
     name: string;
     setPlayerKey?: (playerKey: string) => void;
@@ -79,7 +81,9 @@ vi.mock("./PersonalCard", () => ({
     notice?: React.ReactNode;
     openingSources?: unknown;
     ownTournaments?: unknown;
+    ratingFillSources?: unknown;
   }) => {
+    mocks.personalCardFillSources(ratingFillSources);
     mocks.personalCardSources(openingSources);
     mocks.personalCardOwnTournaments(ownTournaments);
     mocks.personalCardInfo(info);
@@ -1975,4 +1979,46 @@ test("aborting Bob at 80% by switching to a cached player clears Bob's progress 
   expect(container.querySelector("[data-testid='progress']")?.textContent).toBe("0");
   // Bob's superseded run left a cancellation in SWR; it is not a load failure.
   expect(container.textContent).not.toContain("Home.Databases.Failed.Title");
+});
+
+test("the rating fill gets the own writable sources only while the user has one player", async () => {
+  exactOwnerScenario();
+  const writable = {
+    file: database("db-1").file,
+    playerIds: [7],
+    databaseTitle: "Mine",
+    writable: true,
+  };
+  const collection = {
+    file: database("db-2").file,
+    playerIds: [8],
+    databaseTitle: "Linked",
+    writable: false,
+  };
+  mocks.ownSources.mockReturnValue({
+    data: { sources: [writable, collection], failed: [] },
+    error: undefined,
+  });
+  getDefaultStore().set(sessionsAtom, [session]);
+  await renderDatabases();
+  await vi.waitFor(() => expect(mocks.personalCardFillSources).toHaveBeenCalled());
+  expect(mocks.personalCardFillSources.mock.lastCall![0]).toEqual([
+    { file: writable.file, playerIds: [7], databaseTitle: "Mine" },
+  ]);
+
+  // Two players: the own sources mix both players' names, so nothing is offered.
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  mocks.personalCardFillSources.mockClear();
+  getDefaultStore().set(sessionsAtom, [
+    session,
+    {
+      alias: "Anna",
+      updatedAt: 2,
+      lichess: { username: "Anna", account: { id: "anna", username: "Anna" } },
+    },
+  ]);
+  await renderDatabases();
+  await vi.waitFor(() => expect(mocks.personalCardFillSources).toHaveBeenCalled());
+  expect(mocks.personalCardFillSources.mock.lastCall![0]).toEqual([]);
 });

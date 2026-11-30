@@ -33,6 +33,11 @@ type MockCommand = {
      * scenarios with more than one database. A database without an entry gets the usual reply.
      */
     byDatabase?: Record<string, unknown>;
+    /**
+     * Replies by the `kind` of a `get_public_lichess_json` request, so a scenario whose requests
+     * arrive in no fixed order (a FIDE record and its rating history) answers each one correctly.
+     */
+    byRequestKind?: Record<string, unknown>;
     delay?: number;
     /**
      * Keep the command pending until `window.__E2E_TAURI__.release(command)` runs.
@@ -2187,6 +2192,11 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 const data = reply.data.filter((event) => event.id === id);
                 return { data, count: data.length };
             }
+        }
+        if (command === "get_public_lichess_json" && response.byRequestKind) {
+            const kind = (args.request as { kind?: unknown } | null)?.kind;
+            if (typeof kind === "string" && kind in response.byRequestKind)
+                return response.byRequestKind[kind];
         }
         if (command === "get_db_game" && response.databaseGames) {
             const game = response.databaseGames.find((row) => row.id === args.gameId);

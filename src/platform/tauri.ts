@@ -235,6 +235,7 @@ type NativeReadCommandName =
     | "getPlayers"
     | "getTournaments"
     | "getPlayerTournaments"
+    | "getPlayerMissingEloGames"
     | "listWorkspaceDatabases"
     | "getPuzzle"
     | "listPuzzleDatabases"
@@ -288,6 +289,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     getPlayers: 2,
     getTournaments: 2,
     getPlayerTournaments: 2,
+    getPlayerMissingEloGames: 3,
     listWorkspaceDatabases: 1,
     getPuzzle: 4,
     listPuzzleDatabases: 0,
@@ -335,6 +337,7 @@ const DATABASE_WRITE_ARGUMENTS: ReadonlyMap<PropertyKey, number> = new Map([
     ["deleteDbGame", 0],
     ["writeDbGame", 0],
     ["writeDbGameHeaders", 0],
+    ["fillPlayerElos", 0],
     ["insertDbGame", 0],
     ["deleteDatabase", 0],
     ["editDbInfo", 0],

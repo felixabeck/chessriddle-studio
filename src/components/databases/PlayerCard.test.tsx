@@ -93,7 +93,7 @@ vi.mock("@mantine/core", () => ({
   Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
 }));
 
-import PlayerCard from "./PlayerCard";
+import PlayerCard, { databaseIsWritable } from "./PlayerCard";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -103,11 +103,11 @@ const file: DatabaseHandle = { id: { id: "db-1" }, kind: "database" };
 let container: HTMLDivElement;
 let root: Root;
 
-async function renderPlayerCard() {
+async function renderPlayerCard(writableTitle?: string) {
   await act(async () => {
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <PlayerCard player={player} file={file} />
+        <PlayerCard player={player} file={file} writableTitle={writableTitle} />
       </SWRConfig>,
     );
   });
@@ -400,4 +400,26 @@ test("another player starts with the online-account strip closed and no dialog o
   await vi.waitFor(() => expect(mocks.cardMounts).toBe(2));
   expect(container.querySelector("[data-test-details]")).toBeNull();
   expect(container.querySelector("[data-test-dialog]")).toBeNull();
+});
+
+test("a writable database offers its player for the rating fill; otherwise none", async () => {
+  mocks.getPlayersGameInfo.mockResolvedValue({ site_stats_data: [] });
+  await renderPlayerCard("Club games");
+  expect(mocks.personalCard.mock.lastCall![0]).toMatchObject({
+    ratingFillSources: [{ file, playerIds: [player.id], databaseTitle: "Club games" }],
+  });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  mocks.personalCard.mockClear();
+  await renderPlayerCard();
+  expect(mocks.personalCard.mock.lastCall![0].ratingFillSources).toBeUndefined();
+});
+
+test.each([
+  ["an unloaded database", undefined, false],
+  ["a linked collection's search index", { collection: { id: "c" } }, false],
+  ["a plain database", { collection: undefined }, true],
+  ["a plain database with a null collection", { collection: null }, true],
+])("databaseIsWritable: %s", (_case, database, writable) => {
+  expect(databaseIsWritable(database)).toBe(writable);
 });

@@ -2,7 +2,7 @@
 id: databases
 title: Datenbanken, Explorer, Stellungssuche, Spieler und Turniere
 summary: Partiedatenbanken hinzufügen oder herunterladen, Referenzdatenbank wählen, Stellungen im Explorer suchen sowie Partien, Spieler und Turniere durchsuchen.
-source: 9170b4b79c5e4af2
+source: 8b0d905fc67356fe
 ---
 
 Datenbanken befinden sich neben deinen PGN-Dateien in [[page:library]] ({{label:SideBar.Library}}) und werden unter [[setting:databases-directory]] gespeichert.
@@ -22,6 +22,7 @@ Wechsle in der Tabellenansicht der Datenbank zwischen {{label:Common.Games}}, {{
 - Durchsuche und sortiere Partien, sieh dir eine Vorschau an (die Vorschau kann ihre Züge mit dem Auge-Button ausblenden, [[setting:hide-preview-moves]]) oder öffne sie auf dem Analysebrett. Über {{label:Common.MoreOptions}} erreichst du weitere Filter, darunter {{label:Databases.Game.Event}} (jede Ausgabe eines wiederkehrenden Turniers steht mit ihrem Jahr in der Liste); sind sie eingeklappt, zeigt ein Punkt am Knopf, dass einer davon gesetzt ist. {{label:Databases.Game.SearchByPosition}} öffnet ein Brett, dessen Bereich {{label:Board.Tabs.Database}} die Partien dieser Datenbank zu der Stellung zeigt, die du dort aufbaust oder spielst.
 - Wähle unter {{label:Databases.Card.Players}} einen Spieler aus, um {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} und {{label:Home.Personal.Openings}} (einen interaktiven Eröffnungsbaum) sowie FIDE-Daten über {{label:Databases.FIDE.Info}} einzusehen. Verwende {{label:Databases.OpeningTree.Prepare}} unter {{label:Home.Personal.Openings}}, um die gewählte Variante, Farbe und den Zeitraum {{label:Databases.OpeningTree.Since}} zu übernehmen.
 - Für die offiziellen FIDE-Wertungen eines Spielers öffnest du {{label:Databases.FIDE.Info}} und wählst den passenden Spieler mit {{label:Databases.FIDE.ThisIsThePlayer}}. Studio merkt sich die Wahl, zeigt die aktuellen FIDE-Wertungen unter dem Namen des Spielers und den Wertungsverlauf in {{label:Databases.FIDE.Info}}. Mit {{label:Databases.FIDE.Change}} und {{label:Databases.FIDE.Unlink}} korrigierst du die Wahl.
+- Bei einem verknüpften Spieler zeigen die Partiedaten in {{label:Board.Tabs.Info}} und in {{label:Databases.Game.EditData}} unter seinem Elo-Feld die FIDE-Wertung aus dem Monat der Partie; {{label:Databases.FIDE.UseRating}} trägt sie ein. Die Bedenkzeit entscheidet zwischen Standard, Schnellschach und Blitz. Auf der Karte des Spielers trägt {{label:Databases.FIDE.FillMissing}} die FIDE-Wertung aus dem Monat jeder Partie in alle seine Partien ohne Wertung ein, nach einer Bestätigung mit der Zahl der Partien.
 - Suche unter {{label:Databases.Settings.Events}} nach Namen und sortiere nach Datum, Spielern, Partien oder Durchschnitts-Elo. Wähle ein Turnier, um seine Partien zu sehen: Doppelklicke eine Partie oder drücke Enter, um sie zu öffnen, und klicke auf den Stift ({{label:Databases.Game.EditData}}) oder drücke F2, um ihre Partiedaten zu bearbeiten. {{label:Databases.Tournament.ShowInGameList}} bei einem Turnier öffnet {{label:Common.Games}}, gefiltert auf dieses Turnier.
 
 Öffne auf der Spielerkarte den Tab {{label:Home.Personal.Preparation}}, um seine Partien mit deinen Repertoire-Dateien abzugleichen:

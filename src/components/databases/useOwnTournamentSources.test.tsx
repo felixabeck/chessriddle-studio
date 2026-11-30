@@ -61,12 +61,14 @@ describe("own player lookup", () => {
       players([3, "Beck, Felix"], [4, "Felix Beckmann"], [5, "FELIX  BECK"], [3, "Beck, Felix"]),
     );
     const result = await lookUpOwnSources(
-      [{ file: fileA, title: "My games" }],
+      [{ file: fileA, title: "My games", writable: true }],
       new Set(["felix beck"]),
       signal,
     );
     expect(result.failed).toEqual([]);
-    expect(result.sources).toEqual([{ file: fileA, playerIds: [3, 5], databaseTitle: "My games" }]);
+    expect(result.sources).toEqual([
+      { file: fileA, playerIds: [3, 5], databaseTitle: "My games", writable: true },
+    ]);
     expect(mocks.query_players).toHaveBeenCalledWith(
       fileA,
       expect.objectContaining({
@@ -84,7 +86,7 @@ describe("own player lookup", () => {
     );
     mocks.query_players.mockResolvedValue(players(...many));
     const result = await lookUpOwnSources(
-      [{ file: fileA, title: "My games" }],
+      [{ file: fileA, title: "My games", writable: true }],
       new Set(["felix beck"]),
       signal,
     );
@@ -100,20 +102,22 @@ describe("own player lookup", () => {
     });
     const result = await lookUpOwnSources(
       [
-        { file: fileA, title: "Locked" },
-        { file: fileB, title: "Open" },
+        { file: fileA, title: "Locked", writable: true },
+        { file: fileB, title: "Open", writable: false },
       ],
       new Set(["felix beck"]),
       signal,
     );
     expect(result.failed).toEqual([{ file: fileA, title: "Locked", error: busy }]);
     expect(result.sources.map((source) => source.databaseTitle)).toEqual(["Open"]);
+    // A linked collection keeps its source for tournaments but is marked as not writable.
+    expect(result.sources[0].writable).toBe(false);
   });
 
   test("a database without an own player is dropped", async () => {
     mocks.query_players.mockResolvedValue(players([1, "Someone Else"]));
     const result = await lookUpOwnSources(
-      [{ file: fileA, title: "Other" }],
+      [{ file: fileA, title: "Other", writable: true }],
       new Set(["felix beck"]),
       signal,
     );
@@ -123,7 +127,11 @@ describe("own player lookup", () => {
   test("a cancelled lookup ends the whole lookup instead of reporting a failure", async () => {
     mocks.query_players.mockRejectedValue(new Error("Cancellation"));
     await expect(
-      lookUpOwnSources([{ file: fileA, title: "My games" }], new Set(["felix beck"]), signal),
+      lookUpOwnSources(
+        [{ file: fileA, title: "My games", writable: true }],
+        new Set(["felix beck"]),
+        signal,
+      ),
     ).rejects.toThrow("Cancellation");
   });
 });
@@ -234,6 +242,48 @@ describe("useOwnTournamentSources", () => {
     host.remove();
   });
 
+  test("a marked linked collection is looked up but marked as not writable", async () => {
+    mocks.listing = {
+      databases: [
+        { type: "success", file: fileA, filename: "mine.db3", title: "Mine", collection: null },
+      ],
+      unread: [],
+      collections: [
+        {
+          id: "col-1",
+          name: "Linked",
+          file: { id: { id: "linked.pgn" }, kind: "workspaceFile" },
+          database: fileB,
+          account: null,
+          status: "ready",
+          generation: "1",
+          omitted: 0,
+          retiredDatabase: null,
+          fetchSinceMs: null,
+        },
+      ],
+    };
+    const store = createStore();
+    store.set(sessionsAtom, []);
+    store.set(ownGamesIdentityAtom, {
+      names: ["Felix Beck"],
+      sources: [
+        { kind: "database", fileName: "mine.db3" },
+        { kind: "collection", id: "col-1" },
+      ],
+      excluded: [],
+    });
+    mocks.query_players.mockResolvedValue(players([1, "Beck, Felix"]));
+    await mount(store);
+    const data = seen.at(-1) as { sources: { file: DatabaseHandle; writable?: boolean }[] };
+    expect(data.sources.map((source) => [source.file, source.writable])).toEqual(
+      expect.arrayContaining([
+        [fileA, true],
+        [fileB, false],
+      ]),
+    );
+  });
+
   test("a changed identity looks the databases up again under its own key", async () => {
     const store = createStore();
     store.set(sessionsAtom, []);
@@ -261,7 +311,7 @@ describe("useOwnTournamentSources", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(seen.at(-1)).toEqual({
-      sources: [{ file: fileA, playerIds: [1], databaseTitle: "Mine" }],
+      sources: [{ file: fileA, playerIds: [1], databaseTitle: "Mine", writable: true }],
       failed: [],
     });
 
@@ -276,7 +326,7 @@ describe("useOwnTournamentSources", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(seen.at(-1)).toEqual({
-      sources: [{ file: fileA, playerIds: [2], databaseTitle: "Mine" }],
+      sources: [{ file: fileA, playerIds: [2], databaseTitle: "Mine", writable: true }],
       failed: [],
     });
   });
@@ -293,7 +343,7 @@ describe("useOwnTournamentSources", () => {
     mocks.listingError = new Error("listing refresh failed");
     await mount(ownStore());
     expect(seen.at(-1)).toEqual({
-      sources: [{ file: fileA, playerIds: [1], databaseTitle: "Mine" }],
+      sources: [{ file: fileA, playerIds: [1], databaseTitle: "Mine", writable: true }],
       failed: [],
     });
     expect(errors.at(-1)).toBeUndefined();

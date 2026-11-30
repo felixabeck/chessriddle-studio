@@ -61,6 +61,7 @@
     "header header header"
     "white centre black"
     "white-elo result black-elo"
+    "white-suggestion . black-suggestion"
     "time-control time-control time-control";
 }
 
@@ -87,6 +88,7 @@
       "white-label black-label"
       "white black"
       "white-elo black-elo"
+      "white-suggestion black-suggestion"
       "event event"
       "centre centre"
       "result result"
@@ -102,9 +104,11 @@
       "white-label"
       "white"
       "white-elo"
+      "white-suggestion"
       "black-label"
       "black"
       "black-elo"
+      "black-suggestion"
       "event"
       "centre"
       "result"
@@ -115,6 +119,11 @@
   .grid .blackLabel {
     text-align: start;
     justify-self: start;
+  }
+
+  /* Two classes, so it outranks the base rule further down. */
+  .grid .blackSuggestion {
+    justify-content: flex-start;
   }
 }
 
@@ -160,6 +169,19 @@
 
 .blackElo {
   grid-area: black-elo;
+}
+
+/* The official-rating suggestion under each Elo field; its row is empty, and so has no height,
+   while no suggestion is shown. */
+.whiteSuggestion {
+  grid-area: white-suggestion;
+  min-width: 0;
+}
+
+.blackSuggestion {
+  grid-area: black-suggestion;
+  min-width: 0;
+  justify-content: flex-end;
 }
 
 .centre {

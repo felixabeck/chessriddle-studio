@@ -24,7 +24,7 @@ export type OwnTournamentSources = {
     failed: OwnSourceFailure[];
 };
 
-type Candidate = { file: DatabaseHandle; title: string };
+type Candidate = { file: DatabaseHandle; title: string; writable: boolean };
 
 /** The search text for one own name: its longest word, so "Beck, Felix" and "Felix Beck" meet. */
 export function ownNameSearchToken(name: string): string {
@@ -47,7 +47,7 @@ export async function lookUpOwnSources(
     const tokens = [...new Set([...ownNames].map(ownNameSearchToken).filter(Boolean))];
     const sources: PlayerTournamentSource[] = [];
     const failed: OwnSourceFailure[] = [];
-    for (const { file, title } of candidates) {
+    for (const { file, title, writable } of candidates) {
         const ids = new Set<number>();
         try {
             for (const token of tokens) {
@@ -76,7 +76,12 @@ export async function lookUpOwnSources(
             continue;
         }
         if (ids.size > 0) {
-            sources.push({ file, playerIds: [...ids].sort((a, b) => a - b), databaseTitle: title });
+            sources.push({
+                file,
+                playerIds: [...ids].sort((a, b) => a - b),
+                databaseTitle: title,
+                writable,
+            });
         }
     }
     return { sources, failed };
@@ -108,7 +113,14 @@ export function useOwnTournamentSources(): {
             identity,
         }).flatMap((item) =>
             item.active && item.status === "ready" && item.database
-                ? [{ file: item.database, title: item.databaseTitle ?? item.title }]
+                ? [
+                      {
+                          file: item.database,
+                          title: item.databaseTitle ?? item.title,
+                          // A linked collection's database is its search index.
+                          writable: item.markedSource.kind !== "collection",
+                      },
+                  ]
                 : [],
         );
     }, [listing, sessions, identity]);

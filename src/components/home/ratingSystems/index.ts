@@ -41,6 +41,8 @@ export type RatingSystem = {
     player: (id: string) => Promise<RatedPlayer>;
     /** Absent when the system publishes no history. */
     history?: (id: string) => Promise<RatingHistory>;
+    /** The kind id that applies to a game with this PGN time control (absent or unparseable too). */
+    kindForGame: (timeControl: string | undefined) => string;
     profileUrl: (id: string) => string;
 };
 

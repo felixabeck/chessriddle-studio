@@ -15,6 +15,8 @@ export type PlayerTournamentSource = {
     playerIds: readonly number[];
     /** Shown under each tournament when the table merges several databases. */
     databaseTitle?: string;
+    /** False for a linked collection's search index, which is never written. */
+    writable?: boolean;
 };
 
 /**

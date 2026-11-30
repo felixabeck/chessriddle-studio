@@ -2,7 +2,7 @@
 id: databases
 title: Bazy danych, eksplorator, wyszukiwanie pozycji, gracze i turnieje
 summary: Dodawaj lub pobieraj bazy partii, wybieraj bazę odniesienia, wyszukuj pozycje w eksploratorze i przeglądaj partie, graczy oraz turnieje.
-source: 9170b4b79c5e4af2
+source: 8b0d905fc67356fe
 ---
 
 Bazy danych znajdują się w [[page:library]] ({{label:SideBar.Library}}) obok plików PGN i są przechowywane w [[setting:databases-directory]].
@@ -22,6 +22,7 @@ W widoku tabeli bazy danych przełączaj się między {{label:Common.Games}}, {{
 - Wyszukuj i sortuj partie, podejrzyj partię (podgląd może ukryć ruchy przyciskiem oka, [[setting:hide-preview-moves]]) lub otwórz ją na tablicy analizy. Kliknij {{label:Common.MoreOptions}}, aby zobaczyć więcej filtrów, w tym {{label:Databases.Game.Event}} (każda edycja cyklicznego turnieju jest pokazana z rokiem); gdy są zwinięte, kropka na przycisku oznacza, że któryś z nich jest ustawiony. {{label:Databases.Game.SearchByPosition}} otwiera szachownicę, której panel {{label:Board.Tabs.Database}} pokazuje partie z tej bazy dla pozycji ustawionej lub rozegranej na niej.
 - W {{label:Databases.Card.Players}} wybierz gracza, aby zobaczyć {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} i {{label:Home.Personal.Openings}} (interaktywne drzewo debiutowe), a także informacje FIDE poprzez {{label:Databases.FIDE.Info}}. Przycisk {{label:Databases.OpeningTree.Prepare}} w {{label:Home.Personal.Openings}} przenosi wybrany wariant, kolor oraz okres {{label:Databases.OpeningTree.Since}}.
 - Aby zobaczyć oficjalne rankingi FIDE zawodnika, otwórz {{label:Databases.FIDE.Info}} i wybierz właściwego zawodnika przyciskiem {{label:Databases.FIDE.ThisIsThePlayer}}. Studio zapamięta wybór, pokaże aktualne rankingi FIDE pod nazwiskiem zawodnika i historię rankingu w {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} i {{label:Databases.FIDE.Unlink}} poprawiają wybór.
+- Dla powiązanego zawodnika dane partii w {{label:Board.Tabs.Info}} i w {{label:Databases.Game.EditData}} pokazują pod jego polem Elo ranking FIDE z miesiąca partii; {{label:Databases.FIDE.UseRating}} go wpisuje. Tempo gry decyduje między klasycznym, szybkim i błyskawicznym. Na karcie zawodnika {{label:Databases.FIDE.FillMissing}} wpisuje ranking FIDE z miesiąca każdej partii do wszystkich jego partii bez rankingu, po potwierdzeniu z liczbą partii.
 - W {{label:Databases.Settings.Events}} wyszukuj turnieje po nazwie i sortuj według daty, graczy, partii lub średniego Elo. Wybierz turniej, aby zobaczyć jego partie: kliknij dwukrotnie partię lub naciśnij Enter, aby ją otworzyć, a kliknij ołówek ({{label:Databases.Game.EditData}}) lub naciśnij F2, aby edytować jej dane. {{label:Databases.Tournament.ShowInGameList}} przy turnieju otwiera {{label:Common.Games}} odfiltrowane do tego turnieju.
 
 Na karcie gracza otwórz kartę {{label:Home.Personal.Preparation}}, aby porównać jego partie z twoimi plikami repertuaru:

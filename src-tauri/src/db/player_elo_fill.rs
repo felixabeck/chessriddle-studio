@@ -1,0 +1,317 @@
+//! Filling a player's missing ratings: `get_player_missing_elo_games` lists the games where one
+//! player's rating is empty, and `fill_player_elos` writes the ratings the renderer chose for them.
+//!
+//! The renderer decides each rating (the rating system, the game's date and its time control live
+//! in `src/components/home/ratingSystems/`), so the rule has one implementation. This side only
+//! writes a value into a rating that is still empty, on the requested player's side, so a rating
+//! typed or filled meanwhile is never replaced.
+
+use super::*;
+
+/// The most entries one `get_player_missing_elo_games` page holds. A page never splits a game, so
+/// one where the player has both colours can carry it one entry past this bound.
+pub const MISSING_ELO_PAGE: usize = 5_000;
+
+/// The most fills one `fill_player_elos` call accepts.
+pub const MAX_ELO_FILLS: usize = 5_000;
+
+/// How many game rows (read) or fills (written) pass between two cancellation checks.
+const CANCELLATION_CHECK_INTERVAL: usize = 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum EloSide {
+    White,
+    Black,
+}
+
+/// One side of one game where the requested player's rating is empty.
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+pub struct MissingEloGame {
+    pub game_id: i32,
+    pub side: EloSide,
+    /// The game's date in canonical PGN form (`2026.03.??`), as far as it is known.
+    pub date: Option<String>,
+    pub time_control: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+pub struct MissingEloPage {
+    pub entries: Vec<MissingEloGame>,
+    /// Pass as `after_game_id` for the next page; absent when no later game is left.
+    pub next_after: Option<i32>,
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct EloFill {
+    pub game_id: i32,
+    pub side: EloSide,
+    pub elo: i32,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_player_missing_elo_games(
+    file: DatabaseHandle,
+    player_id: i32,
+    after_game_id: Option<i32>,
+    ticket: Option<String>,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> Result<MissingEloPage, Error> {
+    crate::wait_for_read_migration(
+        &state,
+        crate::infra::path_authority::FolderSwitchKind::Database,
+        ticket.as_deref(),
+        window.label(),
+    )
+    .await?;
+    let operation =
+        crate::native_read_operation(ticket, &window, &state, "get_player_missing_elo_games")?;
+    let cancellation = operation.token();
+    let authority = state.pgn_path_authority.clone();
+    let repository = Arc::clone(&state.database_repository);
+    crate::infra::operations::run_native_operation(
+        operation,
+        "get_player_missing_elo_games",
+        async move {
+            BLOCKING_GATEWAY
+                .spawn_cancellable(cancellation, move |token| {
+                    get_player_missing_elo_games_blocking(
+                        &authority,
+                        &repository,
+                        file,
+                        player_id,
+                        after_game_id,
+                        token,
+                    )
+                })
+                .await
+        },
+    )
+    .await
+}
+
+#[derive(Queryable)]
+struct PlayerGameRow {
+    game_id: i32,
+    white_id: i32,
+    black_id: i32,
+    white_elo: Option<i32>,
+    black_elo: Option<i32>,
+    date: Option<String>,
+    time_control: Option<String>,
+}
+
+/// The SQL of the page query, driven by the player-id indexes. The rating's emptiness is checked
+/// on the returned rows: a filter on it in SQL lets SQLite (without `ANALYZE` statistics) pick the
+/// rating indexes and walk every unrated game of the database.
+pub(super) fn player_games_query(
+    player_id: i32,
+    after_game_id: i32,
+) -> games::BoxedQuery<'static, diesel::sqlite::Sqlite> {
+    games::table
+        .filter(
+            games::white_id
+                .eq(player_id)
+                .or(games::black_id.eq(player_id)),
+        )
+        .filter(games::id.gt(after_game_id))
+        .order(games::id.asc())
+        .into_boxed()
+}
+
+pub(super) fn get_player_missing_elo_games_blocking(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    file: DatabaseHandle,
+    player_id: i32,
+    after_game_id: Option<i32>,
+    cancellation: &CancellationToken,
+) -> Result<MissingEloPage, Error> {
+    cancellation_check(cancellation)?;
+    let target = resolve_database(authority, &file, PathOperation::DatabaseRead)?;
+    let mut database_connection =
+        get_db_or_create(repository, &target, Some(cancellation), authority, &file)?;
+    let db = &mut *database_connection;
+    linked_collections::read_snapshot(db, authority, &file, |db| {
+        let mut entries = Vec::new();
+        let mut next_after = None;
+        sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
+            let rows = player_games_query(player_id, after_game_id.unwrap_or(i32::MIN))
+                .select((
+                    games::id,
+                    games::white_id,
+                    games::black_id,
+                    games::white_elo,
+                    games::black_elo,
+                    games::date,
+                    games::time_control,
+                ))
+                .load_iter::<PlayerGameRow, DefaultLoadingMode>(db)?;
+            for (index, row) in rows.enumerate() {
+                if index % CANCELLATION_CHECK_INTERVAL == 0 {
+                    cancellation_check(cancellation)?;
+                }
+                let row = row?;
+                let date = row
+                    .date
+                    .as_deref()
+                    .map(|date| pgn_date::canonical(date).into_owned());
+                for (side, side_player, elo) in [
+                    (EloSide::White, row.white_id, row.white_elo),
+                    (EloSide::Black, row.black_id, row.black_elo),
+                ] {
+                    if side_player == player_id && elo.is_none() {
+                        entries.push(MissingEloGame {
+                            game_id: row.game_id,
+                            side,
+                            date: date.clone(),
+                            time_control: row.time_control.clone(),
+                        });
+                    }
+                }
+                if entries.len() >= MISSING_ELO_PAGE {
+                    next_after = Some(row.game_id);
+                    break;
+                }
+            }
+            Ok::<(), Error>(())
+        })?;
+        cancellation_check(cancellation)?;
+        Ok(MissingEloPage {
+            entries,
+            next_after,
+        })
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn fill_player_elos(
+    file: DatabaseHandle,
+    player_id: i32,
+    fills: Vec<EloFill>,
+    state: tauri::State<'_, AppState>,
+) -> Result<u32, Error> {
+    validate_elo_fills(&fills)?;
+    if fills.is_empty() {
+        return Ok(0);
+    }
+    state
+        .folder_switch
+        .wait_for_migration(
+            crate::infra::path_authority::FolderSwitchKind::Database,
+            None,
+        )
+        .await?;
+    let operation = state.operations.accept("fill_player_elos")?;
+    let cancellation = operation.token();
+    let authority = state.pgn_path_authority.clone();
+    let repository = Arc::clone(&state.database_repository);
+    let search_cache = Arc::clone(&state.search_cache);
+    crate::infra::operations::run_native_operation(operation, "fill_player_elos", async move {
+        BLOCKING_GATEWAY
+            .spawn_cancellable(cancellation, move |token| {
+                fill_player_elos_blocking(
+                    &authority,
+                    &repository,
+                    &search_cache,
+                    file,
+                    player_id,
+                    fills,
+                    token,
+                )
+            })
+            .await
+    })
+    .await
+}
+
+/// Refuses more than [`MAX_ELO_FILLS`] fills and any rating outside `1..=MAX_GAME_HEADER_ELO`
+/// (0 is "unrated", which is never filled in).
+fn validate_elo_fills(fills: &[EloFill]) -> Result<(), Error> {
+    if fills.len() > MAX_ELO_FILLS {
+        return Err(Error::InvalidInput(format!(
+            "fill_player_elos accepts at most {MAX_ELO_FILLS} fills, got {}",
+            fills.len()
+        )));
+    }
+    if let Some(fill) = fills
+        .iter()
+        .find(|fill| !(1..=MAX_GAME_HEADER_ELO).contains(&fill.elo))
+    {
+        return Err(Error::InvalidInput(format!(
+            "A filled rating must be between 1 and {MAX_GAME_HEADER_ELO}, got {}",
+            fill.elo
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn fill_player_elos_blocking(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    search_cache: &SearchCache,
+    file: DatabaseHandle,
+    player_id: i32,
+    fills: Vec<EloFill>,
+    cancellation: &CancellationToken,
+) -> Result<u32, Error> {
+    validate_elo_fills(&fills)?;
+    if fills.is_empty() {
+        return Ok(0);
+    }
+    let target = resolve_database(authority, &file, PathOperation::DatabaseMutate)?;
+    let mut filled = 0u32;
+    with_validated_mutation(
+        repository,
+        search_cache,
+        &target,
+        cancellation,
+        authority,
+        &file,
+        |db| {
+            filled = write_elo_fills(db, player_id, &fills, cancellation)?;
+            if filled > 0 {
+                super::deletion::refresh_derived_database_data(db)?;
+            }
+            Ok(())
+        },
+    )?;
+    Ok(filled)
+}
+
+/// Writes each rating only where the game's rating on that side is still empty and that side is
+/// the requested player; returns how many ratings were written.
+fn write_elo_fills(
+    db: &mut SqliteConnection,
+    player_id: i32,
+    fills: &[EloFill],
+    cancellation: &CancellationToken,
+) -> Result<u32, Error> {
+    let mut filled = 0u32;
+    for (index, fill) in fills.iter().enumerate() {
+        if index % CANCELLATION_CHECK_INTERVAL == 0 {
+            cancellation_check(cancellation)?;
+        }
+        let game = games::table.filter(games::id.eq(fill.game_id));
+        let changed = match fill.side {
+            EloSide::White => diesel::update(
+                game.filter(games::white_id.eq(player_id))
+                    .filter(games::white_elo.is_null()),
+            )
+            .set(games::white_elo.eq(fill.elo))
+            .execute(db)?,
+            EloSide::Black => diesel::update(
+                game.filter(games::black_id.eq(player_id))
+                    .filter(games::black_elo.is_null()),
+            )
+            .set(games::black_elo.eq(fill.elo))
+            .execute(db)?,
+        };
+        filled = filled.saturating_add(u32::try_from(changed).unwrap_or(u32::MAX));
+    }
+    Ok(filled)
+}

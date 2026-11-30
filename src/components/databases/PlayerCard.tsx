@@ -33,11 +33,13 @@ function DatabasePlayerCard({
   file,
   info,
   online,
+  writableTitle,
 }: {
   player: Player;
   file: DatabaseHandle;
   info: PlayerGameInfo;
   online: OnlineStatistics | undefined;
+  writableTitle: string | undefined;
 }) {
   const accounts = useOpponentAccounts(player.name!);
   return (
@@ -49,11 +51,36 @@ function DatabasePlayerCard({
       notice={<OpponentAccounts accounts={accounts} />}
       databasePlayer={{ player, file }}
       online={online}
+      ratingFillSources={
+        writableTitle === undefined
+          ? undefined
+          : [{ file, playerIds: [player.id], databaseTitle: writableTitle }]
+      }
     />
   );
 }
 
-function PlayerCard({ player, file }: { player: Player; file: DatabaseHandle }) {
+/**
+ * Whether official ratings may be written into this database: only a loaded one that is not a
+ * linked collection's search index (which is never written). Unknown counts as not writable.
+ */
+export function databaseIsWritable(database: { collection?: unknown } | null | undefined): boolean {
+  return database != null && database.collection == null;
+}
+
+/**
+ * `writableTitle` is the database's title only for a loaded database that is not a linked collection's search index,
+ * which is never written; while that is unknown the card offers no rating fill.
+ */
+function PlayerCard({
+  player,
+  file,
+  writableTitle,
+}: {
+  player: Player;
+  file: DatabaseHandle;
+  writableTitle?: string;
+}) {
   const { t } = useTranslation();
   const { info, loading, error, unavailable } = usePlayerGameInfo(file, player.id);
   const online = useOnlineGames(player, file);
@@ -96,6 +123,7 @@ function PlayerCard({ player, file }: { player: Player; file: DatabaseHandle }) 
           file={file}
           info={info}
           online={online && onlineStatistics(online, onlineState)}
+          writableTitle={writableTitle}
         />
       )}
     </>

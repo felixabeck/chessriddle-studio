@@ -20,6 +20,7 @@ import { DatabaseViewStateContext } from "../databases/DatabaseViewStateContext"
 import FideInfo from "../common/FideInfo";
 import { fideRatingSystem } from "./ratingSystems/fide";
 import { LinkedRatingsLine } from "./ratingSystems/LinkedRatingsLine";
+import { FillMissingRatings, type RatingFillSource } from "./ratingSystems/FillMissingRatings";
 import OpeningsPanel, { type AccountOpeningSource } from "./PersonalCardPanels/OpeningsPanel";
 import OverviewPanel from "./PersonalCardPanels/OverviewPanel";
 import {
@@ -73,6 +74,7 @@ function PersonalPlayerCard({
   openingSources,
   online,
   ownTournaments,
+  ratingFillSources,
 }: {
   name: string;
   /**
@@ -97,6 +99,8 @@ function PersonalPlayerCard({
    * shows no Tournaments tab there.
    */
   ownTournaments?: TournamentsTabView;
+  /** The writable databases official ratings may be filled into; absent or empty offers no fill. */
+  ratingFillSources?: readonly RatingFillSource[];
 }) {
   const { t } = useTranslation();
   const store = useContext(DatabaseViewStateContext)!;
@@ -195,11 +199,20 @@ function PersonalPlayerCard({
         </Box>
       )}
       {name !== "" && name !== "Stats" && (
-        <LinkedRatingsLine
-          system={fideRatingSystem}
-          playerName={name}
-          onOpen={() => setOpened(true)}
-        />
+        <Flex justify="center" align="center" columnGap="sm" wrap="wrap">
+          <LinkedRatingsLine
+            system={fideRatingSystem}
+            playerName={name}
+            onOpen={() => setOpened(true)}
+          />
+          {ratingFillSources && ratingFillSources.length > 0 && (
+            <FillMissingRatings
+              system={fideRatingSystem}
+              playerName={name}
+              sources={ratingFillSources}
+            />
+          )}
+        </Flex>
       )}
       {notice}
       <Tabs

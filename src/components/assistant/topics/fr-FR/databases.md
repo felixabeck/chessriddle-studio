@@ -2,7 +2,7 @@
 id: databases
 title: Bases de données, explorateur, recherche de position, joueurs et tournois
 summary: Ajoutez ou téléchargez des bases de parties, choisissez une base de référence, recherchez des positions dans l’explorateur et parcourez parties, joueurs et tournois.
-source: 9170b4b79c5e4af2
+source: 8b0d905fc67356fe
 ---
 
 Les bases de données se trouvent dans [[page:library]] ({{label:SideBar.Library}}) aux côtés de vos fichiers PGN et sont stockées dans [[setting:databases-directory]].
@@ -22,6 +22,7 @@ Dans la vue tabulaire de la base de données, passez de {{label:Common.Games}} �
 - Recherchez et triez les parties, prévisualisez une partie (l’aperçu peut masquer les coups avec le bouton œil, [[setting:hide-preview-moves]]) ou ouvrez-la sur l’échiquier d’analyse. Cliquez sur {{label:Common.MoreOptions}} pour d’autres filtres, dont {{label:Databases.Game.Event}} (chaque édition d’un tournoi récurrent apparaît avec son année) ; tant qu’ils sont masqués, un point sur le bouton indique qu’un filtre est actif. {{label:Databases.Game.SearchByPosition}} ouvre un échiquier dont le panneau {{label:Board.Tabs.Database}} affiche les parties de cette base pour la position que vous y placez ou jouez.
 - Dans {{label:Databases.Card.Players}}, sélectionnez un joueur pour consulter {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} et {{label:Home.Personal.Openings}} (un arbre d’ouvertures interactif), ainsi que les informations FIDE via {{label:Databases.FIDE.Info}}. Utilisez {{label:Databases.OpeningTree.Prepare}} depuis {{label:Home.Personal.Openings}} pour reprendre la ligne, la couleur et la période {{label:Databases.OpeningTree.Since}} choisies.
 - Pour voir les classements FIDE officiels d’un joueur, ouvrez {{label:Databases.FIDE.Info}} et choisissez le bon joueur avec {{label:Databases.FIDE.ThisIsThePlayer}}. Studio retient ce choix, affiche les classements FIDE actuels sous le nom du joueur et l’historique du classement dans {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} et {{label:Databases.FIDE.Unlink}} corrigent ce choix.
+- Pour un joueur lié, les données de la partie dans {{label:Board.Tabs.Info}} et dans {{label:Databases.Game.EditData}} affichent sous son champ Elo le classement FIDE du mois de la partie ; {{label:Databases.FIDE.UseRating}} l’inscrit. La cadence choisit entre standard, rapide et blitz. Sur la carte du joueur, {{label:Databases.FIDE.FillMissing}} inscrit le classement FIDE du mois de chaque partie dans toutes ses parties sans classement, après une confirmation indiquant le nombre de parties.
 - Dans {{label:Databases.Settings.Events}}, recherchez les tournois par nom et triez par date, joueurs, parties ou Elo moyen. Sélectionnez un tournoi pour voir ses parties : double-cliquez sur une partie ou appuyez sur Entrée pour l’ouvrir, et cliquez sur le crayon ({{label:Databases.Game.EditData}}) ou appuyez sur F2 pour modifier ses données. {{label:Databases.Tournament.ShowInGameList}} sur un tournoi ouvre {{label:Common.Games}} filtrées sur ce tournoi.
 
 Sur la fiche d’un joueur, ouvrez l’onglet {{label:Home.Personal.Preparation}} pour comparer ses parties avec vos fichiers de répertoire :

@@ -13,7 +13,7 @@ import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import { numericColumn } from "./databaseColumns";
 import GridLayout from "./GridLayout";
 import layoutClasses from "./GridLayout.module.css";
-import PlayerCard from "./PlayerCard";
+import PlayerCard, { databaseIsWritable } from "./PlayerCard";
 import { useDatabaseListQuery } from "./useDatabaseListQuery";
 import { useDatabaseListTable } from "./useDatabaseListTable";
 
@@ -35,6 +35,10 @@ function PlayerTable() {
   const selectedPlayer = useStore(store, (s) => s.players.selectedPlayer);
   const setSelectedPlayer = useStore(store, (s) => s.setPlayersSelectedPlayer);
   const generation = useStore(store, (s) => s.database?.collection?.generation);
+  // The title of a database official ratings may be written into; absent for any other.
+  const writableTitle = useStore(store, (s) =>
+    databaseIsWritable(s.database) ? s.database?.title : undefined,
+  );
   const isActive = useStore(store, (s) => s.activeTab === "players");
 
   const list = useDatabaseListQuery({
@@ -160,7 +164,7 @@ function PlayerTable() {
       }
       preview={
         player != null ? (
-          <PlayerCard player={player} file={file} />
+          <PlayerCard player={player} file={file} writableTitle={writableTitle} />
         ) : (
           <Center h="100%">
             <Text>{t("Databases.Player.NoSelection")}</Text>

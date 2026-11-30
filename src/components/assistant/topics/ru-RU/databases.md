@@ -2,7 +2,7 @@
 id: databases
 title: Базы данных, обозреватель, поиск позиций, игроки и турниры
 summary: Добавление и загрузка баз партий, выбор справочной базы, поиск позиций в обозревателе, а также просмотр партий, игроков и турниров.
-source: 9170b4b79c5e4af2
+source: 8b0d905fc67356fe
 ---
 
 Базы данных находятся в [[page:library]] ({{label:SideBar.Library}}) рядом с вашими PGN-файлами и хранятся в каталоге [[setting:databases-directory]].
@@ -22,6 +22,7 @@ source: 9170b4b79c5e4af2
 - Ищите и сортируйте партии, просматривайте партию в предпросмотре (предпросмотр может скрыть ходы кнопкой-глазом, [[setting:hide-preview-moves]]) или открывайте её на доске анализа. Нажмите {{label:Common.MoreOptions}}, чтобы открыть другие фильтры, в том числе {{label:Databases.Game.Event}} (каждый выпуск регулярного турнира показан со своим годом); когда они свёрнуты, точка на кнопке показывает, что один из них задан. {{label:Databases.Game.SearchByPosition}} открывает доску, на панели {{label:Board.Tabs.Database}} которой видны партии этой базы для позиции, которую вы там расставите или разыграете.
 - В разделе {{label:Databases.Card.Players}} выберите игрока, чтобы увидеть вкладки {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} и {{label:Home.Personal.Openings}} (интерактивное дерево дебютов), а также данные ФИДЕ через {{label:Databases.FIDE.Info}}. Кнопка {{label:Databases.OpeningTree.Prepare}} во вкладке {{label:Home.Personal.Openings}} переносит выбранный вариант, цвет и период {{label:Databases.OpeningTree.Since}}.
 - Чтобы увидеть официальные рейтинги FIDE игрока, откройте {{label:Databases.FIDE.Info}} и выберите нужного игрока кнопкой {{label:Databases.FIDE.ThisIsThePlayer}}. Studio запомнит выбор, покажет текущие рейтинги FIDE под именем игрока и историю рейтинга в {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} и {{label:Databases.FIDE.Unlink}} исправляют выбор.
+- Для связанного игрока данные партии в {{label:Board.Tabs.Info}} и в {{label:Databases.Game.EditData}} показывают под его полем Эло рейтинг FIDE за месяц партии; {{label:Databases.FIDE.UseRating}} вписывает его. Контроль времени выбирает между классикой, рапидом и блицем. На карточке игрока {{label:Databases.FIDE.FillMissing}} вписывает рейтинг FIDE за месяц каждой партии во все его партии без рейтинга после подтверждения с числом партий.
 - В разделе {{label:Databases.Settings.Events}} ищите турниры по названию и сортируйте по дате, числу игроков, количеству партий или среднему рейтингу Эло. Выберите турнир, чтобы увидеть его партии: дважды щёлкните партию или нажмите Enter, чтобы открыть её, а чтобы изменить данные партии, нажмите на карандаш ({{label:Databases.Game.EditData}}) или клавишу F2. {{label:Databases.Tournament.ShowInGameList}} у турнира открывает {{label:Common.Games}} с фильтром по этому турниру.
 
 На карточке игрока откройте вкладку {{label:Home.Personal.Preparation}}, чтобы сравнить его партии с вашими файлами репертуара:

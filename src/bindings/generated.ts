@@ -1783,6 +1783,22 @@ async getPlayerTournaments(file: DatabaseHandle, playerIds: number[], ticket: st
     else return { status: "error", error: e  as any };
 }
 },
+async getPlayerMissingEloGames(file: DatabaseHandle, playerId: number, afterGameId: number | null, ticket: string | null) : Promise<Result<MissingEloPage, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_player_missing_elo_games", { file, playerId, afterGameId, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async fillPlayerElos(file: DatabaseHandle, playerId: number, fills: EloFill[]) : Promise<Result<number, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("fill_player_elos", { file, playerId, fills }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getDbInfo(file: DatabaseHandle) : Promise<Result<DatabaseInfoResult, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_db_info", { file }) };
@@ -2891,6 +2907,8 @@ export type DisconnectOutcome = { status: "notFound" } | { status: "removed"; re
 export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement"
 export type DurabilityStage = "ArchiveCommitMarker" | "ArchiveReservationJournal" | "DatabasePgnReplacement" | "DirectoryInstall" | "DownloadTargetReplacement" | "NativeExport" | "OldDirectoryCleanup" | "OldDirectoryCleanupSync" | "PgnEdit" | "PgnCacheInvalidation" | "CollectionIndexRefresh" | "PgnCapabilityRebind" | "RegistryReplacement" | "SearchIndexReplacement" | "WorkspaceDirectoryCreation" | "WorkspacePgnCreation" | "WorkspaceRemoval" | "WorkspaceRename" | "WorkspaceSidecarCreation" | "WorkspaceSidecarReplacement" | "PracticePositions" | "PracticeReviewShard" | "PracticeState" | "UnsavedGame" | "WorkspaceSession"
 export type EarlierMonthlyRatings = { startDate: string; endDate: string; ratings: TrainingReviewRatingLine[] }
+export type EloFill = { game_id: number; side: EloSide; elo: number }
+export type EloSide = "white" | "black"
 /**
  * Prepare marks the supplied current-session attachments as prepared without retiring omitted
  * IDs; an empty list is an explicit prepare with no retained attachments.
@@ -3130,6 +3148,19 @@ export type LichessRevocationOutcome = "revoked" | "already_invalid" | "unreacha
 export type LinkedGameIdentity = { locator: LinkedGameLocator; signature: GameSignature }
 export type LinkedGameLocator = { collection: string; generation: string; ordinal: number; stamp: string }
 export type MigrationChoice = "pgn" | "database" | "decline"
+/**
+ * One side of one game where the requested player's rating is empty.
+ */
+export type MissingEloGame = { game_id: number; side: EloSide; 
+/**
+ * The game's date in canonical PGN form (`2026.03.??`), as far as it is known.
+ */
+date: string | null; time_control: string | null }
+export type MissingEloPage = { entries: MissingEloGame[]; 
+/**
+ * Pass as `after_game_id` for the next page; absent when no later game is left.
+ */
+next_after: number | null }
 export type MistakeCategory = { id: string; name: string; sortOrder: number }
 export type MistakeTally = { window: MistakeTallyWindow; totalNotesInWindow: number; categories: MistakeCategory[]; categoryTotals: number[]; uncategorizedTotal: number; rows: MistakeTallyRow[] }
 export type MistakeTallyRow = { analysisKey: string; white: string; black: string; date: string; categoryCounts: number[]; uncategorizedCount: number }

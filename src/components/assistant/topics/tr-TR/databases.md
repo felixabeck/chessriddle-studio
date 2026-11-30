@@ -2,7 +2,7 @@
 id: databases
 title: Veritabanları, gezgin, konum arama, oyuncular ve turnuvalar
 summary: Oyun veritabanları ekleme veya indirme, referans veritabanı seçme, gezginde konum arama ve oyunları, oyuncuları ve turnuvaları inceleme.
-source: 9170b4b79c5e4af2
+source: 8b0d905fc67356fe
 ---
 
 Veritabanları PGN dosyalarınızla birlikte [[page:library]] ({{label:SideBar.Library}}) içinde yer alır ve [[setting:databases-directory]] konumunda saklanır.
@@ -22,6 +22,7 @@ Veritabanı tablo görünümünde {{label:Common.Games}}, {{label:Databases.Card
 - Oyunları arayın ve sıralayın, bir oyunu önizleyin (önizleme, göz düğmesiyle hamleleri gizleyebilir, [[setting:hide-preview-moves]]) veya analiz tahtasında açın. Diğer filtreler için {{label:Common.MoreOptions}} düğmesine tıklayın; bunlardan biri {{label:Databases.Game.Event}} (düzenli yapılan bir turnuvanın her edisyonu yılıyla listelenir). Filtreler gizliyken düğmedeki nokta, birinin ayarlı olduğunu gösterir. {{label:Databases.Game.SearchByPosition}}, {{label:Board.Tabs.Database}} panelinde orada kurduğunuz ya da oynadığınız pozisyon için bu veritabanının oyunlarını gösteren bir tahta açar.
 - {{label:Databases.Card.Players}} bölümünde bir oyuncu seçerek {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} ve {{label:Home.Personal.Openings}} (etkileşimli açılış ağacı) sekmelerini ve ayrıca {{label:Databases.FIDE.Info}} üzerinden FIDE bilgilerini görüntüleyin. {{label:Home.Personal.Openings}} sekmesindeki {{label:Databases.OpeningTree.Prepare}} düğmesi seçilen hattı, rengi ve {{label:Databases.OpeningTree.Since}} dönemini aktarır.
 - Bir oyuncunun resmî FIDE ratinglerini görmek için {{label:Databases.FIDE.Info}} bölümünü açın ve doğru oyuncuyu {{label:Databases.FIDE.ThisIsThePlayer}} ile seçin. Studio seçimi hatırlar, güncel FIDE ratinglerini oyuncunun adının altında ve rating geçmişini {{label:Databases.FIDE.Info}} içinde gösterir. {{label:Databases.FIDE.Change}} ve {{label:Databases.FIDE.Unlink}} seçimi düzeltir.
+- Bağlantılı bir oyuncu için {{label:Board.Tabs.Info}} ve {{label:Databases.Game.EditData}} içindeki oyun bilgileri, oyuncunun Elo alanının altında oyunun ayına ait FIDE ratingini gösterir; {{label:Databases.FIDE.UseRating}} onu yazar. Süre kontrolü klasik, rapid ve blitz arasında seçim yapar. Oyuncunun kartında {{label:Databases.FIDE.FillMissing}}, oyunların sayısını gösteren bir onaydan sonra oyuncunun ratingi olmayan tüm oyunlarına her oyunun ayına ait FIDE ratingini yazar.
 - {{label:Databases.Settings.Events}} bölümünde turnuvaları ada göre arayın ve tarihe, oyuncu sayısına, oyun sayısına veya ortalama ELO'ya göre sıralayın. Oyunlarını görmek için bir turnuva seçin: bir oyunu açmak için çift tıklayın veya Enter'a basın; oyun bilgilerini düzenlemek için kaleme ({{label:Databases.Game.EditData}}) tıklayın veya F2'ye basın. Bir turnuvada {{label:Databases.Tournament.ShowInGameList}}, {{label:Common.Games}} listesini o turnuvaya göre filtrelenmiş olarak açar.
 
 Bir oyuncunun kartında oyunlarını repertuvar dosyalarınızla karşılaştırmak için {{label:Home.Personal.Preparation}} sekmesini açın:

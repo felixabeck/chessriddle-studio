@@ -95,3 +95,97 @@ test("official ratings: pick the FIDE player, then see the record, history and c
     await line.click();
     await expect(page.getByRole("dialog")).toContainText("White, First Junior");
 });
+
+// Step 2: with the player already linked, the card fills the FIDE rating of each game's month into
+// the games without a rating, and Edit game data suggests the rating for the game's month.
+test("official ratings: fill missing ratings on the card and the suggestion in Edit game data", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() =>
+        localStorage.setItem(
+            "player-rating-links",
+            JSON.stringify([
+                { playerName: "First White", ids: [{ system: "fide", id: "4611578" }] },
+            ]),
+        ),
+    );
+    await mockScenario({
+        commands: {
+            ...commands,
+            get_db_game: { databaseGames: gameOpeningFixture.games },
+            get_public_lichess_json: {
+                byRequestKind: {
+                    fide: JSON.stringify(candidates[1]),
+                    fide_ratings: JSON.stringify(history),
+                },
+            },
+            get_player_missing_elo_games: {
+                result: {
+                    entries: [
+                        { game_id: 101, side: "white", date: "2026.10.01", time_control: null },
+                        {
+                            game_id: 303,
+                            side: "black",
+                            date: "2024.02.15",
+                            time_control: "5400+30",
+                        },
+                        // Blitz: the player has no FIDE blitz rating, so this game stays empty.
+                        { game_id: 404, side: "white", date: "2024.03.01", time_control: "180+2" },
+                    ],
+                    next_after: null,
+                },
+            },
+            fill_player_elos: { result: 2 },
+        },
+    });
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    await page.getByRole("tab", { name: "Players", exact: true }).click();
+    const players = page.getByRole("tabpanel", { name: "Players", exact: true });
+    await players
+        .locator('[data-database-pane="table"] tbody tr')
+        .filter({ hasText: "First White" })
+        .click();
+    const card = players.locator('[data-database-pane="preview"]');
+    await expect(card.locator("[data-linked-ratings]")).toHaveText("FIDE 1987 · Rapid 2011");
+
+    await card.getByRole("button", { name: "Fill missing ratings", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "Fill missing ratings", exact: true });
+    await expect(confirm).toContainText(
+        "Fill the FIDE rating into 2 games? Only games without a rating change.",
+    );
+    await expect(confirm).toContainText(
+        "1 game stays empty because FIDE has no rating for its date or time control.",
+    );
+    await expect(confirm).toHaveScreenshot("official-ratings-fill-confirm.png");
+    await confirm.getByRole("button", { name: "Fill", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page.getByText("FIDE rating filled into 2 games.")).toBeVisible();
+    const fills = await page.evaluate(() =>
+        window.__E2E_TAURI__.invocations().filter((item) => item.command === "fill_player_elos"),
+    );
+    expect(fills).toHaveLength(1);
+    expect(fills[0]?.args).toMatchObject({
+        playerId: 1,
+        fills: [
+            { game_id: 101, side: "white", elo: 1987 },
+            { game_id: 303, side: "black", elo: 1941 },
+        ],
+    });
+
+    await page.getByRole("tab", { name: "Games", exact: true }).click();
+    const games = page.getByRole("tabpanel", { name: "Games", exact: true });
+    await games.getByRole("row").filter({ hasText: "First White" }).click();
+    await page.keyboard.press("F2");
+    const edit = page.getByRole("dialog", { name: "Edit game data", exact: true });
+    const suggestion = edit.locator('[data-rating-suggestion="fide"]');
+    await expect(suggestion).toHaveCount(1);
+    await expect(suggestion).toContainText("FIDE 1987 (2024-07)");
+    await assertNoHorizontalOverflow();
+    await expect(edit).toHaveScreenshot("official-ratings-suggestion.png");
+    await suggestion.getByRole("button", { name: "Use FIDE 1987 for White", exact: true }).click();
+    await expect(edit.getByRole("textbox", { name: "White Elo", exact: true })).toHaveValue("1987");
+    await expect(suggestion).toHaveCount(0);
+});
