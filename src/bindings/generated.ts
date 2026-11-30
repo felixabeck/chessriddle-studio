@@ -2404,6 +2404,7 @@ gameMoveEvent: GameMoveEvent,
 gameOverEvent: GameOverEvent,
 librarySyncChanged: LibrarySyncChanged,
 personalTurnEvent: PersonalTurnEvent,
+pgnFileDrag: PgnFileDrag,
 progressEvent: ProgressEvent,
 scoresheetPhotosDropped: ScoresheetPhotosDropped
 }>({
@@ -2420,6 +2421,7 @@ gameMoveEvent: "game-move-event",
 gameOverEvent: "game-over-event",
 librarySyncChanged: "library-sync-changed",
 personalTurnEvent: "personal-turn-event",
+pgnFileDrag: "pgn-file-drag",
 progressEvent: "progress-event",
 scoresheetPhotosDropped: "scoresheet-photos-dropped"
 })
@@ -3247,6 +3249,19 @@ export type PersonalTurnWork =
  * Talking one of the player's newest reviews through.
  */
 "reviewTalk"
+/**
+ * Sent to the main window only. `Over` and `Leave` are sent for every drag; the receiver
+ * ignores them unless the current drag's `Enter` carried PGN. A drop with no `.pgn` path is
+ * reported as `Leave`.
+ * `Drop` is emitted asynchronously, after the files are granted, so it can arrive after a later
+ * drag's `Enter`, and two drops may complete out of order. The receiver must not assume that
+ * `Drop` ends the current drag.
+ */
+export type PgnFileDrag = { kind: "enter"; carriesPgn: boolean; position: PgnFileDragPosition } | { kind: "over"; position: PgnFileDragPosition } | { kind: "leave" } | { kind: "drop"; position: PgnFileDragPosition; files: FileWorkspaceDescriptor[]; skipped: number; failed: number }
+/**
+ * A drag position in CSS pixels from the webview's top-left corner.
+ */
+export type PgnFileDragPosition = { x: number; y: number }
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }
 export type Plan = "free" | "gold"
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }

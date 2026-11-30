@@ -34,6 +34,7 @@ use super::{
 };
 use crate::infra::{
     blocking::BLOCKING_GATEWAY,
+    capped_grants::{grant_capped, CappedGrants},
     path_authority::{
         image_reader_for, read_verified_image_bytes, PathClass, PathOperation, PathRef,
         SharedPathAuthority, PICKER_DIALOG_GRANT_TTL,
@@ -513,15 +514,13 @@ fn stage_dropped_paths(
     if scoresheet_paths.is_empty() {
         return None;
     }
-    let skipped = scoresheet_paths.len().saturating_sub(MAX_SCORESHEET_PHOTOS) as u32;
-    let mut grants = Vec::with_capacity(scoresheet_paths.len().min(MAX_SCORESHEET_PHOTOS));
-    let mut failed = 0u32;
-    for path in scoresheet_paths.into_iter().take(MAX_SCORESHEET_PHOTOS) {
-        match grant_image_path(authority, path) {
-            Ok(grant) => grants.push(grant),
-            Err(_) => failed = failed.saturating_add(1),
-        }
-    }
+    let CappedGrants {
+        granted: grants,
+        skipped,
+        failed,
+    } = grant_capped(scoresheet_paths, MAX_SCORESHEET_PHOTOS, |path| {
+        grant_image_path(authority, path)
+    });
     let id = Uuid::new_v4().to_string();
     slots.put(
         window_label,
@@ -1371,6 +1370,7 @@ pub(super) mod tests {
             chessbase::{handle_drop as handle_chessbase_drop, ChessBaseSelected},
             coach::Coach,
             credentials::{CoachCredentials, MemoryCredentialStore},
+            pgn_drop::{handle_drop as handle_pgn_drop, PgnFileDrag},
         };
         use std::sync::Arc;
         use tauri::Listener;
@@ -1378,6 +1378,8 @@ pub(super) mod tests {
         let (dir, authority) = make_test_authority();
         let img = dir.path().join("page1.JPG");
         std::fs::write(&img, make_rgb_jpeg(24, 24, [10, 80, 160]))?;
+        let pgn = dir.path().join("games.pgn");
+        std::fs::write(&pgn, "*")?;
 
         let (credentials, _cred_dir) =
             CoachCredentials::for_test(Arc::new(MemoryCredentialStore::default()));
@@ -1387,7 +1389,8 @@ pub(super) mod tests {
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(tauri_specta::collect_events!(
                 ChessBaseSelected,
-                ScoresheetPhotosDropped
+                ScoresheetPhotosDropped,
+                PgnFileDrag
             ))
             .mount_events(&app);
         let state = crate::AppState {
@@ -1414,6 +1417,10 @@ pub(super) mod tests {
                 *count += 1;
             }
         });
+        let (pgn_sender, pgn_events) = std::sync::mpsc::channel();
+        let pgn_listener = PgnFileDrag::listen(&window, move |event| {
+            let _ = pgn_sender.send(event.payload);
+        });
 
         let drop_event = |paths| tauri::DragDropEvent::Drop {
             paths,
@@ -1435,12 +1442,25 @@ pub(super) mod tests {
             .take("main", &emitted[0]);
         assert!(slot.is_some(), "emitted drop id must match the staged slot");
 
-        // 2. Mixed ChessBase + image drop triggers both consumers independently.
-        let mixed = drop_event(vec![dir.path().join("games.CBH"), img.clone()]);
+        // 2. Mixed ChessBase + image + PGN drop triggers every consumer independently.
+        let mixed = drop_event(vec![dir.path().join("games.CBH"), img.clone(), pgn]);
         handle_chessbase_drop(&window, &mixed)?;
         handle_drop(&window, &mixed)?;
+        handle_pgn_drop(&window, &mixed)?;
         assert_eq!(photo_drops.lock().unwrap().len(), 2);
         assert_eq!(*cb_drops.lock().unwrap(), 1);
+        match pgn_events.recv_timeout(std::time::Duration::from_secs(10))? {
+            PgnFileDrag::Drop {
+                files,
+                skipped,
+                failed,
+                ..
+            } => {
+                assert_eq!((files.len(), skipped, failed), (1, 0, 0));
+                assert_eq!(files[0].display_name, "games.pgn");
+            }
+            other => panic!("expected a PGN drop event, got {other:?}"),
+        }
 
         // 3. Non-image drop and non-Drop events emit nothing.
         handle_drop(&window, &drop_event(vec![dir.path().join("notes.txt")]))?;
@@ -1456,6 +1476,7 @@ pub(super) mod tests {
 
         window.unlisten(photo_listener);
         window.unlisten(cb_listener);
+        window.unlisten(pgn_listener);
         Ok(())
     }
 

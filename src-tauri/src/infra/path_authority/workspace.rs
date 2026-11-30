@@ -20,11 +20,7 @@ impl PathAuthority {
                 "PGN export destination must have a .pgn filename".into(),
             ));
         }
-        let extension_is_pgn = path
-            .extension()
-            .and_then(OsStr::to_str)
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("pgn"));
-        if !extension_is_pgn || path.file_stem().is_none_or(|stem| stem.is_empty()) {
+        if !is_pgn_path(path) || path.file_stem().is_none_or(|stem| stem.is_empty()) {
             return Err(Error::InvalidInput(
                 "PGN export destination must have a .pgn filename".into(),
             ));
@@ -157,11 +153,7 @@ impl PathAuthority {
                 "PGN export destination must have a .pgn filename".into(),
             ));
         }
-        let extension_is_pgn = path
-            .extension()
-            .and_then(OsStr::to_str)
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("pgn"));
-        if !extension_is_pgn || path.file_stem().is_none_or(|stem| stem.is_empty()) {
+        if !is_pgn_path(path) || path.file_stem().is_none_or(|stem| stem.is_empty()) {
             return Err(Error::InvalidInput(
                 "PGN export destination must have a .pgn filename".into(),
             ));

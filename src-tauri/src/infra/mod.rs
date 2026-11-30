@@ -4,6 +4,7 @@
 pub(crate) mod appimage_handler;
 pub mod blocking;
 pub mod cancellable_lock;
+pub(crate) mod capped_grants;
 pub(crate) mod clipboard;
 pub(crate) mod external_url;
 pub mod fs;

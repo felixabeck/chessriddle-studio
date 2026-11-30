@@ -703,6 +703,8 @@ export const tauriSubscriptions = {
     scoresheetPhotosDropped: (
         callback: Parameters<typeof events.scoresheetPhotosDropped.listen>[0],
     ) => events.scoresheetPhotosDropped.listen(callback),
+    pgnFileDrag: (callback: Parameters<typeof events.pgnFileDrag.listen>[0]) =>
+        events.pgnFileDrag.listen(callback),
     convertProgress: (callback: Parameters<typeof events.convertProgress.listen>[0]) =>
         events.convertProgress.listen(callback),
     databaseContentFailure: (

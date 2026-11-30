@@ -3814,6 +3814,14 @@ fn open_windows_nofollow(path: &Path, writable: bool) -> Result<fs::File, Error>
     }
     Ok(file)
 }
+
+/// Whether `path` names a PGN file: its extension is `pgn`, in any case.
+pub(crate) fn is_pgn_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("pgn"))
+}
+
 fn class_is_root(class: PathClass) -> bool {
     matches!(
         class,

@@ -30,6 +30,7 @@ mod oauth;
 mod oauth_pkce;
 mod opening;
 mod pgn;
+mod pgn_drop;
 mod practice;
 mod progress;
 mod puzzle;
@@ -1961,7 +1962,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::AssistantTurnEvent,
             coach::PersonalTurnEvent,
             coach::ScoresheetPhotosDropped,
-            library_sync::LibrarySyncChanged
+            library_sync::LibrarySyncChanged,
+            pgn_drop::PgnFileDrag
         ));
 
     #[cfg(debug_assertions)]
@@ -1999,6 +2001,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 if let Err(error) = coach::handle_scoresheet_drop(window, event) {
                     log::warn!("could not emit scoresheet photo drop: {error}");
+                }
+                if let Err(error) = pgn_drop::handle_drop(window, event) {
+                    log::warn!("could not emit PGN file drag: {error}");
                 }
             }
         })
@@ -3018,6 +3023,14 @@ mod native_window_operation_wiring_tests {
         assert!(
             prod.contains("coach::handle_scoresheet_drop(window, event)"),
             "main.rs production code must register coach::handle_scoresheet_drop in the window DragDrop handler"
+        );
+        let drag_drop = body_at_indent(
+            &prod,
+            "if let tauri::WindowEvent::DragDrop(event) = event {",
+        );
+        assert!(
+            drag_drop.contains("pgn_drop::handle_drop(window, event)"),
+            "main.rs production code must register pgn_drop::handle_drop in the window DragDrop handler: {drag_drop}"
         );
         let cancel = body_at_indent(include_str!("chess.rs"), "pub async fn cancel_analysis(");
         assert!(
@@ -5040,6 +5053,11 @@ mod blocking_offload_scans {
         ] {
             assert_offloads(workspace_commands, signature, worker);
         }
+        assert_offloads(
+            include_str!("pgn_drop.rs"),
+            "async fn grant_dropped_pgn_files<",
+            "grant_dropped_pgn_files_blocking",
+        );
         // The image command first completes the native picker and then forwards to the
         // production async wrapper. Keep the gateway assertion on that wrapper so this scan
         // follows the call chain when the offload is factored out of the command body.
@@ -5682,6 +5700,7 @@ mod blocking_offload_scans {
                 include_str!("infra/operations/opponents.rs"),
             ),
             ("library_sync/scan.rs", include_str!("library_sync/scan.rs")),
+            ("pgn_drop.rs", include_str!("pgn_drop.rs")),
         ] {
             let mut search_from = 0;
             while let Some(rel) = next_blocking_offset(source, search_from) {

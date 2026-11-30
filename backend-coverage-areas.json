@@ -39,6 +39,7 @@
         "src-tauri/src/workspace_commands.rs",
         "src-tauri/src/workspace_session.rs",
         "src-tauri/src/chessbase.rs",
+        "src-tauri/src/pgn_drop.rs",
         "src-tauri/src/error.rs",
         "src-tauri/src/infra/**",
         "src-tauri/src/system_appearance.rs"
