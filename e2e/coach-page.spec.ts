@@ -3569,7 +3569,7 @@ test("Coach Notebook lesson dialog reads a position from a pasted picture", asyn
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
     await assertAccessible();
-    // The whole dialog wide; at 320 px the dialog fills the window, so the window is captured.
+    // The dialog itself, never the page behind its overlay, so nothing outside it moves the capture.
     const modal = page.getByRole("dialog", { name: "New notebook entry", exact: true });
     // The picture row starts just below the dialog's header, so the board, the picture and the
     // read position are in view together.
@@ -3581,10 +3581,9 @@ test("Coach Notebook lesson dialog reads a position from a pasted picture", asyn
             element.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 12;
     });
     await waitForTransitionsSettled(page);
-    await expect(testInfo.project.name === "coach-page-320" ? page : modal).toHaveScreenshot(
-        "notebook-lesson-picture-read.png",
-        { stylePath: scrollbarFreeScreenshot },
-    );
+    await expect(modal).toHaveScreenshot("notebook-lesson-picture-read.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
 
     // Side to move rewrites the field; Remove picture drops the picture and keeps the position.
     await dialog
