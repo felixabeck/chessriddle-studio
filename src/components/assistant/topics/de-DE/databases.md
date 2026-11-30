@@ -2,7 +2,7 @@
 id: databases
 title: Datenbanken, Explorer, Stellungssuche, Spieler und Turniere
 summary: Partiedatenbanken hinzufügen oder herunterladen, Referenzdatenbank wählen, Stellungen im Explorer suchen sowie Partien, Spieler und Turniere durchsuchen.
-source: 5f8f2456854055ce
+source: 6c4e657a76bdb6e5
 ---
 
 Datenbanken befinden sich neben deinen PGN-Dateien in [[page:library]] ({{label:SideBar.Library}}) und werden unter [[setting:databases-directory]] gespeichert.
@@ -19,10 +19,10 @@ Wähle eine Datenbank in [[page:library]] aus, um sie zu verwalten:
 - Nutze unter {{label:Databases.Settings.AdvancedTools}} die Funktionen {{label:Databases.Settings.MergePlayers}} zum Zusammenführen doppelter Spielereinträge sowie {{label:Databases.Settings.RemoveDup}} und {{label:Databases.Settings.RemoveEmpty}} zum Bereinigen von Partien.
 
 Wechsle in der Tabellenansicht der Datenbank zwischen {{label:Common.Games}}, {{label:Databases.Card.Players}} und {{label:Databases.Settings.Events}} (Turnieren):
-- Durchsuche und sortiere Partien, sieh dir eine Vorschau an (die Vorschau kann ihre Züge mit dem Auge-Button ausblenden, [[setting:hide-preview-moves]]) oder öffne sie auf dem Analysebrett.
+- Durchsuche und sortiere Partien, sieh dir eine Vorschau an (die Vorschau kann ihre Züge mit dem Auge-Button ausblenden, [[setting:hide-preview-moves]]) oder öffne sie auf dem Analysebrett. Über {{label:Common.MoreOptions}} erreichst du weitere Filter, darunter {{label:Databases.Game.Event}} (jede Ausgabe eines wiederkehrenden Turniers steht mit ihrem Jahr in der Liste); sind sie eingeklappt, zeigt ein Punkt am Knopf, dass einer davon gesetzt ist. {{label:Databases.Game.SearchByPosition}} öffnet ein Brett, dessen Bereich {{label:Board.Tabs.Database}} die Partien dieser Datenbank zu der Stellung zeigt, die du dort aufbaust oder spielst.
 - Wähle unter {{label:Databases.Card.Players}} einen Spieler aus, um {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} und {{label:Home.Personal.Openings}} (einen interaktiven Eröffnungsbaum) sowie FIDE-Daten über {{label:Databases.FIDE.Info}} einzusehen. Verwende {{label:Databases.OpeningTree.Prepare}} unter {{label:Home.Personal.Openings}}, um die gewählte Variante, Farbe und den Zeitraum {{label:Databases.OpeningTree.Since}} zu übernehmen.
 - Für die offiziellen FIDE-Wertungen eines Spielers öffnest du {{label:Databases.FIDE.Info}} und wählst den passenden Spieler mit {{label:Databases.FIDE.ThisIsThePlayer}}. Studio merkt sich die Wahl, zeigt die aktuellen FIDE-Wertungen unter dem Namen des Spielers und den Wertungsverlauf in {{label:Databases.FIDE.Info}}. Mit {{label:Databases.FIDE.Change}} und {{label:Databases.FIDE.Unlink}} korrigierst du die Wahl.
-- Suche unter {{label:Databases.Settings.Events}} Turniere nach Namen und sortiere nach Datum, Spielern, Partien oder Durchschnitts-Elo.
+- Suche unter {{label:Databases.Settings.Events}} Turniere nach Namen und sortiere nach Datum, Spielern, Partien oder Durchschnitts-Elo. {{label:Databases.Tournament.ShowInGameList}} bei einem Turnier öffnet {{label:Common.Games}}, gefiltert auf dieses Turnier.
 
 Öffne auf der Spielerkarte den Tab {{label:Home.Personal.Preparation}}, um seine Partien mit deinen Repertoire-Dateien abzugleichen:
 - Wähle die Farbe des Gegners, den Zeitraum {{label:Databases.OpeningTree.Since}} und (bei verknüpften Online-Konten) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} oder {{label:Databases.Preparation.Both}}. Klicke auf {{label:Databases.Preparation.Refresh}}, um den Abgleich erneut auszuführen, oder klicke auf {{label:Databases.OpeningTree.Prepare}}, um die Grundstellung auf einem Analysebrett mit der Farbe und dem Zeitraum {{label:Databases.OpeningTree.Since}} dieses Tabs zu öffnen.

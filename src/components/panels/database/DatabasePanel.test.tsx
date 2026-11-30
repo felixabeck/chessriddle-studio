@@ -17,7 +17,9 @@ import {
   EXPLORER_DIVIDER_HEIGHT_PX,
   EXPLORER_GAMES_COLLAPSED_KEY,
   EXPLORER_STATS_HEIGHT_KEY,
+  explorerGamesCollapsedAtom,
   explorerGamesSourceFamily,
+  explorerRevealAtom,
   explorerSortFamily,
   explorerStatsSplitRange,
   MIN_EXPLORER_GAMES_HEIGHT_REM,
@@ -1396,6 +1398,60 @@ describe("DatabasePanel", () => {
           "Board.Database.PositionMode Board.Database.Local.Partial",
         );
       }
+    });
+
+    test("a tab opened by Search by position shows its controls and games and keeps the stored preferences", async () => {
+      localStorage.setItem(HEADER_COLLAPSED_KEY, "true");
+      const { store } = await mountCompared();
+      await vi.waitFor(() => expect(sources()).toHaveLength(2));
+      await act(async () => store.set(explorerGamesCollapsedAtom, true));
+      const gamesButton = () =>
+        container.querySelector<HTMLButtonElement>(
+          '[aria-label="Board.Database.HideGames"], [aria-label="Board.Database.ShowGames"]',
+        )!;
+      expect(settingsButton().getAttribute("aria-label")).toBe("Board.Database.ShowSettings");
+      expect(gamesButton().getAttribute("aria-label")).toBe("Board.Database.ShowGames");
+
+      // Another tab's reveal changes nothing here.
+      await act(async () =>
+        store.set(explorerRevealAtom, { tab: "other-tab", header: true, games: true }),
+      );
+      expect(settingsButton().getAttribute("aria-label")).toBe("Board.Database.ShowSettings");
+
+      await act(async () =>
+        store.set(explorerRevealAtom, { tab: tabId, header: true, games: true }),
+      );
+      expect(settingsButton().getAttribute("aria-label")).toBe("Board.Database.HideSettings");
+      expect(gamesButton().getAttribute("aria-label")).toBe("Board.Database.HideGames");
+      expect(localStorage.getItem(HEADER_COLLAPSED_KEY)).toBe("true");
+      expect(store.get(explorerGamesCollapsedAtom)).toBe(true);
+
+      // Folding the controls ends only that part; the games stay shown, the preferences unchanged.
+      await act(async () => settingsButton().click());
+      expect(settingsButton().getAttribute("aria-label")).toBe("Board.Database.ShowSettings");
+      expect(store.get(explorerRevealAtom)).toEqual({ tab: tabId, header: false, games: true });
+      expect(gamesButton().getAttribute("aria-label")).toBe("Board.Database.HideGames");
+      expect(localStorage.getItem(HEADER_COLLAPSED_KEY)).toBe("true");
+
+      await act(async () => gamesButton().click());
+      expect(gamesButton().getAttribute("aria-label")).toBe("Board.Database.ShowGames");
+      expect(store.get(explorerRevealAtom)).toEqual({ tab: tabId, header: false, games: false });
+      expect(store.get(explorerGamesCollapsedAtom)).toBe(true);
+    });
+
+    test("folding one revealed region writes only that region's preference", async () => {
+      localStorage.setItem(HEADER_COLLAPSED_KEY, "false");
+      const { store } = await mountCompared();
+      await vi.waitFor(() => expect(sources()).toHaveLength(2));
+      await act(async () => store.set(explorerGamesCollapsedAtom, false));
+      await act(async () =>
+        store.set(explorerRevealAtom, { tab: tabId, header: true, games: true }),
+      );
+      await act(async () => settingsButton().click());
+      // The fold is the user's choice for the controls; the games preference stays expanded.
+      expect(localStorage.getItem(HEADER_COLLAPSED_KEY)).toBe("true");
+      expect(store.get(explorerGamesCollapsedAtom)).toBe(false);
+      expect(store.get(explorerRevealAtom)).toEqual({ tab: tabId, header: false, games: true });
     });
 
     test("without a database the controls stay open and the stored preference is kept", async () => {

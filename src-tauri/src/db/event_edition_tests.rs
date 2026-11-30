@@ -127,6 +127,7 @@ fn production_name_sort_orders_editions_newest_first_in_both_directions() {
                         skip_count: false,
                     },
                     name: None,
+                    id: None,
                 },
                 &CancellationToken::new(),
             )
@@ -136,6 +137,94 @@ fn production_name_sort_orders_editions_newest_first_in_both_directions() {
         }
         assert_eq!(ids, expected, "{direction:?}");
     }
+}
+
+#[test]
+fn production_id_filter_returns_one_edition_with_its_year() {
+    let (_dir, app, handle, path) = blocking_database_case();
+    let mut db = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    db.batch_execute(
+        "INSERT INTO Events(ID,Name,Year) VALUES (1,'Annual',2023),(2,'Annual',2025),(3,'Annual',0);",
+    )
+    .unwrap();
+    let state = app.state::<AppState>();
+    for (id, expected) in [(2, vec![(2, 2025)]), (3, vec![(3, 0)]), (99, vec![])] {
+        let result = get_tournaments_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            handle.clone(),
+            TournamentQuery {
+                options: QueryOptions {
+                    sort: TournamentSort::Name,
+                    direction: SortDirection::Asc,
+                    page: Some(1),
+                    page_size: Some(1),
+                    skip_count: false,
+                },
+                name: None,
+                id: Some(id),
+            },
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(result.count, i32::try_from(expected.len()).ok(), "id {id}");
+        assert_eq!(
+            result
+                .data
+                .iter()
+                .map(|event| (event.id, event.year))
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn production_games_tournament_filter_keeps_one_edition() {
+    let (_dir, app, handle, path) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let token = CancellationToken::new();
+    for (date, white) in [("2023.01.01", "Earlier"), ("2024.01.01", "Later")] {
+        let pgn = format!(
+            "[Event \"Annual\"]\n[Date \"{date}\"]\n[White \"{white}\"]\n[Black \"Two\"]\n\n1. e4 *"
+        );
+        insert_db_game_from_reader(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            handle.clone(),
+            pgn.as_bytes(),
+            &token,
+        )
+        .unwrap();
+    }
+    let mut db = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    let later = events::table
+        .filter(events::name.eq("Annual"))
+        .filter(events::year.eq(2024))
+        .select(events::id)
+        .first::<i32>(&mut db)
+        .unwrap();
+    let games = get_games_blocking(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        handle,
+        GameQuery {
+            tournament_id: Some(later),
+            ..GameQuery::new()
+        },
+        &token,
+    )
+    .unwrap();
+    assert_eq!(games.count, Some(1));
+    assert_eq!(
+        games
+            .data
+            .iter()
+            .map(|game| (game.white.as_str(), game.event_id))
+            .collect::<Vec<_>>(),
+        vec![("Later", later)]
+    );
 }
 
 fn upgrade_case() -> (

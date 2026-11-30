@@ -14,6 +14,9 @@ import {
   lastOpenedAtom,
   defaultPanelTabAtom,
   tabFamily,
+  explorerGamesCollapsedAtom,
+  explorerHeaderCollapsedAtom,
+  explorerRevealAtom,
 } from "@/state/atoms";
 import { databaseGameOpenedKey } from "@/state/lastOpened";
 import { activeDatabaseViewStore } from "@/state/store/database";
@@ -102,6 +105,19 @@ vi.mock("./PlayerSearchInput", () => ({
   PlayerSearchInput: ({ label }: { label: string }) => <input placeholder={label} />,
 }));
 vi.mock("./SideInput", () => ({ SideInput: () => null }));
+vi.mock("./TournamentSearchInput", () => ({
+  TournamentSearchInput: ({
+    value,
+    setValue,
+  }: {
+    value?: number;
+    setValue: (value: number | undefined) => void;
+  }) => (
+    <button type="button" data-tournament={value ?? ""} onClick={() => setValue(7)}>
+      pick tournament
+    </button>
+  ),
+}));
 vi.mock("./GamePreview", () => ({ default: ({ pgn }: { pgn: string }) => <div>{pgn}</div> }));
 vi.mock("../common/GameInfo", () => ({ default: () => null }));
 vi.mock("mantine-datatable", () => ({
@@ -263,6 +279,62 @@ function refuseSelectionWrite() {
       nativeSetItem.call(this, key, value);
     });
 }
+
+test("the tournament field writes the picked edition into the games query", async () => {
+  await render();
+  const field = host.querySelector<HTMLButtonElement>("[data-tournament]")!;
+  expect(field.dataset.tournament).toBe("");
+  await act(async () => field.click());
+  expect(activeDatabaseViewStore.getState().games.query.tournamentId).toBe(7);
+  expect(host.querySelector<HTMLButtonElement>("[data-tournament]")!.dataset.tournament).toBe("7");
+});
+
+test("the More options button says when a collapsed filter is set", async () => {
+  await render();
+  const moreOptions = () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Common.MoreOptions"]') ??
+    host.querySelector<HTMLButtonElement>('[aria-label="Databases.Game.MoreOptionsFiltersSet"]');
+  expect(moreOptions()!.getAttribute("aria-label")).toBe("Common.MoreOptions");
+
+  const state = activeDatabaseViewStore.getState();
+  await act(async () => state.setGamesQuery({ ...state.games.query, tournamentId: 3 }));
+  expect(moreOptions()!.getAttribute("aria-label")).toBe("Databases.Game.MoreOptionsFiltersSet");
+
+  // Expanded, the filter is in view and the button is the plain toggle again.
+  await act(async () => moreOptions()!.click());
+  expect(activeDatabaseViewStore.getState().games.isFilterExpanded).toBe(true);
+  expect(moreOptions()!.getAttribute("aria-label")).toBe("Common.MoreOptions");
+});
+
+test.each([
+  [{ outcome: "1-0" }],
+  [{ startDate: "2020.01.01" }],
+  [{ range2: [1000, 3000] as [number, number] }],
+])("the More options marker also covers %o", async (filter) => {
+  const state = activeDatabaseViewStore.getState();
+  state.setGamesQuery({ ...state.games.query, ...filter });
+  await render();
+  expect(host.querySelector('[aria-label="Databases.Game.MoreOptionsFiltersSet"]')).not.toBeNull();
+});
+
+test("Search by position opens a board with this database pinned and its search shown", async () => {
+  jotai.set(explorerHeaderCollapsedAtom, true);
+  jotai.set(explorerGamesCollapsedAtom, true);
+  await render();
+  await act(async () =>
+    host
+      .querySelector<HTMLButtonElement>('[aria-label="Databases.Game.SearchByPosition"]')!
+      .click(),
+  );
+  const tabs = jotai.get(tabsAtom);
+  expect(tabs).toHaveLength(1);
+  expect(tabs[0]).toMatchObject({ type: "analysis", name: "Fixture", explorer: { pinned: file } });
+  // Only the new tab shows its header and games; every tab's stored preference is unchanged.
+  expect(jotai.get(explorerRevealAtom)).toEqual({ tab: tabs[0].value, header: true, games: true });
+  expect(jotai.get(explorerHeaderCollapsedAtom)).toBe(true);
+  expect(jotai.get(explorerGamesCollapsedAtom)).toBe(true);
+  expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
+});
 
 test("the Games searches distinguish the player and opponent", async () => {
   await render();

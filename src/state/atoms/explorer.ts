@@ -220,6 +220,15 @@ export const explorerHeaderCollapsedAtom = atomWithStorage<boolean>(
     createZodStorage(z.boolean(), localStorage),
 );
 
+/**
+ * The one tab "Search by position" opened most recently, and which of its Database panel regions
+ * it shows regardless of the stored collapse preferences: the header with the position search and
+ * the matching games. Folding a region there ends its part; the stored preferences never change.
+ * Memory only and a single value, so it needs no cleanup when the tab closes.
+ */
+export type ExplorerReveal = { tab: string; header: boolean; games: boolean };
+export const explorerRevealAtom = atom<ExplorerReveal | null>(null);
+
 export const EXPLORER_GAMES_COLLAPSED_KEY = "explorer-games-collapsed";
 
 /** Whether the board explorer hides its matching-games region so move statistics fill the panel. */

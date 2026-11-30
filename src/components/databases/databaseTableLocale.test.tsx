@@ -82,6 +82,7 @@ const tournament = {
   player_count: 0,
   game_count: 0,
   avg_elo: null,
+  year: 2026,
 } satisfies Tournament;
 const game = {
   id: 1,

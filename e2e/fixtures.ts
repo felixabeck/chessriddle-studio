@@ -1289,6 +1289,7 @@ export const databaseLayoutCommands: NonNullable<MockScenario["commands"]> = {
                     player_count: 4,
                     game_count: 2,
                     avg_elo: 1750,
+                    year: 2026,
                 },
             ],
             count: 1,
@@ -2176,6 +2177,15 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             const database = (args.file as { id?: { id?: string } } | undefined)?.id?.id;
             if (database !== undefined && database in response.byDatabase) {
                 return response.byDatabase[database];
+            }
+        }
+        if (command === "get_tournaments") {
+            // The native `id` filter: a stored tournament filter asks for its one edition.
+            const id = (args.query as { id?: unknown } | null)?.id;
+            const reply = response.result as { data?: { id: number }[] } | undefined;
+            if (typeof id === "number" && Array.isArray(reply?.data)) {
+                const data = reply.data.filter((event) => event.id === id);
+                return { data, count: data.length };
             }
         }
         if (command === "get_db_game" && response.databaseGames) {

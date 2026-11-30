@@ -2,7 +2,7 @@
 id: databases
 title: Databaser, utforsker, stillingssøk, spillere og turneringer
 summary: Legg til eller last ned partidatabaser, velg en referansedatabase, søk etter stillinger i utforskeren og bla gjennom partier, spillere og turneringer.
-source: 5f8f2456854055ce
+source: 6c4e657a76bdb6e5
 ---
 
 Databaser ligger i [[page:library]] ({{label:SideBar.Library}}) sammen med PGN-filene dine, og lagres i [[setting:databases-directory]].
@@ -19,10 +19,10 @@ Velg en database i [[page:library]] for å administrere den:
 - Under {{label:Databases.Settings.AdvancedTools}} kan du bruke {{label:Databases.Settings.MergePlayers}} til å slå sammen dupliserte spilleroppføringer, eller {{label:Databases.Settings.RemoveDup}} og {{label:Databases.Settings.RemoveEmpty}} til å rydde opp i partier.
 
 Inne i tabellvisningen av databasen bytter du mellom {{label:Common.Games}}, {{label:Databases.Card.Players}} og {{label:Databases.Settings.Events}} (turneringer):
-- Søk og sorter partier, forhåndsvis et parti (forhåndsvisningen kan skjule trekkene med øyeknappen, [[setting:hide-preview-moves]]) eller åpne det på analysebrettet.
+- Søk og sorter partier, forhåndsvis et parti (forhåndsvisningen kan skjule trekkene med øyeknappen, [[setting:hide-preview-moves]]) eller åpne det på analysebrettet. Klikk {{label:Common.MoreOptions}} for flere filtre, blant dem {{label:Databases.Game.Event}} (hver utgave av en turnering som går igjen, står med årstallet sitt); når de er skjult, viser en prikk på knappen at ett av dem er satt. {{label:Databases.Game.SearchByPosition}} åpner et brett der panelet {{label:Board.Tabs.Database}} viser partiene i denne databasen for stillingen du stiller opp eller spiller der.
 - Under {{label:Databases.Card.Players}} velger du en spiller for å se {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} og {{label:Home.Personal.Openings}} (et interaktivt åpningstre), pluss FIDE-info via {{label:Databases.FIDE.Info}}. Bruk {{label:Databases.OpeningTree.Prepare}} på {{label:Home.Personal.Openings}} for å ta med valgt linje, farge og {{label:Databases.OpeningTree.Since}}-periode.
 - For å se en spillers offisielle FIDE-ratinger åpner du {{label:Databases.FIDE.Info}} og velger riktig spiller med {{label:Databases.FIDE.ThisIsThePlayer}}. Studio husker valget, viser de gjeldende FIDE-ratingene under spillerens navn og ratinghistorikken i {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} og {{label:Databases.FIDE.Unlink}} retter valget.
-- Under {{label:Databases.Settings.Events}} kan du søke etter turneringer på navn og sortere etter dato, spillere, partier eller gjennomsnittsrating.
+- Under {{label:Databases.Settings.Events}} kan du søke etter turneringer på navn og sortere etter dato, spillere, partier eller gjennomsnittsrating. {{label:Databases.Tournament.ShowInGameList}} på en turnering åpner {{label:Common.Games}} filtrert på den turneringen.
 
 På spillerkortet åpner du fanen {{label:Home.Personal.Preparation}} for å sammenligne partiene med repertoarfilene dine:
 - Velg motstanderens farge, perioden {{label:Databases.OpeningTree.Since}} og (når nettkontoer er koblet til) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} eller {{label:Databases.Preparation.Both}}. Klikk {{label:Databases.Preparation.Refresh}} for å kjøre sammenligningen på nytt, eller klikk {{label:Databases.OpeningTree.Prepare}} for å åpne utgangsstillingen på et analysebrett med fanens farge og {{label:Databases.OpeningTree.Since}}-periode.

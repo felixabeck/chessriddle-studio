@@ -7,7 +7,11 @@ vi.mock("@/i18n", () => ({
     default: { t: (key: string) => `translated:${key}` },
 }));
 
-import { activeDatabaseViewStore, type DatabaseViewStore } from "./database";
+import {
+    activeDatabaseViewStore,
+    type DatabaseViewStore,
+    hasMoreOptionsGamesFilter,
+} from "./database";
 import { deserializeStorageValue } from "./debouncedStorage";
 import { storageErrorCause } from "@/state/storageError";
 
@@ -813,6 +817,64 @@ describe("database-view panel hydration", () => {
 });
 
 describe("database result-set state", () => {
+    it("shows one tournament's games with every other filter cleared in one admission", () => {
+        const store = activeDatabaseViewStore;
+        store.getState().setActiveTab("tournaments");
+        const options = store.getState().games.query.options!;
+        store.getState().setGamesQuery({
+            ...store.getState().games.query,
+            player1: 7,
+            outcome: "1-0",
+            startDate: "2020.01.01",
+            range1: [1800, 2200],
+            options: { ...options, sort: "date", direction: "desc", pageSize: 50, page: 4 },
+        });
+        store.getState().setGamesSelectedGameId(42);
+        const setItem = vi.spyOn(Storage.prototype, "setItem");
+
+        expect(store.getState().showTournamentGames(9)).toBe(true);
+
+        expect(setItem).toHaveBeenCalledTimes(1);
+        const state = store.getState();
+        expect(state.activeTab).toBe("games");
+        expect(state.games.isFilterExpanded).toBe(true);
+        expect(state.games.selectedGameId).toBeUndefined();
+        expect(state.games.query).toMatchObject({
+            tournamentId: 9,
+            player1: undefined,
+            outcome: undefined,
+            sides: "WhiteBlack",
+            options: { sort: "date", direction: "desc", pageSize: 50, page: 1 },
+        });
+        expect(state.games.query.startDate).toBeUndefined();
+        expect(state.games.query.range1).toEqual([0, 3000]);
+        expect(hasMoreOptionsGamesFilter(state.games.query)).toBe(true);
+    });
+
+    it("leaves every state unchanged when the tournament switch cannot be saved", () => {
+        const store = activeDatabaseViewStore;
+        const before = store.getState();
+        vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+            throw new DOMException("full", "QuotaExceededError");
+        });
+        expect(store.getState().showTournamentGames(9)).toBe(false);
+        expect(store.getState()).toBe(before);
+    });
+
+    it.each([
+        [{}, false],
+        [{ range1: [0, 3000] as [number, number], range2: null }, false],
+        [{ player1: 4, sides: "Any" as const }, false],
+        [{ tournamentId: 0 }, true],
+        [{ range1: [1200, 3000] as [number, number] }, true],
+        [{ startDate: "2020.01.01" }, true],
+        [{ range2: [1000, 3000] as [number, number] }, true],
+        [{ outcome: "1/2-1/2" }, true],
+        [{ endDate: "2024.12.31" }, true],
+    ])("hidden-filter detection for %o is %s", (query, expected) => {
+        expect(hasMoreOptionsGamesFilter({ ...query })).toBe(expected);
+    });
+
     it("clears a games selection when the query is replaced", () => {
         activeDatabaseViewStore.getState().setGamesSelectedGameId(42);
         activeDatabaseViewStore.getState().setGamesQuery({

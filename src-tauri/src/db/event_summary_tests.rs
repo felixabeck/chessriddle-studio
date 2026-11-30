@@ -467,6 +467,7 @@ fn query(sort: TournamentSort, direction: SortDirection, page: i32) -> Tournamen
             skip_count: false,
         },
         name: None,
+        id: None,
     }
 }
 

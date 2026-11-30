@@ -1,5 +1,5 @@
-import { Box, Paper, Stack, Tabs, Text, useMantineTheme } from "@mantine/core";
-import { Eye } from "lucide-react";
+import { Box, Button, Group, Paper, Stack, Tabs, Text, useMantineTheme } from "@mantine/core";
+import { Eye, ListFilter } from "lucide-react";
 import { DataTable, type DataTableSortStatus } from "mantine-datatable";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,6 +23,7 @@ import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import { dateColumn, displayedRound, numericColumn, tableScrollAreaProps } from "./databaseColumns";
 import PlayerRatingCell from "./PlayerRatingCell";
 import { ALL_RECORDS_MAX_ROWS } from "./useDatabaseListQuery";
+import { tournamentLabel } from "./tournamentLabel";
 import { useWindowedTableRows } from "./useWindowedTableRows";
 
 type TournamentGameSortKey = "date" | "ply_count" | "round";
@@ -69,6 +70,7 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
   const store = useContext(DatabaseViewStateContext)!;
   const tournamentsActiveTab = useStore(store, (s) => s.tournaments.activeTab);
   const setTournamentsActiveTab = useStore(store, (s) => s.setTournamentsActiveTab);
+  const showTournamentGames = useStore(store, (s) => s.showTournamentGames);
 
   const theme = useMantineTheme();
   const gameOpen = useOpenDatabaseGame((record: NormalizedGame) => ({
@@ -181,9 +183,20 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
   return (
     <Paper shadow="sm" p="sm" withBorder h="100%">
       <Stack h="100%" style={{ minHeight: 0 }}>
-        <Text fz="lg" fw={500}>
-          {tournament.name}
-        </Text>
+        <Group justify="space-between" wrap="nowrap" gap="xs">
+          <Text fz="lg" fw={500} truncate>
+            {tournamentLabel(tournament)}
+          </Text>
+          <Button
+            size="xs"
+            variant="default"
+            leftSection={<ListFilter size="1rem" />}
+            style={{ flexShrink: 0 }}
+            onClick={() => showTournamentGames(tournament.id)}
+          >
+            {t("Databases.Tournament.ShowInGameList")}
+          </Button>
+        </Group>
         {unavailable && (
           <Text>
             {t("Collections.Unavailable", {

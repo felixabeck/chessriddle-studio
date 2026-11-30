@@ -14,7 +14,7 @@ import type {
 } from "@/bindings";
 import { reportPersistError } from "@/state/persistError";
 import { storageErrorCause } from "@/state/storageError";
-import { ELO_FILTER_MAX, type SuccessDatabaseInfo } from "@/utils/db";
+import { ELO_FILTER_MAX, normalizeRange, type SuccessDatabaseInfo } from "@/utils/db";
 import { capabilityKey, databaseHandleSchema } from "@/utils/pathCapabilities";
 import { decodeCompressedOrJson, serializeStorageValue } from "./debouncedStorage";
 
@@ -64,6 +64,11 @@ export interface DatabaseViewStore {
     setGamesRecordsPerPage: (choice: RecordsPerPageChoice) => boolean;
     setGamesSelectedGameId: (gameId?: number) => boolean;
     toggleGamesOpenedSettings: () => boolean;
+    /**
+     * Opens the Games tab on one tournament's games: every other filter is cleared, sort and page
+     * size are kept, and the extra filters are expanded so the tournament filter is visible.
+     */
+    showTournamentGames: (tournamentId: number) => boolean;
 
     setPlayersQuery: (filter: PlayerQuery) => boolean;
     setPlayersRecordsPerPage: (choice: RecordsPerPageChoice) => boolean;
@@ -125,6 +130,18 @@ const defaultGamesState: DatabaseViewStore["games"] = {
         options: defaultGamesQueryOptions,
     },
 };
+
+/** Whether a filter of the collapsible More-options section (event, Elo, result, dates) is set. */
+export function hasMoreOptionsGamesFilter(query: GameListQuery): boolean {
+    return (
+        query.tournamentId != null ||
+        normalizeRange(query.range1) !== undefined ||
+        normalizeRange(query.range2) !== undefined ||
+        Boolean(query.outcome) ||
+        Boolean(query.startDate) ||
+        Boolean(query.endDate)
+    );
+}
 
 /**
  * Change detector for paginated database-view queries: every field except
@@ -424,6 +441,21 @@ const databaseViewStore = createStore<DatabaseViewStore>()<[["zustand/persist", 
                 return admit(
                     produce((state: Draft<DatabaseViewStore>) => {
                         state.games.isFilterExpanded = !state.games.isFilterExpanded;
+                    }),
+                );
+            },
+            showTournamentGames: (tournamentId) => {
+                return admit(
+                    produce((state: Draft<DatabaseViewStore>) => {
+                        const options = state.games.query.options ?? defaultGamesQueryOptions;
+                        state.activeTab = "games";
+                        state.games.query = {
+                            ...defaultGamesState.query,
+                            tournamentId,
+                            options: { ...options, page: 1 },
+                        };
+                        state.games.selectedGameId = undefined;
+                        state.games.isFilterExpanded = true;
                     }),
                 );
             },

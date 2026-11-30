@@ -1,6 +1,6 @@
-import { Box, Collapse, Flex, Group, InputWrapper, Select, Stack } from "@mantine/core";
+import { Box, Collapse, Flex, Group, Indicator, InputWrapper, Select, Stack } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
-import { Bookmark, EllipsisVertical } from "lucide-react";
+import { Bookmark, EllipsisVertical, ScanSearch } from "lucide-react";
 import dayjs from "dayjs";
 import { useAtomValue } from "jotai";
 import { DataTable } from "mantine-datatable";
@@ -15,6 +15,7 @@ import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { lastOpenedAtom } from "@/state/atoms";
 import { hasCommandModifier, keyMapAtom } from "@/state/keybinds";
 import { lastOpenedDatabaseGame } from "@/state/lastOpened";
+import { hasMoreOptionsGamesFilter } from "@/state/store/database";
 import { databaseGameListSnapshot } from "@/utils/databaseGame";
 import { query_games, sameDatabaseHandle } from "@/utils/db";
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
@@ -29,11 +30,13 @@ import layoutClasses from "./GridLayout.module.css";
 import { PlayerSearchInput } from "./PlayerSearchInput";
 import PlayerRatingCell from "./PlayerRatingCell";
 import { SideInput } from "./SideInput";
+import { TournamentSearchInput } from "./TournamentSearchInput";
 import sideInputClasses from "./SideInput.module.css";
 import classes from "./styles.module.css";
 import { useDatabaseListQuery } from "./useDatabaseListQuery";
 import { useDatabaseListTable } from "./useDatabaseListTable";
 import { useGamesLanding } from "./useGamesLanding";
+import { usePositionSearchBoard } from "./usePositionSearchBoard";
 
 const gameSortByAccessor = {
   id: "id",
@@ -60,12 +63,15 @@ function GameTable() {
   const store = useContext(DatabaseViewStateContext)!;
 
   const file = useStore(store, (s) => s.database?.file)!;
+  const databaseTitle = useStore(store, (s) => s.database?.title);
+  const positionSearch = usePositionSearchBoard();
   const query = useStore(store, (s) => s.games.query);
   const listMode = useStore(store, (s) => s.games.listMode);
   const setQuery = useStore(store, (s) => s.setGamesQuery);
   const setRecordsPerPage = useStore(store, (s) => s.setGamesRecordsPerPage);
   const openedSettings = useStore(store, (s) => s.games.isFilterExpanded);
   const toggleOpenedSettings = useStore(store, (s) => s.toggleGamesOpenedSettings);
+  const hiddenFilterSet = !openedSettings && hasMoreOptionsGamesFilter(query);
 
   const selectedGameId = useStore(store, (s) => s.games.selectedGameId);
   const setSelectedGameId = useStore(store, (s) => s.setGamesSelectedGameId);
@@ -215,6 +221,11 @@ function GameTable() {
                     { label: t("Board.Analysis.Tablebase.Draw"), value: "1/2-1/2" },
                   ]}
                 />
+                <TournamentSearchInput
+                  value={query.tournamentId ?? undefined}
+                  setValue={(value) => setQuery({ ...query, tournamentId: value })}
+                  file={file}
+                />
                 <Group>
                   <DateInput
                     label={t("Common.From")}
@@ -246,14 +257,33 @@ function GameTable() {
               </Stack>
             </Collapse>
           </Box>
-          <IconAction
-            label={t("Common.MoreOptions")}
-            pressed={openedSettings}
-            style={{ flexGrow: 0 }}
-            onClick={() => toggleOpenedSettings()}
-          >
-            <EllipsisVertical size="1rem" />
-          </IconAction>
+          <Group gap={4} wrap="nowrap" align="flex-start" style={{ flexGrow: 0 }}>
+            <IconAction
+              label={t("Databases.Game.SearchByPosition")}
+              pending={positionSearch.pending}
+              onClick={() =>
+                void positionSearch.open(
+                  file,
+                  databaseTitle || t("Databases.Game.SearchByPosition"),
+                )
+              }
+            >
+              <ScanSearch size="1rem" />
+            </IconAction>
+            <Indicator disabled={!hiddenFilterSet} size={8} offset={4}>
+              <IconAction
+                label={
+                  hiddenFilterSet
+                    ? t("Databases.Game.MoreOptionsFiltersSet")
+                    : t("Common.MoreOptions")
+                }
+                pressed={openedSettings}
+                onClick={() => toggleOpenedSettings()}
+              >
+                <EllipsisVertical size="1rem" />
+              </IconAction>
+            </Indicator>
+          </Group>
         </Flex>
       }
       table={

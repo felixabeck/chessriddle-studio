@@ -4973,6 +4973,7 @@ mod tests {
                         direction: SortDirection::Asc,
                     },
                     name: None,
+                    id: None,
                 },
                 &CancellationToken::new(),
             )
@@ -6059,6 +6060,7 @@ mod tests {
                 page_size: None,
             },
             name: None,
+            id: None,
         };
         assert!(recorded_result(PathOperation::DatabaseRead, || {
             get_tournaments_blocking(
@@ -6503,6 +6505,7 @@ mod tests {
                             page_size: None,
                         },
                         name: None,
+                        id: None,
                     },
                     &CancellationToken::new(),
                 )
@@ -9807,6 +9810,7 @@ mod tests {
                     direction: SortDirection::Asc,
                 },
                 name: Some("Candidates".into()),
+                id: None,
             },
             &CancellationToken::new(),
         )
@@ -9827,6 +9831,7 @@ mod tests {
                     direction: SortDirection::Desc,
                 },
                 name: None,
+                id: None,
             },
             &CancellationToken::new(),
         )
@@ -9908,6 +9913,7 @@ mod tests {
                     handle.clone(),
                     TournamentQuery {
                         name: Some(query.into()),
+                        id: None,
                         options: QueryOptions {
                             sort: TournamentSort::Name,
                             skip_count: false,
@@ -10093,6 +10099,7 @@ mod tests {
                 handle.clone(),
                 TournamentQuery {
                     name: Some(name.into()),
+                    id: None,
                     options: QueryOptions {
                         sort: TournamentSort::Name,
                         skip_count: false,
@@ -10152,6 +10159,7 @@ mod tests {
                 handle.clone(),
                 TournamentQuery {
                     name: Some(input.clone()),
+                    id: None,
                     options: QueryOptions {
                         sort: TournamentSort::Name,
                         skip_count: false,
@@ -12844,6 +12852,7 @@ mod tests {
                         direction: SortDirection::Asc,
                     },
                     name: None,
+                    id: None,
                 },
                 token,
             )

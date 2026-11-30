@@ -75,6 +75,7 @@ function event(id: number, name: string): Event {
     player_count: 10,
     game_count: 45,
     avg_elo: 1900,
+    year: 2026,
   };
 }
 

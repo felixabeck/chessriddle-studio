@@ -95,6 +95,7 @@ function makeTournaments(count: number): Event[] {
     player_count: 16,
     game_count: 120,
     avg_elo: 2600,
+    year: 2026,
   }));
 }
 

@@ -290,6 +290,7 @@ mod tests {
                         direction: SortDirection::Asc,
                     },
                     name: None,
+                    id: None,
                 },
                 token,
             )

@@ -9,12 +9,11 @@ import type { DatabaseHandle } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { failureUnlessCancelled } from "@/platform/errors";
 import { tabsAtom } from "@/state/atoms";
-import { selectStripTab } from "@/state/stripTab";
 import { canonicalTabExplorerOptions, type TabExplorer } from "@/state/workspaceTypes";
 import { databaseHandleKey } from "@/utils/db";
-import { createTab, runTabCreation, type SetTabs } from "@/utils/tabs";
 import type { TreeState } from "@/utils/treeReducer";
 import { opponentPlayers } from "./opponentLookup";
+import { openPinnedDatabaseBoard, type PinnedDatabaseBoardDeps } from "./pinnedDatabaseBoard";
 import { playerOpeningLine } from "./playerOpeningLine";
 import type { OnlineGames } from "./useOnlineGames";
 
@@ -34,13 +33,7 @@ export type PrepareOpponentOnBoardInput = {
     color?: Color;
 };
 
-type PrepareOpponentDeps = {
-    setTabs: SetTabs;
-    atoms: ReturnType<typeof useStore>;
-    navigate: ReturnType<typeof useNavigate>;
-    t: TFunction;
-    onError: (cause: unknown) => void;
-};
+type PrepareOpponentDeps = PinnedDatabaseBoardDeps & { t: TFunction };
 
 /** Opens an analysis tab for an opponent, optionally pinning their database and online games. */
 export async function prepareOpponentOnBoard({
@@ -103,19 +96,13 @@ export async function prepareOpponentOnBoard({
 
     const tree = initialTree ?? playerOpeningLine([], pin?.color ?? color ?? "white").tree;
 
-    return runTabCreation({
-        create: () =>
-            createTab({
-                tab: { type: "analysis", name: tabName, ...(explorer ? { explorer } : {}) },
-                setTabs,
-                initialTree: tree,
-            }),
-        onSuccess: (id) => {
-            if (pin) {
-                selectStripTab(atoms, id, "database");
-            }
-            return navigate({ to: "/" });
-        },
+    return openPinnedDatabaseBoard({
+        tabName,
+        explorer,
+        initialTree: tree,
+        setTabs,
+        atoms,
+        navigate,
         onError,
     });
 }

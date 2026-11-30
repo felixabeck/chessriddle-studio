@@ -2953,7 +2953,11 @@ export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: Engi
 export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable"
 export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; chessBaseDatabase?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
-export type Event = { id: number; name: string | null; start_date: string | null; end_date: string | null; site: string | null; player_count: number; game_count: number; avg_elo: number | null }
+export type Event = { id: number; name: string | null; start_date: string | null; end_date: string | null; site: string | null; player_count: number; game_count: number; avg_elo: number | null; 
+/**
+ * Edition year; 0 when the event's games carry no year.
+ */
+year: number }
 export type FeedbackOutcome = "sent" | "inProgress" | "keyMismatch" | "invalidInput" | "invalidImage" | "rateLimited" | "deliveryFailed" | "serviceUnavailable"
 export type FeedbackType = "bug" | "suggestion" | "praise" | "other"
 export type FileWorkspaceDescriptor = { handle: FileWorkspaceHandle; displayName: string; availability: PathAvailability }
@@ -3693,7 +3697,11 @@ export type Token = { type: "ParenOpen" } | { type: "ParenClose" } | { type: "Co
  * Where a tool looks a line up.
  */
 export type ToolSource = "engine" | "database"
-export type TournamentQuery = { options: QueryOptions<TournamentSort>; name: string | null }
+export type TournamentQuery = { options: QueryOptions<TournamentSort>; name: string | null; 
+/**
+ * Restricts the result to this one event, e.g. to show the label of a stored filter.
+ */
+id?: number | null }
 export type TournamentSort = "name" | "date" | "players" | "games" | "avgElo"
 export type TrainingArea = { id: string; name: string; weeklyTargetMinutes: number | null; sortOrder: number }
 export type TrainingAreaMinutes = { areaId: string; minutes: number }

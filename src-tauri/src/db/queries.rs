@@ -1685,6 +1685,10 @@ pub enum TournamentSort {
 pub struct TournamentQuery {
     pub options: QueryOptions<TournamentSort>,
     pub name: Option<String>,
+    /// Restricts the result to this one event, e.g. to show the label of a stored filter.
+    #[serde(default)]
+    #[specta(optional)]
+    pub id: Option<i32>,
 }
 
 #[tauri::command]
@@ -1747,9 +1751,14 @@ pub(super) fn get_tournaments_blocking(
                 events::player_count,
                 events::game_count,
                 events::avg_elo,
+                events::year,
             ))
             .into_boxed();
         let mut count_query = events::table.into_boxed();
+        if let Some(id) = query.id {
+            sql_query = sql_query.filter(events::id.eq(id));
+            count_query = count_query.filter(events::id.eq(id));
+        }
         for marker in SignatureNormalization::Name.markers() {
             sql_query = sql_query.filter(events::name.is_not(marker));
             count_query = count_query.filter(events::name.is_not(marker));

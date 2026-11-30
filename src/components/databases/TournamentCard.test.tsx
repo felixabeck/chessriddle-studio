@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   }),
   gamesRowFactory: undefined as unknown,
   gamesHeight: undefined as string | number | undefined,
+  showTournamentGames: vi.fn(() => true),
 }));
 vi.mock("@/state/linkedCollections", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/state/linkedCollections")>();
@@ -62,6 +63,7 @@ vi.mock("zustand", () => ({
     selector({
       tournaments: { activeTab: "games" },
       setTournamentsActiveTab: vi.fn(),
+      showTournamentGames: mocks.showTournamentGames,
     }),
 }));
 vi.mock("jotai", async (original) => ({
@@ -258,6 +260,7 @@ const tournament = {
   player_count: 0,
   game_count: 0,
   avg_elo: null,
+  year: 2024,
 } satisfies Tournament;
 const file = (id: string): DatabaseHandle => ({ id: { id }, kind: "database" });
 let root: Root;
@@ -324,6 +327,16 @@ test("file replacement and unmount cancel the exact TournamentCard native reques
   await act(async () => root.render(null));
   await vi.waitFor(() => expect(signals[1].aborted).toBe(true));
   expect(mocks.notify).not.toHaveBeenCalled();
+});
+
+test("Show in game list opens the Games tab on this tournament", async () => {
+  mocks.getTournamentGames.mockResolvedValue({ data: [], count: 0 });
+  await render(file("db"));
+  const button = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === "Databases.Tournament.ShowInGameList",
+  )!;
+  await act(async () => button.click());
+  expect(mocks.showTournamentGames).toHaveBeenCalledExactlyOnceWith(tournament.id);
 });
 
 test("TournamentCard surfaces a genuine lookup failure", async () => {

@@ -35,6 +35,7 @@ import {
   explorerGamesCollapsedAtom,
   explorerGamesSourceFamily,
   explorerHeaderCollapsedAtom,
+  explorerRevealAtom,
   explorerSortFamily,
   explorerStatsHeightAtom,
   explorerStatsSplitRange,
@@ -614,7 +615,9 @@ function DatabasePanel() {
     firstSource === "local" &&
     !effectiveReferenceDatabase &&
     (databases !== undefined || databasesFailure !== undefined);
-  const collapsed = storedCollapsed && !needsDatabase;
+  const [reveal, setReveal] = useAtom(explorerRevealAtom);
+  const revealed = reveal !== null && tab !== undefined && reveal.tab === tab.value ? reveal : null;
+  const collapsed = storedCollapsed && !needsDatabase && !revealed?.header;
   // Collapsed, each source still names whatever narrows its numbers.
   const partialPosition =
     effectiveLocalOptions.type === "partial"
@@ -796,7 +799,7 @@ function DatabasePanel() {
 
   const showSingleUnavailable = !statsSources && unavailable !== null;
   const showSplitStats = !showSingleUnavailable && !statsUnavailable;
-  const gamesHidden = showSplitStats && gamesCollapsed;
+  const gamesHidden = showSplitStats && gamesCollapsed && !revealed?.games;
   const gamesVisible = !gamesHidden;
   const headerActions = (
     <>
@@ -806,7 +809,10 @@ function DatabasePanel() {
         size="sm"
         pressed={!collapsed}
         disabled={needsDatabase}
-        onClick={() => setStoredCollapsed(!storedCollapsed)}
+        onClick={() => {
+          if (revealed?.header) setReveal({ ...revealed, header: false });
+          setStoredCollapsed(!collapsed);
+        }}
       >
         <Settings size="0.875rem" />
       </IconAction>
@@ -820,7 +826,10 @@ function DatabasePanel() {
             transition: "transform 200ms ease",
             transform: gamesVisible ? "rotate(180deg)" : "none",
           }}
-          onClick={() => setGamesCollapsed(!gamesCollapsed)}
+          onClick={() => {
+            if (revealed?.games) setReveal({ ...revealed, games: false });
+            setGamesCollapsed(gamesVisible);
+          }}
         >
           <ChevronDown size="0.875rem" />
         </IconAction>

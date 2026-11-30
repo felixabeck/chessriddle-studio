@@ -2,7 +2,7 @@
 id: databases
 title: Bases de données, explorateur, recherche de position, joueurs et tournois
 summary: Ajoutez ou téléchargez des bases de parties, choisissez une base de référence, recherchez des positions dans l’explorateur et parcourez parties, joueurs et tournois.
-source: 5f8f2456854055ce
+source: 6c4e657a76bdb6e5
 ---
 
 Les bases de données se trouvent dans [[page:library]] ({{label:SideBar.Library}}) aux côtés de vos fichiers PGN et sont stockées dans [[setting:databases-directory]].
@@ -19,10 +19,10 @@ Sélectionnez une base de données dans [[page:library]] pour la gérer :
 - Sous {{label:Databases.Settings.AdvancedTools}}, utilisez {{label:Databases.Settings.MergePlayers}} pour regrouper des fiches de joueurs en double, ou {{label:Databases.Settings.RemoveDup}} et {{label:Databases.Settings.RemoveEmpty}} pour nettoyer les parties.
 
 Dans la vue tabulaire de la base de données, passez de {{label:Common.Games}} à {{label:Databases.Card.Players}} et {{label:Databases.Settings.Events}} (tournois) :
-- Recherchez et triez les parties, prévisualisez une partie (l’aperçu peut masquer les coups avec le bouton œil, [[setting:hide-preview-moves]]) ou ouvrez-la sur l’échiquier d’analyse.
+- Recherchez et triez les parties, prévisualisez une partie (l’aperçu peut masquer les coups avec le bouton œil, [[setting:hide-preview-moves]]) ou ouvrez-la sur l’échiquier d’analyse. Cliquez sur {{label:Common.MoreOptions}} pour d’autres filtres, dont {{label:Databases.Game.Event}} (chaque édition d’un tournoi récurrent apparaît avec son année) ; tant qu’ils sont masqués, un point sur le bouton indique qu’un filtre est actif. {{label:Databases.Game.SearchByPosition}} ouvre un échiquier dont le panneau {{label:Board.Tabs.Database}} affiche les parties de cette base pour la position que vous y placez ou jouez.
 - Dans {{label:Databases.Card.Players}}, sélectionnez un joueur pour consulter {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} et {{label:Home.Personal.Openings}} (un arbre d’ouvertures interactif), ainsi que les informations FIDE via {{label:Databases.FIDE.Info}}. Utilisez {{label:Databases.OpeningTree.Prepare}} depuis {{label:Home.Personal.Openings}} pour reprendre la ligne, la couleur et la période {{label:Databases.OpeningTree.Since}} choisies.
 - Pour voir les classements FIDE officiels d’un joueur, ouvrez {{label:Databases.FIDE.Info}} et choisissez le bon joueur avec {{label:Databases.FIDE.ThisIsThePlayer}}. Studio retient ce choix, affiche les classements FIDE actuels sous le nom du joueur et l’historique du classement dans {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} et {{label:Databases.FIDE.Unlink}} corrigent ce choix.
-- Dans {{label:Databases.Settings.Events}}, recherchez les tournois par nom et triez par date, joueurs, parties ou Elo moyen.
+- Dans {{label:Databases.Settings.Events}}, recherchez les tournois par nom et triez par date, joueurs, parties ou Elo moyen. {{label:Databases.Tournament.ShowInGameList}} sur un tournoi ouvre {{label:Common.Games}} filtrées sur ce tournoi.
 
 Sur la fiche d’un joueur, ouvrez l’onglet {{label:Home.Personal.Preparation}} pour comparer ses parties avec vos fichiers de répertoire :
 - Choisissez la couleur de l’adversaire, la période {{label:Databases.OpeningTree.Since}} et (avec des comptes en ligne liés) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} ou {{label:Databases.Preparation.Both}}. Cliquez sur {{label:Databases.Preparation.Refresh}} pour relancer la comparaison, ou cliquez sur {{label:Databases.OpeningTree.Prepare}} pour ouvrir la position de départ sur un échiquier d’analyse avec la couleur et la période {{label:Databases.OpeningTree.Since}} de cet onglet.

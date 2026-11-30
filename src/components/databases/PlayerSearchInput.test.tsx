@@ -155,6 +155,8 @@ test("editing a suggestion selection clears its id, preserves typed text, and se
   await act(async () => container.querySelector<HTMLButtonElement>('[data-player="Bea"]')!.click());
   expect(setValue).toHaveBeenLastCalledWith(2);
   expect(container.querySelector("input")!.value).toBe("Bea");
+  // A picked suggestion already shows its name; no follow-up read can blank it.
+  expect(mocks.getPlayer).not.toHaveBeenCalled();
 });
 
 test("an external clear empties the selected player's text", async () => {

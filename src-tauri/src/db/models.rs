@@ -124,6 +124,8 @@ pub struct TournamentEvent {
     pub player_count: i32,
     pub game_count: i32,
     pub avg_elo: Option<i32>,
+    /// Edition year; 0 when the event's games carry no year.
+    pub year: i32,
 }
 
 #[derive(Insertable, Debug)]
