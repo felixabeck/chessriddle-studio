@@ -31101,12 +31101,17 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 
 ### Board Coach panel at 200 % text: the composer fills the panel and the conversation has no height
 
-* **ID:** f-20261130-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261130-01 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Defect:** in the analysis board's default layout at 1440×900 with text at 200 %, the Coach panel in the board's tab strip is about 200 px high and the composer (question field and its toolbar line) takes all of it: the transcript area (`.transcript`, `flex: 1 1 auto; min-height: 0` in `src/components/panels/coach/CoachPanel.module.css`) shrinks to zero, so no question or answer can be read and a line's "Insert as variation" is covered by the composer. The board's own Coach (`CoachPanel`) and the one Coach of step 4 (`PersonalCoachPanel` in a board panel) share these classes, so both are affected.
 * **Failure scenario:** set the text size to 200 %, open an Analysis Board, select the Coach tab and ask a question: the answer arrives but is not visible; the Playwright project `coach-board-scaled` (e2e/coach-board.spec.ts) shows the panel as the composer alone and cannot click a line's insert button ("<form class=_composer…> intercepts pointer events").
 * **Spotted outside diff:** build run coach-4-debrief (Coach platform step 4), 2026-11-30, while recording the board Coach snapshots; the layout rule predates step 4.
 * **Proof:** with text at 200 % in the default board layout the Coach panel shows at least the newest answer above the composer (the transcript keeps a readable minimum height and the panel scrolls), pinned by the `coach-board-scaled` snapshot and an insert click in that project.
+
+Fixed in 7d35d09f8. `.transcript` now keeps `min-height: 10rem` and `.panel` scrolls (`overflow-y: auto`), so a panel shorter than the transcript plus the composer scrolls as a whole instead of collapsing the conversation. This applies to the board Coach, the personal Coach (dock and board) and the Assistant, which share these classes. The `coach-board-scaled` project now asserts that the transcript is at least 10rem (320 px at a 32 px root) and that the composer is in view after the answer, and it runs the line's "Insert as variation" click; its skip is removed. The coach-board, coach, assistant and coach-page e2e specs pass in the container.
+
+The Proof's wording is only partly met. At 200 % the board panel is about 200 px high and the composer about 200 px, so the newest answer and the composer cannot be on screen together. After sending, the panel sits at the composer and the answer is one scroll up. Rejected: a script that scrolled the panel to the transcript's end whenever the transcript changed. The first version pulled the panel away from the composer and its Stop button on every streamed chunk (review-correctness and review-root-cause). The guarded version only scrolled when the panel opened, and no test could tell it apart from the CSS alone, so it was removed.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"118a9d66448956903b010550106d318ba890cd4241f1a6afe7fbf16acc72d220","header_sha256":"295eba0749021ebb36f34ad7debf87cb101a2bc99db097d4a8b5fa538031ec4f","header_status":"handled","input_sha256":"5043761aec16e754a685c0af4b74f5c225e0ef7abe7e6085112ac03bb3947ab0","kind":"mutation-receipt","operation":"2029f97c3fb7bd0f7d0e589b2bc2816b048f39e48fa7eee9b9a7708309db7800","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-01"],"target":"f-20261130-01","v":1} -->
 
 ---
 
