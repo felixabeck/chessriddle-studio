@@ -396,6 +396,18 @@ async coachPickDocument(ticket: string | null) : Promise<Result<ImportedDocument
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Reads one part of a notes import with the chosen connection and answers the model's
+ * proposals for it (Coach 5a, I3).
+ */
+async coachImportPart(input: ImportPartInput, ticket: string | null) : Promise<Result<ImportPartProposals, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_import_part", { input, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async closeSplashscreen() : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("close_splashscreen") };
@@ -2799,7 +2811,11 @@ export type CoachError =
  * A notes import's file could not be opened or read: not a regular file, a damaged archive
  * or XML, nesting beyond the bound, an entity reference, or text that is not UTF-8.
  */
-"documentUnreadable"
+"documentUnreadable" | 
+/**
+ * The model's proposals for a part of a notes import were refused in every round.
+ */
+"proposalsUnreadable"
 /**
  * Broadcast to every window; the receiver keeps only the turn it is waiting for.
  */
@@ -3115,6 +3131,58 @@ export type GrokCode = { userCode: string;
 verificationUrl: string; expiresInSeconds: number }
 export type HistoryMessage = { role: HistoryRole; text: string }
 export type HistoryRole = "user" | "coach"
+/**
+ * The kinds an import proposes: the notebook's kinds a player writes, never the Coach's notes.
+ */
+export type ImportEntryKind = "principle" | "lesson" | "note"
+/**
+ * What one part is read with. Unknown fields are refused.
+ */
+export type ImportPartInput = { connection: CoachConnectionHandle; model: string; 
+/**
+ * Absent sends no effort level: the provider's default applies.
+ */
+effort?: string | null; 
+/**
+ * The interface language, a BCP 47 tag such as `de-DE`.
+ */
+language: string; 
+/**
+ * The part's text, at most [`MAX_IMPORT_PART_BYTES`].
+ */
+part: string; 
+/**
+ * The last heading before the part, at most [`MAX_IMPORT_PART_HEADING_CHARS`].
+ */
+heading?: string | null; 
+/**
+ * The part's number, from 1.
+ */
+number: number; 
+/**
+ * How many parts the import has.
+ */
+total: number }
+/**
+ * What the model proposed for one part.
+ */
+export type ImportPartProposals = { entries: ProposedEntry[]; plan: ImportPlanProposal | null; 
+/**
+ * What the part held that was not turned into an entry, one line each.
+ */
+leftOut: string[]; 
+/**
+ * Entries dropped: another kind, no title, a title or group over its bound, or beyond 40.
+ */
+dropped: number }
+/**
+ * A training plan proposed from a part, within the plan's bounds.
+ */
+export type ImportPlanProposal = { proposal: PersonalPlanProposal; 
+/**
+ * The goal, the note or a question was cut at its bound.
+ */
+shortened: boolean }
 /**
  * The text of a picked document. Nothing else of the file is answered.
  */
@@ -3570,6 +3638,14 @@ export type PrincipleFocusCount = { principleId: string; kept: number; rated: nu
 export type ProgressEvent = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; cleared: boolean; count?: number | null; failure?: ErrorPayload | null }
 export type ProgressItem = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; count?: number | null; failure?: ErrorPayload | null }
 export type ProgressState = "running" | "succeeded" | "failed" | "cancelled"
+/**
+ * One proposed notebook entry, within the notebook's bounds.
+ */
+export type ProposedEntry = { kind: ImportEntryKind; title: string; body: string; group: string | null; 
+/**
+ * The body was cut at the notebook's bound.
+ */
+shortened: boolean }
 /**
  * One proposed mark for a principle in focus: kept or broken in this game.
  */

@@ -2003,6 +2003,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         scoresheet_read: { error: "scoresheetUnreadable" },
         // Notes import (Coach 5a): a closed picker, unless a scenario scripts a document.
         coach_pick_document: { error: "cancelled" },
+        coach_import_part: { error: "unavailable" },
         get_engine_config: { result: { name: "E2E Stockfish", options: [] } },
         stop_engine: { result: false },
         release_engine_search: { result: null },

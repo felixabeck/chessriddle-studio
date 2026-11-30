@@ -15,8 +15,7 @@ import {
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
   coachSectionAtom,
-  coachTrainingViewAtom,
-  placePlanProposalReviewRequest,
+  openPlanProposalReview,
 } from "@/components/coach/coachPageState";
 import { PersonalCoachNoticeModal } from "@/components/coach/PersonalCoachNoticeModal";
 import { PersonalPlanProposalCard } from "@/components/coach/PersonalPlanProposalCard";
@@ -369,15 +368,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   );
 
   const handleReviewProposal = useCallback(
-    (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) => {
-      placePlanProposalReviewRequest(atoms, proposal, loadedPlan);
-      atoms.set(coachSectionAtom, "training");
-      atoms.set(coachTrainingViewAtom, "plan");
-      void navigate({
-        to: "/coach",
-        search: coachRouteSearch("training", undefined, "plan"),
-      });
-    },
+    (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) =>
+      openPlanProposalReview(atoms, navigate, proposal, loadedPlan),
     [atoms, navigate],
   );
 

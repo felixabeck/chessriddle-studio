@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import { atom, type createStore } from "jotai";
 import type { NotebookError, PersonalPlanProposal, TrainingPlan } from "@/bindings";
 import type { CoachNotebookKind, CoachSection, CoachTrainingView } from "@/routes/coach";
-import { DEFAULT_COACH_TRAINING_VIEW } from "@/routes/coach";
+import { coachRouteSearch, type CoachSearch, DEFAULT_COACH_TRAINING_VIEW } from "@/routes/coach";
 import {
     type CoachInsightsResult,
     DEFAULT_INSIGHTS_FILTERS,
@@ -144,6 +144,23 @@ function clearPlanProposalDropTimer(): void {
 }
 
 type AtomsStore = Pick<ReturnType<typeof createStore>, "get" | "set">;
+
+/**
+ * "Review this plan" for a proposed plan, wherever it was proposed (the personal Coach's answer, a
+ * notes import): places the request over the loaded plan, switches the Coach page to Training →
+ * Plan and navigates there, where the plan editor opens with the proposal.
+ */
+export function openPlanProposalReview(
+    atoms: AtomsStore,
+    navigate: (options: { to: "/coach"; search: CoachSearch }) => unknown,
+    proposal: PersonalPlanProposal,
+    loadedPlan: TrainingPlan | null,
+): void {
+    placePlanProposalReviewRequest(atoms, proposal, loadedPlan);
+    atoms.set(coachSectionAtom, "training");
+    atoms.set(coachTrainingViewAtom, "plan");
+    void navigate({ to: "/coach", search: coachRouteSearch("training", undefined, "plan") });
+}
 
 /**
  * Places a transient window-level request for the Training section to open `proposal` against

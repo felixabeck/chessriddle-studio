@@ -77,6 +77,7 @@ const coachErrors: Record<CoachError, true> = {
     documentUnsupported: true,
     documentTooLarge: true,
     documentUnreadable: true,
+    proposalsUnreadable: true,
 };
 
 const coachBoundary = createClosedCommandError("CoachCommandError", coachErrors, "providerFailure");

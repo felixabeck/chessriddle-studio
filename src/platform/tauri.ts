@@ -72,6 +72,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachChoosePicture", CoachCommandError],
     ["coachReadPosition", CoachCommandError],
     ["coachPickDocument", CoachCommandError],
+    ["coachImportPart", CoachCommandError],
     ["reviewCacheReconcileSource", ReviewCacheCommandError],
     ["reviewCachePruneSources", ReviewCacheCommandError],
     ["reviewCacheGetAnalysis", ReviewCacheCommandError],
@@ -256,7 +257,8 @@ type NativeReadCommandName =
     | "scoresheetRead"
     | "scoresheetReadPhotos"
     | "coachReadPosition"
-    | "coachPickDocument";
+    | "coachPickDocument"
+    | "coachImportPart";
 type NativeReadFacade<T> = T extends (
     ...args: [...infer Args, string | null]
 ) => Promise<infer Result>
@@ -312,6 +314,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     scoresheetReadPhotos: 1,
     coachReadPosition: 1,
     coachPickDocument: 0,
+    coachImportPart: 1,
 };
 
 const EXPECTED_SESSION_COMMANDS = new Set<PropertyKey>([

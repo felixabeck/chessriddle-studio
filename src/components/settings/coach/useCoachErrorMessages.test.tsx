@@ -102,6 +102,7 @@ const IMPORT_KEYS = {
   noFunctionCalling: "Coach.Import.Error.NoFunctionCalling",
   busy: "Coach.Import.Error.Busy",
   limitExceeded: "Coach.Import.Error.LimitExceeded",
+  proposalsUnreadable: "Coach.Import.Error.ProposalsUnreadable",
 } as const;
 const DOCUMENT_KEYS = {
   documentUnsupported: "Coach.Error.DocumentUnsupported",

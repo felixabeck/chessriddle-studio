@@ -3,8 +3,8 @@ import {
     MAX_IMPORT_PART_BYTES,
     MAX_IMPORT_PART_HEADING_CHARS,
     splitIntoParts,
-    utf8Length,
 } from "./importParts";
+import { utf8ByteLength } from "./notebook";
 
 describe("splitIntoParts", () => {
     test("empty or blank text has no parts", () => {
@@ -24,7 +24,7 @@ describe("splitIntoParts", () => {
             { text: "## Sicilian\nbbbb", heading: "Openings" },
             { text: "cccc", heading: "Sicilian" },
         ]);
-        for (const part of parts) expect(utf8Length(part.text)).toBeLessThanOrEqual(16);
+        for (const part of parts) expect(utf8ByteLength(part.text)).toBeLessThanOrEqual(16);
     });
 
     test("a paragraph longer than a part is cut at a sentence, at a space and between characters", () => {
@@ -46,7 +46,7 @@ describe("splitIntoParts", () => {
         expect(parts.length).toBeGreaterThan(3);
         for (const part of parts) {
             expect(part.text).not.toBe("");
-            expect(utf8Length(part.text)).toBeLessThanOrEqual(MAX_IMPORT_PART_BYTES);
+            expect(utf8ByteLength(part.text)).toBeLessThanOrEqual(MAX_IMPORT_PART_BYTES);
         }
         expect(parts[0]).toEqual({ text: "# Endgames\nshort", heading: null });
         expect(parts.slice(1).every((part) => part.heading === "Endgames")).toBe(true);
@@ -61,7 +61,7 @@ describe("splitIntoParts", () => {
 
     test("the heading is cut to its bound in characters", () => {
         const heading = "Ü".repeat(MAX_IMPORT_PART_HEADING_CHARS + 50);
-        const parts = splitIntoParts(`# ${heading}\nx\ny`, utf8Length(`# ${heading}\nx`));
+        const parts = splitIntoParts(`# ${heading}\nx\ny`, utf8ByteLength(`# ${heading}\nx`));
         expect(parts[1].heading).toBe("Ü".repeat(MAX_IMPORT_PART_HEADING_CHARS));
     });
 });

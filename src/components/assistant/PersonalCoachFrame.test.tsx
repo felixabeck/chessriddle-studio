@@ -316,8 +316,8 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     expect(running.querySelector("b")).toBeNull();
   });
 
-  test("a connection accepted under step 4's notice is asked once more", async () => {
-    localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+  test("a connection accepted under step 4b's notice is asked once more", async () => {
+    localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));
     const store = createStore();
     await store.set(coachConnectionsAtom);
     store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
@@ -334,9 +334,9 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     await click(turnOnBtn ?? null);
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      "looks them up among your reviewed games",
+      "When you import notes into your notebook",
     );
-    localStorage.removeItem("personal-coach-notice-accepted-v3");
+    localStorage.removeItem("personal-coach-notice-accepted-v4");
   });
 });
 

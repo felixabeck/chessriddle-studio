@@ -470,7 +470,7 @@ fn validate_question_and_model(
     Ok(trimmed.to_owned())
 }
 
-fn validate_language(language: &str) -> Result<String, CoachError> {
+pub(crate) fn validate_language(language: &str) -> Result<String, CoachError> {
     if !super::plain(language, MAX_PERSONAL_LANGUAGE_CHARS) {
         return Err(CoachError::InvalidInput);
     }

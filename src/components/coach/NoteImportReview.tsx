@@ -1,0 +1,310 @@
+import {
+  Badge,
+  Button,
+  Group,
+  Paper,
+  SegmentedControl,
+  Stack,
+  Switch,
+  Text,
+  Textarea,
+  TextInput,
+  Title,
+} from "@mantine/core";
+import { useNavigate } from "@tanstack/react-router";
+import { useStore } from "jotai";
+import { Pencil } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { PersonalPlanProposal, TrainingPlan } from "@/bindings";
+import {
+  type ImportKind,
+  type ImportProposal,
+  type ImportRun,
+  updateImportProposal,
+} from "@/state/noteImport";
+import { mergeImportPlans } from "@/utils/coach/importPlan";
+import { hasNotebookDraftErrors, prepareNotebookDraft } from "@/utils/coach/notebook";
+import { openPlanProposalReview } from "./coachPageState";
+import { formatNotebookFieldError } from "./NotebookEntryDialog";
+import { PersonalPlanProposalCard } from "./PersonalPlanProposalCard";
+
+const KINDS: readonly ImportKind[] = ["principle", "lesson", "note"];
+
+/**
+ * The review of an import (Coach step 5a, I5): every proposal grouped by kind in the document's
+ * order with its switch and a small editor, the plan proposal, and what was not imported.
+ */
+export function NoteImportReview({
+  run,
+  onChange,
+}: {
+  run: ImportRun;
+  onChange: (next: ImportRun) => void;
+}) {
+  const { t } = useTranslation();
+  const store = useStore();
+  const navigate = useNavigate();
+  const merged = useMemo(() => mergeImportPlans(run.plans), [run.plans]);
+  const kindTitles: Record<ImportKind, string> = {
+    principle: t("Coach.Notebook.Tab.Principles"),
+    lesson: t("Coach.Notebook.Tab.Lessons"),
+    note: t("Coach.Notebook.Tab.Notes"),
+  };
+
+  const reviewPlan = (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) =>
+    openPlanProposalReview(store, navigate, proposal, loadedPlan);
+
+  return (
+    <Stack gap="lg" data-testid="note-import-review">
+      {run.proposals.length === 0 && (
+        <Text size="sm" c="dimmed" data-testid="note-import-review-empty">
+          {t("Coach.Import.Review.Empty")}
+        </Text>
+      )}
+      {KINDS.map((kind) => {
+        const proposals = run.proposals.filter((proposal) => proposal.kind === kind);
+        if (proposals.length === 0) return null;
+        return (
+          <Stack key={kind} gap="sm" data-testid={`note-import-kind-${kind}`}>
+            <Title order={3} size="h5">
+              {kindTitles[kind]}
+            </Title>
+            {proposals.map((proposal) => (
+              <ProposalCard
+                key={proposal.id}
+                proposal={proposal}
+                onChange={(patch) => onChange(updateImportProposal(run, proposal.id, patch))}
+              />
+            ))}
+          </Stack>
+        );
+      })}
+
+      {merged && (
+        <Stack gap="xs" data-testid="note-import-plan">
+          <Title order={3} size="h5">
+            {t("Coach.Import.Review.PlanTitle")}
+          </Title>
+          {(run.planShortened || merged.shortened) && (
+            <Text size="xs" c="dimmed" data-testid="note-import-plan-shortened">
+              {t("Coach.Import.Review.PlanShortened")}
+            </Text>
+          )}
+          <PersonalPlanProposalCard proposal={merged.proposal} onReviewReady={reviewPlan} />
+        </Stack>
+      )}
+
+      <NotImported run={run} />
+    </Stack>
+  );
+}
+
+type ProposalPatch = Partial<Pick<ImportProposal, "kind" | "title" | "body" | "group" | "include">>;
+
+function ProposalCard({
+  proposal,
+  onChange,
+}: {
+  proposal: ImportProposal;
+  onChange: (patch: ProposalPatch) => void;
+}) {
+  const { t } = useTranslation();
+  const [editing, setEditing] = useState(false);
+
+  return (
+    <Paper withBorder radius="lg" p="sm" data-testid="note-import-proposal">
+      <Stack gap="xs">
+        <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
+          <Text fw={600} size="sm" style={{ overflowWrap: "anywhere", minWidth: 0 }}>
+            {proposal.title}
+          </Text>
+          <Switch
+            checked={proposal.include}
+            onChange={(event) => onChange({ include: event.currentTarget.checked })}
+            label={t("Coach.Import.Review.Include")}
+            labelPosition="left"
+            size="sm"
+            data-testid="note-import-include"
+          />
+        </Group>
+        {(proposal.group || proposal.shortened) && (
+          <Group gap="xs" wrap="wrap">
+            {proposal.group && (
+              <Badge variant="light" color="gray" data-testid="note-import-group">
+                {proposal.group}
+              </Badge>
+            )}
+            {proposal.shortened && (
+              <Badge variant="light" color="warning" data-testid="note-import-mark-shortened">
+                {t("Coach.Import.Mark.Shortened")}
+              </Badge>
+            )}
+          </Group>
+        )}
+        {editing ? (
+          <ProposalEditor
+            proposal={proposal}
+            onDone={(patch) => {
+              onChange(patch);
+              setEditing(false);
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        ) : (
+          <>
+            {proposal.body.trim() !== "" && (
+              <Text
+                size="sm"
+                lineClamp={8}
+                style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                data-testid="note-import-body"
+              >
+                {proposal.body}
+              </Text>
+            )}
+            <Group gap="xs">
+              <Button
+                size="compact-sm"
+                variant="subtle"
+                leftSection={<Pencil size="0.875rem" aria-hidden />}
+                onClick={() => setEditing(true)}
+                data-testid="note-import-edit"
+              >
+                {t("Coach.Import.Review.Edit")}
+              </Button>
+            </Group>
+          </>
+        )}
+      </Stack>
+    </Paper>
+  );
+}
+
+/**
+ * The review's own small editor: title, body, group and kind, checked against the notebook's
+ * bounds. A change that breaks one is not taken; the reason stands beside the field.
+ */
+function ProposalEditor({
+  proposal,
+  onDone,
+  onCancel,
+}: {
+  proposal: ImportProposal;
+  onDone: (patch: ProposalPatch) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const [kind, setKind] = useState<ImportKind>(proposal.kind);
+  const [title, setTitle] = useState(proposal.title);
+  const [body, setBody] = useState(proposal.body);
+  const [group, setGroup] = useState(proposal.group ?? "");
+  const { errors } = prepareNotebookDraft({ title, body, group, source: "" });
+  const invalid = hasNotebookDraftErrors(errors);
+
+  return (
+    <Stack gap="xs" data-testid="note-import-editor">
+      <SegmentedControl
+        size="xs"
+        value={kind}
+        onChange={(value) => setKind(value as ImportKind)}
+        data={KINDS.map((value) => ({
+          value,
+          label: t(
+            value === "principle"
+              ? "Coach.Notebook.Kind.Principle"
+              : value === "lesson"
+                ? "Coach.Notebook.Kind.Lesson"
+                : "Coach.Notebook.Kind.Note",
+          ),
+        }))}
+        aria-label={t("Coach.Notebook.Dialog.KindLabel")}
+        data-testid="note-import-editor-kind"
+      />
+      <TextInput
+        label={t("Coach.Notebook.Dialog.TitleLabel")}
+        value={title}
+        onChange={(event) => setTitle(event.currentTarget.value)}
+        error={formatNotebookFieldError(t, errors.title)}
+        data-testid="note-import-editor-title"
+      />
+      <Textarea
+        label={t("Coach.Notebook.Dialog.BodyLabel")}
+        autosize
+        minRows={3}
+        maxRows={12}
+        value={body}
+        onChange={(event) => setBody(event.currentTarget.value)}
+        error={formatNotebookFieldError(t, errors.body)}
+        data-testid="note-import-editor-body"
+      />
+      <TextInput
+        label={t("Coach.Notebook.Dialog.GroupLabel")}
+        value={group}
+        onChange={(event) => setGroup(event.currentTarget.value)}
+        error={formatNotebookFieldError(t, errors.group)}
+        data-testid="note-import-editor-group"
+      />
+      <Group gap="xs" justify="flex-end">
+        <Button size="xs" variant="subtle" onClick={onCancel}>
+          {t("Common.Cancel")}
+        </Button>
+        <Button
+          size="xs"
+          variant="default"
+          disabled={invalid}
+          onClick={() =>
+            onDone({
+              kind,
+              title: title.trim(),
+              body,
+              group: group.trim() === "" ? null : group.trim(),
+            })
+          }
+          data-testid="note-import-editor-done"
+        >
+          {t("Coach.Import.Review.EditDone")}
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+
+function NotImported({ run }: { run: ImportRun }) {
+  const { t } = useTranslation();
+  if (run.leftOut.length === 0 && run.notRead.length === 0 && run.dropped === 0) return null;
+  return (
+    <Paper variant="inset" withBorder radius="lg" p="sm" data-testid="note-import-not-imported">
+      <Stack gap="xs">
+        <Title order={3} size="h5">
+          {t("Coach.Import.Review.NotImported")}
+        </Title>
+        {run.leftOut.map(({ part, lines }) => (
+          <Stack key={part} gap={2} data-testid="note-import-left-out">
+            <Text size="xs" fw={500}>
+              {t("Coach.Import.Review.PartLabel", { number: part + 1 })}
+            </Text>
+            {lines.map((line, index) => (
+              <Text key={index} size="sm" style={{ overflowWrap: "anywhere" }}>
+                {line}
+              </Text>
+            ))}
+          </Stack>
+        ))}
+        {run.notRead.length > 0 && (
+          <Text size="sm" data-testid="note-import-not-read">
+            {t("Coach.Import.Review.NotRead", {
+              count: run.notRead.length,
+              parts: run.notRead.map((part) => part + 1).join(", "),
+            })}
+          </Text>
+        )}
+        {run.dropped > 0 && (
+          <Text size="sm" data-testid="note-import-dropped">
+            {t("Coach.Import.Review.Dropped", { count: run.dropped })}
+          </Text>
+        )}
+      </Stack>
+    </Paper>
+  );
+}

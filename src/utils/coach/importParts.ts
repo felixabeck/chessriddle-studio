@@ -1,3 +1,5 @@
+import { utf8ByteLength } from "./notebook";
+
 /**
  * The parts a notes import is read in (Coach step 5a, I3): pure, so the dialog can say into how
  * many parts a text will be read before anything is sent.
@@ -20,12 +22,6 @@ export type ImportPart = {
     /** The last heading before the part, without its `#` marks; `null` when there is none. */
     heading: string | null;
 };
-
-const encoder = new TextEncoder();
-
-export function utf8Length(text: string): number {
-    return encoder.encode(text).length;
-}
 
 function codePointBytes(codePoint: number): number {
     if (codePoint < 0x80) return 1;
@@ -68,7 +64,7 @@ function cutPoint(line: string, maxBytes: number): number {
 function cutLine(line: string, maxBytes: number): string[] {
     const pieces: string[] = [];
     let rest = line;
-    while (utf8Length(rest) > maxBytes) {
+    while (utf8ByteLength(rest) > maxBytes) {
         const at = cutPoint(rest, maxBytes);
         const piece = rest.slice(0, at).trimEnd();
         pieces.push(piece === "" ? rest.slice(0, at) : piece);
@@ -102,7 +98,7 @@ export function splitIntoParts(text: string, maxBytes = MAX_IMPORT_PART_BYTES): 
     };
 
     for (const line of text.split("\n")) {
-        const size = utf8Length(line);
+        const size = utf8ByteLength(line);
         if (size > maxBytes) {
             flush();
             for (const piece of cutLine(line, maxBytes)) {

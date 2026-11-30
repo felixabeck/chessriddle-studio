@@ -7,7 +7,8 @@ vi.mock("@/platform/tauri", () => ({ tauri: {} }));
 const OLD_KEY = "personal-coach-notice-accepted";
 const V2_KEY = "personal-coach-notice-accepted-v2";
 const V3_KEY = "personal-coach-notice-accepted-v3";
-const NEW_KEY = "personal-coach-notice-accepted-v4";
+const V4_KEY = "personal-coach-notice-accepted-v4";
+const NEW_KEY = "personal-coach-notice-accepted-v5";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -19,12 +20,13 @@ beforeEach(() => {
     localStorage.clear();
 });
 
-describe("personal coach notice acceptance (steps 3c, 4 and 4b)", () => {
+describe("personal coach notice acceptance (steps 3c, 4, 4b and 5a)", () => {
     test("an acceptance stored under an earlier key is not read", async () => {
         localStorage.setItem(OLD_KEY, JSON.stringify(["conn-1"]));
         localStorage.setItem(V2_KEY, JSON.stringify(["conn-1"]));
-        // Accepted under step 4's text: asked once more for the looked-up games (step 4b).
         localStorage.setItem(V3_KEY, JSON.stringify(["conn-1"]));
+        // Accepted under step 4b's text: asked once more for imported notes (step 5a).
+        localStorage.setItem(V4_KEY, JSON.stringify(["conn-1"]));
         const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
             await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(NEW_KEY);
@@ -45,6 +47,13 @@ describe("personal coach notice acceptance (steps 3c, 4 and 4b)", () => {
         expect(localStorage.getItem(OLD_KEY)).toBeNull();
         expect(localStorage.getItem(V2_KEY)).toBeNull();
         expect(localStorage.getItem(V3_KEY)).toBeNull();
+        expect(localStorage.getItem(V4_KEY)).toBeNull();
+    });
+
+    test("the notice names the notes an import sends", () => {
+        const notice = enUS.translation["PersonalCoach.Notice.Body"];
+        expect(notice).toContain("When you import notes into your notebook");
+        expect(notice).toContain("part by part, once you start the reading");
     });
 
     test("the notice names the games the Coach looks up and what it then sends", () => {

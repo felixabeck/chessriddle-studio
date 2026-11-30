@@ -45,6 +45,7 @@ export function useCoachErrorMessages(): Record<CoachError, string> {
             documentUnsupported: t("Coach.Error.DocumentUnsupported"),
             documentTooLarge: t("Coach.Error.DocumentTooLarge"),
             documentUnreadable: t("Coach.Error.DocumentUnreadable"),
+            proposalsUnreadable: t("Coach.Error.ProposalsUnreadable"),
         }),
         [t],
     );
@@ -146,6 +147,7 @@ export function useImportErrorMessages(): Record<CoachError, string> {
             noFunctionCalling: t("Coach.Import.Error.NoFunctionCalling"),
             busy: t("Coach.Import.Error.Busy"),
             limitExceeded: t("Coach.Import.Error.LimitExceeded"),
+            proposalsUnreadable: t("Coach.Import.Error.ProposalsUnreadable"),
         }),
         [coach, t],
     );

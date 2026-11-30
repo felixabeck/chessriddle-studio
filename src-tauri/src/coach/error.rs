@@ -78,4 +78,6 @@ pub(crate) enum CoachError {
     /// A notes import's file could not be opened or read: not a regular file, a damaged archive
     /// or XML, nesting beyond the bound, an entity reference, or text that is not UTF-8.
     DocumentUnreadable,
+    /// The model's proposals for a part of a notes import were refused in every round.
+    ProposalsUnreadable,
 }

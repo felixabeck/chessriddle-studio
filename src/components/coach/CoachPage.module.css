@@ -673,3 +673,9 @@
 .coachChangeLineActions {
   flex-shrink: 0;
 }
+
+/* The review of a notes import: one calm column inside the full-size dialog. */
+.importReviewColumn {
+  max-width: 48rem;
+  margin-inline: auto;
+}

@@ -1,9 +1,9 @@
-import { Button, Group, Paper, Stack, Text, Textarea } from "@mantine/core";
+import { Button, Group, Loader, Paper, Progress, Stack, Text, Textarea } from "@mantine/core";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { ClipboardPaste, FileText, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { CoachError } from "@/bindings";
+import type { CoachConnectionHandle, CoachError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import {
   AiConnectionGate,
@@ -17,15 +17,32 @@ import { useTabCommands } from "@/components/tabs/TabCommands";
 import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { assistantDockModeAtom, assistantPanelOpenAtom } from "@/state/coachAvailability";
-import { noteImportOpenAtom } from "@/state/noteImport";
+import {
+  type ImportRun,
+  type ImportSource,
+  importPartFailed,
+  importPartAnswered,
+  noteImportOpenAtom,
+  retryImportPart,
+  skipImportPart,
+  startImportRun,
+} from "@/state/noteImport";
 import { personalCoachNoticeAcceptedAtom } from "@/state/personalCoach";
 import { requestSettingsNavigation } from "@/state/settingsNavigation";
-import { MAX_IMPORT_TEXT_BYTES, splitIntoParts, utf8Length } from "@/utils/coach/importParts";
+import { type ImportPart, MAX_IMPORT_TEXT_BYTES, splitIntoParts } from "@/utils/coach/importParts";
+import { utf8ByteLength } from "@/utils/coach/notebook";
+import classes from "./CoachPage.module.css";
+import { NoteImportReview } from "./NoteImportReview";
 
-/** What the import reads: a picked file's text or pasted text. */
-export type ImportSource =
-  | { kind: "file"; name: string; text: string; cut: boolean }
-  | { kind: "pasted"; text: string };
+/**
+ * The newest import call until it has settled, kept past the dialog's unmount: an ended call keeps
+ * the window's native slot until its command returns, so the next call (in this dialog or in one
+ * opened again) waits for it instead of meeting `busy`.
+ */
+let unsettledImportCall: Promise<void> = Promise.resolve();
+
+/** The connection, model and effort an import reads with, fixed when the reading starts. */
+type ImportTarget = { connection: CoachConnectionHandle; model: string; effort: string | null };
 
 type SourceMode = "choose" | "paste";
 
@@ -38,28 +55,229 @@ const PICK_CODES: ReadonlySet<CoachError> = new Set([
 ]);
 
 /**
- * "Import notes…" (Coach step 5a, I1): the dialog with the states of a place that needs a
- * connection, the two ways in (a file or pasted text), the size and the number of parts, and the
- * one button that names the provider. Nothing is sent before that button.
+ * "Import notes…" (Coach step 5a): the dialog with the states of a place that needs a connection,
+ * the two ways in (a file or pasted text), the size and the number of parts, and the one button
+ * that names the provider (I1). Nothing is sent before that button. Then the parts are read one by
+ * one (I3) and the dialog becomes the review (I5). The import's state lives only in this component:
+ * closing the dialog ends the running call and drops the import. Only the wait for that call to
+ * settle outlives it (`unsettledImportCall`).
  */
 export function NoteImportDialog() {
-  const { t } = useTranslation();
   const [opened, setOpened] = useAtom(noteImportOpenAtom);
+  if (!opened) return null;
+  return <NoteImportModal onClose={() => setOpened(false)} />;
+}
+
+function NoteImportModal({ onClose }: { onClose: () => void }) {
+  const { t, i18n } = useTranslation();
+  const errors = useImportErrorMessages();
+  const [run, setRun] = useState<ImportRun | null>(null);
+  const [runId, setRunId] = useState(0);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const targetRef = useRef<ImportTarget | null>(null);
+  const controllerRef = useRef<AbortController | null>(null);
+
+  /** Ends the running call through its reservation; its late answer or rejection changes nothing. */
+  const endCall = useCallback(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+  }, []);
+
+  useEffect(() => endCall, [endCall]);
+
+  // The effect reads the run through a ref: only a new run, its stage and its next part start a
+  // call, never an edit of the run's proposals.
+  const runRef = useRef(run);
+  runRef.current = run;
+  const stage = run?.stage;
+  const next = run?.next ?? 0;
+  useEffect(() => {
+    const run = runRef.current;
+    if (!run || stage !== "reading") return;
+    const target = targetRef.current;
+    const part = run.parts[next];
+    if (!target || !part) return;
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const total = run.parts.length;
+    const input = {
+      connection: target.connection,
+      model: target.model,
+      effort: target.effort ?? undefined,
+      language: i18n?.language ?? "en-US",
+      part: part.text,
+      heading: part.heading ?? undefined,
+      number: next + 1,
+      total,
+    };
+    const settled = unsettledImportCall.then(async () => {
+      if (controller.signal.aborted) return;
+      try {
+        const result = await tauri.coachImportPart(input, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setRun((current) => current && importPartAnswered(current, next, result));
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setRun((current) => current && importPartFailed(current, next, coachErrorCode(cause)));
+      } finally {
+        if (controllerRef.current === controller) controllerRef.current = null;
+      }
+    });
+    unsettledImportCall = settled;
+    return () => controller.abort();
+  }, [i18n?.language, runId, stage, next]);
+
+  const start = (source: ImportSource, parts: ImportPart[], target: ImportTarget) => {
+    targetRef.current = target;
+    setRunId((id) => id + 1);
+    setRun(startImportRun(source, parts));
+  };
+
+  /** Cancel and closing both end the running call first, then ask once before discarding. */
+  const requestDiscard = () => {
+    if (!run || (run.stage === "review" && run.proposals.length === 0 && run.plans.length === 0)) {
+      onClose();
+      return;
+    }
+    if (run.stage === "reading") {
+      endCall();
+      setRun((current) => current && importPartFailed(current, current.next, "cancelled"));
+    }
+    setConfirmDiscard(true);
+  };
+
+  const reviewing = run?.stage === "review";
   return (
-    <AppModal
-      opened={opened}
-      onClose={() => setOpened(false)}
-      title={t("Coach.Import.Title")}
-      size="lg"
-      centered
-      data-testid="note-import-dialog"
-    >
-      {opened && <NoteImportBody onClose={() => setOpened(false)} />}
-    </AppModal>
+    <>
+      <AppModal
+        opened
+        onClose={requestDiscard}
+        title={reviewing ? t("Coach.Import.Review.Title") : t("Coach.Import.Title")}
+        size={reviewing ? "xl" : "lg"}
+        fullScreen={reviewing}
+        centered
+        data-testid="note-import-dialog"
+      >
+        {!run ? (
+          <NoteImportBody onClose={onClose} onStart={start} />
+        ) : run.stage === "review" ? (
+          <div className={classes.importReviewColumn}>
+            <NoteImportReview run={run} onChange={setRun} />
+          </div>
+        ) : (
+          <ReadingStep
+            run={run}
+            errors={errors}
+            onCancel={requestDiscard}
+            onRetry={() => setRun((current) => current && retryImportPart(current))}
+            onSkip={() => setRun((current) => current && skipImportPart(current))}
+          />
+        )}
+      </AppModal>
+      <AppModal
+        opened={confirmDiscard}
+        onClose={() => {
+          setConfirmDiscard(false);
+          setRun((current) => current && retryImportPart(current));
+        }}
+        title={t("Coach.Import.Discard.Title")}
+        size="sm"
+        centered
+        data-testid="note-import-discard"
+      >
+        <Stack gap="md">
+          <Text size="sm">{t("Coach.Import.Discard.Body")}</Text>
+          <Group justify="flex-end" gap="xs">
+            <Button
+              variant="default"
+              onClick={() => {
+                setConfirmDiscard(false);
+                setRun((current) => current && retryImportPart(current));
+              }}
+              data-testid="note-import-discard-keep"
+            >
+              {t("Coach.Import.Discard.Keep")}
+            </Button>
+            <Button
+              color="danger"
+              onClick={() => {
+                endCall();
+                setConfirmDiscard(false);
+                onClose();
+              }}
+              data-testid="note-import-discard-confirm"
+            >
+              {t("Coach.Import.Discard.Confirm")}
+            </Button>
+          </Group>
+        </Stack>
+      </AppModal>
+    </>
   );
 }
 
-function NoteImportBody({ onClose }: { onClose: () => void }) {
+/** The progress while parts are read, or a failed part with its two choices. */
+function ReadingStep({
+  run,
+  errors,
+  onCancel,
+  onRetry,
+  onSkip,
+}: {
+  run: ImportRun;
+  errors: Record<CoachError, string>;
+  onCancel: () => void;
+  onRetry: () => void;
+  onSkip: () => void;
+}) {
+  const { t } = useTranslation();
+  const total = run.parts.length;
+  const number = Math.min(run.next + 1, total);
+  const failure = run.stage === "failed" && run.failure?.error !== "cancelled" ? run.failure : null;
+  return (
+    <Stack gap="md" data-testid="note-import-reading">
+      <Group gap="xs" wrap="nowrap">
+        {!failure && <Loader size="xs" aria-hidden />}
+        <Text size="sm" role="status" data-testid="note-import-progress">
+          {t("Coach.Import.Progress", { number, total })}
+        </Text>
+      </Group>
+      <Progress value={(run.next / total) * 100} size="sm" aria-hidden />
+      <Text size="xs" c="dimmed" data-testid="note-import-found">
+        {t("Coach.Import.Found", { count: run.proposals.length })}
+      </Text>
+      {failure ? (
+        <Stack gap="sm" data-testid="note-import-part-failed">
+          <Text size="sm" c="danger" role="alert">
+            {t("Coach.Import.PartFailed", { number: failure.part + 1 })} {errors[failure.error]}
+          </Text>
+          <Group gap="xs" wrap="wrap">
+            <Button variant="default" onClick={onRetry} data-testid="note-import-retry">
+              {t("Coach.Import.TryAgain")}
+            </Button>
+            <Button variant="subtle" onClick={onSkip} data-testid="note-import-skip">
+              {t("Coach.Import.GoOn")}
+            </Button>
+          </Group>
+        </Stack>
+      ) : (
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onCancel} data-testid="note-import-cancel">
+            {t("Common.Cancel")}
+          </Button>
+        </Group>
+      )}
+    </Stack>
+  );
+}
+
+function NoteImportBody({
+  onClose,
+  onStart,
+}: {
+  onClose: () => void;
+  onStart: (source: ImportSource, parts: ImportPart[], target: ImportTarget) => void;
+}) {
   const { t } = useTranslation();
   const errors = useImportErrorMessages();
   const store = useStore();
@@ -121,7 +339,7 @@ function NoteImportBody({ onClose }: { onClose: () => void }) {
             </Group>
           </Stack>
         ) : (
-          <SourceStep provider={chosen.connection.label} />
+          <SourceStep provider={chosen.connection.label} onStart={onStart} />
         )}
       </AiConnectionGate>
     </Stack>
@@ -133,10 +351,17 @@ function formatSize(bytes: number, language: string | undefined): string {
   return new Intl.NumberFormat(language, { style: "unit", unit: "kilobyte" }).format(kilobytes);
 }
 
-function SourceStep({ provider }: { provider: string }) {
+function SourceStep({
+  provider,
+  onStart,
+}: {
+  provider: string;
+  onStart: (source: ImportSource, parts: ImportPart[], target: ImportTarget) => void;
+}) {
   const { t, i18n } = useTranslation();
   const errors = useImportErrorMessages();
   const modelSelection = useAiModelSelection();
+  const { chosen } = modelSelection;
   const [mode, setMode] = useState<SourceMode>("choose");
   const [source, setSource] = useState<ImportSource | null>(null);
   const [pasted, setPasted] = useState("");
@@ -179,7 +404,7 @@ function SourceStep({ provider }: { provider: string }) {
     }
   }, [errors, t]);
 
-  const pastedBytes = useMemo(() => utf8Length(pasted), [pasted]);
+  const pastedBytes = useMemo(() => utf8ByteLength(pasted), [pasted]);
   const pastedTooLong = pastedBytes > MAX_IMPORT_TEXT_BYTES;
   const shown = useMemo<ImportSource | null>(() => {
     if (mode !== "paste") return source;
@@ -260,6 +485,7 @@ function SourceStep({ provider }: { provider: string }) {
               variant="subtle"
               color="gray"
               leftSection={<X size="0.875rem" aria-hidden />}
+              style={{ flexShrink: 0 }}
               onClick={() => setSource(null)}
               data-testid="note-import-file-remove"
             >
@@ -275,14 +501,24 @@ function SourceStep({ provider }: { provider: string }) {
             {parts.length === 0
               ? t("Coach.Import.NoText")
               : t("Coach.Import.Summary", {
-                  size: formatSize(utf8Length(shown.text), i18n?.language),
+                  size: formatSize(utf8ByteLength(shown.text), i18n?.language),
                   count: parts.length,
                 })}
           </Text>
           <Group gap="xs" wrap="wrap" justify="space-between">
             <AiModelButton state={modelSelection} errors={errors} position="top-start" />
-            {/* Phase 2 starts the reading here; until then nothing can be sent. */}
-            <Button disabled data-testid="note-import-read">
+            <Button
+              disabled={parts.length === 0 || !chosen.connection || !chosen.model}
+              onClick={() => {
+                if (!shown || !chosen.connection || !chosen.model) return;
+                onStart(shown, parts, {
+                  connection: chosen.connection.handle,
+                  model: chosen.model.id,
+                  effort: chosen.effort,
+                });
+              }}
+              data-testid="note-import-read"
+            >
               {t("Coach.Import.Read", { provider })}
             </Button>
           </Group>

@@ -60,7 +60,9 @@ use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::assistant::{AssistantTurnEvent, AssistantTurnInput, AssistantTurnUpdate};
-pub(crate) use self::note_import::ImportedDocument;
+pub(crate) use self::note_import::{
+    ImportPartInput, ImportPartProposals, ImportedDocument, MAX_NOTE_IMPORT_CALLS,
+};
 pub(crate) use self::notebook::NotebookStore;
 pub(crate) use self::personal::{
     PersonalTurnEvent, PersonalTurnInput, PersonalTurnUpdate, MAX_PERSONAL_TURNS,
@@ -161,6 +163,8 @@ pub(crate) struct Coach {
     scoresheet_reads: Arc<TurnSlots<String, MAX_SCORESHEET_READS>>,
     /// Position readings from a board picture: one per window, two overall.
     position_reads: Arc<TurnSlots<String, MAX_POSITION_READS>>,
+    /// The model calls of notes imports: one per window, four overall.
+    note_imports: Arc<TurnSlots<String, MAX_NOTE_IMPORT_CALLS>>,
     chatgpt: Arc<ChatGpt>,
     grok: Arc<Grok>,
     /// The tokens of the signed-in connections.
@@ -574,6 +578,7 @@ impl Coach {
             personal_turns: Arc::default(),
             scoresheet_reads: Arc::default(),
             position_reads: Arc::default(),
+            note_imports: Arc::default(),
             chatgpt,
             grok,
             sign_ins: Arc::default(),
@@ -1015,6 +1020,19 @@ pub(crate) async fn coach_pick_document(
     window: tauri::WebviewWindow,
 ) -> Result<ImportedDocument, CoachError> {
     note_import::pick_document(app, ticket, &state, window.label()).await
+}
+
+/// Reads one part of a notes import with the chosen connection and answers the model's
+/// proposals for it (Coach 5a, I3).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_import_part(
+    input: ImportPartInput,
+    ticket: Option<String>,
+    state: tauri::State<'_, crate::AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<ImportPartProposals, CoachError> {
+    note_import::read_part(input, ticket, &state, window.label()).await
 }
 
 /// Reads the chess position in one board picture with the chosen connection.
@@ -4000,19 +4018,24 @@ mod tests {
         );
     }
 
-    /// The shared call outside a conversation frees the window's slot on every way it ends.
+    /// The shared call outside a conversation frees the window's slot on every way it ends, for
+    /// the scoresheet read's pool and the notes import's pool alike.
     #[tokio::test]
     async fn a_model_call_frees_its_slot_after_success_failure_and_cancel() {
+        model_call_frees_its_slot(|coach| &coach.scoresheet_reads).await;
+        model_call_frees_its_slot(|coach| &coach.note_imports).await;
+    }
+
+    async fn model_call_frees_its_slot<const MAX: usize>(
+        slots_of: fn(&Coach) -> &Arc<TurnSlots<String, MAX>>,
+    ) {
         use crate::coach::model_call::{run_model_call, CallPrompt, CallTarget};
 
         let (coach, _directory) = test_coach(true);
         let connection = local_connection(&coach, "http://127.0.0.1:9/v1", None).await;
         let state = crate::AppState::default();
         assert!(state.coach.set(coach).is_ok());
-        let slots_of: fn(&Coach) -> &Arc<TurnSlots<String, MAX_SCORESHEET_READS>> =
-            |coach| &coach.scoresheet_reads;
-        let running =
-            |state: &crate::AppState| the_coach(state).scoresheet_reads.0.lock().unwrap().len();
+        let running = |state: &crate::AppState| slots_of(the_coach(state)).0.lock().unwrap().len();
         let target = || CallTarget {
             connection: connection.clone(),
             model: "m".into(),

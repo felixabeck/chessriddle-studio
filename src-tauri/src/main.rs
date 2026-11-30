@@ -1797,6 +1797,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_choose_picture,
             coach::coach_read_position,
             coach::coach_pick_document,
+            coach::coach_import_part,
             close_splashscreen,
             verify_signed_bytes,
             prepare_native_read,
@@ -6738,6 +6739,10 @@ mod blocking_offload_scans {
             (
                 "coach_read_position",
                 "sends an already-read picture to the Coach provider over HTTPS; touches no file root",
+            ),
+            (
+                "coach_import_part",
+                "sends one part of an already-read notes import to the Coach provider over HTTPS; touches no file root",
             ),
             (
                 "coach_pick_document",
