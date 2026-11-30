@@ -1,0 +1,400 @@
+import { createStore } from "jotai";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { DatabaseHandle, PersonalTurnInput, PersonalTurnUpdate } from "@/bindings";
+import { CoachCommandError } from "@/platform/coach";
+import type { LocalEngine } from "@/utils/engines";
+import { defaultTree } from "@/utils/treeReducer";
+
+const mocks = vi.hoisted(() => ({
+    prepareAnalysis: vi.fn(),
+    cancelAnalysis: vi.fn(),
+    prepareNativeRead: vi.fn(),
+    cancelNativeRead: vi.fn(),
+    personalTurn: vi.fn(),
+    notebookListCoachChanges: vi.fn(),
+    notebookListEntries: vi.fn(),
+    reviewCacheQueryReviewedWindow: vi.fn(),
+    reviewCacheReportInvalid: vi.fn(),
+    repertoireContext: vi.fn(),
+    computeAnalysisKeyFromRoot: vi.fn(),
+}));
+vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
+vi.mock("./repertoireIndex", () => ({ repertoireContext: mocks.repertoireContext }));
+vi.mock("@/utils/coach/reviewDocuments", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    computeAnalysisKeyFromRoot: mocks.computeAnalysisKeyFromRoot,
+}));
+vi.mock("@/platform/native", () => ({
+    warn: vi.fn(() => Promise.resolve()),
+    error: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
+
+const { closingTabsAtom } = await import("./atoms");
+const {
+    boundPersonalConversation,
+    personalCoachNoticeAcceptedAtom,
+    personalConversationAtom,
+    personalHistory,
+    personalRunningTurnAtom,
+} = await import("./personalCoach");
+const {
+    activePersonalTurnCount,
+    applyPersonalTurnEvent,
+    resetPersonalTurnForTests,
+    sendPersonalCoachMessage,
+    stopPersonalCoachTurn,
+} = await import("./personalCoachTurns");
+const { closeTreeStore, createTreeStore } = await import("./store/tree");
+const { boardTurnGame, coachGameContext } = await import("@/utils/coachContext");
+const { getVariationLine } = await import("@/utils/chess");
+const { normalizeEngineOptions } = await import("@/components/engines/engineOptions");
+
+const KEY = "a".repeat(64);
+const engine = {
+    type: "local",
+    id: "engine-1",
+    name: "Engine",
+    handle: { id: { id: "engine-ref" }, kind: "engine" },
+    loaded: true,
+    settings: [{ type: "string", name: "Threads", value: "4" }],
+} as unknown as LocalEngine;
+
+function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (cause: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+    });
+    return { promise, resolve, reject };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+let tabs: string[] = [];
+let nextTab = 0;
+
+function openTab() {
+    const tab = `personal-board-tab-${nextTab++}`;
+    tabs.push(tab);
+    const tree = createTreeStore(tab);
+    tree.getState().setState(defaultTree());
+    tree.getState().makeMoves({ payload: ["e4", "e5"] });
+    tree.getState().setComment("my idea");
+    return { tab, tree };
+}
+
+function boardSend(tab: string, tree: ReturnType<typeof createTreeStore>) {
+    const state = tree.getState();
+    return {
+        tab,
+        tree,
+        root: state.root,
+        headers: state.headers,
+        fen: state.currentNode().fen,
+        path: [...state.position],
+        engine,
+        referenceDb: null as DatabaseHandle | null,
+    };
+}
+
+function request(board?: ReturnType<typeof boardSend>) {
+    return {
+        question: "What now?",
+        connection: "conn-1",
+        model: "model",
+        effort: null,
+        language: "en-US",
+        page: board ? ("board" as const) : ("coach" as const),
+        ...(board ? { board } : {}),
+    };
+}
+
+function acceptedStore() {
+    const atoms = createStore();
+    atoms.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    return atoms;
+}
+
+const completedBoard: PersonalTurnUpdate = {
+    type: "completed",
+    text: "Play [[Nf3]].",
+    board: {
+        segments: [
+            { type: "text", text: "Play " },
+            { type: "line", san: ["Nf3"], uci: ["g1f3"] },
+            { type: "text", text: "." },
+        ],
+        failedLines: 1,
+    },
+};
+
+beforeEach(() => {
+    vi.resetAllMocks();
+    localStorage.clear();
+    resetPersonalTurnForTests();
+    mocks.prepareAnalysis.mockResolvedValue("analysis-ticket");
+    mocks.cancelAnalysis.mockResolvedValue(undefined);
+    mocks.prepareNativeRead.mockResolvedValue("read-ticket");
+    mocks.cancelNativeRead.mockResolvedValue(undefined);
+    mocks.notebookListCoachChanges.mockResolvedValue([]);
+    mocks.notebookListEntries.mockResolvedValue({ entries: [], total: 1 });
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows: [], cut: false });
+    mocks.repertoireContext.mockResolvedValue({ text: "1. e4 e5 2. Nf3", partial: true });
+    mocks.computeAnalysisKeyFromRoot.mockResolvedValue(KEY);
+});
+
+afterEach(() => {
+    for (const tab of tabs) closeTreeStore(tab);
+    tabs = [];
+    if (activePersonalTurnCount() !== 0) throw new Error("a personal turn was left running");
+});
+
+describe("the board part of a personal turn (step 4, K1)", () => {
+    test("is built with the board turn's own assembly and sent under the tab's analysis reservation", async () => {
+        const atoms = acceptedStore();
+        const { tab, tree } = openTab();
+        tree.getState().transitionCoachSession(() => ({
+            version: 1,
+            id: "stored",
+            messages: [{ id: "q", role: "user", text: "An earlier board question" }],
+        }));
+        const storedSession = tree.getState().coachSession;
+        mocks.personalTurn.mockResolvedValue(completedBoard);
+        await sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+
+        expect(mocks.prepareAnalysis).toHaveBeenCalledWith(tab);
+        expect(mocks.prepareNativeRead).not.toHaveBeenCalled();
+        const [, ticket, input] = mocks.personalTurn.mock.calls[0] as [
+            string,
+            string,
+            PersonalTurnInput,
+        ];
+        expect(ticket).toBe("analysis-ticket");
+        const state = tree.getState();
+        // The same results as the board's own assembly for the same tree.
+        expect(input.board).toEqual({
+            tab,
+            startFen: state.root.fen,
+            moves: getVariationLine(state.root, state.position),
+            game: coachGameContext(state.root, state.headers, state.position),
+            engine: engine.handle,
+            engineId: "engine-1",
+            uciOptions: normalizeEngineOptions(engine.settings ?? []),
+            repertoire: "1. e4 e5 2. Nf3",
+            repertoirePartial: true,
+            analysisKey: KEY,
+        });
+        expect(input.board?.game).toContain("my idea");
+        expect(mocks.repertoireContext).toHaveBeenCalledWith(state.currentNode().fen);
+        expect(boardTurnGame(state.root, state.headers, state.position).game).toBe(
+            input.board?.game,
+        );
+
+        // The answer keeps its segments, failed lines, position and path.
+        const [, answer] = atoms.get(personalConversationAtom).messages;
+        expect(answer).toMatchObject({
+            role: "assistant",
+            state: "completed",
+            text: "Play [[Nf3]].",
+            board: {
+                segments: completedBoard.type === "completed" ? completedBoard.board?.segments : [],
+                failedLines: 1,
+                fen: state.currentNode().fen,
+                path: state.position,
+            },
+        });
+        // The tab's own stored Coach conversation is neither shown nor changed by the turn.
+        expect(tree.getState().coachSession).toEqual(storedSession);
+        // A later turn's history carries the answer's lines in double brackets.
+        expect(personalHistory(atoms.get(personalConversationAtom))).toEqual([
+            { role: "user", text: "What now?" },
+            { role: "assistant", text: "Play [[Nf3]]." },
+        ]);
+    });
+
+    test("carries the chosen reference database, as the board's own turn does", async () => {
+        const atoms = acceptedStore();
+        const { tab, tree } = openTab();
+        const referenceDb: DatabaseHandle = { id: { id: "reference-db" }, kind: "database" };
+        mocks.personalTurn.mockResolvedValue(completedBoard);
+        await sendPersonalCoachMessage(atoms, request({ ...boardSend(tab, tree), referenceDb }));
+        const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+        expect(input.board?.referenceDb).toEqual(referenceDb);
+    });
+
+    test("a game whose analysis key cannot be computed is sent without it", async () => {
+        const atoms = acceptedStore();
+        const { tab, tree } = openTab();
+        mocks.computeAnalysisKeyFromRoot.mockRejectedValueOnce(new Error("no digest"));
+        mocks.personalTurn.mockResolvedValue(completedBoard);
+        await sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+        const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+        expect(input.board).toBeDefined();
+        expect(input.board).not.toHaveProperty("analysisKey");
+    });
+
+    test("is absent from a question sent from the dock, which keeps the window's read reservation", async () => {
+        const atoms = acceptedStore();
+        mocks.personalTurn.mockResolvedValue({ type: "completed", text: "Hi." });
+        await sendPersonalCoachMessage(atoms, request());
+        const [, ticket, input] = mocks.personalTurn.mock.calls[0] as [
+            string,
+            string,
+            PersonalTurnInput,
+        ];
+        expect(ticket).toBe("read-ticket");
+        expect(input.board).toBeUndefined();
+        expect(mocks.prepareAnalysis).not.toHaveBeenCalled();
+        expect(mocks.repertoireContext).not.toHaveBeenCalled();
+        expect(atoms.get(personalConversationAtom).messages[1]).not.toHaveProperty("board");
+    });
+
+    test("Stop cancels through the reservation the turn holds", async () => {
+        for (const atBoard of [true, false]) {
+            const atoms = acceptedStore();
+            const { tab, tree } = openTab();
+            const command = deferred<PersonalTurnUpdate>();
+            mocks.personalTurn.mockReturnValueOnce(command.promise);
+            const sent = sendPersonalCoachMessage(
+                atoms,
+                request(atBoard ? boardSend(tab, tree) : undefined),
+            );
+            await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalled());
+            stopPersonalCoachTurn(atoms);
+            expect(mocks.cancelAnalysis.mock.calls).toEqual(atBoard ? [["analysis-ticket"]] : []);
+            expect(mocks.cancelNativeRead.mock.calls).toEqual(atBoard ? [] : [["read-ticket"]]);
+            command.resolve({ type: "cancelled", text: "" });
+            await sent;
+            vi.clearAllMocks();
+        }
+    });
+
+    const waits = ["repertoire", "analysis key", "games digest", "reservation"] as const;
+    for (const wait of waits) {
+        for (const ending of ["closing", "retired"] as const) {
+            test(`a tab that is ${ending} during the ${wait} starts no turn`, async () => {
+                const atoms = acceptedStore();
+                const { tab, tree } = openTab();
+                const gate = deferred<unknown>();
+                if (wait === "repertoire")
+                    mocks.repertoireContext.mockReturnValueOnce(gate.promise);
+                if (wait === "analysis key") {
+                    mocks.computeAnalysisKeyFromRoot.mockReturnValueOnce(gate.promise);
+                }
+                if (wait === "games digest") {
+                    mocks.reviewCacheQueryReviewedWindow.mockReturnValueOnce(gate.promise);
+                }
+                if (wait === "reservation") mocks.prepareAnalysis.mockReturnValueOnce(gate.promise);
+                const sent = sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+                await settle();
+                await settle();
+                if (ending === "closing") atoms.set(closingTabsAtom, new Set([tab]));
+                else closeTreeStore(tab);
+                const value =
+                    wait === "repertoire"
+                        ? { text: null, partial: false }
+                        : wait === "analysis key"
+                          ? KEY
+                          : wait === "games digest"
+                            ? { rows: [], cut: false }
+                            : "late-ticket";
+                gate.resolve(value);
+                await sent;
+                expect(mocks.personalTurn).not.toHaveBeenCalled();
+                // A reservation that exists is given back, and no engine starts; before it,
+                // nothing was reserved.
+                expect(mocks.cancelAnalysis.mock.calls).toEqual(
+                    wait === "reservation" ? [["late-ticket"]] : [],
+                );
+                expect(mocks.prepareAnalysis.mock.calls.length).toBe(
+                    wait === "reservation" ? 1 : 0,
+                );
+                expect(atoms.get(personalRunningTurnAtom)).toBeNull();
+                const answer = atoms.get(personalConversationAtom).messages[1];
+                expect(answer).toMatchObject({ role: "assistant", state: "cancelled" });
+            });
+        }
+    }
+
+    test("a rejected command ends as cancelled when its tab began to close, and as failed otherwise", async () => {
+        for (const closing of [true, false]) {
+            const atoms = acceptedStore();
+            const { tab, tree } = openTab();
+            const command = deferred<PersonalTurnUpdate>();
+            mocks.personalTurn.mockReturnValueOnce(command.promise);
+            const sent = sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+            await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalled());
+            if (closing) atoms.set(closingTabsAtom, new Set([tab]));
+            command.reject(new CoachCommandError("invalidInput"));
+            await sent;
+            const answer = atoms.get(personalConversationAtom).messages[1];
+            expect(answer).toMatchObject(
+                closing ? { state: "cancelled" } : { state: "failed", error: "invalidInput" },
+            );
+            vi.clearAllMocks();
+        }
+    });
+
+    test("an engine or database activity carries its line into the running turn", async () => {
+        const atoms = acceptedStore();
+        const { tab, tree } = openTab();
+        const command = deferred<PersonalTurnUpdate>();
+        mocks.personalTurn.mockReturnValueOnce(command.promise);
+        const sent = sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalled());
+        const turnId = mocks.personalTurn.mock.calls[0][0] as string;
+        applyPersonalTurnEvent(atoms, {
+            turn: turnId,
+            update: { type: "activity", source: "engine", text: null, line: ["Nf3", "Nc6"] },
+        });
+        expect(atoms.get(personalRunningTurnAtom)?.activity).toEqual({
+            source: "engine",
+            text: null,
+            line: ["Nf3", "Nc6"],
+        });
+        command.resolve({ type: "cancelled", text: "" });
+        await sent;
+    });
+});
+
+describe("a board answer in the window's conversation", () => {
+    test("is measured with its segments, position and path, and one over the segment bound keeps its words", () => {
+        const long = "x".repeat(10_000);
+        const plain = {
+            id: crypto.randomUUID(),
+            role: "assistant" as const,
+            state: "completed" as const,
+            text: long,
+        };
+        const board = {
+            ...plain,
+            id: crypto.randomUUID(),
+            text: "short",
+            board: {
+                segments: [{ type: "text" as const, text: long }],
+                fen: "8/8/8/8/8/8/8/8 w - - 0 1",
+                path: [0, 0],
+            },
+        };
+        // Ten board answers whose text is short still fill the 96 KiB bound by their segments.
+        const messages = Array.from({ length: 10 }, () => ({ ...board, id: crypto.randomUUID() }));
+        const bounded = boundPersonalConversation({ id: "c", messages });
+        expect(bounded.messages.length).toBeLessThan(10);
+        expect(boundPersonalConversation({ id: "c", messages: [plain] }).messages).toHaveLength(1);
+
+        const segments = Array.from({ length: 401 }, (_, index) =>
+            index % 2 === 0
+                ? { type: "text" as const, text: "a " }
+                : { type: "line" as const, san: ["Nf3"], uci: ["g1f3"] },
+        );
+        const many = { ...board, board: { ...board.board, segments } };
+        const [fitted] = boundPersonalConversation({ id: "c", messages: [many] }).messages;
+        expect(fitted).toMatchObject({
+            board: { segments: [{ type: "text" }], fen: board.board.fen, path: [0, 0] },
+        });
+        const words = (fitted as typeof many).board.segments[0];
+        expect(words.type === "text" && words.text.startsWith("a Nf3a ")).toBe(true);
+    });
+});

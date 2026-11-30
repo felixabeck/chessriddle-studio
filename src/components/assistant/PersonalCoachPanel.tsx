@@ -34,6 +34,13 @@ import {
 } from "@/components/panels/coach/AiTranscriptFrame";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import { CoachText } from "@/components/panels/coach/CoachText";
+import {
+  CoachFailedLinesNote,
+  CoachSegments,
+  coachCheckingText,
+  useCoachLineInsert,
+} from "@/components/panels/coach/CoachTranscript";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { usePersonalCoachErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { coachRouteSearch } from "@/routes/coach";
 import {
@@ -54,11 +61,45 @@ import {
   startNewPersonalConversation,
   stopPersonalCoachTurn,
 } from "@/state/personalCoachTurns";
-import { usePersonalCoachSend } from "./usePersonalCoachSend";
+import type { TreeStore } from "@/state/store/tree";
+import { type PersonalCoachBoardContext, usePersonalCoachSend } from "./usePersonalCoachSend";
 
 export type PersonalCoachPanelProps = {
   openSettings: () => void | Promise<unknown>;
+  /** Present when the body is shown in a board panel of an analysis tab (step 4, K1). */
+  board?: PersonalCoachBoardContext;
+  /** Opens the engines page; shown at the board when no engine is usable. */
+  openEngines?: () => void;
 };
+
+type BoardAnswer = NonNullable<PersonalAnswerMessage["board"]>;
+
+/** A board answer's lines where they can be inserted: in a board panel, into its tab's game. */
+function InsertableBoardSegments({ board, store }: { board: BoardAnswer; store: TreeStore }) {
+  const { orientation, insert } = useCoachLineInsert(store, board.fen, board.path);
+  return (
+    <CoachSegments
+      segments={board.segments}
+      fen={board.fen}
+      orientation={orientation}
+      onInsert={insert}
+    />
+  );
+}
+
+/** A board answer's prose and lines: insertable in a board panel, previews only in the dock. */
+function BoardAnswerBody({ board, store }: { board: BoardAnswer; store: TreeStore | null }) {
+  return (
+    <>
+      {board.segments.length > 0 &&
+        (store ? (
+          <InsertableBoardSegments board={board} store={store} />
+        ) : (
+          <CoachSegments segments={board.segments} fen={board.fen} orientation="white" standalone />
+        ))}
+    </>
+  );
+}
 
 function formatSetupError(t: ReturnType<typeof useTranslation>["t"], code: NotebookError): string {
   switch (code) {
@@ -75,12 +116,15 @@ function formatSetupError(t: ReturnType<typeof useTranslation>["t"], code: Noteb
 
 const Answer = memo(function Answer({
   message,
+  boardStore,
   onOpenChange,
   onChangeUndone,
   onRetryChanges,
   onReviewProposal,
 }: {
   message: PersonalAnswerMessage;
+  /** The tab's tree store when the body is shown in a board panel; `null` in the dock. */
+  boardStore: TreeStore | null;
   onOpenChange: (change: CoachChangeRecord) => void;
   onChangeUndone: (messageId: string, turnId: string | undefined) => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
@@ -93,12 +137,17 @@ const Answer = memo(function Answer({
 
   return (
     <div data-testid="personal-coach-answer">
-      {message.text.length > 0 && (
-        <div className={coachClasses.answer}>
-          <CoachText text={message.text} />
-        </div>
+      {message.board ? (
+        <BoardAnswerBody board={message.board} store={boardStore} />
+      ) : (
+        message.text.length > 0 && (
+          <div className={coachClasses.answer}>
+            <CoachText text={message.text} />
+          </div>
+        )
       )}
       <AiAnswerStatus state={message.state} error={message.error} errorText={errorText} />
+      {message.board?.failedLines !== undefined && <CoachFailedLinesNote />}
       {loadedChanges && loadedChanges.length > 0 && (
         <div className={coachClasses.changes} data-testid="personal-coach-changes">
           {loadedChanges.map((change) => (
@@ -146,9 +195,16 @@ const Answer = memo(function Answer({
 
 function formatRunningActivity(
   t: ReturnType<typeof useTranslation>["t"],
+  formatSan: (san: string) => string,
   activity: PersonalRunningActivity,
 ): string {
   switch (activity.source) {
+    case "engine":
+    case "database":
+      return coachCheckingText(t, formatSan, {
+        source: activity.source,
+        line: activity.line ?? [],
+      });
     case "lookingUp":
       return activity.text
         ? t("PersonalCoach.LookingUpDetail", { detail: activity.text })
@@ -162,10 +218,11 @@ function formatRunningActivity(
 
 function Running({ turn }: { turn: PersonalRunningTurn }) {
   const { t } = useTranslation();
+  const formatSan = useFormatSan();
   const activity = turn.stopping
     ? t("Coach.Stopping")
     : turn.activity
-      ? formatRunningActivity(t, turn.activity)
+      ? formatRunningActivity(t, formatSan, turn.activity)
       : t("Coach.Thinking");
 
   return (
@@ -181,6 +238,7 @@ function Running({ turn }: { turn: PersonalRunningTurn }) {
 function PersonalTranscript({
   messages,
   running,
+  boardStore,
   onOpenChange,
   onChangeUndone,
   onRetryChanges,
@@ -188,6 +246,7 @@ function PersonalTranscript({
 }: {
   messages: readonly PersonalMessage[];
   running: PersonalRunningTurn | null;
+  boardStore: TreeStore | null;
   onOpenChange: (change: CoachChangeRecord) => void;
   onChangeUndone: (messageId: string, turnId: string | undefined) => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
@@ -208,6 +267,7 @@ function PersonalTranscript({
           <Answer
             key={message.id}
             message={message}
+            boardStore={boardStore}
             onOpenChange={onOpenChange}
             onChangeUndone={onChangeUndone}
             onRetryChanges={onRetryChanges}
@@ -224,7 +284,7 @@ function PersonalTranscript({
  * The personal Coach's conversation body (C6). Makes no layout assumptions about the dock that
  * wraps it; the composer's draft lives in window state (`personalDraftAtom`).
  */
-function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
+function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachPanelProps) {
   const { t } = useTranslation();
   const errors = usePersonalCoachErrorMessages();
   const navigate = useNavigate();
@@ -296,7 +356,11 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
     [atoms, navigate],
   );
 
-  const { connectionAccepted, ready, send: sendMessageText } = usePersonalCoachSend(modelSelection);
+  const {
+    connectionAccepted,
+    ready,
+    send: sendMessageText,
+  } = usePersonalCoachSend(modelSelection, board);
   useEffect(() => {
     if (!connectionAccepted) return;
     void checkPersonalCoachSetup(atoms);
@@ -345,7 +409,15 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
       onOpenSettings={() => void openSettings()}
     >
       <div className={coachClasses.panel} data-testid="personal-coach-body">
-        {connectionAccepted ? (
+        {board && board.engine === null ? (
+          // At the board the Coach needs an engine, as the board's own Coach does (D12).
+          <Stack className={coachClasses.empty} align="flex-start" gap="sm">
+            <Text>{t("Coach.NoEngine")}</Text>
+            <Button variant="default" onClick={openEngines}>
+              {t("Coach.OpenEngines")}
+            </Button>
+          </Stack>
+        ) : connectionAccepted ? (
           <>
             <AiTranscriptFrame
               isEmpty={messages.length === 0 && !shownTurn}
@@ -355,6 +427,7 @@ function PersonalCoachPanel({ openSettings }: PersonalCoachPanelProps) {
               <PersonalTranscript
                 messages={messages}
                 running={shownTurn}
+                boardStore={board?.tree ?? null}
                 onOpenChange={handleOpenChange}
                 onChangeUndone={handleChangeUndone}
                 onRetryChanges={handleRetryChanges}

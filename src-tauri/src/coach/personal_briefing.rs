@@ -59,7 +59,7 @@ pub(crate) const MORE_TO_LOOK_UP_LINE: &str =
 pub(crate) const MORE_MATERIALS_LINE: &str =
     "(More materials exist; look them up with the materials tool.)";
 const MATERIALS_TAG: &str = "training_materials";
-const STORE_UNREADABLE_LINE: &str = "This part of the notebook could not be read.";
+pub(crate) const STORE_UNREADABLE_LINE: &str = "This part of the notebook could not be read.";
 
 fn weekday_from_number(first_weekday: u8) -> Weekday {
     match first_weekday {
@@ -215,7 +215,7 @@ fn pack_whole_items(
 
 /// Maps a `NotebookStore` read result: `Cancelled` ends the turn as `CoachError::Cancelled`;
 /// any other store error becomes `Ok(None)` so the briefing writes an unreadable-part line.
-fn handle_store_read<T>(
+pub(crate) fn handle_store_read<T>(
     part: &str,
     result: Result<T, NotebookError>,
 ) -> Result<Option<T>, CoachError> {

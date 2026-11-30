@@ -1417,6 +1417,7 @@ const fontScaleByProject: Record<string, number> = {
     "notation-hierarchy-scaled": 200,
     "library-sync-narrow": 200,
     "coach-page-scaled": 200,
+    "coach-board-scaled": 200,
 };
 
 const localeByProject: Record<string, string> = {

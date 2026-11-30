@@ -25,11 +25,25 @@ export type AiRunningTurnBase = {
     orphaned: boolean;
 };
 
+/** The one reservation a turn holds: how it is made and how it is given back. */
+export type AiTurnReservation = {
+    prepare: () => Promise<string>;
+    cancel: (ticket: string) => Promise<unknown>;
+};
+
+/** A window-owned native read reservation: the reservation of every turn without its own. */
+export const NATIVE_READ_RESERVATION: AiTurnReservation = {
+    prepare: () => tauri.prepareNativeRead(),
+    cancel: (ticket) => tauri.cancelNativeRead(ticket),
+};
+
 export type ActiveAiTurn = {
     /** Renderer-minted turn id carried on every turn event. */
     turnId: string;
-    /** Native read reservation ticket; `null` until `prepareNativeRead` succeeds. */
+    /** The turn's reservation ticket; `null` until its reservation succeeds. */
     ticket: string | null;
+    /** How the turn's reservation is given back. */
+    reservation: AiTurnReservation;
     /** Conversation id that started this turn; a discarded conversation never receives its answer. */
     conversationId: string;
     question: string;
@@ -102,7 +116,12 @@ export type AiTurnControllerConfig<
      * and ends the turn as cancelled.
      */
     checkCanProceed?: (atoms: Atoms, request: TRequest) => boolean;
-    /** Optional async preparation step (e.g. loading topics or games digest) before reserving a read. */
+    /**
+     * The reservation a request's turn holds. Absent: a window-owned native read reservation.
+     * A personal turn with a board part holds the tab's analysis reservation instead (step 4, K1).
+     */
+    reservationOf?: (request: TRequest) => AiTurnReservation;
+    /** Optional async preparation step (e.g. loading topics or games digest) before the reservation. */
     prepare?: (atoms: Atoms, request: TRequest) => Promise<TPrepared>;
     /** Optional check for whether `prepare`'s resolved value means the turn was cancelled. */
     isPrepareCancelled?: (prepared: TPrepared) => boolean;
@@ -117,15 +136,17 @@ export type AiTurnControllerConfig<
     endOnTerminalEvent: boolean;
     isTerminalUpdate: (update: TUpdate) => update is TTerminal;
     applyRunningEvent: (turn: TRunning, update: Exclude<TUpdate, TTerminal>) => TRunning;
-    answerOf: (update: TTerminal) => TAnswer;
+    answerOf: (update: TTerminal, request: TRequest) => TAnswer;
     cancelledUpdate: (text: string) => TTerminal;
     busyUpdate: () => TTerminal;
     /** Maps a rejected native command call to a terminal update (with the running turn's streamed text). */
     onCommandReject: (args: {
+        atoms: Atoms;
         cause: unknown;
         streamedText: string;
         stopRequested: boolean;
         orphaned: boolean;
+        request: TRequest;
     }) => TTerminal;
     /**
      * Optional hook called right after the native command has settled (fulfilled or rejected).
@@ -147,21 +168,18 @@ export function createAiTurnController<
     TTerminal extends TUpdate,
 >(config: AiTurnControllerConfig<TRequest, TPrepared, TAnswer, TRunning, TUpdate, TTerminal>) {
     let activeTurn: ActiveAiTurn | null = null;
+    let activeRequest: TRequest | null = null;
 
     function publish(atoms: Atoms, update: (turn: TRunning | null) => TRunning | null) {
         atoms.set(config.runningTurnAtom, update);
     }
 
-    function cancelTicket(ticket: string) {
-        tauri.cancelNativeRead(ticket).catch((cause: unknown) => {
-            warnSafely(`${config.label} turn could not be cancelled: ${String(cause)}`);
-        });
-    }
-
     function requestStop(active: ActiveAiTurn) {
         active.stopRequested = true;
         if (active.ticket === null) return;
-        cancelTicket(active.ticket);
+        active.reservation.cancel(active.ticket).catch((cause: unknown) => {
+            warnSafely(`${config.label} turn could not be cancelled: ${String(cause)}`);
+        });
     }
 
     function appendExchange(atoms: Atoms, active: ActiveAiTurn, answer: TAnswer): boolean {
@@ -183,10 +201,12 @@ export function createAiTurnController<
     }
 
     function finish(atoms: Atoms, active: ActiveAiTurn, update: TTerminal, commandSettled = false) {
-        if (activeTurn !== active) return;
+        if (activeTurn !== active || activeRequest === null) return;
+        const request = activeRequest;
         activeTurn = null;
+        activeRequest = null;
         publish(atoms, () => null);
-        const answer = config.answerOf(update);
+        const answer = config.answerOf(update, request);
         const appended = appendExchange(atoms, active, answer);
         if (commandSettled) {
             config.onCommandSettled?.(atoms, {
@@ -203,12 +223,14 @@ export function createAiTurnController<
         const active: ActiveAiTurn = {
             turnId: crypto.randomUUID(),
             ticket: null,
+            reservation: config.reservationOf?.(request) ?? NATIVE_READ_RESERVATION,
             conversationId: conversation.id,
             question: request.question,
             stopRequested: false,
             orphaned: false,
         };
         activeTurn = active;
+        activeRequest = request;
         publish(atoms, () => config.createRunningTurn(request.question));
 
         const abandoned = () =>
@@ -229,6 +251,7 @@ export function createAiTurnController<
                 if (config.onPrepareError) {
                     const answer = config.onPrepareError(atoms, active, cause);
                     activeTurn = null;
+                    activeRequest = null;
                     publish(atoms, () => null);
                     appendExchange(atoms, active, answer);
                     return;
@@ -243,10 +266,12 @@ export function createAiTurnController<
                     atoms,
                     active,
                     config.onCommandReject({
+                        atoms,
                         cause,
                         streamedText: "",
                         stopRequested: active.stopRequested,
                         orphaned: active.orphaned,
+                        request,
                     }),
                 );
                 return;
@@ -261,7 +286,7 @@ export function createAiTurnController<
 
         let ticket: string;
         try {
-            ticket = await tauri.prepareNativeRead();
+            ticket = await active.reservation.prepare();
         } catch {
             finish(atoms, active, config.busyUpdate());
             return;
@@ -295,10 +320,12 @@ export function createAiTurnController<
                     atoms,
                     active,
                     config.onCommandReject({
+                        atoms,
                         cause,
                         streamedText,
                         stopRequested: wasStopRequested,
                         orphaned: wasOrphaned,
+                        request,
                     }),
                     true,
                 );
@@ -344,6 +371,7 @@ export function createAiTurnController<
 
     function resetForTests(): void {
         activeTurn = null;
+        activeRequest = null;
     }
 
     return {

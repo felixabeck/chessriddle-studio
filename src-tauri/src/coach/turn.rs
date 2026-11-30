@@ -70,6 +70,49 @@ fn failed(error: CoachError, text: String) -> TurnEnd {
     TurnEnd::Failed { error, text }
 }
 
+/// The engine's baseline and the reference database's statistics for the turn position, asked
+/// before the first model round: the one evidence step of the board's turn and of a personal turn
+/// with a board part. `statistics` becomes `None` when the game is over at the position or the
+/// database does not answer, so the database is not offered as a tool afterwards. `on_database`
+/// reports that the database is being asked. An `Err` ends the turn with that error.
+pub(crate) async fn gather_evidence(
+    analyst: &mut dyn Analyst,
+    statistics: &mut Option<&mut (dyn Statistics + '_)>,
+    turn: &TurnPosition,
+    on_database: &mut (dyn FnMut() + Send),
+) -> Result<Evidence, CoachError> {
+    // The engine speaks first: no model round starts without evidence about the position.
+    let baseline = match terminal(turn.position()) {
+        Some(terminal) => Baseline::Terminal(terminal),
+        None => match analyst
+            .analyse(turn.moves(), BASELINE_LINES, BASELINE_SEARCH_MILLIS)
+            .await
+        {
+            Ok(lines) if lines.is_empty() => return Err(CoachError::EngineFailed),
+            Ok(lines) => Baseline::Lines(lines),
+            Err(error) => return Err(error),
+        },
+    };
+    // Then the reference database: what is played from the position. A finished game has no
+    // moves to look up, and a database that does not answer now is not asked again in this turn.
+    if matches!(baseline, Baseline::Terminal(_)) {
+        *statistics = None;
+    }
+    let mut database = None;
+    if let Some(source) = statistics.as_deref_mut() {
+        on_database();
+        database = Some(match source.moves(&turn.fen()).await {
+            Ok(moves) => DatabaseEvidence::Moves(moves),
+            Err(StatsError::Cancelled) => return Err(CoachError::Cancelled),
+            Err(StatsError::Unavailable) => DatabaseEvidence::Unavailable,
+        });
+    }
+    if matches!(database, Some(DatabaseEvidence::Unavailable)) {
+        *statistics = None;
+    }
+    Ok(Evidence { baseline, database })
+}
+
 /// Runs one turn. `statistics` is the player's reference database, if one is chosen.
 pub(crate) async fn run_turn(
     backend: &dyn ModelBackend,
@@ -80,41 +123,17 @@ pub(crate) async fn run_turn(
     sink: &mut dyn ProgressSink<ToolActivity>,
     cancellation: &CancellationToken,
 ) -> TurnEnd {
-    // The engine speaks first: no model round starts without evidence about the position.
-    let baseline = match terminal(turn.position()) {
-        Some(terminal) => Baseline::Terminal(terminal),
-        None => match analyst
-            .analyse(turn.moves(), BASELINE_LINES, BASELINE_SEARCH_MILLIS)
-            .await
-        {
-            Ok(lines) if lines.is_empty() => {
-                return failed(CoachError::EngineFailed, String::new())
-            }
-            Ok(lines) => Baseline::Lines(lines),
-            Err(error) => return failed(error, String::new()),
-        },
-    };
-    // Then the reference database: what is played from the position. A finished game has no
-    // moves to look up, and a database that does not answer now is not asked again in this turn.
-    if matches!(baseline, Baseline::Terminal(_)) {
-        statistics = None;
-    }
-    let mut database = None;
-    if let Some(source) = statistics.as_deref_mut() {
+    let evidence = match gather_evidence(analyst, &mut statistics, turn, &mut || {
         sink.tool(ToolActivity {
             source: ToolSource::Database,
             line: Vec::new(),
-        });
-        database = Some(match source.moves(&turn.fen()).await {
-            Ok(moves) => DatabaseEvidence::Moves(moves),
-            Err(StatsError::Cancelled) => return failed(CoachError::Cancelled, String::new()),
-            Err(StatsError::Unavailable) => DatabaseEvidence::Unavailable,
-        });
-    }
-    if matches!(database, Some(DatabaseEvidence::Unavailable)) {
-        statistics = None;
-    }
-    let evidence = Evidence { baseline, database };
+        })
+    })
+    .await
+    {
+        Ok(evidence) => evidence,
+        Err(error) => return failed(error, String::new()),
+    };
     let mut messages = request.history.clone();
     messages.push(Message::User(prompt::user_message(
         turn, &evidence, request,
@@ -143,13 +162,14 @@ pub(crate) async fn run_turn(
 }
 
 /// Checks the final text. Lines that are not legal get one repair round; whatever is still not
-/// legal afterwards stays in the answer as plain text.
-async fn finish(
+/// legal afterwards stays in the answer as plain text. Shared by the board's turn and a personal
+/// turn with a board part.
+pub(crate) async fn finish<A>(
     rounds: &ModelRounds<'_>,
     turn: &TurnPosition,
     mut messages: Vec<Message>,
     text: String,
-    sink: &mut dyn ProgressSink<ToolActivity>,
+    sink: &mut (dyn ProgressSink<A> + '_),
 ) -> TurnEnd {
     let answer = Answer::parse(&text, turn);
     if answer.failed.is_empty() {

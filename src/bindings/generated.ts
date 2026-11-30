@@ -225,10 +225,15 @@ async assistantTurn(id: string, ticket: string, turn: AssistantTurnInput) : Prom
 }
 },
 /**
- * Runs one personal Coach turn under a window-owned native read reservation. `id` is the
- * renderer's turn id carried on every `PersonalTurnEvent`; `ticket` is the read reservation
- * reserved with `prepare_native_read`. One personal turn may run per window, two in all,
- * separate from board Coach and Assistant turn slots.
+ * Runs one personal Coach turn. `id` is the renderer's turn id carried on every
+ * `PersonalTurnEvent` and keying the turn's notebook changes; `ticket` is the turn's one
+ * reservation: a window-owned read reservation reserved with `prepare_native_read`, or, for a
+ * turn with a board part, the tab's analysis reservation reserved with `prepare_analysis`. With a
+ * board part the turn's engine runs under the analysis key of that ticket, so `cancel_analysis`,
+ * closing the tab, a reload and quitting all end it, and the turn also takes the board's slot of
+ * the tab (step 4, K1). One personal turn may run per window, two in all. Returns the same
+ * terminal update the last event carried; an `Err` means the turn never started and no event
+ * follows.
  */
 async personalTurn(id: string, ticket: string, turn: PersonalTurnInput) : Promise<Result<PersonalTurnUpdate, CoachError>> {
     try {
@@ -3037,7 +3042,45 @@ export type PendingGame = { contentId: string; priorFailedAttempts: number }
 /**
  * Source of an activity update during a running personal Coach turn (Carried item 5).
  */
-export type PersonalActivitySource = "lookingUp" | "noting"
+export type PersonalActivitySource = "lookingUp" | "noting" | 
+/**
+ * The engine checks the position or a line (board part only).
+ */
+"engine" | 
+/**
+ * The reference database is asked about the position or a line (board part only).
+ */
+"database"
+/**
+ * The checked answer of a turn with a board part: its prose and legal lines, and how many
+ * bracketed lines were not legal (K1).
+ */
+export type PersonalBoardAnswer = { segments: Segment[]; failedLines: number }
+/**
+ * The board part of a personal turn (step 4, K1): the position, the game, the repertoire, the
+ * Coach's engine, the reference database, the game's analysis key and the review packet.
+ */
+export type PersonalBoardInput = { tab: string; 
+/**
+ * The FEN of the game's root.
+ */
+startFen: string; 
+/**
+ * The UCI moves from the root to the position on the board.
+ */
+moves: string[]; 
+/**
+ * The game as PGN with the player's comments.
+ */
+game: string; engine: EngineHandle; engineId: string; uciOptions: EngineOption[]; referenceDb?: DatabaseHandle | null; repertoire?: string | null; repertoirePartial: boolean; 
+/**
+ * The analysis key of the game's moves, when it could be computed.
+ */
+analysisKey?: string | null; 
+/**
+ * The review packet (K2), only while the review is current for the moves.
+ */
+reviewPacket?: string | null }
 /**
  * The renderer-built games digest sent with a personal turn (C3 part 8).
  */
@@ -3072,7 +3115,12 @@ history: PersonalHistoryMessage[]; question: string; language: string; digest: P
 /**
  * Optional bounded plain-text summary of what the player has open on the current page (C3b).
  */
-pageText?: string | null }
+pageText?: string | null; 
+/**
+ * What the analysis board shows, only when the question is sent from the Coach in a board
+ * panel (step 4, K1). Its presence makes the turn's ticket the tab's analysis reservation.
+ */
+board?: PersonalBoardInput | null }
 /**
  * What a running personal Coach turn tells the renderer.
  */
@@ -3082,9 +3130,10 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  */
 { type: "reset" } | 
 /**
- * The Coach is looking up or noting something in the notebook.
+ * The Coach is looking up or noting something in the notebook, or asks the engine or the
+ * reference database at the board.
  */
-{ type: "activity"; source: PersonalActivitySource; text: string | null } | { type: "completed"; text: string; planProposal?: PersonalPlanProposal | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
+{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null } | { type: "completed"; text: string; planProposal?: PersonalPlanProposal | null; board?: PersonalBoardAnswer | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }
 export type Plan = "free" | "gold"
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }

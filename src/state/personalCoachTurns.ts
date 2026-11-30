@@ -1,4 +1,5 @@
 import type {
+    PersonalBoardInput,
     PersonalPageKind,
     PersonalTurnEvent,
     PersonalTurnInput,
@@ -9,8 +10,16 @@ import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { type GamesDigestLoadResult, loadGamesDigest } from "@/utils/coach/gamesDigest";
-import { type Atoms, createAiTurnController } from "./aiTurnController";
+import {
+    type AiTurnReservation,
+    type Atoms,
+    createAiTurnController,
+    NATIVE_READ_RESERVATION,
+} from "./aiTurnController";
+import { closingTabsAtom } from "./atoms/tabs";
 import { readPageContext } from "./pageContext";
+import type { PersonalBoardSend } from "./personalCoachBoard";
+import { getCachedTreeStore } from "./store/tree";
 import {
     boundPersonalConversation,
     type PersonalAnswerChangesState,
@@ -33,25 +42,56 @@ export type PersonalSendRequest = {
     effort: string | null;
     language: string;
     page: PersonalPageKind;
+    /**
+     * Present only when the question is sent from the Coach in a board panel (step 4, K1): the
+     * turn then carries the board part and holds the tab's analysis reservation.
+     */
+    board?: PersonalBoardSend;
     /** Optional date injection for deterministic tests. */
     now?: Date;
 };
+
+/** Whether the tab of a board part began to close or its tree store was retired (K1). */
+export function personalBoardAbandoned(atoms: Atoms, board: PersonalBoardSend): boolean {
+    return (
+        atoms.get(closingTabsAtom).has(board.tab) || getCachedTreeStore(board.tab) !== board.tree
+    );
+}
+
+function analysisReservation(tab: string): AiTurnReservation {
+    return {
+        prepare: () => tauri.prepareAnalysis(tab),
+        cancel: (ticket) => tauri.cancelAnalysis(ticket),
+    };
+}
 
 function isTerminalUpdate(update: PersonalTurnUpdate): update is TerminalUpdate {
     return update.type === "completed" || update.type === "cancelled" || update.type === "failed";
 }
 
-function answerOf(update: TerminalUpdate): PersonalAnswerMessage {
+function answerOf(update: TerminalUpdate, request: PersonalSendRequest): PersonalAnswerMessage {
     const base = {
         id: crypto.randomUUID(),
         role: "assistant" as const,
         text: update.text,
     };
     if (update.type === "completed") {
+        const board =
+            update.board && request.board
+                ? {
+                      segments: update.board.segments,
+                      ...(update.board.failedLines > 0
+                          ? { failedLines: update.board.failedLines }
+                          : {}),
+                      fen: request.board.fen,
+                      path: request.board.path,
+                  }
+                : undefined;
         return {
             ...base,
             state: "completed",
             ...(update.planProposal ? { planProposal: update.planProposal } : {}),
+            ...(board ? { board } : {}),
         };
     }
     if (update.type === "cancelled") {
@@ -63,6 +103,8 @@ function answerOf(update: TerminalUpdate): PersonalAnswerMessage {
 type PersonalTurnPrepared = {
     digest: GamesDigestLoadResult;
     pageText: string | undefined;
+    /** The board part, or `null` when the turn must not start (its tab began to close). */
+    board?: PersonalBoardInput | null;
 };
 
 let nextChangeRequestToken = 0;
@@ -189,17 +231,32 @@ const controller = createAiTurnController<
         stopping: false,
         orphaned: false,
     }),
-    // Never start a personal turn if acceptance for this connection was revoked during a wait.
+    // Never start a personal turn if acceptance for this connection was revoked during a wait, nor
+    // one whose board tab began to close or whose tree store was retired (K1): a turn reserved
+    // after the close ended the tab's engines would run with nobody left to stop it.
     checkCanProceed: (atoms, request) =>
-        atoms.get(personalCoachNoticeAcceptedAtom).includes(request.connection),
-    prepare: async (_atoms, request) => {
+        atoms.get(personalCoachNoticeAcceptedAtom).includes(request.connection) &&
+        !(request.board && personalBoardAbandoned(atoms, request.board)),
+    reservationOf: (request) =>
+        request.board ? analysisReservation(request.board.tab) : NATIVE_READ_RESERVATION,
+    prepare: async (atoms, request) => {
         // C3b / C5: capture the open page's context once when the question is sent, before any
         // async wait, so a later page change cannot alter this turn.
         const pageText = readPageContext(request.page);
+        let board: PersonalBoardInput | null | undefined;
+        if (request.board) {
+            const boardSend = request.board;
+            const { buildPersonalBoardInput } = await import("./personalCoachBoard");
+            board = await buildPersonalBoardInput(boardSend, () =>
+                personalBoardAbandoned(atoms, boardSend),
+            );
+            if (board === null) return { digest: { kind: "cancelled" }, pageText, board };
+        }
         const digest = await loadGamesDigest(request.now);
-        return { digest, pageText };
+        return { digest, pageText, board };
     },
-    isPrepareCancelled: (prepared) => prepared.digest.kind === "cancelled",
+    isPrepareCancelled: (prepared) =>
+        prepared.digest.kind === "cancelled" || prepared.board === null,
     invokeCommand: (atoms, { turnId, ticket, request, prepared }) => {
         const digest =
             prepared.digest.kind === "cancelled"
@@ -215,6 +272,7 @@ const controller = createAiTurnController<
             digest,
             page: request.page,
             pageText: prepared.pageText,
+            ...(prepared.board ? { board: prepared.board } : {}),
         };
         return tauri.personalTurn(turnId, ticket, input) as Promise<TerminalUpdate>;
     },
@@ -230,16 +288,23 @@ const controller = createAiTurnController<
             case "activity":
                 return {
                     ...turn,
-                    activity: { source: update.source, text: update.text ?? null },
+                    activity: {
+                        source: update.source,
+                        text: update.text ?? null,
+                        ...(update.line ? { line: update.line } : {}),
+                    },
                 };
         }
     },
     answerOf,
     cancelledUpdate: (text) => ({ type: "cancelled", text }),
     busyUpdate: () => ({ type: "failed", error: "busy", text: "" }),
-    // C5: A rejected command keeps streamed text; cancelled if stop/new conversation, else failed.
-    onCommandReject: ({ cause, streamedText, stopRequested, orphaned }) =>
-        stopRequested || orphaned
+    // C5: A rejected command keeps streamed text; cancelled if stop/new conversation or, for a
+    // board part, when its tab began to close or its store was retired (K1), else failed.
+    onCommandReject: ({ atoms, cause, streamedText, stopRequested, orphaned, request }) =>
+        stopRequested ||
+        orphaned ||
+        (request.board !== undefined && personalBoardAbandoned(atoms, request.board))
             ? { type: "cancelled", text: streamedText }
             : { type: "failed", error: coachErrorCode(cause), text: streamedText },
     // C5 / C6: Ask the notebook change log for appended answers, and always re-check setup status

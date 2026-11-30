@@ -454,7 +454,10 @@ fn format_entry_full(entry: &NotebookEntry) -> String {
     truncate_for_fence(None, &lines.join("\n"), MAX_READ_ITEM_BYTES, ITEM_CUT_LINE)
 }
 
-fn format_game_note_full(note: &GameNote, category_names: &HashMap<String, String>) -> String {
+pub(crate) fn format_game_note_full(
+    note: &GameNote,
+    category_names: &HashMap<String, String>,
+) -> String {
     let mut lines = Vec::new();
     lines.push(format!("ID: {}", note.analysis_key));
     lines.push("Kind: gameNote".to_owned());

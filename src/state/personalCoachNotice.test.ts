@@ -5,7 +5,8 @@ import enUS from "@/translation/en-US.json";
 vi.mock("@/platform/tauri", () => ({ tauri: {} }));
 
 const OLD_KEY = "personal-coach-notice-accepted";
-const NEW_KEY = "personal-coach-notice-accepted-v2";
+const V2_KEY = "personal-coach-notice-accepted-v2";
+const NEW_KEY = "personal-coach-notice-accepted-v3";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -17,9 +18,10 @@ beforeEach(() => {
     localStorage.clear();
 });
 
-describe("personal coach notice acceptance (step 3c)", () => {
-    test("an acceptance stored under the earlier key is not read", async () => {
+describe("personal coach notice acceptance (steps 3c and 4)", () => {
+    test("an acceptance stored under an earlier key is not read", async () => {
         localStorage.setItem(OLD_KEY, JSON.stringify(["conn-1"]));
+        localStorage.setItem(V2_KEY, JSON.stringify(["conn-1"]));
         const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
             await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(NEW_KEY);
@@ -38,6 +40,19 @@ describe("personal coach notice acceptance (step 3c)", () => {
         );
         expect(JSON.parse(localStorage.getItem(NEW_KEY)!)).toEqual(["conn-1", "conn-2"]);
         expect(localStorage.getItem(OLD_KEY)).toBeNull();
+        expect(localStorage.getItem(V2_KEY)).toBeNull();
+    });
+
+    test("the notice names everything the Coach receives at an analysis board", () => {
+        const notice = enUS.translation["PersonalCoach.Notice.Body"];
+        expect(notice).toContain("When you ask from an analysis board");
+        expect(notice).toContain("the position");
+        expect(notice).toContain("the game with your comments");
+        expect(notice).toContain("what your repertoire files play from that position");
+        expect(notice).toContain("the review of the game and your game note for it");
+        expect(notice).toContain(
+            "what the engine and your reference database on this computer say about the position",
+        );
     });
 
     test("the notice names the ratings and the training materials it sends, and the introduction names both", () => {

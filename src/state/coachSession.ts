@@ -14,7 +14,9 @@ export const MAX_COACH_MESSAGES = 60;
 export const MAX_COACH_SESSION_BYTES = 96 * 1024;
 const MAX_ID_LENGTH = 64;
 const MAX_TEXT_LENGTH = 64 * 1024;
-const MAX_SEGMENTS = 400;
+/** The most segments a stored board answer keeps; one with more keeps its words only. */
+export const MAX_COACH_SEGMENTS = 400;
+const MAX_SEGMENTS = MAX_COACH_SEGMENTS;
 const MAX_LINE_PLIES = 40;
 const MAX_MOVE_LENGTH = 12;
 const MAX_FEN_LENGTH = 256;

@@ -1279,10 +1279,41 @@ async fn start_assistant_turn<R: tauri::Runtime>(
         .map_err(|_| CoachError::ProviderFailure)
 }
 
-/// Runs one personal Coach turn under a window-owned native read reservation. `id` is the
-/// renderer's turn id carried on every `PersonalTurnEvent`; `ticket` is the read reservation
-/// reserved with `prepare_native_read`. One personal turn may run per window, two in all,
-/// separate from board Coach and Assistant turn slots.
+/// Waits for a migration of the reference database reserved under the analysis reservation
+/// `ticket` of `tab`, with the board's own turn's mapping of the outcome (step 4, K1).
+async fn wait_for_board_database_migration(
+    state: &crate::AppState,
+    ticket: &str,
+    window: &str,
+    tab: &str,
+) -> Result<(), CoachError> {
+    #[cfg(test)]
+    tests::record_personal_board_migration_wait(ticket);
+    crate::wait_for_reserved_migration(
+        state,
+        crate::infra::path_authority::FolderSwitchKind::Database,
+        Some(ticket),
+        window,
+        crate::infra::operations::ReservationKind::Analysis { tab },
+    )
+    .await
+    .map(|_| ())
+    .map_err(|error| match error {
+        crate::error::Error::Cancellation => CoachError::Cancelled,
+        crate::error::Error::Conflict(_) => CoachError::Busy,
+        _ => CoachError::ProviderFailure,
+    })
+}
+
+/// Runs one personal Coach turn. `id` is the renderer's turn id carried on every
+/// `PersonalTurnEvent` and keying the turn's notebook changes; `ticket` is the turn's one
+/// reservation: a window-owned read reservation reserved with `prepare_native_read`, or, for a
+/// turn with a board part, the tab's analysis reservation reserved with `prepare_analysis`. With a
+/// board part the turn's engine runs under the analysis key of that ticket, so `cancel_analysis`,
+/// closing the tab, a reload and quitting all end it, and the turn also takes the board's slot of
+/// the tab (step 4, K1). One personal turn may run per window, two in all. Returns the same
+/// terminal update the last event carried; an `Err` means the turn never started and no event
+/// follows.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn personal_turn(
@@ -1311,27 +1342,99 @@ async fn start_personal_turn<R: tauri::Runtime>(
     let personal::PersonalTurnParts {
         connection,
         request,
+        board_claim,
     } = turn.into_parts()?;
     let slot = coach.personal_turns.take_key(window.to_owned())?;
-    let operation = state
-        .operations
-        .claim_read(&ticket, window, &format!("personal_turn {id}"))
-        .map_err(|_| CoachError::Busy)?;
+    let (operation, board_slot, engine_key) = match &board_claim {
+        None => (
+            state
+                .operations
+                .claim_read(&ticket, window, &format!("personal_turn {id}"))
+                .map_err(|_| CoachError::Busy)?,
+            None,
+            None,
+        ),
+        Some(board) => {
+            // The board's slot of the tab beside the personal slot: no two turns with an engine
+            // run on one tab, and the bound of four board turns holds.
+            let board_slot = coach.turns.take(window, &board.tab)?;
+            let key = EngineKey::new("analysis".into(), ticket.clone())
+                .map_err(|_| CoachError::InvalidInput)?;
+            if board.reference_db.is_some() {
+                wait_for_board_database_migration(state, &ticket, window, &board.tab).await?;
+            }
+            let operation = state
+                .operations
+                .claim_analysis(&ticket, window, &board.tab, &format!("personal_turn {id}"))
+                .map_err(|_| CoachError::InvalidInput)?;
+            (operation, Some(board_slot), Some(key))
+        }
+    };
     let backend = coach.backend(connection).await?;
     let notebook = Arc::clone(&state.notebook);
     let cancellation = operation.token();
+    let state = state.clone();
     let workflow = async move {
         let _slot = slot;
+        let _board_slot = board_slot;
+        let mut board = match (board_claim, engine_key) {
+            (Some(board), Some(key)) => {
+                #[cfg(test)]
+                let recorded_key = key.clone();
+                let analyst = EngineAnalyst::new(
+                    state.clone(),
+                    key,
+                    board.engine,
+                    board.engine_id,
+                    board.uci_options,
+                    cancellation.clone(),
+                    request
+                        .board
+                        .as_ref()
+                        .map(|board| board.position.start_fen().to_owned())
+                        .unwrap_or_default(),
+                );
+                // The lookups report their progress under an id of the turn, which no view
+                // listens to.
+                let statistics = board.reference_db.map(|database| {
+                    DatabaseStatistics::new(
+                        state.clone(),
+                        app.clone(),
+                        format!("coach:{id}"),
+                        database,
+                        cancellation.clone(),
+                    )
+                });
+                #[cfg(test)]
+                tests::record_personal_board_start(&recorded_key, statistics.is_some());
+                Some((analyst, statistics))
+            }
+            _ => None,
+        };
+        let board_tools =
+            board
+                .as_mut()
+                .map(|(analyst, statistics)| personal::PersonalBoardTools {
+                    analyst: analyst as &mut dyn Analyst,
+                    statistics: statistics
+                        .as_mut()
+                        .map(|statistics| statistics as &mut dyn Statistics),
+                });
         let end = personal::drive_turn(
             &app,
             &id,
             backend.as_ref(),
             &notebook,
             &request,
+            board_tools,
             &cancellation,
             TURN_DEADLINE,
         )
         .await;
+        // The engine ends after the driver returned, as the board's command ends it (K1).
+        if let Some((analyst, _statistics)) = board {
+            analyst.finish().await;
+        }
         // C5: Wait behind any store change still running when the turn ended (including on
         // cancellation or deadline) before returning, so the renderer's change-log query sees it.
         personal::wait_for_store(&notebook, &id).await;
@@ -2704,6 +2807,239 @@ mod tests {
         );
     }
 
+    fn personal_board_input(handle: CoachConnectionHandle, tab: &str) -> PersonalTurnInput {
+        PersonalTurnInput {
+            connection: handle,
+            model: "gpt-test".into(),
+            effort: None,
+            history: vec![],
+            question: "What is the plan here?".into(),
+            language: "en-US".into(),
+            digest: personal::PersonalGamesDigest::None,
+            page: personal::PersonalPageKind::Board,
+            page_text: None,
+            board: Some(personal::PersonalBoardInput {
+                tab: tab.into(),
+                start_fen: START.into(),
+                moves: vec!["e2e4".into()],
+                game: "1. e4 *".into(),
+                engine: EngineHandle {
+                    id: crate::infra::path_authority::PathRef {
+                        id: "missing-engine".into(),
+                    },
+                    kind: crate::infra::path_authority::EngineHandleKind::Engine,
+                },
+                engine_id: "missing-engine".into(),
+                uci_options: Vec::new(),
+                reference_db: None,
+                repertoire: None,
+                repertoire_partial: false,
+                analysis_key: None,
+                review_packet: None,
+            }),
+        }
+    }
+
+    fn personal_turn_app() -> (
+        tauri::App<tauri::test::MockRuntime>,
+        Arc<Mutex<Vec<serde_json::Value>>>,
+    ) {
+        use tauri::Listener;
+        let app = tauri::test::mock_app();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(tauri_specta::collect_events!(PersonalTurnEvent))
+            .mount_events(&app);
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = events.clone();
+        app.listen_any(PersonalTurnEvent::NAME, move |event| {
+            let event = serde_json::from_str(event.payload()).expect("the event is JSON");
+            sink.lock().unwrap().push(event);
+        });
+        (app, events)
+    }
+
+    /// What a started personal board turn was given, recorded by `start_personal_turn` in tests
+    /// only: the key its engine runs under and whether its reference database's statistics were
+    /// created.
+    #[derive(Debug, PartialEq, Eq)]
+    struct RecordedBoardStart {
+        engine_key: EngineKey,
+        statistics_created: bool,
+    }
+
+    static PERSONAL_BOARD_STARTS: Mutex<Vec<RecordedBoardStart>> = Mutex::new(Vec::new());
+    /// The tickets under which personal board turns waited for a reference database migration.
+    static PERSONAL_BOARD_MIGRATION_WAITS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    pub(super) fn record_personal_board_start(key: &EngineKey, statistics_created: bool) {
+        PERSONAL_BOARD_STARTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(RecordedBoardStart {
+                engine_key: key.clone(),
+                statistics_created,
+            });
+    }
+
+    pub(super) fn record_personal_board_migration_wait(ticket: &str) {
+        PERSONAL_BOARD_MIGRATION_WAITS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(ticket.to_owned());
+    }
+
+    /// The recorded start of a board turn whose engine ran under the analysis key `("analysis", id)`.
+    fn recorded_board_start(id: &str) -> Option<RecordedBoardStart> {
+        let key = analysis_engine_key(id);
+        PERSONAL_BOARD_STARTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|start| start.engine_key == key)
+            .map(|start| RecordedBoardStart {
+                engine_key: start.engine_key.clone(),
+                statistics_created: start.statistics_created,
+            })
+    }
+
+    fn analysis_engine_key(id: &str) -> EngineKey {
+        EngineKey::new("analysis".into(), id.into()).unwrap()
+    }
+
+    fn waited_for_migration_under(ticket: &str) -> bool {
+        PERSONAL_BOARD_MIGRATION_WAITS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|seen| seen == ticket)
+    }
+
+    fn slots_are_free(state: &crate::AppState) -> bool {
+        let coach = state.coach.get().unwrap();
+        coach.turns.0.lock().unwrap().is_empty()
+            && coach.personal_turns.0.lock().unwrap().is_empty()
+    }
+
+    #[tokio::test]
+    async fn a_personal_board_turn_takes_the_tabs_analysis_reservation_and_board_slot() {
+        let (app, events) = personal_turn_app();
+        let (coach, _dir) = test_coach(true);
+        let handle = local_connection(&coach, "http://127.0.0.1:9/v1", Some("sk-test")).await;
+        let state = crate::AppState::default();
+        assert!(state.coach.set(coach).is_ok());
+        let start = |ticket: String, input: PersonalTurnInput| {
+            start_personal_turn(
+                "turn-board".into(),
+                ticket,
+                input,
+                &state,
+                app.handle().clone(),
+                "main",
+            )
+        };
+
+        // A malformed board part starts nothing.
+        assert_eq!(
+            start("t".into(), personal_board_input(handle.clone(), "")).await,
+            Err(CoachError::InvalidInput)
+        );
+        // A read reservation, a ticket of another tab, and a ticket that was never reserved are
+        // refused as `coach_turn` refuses them, with no engine started and both slots free.
+        let read = state.operations.prepare_read("main").unwrap();
+        assert_eq!(
+            start(read, personal_board_input(handle.clone(), "tab")).await,
+            Err(CoachError::InvalidInput)
+        );
+        let other = state
+            .operations
+            .prepare_analysis("main", "other-tab")
+            .unwrap();
+        assert_eq!(
+            start(other, personal_board_input(handle.clone(), "tab")).await,
+            Err(CoachError::InvalidInput)
+        );
+        // A reservation cancelled before the turn (Stop, the tab closing) cannot be claimed.
+        let cancelled = state.operations.prepare_analysis("main", "tab").unwrap();
+        state
+            .operations
+            .cancel_analysis(&cancelled, "main")
+            .unwrap();
+        assert_eq!(
+            start(cancelled, personal_board_input(handle.clone(), "tab")).await,
+            Err(CoachError::InvalidInput)
+        );
+        assert!(slots_are_free(&state));
+        // A board turn already running on the tab makes the board slot busy.
+        let held = the_coach(&state).turns.take("main", "tab").unwrap();
+        let ticket = state.operations.prepare_analysis("main", "tab").unwrap();
+        assert_eq!(
+            start(ticket.clone(), personal_board_input(handle.clone(), "tab")).await,
+            Err(CoachError::Busy)
+        );
+        drop(held);
+        assert!(slots_are_free(&state));
+        assert!(events.lock().unwrap().is_empty());
+
+        // A started turn: its engine runs under the analysis key of the ticket. The engine of
+        // this test does not exist, so the turn fails through its event, keyed by the turn's id,
+        // and everything is free again.
+        let ended = start(ticket.clone(), personal_board_input(handle.clone(), "tab")).await;
+        let failed = PersonalTurnUpdate::Failed {
+            error: CoachError::EngineFailed,
+            text: String::new(),
+        };
+        assert_eq!(ended, Ok(failed.clone()));
+        let seen = events.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0]["turn"], "turn-board");
+        assert_eq!(seen[0]["update"], serde_json::to_value(&failed).unwrap());
+        assert!(slots_are_free(&state));
+        assert!(state
+            .operations
+            .claim_analysis(&ticket, "main", "tab", "again")
+            .is_err());
+        assert!(state
+            .engine_supervisor
+            .get_exact(&EngineKey::new("analysis".into(), ticket.clone()).unwrap())
+            .is_none());
+        assert!(state
+            .engine_supervisor
+            .get_exact(&EngineKey::new("analysis".into(), "turn-board".into()).unwrap())
+            .is_none());
+        // The engine was started under the analysis key of the ticket, which Stop, closing the
+        // tab and a reload end (`cancel_analysis_engine`), and never under the turn's id.
+        assert_eq!(
+            recorded_board_start(&ticket),
+            Some(RecordedBoardStart {
+                engine_key: analysis_engine_key(&ticket),
+                statistics_created: false,
+            })
+        );
+        assert_eq!(recorded_board_start("turn-board"), None);
+        assert!(!waited_for_migration_under(&ticket));
+
+        // With a reference database the turn waits for its migration under the ticket and asks
+        // its statistics beside the engine.
+        let ticket = state.operations.prepare_analysis("main", "tab").unwrap();
+        let mut with_database = personal_board_input(handle, "tab");
+        with_database.board.as_mut().unwrap().reference_db =
+            Some(DatabaseHandle::new(crate::infra::path_authority::PathRef {
+                id: "reference-db".into(),
+            }));
+        let ended = start(ticket.clone(), with_database).await;
+        assert!(ended.is_ok(), "{ended:?}");
+        assert_eq!(
+            recorded_board_start(&ticket),
+            Some(RecordedBoardStart {
+                engine_key: analysis_engine_key(&ticket),
+                statistics_created: true,
+            })
+        );
+        assert!(waited_for_migration_under(&ticket));
+        assert!(!waited_for_migration_under("turn-board"));
+        assert!(slots_are_free(&state));
+    }
+
     #[tokio::test]
     async fn personal_turn_refuses_switch_off_invalid_id_unclaimable_ticket_and_enforces_slots() {
         let app = tauri::test::mock_app();
@@ -2712,6 +3048,7 @@ mod tests {
             .mount_events(&app);
 
         let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            board: None,
             connection: handle,
             model: "gpt-test".into(),
             effort: None,
@@ -2878,6 +3215,7 @@ mod tests {
             .mount_events(&app);
 
         let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            board: None,
             connection: handle,
             model: "gpt-test".into(),
             effort: None,
@@ -3011,6 +3349,7 @@ mod tests {
             assert_eq!(
                 outcome,
                 Ok(PersonalTurnUpdate::Completed {
+                    board: None,
                     text: "Steady work this week.".into(),
                     plan_proposal: None,
                 })

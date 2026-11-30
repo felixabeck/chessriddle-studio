@@ -3,7 +3,7 @@
   "unit": "gzipBytes",
   "limits": {
     "entry": 680000,
-    "largestLazy": 630000,
+    "largestLazy": 640000,
     "total": 3060000
   },
   "measurement": {

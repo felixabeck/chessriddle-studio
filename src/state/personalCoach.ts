@@ -15,14 +15,18 @@ import {
     MAX_AI_CONVERSATION_MESSAGES,
     newAiConversation,
 } from "./aiTurnController";
+import { type CoachAnswerMessage, MAX_COACH_SEGMENTS } from "./coachSession";
 import { createNoticeAcceptedAtom, withNoticeAccepted } from "./utils";
 
 /**
- * Storage key of the personal coach's notice acceptances. Step 3c's notice names the ratings and
- * the training materials it newly sends, so it has a new key and a connection that accepted the
- * earlier text is asked once more; the earlier key is left unread.
+ * Storage key of the personal coach's notice acceptances. Step 4's notice names what the Coach
+ * newly receives at an analysis board (the position, the game with the player's comments, the
+ * repertoire's lines, the game's review and game note, and the answers of the engine and the
+ * reference database on this computer), so it has a new key and a connection that accepted the
+ * earlier text (`personal-coach-notice-accepted-v2`, step 3c) is asked once more; the earlier keys
+ * are left unread.
  */
-export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY = "personal-coach-notice-accepted-v2";
+export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY = "personal-coach-notice-accepted-v3";
 
 /**
  * The connections for which the user has turned on the personal coach (accepted its C1 notice).
@@ -56,6 +60,16 @@ export type PersonalAnswerChangesState =
     | { status: "loaded"; changes: CoachChangeRecord[] }
     | { status: "failed" };
 
+/**
+ * What an answer of a turn with a board part keeps besides its text (step 4, K1): the fields a
+ * board answer has (`coachSession.ts`): its prose and checked lines, the number of lines that
+ * could not be verified, and the position the question was asked about with its path then.
+ */
+export type PersonalBoardAnswerFields = Pick<
+    CoachAnswerMessage,
+    "segments" | "failedLines" | "fen" | "path"
+>;
+
 export type PersonalAnswerMessage = {
     id: string;
     role: "assistant";
@@ -68,6 +82,8 @@ export type PersonalAnswerMessage = {
     changes?: PersonalAnswerChangesState;
     /** Optional training plan proposed by the Coach during this turn (C4, C6). */
     planProposal?: PersonalPlanProposal | null;
+    /** The checked answer of a turn asked from a board panel; its `text` has the lines in brackets. */
+    board?: PersonalBoardAnswerFields;
 };
 
 /** Result of checking whether the Coach has any non-archived note about the player (C6). */
@@ -85,6 +101,8 @@ export type PersonalConversation = AiConversation<PersonalMessage>;
 export type PersonalRunningActivity = {
     source: PersonalActivitySource;
     text: string | null;
+    /** The line the engine checks or the database is asked about, in SAN (board part only). */
+    line?: string[];
 };
 
 export type PersonalRunningTurn = {
@@ -118,8 +136,24 @@ export const personalDraftAtom = atom("");
  */
 export const personalSetupCheckAtom = atom<PersonalCoachSetupCheckState>({ status: "idle" });
 
+/** A message's size: its text, and for a board answer its segments, position and path too. */
 function messageBytes(message: PersonalMessage): number {
-    return message.text.length * 2;
+    const board =
+        message.role === "assistant" && message.board ? JSON.stringify(message.board) : "";
+    return (message.text.length + board.length) * 2;
+}
+
+/**
+ * A board answer within the stored board answer's segment bound: one with more segments keeps
+ * its words as one text and loses its lines, as `boundCoachSession` fits it.
+ */
+function fittedMessage(message: PersonalMessage): PersonalMessage {
+    if (message.role !== "assistant" || !message.board) return message;
+    if (message.board.segments.length <= MAX_COACH_SEGMENTS) return message;
+    const words = message.board.segments
+        .map((segment) => (segment.type === "text" ? segment.text : segment.san.join(" ")))
+        .join("");
+    return { ...message, board: { ...message.board, segments: [{ type: "text", text: words }] } };
 }
 
 /** Bounds the in-memory personal conversation by dropping the oldest messages first. */
@@ -127,7 +161,7 @@ export function boundPersonalConversation(
     conversation: PersonalConversation,
 ): PersonalConversation {
     return boundAiConversation(
-        conversation,
+        { ...conversation, messages: conversation.messages.map(fittedMessage) },
         messageBytes,
         MAX_PERSONAL_MESSAGES,
         MAX_PERSONAL_CONVERSATION_BYTES,

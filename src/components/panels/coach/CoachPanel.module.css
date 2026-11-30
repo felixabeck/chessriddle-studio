@@ -134,3 +134,40 @@
 .empty {
   padding: var(--mantine-spacing-lg) var(--mantine-spacing-md);
 }
+
+/* The moves of a line shown where no game is around (the personal Coach in the side panel). */
+.moveNumber {
+  color: var(--mantine-color-dimmed);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Matches the engine-line move cell (src/components/common/MoveCell.module.css, whose custom
+   properties are scoped to its own .cell): weight, padding, focus ring and the gold fill of the
+   move the preview board shows. */
+.standaloneMove {
+  appearance: none;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.standaloneMove:hover {
+  background: color-mix(in srgb, var(--cf-primary) 20%, transparent);
+}
+
+.standaloneMove[data-previewed] {
+  background: color-mix(in srgb, var(--cf-primary) 10%, transparent);
+}
+
+.standaloneMove:focus-visible {
+  outline: 3px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}

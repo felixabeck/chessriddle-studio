@@ -95,7 +95,7 @@ import BestMoves from "../panels/analysis/BestMoves";
 import { notifyAnalysisPanelScroll } from "../panels/analysis/analysisPanelScroll";
 import ReportPanel from "../panels/analysis/ReportPanel";
 import AnnotationPanel from "../panels/annotation/AnnotationPanel";
-import CoachPanel from "../panels/coach/CoachPanel";
+import BoardCoachPanelSwitch from "../panels/coach/BoardCoachPanelSwitch";
 import DatabasePanel from "../panels/database/DatabasePanel";
 import InfoPanel from "../panels/info/InfoPanel";
 import PracticePanel from "../panels/practice/PracticePanel";
@@ -642,7 +642,7 @@ function BoardAnalysis() {
     report: () => <ReportPanel />,
     database: () => <DatabasePanel />,
     annotate: () => <AnnotationPanel />,
-    coach: () => <CoachPanel />,
+    coach: () => <BoardCoachPanelSwitch />,
     photo: () => (
       <RetryableLazyPanel
         load={() => scoresheetPhotoPanelLoader.load()}

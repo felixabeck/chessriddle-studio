@@ -1,11 +1,8 @@
 import type { createStore } from "jotai";
 import type { CoachError, CoachTurnEvent, DatabaseHandle, TurnInput, TurnUpdate } from "@/bindings";
-import { normalizeEngineOptions } from "@/components/engines/engineOptions";
 import { coachErrorCode } from "@/platform/coach";
 import { warn } from "@/platform/native";
 import { tauri } from "@/platform/tauri";
-import { getVariationLine } from "@/utils/chess";
-import { coachGameContext } from "@/utils/coachContext";
 import type { LocalEngine } from "@/utils/engines";
 import { closingTabsAtom, coachTurnFamily } from "./atoms";
 import {
@@ -14,7 +11,7 @@ import {
     coachHistory,
     newCoachSession,
 } from "./coachSession";
-import { repertoireContext } from "./repertoireIndex";
+import { boardTurnContext } from "./coachBoardContext";
 import { getCachedTreeStore, type TreeStore } from "./store/tree";
 
 /**
@@ -165,8 +162,18 @@ export async function sendCoachMessage(atoms: Atoms, request: CoachSendRequest):
     const abandoned = () =>
         active.stopRequested || atoms.get(closingTabsAtom).has(tab) || !active.isOwner();
     // What the repertoire files play here is read now, for the position the question is about.
-    const repertoire = await repertoireContext(active.fen);
-    if (abandoned()) {
+    const context = await boardTurnContext(
+        {
+            root: state.root,
+            headers: state.headers,
+            fen: active.fen,
+            path,
+            engine: request.engine,
+            referenceDb: request.referenceDb,
+        },
+        abandoned,
+    );
+    if (!context) {
         // Nothing is reserved yet, so there is nothing to cancel.
         finish(atoms, active, { type: "cancelled", text: "" });
         return;
@@ -175,17 +182,9 @@ export async function sendCoachMessage(atoms: Atoms, request: CoachSendRequest):
         connection: request.connection,
         model: request.model,
         effort: request.effort ?? undefined,
-        startFen: state.root.fen,
-        moves: getVariationLine(state.root, path),
         history: coachHistory(state.coachSession),
         message: question,
-        game: coachGameContext(state.root, state.headers, path),
-        engine: request.engine.handle,
-        engineId: request.engine.id,
-        uciOptions: normalizeEngineOptions(request.engine.settings ?? []),
-        referenceDb: request.referenceDb ?? undefined,
-        repertoire: repertoire.text ?? undefined,
-        repertoirePartial: repertoire.partial,
+        ...context,
     };
     let ticket: string;
     try {
