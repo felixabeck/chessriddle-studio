@@ -31372,3 +31372,20 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 * **Found by:** full-scope review of Rust error mapping, Felix t97u/t98u, 2026-11-30. Verified by reading the raise site, the Display, and the Merge Players notify path on this checkout. Related handled findings (not the same defect): f-20261112-40 (Merge acts on a player the field no longer shows).
 
 ---
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### Player statistics prints the database path and elapsed time to stdout on every request
+
+* **ID:** f-20261130-14 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Spotted outside diff:** yes (full-scope review of Rust db stats/search/import, Felix t97u/t98u, on a local master that has `f-20261130-07`, `f-20261130-11`, `f-20261130-12` and `f-20261130-13` and is one ledger commit behind origin/master)
+* **Where:** `src-tauri/src/db/player_statistics.rs:167` and `:266-270`, in `get_players_game_info_blocking` (the body of the `get_players_game_info` command). After the accumulator finishes, it always runs `println!("get_players_game_info {:?}: {:?}", target.path(), timer.elapsed())`. `timer` (`Instant::now()` at `:167`) is used only for this print. A same-class leftover, commented out, sits in the live `get_games` path at `src-tauri/src/db/queries.rs:1149-1152` (`diesel::debug_query` of the page SQL).
+* **Defect:** this is leftover timing instrumentation, not a user-facing or diagnostic channel. Every opening of a player's statistics in the Library writes the resolved database filesystem path and the job's wall time to the process stdout. In a Tauri desktop app that stdout is the terminal when the app is launched from one, or whatever the OS captures; it is not the structured log/`warnSafely` path. The print has been in the command since `005aba97d` ("more accurate player openings list") and was carried unchanged into `player_statistics.rs` by `7bff8b202`.
+* **Failure scenario:** open a player's statistics on a database (Library → a player card). If ChessRiddle Studio was started from a terminal, a line such as `get_players_game_info "/home/…/games.db3": 1.234s` appears on the terminal for every such request.
+* **Fix:** remove the `println!`, the `timer`, and the unused `Instant` import if it becomes unused. Recommended: drop the commented `debug_query` print in `queries.rs` in the same change.
+* **Found by:** full-scope review of Rust db search/import/stats, Felix t97u/t98u, 2026-11-30. Verified by reading the production command path and `git log -S` on this checkout. Related handled findings (not the same defect): f-20261124-12 (commented-out game-database leftovers naming removed types).
+
+---
