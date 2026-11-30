@@ -384,6 +384,18 @@ async coachReadPosition(read: PositionReadInput, ticket: string | null) : Promis
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * One document for a notes import (Coach 5a): a picker for `.docx`, `.txt` and `.md`, and the
+ * chosen file read once through a single-use grant. A dismissed picker is `cancelled`.
+ */
+async coachPickDocument(ticket: string | null) : Promise<Result<ImportedDocument, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_pick_document", { ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async closeSplashscreen() : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("close_splashscreen") };
@@ -2773,7 +2785,21 @@ export type CoachError =
 /**
  * The model's reading of a board picture was refused in every round.
  */
-"positionUnreadable"
+"positionUnreadable" | 
+/**
+ * A notes import was given a file that is not a Word document, a text file or a Markdown
+ * file, or a Word document without its main part.
+ */
+"documentUnsupported" | 
+/**
+ * A notes import's file, its archive or its unpacked text is beyond the reader's bounds.
+ */
+"documentTooLarge" | 
+/**
+ * A notes import's file could not be opened or read: not a regular file, a damaged archive
+ * or XML, nesting beyond the bound, an entity reference, or text that is not UTF-8.
+ */
+"documentUnreadable"
 /**
  * Broadcast to every window; the receiver keeps only the turn it is waiting for.
  */
@@ -3089,6 +3115,22 @@ export type GrokCode = { userCode: string;
 verificationUrl: string; expiresInSeconds: number }
 export type HistoryMessage = { role: HistoryRole; text: string }
 export type HistoryRole = "user" | "coach"
+/**
+ * The text of a picked document. Nothing else of the file is answered.
+ */
+export type ImportedDocument = { 
+/**
+ * Plain text, lines separated by `\n`, at most [`MAX_IMPORT_TEXT_BYTES`].
+ */
+text: string; 
+/**
+ * The file's name without its folder.
+ */
+name: string; 
+/**
+ * Whether the text was cut at [`MAX_IMPORT_TEXT_BYTES`].
+ */
+cut: boolean }
 export type InsertedDbGame = { id: number; stamp: string }
 export type InstalledEngineResult = { handle: EngineHandle; config: EngineConfig; filename: string }
 export type InvalidDocumentKind = "analysis" | "gameSummary"

@@ -7,6 +7,7 @@ import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import {
   useAssistantErrorMessages,
   useCoachErrorMessages,
+  useImportErrorMessages,
   usePictureErrorMessages,
   useScoresheetErrorMessages,
 } from "./useCoachErrorMessages";
@@ -92,5 +93,56 @@ test.each(catalogues.map(({ locale }) => locale))(
     expect(picture.network).toBe(coach.network);
     expect(coach.positionUnreadable).toBe(translation["Coach.Error.PositionUnreadable"]);
     expect(coach.positionUnreadable?.trim()).toBeTruthy();
+  },
+);
+
+// The import's own codes and their keys, and the document codes' shared keys, as lookup data.
+const IMPORT_KEYS = {
+  invalidInput: "Coach.Import.Error.InvalidInput",
+  noFunctionCalling: "Coach.Import.Error.NoFunctionCalling",
+  busy: "Coach.Import.Error.Busy",
+  limitExceeded: "Coach.Import.Error.LimitExceeded",
+} as const;
+const DOCUMENT_KEYS = {
+  documentUnsupported: "Coach.Error.DocumentUnsupported",
+  documentTooLarge: "Coach.Error.DocumentTooLarge",
+  documentUnreadable: "Coach.Error.DocumentUnreadable",
+} as const;
+
+test.each(catalogues.map(({ locale }) => locale))(
+  "an import failure shows its own text from the shipped catalogue in %s",
+  async (locale) => {
+    const translation = catalogues.find((entry) => entry.locale === locale)!.translation;
+    const i18n = await catalogueI18n(locale as SupportedLocale);
+    let imports: Record<string, string> = {};
+    let coach: Record<string, string> = {};
+    function Probe() {
+      imports = useImportErrorMessages();
+      coach = useCoachErrorMessages();
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <Probe />
+        </I18nextProvider>,
+      );
+    });
+    act(() => root.unmount());
+
+    for (const [code, key] of Object.entries(IMPORT_KEYS)) {
+      expect(translation[key]?.trim()).toBeTruthy();
+      expect(imports[code]).toBe(translation[key]);
+      expect(imports[code]).not.toBe(coach[code]);
+    }
+    for (const [code, key] of Object.entries(DOCUMENT_KEYS)) {
+      expect(translation[key]?.trim()).toBeTruthy();
+      expect(coach[code]).toBe(translation[key]);
+      expect(imports[code]).toBe(translation[key]);
+    }
+    // The connection gate's codes keep the shared texts.
+    expect(imports.storage).toBe(coach.storage);
+    expect(imports.network).toBe(coach.network);
   },
 );

@@ -831,6 +831,7 @@ dependencies = [
  "parking_lot",
  "pgn-reader",
  "polyglot-book-rs",
+ "quick-xml 0.41.0",
  "rand 0.8.5",
  "rayon",
  "reqwest 0.12.5",

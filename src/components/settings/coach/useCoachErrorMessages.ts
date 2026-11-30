@@ -42,6 +42,9 @@ export function useCoachErrorMessages(): Record<CoachError, string> {
             imagesUnsupported: t("Coach.Error.ImagesUnsupported"),
             scoresheetUnreadable: t("Coach.Error.ScoresheetUnreadable"),
             positionUnreadable: t("Coach.Error.PositionUnreadable"),
+            documentUnsupported: t("Coach.Error.DocumentUnsupported"),
+            documentTooLarge: t("Coach.Error.DocumentTooLarge"),
+            documentUnreadable: t("Coach.Error.DocumentUnreadable"),
         }),
         [t],
     );
@@ -123,6 +126,26 @@ export function usePersonalCoachErrorMessages(): Record<CoachError, string> {
             ...coach,
             invalidInput: t("PersonalCoach.Error.InvalidInput"),
             noFunctionCalling: t("PersonalCoach.Error.NoFunctionCalling"),
+        }),
+        [coach, t],
+    );
+}
+
+/**
+ * One sentence per native error code for a notes import (Coach 5a). Codes whose shared Coach
+ * wording speaks of a question, the engine, a tab's turn or the Coach's answer get import wording;
+ * the connection gate keeps the shared texts.
+ */
+export function useImportErrorMessages(): Record<CoachError, string> {
+    const { t } = useTranslation();
+    const coach = useCoachErrorMessages();
+    return useMemo(
+        () => ({
+            ...coach,
+            invalidInput: t("Coach.Import.Error.InvalidInput"),
+            noFunctionCalling: t("Coach.Import.Error.NoFunctionCalling"),
+            busy: t("Coach.Import.Error.Busy"),
+            limitExceeded: t("Coach.Import.Error.LimitExceeded"),
         }),
         [coach, t],
     );

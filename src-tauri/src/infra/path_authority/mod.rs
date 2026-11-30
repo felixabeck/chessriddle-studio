@@ -64,7 +64,8 @@ pub(crate) use database_tree::DatabaseTreeDirectory;
 use dialogs::DialogGrant;
 use engine_attachments::ActiveImageIssuances;
 pub(crate) use engine_attachments::{
-    engine_image_reader_for, image_reader_for, read_engine_image_bytes, read_verified_image_bytes,
+    document_reader_for, engine_image_reader_for, image_reader_for, read_engine_image_bytes,
+    read_verified_document_bytes, read_verified_image_bytes,
 };
 #[cfg(target_os = "macos")]
 pub(crate) use engine_attachments::{
@@ -1947,6 +1948,8 @@ pub enum PathOperation {
     EngineResourceRead,
     OpeningBookRead,
     ImageRead,
+    /// Reads one document the user picked for a notes import (Coach 5a): a single-use grant.
+    DocumentRead,
     DownloadFile,
     DownloadArchive,
     EngineInstall,
@@ -1971,6 +1974,7 @@ fn is_database_file_operation(op: PathOperation) -> bool {
         | PathOperation::EngineResourceRead
         | PathOperation::OpeningBookRead
         | PathOperation::ImageRead
+        | PathOperation::DocumentRead
         | PathOperation::DownloadFile
         | PathOperation::DownloadArchive
         | PathOperation::EngineInstall
@@ -4407,6 +4411,7 @@ fn allows_missing_leaf(op: PathOperation) -> bool {
         | PathOperation::EngineResourceRead
         | PathOperation::OpeningBookRead
         | PathOperation::ImageRead
+        | PathOperation::DocumentRead
         | PathOperation::EngineInstall
         | PathOperation::SnapshotWrite
         | PathOperation::LogWrite

@@ -16,7 +16,7 @@ import {
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
-import { AlertCircle, Ellipsis, FileOutput, Plus, Search, X } from "lucide-react";
+import { AlertCircle, Ellipsis, FileInput, FileOutput, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -39,6 +39,7 @@ import { tauri } from "@/platform/tauri";
 import { COACH_NOTEBOOK_KINDS, type CoachNotebookKind } from "@/routes/coach";
 import { tabsAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coachAvailability";
+import { noteImportOpenAtom } from "@/state/noteImport";
 import {
   buildGameNoteAnalysisTree,
   buildGameNoteSnapshotFromNote,
@@ -130,6 +131,7 @@ export function NotebookSection({
 }) {
   const { t, i18n } = useTranslation();
   const coachEnabled = useAtomValue(coachEnabledAtom);
+  const setNoteImportOpen = useSetAtom(noteImportOpenAtom);
   const visibleKinds = useMemo(
     () =>
       coachEnabled
@@ -849,6 +851,15 @@ export function NotebookSection({
                     >
                       {t("Coach.Notebook.Menu.Export")}
                     </Menu.Item>
+                    {coachEnabled && (
+                      <Menu.Item
+                        leftSection={<FileInput size="0.875rem" strokeWidth={2} aria-hidden />}
+                        onClick={() => setNoteImportOpen(true)}
+                        data-testid="notebook-menu-import"
+                      >
+                        {t("Coach.Notebook.Menu.Import")}
+                      </Menu.Item>
+                    )}
                     <Menu.Divider />
                     <Menu.Label data-testid="notebook-menu-backup-date">
                       {latestBackupDate

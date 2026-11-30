@@ -3936,3 +3936,61 @@ test("Personal Coach: Ask the Coach about these games starts a pattern review in
     expect(second.turn.question).toMatch(/^Let's talk through my weekly review for /);
     expect(second.turn.history.length).toBeGreaterThan(0);
 });
+
+test("Coach Notebook imports notes: the dialog reads a chosen document's size and parts before anything is sent", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        !["coach-page", "coach-page-dark", "coach-page-320"].includes(testInfo.project.name),
+        "The import dialog is pinned wide in light and dark, and at 320 px",
+    );
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+        localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));
+    });
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            coach_pick_document: {
+                result: {
+                    text: "# Openings\nPlay the main lines and learn their ideas.\n- Know 6.Bg5",
+                    name: "Schach-Training.docx",
+                    cut: false,
+                },
+            },
+        },
+    });
+    await page.goto("/coach?section=notebook");
+    await page.getByTestId("notebook-menu-trigger").click();
+    await page.getByTestId("notebook-menu-import").click();
+    const dialog = page.getByRole("dialog", { name: "Import notes", exact: true });
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("note-import-choose-file").click();
+    await expect(dialog.getByTestId("note-import-file")).toContainText("Schach-Training.docx");
+    await expect(dialog.getByTestId("note-import-summary")).toHaveText(
+        "1 kB of text, read in 1 part.",
+    );
+    await expect(dialog.getByTestId("note-import-read")).toHaveText("Read with OpenAI");
+    // Nothing is sent before the button that names the provider: no model command ran.
+    const sent = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .map(({ command }) => command)
+            .filter((command) =>
+                /^(personal_turn|coach_turn|assistant_turn|scoresheet_read|coach_read_position|coach_import_)/.test(
+                    command,
+                ),
+            ),
+    );
+    expect(sent).toEqual([]);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+});

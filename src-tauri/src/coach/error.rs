@@ -70,4 +70,12 @@ pub(crate) enum CoachError {
     ScoresheetUnreadable,
     /// The model's reading of a board picture was refused in every round.
     PositionUnreadable,
+    /// A notes import was given a file that is not a Word document, a text file or a Markdown
+    /// file, or a Word document without its main part.
+    DocumentUnsupported,
+    /// A notes import's file, its archive or its unpacked text is beyond the reader's bounds.
+    DocumentTooLarge,
+    /// A notes import's file could not be opened or read: not a regular file, a damaged archive
+    /// or XML, nesting beyond the bound, an entity reference, or text that is not UTF-8.
+    DocumentUnreadable,
 }

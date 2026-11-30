@@ -236,6 +236,8 @@ and meaning. Entries marked closest by meaning have no exact reference slot.
 | Erase drawings, save file and flip board | `Eraser`, `Save`, `ArrowUpDown` | Closest by meaning |
 | File, PGN and game report | `File`, `FileText` | Closest by meaning |
 | Export engine logs | `FileOutput` | Closest by meaning |
+| Import notes into the notebook | `FileInput` | Closest by meaning, the counterpart of `FileOutput` |
+| Paste text into a notes import | `ClipboardPaste` | Closest by meaning |
 | Directory, open directory and move file | `Folder`, `FolderOpen`, `FolderSymlink` | Closest by meaning |
 | Database and empty database list | `Database`, `DatabaseX` | Closest by meaning |
 | Cloud engine | `Cloud` | Closest by meaning |

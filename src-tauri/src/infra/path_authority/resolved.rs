@@ -819,6 +819,7 @@ impl ResolvedPath {
                 | PathOperation::PuzzleRead
                 | PathOperation::OpeningBookRead
                 | PathOperation::ImageRead
+                | PathOperation::DocumentRead
         ) {
             return Err(Error::InvalidInput(
                 "resolved capability is not readable".into(),

@@ -1039,6 +1039,40 @@ pub(crate) fn image_reader_for(
     authority.with_mut(|authority| authority.open_image_path(path, max_bytes))?
 }
 
+/// Takes the process-wide authority lock only long enough to open and bound a picked document's
+/// descriptor (Coach 5a). The guard is dropped before this function returns.
+pub(crate) fn document_reader_for(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    path: &PathRef,
+    max_bytes: usize,
+) -> Result<(VerifiedFile, u64), Error> {
+    authority.with_mut(|authority| authority.open_document_path(path, max_bytes))?
+}
+
+/// Consumes a picked document's no-follow descriptor like [`read_verified_image_bytes`], and
+/// stops with [`Error::Cancellation`] between chunks once `cancellation` is cancelled.
+pub(crate) fn read_verified_document_bytes(
+    file: VerifiedFile,
+    declared: u64,
+    max_bytes: usize,
+    cancellation: &tokio_util::sync::CancellationToken,
+) -> Result<Vec<u8>, Error> {
+    let mut file = file.into_inner();
+    read_bounded_bytes(
+        &mut file,
+        declared,
+        max_bytes,
+        "document exceeds the supported size limit",
+        || {
+            if cancellation.is_cancelled() {
+                Err(Error::Cancellation)
+            } else {
+                Ok(())
+            }
+        },
+    )
+}
+
 /// Consumes the no-follow descriptor. `declared` is capped before it sizes the allocation, and
 /// each read is limited to the remaining allowance plus one byte used to detect excess.
 pub(crate) fn read_verified_image_bytes(

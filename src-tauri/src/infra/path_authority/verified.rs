@@ -53,19 +53,44 @@ impl super::PathAuthority {
         path: &super::PathRef,
         max_bytes: usize,
     ) -> Result<(VerifiedFile, u64), super::Error> {
-        let mut resolved = self.resolve(path, super::PathOperation::ImageRead, &[])?;
-        let declared = resolved
-            .file()
-            .ok_or_else(|| super::Error::InvalidInput("image capability is not a file".into()))?
-            .metadata()?
-            .len();
+        self.open_bounded_file(path, super::PathOperation::ImageRead, max_bytes, "image")
+    }
+
+    /// Opens a document the user picked for a notes import (Coach 5a) through its
+    /// [`super::PathOperation::DocumentRead`] grant and applies the pre-read metadata bound. The
+    /// caller reads through [`super::read_verified_document_bytes`] after the guard has been
+    /// dropped.
+    pub(super) fn open_document_path(
+        &mut self,
+        path: &super::PathRef,
+        max_bytes: usize,
+    ) -> Result<(VerifiedFile, u64), super::Error> {
+        self.open_bounded_file(
+            path,
+            super::PathOperation::DocumentRead,
+            max_bytes,
+            "document",
+        )
+    }
+
+    /// Resolves `path` for exactly `operation`, refuses a capability that is not a file or whose
+    /// metadata length is beyond `max_bytes`, and answers the no-follow descriptor with that length.
+    fn open_bounded_file(
+        &mut self,
+        path: &super::PathRef,
+        operation: super::PathOperation,
+        max_bytes: usize,
+        what: &str,
+    ) -> Result<(VerifiedFile, u64), super::Error> {
+        let not_a_file = || super::Error::InvalidInput(format!("{what} capability is not a file"));
+        let mut resolved = self.resolve(path, operation, &[])?;
+        let declared = resolved.file().ok_or_else(not_a_file)?.metadata()?.len();
         if declared > max_bytes as u64 {
-            return Err(super::Error::ResourceLimit(
-                "image exceeds the supported size limit".into(),
-            ));
+            return Err(super::Error::ResourceLimit(format!(
+                "{what} exceeds the supported size limit"
+            )));
         }
-        let file = VerifiedFile::from_resolved(&mut resolved)
-            .ok_or_else(|| super::Error::InvalidInput("image capability is not a file".into()))?;
+        let file = VerifiedFile::from_resolved(&mut resolved).ok_or_else(not_a_file)?;
         Ok((file, declared))
     }
 

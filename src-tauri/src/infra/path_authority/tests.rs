@@ -1601,6 +1601,7 @@ fn is_database_file_operation_classifies_every_variant() {
             | PathOperation::EngineResourceRead
             | PathOperation::OpeningBookRead
             | PathOperation::ImageRead
+            | PathOperation::DocumentRead
             | PathOperation::DownloadFile
             | PathOperation::DownloadArchive
             | PathOperation::EngineInstall
@@ -1625,6 +1626,7 @@ fn is_database_file_operation_classifies_every_variant() {
         PathOperation::EngineResourceRead,
         PathOperation::OpeningBookRead,
         PathOperation::ImageRead,
+        PathOperation::DocumentRead,
         PathOperation::DownloadFile,
         PathOperation::DownloadArchive,
         PathOperation::EngineInstall,
@@ -8916,6 +8918,7 @@ fn write_operation_policy_is_exhaustive() {
         PathOperation::EngineBinaryInspect,
         PathOperation::OpeningBookRead,
         PathOperation::ImageRead,
+        PathOperation::DocumentRead,
         PathOperation::DownloadFile,
         PathOperation::DownloadArchive,
         PathOperation::OpenShell,

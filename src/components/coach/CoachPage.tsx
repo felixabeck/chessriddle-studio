@@ -66,6 +66,7 @@ import { openReviewedGame } from "./openReviewedGame";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
 import { ReviewStatusCard } from "./ReviewStatusCard";
 import { formatTrainingErrorMessage } from "./trainingErrors";
+import { NoteImportDialog } from "./NoteImportDialog";
 import { TrainingReviewDialog, type TrainingReviewDialogTarget } from "./TrainingReviewDialog";
 import {
   IDLE_SKIPPING_OFFERS,
@@ -628,6 +629,8 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
             </>
           )}
         </Stack>
+
+        {coachEnabled && <NoteImportDialog />}
 
         <TrainingReviewDialog
           target={reviewDialogTarget}

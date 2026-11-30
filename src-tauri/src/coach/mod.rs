@@ -23,6 +23,7 @@ pub(crate) mod lines;
 pub(crate) mod model_call;
 pub(crate) mod model_loop;
 pub(crate) mod models;
+pub(crate) mod note_import;
 pub(crate) mod notebook;
 pub(crate) mod personal;
 pub(crate) mod personal_briefing;
@@ -59,6 +60,7 @@ use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::assistant::{AssistantTurnEvent, AssistantTurnInput, AssistantTurnUpdate};
+pub(crate) use self::note_import::ImportedDocument;
 pub(crate) use self::notebook::NotebookStore;
 pub(crate) use self::personal::{
     PersonalTurnEvent, PersonalTurnInput, PersonalTurnUpdate, MAX_PERSONAL_TURNS,
@@ -1000,6 +1002,19 @@ pub(crate) async fn coach_choose_picture(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<ScoresheetPhoto, CoachError> {
     scoresheet_photo::pick_picture(app, &state).await
+}
+
+/// One document for a notes import (Coach 5a): a picker for `.docx`, `.txt` and `.md`, and the
+/// chosen file read once through a single-use grant. A dismissed picker is `cancelled`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_pick_document(
+    ticket: Option<String>,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<ImportedDocument, CoachError> {
+    note_import::pick_document(app, ticket, &state, window.label()).await
 }
 
 /// Reads the chess position in one board picture with the chosen connection.

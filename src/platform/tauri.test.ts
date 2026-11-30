@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => ({
     coachPastePicture: vi.fn(),
     coachChoosePicture: vi.fn(),
     coachReadPosition: vi.fn(),
+    coachPickDocument: vi.fn(),
     reviewCacheReconcileSource: vi.fn(),
     reviewCachePruneSources: vi.fn(),
     reviewCacheGetAnalysis: vi.fn(),
@@ -291,6 +292,7 @@ test.each([
     "coachPastePicture",
     "coachChoosePicture",
     "coachReadPosition",
+    "coachPickDocument",
 ] as const)("%s uses the closed Coach boundary", async (command) => {
     const { tauri } = await import("./tauri");
     const invoke = async () => {
@@ -344,6 +346,8 @@ test.each([
                 return tauri.coachChoosePicture();
             case "coachReadPosition":
                 return tauri.coachReadPosition({} as never);
+            case "coachPickDocument":
+                return tauri.coachPickDocument();
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -363,6 +367,9 @@ test.each([
         "imagesUnsupported",
         "scoresheetUnreadable",
         "positionUnreadable",
+        "documentUnsupported",
+        "documentTooLarge",
+        "documentUnreadable",
         "cancelled",
         "notFound",
     ]) {
@@ -881,6 +888,7 @@ vi.mock("@/bindings/generated", () => ({
         coachPastePicture: mocks.coachPastePicture,
         coachChoosePicture: mocks.coachChoosePicture,
         coachReadPosition: mocks.coachReadPosition,
+        coachPickDocument: mocks.coachPickDocument,
         reviewCacheReconcileSource: mocks.reviewCacheReconcileSource,
         reviewCachePruneSources: mocks.reviewCachePruneSources,
         reviewCacheGetAnalysis: mocks.reviewCacheGetAnalysis,

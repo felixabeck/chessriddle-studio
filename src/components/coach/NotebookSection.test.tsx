@@ -2207,3 +2207,33 @@ describe("Coach's notes tab and writer badge", () => {
     expect(host.querySelector('[data-testid="notebook-entry-card-cn-new"]')).not.toBeNull();
   });
 });
+
+describe("Import notes in the Notebook's menu (Coach 5a, I1)", () => {
+  async function openMenu() {
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-menu-trigger"]') as HTMLButtonElement).click();
+    });
+    await act(async () => {});
+  }
+
+  test("has no menu item while the Coach is unavailable", async () => {
+    mocks.coachAvailable.mockResolvedValue(false);
+    await renderNotebook();
+    await openMenu();
+    expect(document.querySelector('[data-testid="notebook-menu-export"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="notebook-menu-import"]')).toBeNull();
+  });
+
+  test("opens the import dialog while the Coach is available", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    const { noteImportOpenAtom } = await import("@/state/noteImport");
+    const store = createTestStore();
+    await renderNotebook(store);
+    await act(async () => {});
+    await openMenu();
+    const item = document.querySelector('[data-testid="notebook-menu-import"]') as HTMLElement;
+    expect(item?.textContent).toBe("Coach.Notebook.Menu.Import");
+    await act(async () => item.click());
+    expect(store.get(noteImportOpenAtom)).toBe(true);
+  });
+});
