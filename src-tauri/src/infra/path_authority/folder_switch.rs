@@ -1486,7 +1486,8 @@ fn rebind_copied_database_sidecars(
         .collect();
     for folder in folders {
         let source = open_directory_at(source_dir, &folder, false)?;
-        let target = open_directory_at(target_dir, &folder, false)?;
+        // The rebind rewrites sidecars in the copy; on Windows that needs a writable handle.
+        let target = open_directory_at(target_dir, &folder, true)?;
         rebind_copied_database_folder(&source, &target, 1)?;
     }
     Ok(())
@@ -1506,7 +1507,7 @@ fn rebind_copied_database_folder(
         match entry.kind {
             DirectoryEntryKind::Directory => {
                 let source = open_directory_at(source_dir, &entry.name, false)?;
-                let target = open_directory_at(target_dir, &entry.name, false)?;
+                let target = open_directory_at(target_dir, &entry.name, true)?;
                 rebind_copied_database_folder(&source, &target, depth + 1)?;
             }
             DirectoryEntryKind::RegularFile if is_db3_leaf(&entry.name) => {

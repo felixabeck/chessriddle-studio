@@ -762,7 +762,11 @@ mod tests {
                 PathOperation::DatabaseRead,
             )
             .unwrap();
-        assert_eq!(target.path(), root.join("Online games/2025/archive.db3"));
+        // Canonical on both sides: Windows resolves to a verbatim path, the temp root may be 8.3.
+        assert_eq!(
+            fs::canonicalize(target.path()).unwrap(),
+            fs::canonicalize(root.join("Online games/2025/archive.db3")).unwrap()
+        );
     }
 
     #[test]

@@ -623,6 +623,10 @@ mod tests {
         }
     }
 
+    fn canonical(path: &Path) -> PathBuf {
+        std::fs::canonicalize(path).unwrap()
+    }
+
     fn token() -> CancellationToken {
         CancellationToken::new()
     }
@@ -656,11 +660,14 @@ mod tests {
                 .unwrap()
         }
 
+        /// Canonical, so it compares with [`canonical`] on Windows, where the resolved path is
+        /// verbatim and the temp directory may be an 8.3 short name.
         fn path_of(&self, handle: &DatabaseHandle) -> PathBuf {
-            resolve_database(&self.authority, handle, PathOperation::DatabaseRead)
-                .unwrap()
-                .path()
-                .to_path_buf()
+            canonical(
+                resolve_database(&self.authority, handle, PathOperation::DatabaseRead)
+                    .unwrap()
+                    .path(),
+            )
         }
 
         fn move_entry(
@@ -742,7 +749,7 @@ mod tests {
             .unwrap();
 
         let moved = fixture.root.join("Opponents/games.db3");
-        assert_eq!(fixture.path_of(&handle), moved);
+        assert_eq!(fixture.path_of(&handle), canonical(&moved));
         assert!(!fixture.root.join("games.db3").exists());
         assert!(fixture.root.join("Opponents/games.db3-journal").exists());
         // The rename kept object, length and mtime: the index still describes its database.
@@ -763,11 +770,17 @@ mod tests {
         fixture
             .move_entry(DatabaseTreeEntry::Database(handle.clone()), None)
             .unwrap();
-        assert_eq!(fixture.path_of(&handle), fixture.root.join("games.db3"));
+        assert_eq!(
+            fixture.path_of(&handle),
+            canonical(&fixture.root.join("games.db3"))
+        );
         fixture
             .move_entry(DatabaseTreeEntry::Database(handle.clone()), None)
             .unwrap();
-        assert_eq!(fixture.path_of(&handle), fixture.root.join("games.db3"));
+        assert_eq!(
+            fixture.path_of(&handle),
+            canonical(&fixture.root.join("games.db3"))
+        );
     }
 
     #[test]
@@ -785,7 +798,10 @@ mod tests {
         assert!(
             matches!(refused, Error::Conflict(message) if message == crate::error::WORKSPACE_FILE_NAME_TAKEN)
         );
-        assert_eq!(fixture.path_of(&handle), fixture.root.join("games.db3"));
+        assert_eq!(
+            fixture.path_of(&handle),
+            canonical(&fixture.root.join("games.db3"))
+        );
         assert!(fixture.root.join("games.db3-journal").exists());
         assert!(!fixture.root.join("Busy/games.db3").exists());
     }
@@ -801,7 +817,7 @@ mod tests {
         fixture.rename(&outer, "Renamed").unwrap();
         assert_eq!(
             fixture.path_of(&deep),
-            fixture.root.join("Renamed/Inner/deep.db3")
+            canonical(&fixture.root.join("Renamed/Inner/deep.db3"))
         );
 
         // A case-only rename works on a case-insensitive drive as well.
@@ -809,7 +825,7 @@ mod tests {
         assert!(fixture.root.join("renamed").is_dir());
         assert_eq!(
             fixture.path_of(&deep),
-            fixture.root.join("renamed/Inner/deep.db3")
+            canonical(&fixture.root.join("renamed/Inner/deep.db3"))
         );
 
         let target = fixture.folder(None, "Target");
@@ -818,7 +834,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             fixture.path_of(&deep),
-            fixture.root.join("Target/Inner/deep.db3")
+            canonical(&fixture.root.join("Target/Inner/deep.db3"))
         );
         assert_eq!(
             fixture.database("deep.db3"),
