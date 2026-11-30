@@ -17051,3 +17051,148 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the approved feature. About 9 KB of the total is the 22 new strings in the 16 lazily loaded catalogues; the rest is the start procedure, the request consumer and the proposal card in the personal Coach's lazy body, the review packet in the on-demand board-part module, and the proposal mapping. Entry grows by en-US's share of the new strings and the request's two new fields. No library was added. Reversal path: tighten the total against a future smaller production measurement.
 * **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"6dab3360f58e47a000860958f664e1192dc1e444000c61995afaa3800aefc360","input_sha256":"7d78ae4ded05b201aa1e96b5a627a3d322a9269baccb57ceafe22954d0af777c","kind":"mutation-receipt","operation":"db8a5e7e16609ab8e6784eab179afdb4d0bbba0f7a61c538a6f65d9c3005fe11","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-30"],"target":"decisions-ledger","v":1} -->
+
+### d-20261130-31 — D1 The board joins the one Coach as a typed part of the personal turn; the board's own turn is not touched
+
+* **Question:** How does the board's Coach panel become the one Coach for a player with the personal coach on (plan 2026-11-28-coach-4-debrief, K1)?
+* **Governs:** src-tauri/src/coach/personal.rs, src-tauri/src/coach/mod.rs, src/components/panels/coach/BoardCoachPanelSwitch.tsx
+* **Chosen:** A personal turn carries an optional board part (position, game, repertoire, engine, reference database, analysis key, review packet); the board's own `coach_turn` and today's CoachPanel stay as they are for a user without the personal coach.
+* **Rejected:** Giving `run_turn` parameters so one turn serves both (the two differ in tools, executor, activity and answer); a reduced personal level at the board (the plan's first shape, replaced by Felix's 2026-11-29 decision).
+* **Reason:** One kind of turn then knows the player everywhere (MANDATE 10 to 12), and a user without the personal coach runs exactly today's code. Cost: two commands can ask the engine for a tab; the board's slot keeps them apart. Reversal: remove the board part and show today's panel again.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-32 — D2 The Coach proposes the game note; the player saves it
+
+* **Question:** Who writes the game note a debrief arrives at (K4)?
+* **Governs:** src-tauri/src/coach/game_note_proposal.rs, src/components/coach/GameNoteDialog.tsx
+* **Chosen:** `propose_game_note` stores nothing; its proposal is shown as a card and laid over the game's note in the game note dialog, and only the player's Save stores it.
+* **Rejected:** The Coach writing the note directly into the notebook.
+* **Reason:** The tally then continues without counting by hand (MANDATE 3), and what is counted is what the player accepted (MANDATE 7). Reversal: a later step may let the Coach write the note as a Coach's change with Undo.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-33 — D3 The panel shows the one Coach as soon as the personal coach is on for any connection
+
+* **Question:** When does the board's Coach panel switch from today's Coach to the one Coach?
+* **Governs:** src/components/panels/coach/BoardCoachPanelSwitch.tsx, src/state/coachAvailability.ts
+* **Chosen:** As soon as `personalCoachOnAtom` is true (accepted under the v3 notice key for at least one existing connection); a chosen connection that has not accepted shows the body's own state for it.
+* **Rejected:** Choosing the panel's content by the chosen connection.
+* **Reason:** The frame does not change with the chosen connection. Cost: with two connections of which one has not accepted, a plain position question through that one needs the acceptance or a change of connection. Reversal: choose the panel's content by the chosen connection.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-34 — D4 The debrief is always on request
+
+* **Question:** When does a debrief run (MANDATE 4)?
+* **Governs:** src/components/panels/analysis/ReportPanel.tsx
+* **Chosen:** Only when the player presses "Debrief with the Coach" in the Review panel while the review is current.
+* **Rejected:** A debrief that starts by itself for games with notes or of a serious time control.
+* **Reason:** Which games are serious is something the Coach knows from its notes, not a rule in the program. Reversal: offer an automatic start as a setting.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-35 — D5 The debrief speaks about moves by number
+
+* **Question:** How does a debrief refer to moments of the game?
+* **Governs:** src-tauri/src/coach/prompt.rs (PERSONAL_DEBRIEF_RULES)
+* **Chosen:** By move number (for example 23...Rd8); bracketed lines stay tied to the position on the board, and the proposal's takeaways are the way to jump to a moment.
+* **Rejected:** Bracketed lines from other positions than the one on the board.
+* **Reason:** Lines must replay from the shown position to be checked and inserted. Reversal: let lines carry their own start position.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-36 — D6 The pattern review works on one line per game
+
+* **Question:** What does a pattern review read (K5)?
+* **Governs:** src/utils/coach/gamesDigest.ts (buildGamesPacket)
+* **Chosen:** The games packet: the section's numbers for the window and filters of "My games", then one line per reviewed game of that window (date, colour, opponent, result, time class, accuracy and by phase, mistakes by kind and phase, time trouble, where the repertoire was left), newest first, at most 100 games and 16 KiB.
+* **Rejected:** Sending single positions or whole games.
+* **Reason:** The Coach sees counts by kind and phase, which is what a pattern needs, within a bound. Reversal: a game look-up step lets the Coach read single games.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-37 — D7 A conversation stored with a tab is kept and not shown while the personal coach is on
+
+* **Question:** What happens to the board Coach's per-tab conversation for a personal-coach user?
+* **Governs:** src/components/panels/coach/BoardCoachPanelSwitch.tsx
+* **Chosen:** It is kept untouched and comes back when the personal coach is turned off; the board conversation of a personal-coach user is the window's.
+* **Rejected:** Deleting or migrating the stored tab conversations.
+* **Reason:** Nothing the player may want back is deleted. Cost: the board conversation of a personal-coach user is not kept per game and does not survive a restart (MANDATE 14). Reversal with step 3's D6.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-38 — D8 No event review of its own
+
+* **Question:** How are the games of a pattern review chosen?
+* **Governs:** src/components/coach/InsightsCard.tsx
+* **Chosen:** The window and filters of "My games" choose them.
+* **Rejected:** A separate selection by event.
+* **Reason:** One selection the player already knows. Reversal: add an event filter to "My games".
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-39 — D9 The Coach has its notebook tools at the board as everywhere
+
+* **Question:** Does the Coach keep its notebook tools at the board (MANDATE 10)?
+* **Governs:** src-tauri/src/coach/personal.rs
+* **Chosen:** Yes: the notebook tools of step 3 plus the board's tools; the turn ends with the command, changes are read from the log afterwards, and their lines belong to the message of the window's conversation.
+* **Rejected:** Taking the notebook tools away at the board (the first plan's shape).
+* **Reason:** The findings that made the first plan take them away are answered by step 3's turn itself. Reversal: offer the board's tools only.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-40 — D10 One reservation per turn: the tab's analysis reservation at the board
+
+* **Question:** Which reservation owns a personal turn with a board part?
+* **Governs:** src-tauri/src/coach/mod.rs (start_personal_turn)
+* **Chosen:** The tab's analysis reservation; the turn's engine runs under `("analysis", ticket)`, so Stop, tab close, reload and quit end it.
+* **Rejected:** A read reservation plus a separate engine claim.
+* **Reason:** Everything that ends a board turn today then ends this one, with one token. Cost: closing the tab a question was asked on ends its turn, although the conversation is the window's. Reversal: a window-owned reservation with its own engine key.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-41 — D11 The notice gets a new acceptance key
+
+* **Question:** How is the player told that a board question sends the game and its comments?
+* **Governs:** src/state/personalCoach.ts (personal-coach-notice-accepted-v3)
+* **Chosen:** The notice gains the sentence about the board and the acceptance moves to `personal-coach-notice-accepted-v3`; a connection that accepted the earlier text is asked once more.
+* **Rejected:** A new sentence under the old acceptance.
+* **Reason:** The game and its comments are a kind of data the earlier text did not name. Nothing was released with the earlier text. Reversal: none needed; a later notice change follows the same rule.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-42 — D12 At the board the Coach needs an engine
+
+* **Question:** Can the Coach answer at the board without an engine?
+* **Governs:** src/components/assistant/PersonalCoachPanel.tsx, src/components/assistant/usePersonalCoachSend.ts
+* **Chosen:** No: as today's panel, the body at the board says that an engine is needed and offers the engines page, also for a question that is not about the position.
+* **Rejected:** Sending a board turn without the engine's tools.
+* **Reason:** Every claim about the position is checked with the engine. Reversal: send a turn without the engine's tools and say so in the instructions.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-43 — D13 The new buttons appear only once the personal coach is on
+
+* **Question:** Who sees "Debrief with the Coach", "Ask the Coach about these games" and "Discuss with the Coach"?
+* **Governs:** src/components/panels/analysis/ReportPanel.tsx, src/components/coach/InsightsCard.tsx, src/components/coach/TrainingReviewsView.tsx
+* **Chosen:** Only a player with the personal coach on; their wording is the agent's and Felix's to change.
+* **Rejected:** Showing them with an upsell for users without the personal coach.
+* **Reason:** A user without it sees nothing new, like the header button of step 3. Reversal: show them with the introduction card's offer.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-44 — D14 The start question has three answers
+
+* **Question:** What happens when a debrief, a pattern review or a review talk starts while the conversation has messages?
+* **Governs:** src/components/assistant/personalCoachStart.tsx (StartQuestionModal)
+* **Chosen:** Studio asks once: start a new conversation, continue in this one, or not now; the request's preparation runs before the question, and its token is checked again after the answer.
+* **Rejected:** Always starting a new conversation.
+* **Reason:** A debrief can then also continue a conversation about the same game. Reversal: drop the continue answer.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-45 — D15 Lessons are still not written by the Coach
+
+* **Question:** May the Coach save a position lesson from the board?
+* **Governs:** src-tauri/src/coach/personal_tools.rs
+* **Chosen:** No; the player saves a position from the board as today, and the Coach can say so.
+* **Rejected:** A lesson-writing tool.
+* **Reason:** Lessons carry a position the player chose. Reversal: add a lesson proposal like the game note proposal.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-46 — D16 The two turns share extracted pieces; run_turn is not given parameters
+
+* **Question:** How do the board's own turn and the personal turn share the board's logic?
+* **Governs:** src-tauri/src/coach/turn.rs (gather_evidence, finish), src-tauri/src/coach/prompt.rs (board_evidence_rules!, board_line_rules!, board_context)
+* **Chosen:** The baseline with the database lookup, the context layout, the board's tool execution and the repair round are taken out and called by both; the board's own instructions are pinned byte for byte.
+* **Rejected:** One `run_turn` that takes its instructions and message from its caller.
+* **Reason:** The two turns differ in tools, executor, activity and answer. Reversal: fold the pieces back into `run_turn`.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-28-coach-4-debrief (agent decision inside Felix's frame, not his words), full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":143,"effect_sha256":"78e05cfb8af7021cebae6875a0429b19d35b031023458f4dabb51c49e7fd1057","input_sha256":"590f4c323b91db1b47eee210c324525cabeada69b0c89e8832094524fb8c24f4","kind":"mutation-receipt","operation":"1042c4b928aa60afea6f3d697c88873735f5150765674466f2b0157875bda6d9","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-31","d-20261130-32","d-20261130-33","d-20261130-34","d-20261130-35","d-20261130-36","d-20261130-37","d-20261130-38","d-20261130-39","d-20261130-40","d-20261130-41","d-20261130-42","d-20261130-43","d-20261130-44","d-20261130-45","d-20261130-46"],"target":"decisions-ledger","v":1} -->
