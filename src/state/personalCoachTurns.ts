@@ -87,11 +87,24 @@ function answerOf(update: TerminalUpdate, request: PersonalSendRequest): Persona
                       path: request.board.path,
                   }
                 : undefined;
+        const gameNoteProposal =
+            update.gameNoteProposal && request.board
+                ? {
+                      note: update.gameNoteProposal,
+                      analysisKey: request.board.analysisKey ?? null,
+                      game: {
+                          white: request.board.headers.white ?? "",
+                          black: request.board.headers.black ?? "",
+                          date: request.board.headers.date ?? "",
+                      },
+                  }
+                : undefined;
         return {
             ...base,
             state: "completed",
             ...(update.planProposal ? { planProposal: update.planProposal } : {}),
             ...(board ? { board } : {}),
+            ...(gameNoteProposal ? { gameNoteProposal } : {}),
         };
     }
     if (update.type === "cancelled") {
@@ -247,10 +260,15 @@ const controller = createAiTurnController<
         if (request.board) {
             const boardSend = request.board;
             const { buildPersonalBoardInput } = await import("./personalCoachBoard");
-            board = await buildPersonalBoardInput(boardSend, () =>
-                personalBoardAbandoned(atoms, boardSend),
-            );
-            if (board === null) return { digest: { kind: "cancelled" }, pageText, board };
+            board =
+                boardSend.prepared ??
+                (await buildPersonalBoardInput(boardSend, () =>
+                    personalBoardAbandoned(atoms, boardSend),
+                ));
+            if (board === null || personalBoardAbandoned(atoms, boardSend))
+                return { digest: { kind: "cancelled" }, pageText, board };
+            // The answer's proposal names the game by the key its part was built with.
+            boardSend.analysisKey = board.analysisKey ?? undefined;
         }
         const digest = await loadGamesDigest(request.now);
         return { digest, pageText, board };

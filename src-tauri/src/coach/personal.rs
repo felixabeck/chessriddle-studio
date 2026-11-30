@@ -24,6 +24,7 @@ use super::{
     driver::{self, DrivenTurn, TurnOutcome, UpdateEmitter},
     engine::Analyst,
     error::CoachError,
+    game_note_proposal::{self, PersonalGameNoteProposal, PROPOSE_GAME_NOTE},
     lines::TurnPosition,
     model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor},
     notebook::{NotebookStore, PersonalReadItem},
@@ -203,6 +204,8 @@ pub(crate) struct PersonalBoardInput {
     /// The review packet (K2), only while the review is current for the moves.
     #[specta(optional)]
     pub review_packet: Option<String>,
+    /// The turn is a debrief of the game (K3): only the debrief's first message is one.
+    pub debrief: bool,
 }
 
 /// Source of an activity update during a running personal Coach turn (Carried item 5).
@@ -215,6 +218,8 @@ pub(crate) enum PersonalActivitySource {
     Engine,
     /// The reference database is asked about the position or a line (board part only).
     Database,
+    /// The Coach writes down the proposed game note (debrief only, K4).
+    GameNote,
 }
 
 /// Progress activity carried from tools to the emitter.
@@ -304,6 +309,8 @@ pub(crate) struct PersonalAnswer {
     pub plan_proposal: Option<PersonalPlanProposal>,
     /// The checked answer, only for a turn with a board part.
     pub board: Option<PersonalBoardAnswer>,
+    /// The game note a debrief proposed (K4).
+    pub game_note_proposal: Option<PersonalGameNoteProposal>,
 }
 
 /// What a running personal Coach turn tells the renderer.
@@ -335,6 +342,10 @@ pub(crate) enum PersonalTurnUpdate {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[specta(optional)]
         board: Option<PersonalBoardAnswer>,
+        /// The game note a debrief proposed; stored nowhere (K4).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        game_note_proposal: Option<PersonalGameNoteProposal>,
     },
     Cancelled {
         text: String,
@@ -376,6 +387,7 @@ pub(crate) struct PersonalBoardRequest {
     pub repertoire_partial: bool,
     pub analysis_key: Option<String>,
     pub review_packet: Option<String>,
+    pub debrief: bool,
 }
 
 /// What the command claims for a board part (K1): the tab (its board slot and analysis
@@ -480,6 +492,7 @@ fn validate_board(
             repertoire_partial: board.repertoire_partial,
             analysis_key: board.analysis_key,
             review_packet: board.review_packet.filter(|text| !text.trim().is_empty()),
+            debrief: board.debrief,
         },
         PersonalBoardClaim {
             tab: board.tab,
@@ -671,6 +684,9 @@ pub(crate) struct PersonalBoardTools<'a, 'b> {
 struct PersonalExecutor<'a, 'b> {
     notes: PersonalTools,
     board: Option<(&'a TurnPosition, PersonalBoardTools<'a, 'b>)>,
+    /// `propose_game_note` is offered: the turn is a debrief (K4).
+    debrief: bool,
+    game_note_proposal: Option<PersonalGameNoteProposal>,
 }
 
 #[async_trait]
@@ -680,6 +696,22 @@ impl ToolExecutor<PersonalActivity> for PersonalExecutor<'_, '_> {
         call: &ToolCall,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
+        if self.debrief && call.name == PROPOSE_GAME_NOTE {
+            on_activity(PersonalActivity {
+                source: PersonalActivitySource::GameNote,
+                text: None,
+                line: Vec::new(),
+            });
+            return Ok(match game_note_proposal::parse(&call.arguments) {
+                Ok(proposal) => {
+                    let result = game_note_proposal::accepted(&proposal);
+                    // A later valid call in the same turn replaces the earlier proposal.
+                    self.game_note_proposal = Some(proposal);
+                    result
+                }
+                Err(error) => error,
+            });
+        }
         if let Some((position, board)) = self.board.as_mut() {
             if call.name == tools::ANALYSE || call.name == tools::OPENING_STATS {
                 return tools::execute(
@@ -832,11 +864,15 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let with_statistics = board
         .as_ref()
         .is_some_and(|(_, tools)| tools.statistics.is_some());
+    let debrief = request.board.as_ref().is_some_and(|board| board.debrief);
     let mut tool_list = personal_tools::tool_specs();
     if board.is_some() {
         tool_list.extend(tools::specs(with_statistics));
     }
-    let system = prompt::personal_system_prompt(board.is_some());
+    if debrief {
+        tool_list.push(game_note_proposal::tool_spec());
+    }
+    let system = prompt::personal_system_prompt(board.is_some(), debrief);
     let rounds = ModelRounds {
         backend,
         model: &request.model,
@@ -854,16 +890,20 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let mut executor = PersonalExecutor {
         notes: PersonalTools::new(Arc::clone(notebook), turn_id.to_owned()),
         board: board.map(|(board, tools)| (&board.position, tools)),
+        debrief,
+        game_note_proposal: None,
     };
 
     match model_loop::run(&rounds, messages, &mut executor, sink).await {
         LoopOutcome::Answered { text, messages } => {
+            let game_note_proposal = executor.game_note_proposal.take();
             let plan_proposal = executor.notes.into_plan_proposal();
             let Some(position) = position else {
                 return TurnOutcome::Completed(PersonalAnswer {
                     text,
                     plan_proposal,
                     board: None,
+                    game_note_proposal,
                 });
             };
             match turn::finish(&rounds, position, messages, text, sink).await {
@@ -871,6 +911,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
                     text: answer_text(&answer.segments),
                     plan_proposal,
                     board: Some(answer.into()),
+                    game_note_proposal,
                 }),
                 TurnOutcome::Failed { error, text } => TurnOutcome::Failed { error, text },
             }
@@ -924,7 +965,9 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 PersonalActivitySource::Engine | PersonalActivitySource::Database => {
                     Some(activity.line)
                 }
-                _ => None,
+                PersonalActivitySource::LookingUp
+                | PersonalActivitySource::Noting
+                | PersonalActivitySource::GameNote => None,
             },
         }
     }
@@ -934,6 +977,7 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
             text: answer.text,
             plan_proposal: answer.plan_proposal,
             board: answer.board,
+            game_note_proposal: answer.game_note_proposal,
         }
     }
 
@@ -1397,6 +1441,7 @@ mod tests {
             outcome,
             TurnOutcome::Completed(PersonalAnswer {
                 board: None,
+                game_note_proposal: None,
                 text: "Your accuracy looks strong.".into(),
                 plan_proposal: None,
             })
@@ -1872,6 +1917,7 @@ mod tests {
             outcome,
             TurnOutcome::Completed(PersonalAnswer {
                 board: None,
+                game_note_proposal: None,
                 text: "Here is my advice.".into(),
                 plan_proposal: None,
             })
@@ -2766,6 +2812,7 @@ mod tests {
             out1,
             TurnOutcome::Completed(PersonalAnswer {
                 board: None,
+                game_note_proposal: None,
                 text: "Noted your goal.".into(),
                 plan_proposal: None,
             })
@@ -2906,6 +2953,7 @@ mod tests {
         fn completed(&self, answer: PersonalAnswer) -> PersonalTurnUpdate {
             PersonalTurnUpdate::Completed {
                 board: None,
+                game_note_proposal: None,
                 text: answer.text,
                 plan_proposal: answer.plan_proposal,
             }
@@ -3118,6 +3166,7 @@ mod tests {
                 end,
                 PersonalTurnUpdate::Completed {
                     board: None,
+                    game_note_proposal: None,
                     text: "All good.".into(),
                     plan_proposal: None,
                 }
@@ -3394,6 +3443,7 @@ mod tests {
             outcome,
             TurnOutcome::Completed(PersonalAnswer {
                 board: None,
+                game_note_proposal: None,
                 text: "Here is your proposed training plan.".into(),
                 plan_proposal: Some(expected_proposal),
             })
@@ -3549,6 +3599,7 @@ mod tests {
             update,
             PersonalTurnUpdate::Completed {
                 board: None,
+                game_note_proposal: None,
                 text: "Here is your plan.".into(),
                 plan_proposal: Some(expected),
             }
@@ -3602,6 +3653,7 @@ mod tests {
             repertoire_partial: false,
             analysis_key: Some(BOARD_KEY.into()),
             review_packet: None,
+            debrief: false,
         }
     }
 
@@ -3681,7 +3733,7 @@ mod tests {
             "board": {
                 "tab": "t", "startFen": BOARD_START, "moves": [], "game": "",
                 "engine": {"id": {"id": "e"}, "kind": "engine"}, "engineId": "e",
-                "uciOptions": [], "repertoirePartial": false
+                "uciOptions": [], "repertoirePartial": false, "debrief": false
             }
         }))
         .unwrap();
@@ -4019,7 +4071,7 @@ mod tests {
         assert!(!PERSONAL_TOOL_NAMESPACE.description.contains("engine"));
         assert_eq!(
             backend.seen_systems.lock().unwrap()[0],
-            prompt::personal_system_prompt(true)
+            prompt::personal_system_prompt(true, false)
         );
         // The message: briefing, open page, the board part with the packet, the question.
         let seen = backend.seen_messages.lock().unwrap();
@@ -4227,6 +4279,7 @@ mod tests {
         let completed = emitter.completed(PersonalAnswer {
             text: "Play [[e4]].".into(),
             plan_proposal: None,
+            game_note_proposal: None,
             board: Some(PersonalBoardAnswer {
                 segments: vec![
                     Segment::Text {
@@ -4264,6 +4317,194 @@ mod tests {
             ]),
             "a [[e4 e5]]"
         );
+    }
+
+    fn propose_call(id: &str, arguments: serde_json::Value) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            name: PROPOSE_GAME_NOTE.into(),
+            arguments: arguments.to_string(),
+            extra_content: None,
+        }
+    }
+
+    fn debrief_request(debrief: bool) -> PersonalTurnRequest {
+        let mut request = board_request("Debrief", Some("Accuracy: 80"));
+        request.board.as_mut().unwrap().debrief = debrief;
+        request
+    }
+
+    #[tokio::test]
+    async fn a_debrief_offers_propose_game_note_and_the_last_valid_proposal_is_kept() {
+        let (store, _dir) = test_notebook();
+        let first = json!({ "conclusion": "First try.", "takeaways": [] });
+        let second = json!({
+            "conclusion": "I played too fast.",
+            "takeaways": [{ "move_number": 2, "side": "white", "category": "Time trouble", "text": "Slow down." }],
+            "principle_marks": [{ "principle_id": "p-1", "kept": false }]
+        });
+        let invalid = json!({ "conclusion": "", "takeaways": [] });
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![propose_call("g1", first), propose_call("g2", second)],
+                ..Default::default()
+            }),
+            Ok(Round {
+                tool_calls: vec![propose_call("g3", invalid)],
+                ..Default::default()
+            }),
+            Ok(Round {
+                text: "Your note is ready to review.".into(),
+                ..Default::default()
+            }),
+        ]);
+        let request = debrief_request(true);
+        let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+        let mut sink = RecordedSink::default();
+        let outcome = run_turn_with_board_tools(
+            "turn-debrief",
+            &backend,
+            &store,
+            &request,
+            Some(PersonalBoardTools {
+                analyst: &mut analyst,
+                statistics: None,
+            }),
+            NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &mut sink,
+            &CancellationToken::new(),
+        )
+        .await;
+        let TurnOutcome::Completed(answer) = outcome else {
+            panic!("expected a completed debrief, got {outcome:?}");
+        };
+        let proposal = answer
+            .game_note_proposal
+            .expect("the debrief proposes a note");
+        // A later valid call replaced the first; the invalid one changed nothing.
+        assert_eq!(proposal.conclusion, "I played too fast.");
+        assert_eq!(proposal.takeaways.len(), 1);
+        assert_eq!(proposal.principle_marks[0].principle_id, "p-1");
+        assert_eq!(
+            sink.activities
+                .iter()
+                .filter(|activity| activity.source == PersonalActivitySource::GameNote)
+                .count(),
+            3
+        );
+        {
+            let tools_seen = backend.seen_tools.lock().unwrap();
+            assert!(tools_seen[0].contains(&PROPOSE_GAME_NOTE));
+            let messages = backend.seen_messages.lock().unwrap();
+            // The invalid call was answered as an error the model can read.
+            let answered: Vec<String> = messages[2]
+                .iter()
+                .filter_map(|message| match message {
+                    Message::ToolResult { content, .. } => Some(content.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert!(answered
+                .iter()
+                .any(|content| content.contains("Invalid arguments")));
+        }
+        assert_eq!(
+            backend.seen_systems.lock().unwrap()[0],
+            prompt::personal_system_prompt(true, true)
+        );
+        // The update carries the proposal beside the board answer.
+        let app = tauri::test::mock_app();
+        let handle = app.handle().clone();
+        let emitter = AppEmitter {
+            app: &handle,
+            turn: "turn-debrief",
+        };
+        let wire = serde_json::to_value(emitter.completed(PersonalAnswer {
+            game_note_proposal: Some(proposal),
+            ..answer
+        }))
+        .unwrap();
+        assert_eq!(wire["gameNoteProposal"]["conclusion"], "I played too fast.");
+        assert_eq!(wire["gameNoteProposal"]["takeaways"][0]["moveNumber"], 2);
+        assert_eq!(
+            wire["gameNoteProposal"]["principleMarks"][0]["principleId"],
+            "p-1"
+        );
+    }
+
+    #[tokio::test]
+    async fn propose_game_note_is_offered_in_a_debrief_only_and_lost_with_a_failed_turn() {
+        let (store, _dir) = test_notebook();
+        let valid = json!({ "conclusion": "Short.", "takeaways": [] });
+        // An ordinary board turn: the tool is not offered and a call to it is unknown.
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![propose_call("g1", valid.clone())],
+                ..Default::default()
+            }),
+            Ok(Round {
+                text: "Done.".into(),
+                ..Default::default()
+            }),
+        ]);
+        let request = debrief_request(false);
+        let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+        let mut sink = RecordedSink::default();
+        let outcome = run_turn_with_board_tools(
+            "turn-board-no-debrief",
+            &backend,
+            &store,
+            &request,
+            Some(PersonalBoardTools {
+                analyst: &mut analyst,
+                statistics: None,
+            }),
+            NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &mut sink,
+            &CancellationToken::new(),
+        )
+        .await;
+        let TurnOutcome::Completed(answer) = outcome else {
+            panic!("expected completed");
+        };
+        assert_eq!(answer.game_note_proposal, None);
+        assert!(!backend.seen_tools.lock().unwrap()[0].contains(&PROPOSE_GAME_NOTE));
+        assert!(!sink
+            .activities
+            .iter()
+            .any(|activity| activity.source == PersonalActivitySource::GameNote));
+
+        // A debrief that fails after proposing: the turn ends without its proposal.
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![propose_call("g1", valid)],
+                ..Default::default()
+            }),
+            Err(RoundFailure::new(CoachError::Network)),
+        ]);
+        let request = debrief_request(true);
+        let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+        let outcome = run_turn_with_board_tools(
+            "turn-debrief-failed",
+            &backend,
+            &store,
+            &request,
+            Some(PersonalBoardTools {
+                analyst: &mut analyst,
+                statistics: None,
+            }),
+            NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &mut sink,
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(
+            outcome,
+            TurnOutcome::Failed {
+                error: CoachError::Network,
+                ..
+            }
+        ));
     }
 
     /// The text between `<tag>\n` and `\n</tag>` of a fenced part.

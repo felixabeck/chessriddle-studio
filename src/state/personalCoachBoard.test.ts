@@ -19,7 +19,10 @@ const mocks = vi.hoisted(() => ({
     computeAnalysisKeyFromRoot: vi.fn(),
 }));
 vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
-vi.mock("./repertoireIndex", () => ({ repertoireContext: mocks.repertoireContext }));
+vi.mock("./repertoireIndex", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    repertoireContext: mocks.repertoireContext,
+}));
 vi.mock("@/utils/coach/reviewDocuments", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     computeAnalysisKeyFromRoot: mocks.computeAnalysisKeyFromRoot,
@@ -96,6 +99,10 @@ function boardSend(tab: string, tree: ReturnType<typeof createTreeStore>) {
         path: [...state.position],
         engine,
         referenceDb: null as DatabaseHandle | null,
+        summary: null,
+        ownNames: new Set<string>(),
+        workspace: null,
+        debrief: false,
     };
 }
 
@@ -185,6 +192,7 @@ describe("the board part of a personal turn (step 4, K1)", () => {
             repertoire: "1. e4 e5 2. Nf3",
             repertoirePartial: true,
             analysisKey: KEY,
+            debrief: false,
         });
         expect(input.board?.game).toContain("my idea");
         expect(mocks.repertoireContext).toHaveBeenCalledWith(state.currentNode().fen);

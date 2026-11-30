@@ -2,7 +2,7 @@ import { WorkspaceTabScope } from "@/state/tabScope";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { reportSettingsAtom } from "@/state/atoms";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { tabStorage } from "@/state/store/tabStorage";
@@ -21,6 +21,8 @@ import { ReviewCacheCommandError } from "@/platform/coach";
 import type { GameAnalysis } from "@/bindings";
 
 const mocks = vi.hoisted(() => ({
+  explainRequestAtom: null as unknown,
+  personalCoachOnAtom: null as unknown,
   t: vi.fn((key: string, _options?: Record<string, unknown>) => key),
   language: "en-US",
   activeTabAtom: Symbol("activeTabAtom"),
@@ -144,7 +146,10 @@ vi.mock("@/state/atoms", async () => {
     reportModalOpenFamily: () => mocks.reportModalOpenAtom,
     matchesReviewFocus: () => false,
     reviewFocusFamily: () => mocks.reviewFocusAtom,
-    coachExplainRequestFamily: () => atom(null),
+    coachExplainRequestFamily: () => {
+      mocks.explainRequestAtom ??= atom(null);
+      return mocks.explainRequestAtom;
+    },
     gameNoteRequestFamily: () => atom(null),
     enginesAtom: mocks.enginesAtom,
     referenceDbAtom: atom(null),
@@ -176,6 +181,14 @@ vi.mock("@/state/repertoireIndex", () => ({
   refreshRepertoireIndex: vi.fn().mockResolvedValue(undefined),
   readRepertoireIndex: vi.fn().mockReturnValue(null),
 }));
+vi.mock("@/state/coachAvailability", async (importOriginal) => {
+  const { atom } = await import("jotai");
+  mocks.personalCoachOnAtom = atom(false);
+  return {
+    ...(await importOriginal<object>()),
+    personalCoachOnAtom: mocks.personalCoachOnAtom,
+  };
+});
 vi.mock("@/state/stripTab", () => ({
   selectStripTab: vi.fn(),
 }));
@@ -1473,4 +1486,64 @@ test("O10: ReportProvenance renders without throwing when a persisted summary ha
     "Board.Analysis.Report.Provenance",
     expect.objectContaining({ date: "" }),
   );
+});
+
+describe("Debrief with the Coach (step 4, K3)", () => {
+  type Writable = Parameters<ReturnType<typeof getDefaultStore>["set"]>[0];
+  const setPersonalCoachOn = (on: boolean) =>
+    getDefaultStore().set(mocks.personalCoachOnAtom as Writable, on as never);
+
+  afterEach(() => {
+    setPersonalCoachOn(false);
+    if (mocks.explainRequestAtom) {
+      getDefaultStore().set(mocks.explainRequestAtom as Writable, null as never);
+    }
+  });
+
+  function currentSummary() {
+    const { root } = store.getState();
+    store.setState((state) => ({
+      report: {
+        ...state.report,
+        summary: { ...summary, fingerprint: reportRootFingerprint(root.fen, getMainLine(root)) },
+      },
+    }));
+  }
+
+  test("is offered only with the personal coach on and a current review", async () => {
+    currentSummary();
+    await renderPanel();
+    expect(host.querySelector('[data-testid="report-debrief"]')).toBeNull();
+    await act(async () => setPersonalCoachOn(true));
+    expect(host.querySelector('[data-testid="report-debrief"]')?.textContent).toBe(
+      "Board.Analysis.Report.Debrief",
+    );
+    store.setState((state) => ({
+      report: { ...state.report, summary: { ...summary, fingerprint: "another game" } },
+    }));
+    await renderPanel();
+    expect(host.querySelector('[data-testid="report-debrief"]')).toBeNull();
+  });
+
+  test("places one debrief request with the moves' analysis key and shows the Coach panel", async () => {
+    currentSummary();
+    setPersonalCoachOn(true);
+    await renderPanel();
+    await act(async () =>
+      (host.querySelector('[data-testid="report-debrief"]') as HTMLButtonElement).click(),
+    );
+    const { computeAnalysisKeyFromRoot } = await import("@/utils/coach/reviewDocuments");
+    const key = await computeAnalysisKeyFromRoot(store.getState().root);
+    await vi.waitFor(() =>
+      expect(getDefaultStore().get(mocks.explainRequestAtom as never)).toMatchObject({
+        kind: "debrief",
+        analysisKey: key,
+        documentId: store.getState().documentId,
+        fen: store.getState().currentNode().fen,
+        question: "PersonalCoach.Debrief.FirstMessage",
+      }),
+    );
+    const { selectStripTab } = await import("@/state/stripTab");
+    expect(selectStripTab).toHaveBeenCalledWith(expect.anything(), "tab-1", "coach");
+  });
 });

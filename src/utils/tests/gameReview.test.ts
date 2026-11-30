@@ -1501,6 +1501,45 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
             expect(result.moves.map((m) => m.engineMark)).toEqual([null, null]);
         },
     );
+
+    test("the review packet takes the player's changed and removed marks from this join (step 4, K2)", async () => {
+        const { reviewPacketFromGame } = await import("../coach/reviewPacket");
+        const { buildKeyMomentItems } = await import("../gameReview");
+        const [root, m1, m2] = buildMainline(INITIAL_FEN, ["e2e4", "e7e5", "g1f3"]);
+        // The review marked 1. e4 ? and 1... e5 ??; the player changed the first to ! and removed
+        // the second.
+        m1.nags = [nagFor("!")];
+        m1.reportMarkOverridden = true;
+        m2.nags = [];
+        m2.reportMarkOverridden = true;
+        const summary = summaryFor(root, [
+            { mainlineIndex: 1, mark: "?" },
+            { mainlineIndex: 2, mark: "??" },
+        ]);
+        const judgements = resolveMainlineJudgements({ root, summary, userSide: "white" });
+        const items = buildKeyMomentItems({
+            root,
+            judgements,
+            facts: undefined,
+            gameSummary: summarizeGame(root),
+            timeUsage: getMoveTimeUsage(root, {} as GameHeaders),
+        });
+        expect(items.map((item) => [item.san, item.override])).toEqual([["e4", "changed"]]);
+
+        const packet = reviewPacketFromGame({
+            root,
+            headers: { white: "Me", black: "Them", result: "*" } as GameHeaders,
+            summary: summary as never,
+            userSide: "white",
+            repertoire: null,
+        });
+        expect(packet).toContain(
+            "1. e4 (White, the player); engine ?; the player changed the review's mark to !",
+        );
+        expect(packet).toContain(
+            "Moves where the player removed the review's mark (the player disagrees with the engine there): 1... (Black, engine ??).",
+        );
+    });
 });
 
 describe("classifyOpponentReply (F4, D4)", () => {

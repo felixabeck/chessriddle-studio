@@ -1597,4 +1597,99 @@ describe("MistakeCategoriesDialog", () => {
     ).toContain("Coach.Notebook.Error.Unavailable");
     expect(mocks.notebookListMistakeCategories.mock.calls.length).toBe(callsBefore + 3);
   });
+
+  describe("a proposal from a debrief (step 4, K4)", () => {
+    const PROPOSAL = {
+      conclusion: "Proposed conclusion",
+      takeaways: [
+        {
+          moveNumber: 1,
+          side: "black" as const,
+          category: "calculation ERROR",
+          text: "Proposed at e5",
+        },
+        { moveNumber: 40, side: "white" as const, category: null, text: "Proposed overall" },
+      ],
+      principleMarks: [
+        { principleId: "p-focus-1", kept: true },
+        { principleId: "p-not-in-focus", kept: false },
+      ],
+    };
+
+    async function openWithProposal(analysisKey: string) {
+      const tree = buildLessonAnalysisTree({
+        positionFen: START_FEN,
+        orientation: "white",
+        lineSan: ["e4", "e5"],
+      })!;
+      const treeStore = createTreeStore();
+      treeStore.setState({ root: tree.root, headers: tree.headers, dirty: false });
+      vi.spyOn(notebookUtils, "buildGameNoteSnapshotFromTree").mockResolvedValue(SAMPLE_SNAPSHOT);
+      await act(async () => {
+        root.render(
+          <MantineProvider>
+            <TreeStateContext.Provider value={treeStore}>
+              <GameNoteModal
+                opened
+                request={{ id: "req-proposal", proposal: { analysisKey, note: PROPOSAL } }}
+                onClose={vi.fn()}
+              />
+            </TreeStateContext.Provider>
+          </MantineProvider>,
+        );
+      });
+      await vi.waitFor(() => {
+        expect(document.querySelector('[data-testid="game-note-conclusion"]')).not.toBeNull();
+      });
+      await flushMicrotasks();
+      return treeStore;
+    }
+
+    test("is laid over the existing note: conclusion below, takeaways after, marks only where unmarked", async () => {
+      mocks.notebookGetGameNote.mockResolvedValue(makeExistingNote());
+      const treeStore = await openWithProposal(KEY_1);
+
+      const conclusion = document.querySelector<HTMLTextAreaElement>(
+        '[data-testid="game-note-conclusion"]',
+      )!;
+      expect(conclusion.value).toBe("Existing conclusion\n\nProposed conclusion");
+      const texts = [
+        ...document.querySelectorAll<HTMLTextAreaElement>(
+          '[data-testid^="game-note-takeaway-text-"]',
+        ),
+      ].map((el) => el.value);
+      expect(texts).toEqual(["Opening note", "Proposed at e5", "Proposed overall"]);
+      // The kind of mistake is matched to the player's categories by name without regard to case.
+      const category = document.querySelector<HTMLInputElement>(
+        '[data-testid="game-note-takeaway-category-1"]',
+      );
+      expect(category?.value).toBe("Calculation error");
+      expect(document.querySelector('[data-testid="game-note-proposal-cut"]')).toBeNull();
+      // Nothing is stored, and the game is untouched, until the player saves.
+      expect(mocks.notebookSaveGameNote).not.toHaveBeenCalled();
+      expect(treeStore.getState().dirty).toBe(false);
+    });
+
+    test("says so above the fields when something did not fit", async () => {
+      mocks.notebookGetGameNote.mockResolvedValue(
+        makeExistingNote({ conclusion: "x".repeat(GAME_NOTE_MAX_CONCLUSION_BYTES - 4) }),
+      );
+      await openWithProposal(KEY_1);
+      expect(
+        document.querySelector('[data-testid="game-note-proposal-cut"]')?.textContent,
+      ).toContain("Coach.Notebook.GameNote.ProposalCut");
+    });
+
+    test("is not laid over the note when the game's moves are no longer the proposal's", async () => {
+      mocks.notebookGetGameNote.mockResolvedValue(makeExistingNote());
+      await openWithProposal("b".repeat(64));
+      const conclusion = document.querySelector<HTMLTextAreaElement>(
+        '[data-testid="game-note-conclusion"]',
+      )!;
+      expect(conclusion.value).toBe("Existing conclusion");
+      expect(document.querySelectorAll('[data-testid^="game-note-takeaway-text-"]')).toHaveLength(
+        1,
+      );
+    });
+  });
 });

@@ -3050,7 +3050,11 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
 /**
  * The reference database is asked about the position or a line (board part only).
  */
-"database"
+"database" | 
+/**
+ * The Coach writes down the proposed game note (debrief only, K4).
+ */
+"gameNote"
 /**
  * The checked answer of a turn with a board part: its prose and legal lines, and how many
  * bracketed lines were not legal (K1).
@@ -3080,7 +3084,15 @@ analysisKey?: string | null;
 /**
  * The review packet (K2), only while the review is current for the moves.
  */
-reviewPacket?: string | null }
+reviewPacket?: string | null; 
+/**
+ * The turn is a debrief of the game (K3): only the debrief's first message is one.
+ */
+debrief: boolean }
+/**
+ * The game note a debrief proposes; stored nowhere natively (K4).
+ */
+export type PersonalGameNoteProposal = { conclusion: string; takeaways: ProposedTakeaway[]; principleMarks: ProposedPrincipleMark[] }
 /**
  * The renderer-built games digest sent with a personal turn (C3 part 8).
  */
@@ -3133,7 +3145,7 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  * The Coach is looking up or noting something in the notebook, or asks the engine or the
  * reference database at the board.
  */
-{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null } | { type: "completed"; text: string; planProposal?: PersonalPlanProposal | null; board?: PersonalBoardAnswer | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
+{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null } | { type: "completed"; text: string; planProposal?: PersonalPlanProposal | null; board?: PersonalBoardAnswer | null; gameNoteProposal?: PersonalGameNoteProposal | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }
 export type Plan = "free" | "gold"
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }
@@ -3218,6 +3230,19 @@ export type PrincipleFocusCount = { principleId: string; kept: number; rated: nu
 export type ProgressEvent = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; cleared: boolean; count?: number | null; failure?: ErrorPayload | null }
 export type ProgressItem = { id: string; generation: string; progress: number; finished: boolean; state: ProgressState; count?: number | null; failure?: ErrorPayload | null }
 export type ProgressState = "running" | "succeeded" | "failed" | "cancelled"
+/**
+ * One proposed mark for a principle in focus: kept or broken in this game.
+ */
+export type ProposedPrincipleMark = { principleId: string; kept: boolean }
+/**
+ * The side that played a takeaway's move.
+ */
+export type ProposedSide = "white" | "black"
+/**
+ * One proposed takeaway: the move by its number and side, a kind of mistake by name or none,
+ * and the text.
+ */
+export type ProposedTakeaway = { moveNumber: number; side: ProposedSide; category: string | null; text: string }
 /**
  * One area of a training plan proposed by the personal Coach (C4).
  */

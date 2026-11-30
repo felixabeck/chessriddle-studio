@@ -13,8 +13,10 @@ import {
     selectFilesTreeRow,
     type GameReportFixture,
     type MockScenario,
+    waitForTransitionsSettled,
 } from "./fixtures";
 import type { Locator, Page } from "@playwright/test";
+import type { PersonalTurnInput, PersonalTurnUpdate } from "../src/bindings/generated";
 
 // 1.e4 e5 2.Qh5 Nc6 3.Bc4 Nf6 4.Qxf7#
 const GAME: { san: string; clk: string }[] = [
@@ -124,8 +126,11 @@ async function openReportTab(
         moveNags,
         ownNames,
         reportMarks,
+        extraCommands,
     }: {
         engine: boolean;
+        /** Commands beside the report's, such as the Coach's for a debrief. */
+        extraCommands?: NonNullable<MockScenario["commands"]>;
         analyzeDelay?: number;
         storedAnalysisJson?: string;
         /** Keep what the test stored before, such as a choice made in Settings. */
@@ -173,6 +178,7 @@ async function openReportTab(
                 ? { review_cache_get_analysis: { result: storedAnalysisJson } }
                 : {}),
             write_game: { result: { stamp: "e".repeat(64), revision: "e2e-pgn-revision" } },
+            ...extraCommands,
             lex_pgn: {
                 result: [
                     { type: "Header", value: { tag: "White", value: "Weiss" } },
@@ -929,4 +935,213 @@ test("game report: changing and then removing a review mark in the notation upda
     await expect(moments.nth(0)).toContainText("2. ♕h5");
     await page.mouse.move(0, 0);
     await shot("report-key-moments-flow-removed");
+});
+
+/** The Coach's commands for a debrief: one connection, one model, and scripted turns. */
+function debriefCoachCommands(): NonNullable<MockScenario["commands"]> {
+    const debriefAnswer: PersonalTurnUpdate = {
+        type: "completed",
+        text: "You judged the opening well. The game turned on 3... Nf6, which allowed mate. You can review the note below and save it.",
+        board: {
+            segments: [
+                {
+                    type: "text",
+                    text: "You judged the opening well. The game turned on 3... Nf6, which allowed mate. You can review the note below and save it.",
+                },
+            ],
+            failedLines: 0,
+        },
+        gameNoteProposal: {
+            conclusion: "Under early queen pressure, check every forcing move before developing.",
+            takeaways: [
+                {
+                    moveNumber: 3,
+                    side: "black",
+                    category: "Own candidate move missed",
+                    text: "Look for the opponent's checks and captures first: g6 stops the mate.",
+                },
+                {
+                    moveNumber: 2,
+                    side: "white",
+                    category: null,
+                    text: "Qh5 is a cheap threat; a calm developing move keeps the game balanced.",
+                },
+            ],
+            principleMarks: [],
+        },
+    };
+    return {
+        coach_available: { result: true },
+        coach_connection_handles: { result: ["conn-1"] },
+        coach_connections: {
+            result: [
+                {
+                    handle: "conn-1",
+                    kind: "api",
+                    label: "OpenAI",
+                    address: "https://api.openai.com/v1",
+                    hasKey: true,
+                    status: "ready",
+                },
+            ],
+        },
+        coach_models: {
+            result: {
+                models: [
+                    {
+                        id: "gpt-test",
+                        name: "GPT Test",
+                        effortLevels: [],
+                        defaultEffort: null,
+                        supportsTools: true,
+                    },
+                ],
+                truncated: false,
+            },
+        },
+        review_cache_query_reviewed_window: { result: { rows: [], cut: false } },
+        notebook_list_coach_changes: { result: [] },
+        cancel_analysis: { result: null },
+        prepare_native_read: { result: "read-ticket" },
+        cancel_native_read: { result: null },
+        personal_turn: { results: [debriefAnswer], delay: 300 },
+    };
+}
+
+test("game report: Debrief with the Coach starts the debrief in the board's Coach panel, and its proposed note opens in the game note dialog", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    const projectName = test.info().project.name;
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+    const panel = await openReportTab(page, mockScenario, {
+        engine: true,
+        storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
+        ownNames: ["Schwarz"],
+        extraCommands: debriefCoachCommands(),
+    });
+    await panel
+        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
+        .click();
+    await panel.getByTestId("report-debrief").click();
+
+    // The board's Coach panel is shown and the debrief starts at once: the conversation is empty.
+    const body = page.getByTestId("personal-coach-body");
+    await expect(body).toBeVisible();
+    await expect(body.getByTestId("personal-coach-question")).toHaveText(
+        "Go through this game with me.",
+    );
+    const sent = await expect
+        .poll(async () => {
+            const calls = await page.evaluate(() =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .filter(({ command }) => command === "personal_turn")
+                    .map(({ args }) => args),
+            );
+            return calls.length;
+        })
+        .toBe(1)
+        .then(() =>
+            page.evaluate(
+                () =>
+                    window.__E2E_TAURI__
+                        .invocations()
+                        .find(({ command }) => command === "personal_turn")!.args as {
+                        turn: PersonalTurnInput;
+                    },
+            ),
+        );
+    expect(sent.turn.board?.debrief).toBe(true);
+    expect(sent.turn.board?.analysisKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(sent.turn.board?.reviewPacket).toContain("The player's side: Black.");
+    expect(sent.turn.board?.reviewPacket).toContain("Key moments, in the order of the game:");
+
+    const card = body.getByTestId("personal-coach-game-note-proposal");
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("check every forcing move");
+    const takeaways = card.getByTestId("game-note-proposal-takeaway");
+    await expect(takeaways).toHaveCount(2);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    // In the narrow window the card is taller than the conversation's area, so its picture would
+    // show the panel's tab strip above it; the card is pictured where it fits.
+    if (POPULATED_SNAPSHOT_PROJECTS.has(projectName) && projectName !== "game-report-narrow") {
+        await expect(card).toHaveScreenshot("coach-debrief-proposal-card.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+
+    // At 200 % text the default board layout leaves the conversation no height (f-20261130-01),
+    // so the card's actions are proven in the other projects.
+    if (projectName === "game-report-scaled") return;
+
+    // A takeaway moves the board to the position before its move (3... Nf6: after 3. Bc4).
+    await takeaways.filter({ hasText: "g6 stops the mate" }).click();
+    await expect(page.locator("cg-board").first()).toBeVisible();
+
+    // "Review this note" opens the game note dialog with the proposal laid over the note.
+    await card.getByTestId("game-note-proposal-review").click();
+    const dialog = page.getByTestId("game-note-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("game-note-conclusion")).toHaveValue(
+        "Under early queen pressure, check every forcing move before developing.",
+    );
+    await expect(dialog.getByTestId("game-note-takeaway-move-0")).toHaveValue("3... ♘f6");
+    await expect(dialog.getByTestId("game-note-takeaway-text-0")).toHaveValue(
+        "Look for the opponent's checks and captures first: g6 stops the mate.",
+    );
+    await expect(dialog.getByTestId("game-note-takeaway-move-1")).toHaveValue("2. ♕h5");
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
+        await expect(dialog).toHaveScreenshot("coach-debrief-game-note-dialog.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+    // Nothing is stored before the player saves.
+    const saved = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) => command === "notebook_save_game_note"),
+    );
+    expect(saved).toHaveLength(0);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await dialog.getByTestId("game-note-discard-yes").click();
+    await expect(dialog).toBeHidden();
+
+    // A second debrief asks first, with three answers; "Not now" leaves everything as it was.
+    await page.getByRole("tab", { name: "Report", exact: true }).click();
+    await panel.getByTestId("report-debrief").click();
+    const question = page.getByRole("dialog", { name: "Start a new conversation?" });
+    await expect(question).toBeVisible();
+    await expect(question.getByTestId("personal-coach-start-new")).toBeVisible();
+    await expect(question.getByTestId("personal-coach-start-continue")).toBeVisible();
+    await expect(question.getByTestId("personal-coach-start-not-now")).toBeVisible();
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
+        await expect(question).toHaveScreenshot("coach-debrief-start-question.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+    await question.getByTestId("personal-coach-start-not-now").click();
+    await expect(question).toBeHidden();
+    await expect(body.getByTestId("personal-coach-question")).toHaveCount(1);
+    const turns = await page.evaluate(
+        () =>
+            window.__E2E_TAURI__.invocations().filter(({ command }) => command === "personal_turn")
+                .length,
+    );
+    expect(turns).toBe(1);
 });

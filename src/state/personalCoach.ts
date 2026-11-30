@@ -4,6 +4,7 @@ import type {
     CoachError,
     NotebookError,
     PersonalActivitySource,
+    PersonalGameNoteProposal,
     PersonalHistoryMessage,
     PersonalPlanProposal,
 } from "@/bindings";
@@ -84,6 +85,18 @@ export type PersonalAnswerMessage = {
     planProposal?: PersonalPlanProposal | null;
     /** The checked answer of a turn asked from a board panel; its `text` has the lines in brackets. */
     board?: PersonalBoardAnswerFields;
+    /**
+     * The game note a debrief proposed (step 4, K4), with the game it was made for: the analysis
+     * key of its moves (`null` when it could not be computed) and its names and date. It lives
+     * and ends with this message.
+     */
+    gameNoteProposal?: PersonalGameNoteProposalMessage;
+};
+
+export type PersonalGameNoteProposalMessage = {
+    note: PersonalGameNoteProposal;
+    analysisKey: string | null;
+    game: { white: string; black: string; date: string };
 };
 
 /** Result of checking whether the Coach has any non-archived note about the player (C6). */

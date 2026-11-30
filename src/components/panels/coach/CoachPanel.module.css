@@ -171,3 +171,28 @@
   outline: 3px solid var(--mantine-primary-color-filled);
   outline-offset: 2px;
 }
+
+/* One takeaway of a proposed game note: its move number, then the kind of mistake and the text. */
+.proposalTakeaway {
+  display: flex;
+  gap: var(--mantine-spacing-xs);
+  align-items: baseline;
+  min-width: 0;
+  padding: 2px 4px;
+  border-radius: var(--cf-radius-sm);
+  text-align: start;
+}
+
+button.proposalTakeaway:hover {
+  background: color-mix(in srgb, var(--cf-primary) 12%, transparent);
+}
+
+button.proposalTakeaway:focus-visible {
+  outline: 3px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.proposalMove {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}

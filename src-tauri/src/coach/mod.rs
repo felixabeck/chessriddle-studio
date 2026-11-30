@@ -16,6 +16,7 @@ pub(crate) mod connections;
 pub(crate) mod driver;
 pub(crate) mod engine;
 pub(crate) mod error;
+pub(crate) mod game_note_proposal;
 pub(crate) mod grok;
 pub(crate) mod http;
 pub(crate) mod lines;
@@ -2836,6 +2837,7 @@ mod tests {
                 repertoire_partial: false,
                 analysis_key: None,
                 review_packet: None,
+                debrief: false,
             }),
         }
     }
@@ -3350,6 +3352,7 @@ mod tests {
                 outcome,
                 Ok(PersonalTurnUpdate::Completed {
                     board: None,
+                    game_note_proposal: None,
                     text: "Steady work this week.".into(),
                     plan_proposal: None,
                 })

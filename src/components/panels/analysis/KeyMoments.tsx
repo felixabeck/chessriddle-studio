@@ -8,8 +8,6 @@ import {
   Text,
   UnstyledButton,
 } from "@mantine/core";
-import type { Color } from "chessops";
-import { INITIAL_FEN } from "chessops/fen";
 import cx from "clsx";
 import equal from "fast-deep-equal";
 import { useAtom } from "jotai";
@@ -23,182 +21,23 @@ import { AiChatIcon } from "@/components/common/iconCatalog";
 import { canAddTakeawayForMove, showKeyMomentInaccuraciesAtom } from "@/state/atoms";
 import {
   annotationTextColor,
-  type BasicAnnotation,
   isMajorMistakeAnnotation,
   isMistakeAnnotation,
-  type MomentAnnotation,
   momentAnnotationColor,
 } from "@/utils/annotation";
 import { formatMoveNumber } from "@/utils/format";
-import {
-  classifyOpponentReply,
-  formatMistakeKind,
-  type GameSummary,
-  type GameTimeUsage,
-  type MainlineJudgementsResult,
-  type MistakeKind,
-  type OpponentReplyOutcome,
-  type ReviewFact,
-} from "@/utils/gameReview";
-import { formatScore, INITIAL_SCORE } from "@/utils/score";
-import type { TreeNode } from "@/utils/treeReducer";
+import { formatMistakeKind } from "@/utils/gameReview";
+import { formatScore } from "@/utils/score";
 import classes from "./AnalysisPanel.module.css";
 import { ExplainedLabel } from "./ExplainedLabel";
+
+// The join moved to `src/utils/gameReview.ts` (step 4, K2); re-exported for this panel's callers.
+export { buildKeyMomentItems, type KeyMomentItem } from "@/utils/gameReview";
+import type { KeyMomentItem } from "@/utils/gameReview";
 
 const NO_VALUE = "–";
 
 export type SideFilter = "both" | "white" | "black";
-
-export interface KeyMomentItem {
-  /** Mainline path of the move's node (`[0, ...]`, length === `mainlineIndex`). */
-  path: number[];
-  /** 1-based mainline index (`mainline[mainlineIndex]`). */
-  mainlineIndex: number;
-  halfMoves: number;
-  san: string;
-  /** Mover colour derived from root-anchored `halfMoves` (never `path.length % 2`). */
-  color: Color;
-  /** Saved evaluations (White-relative) before and after the move. */
-  before: Score | null;
-  after: Score | null;
-  /** Engine's mark from a current judgement, or from `reportMark` in stand-in mode. */
-  engineMark: BasicAnnotation | null;
-  /** Player's own move-quality mark or `□`, excluding a mark the report wrote. */
-  playerMark: MomentAnnotation | null;
-  /**
-   * Whether the move carries the review's own mark untouched: the row shows that one mark, never
-   * "You … Engine …".
-   */
-  reviewMarkStands: boolean;
-  /** True when the user's side is known and this move was played by the opponent. */
-  isOpponent: boolean;
-  /** User's reply outcome after an opponent's mistake or blunder, or `null`. */
-  replyOutcome: OpponentReplyOutcome | null;
-  /** Path to the position before the move (D4). */
-  beforePath: number[];
-  /** Full FEN of the position before the move. */
-  beforeFen: string;
-  /** Mistake kind from a current summary's review fact, or `null`. */
-  mistakeKind: MistakeKind | null;
-  /** Better line in SAN (from review fact when usable, else tree's `reportLine` sibling). */
-  betterLine: string[];
-  /** Path to the child of `beforeNode` matching `betterLine[0]`, when present. */
-  betterChildPath: number[] | null;
-  /** Whether this move is `summarizeGame`'s turning point. */
-  isTurningPoint: boolean;
-  /** Whether this move was played in time trouble. */
-  inTimeTrouble: boolean;
-  /**
-   * Whether every mark that makes this move a key moment is an inaccuracy (`?!`), so the list's
-   * Inaccuracies switch hides it.
-   */
-  onlyThroughInaccuracy: boolean;
-}
-
-/**
- * Joins `resolveMainlineJudgements`'s key moments with the mainline nodes, current review facts
- * (F3), opponent reply statements (F4), turning point (O3) and time trouble (O4).
- */
-export function buildKeyMomentItems({
-  root,
-  judgements,
-  facts,
-  gameSummary,
-  timeUsage,
-}: {
-  root: TreeNode;
-  judgements: MainlineJudgementsResult;
-  facts: readonly ReviewFact[] | undefined;
-  gameSummary: GameSummary | null;
-  timeUsage: GameTimeUsage;
-}): KeyMomentItem[] {
-  const mainlineNodes: TreeNode[] = [root];
-  let cursor = root;
-  while (cursor.children.length > 0) {
-    cursor = cursor.children[0];
-    mainlineNodes.push(cursor);
-  }
-
-  const factsByIndex = new Map<number, ReviewFact>();
-  if (judgements.summaryCurrent && facts) {
-    for (const fact of facts) {
-      factsByIndex.set(fact.mainlineIndex, fact);
-    }
-  }
-
-  const timeTroubleByIndex = new Map<number, boolean>();
-  for (const entry of timeUsage.moves) {
-    timeTroubleByIndex.set(entry.mainlineIndex, entry.inTimeTrouble);
-  }
-
-  const rootScore = root.score ?? (root.fen === INITIAL_FEN ? INITIAL_SCORE : null);
-  const items: KeyMomentItem[] = [];
-  for (const move of judgements.moves) {
-    if (!move.isKeyMoment) continue;
-
-    const beforeNode = mainlineNodes[move.mainlineIndex - 1];
-    const movedNode = mainlineNodes[move.mainlineIndex];
-    if (!beforeNode || !movedNode) continue;
-
-    const beforePath = move.path.slice(0, -1);
-    const beforeScore = move.mainlineIndex === 1 ? rootScore : beforeNode.score;
-    const lookupFact = judgements.hasCurrentJudgement
-      ? isMistakeAnnotation(move.engineMark)
-      : judgements.summaryCurrent && isMistakeAnnotation(move.engineMark ?? move.playerMark);
-    const fact = lookupFact ? (factsByIndex.get(move.mainlineIndex) ?? null) : null;
-
-    // A promoted report line keeps its marker at children[0]: it is the played move,
-    // so the better move is a report line beside it.
-    const reportSiblingBetterMove =
-      beforeNode.children.slice(1).find((child) => child.reportLine)?.san ?? null;
-    const betterLine =
-      fact && fact.betterLine.length > 0
-        ? fact.betterLine
-        : reportSiblingBetterMove
-          ? [reportSiblingBetterMove]
-          : [];
-    const firstBetter = betterLine[0] ?? null;
-    const betterChildIndex = firstBetter
-      ? beforeNode.children.findIndex((child) => child.san === firstBetter)
-      : -1;
-
-    const nextMove = judgements.moves[move.mainlineIndex];
-    const afterReplyNode = mainlineNodes[move.mainlineIndex + 1] ?? null;
-    const replyOutcome = classifyOpponentReply({
-      hasCurrentJudgement: judgements.hasCurrentJudgement,
-      isOpponent: move.isOpponent,
-      engineMark: move.engineMark,
-      beforeReply: movedNode,
-      afterReply: afterReplyNode,
-      replyEngineMark:
-        nextMove && nextMove.mainlineIndex === move.mainlineIndex + 1 ? nextMove.engineMark : null,
-    });
-
-    items.push({
-      path: move.path,
-      mainlineIndex: move.mainlineIndex,
-      halfMoves: move.halfMoves,
-      san: movedNode.san ?? "",
-      color: move.color,
-      before: beforeScore,
-      after: movedNode.score,
-      engineMark: move.engineMark,
-      playerMark: move.playerMark,
-      reviewMarkStands: move.reviewMarkStands,
-      isOpponent: move.isOpponent,
-      replyOutcome,
-      beforePath,
-      beforeFen: beforeNode.fen,
-      mistakeKind: fact?.kind ?? null,
-      betterLine,
-      betterChildPath: betterChildIndex >= 0 ? [...beforePath, betterChildIndex] : null,
-      isTurningPoint: gameSummary?.turningPoint === move.mainlineIndex,
-      inTimeTrouble: timeTroubleByIndex.get(move.mainlineIndex) ?? false,
-      onlyThroughInaccuracy: move.keyMomentReasons.every((reason) => reason.mark === "?!"),
-    });
-  }
-  return items;
-}
 
 /**
  * Numbers a better line. The on-screen list passes the reader's `formatSan`; the Coach question

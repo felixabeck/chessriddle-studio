@@ -1,9 +1,13 @@
-import type { DatabaseHandle, PersonalBoardInput } from "@/bindings";
+import type { DatabaseHandle, FileWorkspaceHandle, PersonalBoardInput } from "@/bindings";
 import { warnSafely } from "@/platform/errors";
+import { reviewPacketFromGame } from "@/utils/coach/reviewPacket";
 import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
 import type { LocalEngine } from "@/utils/engines";
-import type { GameHeaders, TreeNode } from "@/utils/treeReducer";
+import { compareGameToRepertoire, resolveUserSide } from "@/utils/gameReviewRepertoire";
+import type { GameHeaders, ReportSummary, TreeNode } from "@/utils/treeReducer";
 import { boardTurnContext } from "./coachBoardContext";
+import { matchUserSide } from "./ownGamesIdentity";
+import { readRepertoireIndex } from "./repertoireIndex";
 import type { TreeStore } from "./store/tree";
 
 /**
@@ -22,7 +26,46 @@ export type PersonalBoardSend = {
     path: number[];
     engine: LocalEngine;
     referenceDb: DatabaseHandle | null;
+    /** The tab's review when the question was sent; the packet exists only while it is current. */
+    summary: ReportSummary | null;
+    /** The user's own names, for the user's side (step 1's rule). */
+    ownNames: ReadonlySet<string>;
+    /** The files workspace whose repertoire the packet compares the game with. */
+    workspace: FileWorkspaceHandle | null;
+    /** The turn is the debrief's first message (K3). */
+    debrief: boolean;
+    /** The analysis key the board part was built with; set when the part is built. */
+    analysisKey?: string;
+    /**
+     * The board part, already built by the start procedure before it asked its question (K5), so
+     * a part that cannot be built leaves the conversation as it was.
+     */
+    prepared?: PersonalBoardInput;
 };
+
+/** The review packet of the board's game (K2), or `undefined` when its review is not current. */
+function boardReviewPacket(board: PersonalBoardSend): string | undefined {
+    // The repertoire comparison needs a side to compare and falls back as the Review panel does
+    // (`resolveUserSide`); the packet itself names the user's side only when step 1's rule
+    // (`matchUserSide`) knows it, and says "not known" otherwise (K2).
+    const snapshot = readRepertoireIndex(board.workspace);
+    const repertoire = snapshot
+        ? compareGameToRepertoire(
+              board.root,
+              snapshot,
+              resolveUserSide(board.headers, board.ownNames),
+          )
+        : null;
+    return (
+        reviewPacketFromGame({
+            root: board.root,
+            headers: board.headers,
+            summary: board.summary,
+            userSide: matchUserSide(board.headers.white, board.headers.black, board.ownNames),
+            repertoire,
+        }) ?? undefined
+    );
+}
 
 /**
  * Builds the board part of a personal turn with the board turn's own assembly
@@ -45,9 +88,12 @@ export async function buildPersonalBoardInput(
         return null;
     });
     if (abandoned()) return null;
+    const reviewPacket = boardReviewPacket(board);
     return {
         tab: board.tab,
         ...context,
         ...(analysisKey ? { analysisKey } : {}),
+        ...(reviewPacket ? { reviewPacket } : {}),
+        debrief: board.debrief,
     };
 }

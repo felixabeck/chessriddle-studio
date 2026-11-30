@@ -8,6 +8,7 @@ import {
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
 import type { GameNoteOpenRequest, GameNotePendingTakeaway } from "@/state/atoms/boardPanels";
+import { type GameNoteProposalOverlay, resolveProposal } from "@/utils/coach/gameNoteProposal";
 import {
   buildGameNoteSnapshotFromTree,
   type GameNoteBoardSnapshot,
@@ -21,6 +22,7 @@ type SnapshotState =
       snapshot: GameNoteBoardSnapshot;
       initialTakeaway?: GameNotePendingTakeaway;
       initialTakeawayNotice?: InitialTakeawayNotice;
+      proposal?: GameNoteProposalOverlay;
     }
   | { status: "error"; reason: GameNoteSnapshotError };
 
@@ -41,12 +43,15 @@ export default function GameNoteModal({
   tRef.current = t;
   const takeawayReqRef = useRef(request.takeaway);
   takeawayReqRef.current = request.takeaway;
+  const proposalReqRef = useRef(request.proposal);
+  proposalReqRef.current = request.proposal;
 
   const loadSnapshot = useCallback(() => {
     const token = ++tokenRef.current;
     setSnapshotState({ status: "loading" });
     const state = store.getState();
     const takeawayReq = takeawayReqRef.current;
+    const proposalReq = proposalReqRef.current;
 
     void buildGameNoteSnapshotFromTree({
       root: state.root,
@@ -68,11 +73,18 @@ export default function GameNoteModal({
             initialTakeawayNotice = "moveUnavailable";
           }
         }
+        // A proposal is laid over the note only while the game still has the moves it was made
+        // for (K4); otherwise the dialog opens with the note as it is.
+        const proposal =
+          proposalReq && proposalReq.analysisKey === built.analysisKey
+            ? resolveProposal(proposalReq.note, built.startFen, built.mainlineMoves)
+            : undefined;
         setSnapshotState({
           status: "ready",
           snapshot: built,
           initialTakeaway,
           initialTakeawayNotice,
+          proposal,
         });
       })
       .catch((error) => {
@@ -108,6 +120,7 @@ export default function GameNoteModal({
       initialTakeawayNotice={
         snapshotState.status === "ready" ? snapshotState.initialTakeawayNotice : undefined
       }
+      proposal={snapshotState.status === "ready" ? snapshotState.proposal : undefined}
       onClose={onClose}
     />
   );

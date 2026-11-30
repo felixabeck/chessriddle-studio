@@ -4,8 +4,10 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle } from "@/bindings";
 import type { AiModelSelectionState } from "@/components/panels/coach/AiModelSelection";
+import { effectiveOwnNamesAtom, fileWorkspaceAtom } from "@/state/atoms";
 import { personalCoachNoticeAcceptedAtom, personalRunningTurnAtom } from "@/state/personalCoach";
 import { sendPersonalCoachMessage } from "@/state/personalCoachTurns";
+import type { PersonalBoardSend } from "@/state/personalCoachBoard";
 import type { TreeStore } from "@/state/store/tree";
 import { pageKindOf } from "@/utils/coach/pageKind";
 import type { LocalEngine } from "@/utils/engines";
@@ -34,9 +36,39 @@ export type PersonalCoachSend = {
     ready: boolean;
     /** A personal Coach turn is running in this window. */
     running: boolean;
-    /** Sends `text` into the current conversation; does nothing unless `ready` and idle. */
-    send: (text: string) => void;
+    /**
+     * Sends `text` into the current conversation; does nothing unless `ready` and idle. At the
+     * board, `debrief` marks the debrief's first message (K3), and `boardSend` is a board part the
+     * start procedure already built (K5).
+     */
+    send: (text: string, options?: PersonalSendOptions) => void;
 };
+
+export type PersonalSendOptions = { debrief?: boolean; boardSend?: PersonalBoardSend };
+
+/** What a question from a board panel is about: the game and the position as they are now. */
+export function personalBoardSend(
+    atoms: ReturnType<typeof useAtomStore>,
+    board: PersonalCoachBoardContext,
+    debrief: boolean,
+): PersonalBoardSend | null {
+    if (!board.engine) return null;
+    const state = board.tree.getState();
+    return {
+        tab: board.tab,
+        tree: board.tree,
+        root: state.root,
+        headers: state.headers,
+        fen: state.currentNode().fen,
+        path: [...state.position],
+        engine: board.engine,
+        referenceDb: board.referenceDb,
+        summary: state.report.summary ?? null,
+        ownNames: atoms.get(effectiveOwnNamesAtom),
+        workspace: atoms.get(fileWorkspaceAtom),
+        debrief,
+    };
+}
 
 /**
  * The one way a question reaches the personal Coach: the panel's composer and every button that
@@ -67,23 +99,15 @@ export function usePersonalCoachSend(
     const language = i18n.language;
 
     const send = useCallback(
-        (text: string) => {
+        (text: string, options?: PersonalSendOptions) => {
             if (!ready || running || text === "" || !connection || !model) return;
-            let boardSend;
+            let boardSend: PersonalBoardSend | undefined;
             if (board) {
-                if (!board.engine) return;
-                // The game and the position as they are now: the question is about them.
-                const state = board.tree.getState();
-                boardSend = {
-                    tab: board.tab,
-                    tree: board.tree,
-                    root: state.root,
-                    headers: state.headers,
-                    fen: state.currentNode().fen,
-                    path: [...state.position],
-                    engine: board.engine,
-                    referenceDb: board.referenceDb,
-                };
+                const built =
+                    options?.boardSend ??
+                    personalBoardSend(atoms, board, options?.debrief ?? false);
+                if (!built) return;
+                boardSend = built;
             }
             void sendPersonalCoachMessage(atoms, {
                 question: text,

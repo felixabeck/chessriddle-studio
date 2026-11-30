@@ -6,12 +6,26 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 vi.mock("@/platform/tauri", () => ({
   tauri: { coachAvailable: vi.fn(() => Promise.resolve(true)) },
 }));
-vi.mock("./CoachPanel", () => ({ default: () => <div data-testid="board-own-coach" /> }));
+const seen = vi.hoisted(() => ({ requests: [] as unknown[] }));
+vi.mock("./CoachPanel", async () => {
+  const { useAtomValue } = await import("jotai");
+  const { coachExplainRequestFamily } = await import("@/state/atoms");
+  const { useTabAtom } = await import("@/state/tabScope");
+  return {
+    default: () => {
+      // Records what today's panel would read: it must never see a debrief.
+      seen.requests.push(useAtomValue(useTabAtom(coachExplainRequestFamily)));
+      return <div data-testid="board-own-coach" />;
+    },
+  };
+});
 vi.mock("./BoardCoachPanel", () => ({ default: () => <div data-testid="one-coach" /> }));
 
 const { coachConnectionHandlesAtom, coachEnabledAtom } = await import("@/state/coachAvailability");
 const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
 const { default: BoardCoachPanelSwitch } = await import("./BoardCoachPanelSwitch");
+const { coachExplainRequestFamily } = await import("@/state/atoms");
+const { WorkspaceTabScope } = await import("@/state/tabScope");
 
 let container: HTMLDivElement;
 let root: Root;
@@ -37,7 +51,9 @@ test("the panel shows the board's own Coach until the personal coach is on for a
   await act(async () => {
     root.render(
       <Provider store={store}>
-        <BoardCoachPanelSwitch />
+        <WorkspaceTabScope tabId="tab-1">
+          <BoardCoachPanelSwitch />
+        </WorkspaceTabScope>
       </Provider>,
     );
   });
@@ -54,4 +70,45 @@ test("the panel shows the board's own Coach until the personal coach is on for a
   // Turned off again: the board's own Coach, with the tab's stored conversation, is back.
   await act(async () => store.set(personalCoachNoticeAcceptedAtom, []));
   expect(container.querySelector('[data-testid="board-own-coach"]')).not.toBeNull();
+});
+
+test("a debrief request left when the personal coach is turned off is dropped, never taken by today's panel", async () => {
+  const store = createStore();
+  store.sub(coachEnabledAtom, () => {});
+  await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
+  store.set(coachConnectionHandlesAtom, ["conn-1"]);
+  store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+  const debrief = {
+    id: "debrief-1",
+    kind: "debrief" as const,
+    analysisKey: "k".repeat(64),
+    documentId: 1,
+    fen: "fen",
+    clickedAt: Date.now(),
+    question: "Go through this game with me.",
+  };
+  store.set(coachExplainRequestFamily("tab-1"), debrief);
+  seen.requests.length = 0;
+  await act(async () => {
+    root.render(
+      <Provider store={store}>
+        <WorkspaceTabScope tabId="tab-1">
+          <BoardCoachPanelSwitch />
+        </WorkspaceTabScope>
+      </Provider>,
+    );
+  });
+  expect(container.querySelector('[data-testid="one-coach"]')).not.toBeNull();
+  // While the personal coach is on, the request is the one Coach's and stays for it.
+  expect(store.get(coachExplainRequestFamily("tab-1"))).toEqual(debrief);
+  await act(async () => store.set(personalCoachNoticeAcceptedAtom, []));
+  expect(container.querySelector('[data-testid="board-own-coach"]')).not.toBeNull();
+  expect(store.get(coachExplainRequestFamily("tab-1"))).toBeNull();
+  expect(seen.requests).not.toContainEqual(debrief);
+
+  // An Explain request is today's panel's, as before.
+  const explain = { ...debrief, id: "explain-1", kind: "explain" as const, analysisKey: undefined };
+  await act(async () => store.set(coachExplainRequestFamily("tab-1"), explain));
+  expect(store.get(coachExplainRequestFamily("tab-1"))).toEqual(explain);
+  expect(seen.requests).toContainEqual(explain);
 });

@@ -94,6 +94,13 @@ export interface CoachExplainRequest {
     /** Click time (`Date.now()`); requests older than `COACH_EXPLAIN_REQUEST_MAX_AGE_MS` are dropped. */
     clickedAt: number;
     question: string;
+    /**
+     * What the request asks for (step 4, K3): an explanation of a moment (the default, also for
+     * today's board Coach) or the debrief of the reviewed game, which only the one Coach takes.
+     */
+    kind?: "explain" | "debrief";
+    /** For a debrief: the analysis key of the moves the review was made for. */
+    analysisKey?: string;
 }
 
 export const coachExplainRequestFamily = tabAtomFamily((_tab: string) =>
@@ -145,6 +152,14 @@ export interface GameNotePendingTakeaway {
 export interface GameNoteOpenRequest {
     id: string;
     takeaway?: GameNoteTakeawayRequest;
+    /**
+     * A game note the Coach proposed in a debrief (step 4, K4), laid over the note that exists for
+     * the game when the dialog has loaded it; `analysisKey` names the moves it was made for.
+     */
+    proposal?: {
+        analysisKey: string;
+        note: import("@/bindings").PersonalGameNoteProposal;
+    };
 }
 
 export const gameNoteRequestFamily = tabAtomFamily((_tab: string) =>

@@ -2,16 +2,17 @@ import { useOwnerTab, useOwnerTabId, useTabAtom } from "@/state/tabScope";
 import { reviewCacheErrorCode } from "@/platform/coach";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
-import { Button, Paper, Stack, Text } from "@mantine/core";
+import { Button, Group, Paper, Stack, Text } from "@mantine/core";
 import equal from "fast-deep-equal";
 import type { TFunction } from "i18next";
 import { RotateCcw, ScanSearch } from "lucide-react";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
 import EvalChart from "@/components/common/EvalChart";
+import { AiChatIcon } from "@/components/common/iconCatalog";
 import ProgressButton from "@/components/common/ProgressButton";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -25,12 +26,13 @@ import {
   reportSettingsAtom,
   reviewFocusFamily,
 } from "@/state/atoms";
-import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { assistantAvailableAtom, personalCoachOnAtom } from "@/state/coachAvailability";
 import { matchUserSide } from "@/state/ownGamesIdentity";
 import { selectStripTab } from "@/state/stripTab";
 import type { BasicAnnotation, MomentAnnotation } from "@/utils/annotation";
 import { emptyCounts, getGameStats, getMainLine, reportRootFingerprint } from "@/utils/chess";
 import {
+  computeAnalysisKeyFromRoot,
   parseUsableStoredAnalysis,
   sha256Hex,
   type StoredAnalysisDocument,
@@ -76,6 +78,8 @@ function ReportPanel() {
   const ownerTabId = useOwnerTabId();
   const atomStore = useAtomStore();
   const assistantAvailable = useAtomValue(assistantAvailableAtom);
+  // The debrief belongs to the one Coach: offered only once the personal coach is on (D13).
+  const personalCoachOn = useAtomValue(personalCoachOnAtom);
   const ownNames = useAtomValue(effectiveOwnNamesAtom);
 
   const store = useContext(TreeStateContext)!;
@@ -455,6 +459,33 @@ function ReportPanel() {
     ],
   );
 
+  // Debrief with the Coach (step 4, K3): one request to the board's Coach panel, carrying the
+  // analysis key of the moves the review was made for, so a later change of the moves drops it.
+  const debriefSeq = useRef(0);
+  const requestDebrief = useCallback(() => {
+    const current = store.getState();
+    const seq = ++debriefSeq.current;
+    void computeAnalysisKeyFromRoot(current.root)
+      .then((analysisKey) => {
+        const now = store.getState();
+        if (seq !== debriefSeq.current || now.documentId !== current.documentId) return;
+        atomStore.set(explainRequestAtom, {
+          id: `debrief-${++nextExplainRequestSeq}`,
+          kind: "debrief",
+          analysisKey,
+          documentId: now.documentId,
+          fen: now.currentNode().fen,
+          clickedAt: Date.now(),
+          question: t("PersonalCoach.Debrief.FirstMessage"),
+        });
+        selectStripTab(atomStore, ownerTabId, "coach");
+      })
+      .catch((cause: unknown) => {
+        warnSafely(`Debrief request failed: ${String(cause)}`);
+        notifyUnlessCancelled(t("Common.Error"), t("PersonalCoach.Debrief.GameUnreadable"));
+      });
+  }, [atomStore, explainRequestAtom, ownerTabId, store, t]);
+
   const noteMoment = useCallback(
     (item: KeyMomentItem) => {
       atomStore.set(gameNoteRequestAtom, {
@@ -503,15 +534,27 @@ function ReportPanel() {
           {summaryCurrent && !inProgress ? (
             <div className={classes.headerBar}>
               <ReportProvenance summary={summary} />
-              <Button
-                variant="default"
-                size="xs"
-                leftSection={<RotateCcw size="0.875rem" />}
-                onClick={openReportingMode}
-                style={{ flexShrink: 0 }}
-              >
-                {t("Board.Analysis.Report.Regenerate")}
-              </Button>
+              <Group gap="xs" wrap="wrap" justify="flex-end" style={{ flexShrink: 0 }}>
+                {personalCoachOn && judgements.summaryCurrent && (
+                  <Button
+                    variant="default"
+                    size="xs"
+                    leftSection={<AiChatIcon size="0.875rem" />}
+                    onClick={requestDebrief}
+                    data-testid="report-debrief"
+                  >
+                    {t("Board.Analysis.Report.Debrief")}
+                  </Button>
+                )}
+                <Button
+                  variant="default"
+                  size="xs"
+                  leftSection={<RotateCcw size="0.875rem" />}
+                  onClick={openReportingMode}
+                >
+                  {t("Board.Analysis.Report.Regenerate")}
+                </Button>
+              </Group>
             </div>
           ) : (
             <Stack gap="xs">

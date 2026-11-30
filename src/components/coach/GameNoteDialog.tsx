@@ -30,6 +30,7 @@ import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { coachRouteSearch } from "@/routes/coach";
 import type { GameNotePendingTakeaway } from "@/state/atoms/boardPanels";
+import { type GameNoteProposalOverlay, mergeProposal } from "@/utils/coach/gameNoteProposal";
 import {
   GAME_NOTE_MAX_TAKEAWAYS,
   type GameNoteBoardSnapshot,
@@ -134,6 +135,11 @@ export interface GameNoteDialogProps {
   onRetrySnapshot?: () => void;
   initialTakeaway?: GameNotePendingTakeaway;
   initialTakeawayNotice?: InitialTakeawayNotice;
+  /**
+   * A note the Coach proposed in a debrief (step 4, K4), laid over the game's note once it has
+   * loaded. Nothing is stored until the player saves; closing asks before the proposal is lost.
+   */
+  proposal?: GameNoteProposalOverlay;
   onClose: () => void;
   onSaved?: (saved: GameNote) => void;
   onDeleted?: () => void;
@@ -148,6 +154,7 @@ export function GameNoteDialog({
   onRetrySnapshot,
   initialTakeaway,
   initialTakeawayNotice,
+  proposal,
   onClose,
   onSaved,
   onDeleted,
@@ -175,6 +182,7 @@ export function GameNoteDialog({
   const [initialTakeawayWarning, setInitialTakeawayWarning] = useState<TakeawayWarning | null>(
     null,
   );
+  const [proposalCut, setProposalCut] = useState(false);
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -202,6 +210,7 @@ export function GameNoteDialog({
     setValidation(null);
     setEmptyNoteHint(false);
     setInitialTakeawayWarning(null);
+    setProposalCut(false);
     setConfirmDeleteEmpty(false);
     setConfirmDiscard(false);
 
@@ -261,9 +270,36 @@ export function GameNoteDialog({
         }
       }
 
-      setConclusion(nextConclusion);
-      setPrincipleRatings(nextRatings);
-      setTakeaways(nextTakeaways);
+      let draftConclusion = nextConclusion;
+      let draftRatings = nextRatings;
+      let draftTakeaways = nextTakeaways;
+      if (proposal) {
+        const merged = mergeProposal<GameNoteTakeawayDraft, PrincipleRating>({
+          existingConclusion: nextConclusion,
+          existingTakeaways: nextTakeaways,
+          existingRatings: nextRatings,
+          proposal,
+          categories: loadedCategories,
+          focusedPrincipleIds: new Set(focused.map((entry) => entry.id)),
+          makeTakeaway: (takeaway, categoryId) => ({
+            localId: allocLocalId(),
+            movesBefore: takeaway.move?.movesBefore ?? null,
+            positionFen: takeaway.move?.positionFen ?? null,
+            moveSan: takeaway.move?.moveSan ?? null,
+            moveLabel: takeaway.move?.moveLabel ?? null,
+            categoryId,
+            text: takeaway.text,
+          }),
+        });
+        draftConclusion = merged.conclusion;
+        draftRatings = merged.ratings;
+        draftTakeaways = merged.takeaways;
+        setProposalCut(merged.cut);
+      }
+
+      setConclusion(draftConclusion);
+      setPrincipleRatings(draftRatings);
+      setTakeaways(draftTakeaways);
       setInitialTakeawayWarning(nextWarning);
       setBaseline({
         conclusion: nextConclusion,
@@ -279,7 +315,7 @@ export function GameNoteDialog({
       setLoading(false);
       setLoadError(code);
     }
-  }, [snapshot, initialTakeaway, initialTakeawayNotice]);
+  }, [snapshot, initialTakeaway, initialTakeawayNotice, proposal]);
 
   useEffect(() => {
     if (!opened || !snapshot) {
@@ -691,6 +727,17 @@ export function GameNoteDialog({
                       </Button>
                     </Group>
                   </Stack>
+                </Alert>
+              )}
+
+              {proposalCut && (
+                <Alert
+                  color="warning"
+                  variant="light"
+                  icon={<TriangleAlert size="1rem" />}
+                  data-testid="game-note-proposal-cut"
+                >
+                  <Text size="sm">{t("Coach.Notebook.GameNote.ProposalCut")}</Text>
                 </Alert>
               )}
 

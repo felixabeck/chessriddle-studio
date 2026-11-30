@@ -62,6 +62,14 @@ import {
   stopPersonalCoachTurn,
 } from "@/state/personalCoachTurns";
 import type { TreeStore } from "@/state/store/tree";
+import { GameNoteProposalCard } from "@/components/coach/GameNoteProposalCard";
+import {
+  BoardCoachRequests,
+  BoardGameNoteProposal,
+  StartQuestionModal,
+  startBlocker,
+  useStartProcedure,
+} from "./personalCoachStart";
 import { type PersonalCoachBoardContext, usePersonalCoachSend } from "./usePersonalCoachSend";
 
 export type PersonalCoachPanelProps = {
@@ -189,6 +197,12 @@ const Answer = memo(function Answer({
           onReviewReady={onReviewProposal}
         />
       )}
+      {message.gameNoteProposal &&
+        (boardStore ? (
+          <BoardGameNoteProposal proposal={message.gameNoteProposal} store={boardStore} />
+        ) : (
+          <GameNoteProposalCard proposal={message.gameNoteProposal} actions={null} />
+        ))}
     </div>
   );
 });
@@ -213,6 +227,8 @@ function formatRunningActivity(
       return activity.text
         ? t("PersonalCoach.NotingDetail", { detail: activity.text })
         : t("PersonalCoach.Noting");
+    case "gameNote":
+      return t("PersonalCoach.WritingGameNote");
   }
 }
 
@@ -298,7 +314,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const [noticeOpen, setNoticeOpen] = useState(false);
 
   const modelSelection = useAiModelSelection();
-  const { connectionsState, reloadConnections, connections, chosen } = modelSelection;
+  const { connectionsState, reloadConnections, connections, chosen, modelsState, connection } =
+    modelSelection;
 
   const { messages } = conversation;
   const shownTurn = running && !running.orphaned ? running : null;
@@ -366,11 +383,27 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     void checkPersonalCoachSetup(atoms);
   }, [atoms, connectionAccepted]);
 
+  // A request from a page (the debrief here; the pattern review and the reviews in the dock) starts
+  // through one procedure that holds the composer while it gets what the request needs (K5).
+  const blocker = startBlocker({
+    selection: modelSelection,
+    connectionAccepted,
+    board,
+    running: Boolean(running),
+  });
+  const start = useStartProcedure({ blocker, connection });
+  // Today's board Coach waits for the same lists before it takes a Review panel request.
+  const requestsSettled =
+    connectionsState.status !== "loading" &&
+    (connection === null ||
+      (modelsState.connection === connection &&
+        (modelsState.status === "ready" || modelsState.status === "failed")));
+
   const question = draft.trim();
   const missingChoice = aiSelectionHint(modelSelection, errors, t);
 
   const submit = () => {
-    if (!ready || running || question === "") return;
+    if (!ready || running || start.starting || question === "") return;
     setDraft("");
     sendMessageText(question);
   };
@@ -384,6 +417,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
           <Button
             size="sm"
             variant="filled"
+            disabled={start.starting}
             onClick={() => sendMessageText(t("PersonalCoach.Setup.FirstMessage"))}
             data-testid="personal-coach-setup-button"
           >
@@ -434,6 +468,18 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                 onReviewProposal={handleReviewProposal}
               />
             </AiTranscriptFrame>
+            {(start.starting || start.notice) && (
+              <Text
+                size="xs"
+                c={start.notice ? "danger" : "dimmed"}
+                px="sm"
+                pt={4}
+                role="status"
+                data-testid="personal-coach-start-status"
+              >
+                {start.notice ?? t("PersonalCoach.Start.Preparing")}
+              </Text>
+            )}
             <AiComposer
               draft={draft}
               onDraftChange={setDraft}
@@ -441,7 +487,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
               onStop={() => stopPersonalCoachTurn(atoms)}
               running={Boolean(running)}
               stopping={running?.stopping ?? false}
-              canSend={ready && question !== ""}
+              canSend={ready && !start.starting && question !== ""}
               placeholder={t("PersonalCoach.Ask")}
               ariaLabel={t("PersonalCoach.Ask")}
               missingChoice={missingChoice}
@@ -486,6 +532,17 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
             </div>
           </>
         )}
+        {board && (
+          <BoardCoachRequests
+            board={board}
+            settled={requestsSettled}
+            blocker={blocker}
+            send={sendMessageText}
+            setDraft={setDraft}
+            begin={start.begin}
+          />
+        )}
+        {start.question && <StartQuestionModal onAnswer={start.question} />}
         {noticeOpen && chosen.connection && (
           <PersonalCoachNoticeModal
             provider={chosen.connection.label}
