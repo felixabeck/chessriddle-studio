@@ -16940,3 +16940,94 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Feature growth ordered by Felix (2026-11-29, quotes in `docs/context/PRODUCT-DECISIONS.md`, Coach P1), measured with the procedure of d-20261127-31 after the rebase; supersedes d-20261130-17 and the total ceiling of d-20261130-16. Reversal path: tighten `limits.entry` and `limits.total` in `bundle-budgets.json` against a future smaller production measurement.
 * **Decided by:** Claude Code autonomously under full auto, build run coach-p1-position-from-picture. · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"765715f65d0686fd6ab8f353cc823b229e2cb719bbee86bba95c0363133fa829","input_sha256":"0415df5611d3bbf881acba780f19179927c5c295093ae3bae84a87b5a7a568c6","kind":"mutation-receipt","operation":"1bdd0f0140c5e57290d3387ef685c2269e2032f5f73d9866e4545f8e86ba3f71","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-18"],"target":"decisions-ledger","v":1} -->
+
+### d-20261130-19 — Coach P1 D1: one shared function for a model call outside a conversation
+
+* **Question:** Does the reading of a position from a picture get its own copy of the scoresheet read's call mechanics, or are they extracted into one shared function?
+* **Governs:** -
+* **Chosen:** Extract them now into `coach::model_call::run_model_call` (Coach check, read ticket, the window's slot from the caller's pool, the read reservation, the backend, the deadline, slot release on every exit path; plain text without pictures) with the one bounded loop `ask_until_parsed`; the scoresheet read is its first caller and keeps its own two-stage rounds, codes and tests.
+* **Rejected:** A second copy of the mechanics (plan 5a's review already refused one).
+* **Reason:** Plan Coach P1 (tasks/plans/2026-11-29-coach-p1-position-from-picture.md), D1; plans 5a (I3, I4) and 5c use the same function. Reversal path: none needed; inlining the function back into its callers would duplicate it.
+* **Decided by:** Orchestrator's reviewed plan, carried out by Claude Code under full auto, build run coach-p1-position-from-picture. · **Superseded-by:** -
+
+### d-20261130-20 — Coach P1 D2: board pictures enter only through native intake
+
+* **Question:** Does the lesson dialog read a pasted picture through the renderer's clipboard or through native code?
+* **Governs:** -
+* **Chosen:** Native intake only (`coach_paste_picture` through `arboard`, `coach_choose_picture` through a native picker and a single-use path grant); only a re-encoded JPEG data URL reaches the renderer.
+* **Rejected:** The renderer's clipboard or paste event (unproven in WebKitGTK, and it would send raw picture bytes across the boundary).
+* **Reason:** Plan Coach P1, D2 and threat model. Reversal path: a renderer paste would need a bounded byte command and its own validation; not planned.
+* **Decided by:** Orchestrator's reviewed plan, carried out by Claude Code under full auto, build run coach-p1-position-from-picture. · **Superseded-by:** -
+
+### d-20261130-21 — Coach P1 D3: no drop onto the lesson dialog
+
+* **Question:** Can a picture be dropped onto the lesson dialog?
+* **Governs:** -
+* **Chosen:** No; paste and choose only.
+* **Rejected:** A second drop target (the window's drop is one slot owned by the photo import).
+* **Reason:** Plan Coach P1, D3. Reversal path: give the window drop an owner per surface in a later step.
+* **Decided by:** Orchestrator's reviewed plan, carried out by Claude Code under full auto, build run coach-p1-position-from-picture. · **Superseded-by:** -
+
+### d-20261130-22 — Coach P1 D4: a reading fills the dialog's own position field
+
+* **Question:** Where does a position read from a picture go?
+* **Governs:** -
+* **Chosen:** Into the dialog's own position field and orientation, with Undo back to what the field held until the field changes next; Save is the confirmation.
+* **Rejected:** A second board with its own confirm step (two places to correct).
+* **Reason:** Plan Coach P1, D4, with Felix's recorded choice that old pictures become positions only on confirmation (MANDATE 3). Reversal path: show the reading in a separate preview with its own Accept.
+* **Decided by:** Orchestrator's reviewed plan, carried out by Claude Code under full auto, build run coach-p1-position-from-picture. · **Superseded-by:** -
+
+### d-20261130-23 — Coach P1 D5: "Side to move" for every lesson
+
+* **Question:** Does the side-to-move control appear only after a reading, or for every lesson?
+* **Governs:** -
+* **Chosen:** For every lesson, beside "Flip board", also while the small board is not shown; it rewrites the side to move through `swapMove` (dropping the en-passant square when the turn changes) and is disabled only while the field is no FEN at all (`SideToMoveControl`, `sideToMoveOf`).
+* **Rejected:** Only after a reading; gating it on lesson validation (it would lock itself after a change into a refused position).
+* **Reason:** Plan Coach P1, D5 and R3: a picture rarely shows the side to move and editing the FEN text for it is error-prone. Reversal path: mount the control only while a picture is present.
+* **Decided by:** Orchestrator's reviewed plan, carried out by Claude Code under full auto, build run coach-p1-position-from-picture. · **Superseded-by:** -
+
+### d-20261130-24 — Coach P1 D6: a notice of its own for pictures
+
+* **Question:** Does the lesson dialog reuse the scoresheet notice before a picture is sent?
+* **Governs:** -
+* **Chosen:** A notice of its own ("Before you send a picture") with its own stored acceptance list `pictureNoticeAcceptedAtom` (`picture-notice-accepted`, created with `getOnInit`, written with a functional update), which plan 5c reuses for document pictures.
+* **Rejected:** The scoresheet notice (it speaks of scoresheet photos and player names).
+* **Reason:** Plan Coach P1, D6. Reversal path: merge the two acceptance lists into one picture notice.
+* **Decided by:** Orchestrator's reviewed plan, carried out by Claude Code under full auto, build run coach-p1-position-from-picture. · **Superseded-by:** -
+
+### d-20261130-25 — Coach P1 D7: no piece editor
+
+* **Question:** How does the player correct a misread piece?
+* **Governs:** -
+* **Chosen:** In the position field (FEN text); "Side to move" and "Flip board" cover the side and orientation. No piece editor in this step.
+* **Rejected:** A small piece editor now.
+* **Reason:** Plan Coach P1, D7; told to Felix as a limit. Reversal path: add a small editor as a follow-up if readings are often wrong by a piece.
+* **Decided by:** Orchestrator's reviewed plan, carried out by Claude Code under full auto, build run coach-p1-position-from-picture. · **Superseded-by:** -
+
+### d-20261130-26 — Coach P1 D8: the model's position is checked natively with the import policy
+
+* **Question:** How is the model's FEN checked before it reaches the dialog?
+* **Governs:** -
+* **Chosen:** With the existing database import policy `database_setup_to_chess` (now re-exported from `db`), only to drive the repair rounds: refused replies get a retry text, three refusals are `positionUnreadable`; the answer is the canonical six-field FEN within 128 characters, and the renderer's lesson validation stays the authority for saving (d-20261129-10).
+* **Rejected:** A new native policy (the castling-mode mismatch d-20261129-10 warns of); no native check (an illegal reply would reach the dialog without a repair round).
+* **Reason:** Plan Coach P1, D8 and R10. Reversal path: drop the native check and let the dialog's validation show the refusal.
+* **Decided by:** Orchestrator's reviewed plan, carried out by Claude Code under full auto, build run coach-p1-position-from-picture. · **Superseded-by:** -
+
+### d-20261130-27 — Coach P1 D9: two thin intake commands
+
+* **Question:** Do the board-picture intakes get a "kind" argument on the scoresheet commands or commands of their own?
+* **Governs:** -
+* **Chosen:** Two thin commands (`coach_paste_picture`, `coach_choose_picture`) beside the scoresheet ones; one decoder, one encoder (the long edge a parameter, `MAX_PICTURE_LONG_EDGE` 1,024 px) and one clipboard read stay shared.
+* **Rejected:** A "kind" argument (the scoresheet picker takes several files and PDFs and answers a batch, and `verify:app` calls the scoresheet paste without arguments).
+* **Reason:** Plan Coach P1, D9 and R8. Reversal path: fold them into the scoresheet commands with an optional argument.
+* **Decided by:** Orchestrator's reviewed plan, carried out by Claude Code under full auto, build run coach-p1-position-from-picture. · **Superseded-by:** -
+
+### d-20261130-28 — Coach P1 D10: the picture part is a component of its own
+
+* **Question:** Where do the picture, the running read, the key listener and the model selection live, given that the lesson dialog stays mounted while closed?
+* **Governs:** -
+* **Chosen:** In `LessonPicture`, mounted only while the dialog is open, the kind is Lesson and the Coach is on; its unmount ends a running read and drops the picture, the reading and the Undo position.
+* **Rejected:** State in the dialog itself (it would outlive a close or a kind switch).
+* **Reason:** Plan Coach P1, D10 and R6. Reversal path: none needed.
+* **Decided by:** Orchestrator's reviewed plan, carried out by Claude Code under full auto, build run coach-p1-position-from-picture. · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":89,"effect_sha256":"a6dadc35b1cbff4873c601e2c997eda905684e1fb0016fddaebc379725bff7dc","input_sha256":"3627c79b7f92f3ac0037ea617aeaf23ee2749e575cf4b91691e729dcd255fa93","kind":"mutation-receipt","operation":"40ff99db798710b12d07d4ef1e14cf7a9513df54b768ff897fb1c0ea759b2f45","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-19","d-20261130-20","d-20261130-21","d-20261130-22","d-20261130-23","d-20261130-24","d-20261130-25","d-20261130-26","d-20261130-27","d-20261130-28"],"target":"decisions-ledger","v":1} -->
