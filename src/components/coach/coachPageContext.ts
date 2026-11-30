@@ -1,13 +1,12 @@
 import type { NotebookError } from "@/bindings";
 import type { CoachNotebookKind, CoachSection, CoachTrainingView } from "@/routes/coach";
 import { defusedPageContextByteLength, MAX_PAGE_CONTEXT_BYTES } from "@/state/pageContext";
-import { formatDigestWindow, insightsWindowLabel } from "@/utils/coach/gamesDigest";
-import type {
-    CoachInsightsResult,
-    InsightsFilters,
-    InsightsSideFilter,
-} from "@/utils/coach/insights";
-import type { ReviewTimeClass } from "@/utils/timeControl";
+import {
+    formatDigestWindow,
+    formatInsightsFiltersLine,
+    insightsWindowLabel,
+} from "@/utils/coach/gamesDigest";
+import type { CoachInsightsResult, InsightsFilters } from "@/utils/coach/insights";
 import type { NotebookStoreFatalState } from "./coachPageState";
 
 /** Maximum number of visible notebook entries or game notes included in page context (C3b). */
@@ -54,32 +53,6 @@ export type CoachPageContextInput = {
     notebook: NotebookPageContextInput;
     training: TrainingPageContextInput;
 };
-
-const TIME_CLASS_DISPLAY_ORDER: readonly { value: ReviewTimeClass; label: string }[] = [
-    { value: "classical", label: "Classical" },
-    { value: "rapid", label: "Rapid" },
-    { value: "blitz", label: "Blitz" },
-    { value: "bullet", label: "Bullet" },
-];
-
-function formatTimeClassesLabel(timeClasses: readonly ReviewTimeClass[]): string {
-    if (timeClasses.length === 0) return "All";
-    const labels = TIME_CLASS_DISPLAY_ORDER.filter((entry) =>
-        timeClasses.includes(entry.value),
-    ).map((entry) => entry.label);
-    return labels.length > 0 ? labels.join(", ") : "All";
-}
-
-function formatSideLabel(side: InsightsSideFilter): string {
-    switch (side) {
-        case "all":
-            return "All";
-        case "white":
-            return "White";
-        case "black":
-            return "Black";
-    }
-}
 
 function formatNotebookTabLabel(kind: CoachNotebookKind): string {
     switch (kind) {
@@ -137,13 +110,8 @@ function formatWeekOffsetNote(weekOffset: number): string {
  */
 export function formatMyGamesPageContext(input: MyGamesPageContextInput): string {
     const windowLabel = insightsWindowLabel(input.filters.window);
-    const timeClassesLabel = formatTimeClassesLabel(input.filters.timeClasses);
-    const sideLabel = formatSideLabel(input.filters.side);
 
-    const lines = [
-        "Section: My games",
-        `Filters: Window: ${windowLabel} | Time control: ${timeClassesLabel} | Color: ${sideLabel}`,
-    ];
+    const lines = ["Section: My games", `Filters: ${formatInsightsFiltersLine(input.filters)}`];
 
     if (input.error !== null) {
         lines.push("Insights: could not be loaded.");

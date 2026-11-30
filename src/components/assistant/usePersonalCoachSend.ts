@@ -2,7 +2,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { useAtomValue, useStore as useAtomStore } from "jotai";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import type { DatabaseHandle } from "@/bindings";
+import type { DatabaseHandle, PersonalTurnWork } from "@/bindings";
 import type { AiModelSelectionState } from "@/components/panels/coach/AiModelSelection";
 import { effectiveOwnNamesAtom, fileWorkspaceAtom } from "@/state/atoms";
 import { personalCoachNoticeAcceptedAtom, personalRunningTurnAtom } from "@/state/personalCoach";
@@ -44,7 +44,14 @@ export type PersonalCoachSend = {
     send: (text: string, options?: PersonalSendOptions) => void;
 };
 
-export type PersonalSendOptions = { debrief?: boolean; boardSend?: PersonalBoardSend };
+export type PersonalSendOptions = {
+    debrief?: boolean;
+    boardSend?: PersonalBoardSend;
+    /** The piece of work the first message begins away from the board (K5). */
+    work?: PersonalTurnWork;
+    /** A pattern review's games packet, read before its start question. */
+    gamesPacket?: string;
+};
 
 /** What a question from a board panel is about: the game and the position as they are now. */
 export function personalBoardSend(
@@ -117,6 +124,8 @@ export function usePersonalCoachSend(
                 language,
                 page: pageKindOf(pathname),
                 ...(boardSend ? { board: boardSend } : {}),
+                ...(options?.work ? { work: options.work } : {}),
+                ...(options?.gamesPacket !== undefined ? { gamesPacket: options.gamesPacket } : {}),
             });
             board?.onSent?.();
         },

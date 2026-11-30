@@ -125,7 +125,7 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
     }
 
     // The conversation begins in the dock on the Coach page.
-    await page.getByRole("button", { name: "Ask the Coach" }).click();
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
     const dock = page.getByTestId("assistant-panel");
     await expect(dock).toHaveAttribute("data-mode", "coach");
     const dockComposer = dock.getByRole("textbox", {

@@ -4,12 +4,16 @@ import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import type { ReviewPlatform } from "@/bindings";
 import {
     buildGamesDigestFromWindows,
+    buildGamesPacket,
     type DigestGameItem,
     formatDigestGameLine,
     formatDigestWindow,
     latestRatings,
     loadGamesDigest,
+    loadGamesPacket,
     MAX_GAMES_DIGEST_BYTES,
+    MAX_GAMES_PACKET_BYTES,
+    MAX_PACKET_GAMES,
     platformLabel,
     ratingGroupLabel,
 } from "./gamesDigest";
@@ -505,5 +509,120 @@ describe("gamesDigest ratings (step 3c)", () => {
         expect(text).toContain(
             "- 2026.11.20 | White (1850) vs Opponent (2010) | 1-0 | blitz, Lichess |",
         );
+    });
+});
+
+describe("the games packet of a pattern review (step 4, K5)", () => {
+    const filters = {
+        window: "last100" as const,
+        timeClasses: ["blitz" as const],
+        side: "white" as const,
+    };
+    const now = new Date(2026, 10, 29);
+
+    test("names the filters, gives the section's numbers, then one detailed line per game, newest first", () => {
+        const items = Array.from({ length: 6 }, (_, i) =>
+            makeItem(
+                makeSummary({
+                    dateKey: `202611${String(20 - i).padStart(2, "0")}`,
+                    date: `2026.11.${String(20 - i).padStart(2, "0")}`,
+                    timeClass: "blitz",
+                }),
+            ),
+        );
+        const packet = buildGamesPacket(filters, items, false, now);
+        const lines = packet.split("\n");
+        expect(lines[0]).toBe(
+            "Filters: Window: Last 100 games | Time control: Blitz | Color: White",
+        );
+        // The section's numbers for that window, as the digest writes them.
+        const numbers = formatDigestWindow(
+            "Last 100 games",
+            computeCoachInsights({
+                summaries: items.map((item) => item.summary),
+                filters,
+                cut: false,
+                now,
+            }),
+        );
+        expect(packet).toContain(numbers);
+        expect(packet).toContain("Reviewed games, newest first (6 of 6):");
+        const first = lines.find((line) => line.startsWith("- 2026.11.20"))!;
+        expect(first).toContain(formatDigestGameLine(items[0].summary, items[0].facts));
+        expect(first).toContain("phases opening 88%, middlegame 80%, endgame 78%");
+        expect(first).toContain("mistakes by kind: losesMaterial 1, decisive 1");
+        expect(first).toContain("by phase: middlegame 1, endgame 1");
+        expect(first).toContain("4 moves, 1 mistakes in time trouble");
+        expect(packet.indexOf("2026.11.20")).toBeLessThan(packet.indexOf("2026.11.15"));
+        expect(packet).not.toContain("left out");
+    });
+
+    test("fewer than five games still gives their lines, and the numbers say there are too few", () => {
+        const items = [makeItem(makeSummary({ clockedMoves: 0, timeClass: "blitz" }))];
+        const packet = buildGamesPacket(filters, items, false, now);
+        expect(packet).toContain("Reviewed games, newest first (1 of 1):");
+        expect(packet).toContain("no clock");
+        expect(packet).toContain(
+            formatDigestWindow(
+                "Last 100 games",
+                computeCoachInsights({ summaries: [items[0].summary], filters, cut: false, now }),
+            ),
+        );
+    });
+
+    test("lists only the window's games, not the previous window's the query also returns", () => {
+        const last30 = { window: "last30" as const, timeClasses: [], side: "all" as const };
+        const items = Array.from({ length: 42 }, () => makeItem(makeSummary()));
+        const packet = buildGamesPacket(last30, items, false, now);
+        expect(packet).toContain("Reviewed games, newest first (30 of 30):");
+        expect(packet.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(30);
+        // Filtered out by the section's filters: not listed either.
+        const blackOnly = { ...last30, side: "black" as const };
+        expect(buildGamesPacket(blackOnly, items, false, now)).toContain("(0 of 0)");
+    });
+
+    test("lists at most 100 games within 16 KiB and says how many were left out", () => {
+        const yearFilters = {
+            window: "last12Months" as const,
+            timeClasses: [],
+            side: "all" as const,
+        };
+        const items = Array.from({ length: 130 }, () => makeItem(makeSummary()));
+        const packet = buildGamesPacket(yearFilters, items, false, now);
+        expect(new TextEncoder().encode(packet).length).toBeLessThanOrEqual(MAX_GAMES_PACKET_BYTES);
+        const listed = packet.split("\n").filter((line) => line.startsWith("- ")).length;
+        expect(listed).toBeLessThanOrEqual(MAX_PACKET_GAMES);
+        expect(packet).toContain(`${130 - listed} more games were left out to keep this short.`);
+        const small = buildGamesPacket(yearFilters, items.slice(0, 10), false, now, 1500);
+        expect(new TextEncoder().encode(small).length).toBeLessThanOrEqual(1500);
+        expect(small).toMatch(/\d+ more games were left out/);
+    });
+
+    test("loadGamesPacket reads the window and filters, and answers null when the read is cancelled or fails", async () => {
+        mocks.reviewCacheQueryReviewedWindow.mockResolvedValueOnce({
+            rows: [
+                {
+                    sourceId: "database:mine.db3",
+                    contentId: "a".repeat(64),
+                    rowNumberHint: 1,
+                    document: JSON.stringify(makeSummary({ timeClass: "blitz" })),
+                },
+            ],
+            cut: false,
+        });
+        const loaded = await loadGamesPacket(filters, now);
+        expect(loaded).toContain("(1 of 1)");
+        const query = mocks.reviewCacheQueryReviewedWindow.mock.calls[0][0];
+        expect(query.mode).toMatchObject({ kind: "count", count: 100 });
+        expect(query.timeClasses).toEqual(["blitz"]);
+
+        mocks.reviewCacheQueryReviewedWindow.mockRejectedValueOnce(
+            new ReviewCacheCommandError("cancelled"),
+        );
+        expect(await loadGamesPacket(filters, now)).toBeNull();
+        mocks.reviewCacheQueryReviewedWindow.mockRejectedValueOnce(
+            new ReviewCacheCommandError("storage"),
+        );
+        expect(await loadGamesPacket(filters, now)).toBeNull();
     });
 });

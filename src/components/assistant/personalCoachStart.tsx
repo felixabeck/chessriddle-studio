@@ -1,5 +1,5 @@
 import { Button, Stack, Text } from "@mantine/core";
-import { useAtomValue, useStore as useAtomStore } from "jotai";
+import { type PrimitiveAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -12,10 +12,13 @@ import {
   gameNoteRequestFamily,
 } from "@/state/atoms";
 import {
+  PERSONAL_START_REQUEST_MAX_AGE_MS,
   personalConversationAtom,
   type PersonalGameNoteProposalMessage,
   personalRunningTurnAtom,
+  personalStartRequestAtom,
 } from "@/state/personalCoach";
+import { loadGamesPacket } from "@/utils/coach/gamesDigest";
 import type { TreeStore } from "@/state/store/tree";
 import { useTabAtom } from "@/state/tabScope";
 import { proposalMoveIndex } from "@/utils/coach/gameNoteProposal";
@@ -85,6 +88,9 @@ export function startBlockerText(t: ReturnType<typeof useTranslation>["t"], bloc
 
 export type StartAnswer = "new" | "continue" | "notNow";
 
+/** What a start's line says: what blocks it (cleared once nothing blocks) or a failed preparation. */
+type NoticeKind = "blocker" | "failure";
+
 /** One piece of work that begins with a fixed first message (debrief, pattern review, review). */
 export type StartWork = {
   /** Whether the work is still the request's: checked after every wait and the question. */
@@ -113,8 +119,22 @@ export function useStartProcedure({
   const { t } = useTranslation();
   const atoms = useAtomStore();
   const [starting, setStarting] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  // A line that names what blocks a start clears once nothing blocks any more; a line about a
+  // failed preparation stays until the next start.
+  const [notice, setNoticeState] = useState<{ text: string; kind: NoticeKind } | null>(null);
+  const setNotice = useCallback(
+    (text: string | null, kind: NoticeKind = "failure") =>
+      setNoticeState(text === null ? null : { text, kind }),
+    [],
+  );
+  useEffect(() => {
+    if (blocker === null) {
+      setNoticeState((current) => (current?.kind === "blocker" ? null : current));
+    }
+  }, [blocker]);
   const [question, setQuestion] = useState<((answer: StartAnswer) => void) | null>(null);
+  // A newer request answers an open question of an older one with "not now".
+  const pendingAnswer = useRef<((answer: StartAnswer) => void) | null>(null);
   const mounted = useRef(true);
   const sequence = useRef(0);
   const connectionRef = useRef(connection);
@@ -126,11 +146,13 @@ export function useStartProcedure({
     return () => {
       mounted.current = false;
       sequence.current += 1;
+      pendingAnswer.current?.("notNow");
     };
   }, []);
 
   const begin = useCallback(
     async (work: StartWork) => {
+      pendingAnswer.current?.("notNow");
       const seq = ++sequence.current;
       const startConnection = connectionRef.current;
       const valid = () =>
@@ -141,7 +163,7 @@ export function useStartProcedure({
       setNotice(null);
       const blocked = blockerRef.current;
       if (blocked) {
-        setNotice(startBlockerText(t, blocked));
+        setNotice(startBlockerText(t, blocked), "blocker");
         return;
       }
       setStarting(true);
@@ -166,12 +188,16 @@ export function useStartProcedure({
       }
       let answer: StartAnswer = "continue";
       if (atoms.get(personalConversationAtom).messages.length > 0) {
-        answer = await new Promise<StartAnswer>((resolve) =>
-          setQuestion(() => (chosen: StartAnswer) => {
+        answer = await new Promise<StartAnswer>((resolve) => {
+          const answerOnce = (chosen: StartAnswer) => {
+            if (pendingAnswer.current !== answerOnce) return;
+            pendingAnswer.current = null;
             setQuestion(null);
             resolve(chosen);
-          }),
-        );
+          };
+          pendingAnswer.current = answerOnce;
+          setQuestion(() => answerOnce);
+        });
       }
       // The token again: the game, the connection or a newer request may have changed while
       // the question was open; then nothing is cleared and nothing is sent.
@@ -183,17 +209,17 @@ export function useStartProcedure({
         blockerRef.current ?? (atoms.get(personalRunningTurnAtom) ? "running" : null);
       if (stillBlocked) {
         release();
-        setNotice(startBlockerText(t, stillBlocked));
+        setNotice(startBlockerText(t, stillBlocked), "blocker");
         return;
       }
       if (answer === "new") startNewPersonalConversation(atoms);
       release();
       work.send();
     },
-    [atoms, t],
+    [atoms, setNotice, t],
   );
 
-  return { starting, notice, setNotice, question, begin };
+  return { starting, notice: notice?.text ?? null, question, begin };
 }
 
 /** The question with three answers before a piece of work replaces or joins a conversation. */
@@ -230,6 +256,57 @@ export function StartQuestionModal({ onAnswer }: { onAnswer: (answer: StartAnswe
 }
 
 /**
+ * Takes a request once the body's lists have settled (step 4, K3 and K5): a request older than
+ * `maxAgeMs`, or one `isStale` rejects, is dropped; while the lists are not settled it waits at
+ * most until its lifetime ends. Each request is taken at most once, and only while it is still
+ * the current one. `staleKey` names what `isStale` reads, so a change checks the request again.
+ */
+function useTakeRequest<R extends { id: string; clickedAt: number }>({
+  requestAtom,
+  settled,
+  maxAgeMs,
+  isStale,
+  staleKey,
+  take,
+}: {
+  requestAtom: PrimitiveAtom<R | null>;
+  settled: boolean;
+  maxAgeMs: number;
+  isStale: (request: R) => boolean;
+  staleKey: string;
+  take: (request: R) => void;
+}) {
+  const atoms = useAtomStore();
+  const request = useAtomValue(requestAtom);
+  const isStaleRef = useRef(isStale);
+  isStaleRef.current = isStale;
+  const takeRef = useRef(take);
+  takeRef.current = take;
+
+  useEffect(() => {
+    if (!request) return undefined;
+    const clearIfCurrent = () => {
+      if (atoms.get(requestAtom)?.id === request.id) {
+        atoms.set(requestAtom, null);
+        return true;
+      }
+      return false;
+    };
+    const ageMs = Date.now() - request.clickedAt;
+    if (ageMs > maxAgeMs || isStaleRef.current(request)) {
+      clearIfCurrent();
+      return undefined;
+    }
+    if (!settled) {
+      const timer = setTimeout(clearIfCurrent, Math.max(0, maxAgeMs - ageMs) + 1);
+      return () => clearTimeout(timer);
+    }
+    if (clearIfCurrent()) takeRef.current(request);
+    return undefined;
+  }, [atoms, maxAgeMs, request, requestAtom, settled, staleKey]);
+}
+
+/**
  * Consumes the Review panel's request for the board's Coach panel (step 4, K3) once the lists
  * have settled, with today's rules for a changed document, a changed position and the lifetime.
  * Explain is an ordinary question with the board part, or the draft when it cannot be sent now;
@@ -253,90 +330,56 @@ export function BoardCoachRequests({
 }) {
   const { t } = useTranslation();
   const atoms = useAtomStore();
-  const requestAtom = useTabAtom(coachExplainRequestFamily);
-  const request = useAtomValue(requestAtom);
   const documentId = useStore(board.tree, (state) => state.documentId);
   const currentFen = useStore(board.tree, (state) => state.currentNode().fen);
 
-  useEffect(() => {
-    if (!request) return undefined;
-    const clearIfCurrent = () => {
-      if (atoms.get(requestAtom)?.id === request.id) {
-        atoms.set(requestAtom, null);
-        return true;
-      }
-      return false;
-    };
-    const ageMs = Date.now() - request.clickedAt;
-    if (
-      request.documentId !== documentId ||
-      request.fen !== currentFen ||
-      ageMs > COACH_EXPLAIN_REQUEST_MAX_AGE_MS
-    ) {
-      clearIfCurrent();
-      return undefined;
-    }
-    if (!settled) {
-      const timer = setTimeout(
-        clearIfCurrent,
-        Math.max(0, COACH_EXPLAIN_REQUEST_MAX_AGE_MS - ageMs) + 1,
-      );
-      return () => clearTimeout(timer);
-    }
-    if (!clearIfCurrent()) return undefined;
-    const text = request.question.trim();
-    if (text === "") return undefined;
-    if (request.kind !== "debrief") {
-      if (blocker) setDraft(text);
-      else send(text);
-      return undefined;
-    }
-    const tree = board.tree;
-    const requestKey = request.analysisKey;
-    const requestDocument = request.documentId;
-    // The board part is built before the question, so a part that cannot be built leaves the
-    // conversation as it was; the moves it was built from must still be the tab's at the end.
-    let prepared: PersonalBoardSend | null = null;
-    void begin({
-      stillValid: () =>
-        tree.getState().documentId === requestDocument &&
-        (prepared === null ||
-          (tree.getState().root === prepared.root && !personalBoardAbandoned(atoms, prepared))),
-      prepare: async () => {
-        const boardSend = personalBoardSend(atoms, board, true);
-        if (!boardSend) return "dropped";
-        const { buildPersonalBoardInput } = await import("@/state/personalCoachBoard");
-        const input = await buildPersonalBoardInput(boardSend, () =>
-          personalBoardAbandoned(atoms, boardSend),
-        );
-        if (input === null) return "dropped";
-        if (!input.analysisKey) return "failed";
-        if (input.analysisKey !== requestKey) return "dropped";
-        boardSend.prepared = input;
-        boardSend.analysisKey = input.analysisKey;
-        prepared = boardSend;
-        return "ready";
-      },
-      failedNotice: t("PersonalCoach.Debrief.GameUnreadable"),
-      send: () => {
-        if (prepared) send(text, { debrief: true, boardSend: prepared });
-      },
-    });
-    return undefined;
-  }, [
-    atoms,
-    begin,
-    blocker,
-    board,
-    currentFen,
-    documentId,
-    request,
-    requestAtom,
-    send,
-    setDraft,
+  useTakeRequest({
+    requestAtom: useTabAtom(coachExplainRequestFamily),
     settled,
-    t,
-  ]);
+    maxAgeMs: COACH_EXPLAIN_REQUEST_MAX_AGE_MS,
+    isStale: (request) => request.documentId !== documentId || request.fen !== currentFen,
+    staleKey: `${documentId}:${currentFen}`,
+    take: (request) => {
+      const text = request.question.trim();
+      if (text === "") return;
+      if (request.kind !== "debrief") {
+        if (blocker) setDraft(text);
+        else send(text);
+        return;
+      }
+      const tree = board.tree;
+      const requestKey = request.analysisKey;
+      const requestDocument = request.documentId;
+      // The board part is built before the question, so a part that cannot be built leaves the
+      // conversation as it was; the moves it was built from must still be the tab's at the end.
+      let prepared: PersonalBoardSend | null = null;
+      void begin({
+        stillValid: () =>
+          tree.getState().documentId === requestDocument &&
+          (prepared === null ||
+            (tree.getState().root === prepared.root && !personalBoardAbandoned(atoms, prepared))),
+        prepare: async () => {
+          const boardSend = personalBoardSend(atoms, board, true);
+          if (!boardSend) return "dropped";
+          const { buildPersonalBoardInput } = await import("@/state/personalCoachBoard");
+          const input = await buildPersonalBoardInput(boardSend, () =>
+            personalBoardAbandoned(atoms, boardSend),
+          );
+          if (input === null) return "dropped";
+          if (!input.analysisKey) return "failed";
+          if (input.analysisKey !== requestKey) return "dropped";
+          boardSend.prepared = input;
+          boardSend.analysisKey = input.analysisKey;
+          prepared = boardSend;
+          return "ready";
+        },
+        failedNotice: t("PersonalCoach.Debrief.GameUnreadable"),
+        send: () => {
+          if (prepared) send(text, { debrief: true, boardSend: prepared });
+        },
+      });
+    },
+  });
 
   return null;
 }
@@ -394,4 +437,60 @@ export function BoardGameNoteProposal({
   }, [atoms, currentKey, proposal, requestAtom, root, store]);
 
   return <GameNoteProposalCard proposal={proposal} actions={actions} />;
+}
+
+/**
+ * Consumes the Coach page's start request in the dock (step 4, K5) once the lists have settled:
+ * a pattern review reads its games packet first and does not start, with its line, when the
+ * games cannot be read or their read was cancelled while the request is still current; talking a
+ * review through needs nothing first. Both start through the start procedure, whose token drops a
+ * result silently when the body was left, the connection changed or a newer request came. A
+ * request older than its lifetime is dropped.
+ */
+export function CoachPageStartRequests({
+  settled,
+  send,
+  begin,
+}: {
+  settled: boolean;
+  send: (text: string, options?: PersonalSendOptions) => void;
+  begin: (work: StartWork) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+
+  useTakeRequest({
+    requestAtom: personalStartRequestAtom,
+    settled,
+    maxAgeMs: PERSONAL_START_REQUEST_MAX_AGE_MS,
+    isStale: () => false,
+    staleKey: "",
+    take: (request) => {
+      if (request.kind === "reviewTalk") {
+        // Nothing to read first and nothing that can go stale beyond the procedure's own token.
+        void begin({
+          stillValid: () => true,
+          prepare: async () => "ready",
+          failedNotice: "",
+          send: () => send(request.question, { work: "reviewTalk" }),
+        });
+        return;
+      }
+      let packet: string | null = null;
+      void begin({
+        stillValid: () => true,
+        prepare: async () => {
+          packet = await loadGamesPacket(request.filters);
+          return packet === null ? "failed" : "ready";
+        },
+        failedNotice: t("PersonalCoach.PatternReview.GamesUnreadable"),
+        send: () => {
+          if (packet !== null) {
+            send(request.question, { work: "patternReview", gamesPacket: packet });
+          }
+        },
+      });
+    },
+  });
+
+  return null;
 }

@@ -235,6 +235,16 @@ function atBoard(
   );
 }
 
+async function rerenderBoard(ui: ReactElement, store: ReturnType<typeof createStore>) {
+  await act(async () => {
+    root!.render(
+      <Provider store={store}>
+        <MantineProvider>{ui}</MantineProvider>
+      </Provider>,
+    );
+  });
+}
+
 function debriefRequest(tree: ReturnType<typeof createTreeStore>, over: object = {}) {
   const state = tree.getState();
   return {
@@ -392,6 +402,24 @@ describe("the debrief and Explain at the board (step 4, K3 and K5)", () => {
     );
     expect(mocks.personalTurn).not.toHaveBeenCalled();
     expect(store.get(personalDraftAtom)).toBe("");
+  });
+
+  test("a debrief waits while the engine list loads and starts once an engine is there", async () => {
+    const store = await readyStore();
+    const { tab, tree } = boardTab();
+    store.set(coachExplainRequestFamily(tab), debriefRequest(tree));
+    const el = await mount(
+      atBoard(tree, { tab, tree, engine: undefined, referenceDb: null }),
+      store,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(el.querySelector('[data-testid="personal-coach-start-status"]')).toBeNull();
+    expect(store.get(coachExplainRequestFamily(tab))).not.toBeNull();
+    await rerenderBoard(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    expect((mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput).board?.debrief).toBe(true);
   });
 
   test("a debrief that cannot start says what is missing and becomes no draft", async () => {

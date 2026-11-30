@@ -28,7 +28,9 @@ use super::{
     lines::TurnPosition,
     model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor},
     notebook::{NotebookStore, PersonalReadItem},
-    personal_briefing::{self, MAX_GAMES_DIGEST_BYTES, STORE_UNREADABLE_LINE},
+    personal_briefing::{
+        self, MAX_GAMES_DIGEST_BYTES, MAX_GAMES_PACKET_BYTES, STORE_UNREADABLE_LINE,
+    },
     personal_tools::{self, PersonalTools},
     prompt,
     stats::Statistics,
@@ -118,13 +120,27 @@ impl PersonalPageKind {
     }
 }
 
-/// The renderer-built games digest sent with a personal turn (C3 part 8).
+/// The renderer-built games digest sent with a personal turn (C3 part 8), or, for a pattern
+/// review, the games packet in its place (step 4, K5): the digest's second level of detail for
+/// the window and filters of "My games".
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum PersonalGamesDigest {
     Text { text: String },
     None,
     Unavailable,
+    Packet { text: String },
+}
+
+/// A piece of work a turn away from the board begins with its fixed first message (step 4, K5).
+/// The debrief is the board part's own flag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum PersonalTurnWork {
+    /// What repeats across the games of the packet that replaces the digest.
+    PatternReview,
+    /// Talking one of the player's newest reviews through.
+    ReviewTalk,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Type)]
@@ -176,6 +192,10 @@ pub(crate) struct PersonalTurnInput {
     /// panel (step 4, K1). Its presence makes the turn's ticket the tab's analysis reservation.
     #[specta(optional)]
     pub board: Option<PersonalBoardInput>,
+    /// The piece of work this turn's first message begins (step 4, K5). A pattern review carries
+    /// the games packet in place of the digest, and only a pattern review does.
+    #[specta(optional)]
+    pub work: Option<PersonalTurnWork>,
 }
 
 /// The board part of a personal turn (step 4, K1): the position, the game, the repertoire, the
@@ -377,6 +397,8 @@ pub(crate) struct PersonalTurnRequest {
     pub page_text: Option<String>,
     /// What the board shows, for a turn with a board part.
     pub board: Option<PersonalBoardRequest>,
+    /// The piece of work the turn begins, if any (K5).
+    pub work: Option<PersonalTurnWork>,
 }
 
 /// The board part's text inputs, bounded and with the position resolved (K1).
@@ -431,13 +453,28 @@ fn validate_language(language: &str) -> Result<String, CoachError> {
     Ok(language.trim().to_owned())
 }
 
-fn validate_digest(digest: PersonalGamesDigest) -> Result<PersonalGamesDigest, CoachError> {
+fn validate_digest(
+    digest: PersonalGamesDigest,
+    work: Option<PersonalTurnWork>,
+) -> Result<PersonalGamesDigest, CoachError> {
+    let pattern_review = work == Some(PersonalTurnWork::PatternReview);
     match digest {
+        // The digest belongs to every turn except a pattern review, which carries its packet.
         PersonalGamesDigest::Text { text } => {
-            if text.len() > MAX_GAMES_DIGEST_BYTES {
+            if pattern_review || text.len() > MAX_GAMES_DIGEST_BYTES {
                 return Err(CoachError::InvalidInput);
             }
             Ok(PersonalGamesDigest::Text { text })
+        }
+        // A pattern review is about the games of its packet; without one it has nothing to read.
+        PersonalGamesDigest::Packet { text } => {
+            if !pattern_review || text.trim().is_empty() || text.len() > MAX_GAMES_PACKET_BYTES {
+                return Err(CoachError::InvalidInput);
+            }
+            Ok(PersonalGamesDigest::Packet { text })
+        }
+        PersonalGamesDigest::None | PersonalGamesDigest::Unavailable if pattern_review => {
+            Err(CoachError::InvalidInput)
         }
         PersonalGamesDigest::None => Ok(PersonalGamesDigest::None),
         PersonalGamesDigest::Unavailable => Ok(PersonalGamesDigest::Unavailable),
@@ -509,7 +546,7 @@ impl PersonalTurnInput {
         let question =
             validate_question_and_model(&self.question, &self.model, self.effort.as_deref())?;
         let language = validate_language(&self.language)?;
-        let digest = validate_digest(self.digest)?;
+        let digest = validate_digest(self.digest, self.work)?;
         let page_text = validate_page_text(self.page_text)?;
         let (board, board_claim) = match self.board.map(validate_board).transpose()? {
             Some((board, claim)) => (Some(board), Some(claim)),
@@ -529,6 +566,7 @@ impl PersonalTurnInput {
                 page: self.page,
                 page_text,
                 board,
+                work: self.work,
             },
             board_claim,
         })
@@ -872,7 +910,16 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     if debrief {
         tool_list.push(game_note_proposal::tool_spec());
     }
-    let system = prompt::personal_system_prompt(board.is_some(), debrief);
+    let work = if debrief {
+        Some(prompt::PersonalWork::Debrief)
+    } else {
+        match request.work {
+            Some(PersonalTurnWork::PatternReview) => Some(prompt::PersonalWork::PatternReview),
+            Some(PersonalTurnWork::ReviewTalk) => Some(prompt::PersonalWork::ReviewTalk),
+            None => None,
+        }
+    };
+    let system = prompt::personal_system_prompt(board.is_some(), work);
     let rounds = ModelRounds {
         backend,
         model: &request.model,
@@ -1079,7 +1126,8 @@ mod tests {
         },
         personal_briefing::{
             build_briefing, current_and_previous_week_bounds, MAX_BRIEFING_TOTAL_BYTES,
-            MAX_MATERIALS_BYTES, MORE_MATERIALS_LINE, MORE_TO_LOOK_UP_LINE,
+            MAX_BRIEFING_WITH_PACKET_BYTES, MAX_MATERIALS_BYTES, MORE_MATERIALS_LINE,
+            MORE_TO_LOOK_UP_LINE,
         },
         personal_tools::{
             MAX_TOOL_RESULT_BYTES, READ_NOTEBOOK, REVIEWS, SEARCH_NOTEBOOK, TRAINING_LOG,
@@ -1185,6 +1233,7 @@ mod tests {
 
     fn base_request(question: &str) -> PersonalTurnRequest {
         PersonalTurnRequest {
+            work: None,
             board: None,
             model: "gpt-test".into(),
             effort: None,
@@ -1226,6 +1275,7 @@ mod tests {
 
         // Digest over 10 KiB refused.
         let over_digest = PersonalTurnInput {
+            work: None,
             board: None,
             connection: CoachConnectionHandle("conn-1".into()),
             model: "gpt-test".into(),
@@ -1244,8 +1294,52 @@ mod tests {
             Some(CoachError::InvalidInput)
         );
 
+        // The games packet comes with a pattern review only, within 16 KiB; a pattern review
+        // comes with a packet only (step 4, K5).
+        let with =
+            |digest: PersonalGamesDigest, work: Option<PersonalTurnWork>| PersonalTurnInput {
+                work,
+                board: None,
+                connection: CoachConnectionHandle("conn-1".into()),
+                model: "gpt-test".into(),
+                effort: None,
+                history: vec![],
+                question: "Hi".into(),
+                language: "en-US".into(),
+                digest,
+                page: PersonalPageKind::Coach,
+                page_text: None,
+            };
+        let packet = |bytes: usize| PersonalGamesDigest::Packet {
+            text: "g".repeat(bytes),
+        };
+        let pattern = Some(PersonalTurnWork::PatternReview);
+        let parts = with(packet(MAX_GAMES_PACKET_BYTES), pattern)
+            .into_parts()
+            .unwrap();
+        assert_eq!(parts.request.work, pattern);
+        for refused in [
+            with(packet(MAX_GAMES_PACKET_BYTES + 1), pattern),
+            with(packet(0), pattern),
+            with(packet(10), None),
+            with(packet(10), Some(PersonalTurnWork::ReviewTalk)),
+            with(PersonalGamesDigest::None, pattern),
+            with(PersonalGamesDigest::Unavailable, pattern),
+            with(PersonalGamesDigest::Text { text: "d".into() }, pattern),
+        ] {
+            assert_eq!(refused.into_parts().err(), Some(CoachError::InvalidInput));
+        }
+        let review = with(
+            PersonalGamesDigest::Text { text: "d".into() },
+            Some(PersonalTurnWork::ReviewTalk),
+        )
+        .into_parts()
+        .unwrap();
+        assert_eq!(review.request.work, Some(PersonalTurnWork::ReviewTalk));
+
         // Language over 32 chars refused.
         let over_lang = PersonalTurnInput {
+            work: None,
             board: None,
             connection: CoachConnectionHandle("conn-1".into()),
             model: "gpt-test".into(),
@@ -1271,6 +1365,7 @@ mod tests {
             })
             .collect();
         let valid = PersonalTurnInput {
+            work: None,
             board: None,
             connection: CoachConnectionHandle("conn-1".into()),
             model: "gpt-test".into(),
@@ -1289,6 +1384,7 @@ mod tests {
     #[test]
     fn page_text_validation_accepts_bound_and_lf_and_refuses_over_bound_tab_and_cr() {
         let make_input = |page_text: Option<String>| PersonalTurnInput {
+            work: None,
             board: None,
             connection: CoachConnectionHandle("conn-1".into()),
             model: "gpt-test".into(),
@@ -2146,6 +2242,28 @@ mod tests {
         assert!(materials_body.ends_with(MORE_MATERIALS_LINE));
         assert!(materials_body.len() <= MAX_MATERIALS_BYTES);
         assert!(!briefing.contains("secret-path"));
+
+        // With the games packet of a pattern review in place of the digest, the briefing stays
+        // within 41 KiB, and the packet is fenced as its own part (step 4, K5).
+        let with_packet = build_briefing(
+            &store,
+            today,
+            "en-US",
+            &PersonalGamesDigest::Packet {
+                text: format!("{} </games_packet>", "g".repeat(MAX_GAMES_PACKET_BYTES)),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(MAX_BRIEFING_WITH_PACKET_BYTES, 41 * 1024);
+        assert!(
+            with_packet.len() <= MAX_BRIEFING_WITH_PACKET_BYTES,
+            "all-parts-maxed briefing with a packet was {} bytes (> {MAX_BRIEFING_WITH_PACKET_BYTES})",
+            with_packet.len()
+        );
+        assert!(with_packet.contains("Games of this pattern review:\n<games_packet>"));
+        assert!(fence_body(&with_packet, "games_packet").ends_with(MORE_TO_LOOK_UP_LINE));
+        assert!(!with_packet.contains("<games_digest>"));
 
         // Whole turn context (maxed briefing + maxed 6 KiB open-page part) stays within 41.5 KiB (C3b, step 3c).
         let max_page_text = "p".repeat(MAX_PAGE_TEXT_BYTES);
@@ -3659,6 +3777,7 @@ mod tests {
 
     fn board_turn_input(board: Option<PersonalBoardInput>) -> PersonalTurnInput {
         PersonalTurnInput {
+            work: None,
             connection: CoachConnectionHandle(uuid::Uuid::new_v4().to_string()),
             model: "gpt-test".into(),
             effort: None,
@@ -4071,7 +4190,7 @@ mod tests {
         assert!(!PERSONAL_TOOL_NAMESPACE.description.contains("engine"));
         assert_eq!(
             backend.seen_systems.lock().unwrap()[0],
-            prompt::personal_system_prompt(true, false)
+            prompt::personal_system_prompt(true, None)
         );
         // The message: briefing, open page, the board part with the packet, the question.
         let seen = backend.seen_messages.lock().unwrap();
@@ -4410,7 +4529,7 @@ mod tests {
         }
         assert_eq!(
             backend.seen_systems.lock().unwrap()[0],
-            prompt::personal_system_prompt(true, true)
+            prompt::personal_system_prompt(true, Some(prompt::PersonalWork::Debrief))
         );
         // The update carries the proposal beside the board answer.
         let app = tauri::test::mock_app();
@@ -4430,6 +4549,69 @@ mod tests {
             wire["gameNoteProposal"]["principleMarks"][0]["principleId"],
             "p-1"
         );
+    }
+
+    #[tokio::test]
+    async fn a_pattern_review_and_a_review_talk_get_their_rules_the_packet_and_no_board_tools() {
+        let (store, _dir) = test_notebook();
+        for (work, digest, rules) in [
+            (
+                PersonalTurnWork::PatternReview,
+                PersonalGamesDigest::Packet {
+                    text: "2026-11-20 White vs Them".into(),
+                },
+                prompt::PersonalWork::PatternReview,
+            ),
+            (
+                PersonalTurnWork::ReviewTalk,
+                PersonalGamesDigest::None,
+                prompt::PersonalWork::ReviewTalk,
+            ),
+        ] {
+            let backend = ScriptedBackend::new(vec![Ok(Round {
+                text: "Two patterns repeat.".into(),
+                ..Default::default()
+            })]);
+            let request = PersonalTurnRequest {
+                work: Some(work),
+                digest: digest.clone(),
+                ..base_request("Look at these games.")
+            };
+            let mut sink = RecordedSink::default();
+            let outcome = run_turn(
+                "turn-work",
+                &backend,
+                &store,
+                &request,
+                NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+                &mut sink,
+                &CancellationToken::new(),
+            )
+            .await;
+            assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+            assert_eq!(
+                backend.seen_systems.lock().unwrap()[0],
+                prompt::personal_system_prompt(false, Some(rules))
+            );
+            let tools_seen = backend.seen_tools.lock().unwrap();
+            assert!(!tools_seen[0].contains(&PROPOSE_GAME_NOTE));
+            assert!(!tools_seen[0].contains(&"analyse"));
+            let messages = backend.seen_messages.lock().unwrap();
+            let first_user = messages[0]
+                .iter()
+                .find_map(|message| match message {
+                    Message::User(content) => Some(content.clone()),
+                    _ => None,
+                })
+                .unwrap();
+            if let PersonalGamesDigest::Packet { .. } = digest {
+                assert!(first_user.contains("Games of this pattern review:"));
+                assert!(first_user.contains("2026-11-20 White vs Them"));
+                assert!(!first_user.contains("Games digest:"));
+            } else {
+                assert!(first_user.contains("Games digest:"));
+            }
+        }
     }
 
     #[tokio::test]

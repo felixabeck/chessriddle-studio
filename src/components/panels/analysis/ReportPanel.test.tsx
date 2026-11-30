@@ -1546,4 +1546,32 @@ describe("Debrief with the Coach (step 4, K3)", () => {
     const { selectStripTab } = await import("@/state/stripTab");
     expect(selectStripTab).toHaveBeenCalledWith(expect.anything(), "tab-1", "coach");
   });
+
+  test("a failed debrief click speaks only while it is the newest one", async () => {
+    currentSummary();
+    setPersonalCoachOn(true);
+    await renderPanel();
+    let failFirst!: (cause: unknown) => void;
+    mocks.subtleDigest.mockImplementationOnce(
+      () =>
+        new Promise<ArrayBuffer>((_resolve, reject) => {
+          failFirst = reject;
+        }),
+    );
+    const button = () => host.querySelector('[data-testid="report-debrief"]') as HTMLButtonElement;
+    await act(async () => button().click());
+    await act(async () => button().click());
+    await vi.waitFor(() =>
+      expect(getDefaultStore().get(mocks.explainRequestAtom as never)).toMatchObject({
+        kind: "debrief",
+      }),
+    );
+    await act(async () => failFirst(new Error("digest failed")));
+    expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+
+    // The newest click's own failure is told.
+    mocks.subtleDigest.mockImplementationOnce(() => Promise.reject(new Error("digest failed")));
+    await act(async () => button().click());
+    await vi.waitFor(() => expect(mocks.notifyUnlessCancelled).toHaveBeenCalledTimes(1));
+  });
 });

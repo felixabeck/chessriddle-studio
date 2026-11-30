@@ -4,6 +4,7 @@ import type {
     PersonalTurnEvent,
     PersonalTurnInput,
     PersonalTurnUpdate,
+    PersonalTurnWork,
 } from "@/bindings";
 import { coachNotebookRevisionAtom } from "@/components/coach/coachPageState";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
@@ -47,6 +48,10 @@ export type PersonalSendRequest = {
      * turn then carries the board part and holds the tab's analysis reservation.
      */
     board?: PersonalBoardSend;
+    /** The piece of work the first message begins away from the board (step 4, K5). */
+    work?: PersonalTurnWork;
+    /** A pattern review's games packet, already read; it is sent in place of the digest. */
+    gamesPacket?: string;
     /** Optional date injection for deterministic tests. */
     now?: Date;
 };
@@ -114,7 +119,7 @@ function answerOf(update: TerminalUpdate, request: PersonalSendRequest): Persona
 }
 
 type PersonalTurnPrepared = {
-    digest: GamesDigestLoadResult;
+    digest: GamesDigestLoadResult | { kind: "packet"; text: string };
     pageText: string | undefined;
     /** The board part, or `null` when the turn must not start (its tab began to close). */
     board?: PersonalBoardInput | null;
@@ -270,7 +275,11 @@ const controller = createAiTurnController<
             // The answer's proposal names the game by the key its part was built with.
             boardSend.analysisKey = board.analysisKey ?? undefined;
         }
-        const digest = await loadGamesDigest(request.now);
+        // A pattern review's packet was read before its start question; it replaces the digest.
+        const digest =
+            request.gamesPacket !== undefined
+                ? { kind: "packet" as const, text: request.gamesPacket }
+                : await loadGamesDigest(request.now);
         return { digest, pageText, board };
     },
     isPrepareCancelled: (prepared) =>
@@ -291,6 +300,7 @@ const controller = createAiTurnController<
             page: request.page,
             pageText: prepared.pageText,
             ...(prepared.board ? { board: prepared.board } : {}),
+            ...(request.work ? { work: request.work } : {}),
         };
         return tauri.personalTurn(turnId, ticket, input) as Promise<TerminalUpdate>;
     },

@@ -16,6 +16,12 @@ import { InsightsCard } from "./InsightsCard";
 import { getDefaultStore } from "jotai";
 import { moveNotationTypeAtom } from "@/state/atoms";
 
+const coachOn = vi.hoisted(() => ({ atom: null as unknown }));
+vi.mock("@/state/coachAvailability", async (importOriginal) => {
+  const { atom } = await import("jotai");
+  coachOn.atom = atom(false);
+  return { ...(await importOriginal<object>()), personalCoachOnAtom: coachOn.atom };
+});
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, unknown>) =>
@@ -768,5 +774,63 @@ describe("InsightsCard", () => {
     const symbols = host.textContent ?? "";
     expect(symbols).toContain("♗g6");
     expect(symbols).toContain('Coach.Insights.RepertoireInsteadOf:{"expected":"♗d7, ♘h6"}');
+  });
+});
+
+describe("Ask the Coach about these games (step 4, K5)", () => {
+  type Writable = Parameters<ReturnType<typeof getDefaultStore>["set"]>[0];
+  const setOn = (on: boolean) => getDefaultStore().set(coachOn.atom as Writable, on as never);
+
+  afterEach(async () => {
+    setOn(false);
+    const { personalStartRequestAtom } = await import("@/state/personalCoach");
+    getDefaultStore().set(personalStartRequestAtom, null);
+  });
+
+  test("is hidden without the personal coach and without numbers", async () => {
+    await renderCard(makeInsights(makeMetrics()));
+    expect(host.querySelector('[data-testid="coach-insights-ask-coach"]')).toBeNull();
+    setOn(true);
+    await renderCard({ ...makeInsights(makeMetrics()), hasEnoughGames: false });
+    expect(host.querySelector('[data-testid="coach-insights-ask-coach"]')).toBeNull();
+    // A failed load shows no numbers, so no button either.
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <InsightsCard
+            filters={DEFAULT_INSIGHTS_FILTERS}
+            onChangeFilters={() => {}}
+            insights={makeInsights(makeMetrics())}
+            loading={false}
+            error="storage"
+            onRetry={() => {}}
+          />
+        </MantineProvider>,
+      );
+    });
+    expect(host.querySelector('[data-testid="coach-insights-ask-coach"]')).toBeNull();
+    await renderCard(makeInsights(makeMetrics()));
+    expect(host.querySelector('[data-testid="coach-insights-ask-coach"]')).not.toBeNull();
+  });
+
+  test("places a pattern review for the section's window and filters and shows the Coach in the dock", async () => {
+    setOn(true);
+    const filters: InsightsFilters = {
+      window: "last100",
+      timeClasses: ["blitz", "rapid"],
+      side: "black",
+    };
+    await renderCard(makeInsights(makeMetrics()), filters);
+    await act(async () => byTestId("coach-insights-ask-coach").click());
+    const { personalStartRequestAtom } = await import("@/state/personalCoach");
+    const { assistantDockModeAtom, assistantPanelOpenAtom } =
+      await import("@/state/coachAvailability");
+    const request = getDefaultStore().get(personalStartRequestAtom);
+    expect(request).toMatchObject({ kind: "patternReview", filters });
+    expect(request?.question).toBe(
+      'PersonalCoach.PatternReview.FirstMessage:{"window":"Coach.Filters.Window.Last100","timeControl":"Coach.Filters.TimeClass.Rapid, Coach.Filters.TimeClass.Blitz","color":"Coach.Filters.Side.Black"}',
+    );
+    expect(getDefaultStore().get(assistantPanelOpenAtom)).toBe(true);
+    expect(getDefaultStore().get(assistantDockModeAtom)).toBe("coach");
   });
 });

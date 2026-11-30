@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     reviewCacheReportInvalid: vi.fn(),
     repertoireContext: vi.fn(),
     computeAnalysisKeyFromRoot: vi.fn(),
+    reviewPacketFromGame: vi.fn(),
 }));
 vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
 vi.mock("./repertoireIndex", async (importOriginal) => ({
@@ -26,6 +27,10 @@ vi.mock("./repertoireIndex", async (importOriginal) => ({
 vi.mock("@/utils/coach/reviewDocuments", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     computeAnalysisKeyFromRoot: mocks.computeAnalysisKeyFromRoot,
+}));
+vi.mock("@/utils/coach/reviewPacket", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    reviewPacketFromGame: (...args: unknown[]) => mocks.reviewPacketFromGame(...args),
 }));
 vi.mock("@/platform/native", () => ({
     warn: vi.fn(() => Promise.resolve()),
@@ -404,5 +409,40 @@ describe("a board answer in the window's conversation", () => {
         });
         const words = (fitted as typeof many).board.segments[0];
         expect(words.type === "text" && words.text.startsWith("a Nf3a ")).toBe(true);
+    });
+});
+
+describe("the debrief's packet and proposal on the send path (step 4, K2 and K4)", () => {
+    test("the review packet travels in the board part, built from the tab's review", async () => {
+        const atoms = acceptedStore();
+        const { tab, tree } = openTab();
+        const summary = { fingerprint: "f" } as never;
+        mocks.reviewPacketFromGame.mockReturnValue("Game: Me vs Them.");
+        mocks.personalTurn.mockResolvedValue(completedBoard);
+        await sendPersonalCoachMessage(atoms, request({ ...boardSend(tab, tree), summary }));
+        const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+        expect(input.board?.reviewPacket).toBe("Game: Me vs Them.");
+        expect(mocks.reviewPacketFromGame).toHaveBeenCalledWith(
+            expect.objectContaining({ root: tree.getState().root, summary }),
+        );
+    });
+
+    test("a completed debrief keeps its proposal with the answer, naming the game and its key", async () => {
+        const atoms = acceptedStore();
+        const { tab, tree } = openTab();
+        const note = { conclusion: "Calm.", takeaways: [], principleMarks: [] };
+        mocks.personalTurn.mockResolvedValue({ ...completedBoard, gameNoteProposal: note });
+        await sendPersonalCoachMessage(atoms, request({ ...boardSend(tab, tree), debrief: true }));
+        const answer = atoms.get(personalConversationAtom).messages.at(-1);
+        expect(answer?.role).toBe("assistant");
+        expect(answer && "gameNoteProposal" in answer && answer.gameNoteProposal).toEqual({
+            note,
+            analysisKey: KEY,
+            game: {
+                white: tree.getState().headers.white ?? "",
+                black: tree.getState().headers.black ?? "",
+                date: tree.getState().headers.date ?? "",
+            },
+        });
     });
 });

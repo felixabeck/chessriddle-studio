@@ -66,6 +66,7 @@ import { GameNoteProposalCard } from "@/components/coach/GameNoteProposalCard";
 import {
   BoardCoachRequests,
   BoardGameNoteProposal,
+  CoachPageStartRequests,
   StartQuestionModal,
   startBlocker,
   useStartProcedure,
@@ -392,8 +393,10 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     running: Boolean(running),
   });
   const start = useStartProcedure({ blocker, connection });
-  // Today's board Coach waits for the same lists before it takes a Review panel request.
+  // Today's board Coach waits for the same lists before it takes a Review panel request; at the
+  // board the engine list must have loaded too, so a loading list never reads as "no engine".
   const requestsSettled =
+    (!board || board.engine !== undefined) &&
     connectionsState.status !== "loading" &&
     (connection === null ||
       (modelsState.connection === connection &&
@@ -539,6 +542,13 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
             blocker={blocker}
             send={sendMessageText}
             setDraft={setDraft}
+            begin={start.begin}
+          />
+        )}
+        {!board && (
+          <CoachPageStartRequests
+            settled={requestsSettled}
+            send={sendMessageText}
             begin={start.begin}
           />
         )}

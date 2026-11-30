@@ -3094,9 +3094,11 @@ debrief: boolean }
  */
 export type PersonalGameNoteProposal = { conclusion: string; takeaways: ProposedTakeaway[]; principleMarks: ProposedPrincipleMark[] }
 /**
- * The renderer-built games digest sent with a personal turn (C3 part 8).
+ * The renderer-built games digest sent with a personal turn (C3 part 8), or, for a pattern
+ * review, the games packet in its place (step 4, K5): the digest's second level of detail for
+ * the window and filters of "My games".
  */
-export type PersonalGamesDigest = { kind: "text"; text: string } | { kind: "none" } | { kind: "unavailable" }
+export type PersonalGamesDigest = { kind: "text"; text: string } | { kind: "none" } | { kind: "unavailable" } | { kind: "packet"; text: string }
 export type PersonalHistoryMessage = { role: PersonalHistoryRole; text: string }
 export type PersonalHistoryRole = "user" | "assistant"
 /**
@@ -3132,7 +3134,12 @@ pageText?: string | null;
  * What the analysis board shows, only when the question is sent from the Coach in a board
  * panel (step 4, K1). Its presence makes the turn's ticket the tab's analysis reservation.
  */
-board?: PersonalBoardInput | null }
+board?: PersonalBoardInput | null; 
+/**
+ * The piece of work this turn's first message begins (step 4, K5). A pattern review carries
+ * the games packet in place of the digest, and only a pattern review does.
+ */
+work?: PersonalTurnWork | null }
 /**
  * What a running personal Coach turn tells the renderer.
  */
@@ -3146,6 +3153,19 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  * reference database at the board.
  */
 { type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null } | { type: "completed"; text: string; planProposal?: PersonalPlanProposal | null; board?: PersonalBoardAnswer | null; gameNoteProposal?: PersonalGameNoteProposal | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
+/**
+ * A piece of work a turn away from the board begins with its fixed first message (step 4, K5).
+ * The debrief is the board part's own flag.
+ */
+export type PersonalTurnWork = 
+/**
+ * What repeats across the games of the packet that replaces the digest.
+ */
+"patternReview" | 
+/**
+ * Talking one of the player's newest reviews through.
+ */
+"reviewTalk"
 export type PgnLineMove = { kind: GameMoveKind; source: number; before: number; belowHeading: boolean }
 export type Plan = "free" | "gold"
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }

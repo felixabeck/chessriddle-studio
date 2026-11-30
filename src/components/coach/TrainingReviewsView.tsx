@@ -1,10 +1,13 @@
 import { Alert, Badge, Button, Card, Group, Loader, Paper, Stack, Text } from "@mantine/core";
-import { useSetAtom } from "jotai";
+import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { AlertCircle, Pencil, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingReview } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
+import { AiChatIcon } from "@/components/common/iconCatalog";
+import { personalCoachOnAtom } from "@/state/coachAvailability";
+import { startPersonalCoachWork } from "@/state/dockMode";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
@@ -113,6 +116,26 @@ export function TrainingReviewsView({
   }, [fetchReviews, reloadKey, localReload]);
 
   const hasOffers = offers.weekly !== null || offers.monthly !== null;
+
+  // "Discuss with the Coach" on the newest written review of each kind only (step 4, K5): the
+  // list is ordered newest first, as the Coach's `reviews` tool reads the newest of a kind.
+  const atoms = useStore();
+  const personalCoachOn = useAtomValue(personalCoachOnAtom);
+  const newestIds = new Set(
+    (["week", "month"] as const)
+      .map((kind) => reviews.find((review) => review.periodKind === kind)?.id)
+      .filter((id): id is string => id !== undefined),
+  );
+  const discuss = (review: TrainingReview) => {
+    const period = formatCalendarDateRange(review.startDate, review.endDate, i18n?.language);
+    startPersonalCoachWork(atoms, {
+      kind: "reviewTalk",
+      question:
+        review.periodKind === "month"
+          ? t("PersonalCoach.ReviewTalk.FirstMessage.Month", { period })
+          : t("PersonalCoach.ReviewTalk.FirstMessage.Week", { period }),
+    });
+  };
   const setTrainingSnapshot = useSetAtom(coachTrainingSnapshotAtom);
   useEffect(() => {
     setTrainingSnapshot({
@@ -237,6 +260,17 @@ export function TrainingReviewsView({
                     </div>
 
                     <div className={classes.notebookCardActions}>
+                      {personalCoachOn && newestIds.has(review.id) && (
+                        <Button
+                          size="xs"
+                          variant="default"
+                          leftSection={<AiChatIcon size="0.875rem" aria-hidden />}
+                          onClick={() => discuss(review)}
+                          data-testid="training-review-discuss"
+                        >
+                          {t("Coach.Training.Review.Discuss")}
+                        </Button>
+                      )}
                       <IconAction
                         variant="subtle"
                         size="sm"

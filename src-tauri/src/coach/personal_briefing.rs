@@ -43,6 +43,8 @@ pub(crate) const MAX_BRIEFING_SESSION_NOTES_PER_WEEK: u32 = 50;
 pub(crate) const MAX_SINGLE_REVIEW_BYTES: usize = 1536;
 /// Byte budget for part 8 (games digest): 10 KiB.
 pub(crate) const MAX_GAMES_DIGEST_BYTES: usize = 10 * 1024;
+/// Byte budget for the games packet of a pattern review, in place of part 8 (step 4, K5): 16 KiB.
+pub(crate) const MAX_GAMES_PACKET_BYTES: usize = 16 * 1024;
 /// Byte budget for the training materials part (after part 5), its counts line included: 3 KiB.
 pub(crate) const MAX_MATERIALS_BYTES: usize = 3 * 1024;
 /// Maximum characters of a material's note in the briefing's materials part.
@@ -52,6 +54,10 @@ pub(crate) const MAX_SESSION_MATERIAL_TITLE_CHARS: usize = 80;
 /// Total ceiling for the entire briefing including headings and fences: 35 KiB.
 #[cfg(test)]
 pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 35 * 1024;
+/// The same ceiling with the games packet in place of the digest: 6 KiB more (step 4, K5).
+#[cfg(test)]
+pub(crate) const MAX_BRIEFING_WITH_PACKET_BYTES: usize =
+    MAX_BRIEFING_TOTAL_BYTES + MAX_GAMES_PACKET_BYTES - MAX_GAMES_DIGEST_BYTES;
 
 pub(crate) const MORE_TO_LOOK_UP_LINE: &str =
     "(More items exist; look them up with the notebook tools.)";
@@ -846,6 +852,18 @@ pub(crate) async fn build_briefing(
                 &format!("\n{MORE_TO_LOOK_UP_LINE}"),
             );
             format!("Games digest:\n{}", prompt::fenced("games_digest", &cut))
+        }
+        PersonalGamesDigest::Packet { text } => {
+            let cut = truncate_for_fence(
+                Some("games_packet"),
+                text.trim(),
+                MAX_GAMES_PACKET_BYTES,
+                &format!("\n{MORE_TO_LOOK_UP_LINE}"),
+            );
+            format!(
+                "Games of this pattern review:\n{}",
+                prompt::fenced("games_packet", &cut)
+            )
         }
     };
     sections.push(digest_section);

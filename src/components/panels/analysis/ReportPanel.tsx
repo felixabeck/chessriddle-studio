@@ -481,6 +481,10 @@ function ReportPanel() {
         selectStripTab(atomStore, ownerTabId, "coach");
       })
       .catch((cause: unknown) => {
+        // Only the newest click on the same game speaks; an earlier failure stays quiet.
+        if (seq !== debriefSeq.current || store.getState().documentId !== current.documentId) {
+          return;
+        }
         warnSafely(`Debrief request failed: ${String(cause)}`);
         notifyUnlessCancelled(t("Common.Error"), t("PersonalCoach.Debrief.GameUnreadable"));
       });

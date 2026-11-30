@@ -385,7 +385,7 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
 
     // 2. Same window with the Coach's side panel open: the page is narrower than the switch, so it
     // stacks although the window has not changed.
-    const askCoach = page.getByRole("button", { name: "Ask the Coach" });
+    const askCoach = page.getByRole("button", { name: "Ask the Coach", exact: true });
     await askCoach.click();
     const panel = page.getByTestId("assistant-panel");
     await expect(panel).toBeVisible();
@@ -2583,7 +2583,7 @@ test("Personal Coach introduction card is shown when Coach is available and pers
     }
 
     await expect(page.getByTestId("coach-intro-card")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Ask the Coach" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Ask the Coach", exact: true })).toHaveCount(0);
 
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
@@ -2710,7 +2710,7 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
         await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
     }
 
-    const askCoachBtn = page.getByRole("button", { name: "Ask the Coach" });
+    const askCoachBtn = page.getByRole("button", { name: "Ask the Coach", exact: true });
     await expect(askCoachBtn).toBeVisible();
     await askCoachBtn.click();
 
@@ -2962,7 +2962,7 @@ test("Personal Coach scripted turn shows change line with Undo and Open in the d
     });
 
     await page.goto("/coach");
-    await page.getByRole("button", { name: "Ask the Coach" }).click();
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
 
     const panel = page.getByTestId("assistant-panel");
     await expect(panel).toBeVisible();
@@ -3056,7 +3056,7 @@ test("Personal Coach empty dock shows setup offer when Coach has no notes and se
     });
 
     await page.goto("/coach");
-    await page.getByRole("button", { name: "Ask the Coach" }).click();
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
 
     const panel = page.getByTestId("assistant-panel");
     await expect(panel).toBeVisible();
@@ -3150,7 +3150,7 @@ test("Personal Coach scripted turn shows plan proposal card and opens Training p
     });
 
     await page.goto("/coach");
-    await page.getByRole("button", { name: "Ask the Coach" }).click();
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
 
     const panel = page.getByTestId("assistant-panel");
     await expect(panel).toBeVisible();
@@ -3466,7 +3466,7 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
             .toBe(true);
 
     // A conversation is already under way: the starting question joins it, nothing is cleared.
-    await page.getByRole("button", { name: "Ask the Coach" }).click();
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
     const panel = page.getByTestId("assistant-panel");
     await expect(panel).toHaveAttribute("data-mode", "coach");
     const composer = panel.getByRole("textbox", {
@@ -3478,7 +3478,7 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
     await expect(panel).toContainText("About five hours suit most club players.");
     // On a narrow window the panel overlays the page: put it away to reach the card.
     if ((await panel.getAttribute("data-overlay")) === "true") {
-        await page.getByRole("button", { name: "Ask the Coach" }).click();
+        await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
         await expect(panel).toBeHidden();
     }
 
@@ -3605,4 +3605,194 @@ test("Coach Notebook lesson dialog reads a position from a pasted picture", asyn
     await expect(dialog.getByTestId("notebook-dialog-position")).toHaveValue(
         "4k3/8/8/8/8/8/4P3/4K3 b - - 0 1",
     );
+});
+
+test("Personal Coach: Ask the Coach about these games starts a pattern review in the dock, and Discuss with the Coach asks first in a conversation", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    await page.addInitScript(
+        ({ isDim }) => {
+            if (isDim) {
+                localStorage.setItem("mantine-color-scheme-value", "dark");
+                localStorage.setItem("theme-variant", JSON.stringify("dim"));
+            }
+            localStorage.setItem(
+                "own-games-identity",
+                JSON.stringify({
+                    names: ["Felix"],
+                    sources: [{ kind: "database", fileName: "my-games.db3" }],
+                }),
+            );
+            localStorage.setItem("personal-coach-notice-accepted-v3", JSON.stringify(["conn-1"]));
+            localStorage.setItem(
+                "coach-selection",
+                JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+            );
+        },
+        { isDim: testInfo.project.name === "coach-page-dim" },
+    );
+    const isNarrow =
+        testInfo.project.name === "coach-page-320" || testInfo.project.name === "coach-page-scaled";
+    const review = (
+        id: string,
+        periodKind: "week" | "month",
+        startDate: string,
+        endDate: string,
+    ) => ({
+        id,
+        periodKind,
+        startDate,
+        endDate,
+        answers: [{ question: "What went well?", answer: "Kept daily tactics short and focused." }],
+        ratings: [],
+        factsJson: null,
+        createdAt: 1700000000000,
+        updatedAt: 1700000000000,
+    });
+
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            review_cache_query_reviewed_window: {
+                result: { rows: sampleReviewedRows(), cut: false },
+            },
+            notebook_get_training_plan: {
+                result: {
+                    plan: {
+                        goal: "Reach 1800 rapid",
+                        note: "",
+                        firstWeekday: 1,
+                        areas: [
+                            {
+                                id: "area-1",
+                                name: "Tactics and calculation",
+                                weeklyTargetMinutes: 120,
+                                sortOrder: 0,
+                            },
+                        ],
+                        weeklyQuestions: [{ id: "wq-1", text: "What went well?", sortOrder: 0 }],
+                        monthlyQuestions: [],
+                        updatedAt: 1700000000000,
+                    },
+                    setupDismissed: false,
+                },
+            },
+            notebook_list_training_reviews: {
+                result: {
+                    reviews: [
+                        review("rev-week-new", "week", "2026-11-16", "2026-11-22"),
+                        review("rev-month", "month", "2026-10-01", "2026-10-31"),
+                        review("rev-week-old", "week", "2026-11-09", "2026-11-15"),
+                    ],
+                    total: 3,
+                },
+            },
+            personal_turn: {
+                results: [
+                    {
+                        type: "completed",
+                        text: "Two patterns repeat: you lose material in the middlegame, and your endgames are steadier than your openings.",
+                    },
+                    {
+                        type: "completed",
+                        text: "Your answers say tactics went well; the log agrees.",
+                    },
+                ],
+                delay: 300,
+            },
+        },
+    });
+
+    await page.goto("/coach");
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+    const insightsCard = page.getByTestId("coach-insights-card");
+    await expect(page.getByTestId("coach-insights-metrics")).toContainText(
+        "Based on 30 reviewed games",
+    );
+    const askAbout = insightsCard.getByRole("button", { name: "Ask the Coach about these games" });
+    await expect(askAbout).toBeVisible();
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await expect(insightsCard.getByTestId("coach-insights-ask-coach")).toHaveScreenshot(
+        "coach-4-insights-ask-coach.png",
+    );
+
+    // The pattern review starts in the dock at once: the conversation is empty.
+    await askAbout.click();
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toHaveAttribute("data-mode", "coach");
+    await expect(panel.getByTestId("personal-coach-question")).toHaveText(
+        "What repeats in these games of mine? Last 30 games, time control: All, color: Both colors.",
+    );
+    await expect(panel.getByTestId("personal-coach-answer")).toContainText("Two patterns repeat");
+    const first = await page.evaluate(
+        () =>
+            window.__E2E_TAURI__.invocations().find(({ command }) => command === "personal_turn")!
+                .args as {
+                turn: { work?: string; digest: { kind: string; text?: string } };
+            },
+    );
+    expect(first.turn.work).toBe("patternReview");
+    expect(first.turn.digest.kind).toBe("packet");
+    expect(first.turn.digest.text).toContain("Reviewed games, newest first (30 of 30):");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-4-pattern-review-dock.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // On a narrow window the dock lies over the page; it is closed before moving on.
+    if (isNarrow) {
+        await panel.getByRole("button", { name: "Close Coach" }).click();
+        await expect(panel).toBeHidden();
+    }
+    await page.getByTestId("coach-section-switch").getByText("Training").click();
+    await page.getByRole("tab", { name: "Reviews" }).click();
+    const cards = page.getByTestId("training-review-card");
+    await expect(cards).toHaveCount(3);
+    // Only the newest review of each kind can be discussed.
+    await expect(cards.nth(0).getByTestId("training-review-discuss")).toBeVisible();
+    await expect(cards.nth(1).getByTestId("training-review-discuss")).toBeVisible();
+    await expect(cards.nth(2).getByTestId("training-review-discuss")).toHaveCount(0);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await expect(cards.nth(0)).toHaveScreenshot("coach-4-review-discuss.png", {
+        stylePath: coachCardScreenshot,
+    });
+
+    // The conversation is not empty now, so the review talk asks first with three answers.
+    await cards.nth(0).getByTestId("training-review-discuss").click();
+    const question = page.getByRole("dialog", { name: "Start a new conversation?" });
+    await expect(question).toBeVisible();
+    await expect(question.getByTestId("personal-coach-start-new")).toBeVisible();
+    await expect(question.getByTestId("personal-coach-start-continue")).toBeVisible();
+    await expect(question.getByTestId("personal-coach-start-not-now")).toBeVisible();
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(question).toHaveScreenshot("coach-4-start-question.png");
+
+    await question.getByTestId("personal-coach-start-continue").click();
+    await expect(question).toBeHidden();
+    await expect(panel.getByTestId("personal-coach-answer")).toHaveCount(2);
+    const second = await page.evaluate(
+        () =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter(({ command }) => command === "personal_turn")[1]!.args as {
+                turn: { work?: string; question: string; history: unknown[] };
+            },
+    );
+    expect(second.turn.work).toBe("reviewTalk");
+    expect(second.turn.question).toMatch(/^Let's talk through my weekly review for /);
+    expect(second.turn.history.length).toBeGreaterThan(0);
 });

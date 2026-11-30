@@ -16,6 +16,7 @@ import {
     MAX_AI_CONVERSATION_MESSAGES,
     newAiConversation,
 } from "./aiTurnController";
+import type { InsightsFilters } from "@/utils/coach/insights";
 import { type CoachAnswerMessage, MAX_COACH_SEGMENTS } from "./coachSession";
 import { createNoticeAcceptedAtom, withNoticeAccepted } from "./utils";
 
@@ -142,6 +143,27 @@ export const personalRunningTurnAtom = atom<PersonalRunningTurn | null>(null);
 
 /** Composer draft for the personal Coach, kept in window state across page/mode switches. */
 export const personalDraftAtom = atom("");
+
+/** Lifetime of a start request from the Coach page before it is dropped (K5). */
+export const PERSONAL_START_REQUEST_MAX_AGE_MS = 30_000;
+
+/**
+ * The Coach page's one start request for the window (step 4, K5): a pattern review over the
+ * window and filters of "My games", or talking one of the newest reviews through. Never
+ * persisted; a newer request replaces it, and the dock's body consumes it once.
+ */
+export type PersonalStartRequestInput = {
+    /** The fixed first message, in the interface language. */
+    question: string;
+} & ({ kind: "patternReview"; filters: InsightsFilters } | { kind: "reviewTalk" });
+
+export type PersonalStartRequest = PersonalStartRequestInput & {
+    id: string;
+    /** Click time (`Date.now()`); older than `PERSONAL_START_REQUEST_MAX_AGE_MS` is dropped. */
+    clickedAt: number;
+};
+
+export const personalStartRequestAtom = atom<PersonalStartRequest | null>(null);
 
 /**
  * In-memory setup-offer check state for the personal Coach (C6).

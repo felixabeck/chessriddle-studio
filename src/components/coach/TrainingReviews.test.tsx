@@ -1,6 +1,7 @@
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { getDefaultStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
   GameNoteFactsSummary,
@@ -31,6 +32,12 @@ const mocks = vi.hoisted(() => ({
   reviewCacheQueryReviewedWindow: vi.fn(),
 }));
 
+const coachOn = vi.hoisted(() => ({ atom: null as unknown }));
+vi.mock("@/state/coachAvailability", async (importOriginal) => {
+  const { atom } = await import("jotai");
+  coachOn.atom = atom(false);
+  return { ...(await importOriginal<object>()), personalCoachOnAtom: coachOn.atom };
+});
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationsShow },
 }));
@@ -1213,5 +1220,101 @@ describe("TrainingReviewsView", () => {
     expect(host.textContent).toContain("Newest");
     expect(host.textContent).toContain("Older page 2");
     expect(host.querySelectorAll('[data-testid="training-review-card"]')).toHaveLength(2);
+  });
+});
+
+describe("Discuss with the Coach (step 4, K5)", () => {
+  type Writable = Parameters<ReturnType<typeof getDefaultStore>["set"]>[0];
+  const setOn = (on: boolean) => getDefaultStore().set(coachOn.atom as Writable, on as never);
+  const review = (id: string, periodKind: "week" | "month", start: string, end: string) =>
+    ({
+      id,
+      periodKind,
+      startDate: start,
+      endDate: end,
+      answers: [],
+      ratings: [],
+      factsJson: null,
+      createdAt: 1,
+      updatedAt: 1,
+    }) satisfies TrainingReview;
+
+  afterEach(async () => {
+    setOn(false);
+    const { personalStartRequestAtom } = await import("@/state/personalCoach");
+    getDefaultStore().set(personalStartRequestAtom, null);
+  });
+
+  async function renderView() {
+    // Newest first, as the native list orders them.
+    mocks.notebookListTrainingReviews.mockResolvedValue({
+      reviews: [
+        review("w2", "week", "2026-11-23", "2026-11-29"),
+        review("m1", "month", "2026-10-01", "2026-10-31"),
+        review("w1", "week", "2026-11-16", "2026-11-22"),
+      ],
+      total: 3,
+    });
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <TrainingReviewsView
+            offers={{ weekly: null, monthly: null }}
+            skippingByKind={IDLE_SKIPPING_OFFERS}
+            skipError={null}
+            onStartReview={vi.fn()}
+            onSkipOffer={vi.fn()}
+            onEditReview={vi.fn()}
+            onReviewDeleted={vi.fn()}
+            reloadKey={0}
+            onStoreFatal={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await flush();
+  }
+
+  test("is offered on the newest review of each kind only, and only with the personal coach on", async () => {
+    await renderView();
+    expect(host.querySelectorAll('[data-testid="training-review-discuss"]')).toHaveLength(0);
+    await act(async () => setOn(true));
+    const cards = [...host.querySelectorAll('[data-testid="training-review-card"]')];
+    const withButton = cards.map(
+      (card) => card.querySelector('[data-testid="training-review-discuss"]') !== null,
+    );
+    expect(withButton).toEqual([true, true, false]);
+  });
+
+  test("starts talking the review through with its kind and period and shows the Coach in the dock", async () => {
+    setOn(true);
+    await renderView();
+    await act(async () =>
+      (host.querySelectorAll('[data-testid="training-review-discuss"]')[0] as HTMLElement).click(),
+    );
+    const { personalStartRequestAtom } = await import("@/state/personalCoach");
+    const { assistantPanelOpenAtom } = await import("@/state/coachAvailability");
+    const request = getDefaultStore().get(personalStartRequestAtom);
+    expect(request?.kind).toBe("reviewTalk");
+    expect(request?.question).toBe(
+      `PersonalCoach.ReviewTalk.FirstMessage.Week:${JSON.stringify({
+        period: formatCalendarDateRange("2026-11-23", "2026-11-29", undefined),
+      })}`,
+    );
+    expect(getDefaultStore().get(assistantPanelOpenAtom)).toBe(true);
+  });
+
+  test("the newest monthly review starts with its monthly first message", async () => {
+    setOn(true);
+    await renderView();
+    await act(async () =>
+      (host.querySelectorAll('[data-testid="training-review-discuss"]')[1] as HTMLElement).click(),
+    );
+    const { personalStartRequestAtom } = await import("@/state/personalCoach");
+    expect(getDefaultStore().get(personalStartRequestAtom)?.question).toBe(
+      `PersonalCoach.ReviewTalk.FirstMessage.Month:${JSON.stringify({
+        period: formatCalendarDateRange("2026-10-01", "2026-10-31", undefined),
+      })}`,
+    );
   });
 });

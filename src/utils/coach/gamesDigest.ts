@@ -5,9 +5,11 @@ import {
     type CoachInsightsResult,
     computeCoachInsights,
     type InsightsFilters,
+    type InsightsSideFilter,
     type InsightsWindow,
     type InsightsWindowMetrics,
     MIN_INSIGHTS_GAMES,
+    splitInsightsWindow,
 } from "./insights";
 import {
     isFullReviewDateKey,
@@ -33,6 +35,11 @@ export type GamesDigestPayload =
     | { kind: "unavailable" };
 
 export type GamesDigestLoadResult = GamesDigestPayload | { kind: "cancelled" };
+
+/** Maximum UTF-8 byte length of the games packet of a pattern review (step 4, K5): 16 KiB. */
+export const MAX_GAMES_PACKET_BYTES = 16 * 1024;
+/** Most reviewed games the packet lists, one line each, newest first (K5). */
+export const MAX_PACKET_GAMES = 100;
 
 /** Shared display labels for the Insights windows, used by the games digest and My games page context. */
 const INSIGHTS_WINDOW_LABELS: Readonly<Record<InsightsWindow, string>> = {
@@ -159,6 +166,37 @@ export function ratingGroupLabel(
 
 function withRating(text: string, rating: number | null | undefined): string {
     return rating === null || rating === undefined ? text : `${text} (${rating})`;
+}
+
+const TIME_CLASS_DISPLAY_ORDER: readonly { value: ReviewTimeClass; label: string }[] = [
+    { value: "classical", label: "Classical" },
+    { value: "rapid", label: "Rapid" },
+    { value: "blitz", label: "Blitz" },
+    { value: "bullet", label: "Bullet" },
+];
+
+function formatTimeClassesLabel(timeClasses: readonly ReviewTimeClass[]): string {
+    if (timeClasses.length === 0) return "All";
+    const labels = TIME_CLASS_DISPLAY_ORDER.filter((entry) =>
+        timeClasses.includes(entry.value),
+    ).map((entry) => entry.label);
+    return labels.length > 0 ? labels.join(", ") : "All";
+}
+
+function formatSideLabel(side: InsightsSideFilter): string {
+    switch (side) {
+        case "all":
+            return "All";
+        case "white":
+            return "White";
+        case "black":
+            return "Black";
+    }
+}
+
+/** The filters of "My games" as one line, for the page context and the games packet. */
+export function formatInsightsFiltersLine(filters: InsightsFilters): string {
+    return `Window: ${insightsWindowLabel(filters.window)} | Time control: ${formatTimeClassesLabel(filters.timeClasses)} | Color: ${formatSideLabel(filters.side)}`;
 }
 
 /**
@@ -395,4 +433,100 @@ export async function loadGamesDigest(now: Date = new Date()): Promise<GamesDige
     }
 
     return buildGamesDigestFromWindows(windows, recentGames, now);
+}
+
+function phasePct(value: number | null): string {
+    return value === null ? "n/a" : `${Math.round(value)}%`;
+}
+
+function formatNonZeroCounts(counts: Readonly<Record<string, number>>): string {
+    const parts = Object.entries(counts)
+        .filter(([, count]) => count > 0)
+        .map(([name, count]) => `${name} ${count}`);
+    return parts.length > 0 ? parts.join(", ") : "none";
+}
+
+/**
+ * The packet's line for one game: the digest's line (date, colour, opponent, result, time class,
+ * accuracy, mistakes, where the repertoire was left) followed by the second level of detail
+ * (K5): accuracy by phase, the player's mistakes by kind and by phase, and the moves and the
+ * mistakes in time trouble.
+ */
+export function formatPacketGameLine(
+    summary: ReviewedGameSummaryDocument,
+    facts?: StoredReviewGameFacts,
+): string {
+    const phases = summary.phaseAccuracy;
+    const timeTrouble =
+        summary.clockedMoves === 0
+            ? "no clock"
+            : `${summary.timeTroubleMoves} moves, ${summary.timeTroubleMistakes} mistakes in time trouble`;
+    return [
+        formatDigestGameLine(summary, facts),
+        `phases opening ${phasePct(phases.opening)}, middlegame ${phasePct(phases.middlegame)}, endgame ${phasePct(phases.endgame)}`,
+        `mistakes by kind: ${formatNonZeroCounts(summary.mistakesByKind)}`,
+        `by phase: ${formatNonZeroCounts(summary.mistakesByPhase)}`,
+        timeTrouble,
+    ].join(" | ");
+}
+
+/**
+ * Pure builder for the games packet of a pattern review (K5): the filters, the section's numbers
+ * for that window, then one line per game of the window (not of the previous window the query
+ * also returns), newest first, for at most `MAX_PACKET_GAMES` games and
+ * `maxBytes`, with a line when games were left out. The digest's second level of detail.
+ */
+export function buildGamesPacket(
+    filters: InsightsFilters,
+    items: readonly DigestGameItem[],
+    cut: boolean,
+    now: Date = new Date(),
+    maxBytes: number = MAX_GAMES_PACKET_BYTES,
+): string {
+    const result = computeCoachInsights({
+        summaries: items.map((item) => item.summary),
+        filters,
+        cut,
+        now,
+    });
+    const head = [
+        `Filters: ${formatInsightsFiltersLine(filters)}`,
+        formatDigestWindow(insightsWindowLabel(filters.window), result),
+    ].join("\n");
+    // The window's own games, as the section counts them; the query also returns the previous
+    // window's games for the comparison.
+    const { current } = splitInsightsWindow(items, (item) => item.summary, filters, now);
+    const listed = current.slice(0, MAX_PACKET_GAMES);
+    const lines = listed.map((item) => formatPacketGameLine(item.summary, item.facts));
+    const total = current.length;
+    const write = (count: number) => {
+        const parts = [
+            head,
+            `Reviewed games, newest first (${count} of ${total}):`,
+            ...lines.slice(0, count),
+        ];
+        if (count < total)
+            parts.push(`${total - count} more games were left out to keep this short.`);
+        return parts.join("\n");
+    };
+    for (let count = lines.length; count >= 0; count--) {
+        const text = write(count);
+        if (utf8Encoder.encode(text).length <= maxBytes) return text;
+    }
+    return truncateUtf8CodePoints(write(0), maxBytes);
+}
+
+/**
+ * Loads the window and filters of "My games" through `fetchValidReviewedWindow` and builds the
+ * games packet; `null` when the read failed, was cancelled or the cache is unavailable, and the
+ * pattern review then does not start.
+ */
+export async function loadGamesPacket(
+    filters: InsightsFilters,
+    now: Date = new Date(),
+): Promise<string | null> {
+    const query = buildInsightsWindowQuery(filters, now, REVIEW_RULES_VERSION);
+    const res = await fetchValidReviewedWindow(query);
+    if (res.status !== "ok" || res.cacheUnavailable) return null;
+    return buildGamesPacket(filters, res.items, res.cut, now);
 }

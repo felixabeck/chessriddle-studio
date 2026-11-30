@@ -8,6 +8,7 @@ import {
     assistantPanelOpenAtom,
     personalCoachOnAtom,
 } from "./coachAvailability";
+import { type PersonalStartRequestInput, personalStartRequestAtom } from "./personalCoach";
 import { selectStripTab } from "./stripTab";
 
 type Atoms = ReturnType<typeof createStore>;
@@ -50,6 +51,25 @@ export function deriveDockFrameState(input: DockFrameInput): DockFrameState {
 export function openAssistantDock(store: Atoms): void {
     store.set(assistantDockModeAtom, "assistant");
     store.set(assistantPanelOpenAtom, true);
+}
+
+/** Opens the dock in Coach mode (step 4, K5). */
+export function openPersonalCoachDock(store: Atoms): void {
+    store.set(assistantDockModeAtom, "coach");
+    store.set(assistantPanelOpenAtom, true);
+}
+
+/**
+ * Places the window's start request (K5), replacing an earlier one, and shows the Coach in the
+ * dock, whose body consumes the request.
+ */
+export function startPersonalCoachWork(store: Atoms, request: PersonalStartRequestInput): void {
+    store.set(personalStartRequestAtom, {
+        ...request,
+        id: crypto.randomUUID(),
+        clickedAt: Date.now(),
+    });
+    openPersonalCoachDock(store);
 }
 
 /**

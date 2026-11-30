@@ -355,6 +355,50 @@ function aggregateWindow(summaries: readonly ReviewedGameSummaryDocument[]): Ins
 }
 
 /**
+ * Splits the rows of a window query into the window's games and the previous window's, after the
+ * filters (newest first, as the query orders them). The section's numbers and the games packet
+ * of a pattern review (step 4, K5) both take their games from here.
+ */
+export function splitInsightsWindow<T>(
+    rows: readonly T[],
+    summaryOf: (row: T) => ReviewedGameSummaryDocument,
+    filters: InsightsFilters,
+    now: Date = new Date(),
+): { current: T[]; previous: T[] } {
+    const matching = rows.filter((row) => {
+        const summary = summaryOf(row);
+        if (
+            filters.timeClasses.length > 0 &&
+            (summary.timeClass === null || !filters.timeClasses.includes(summary.timeClass))
+        ) {
+            return false;
+        }
+        if (filters.side !== "all" && summary.userSide !== filters.side) {
+            return false;
+        }
+        return true;
+    });
+
+    if (filters.window === "last30" || filters.window === "last100") {
+        const size = filters.window === "last30" ? 30 : 100;
+        return { current: matching.slice(0, size), previous: matching.slice(size, size * 2) };
+    }
+    const bounds = computeTwelveMonthBounds(now);
+    const current: T[] = [];
+    const previous: T[] = [];
+    for (const row of matching) {
+        const { dateKey } = summaryOf(row);
+        if (!dateKey) continue;
+        if (dateKey >= bounds.currentStartKey && dateKey <= bounds.currentEndKey) {
+            current.push(row);
+        } else if (dateKey >= bounds.previousStartKey && dateKey <= bounds.previousEndKey) {
+            previous.push(row);
+        }
+    }
+    return { current, previous };
+}
+
+/**
  * Pure O8 insights computation over reviewed game summaries ordered newest-first.
  * Applies the active filters defensively, splits into the current and preceding windows,
  * enforces the minimum-game thresholds (5 to display, 10 in each window and not cut to compare),
@@ -368,45 +412,12 @@ export function computeCoachInsights(params: {
 }): CoachInsightsResult {
     const { summaries, filters, cut, now = new Date() } = params;
 
-    const matching = summaries.filter((summary) => {
-        if (
-            filters.timeClasses.length > 0 &&
-            (summary.timeClass === null || !filters.timeClasses.includes(summary.timeClass))
-        ) {
-            return false;
-        }
-        if (filters.side !== "all" && summary.userSide !== filters.side) {
-            return false;
-        }
-        return true;
-    });
-
-    let currentRows: ReviewedGameSummaryDocument[];
-    let previousRows: ReviewedGameSummaryDocument[];
-
-    if (filters.window === "last30" || filters.window === "last100") {
-        const size = filters.window === "last30" ? 30 : 100;
-        currentRows = matching.slice(0, size);
-        previousRows = matching.slice(size, size * 2);
-    } else {
-        const bounds = computeTwelveMonthBounds(now);
-        currentRows = [];
-        previousRows = [];
-        for (const summary of matching) {
-            if (!summary.dateKey) continue;
-            if (
-                summary.dateKey >= bounds.currentStartKey &&
-                summary.dateKey <= bounds.currentEndKey
-            ) {
-                currentRows.push(summary);
-            } else if (
-                summary.dateKey >= bounds.previousStartKey &&
-                summary.dateKey <= bounds.previousEndKey
-            ) {
-                previousRows.push(summary);
-            }
-        }
-    }
+    const { current: currentRows, previous: previousRows } = splitInsightsWindow(
+        summaries,
+        (summary) => summary,
+        filters,
+        now,
+    );
 
     const currentGameCount = currentRows.length;
     const previousGameCount = previousRows.length;

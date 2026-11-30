@@ -13,10 +13,14 @@ import {
   useCombobox,
 } from "@mantine/core";
 import type { TFunction } from "i18next";
+import { useAtomValue, useStore } from "jotai";
 import { AlertCircle } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
+import { AiChatIcon } from "@/components/common/iconCatalog";
+import { personalCoachOnAtom } from "@/state/coachAvailability";
+import { startPersonalCoachWork } from "@/state/dockMode";
 import SettingsSelect from "@/components/settings/SettingsSelect";
 import inputClasses from "@/styles/Input.module.css";
 import type { GamePhase } from "@/utils/chess";
@@ -567,6 +571,28 @@ export function InsightsCard({
     { value: "black", label: t("Coach.Filters.Side.Black") },
   ];
 
+  // A pattern review over what the section shows (step 4, K5), only once the personal coach is
+  // on and the section shows numbers.
+  const atoms = useStore();
+  const personalCoachOn = useAtomValue(personalCoachOnAtom);
+  const showsNumbers = !error && Boolean(insights?.hasEnoughGames && insights.current);
+  const askCoach = () => {
+    const window = windowOptions.find((option) => option.value === filters.window)?.label ?? "";
+    const timeControl =
+      filters.timeClasses.length === 0
+        ? t("Coach.Filters.TimeClass.All")
+        : timeClassOptions
+            .filter((option) => filters.timeClasses.includes(option.value))
+            .map((option) => option.label)
+            .join(", ");
+    const color = sideOptions.find((option) => option.value === filters.side)?.label ?? "";
+    startPersonalCoachWork(atoms, {
+      kind: "patternReview",
+      filters,
+      question: t("PersonalCoach.PatternReview.FirstMessage", { window, timeControl, color }),
+    });
+  };
+
   return (
     <Card
       withBorder
@@ -580,6 +606,17 @@ export function InsightsCard({
           <Title order={2} size="h4">
             {t("Coach.Insights.Title")}
           </Title>
+          {personalCoachOn && showsNumbers && (
+            <Button
+              size="xs"
+              variant="default"
+              leftSection={<AiChatIcon size="0.875rem" aria-hidden />}
+              onClick={askCoach}
+              data-testid="coach-insights-ask-coach"
+            >
+              {t("Coach.Insights.AskCoach")}
+            </Button>
+          )}
         </div>
 
         <div className={classes.filterRow}>

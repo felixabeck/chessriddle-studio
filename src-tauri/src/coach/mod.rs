@@ -1302,7 +1302,11 @@ async fn wait_for_board_database_migration(
     .map_err(|error| match error {
         crate::error::Error::Cancellation => CoachError::Cancelled,
         crate::error::Error::Conflict(_) => CoachError::Busy,
-        _ => CoachError::ProviderFailure,
+        other => {
+            // The renderer only learns that the turn failed; the cause stays in the log.
+            log::warn!("personal board turn: the reference database wait failed: {other}");
+            CoachError::ProviderFailure
+        }
     })
 }
 
@@ -2810,6 +2814,7 @@ mod tests {
 
     fn personal_board_input(handle: CoachConnectionHandle, tab: &str) -> PersonalTurnInput {
         PersonalTurnInput {
+            work: None,
             connection: handle,
             model: "gpt-test".into(),
             effort: None,
@@ -3050,6 +3055,7 @@ mod tests {
             .mount_events(&app);
 
         let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            work: None,
             board: None,
             connection: handle,
             model: "gpt-test".into(),
@@ -3217,6 +3223,7 @@ mod tests {
             .mount_events(&app);
 
         let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            work: None,
             board: None,
             connection: handle,
             model: "gpt-test".into(),
