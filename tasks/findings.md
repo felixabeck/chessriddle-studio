@@ -31198,3 +31198,17 @@ Not a product defect, withdrawn in the same run (db-puzzle-flow, 2026-11-30). Th
 * **Failure scenario:** Test run 46471558060 on 706d243cc fails `rust-windows-test`; every later push to master meets the same red (8af8de56c, the database search push, inherited it) until the folder move/rename path or its tests work on Windows.
 * **Spotted outside diff:** build run db-search-tournament (feedback row 23), 2026-11-30, while pushing; that change does not touch the database folder or path-authority code.
 * **Proof:** the four tests pass in `rust-windows-test` on the next master Test run.
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### Windows CI red: copying a database folder to another volume rolls back, and four folder tests compare non-canonical paths
+
+* **ID:** f-20261130-09 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **CI run:** 46471558060
+* **Repair owner:** Claude Code session 1ff90ecf on tuxedo-felix, 2026-11-30T18:10:00Z
+* **Defect:** the database folders push (706d243cc) rebinds the `.ecsi` index and `.integrity` stamp of databases inside a copied folder through directory handles opened with `writable = false` (`rebind_copied_database_sidecars` / `rebind_copied_database_folder` in `src-tauri/src/infra/path_authority/folder_switch.rs`). Unix ignores that flag; on Windows the read-only handle cannot write the rebound sidecars, so a database-folder switch across volumes that copies a folder holding an indexed database fails and rolls back. Separately, four new tests compare a resolved verbatim path (`\\?\C:\Users\runneradmin\…`) with a temp-dir path built from the 8.3 name (`RUNNER~1`).
+* **Failure scenario:** on Windows, moving the database folder to another drive while a subfolder (for example `Online games`) holds a database with a search index ends in "transfer failed, rolled back"; `rust-windows-test` of Test run 46471558060 fails `a_copied_nested_database_keeps_its_index_and_stamp_valid`, `moving_a_database_keeps_its_handle_and_valid_sidecars`, `an_occupied_destination_slot_refuses_the_move_and_moves_nothing`, `renaming_and_moving_a_folder_rebases_nested_databases` and `nested_folders_list_with_parents_and_keep_their_handles`.
+* **Proof:** the target folder handles open writable, the four tests compare canonical paths on both sides, and the next master Test run's `rust-windows-test` passes.
