@@ -8,6 +8,7 @@ import type {
 } from "@/bindings";
 import type { Color } from "chessops";
 import type { AccountSite } from "@/utils/session";
+import { fidePerformanceRating } from "@/utils/fideRating";
 import { getTimeControl } from "@/utils/timeControl";
 
 export type OpeningStats = {
@@ -62,13 +63,6 @@ export type OverviewFilters = {
     account: string | null;
     timeControl: string | null;
 };
-
-/** FIDE table 8.1(a) dp values for p = 0.50 … 1.00 (d-20261108-15). */
-const DP_FROM_EQUAL: readonly number[] = [
-    0, 7, 14, 21, 29, 36, 43, 50, 57, 65, 72, 80, 87, 95, 102, 110, 117, 125, 133, 141, 149, 158,
-    166, 175, 184, 193, 202, 211, 220, 230, 240, 251, 262, 273, 284, 296, 309, 322, 336, 351, 366,
-    383, 401, 422, 444, 470, 501, 538, 589, 677, 800,
-];
 
 export function aggregateOpenings(data: OpeningStatsData[], color: Color): OpeningStats[] {
     const openings = new Map<string, OpeningStats>();
@@ -144,27 +138,6 @@ export function formatScorePercent(won: number, drawn: number, lost: number): st
 
 export function formatResultCounts(won: number, drawn: number, lost: number): string {
     return `+${won} =${drawn} −${lost}`;
-}
-
-export function scoreHundredths(won: number, drawn: number, lost: number): number {
-    const games = won + drawn + lost;
-    return games === 0 ? 0 : Math.floor((200 * won + 100 * drawn + games) / (2 * games));
-}
-
-/** Rp = Ra + dp(p), with p rounded half-up to two decimals from the exact score (FIDE table 8.1(a)). */
-export function fidePerformanceRating(
-    averageOpponent: number,
-    won: number,
-    drawn: number,
-    lost: number,
-): number {
-    return averageOpponent + fideDp(scoreHundredths(won, drawn, lost));
-}
-
-export function fideDp(hundredths: number): number {
-    const clamped = Math.min(100, Math.max(0, hundredths));
-    if (clamped >= 50) return DP_FROM_EQUAL[clamped - 50];
-    return -DP_FROM_EQUAL[50 - clamped];
 }
 
 export function compareLatestRating(a: LatestRatingData, b: LatestRatingData): number {

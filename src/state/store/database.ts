@@ -43,7 +43,7 @@ export interface DatabaseViewStore {
         query: PlayerQuery;
         listMode: ListDisplayMode;
         selectedPlayer?: number;
-        activeTab: "overview" | "ratings" | "openings" | "preparation";
+        activeTab: "overview" | "ratings" | "openings" | "preparation" | "tournaments";
     };
     tournaments: {
         query: TournamentQuery;
@@ -277,7 +277,7 @@ const persistedGamesSchema: z.ZodType<DatabaseViewStore["games"], z.ZodTypeDef, 
 
 const persistedPlayersSchema: z.ZodType<DatabaseViewStore["players"], z.ZodTypeDef, unknown> =
     z.object({
-        activeTab: z.enum(["overview", "ratings", "openings", "preparation"]),
+        activeTab: z.enum(["overview", "ratings", "openings", "preparation", "tournaments"]),
         listMode: persistedListModeSchema,
         selectedPlayer: queryIntegerSchema.nullish().transform((value) => value ?? undefined),
         query: z.object({

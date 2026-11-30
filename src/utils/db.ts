@@ -20,6 +20,7 @@ import type {
 } from "@/bindings";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { collectSequential } from "@/utils/collectSequential";
+import { dateOrderKey } from "@/utils/pgnDate";
 import { loadSignedCatalog } from "@/utils/signedCatalog";
 import { logFailureSafely, normalizeError, safeFailureContext } from "@/platform/errors";
 import i18n from "i18next";
@@ -511,6 +512,49 @@ export async function getTournamentGames(file: DatabaseHandle, id: number, signa
         },
         { signal },
     );
+}
+
+/**
+ * The games of one or more ids of a player in one tournament, either colour, in playing order
+ * (date, then round). A game between two of the ids has no side to score and is left out, as in
+ * `get_player_tournaments`. One read per id; any failed read fails the whole list.
+ */
+export async function getPlayerTournamentGames(
+    file: DatabaseHandle,
+    tournamentId: number,
+    playerIds: readonly number[],
+    signal?: AbortSignal,
+): Promise<NormalizedGame[]> {
+    const responses = await Promise.all(
+        playerIds.map((player1) =>
+            query_games(
+                file,
+                {
+                    options: { direction: "asc", sort: "id", skipCount: true },
+                    tournamentId,
+                    player1,
+                    sides: "Any",
+                },
+                { signal },
+            ),
+        ),
+    );
+    const ids = new Set(playerIds);
+    const games = new Map<number, NormalizedGame>();
+    for (const response of responses) {
+        for (const game of response.data) {
+            if (ids.has(game.white_id) && ids.has(game.black_id)) continue;
+            games.set(game.id, game);
+        }
+    }
+    return [...games.values()].sort(comparePlayingOrder);
+}
+
+function comparePlayingOrder(a: NormalizedGame, b: NormalizedGame): number {
+    const date = dateOrderKey(a.date).localeCompare(dateOrderKey(b.date));
+    if (date !== 0) return date;
+    const round = (game: NormalizedGame) => Number.parseFloat(game.round ?? "") || 0;
+    return round(a) - round(b) || a.id - b.id;
 }
 
 export async function searchPosition(options: LocalOptions, tab: string, signal?: AbortSignal) {

@@ -139,6 +139,7 @@
         "paths": [
           "src/components/home/**",
           "src/utils/chess.com/**",
+          "src/utils/fideRating.ts",
           "src/utils/http.ts",
           "src/utils/lichess/**",
           "src/utils/session.ts"

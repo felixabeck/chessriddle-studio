@@ -9,11 +9,13 @@ mod deletion;
 mod export;
 mod import;
 mod player_statistics;
+mod player_tournaments;
 mod queries;
 pub use self::deletion::*;
 pub use self::export::*;
 pub use self::import::*;
 pub use self::player_statistics::*;
+pub use self::player_tournaments::*;
 pub use self::queries::*;
 mod content_validation;
 pub(crate) use content_validation::rebind_stamp_at;
@@ -1366,6 +1368,8 @@ mod game_cas_tests;
 use game_cas_tests::test_game_stamp;
 #[cfg(test)]
 mod event_summary_tests;
+#[cfg(test)]
+mod player_tournaments_tests;
 
 #[cfg(test)]
 mod event_edition_tests;
@@ -4091,6 +4095,7 @@ mod tests {
             include_str!("import.rs"),
             include_str!("queries.rs"),
             include_str!("player_statistics.rs"),
+            include_str!("player_tournaments.rs"),
             include_str!("deletion.rs"),
             include_str!("export.rs"),
         ]
@@ -4140,7 +4145,7 @@ mod tests {
         // the insert and header-write commands' mutation resolutions, the deletion recovery
         // present-arm re-resolve, the single-game recent lookup's read resolution, and
         // the owner-orientation inference's read resolution.
-        assert_eq!(production.matches("resolve_database(").count(), 26);
+        assert_eq!(production.matches("resolve_database(").count(), 27);
         let resolver = production
             .split("pub(crate) fn resolve_database(")
             .nth(1)
@@ -6062,6 +6067,24 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn commands_resolve_with_their_own_operation_read_permits_get_player_tournaments() {
+        let (_dir, app, handle, _database) =
+            schema_database_case("games", vec![PathOperation::DatabaseRead]);
+        let state = app.state::<AppState>();
+        assert!(recorded_result(PathOperation::DatabaseRead, || {
+            get_player_tournaments_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                handle,
+                vec![1],
+                &CancellationToken::new(),
+            )
+        })
+        .is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn commands_resolve_with_their_own_operation_read_permits_get_players_game_info() {
         let (_dir, app, handle, _database) =
             schema_database_case("games", vec![PathOperation::DatabaseRead]);
@@ -6474,6 +6497,25 @@ mod tests {
                         },
                         name: None,
                     },
+                    &CancellationToken::new(),
+                )
+                .map(|_| ())
+            },
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn commands_resolve_with_their_own_operation_create_refuses_get_player_tournaments() {
+        assert_refused_operation(
+            PathOperation::DatabaseCreate,
+            PathOperation::DatabaseRead,
+            |_, app, handle| {
+                get_player_tournaments_blocking(
+                    &app.state::<AppState>().pgn_path_authority,
+                    &app.state::<AppState>().database_repository,
+                    handle,
+                    vec![1],
                     &CancellationToken::new(),
                 )
                 .map(|_| ())
@@ -12796,6 +12838,34 @@ mod tests {
                     },
                     name: None,
                 },
+                token,
+            )
+        });
+    }
+
+    #[test]
+    fn get_player_tournaments_production_core_cancels_during_real_sql_without_publication() {
+        let (_dir, app, handle, database) = blocking_database_case();
+        let game_id = insert_named_game(&app, &database, "White", "Black", "Event", "Site");
+        let player_id = {
+            let state = app.state::<AppState>();
+            let mut connection = state
+                .database_repository
+                .connection(&test_target(&database), None)
+                .unwrap();
+            games::table
+                .find(game_id)
+                .select(games::white_id)
+                .first::<i32>(&mut *connection)
+                .unwrap()
+        };
+        let state = app.state::<AppState>();
+        assert_cancelled_during_real_sql(|token| {
+            get_player_tournaments_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                handle,
+                vec![player_id],
                 token,
             )
         });

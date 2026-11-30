@@ -30,6 +30,13 @@ vi.mock("./PersonalCardPanels/RatingsPanel", () => ({
 vi.mock("../databases/PlayerOpeningTree", () => ({
   default: () => <div data-database-openings />,
 }));
+vi.mock("../databases/PlayerTournamentsTable", () => ({
+  PlayerTournamentsTable: ({ sources }: { sources: { playerIds: number[] }[] }) => (
+    <div data-player-tournaments-panel>
+      {sources.map((source) => source.playerIds.join(",")).join(";")}
+    </div>
+  ),
+}));
 vi.mock("../databases/PlayerPreparation", () => ({
   default: () => <div data-database-preparation />,
 }));
@@ -409,6 +416,50 @@ test("database player card renders Preparation tab while account card falls back
     expect(container.querySelector("[data-database-preparation]")).toBeNull();
     expect(container.querySelector("[data-overview]")).not.toBeNull();
     expect(activeDatabaseViewStore.getState().players.activeTab).toBe("preparation");
+  });
+});
+
+test("database player card renders the Tournaments tab for that player while account card falls back to Overview", async () => {
+  await withCard(async (container, root) => {
+    activeDatabaseViewStore.getState().setPlayersActiveTab("tournaments");
+    await act(async () =>
+      root.render(
+        <MantineProvider>
+          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+            <PersonalPlayerCard
+              name="Bergmann, Thomas"
+              info={boardInfo}
+              isDatabase
+              databasePlayer={databasePlayer}
+            />
+          </DatabaseViewStateContext.Provider>
+        </MantineProvider>,
+      ),
+    );
+    expect(container.querySelector("[data-player-tournaments-panel]")?.textContent).toBe(
+      String(databasePlayer.player.id),
+    );
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
+      "Databases.PlayerTournaments.Tab",
+    );
+
+    await act(async () =>
+      root.render(
+        <MantineProvider>
+          <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+            <PersonalPlayerCard
+              name="Account Player"
+              playerKey="lichess:account"
+              setPlayerKey={vi.fn()}
+              info={boardInfo}
+            />
+          </DatabaseViewStateContext.Provider>
+        </MantineProvider>,
+      ),
+    );
+    expect(container.querySelector("[data-player-tournaments-panel]")).toBeNull();
+    expect(container.querySelector("[data-overview]")).not.toBeNull();
+    expect(activeDatabaseViewStore.getState().players.activeTab).toBe("tournaments");
   });
 });
 

@@ -975,19 +975,22 @@ describe("database result-set state", () => {
         expect(activeDatabaseViewStore.getState().tournaments.selectedTournament).toBeUndefined();
     });
 
-    it("accepts and rehydrates 'preparation' as players.activeTab into a fresh store", async () => {
-        const store = await hydrate({ database: selectedDatabase });
-        store.getState().setPlayersActiveTab("preparation");
-        expect(store.getState().players.activeTab).toBe("preparation");
+    it.each(["preparation", "tournaments"] as const)(
+        "accepts and rehydrates '%s' as players.activeTab into a fresh store",
+        async (tab) => {
+            const store = await hydrate({ database: selectedDatabase });
+            store.getState().setPlayersActiveTab(tab);
+            expect(store.getState().players.activeTab).toBe(tab);
 
-        const persisted = sessionStorage.getItem("database-view")!;
-        const fresh = await hydrate();
-        expect(fresh.getState().players.activeTab).toBe("overview");
+            const persisted = sessionStorage.getItem("database-view")!;
+            const fresh = await hydrate();
+            expect(fresh.getState().players.activeTab).toBe("overview");
 
-        sessionStorage.setItem("database-view", persisted);
-        await fresh.persist.rehydrate();
-        expect(fresh.getState().players.activeTab).toBe("preparation");
-    });
+            sessionStorage.setItem("database-view", persisted);
+            await fresh.persist.rehydrate();
+            expect(fresh.getState().players.activeTab).toBe(tab);
+        },
+    );
 
     it("round-trips 'all' listMode per list through sessionStorage without adding it to QueryOptions", async () => {
         const store = await hydrate({ database: selectedDatabase });

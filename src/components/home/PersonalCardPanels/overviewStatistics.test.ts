@@ -12,8 +12,6 @@ import {
     compareLatestRating,
     deriveOverviewStatistics,
     extractMonthlyResults,
-    fideDp,
-    fidePerformanceRating,
     filterPlayerStats,
     formatResultCounts,
     formatScorePercent,
@@ -21,7 +19,6 @@ import {
     MIN_SCORED_GAMES,
     type OpeningStats,
     playerGameCount,
-    scoreHundredths,
     sortOpenings,
     scoreFraction,
     statisticsSites,
@@ -209,29 +206,8 @@ describe("rated opponents and FIDE performance", () => {
         expect(stats.total.performance).toBeNull();
     });
 
-    test("p = 1.00 uses dp +800", () => {
-        expect(fideDp(100)).toBe(800);
-        expect(fidePerformanceRating(1800, 3, 0, 0)).toBe(2600);
-    });
-
-    test("p = 0.00 uses dp −800", () => {
-        expect(fideDp(0)).toBe(-800);
-        expect(fidePerformanceRating(1800, 0, 0, 4)).toBe(1000);
-    });
-
-    test("p rounds to two decimals before the dp lookup", () => {
-        // 2.5 / 4 = 0.625 → 0.63 → dp 95
+    test("the score fraction is exact before any rounding", () => {
         expect(scoreFraction(2, 1, 1)).toBe(0.625);
-        expect(scoreHundredths(2, 1, 1)).toBe(63);
-        expect(fideDp(63)).toBe(95);
-        expect(fidePerformanceRating(1800, 2, 1, 1)).toBe(1895);
-    });
-
-    test("rounds exact scores half-up to hundredths", () => {
-        expect(scoreHundredths(3, 17, 0)).toBe(58);
-        expect(fidePerformanceRating(1800, 3, 17, 0)).toBe(1857);
-        expect(fidePerformanceRating(1800, 6, 34, 0)).toBe(1857);
-        expect(scoreHundredths(0, 0, 0)).toBe(0);
     });
 });
 

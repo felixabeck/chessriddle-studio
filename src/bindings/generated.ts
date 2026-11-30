@@ -1743,6 +1743,14 @@ async getTournaments(file: DatabaseHandle, query: TournamentQuery, ticket: strin
     else return { status: "error", error: e  as any };
 }
 },
+async getPlayerTournaments(file: DatabaseHandle, playerIds: number[], ticket: string | null) : Promise<Result<PlayerTournament[], ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_player_tournaments", { file, playerIds, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getDbInfo(file: DatabaseHandle) : Promise<Result<DatabaseInfoResult, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_db_info", { file }) };
@@ -3328,6 +3336,23 @@ export type PlayerGameInfo = { site_stats_data: SiteStatsData[] }
 export type PlayerNameMatch = "contains" | "exact"
 export type PlayerQuery = { options: QueryOptions<PlayerSort>; name?: string | null; nameMatch?: PlayerNameMatch | null; range?: [number, number] | null }
 export type PlayerSort = "id" | "name" | "elo" | "games"
+export type PlayerTournament = { id: number; name: string; start_date: string | null; end_date: string | null; site: string | null; 
+/**
+ * Every game of the player in the event, unknown results included.
+ */
+games: number; won: number; drawn: number; lost: number; 
+/**
+ * Results against an opponent with a positive rating; absent and 0 are unrated.
+ */
+rated_won: number; rated_drawn: number; rated_lost: number; 
+/**
+ * The player's first positive rating in the event, by date, round and game id.
+ */
+player_elo: number | null; 
+/**
+ * One opponent rating per game counted in `rated_won`, `rated_drawn` or `rated_lost`.
+ */
+rated_opponent_elos: number[] }
 export type PlayersTime = { white: number; black: number; winc: number; binc: number }
 export type PositionQueryJs = { fen: string; type_: string }
 /**

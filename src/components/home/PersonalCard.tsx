@@ -29,6 +29,7 @@ import RatingsPanel from "./PersonalCardPanels/RatingsPanel";
 import { PlayerSelect } from "./PlayerSelect";
 import PlayerOpeningTree from "../databases/PlayerOpeningTree";
 import PlayerPreparation from "../databases/PlayerPreparation";
+import { PlayerTournamentsTable } from "../databases/PlayerTournamentsTable";
 import { databaseHandleKey } from "@/utils/db";
 import type { DatabaseHandle, Player } from "@/bindings";
 
@@ -93,8 +94,20 @@ function PersonalPlayerCard({
   const activeTab = useStore(store, (s) => s.players.activeTab);
   const setActiveTab = useStore(store, (s) => s.setPlayersActiveTab);
   const hasPreparation = Boolean(isDatabase && databasePlayer);
-  // A card without a Preparation tab shows Overview while the stored tab choice stays as it is.
-  const shownTab = activeTab === "preparation" && !hasPreparation ? "overview" : activeTab;
+  const tournamentSources = useMemo(
+    () =>
+      databasePlayer
+        ? [{ file: databasePlayer.file, playerIds: [databasePlayer.player.id] }]
+        : undefined,
+    [databasePlayer],
+  );
+  // A card without a Preparation or Tournaments tab shows Overview while the stored tab choice
+  // stays as it is.
+  const shownTab =
+    (activeTab === "preparation" && !hasPreparation) ||
+    (activeTab === "tournaments" && !tournamentSources)
+      ? "overview"
+      : activeTab;
 
   const [opened, setOpened] = useState(false);
   const [source, setSource] = useState<StatisticsSource>("overTheBoard");
@@ -185,6 +198,9 @@ function PersonalPlayerCard({
           <Tabs.Tab value="overview">{t("Home.Personal.Overview")}</Tabs.Tab>
           <Tabs.Tab value="ratings">{t("Home.Personal.Ratings")}</Tabs.Tab>
           <Tabs.Tab value="openings">{t("Home.Personal.Openings")}</Tabs.Tab>
+          {tournamentSources && (
+            <Tabs.Tab value="tournaments">{t("Databases.PlayerTournaments.Tab")}</Tabs.Tab>
+          )}
           {hasPreparation && (
             <Tabs.Tab value="preparation">
               {t("Home.Personal.Preparation", { defaultValue: "Preparation" })}
@@ -247,6 +263,11 @@ function PersonalPlayerCard({
             <RatingsPanel playerKey={playerKey ?? ""} info={info} isDatabase={isDatabase} />
           )}
         </Tabs.Panel>
+        {tournamentSources && (
+          <Tabs.Panel value="tournaments" style={SCROLLING_PANEL_STYLE}>
+            <PlayerTournamentsTable sources={tournamentSources} />
+          </Tabs.Panel>
+        )}
         {hasPreparation && databasePlayer && (
           <Tabs.Panel value="preparation" style={SCROLLING_PANEL_STYLE}>
             <PlayerPreparation

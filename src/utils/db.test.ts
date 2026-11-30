@@ -45,6 +45,7 @@ import {
     databaseHandleFromKey,
     databaseHandleKey,
     getEffectiveLocalPlayer,
+    getPlayerTournamentGames,
     defaultDatabaseProgressId,
     defaultPuzzleDatabaseProgressId,
     getDefaultDatabases,
@@ -108,6 +109,57 @@ it("sends camelCase game filters without snake_case keys", async () => {
     ]) {
         expect(mocks.getGames.mock.calls[0][1]).not.toHaveProperty(field);
     }
+});
+
+it("lists a player's games in one tournament across ids, without games between the ids", async () => {
+    const game = (id: number, white_id: number, black_id: number, date: string, round: string) => ({
+        id,
+        white_id,
+        black_id,
+        date,
+        round,
+    });
+    mocks.getGames.mockImplementation(
+        async (_file: DatabaseHandle, query: { player1: number }) => ({
+            data:
+                query.player1 === 7
+                    ? [game(3, 7, 9, "2025.03.02", "10"), game(5, 7, 8, "2025.03.02", "3")]
+                    : [game(4, 9, 8, "2025.03.02", "2"), game(5, 7, 8, "2025.03.02", "3")],
+            count: null,
+        }),
+    );
+    const signal = new AbortController().signal;
+    const games = await getPlayerTournamentGames(handle("owner"), 11, [7, 8], signal);
+    // Game 5 is between the two ids; the rest is in round order (2 before 10).
+    expect(games.map((entry) => entry.id)).toEqual([4, 3]);
+    expect(mocks.getGames).toHaveBeenCalledWith(
+        handle("owner"),
+        expect.objectContaining({ tournamentId: 11, player1: 7, sides: "Any" }),
+        { signal },
+    );
+});
+
+it("orders a player's tournament games by padded date before round", async () => {
+    mocks.getGames.mockResolvedValue({
+        data: [
+            { id: 1, white_id: 7, black_id: 9, date: "2025.03.10", round: "1" },
+            { id: 2, white_id: 9, black_id: 7, date: "2025.3.2", round: "5" },
+            { id: 3, white_id: 7, black_id: 9, date: null, round: "0" },
+        ],
+        count: null,
+    });
+    const games = await getPlayerTournamentGames(handle("owner"), 11, [7]);
+    expect(games.map((entry) => entry.id)).toEqual([3, 2, 1]);
+});
+
+it("fails the whole tournament game list when one id's read fails", async () => {
+    mocks.getGames.mockImplementation(async (_file: DatabaseHandle, query: { player1: number }) => {
+        if (query.player1 === 8) throw new Error("database is locked");
+        return { data: [], count: null };
+    });
+    await expect(getPlayerTournamentGames(handle("owner"), 11, [7, 8])).rejects.toThrow(
+        "database is locked",
+    );
 });
 
 it("preserves widened game query keys so native decoding can reject them", async () => {
