@@ -903,7 +903,7 @@ test("files-preview: the card fills the window and shows the whole board and its
     await expect(page).toHaveScreenshot("files-preview.png");
 });
 
-test("files-preview: a right click on the board offers flip and copy FEN", async ({
+test("files-preview: a right click on the board offers flip, copy PGN and copy FEN", async ({
     page,
     mockScenario,
     assertNoHorizontalOverflow,
@@ -932,7 +932,8 @@ test("files-preview: a right click on the board offers flip and copy FEN", async
     await board.click({ button: "right" });
     await expect(flip).toBeInViewport({ ratio: 1 });
     await expect(copy).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole("menuitem")).toHaveCount(2);
+    await expect(page.getByRole("menuitem", { name: /^Copy PGN/ })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("menuitem")).toHaveCount(3);
     await assertNoHorizontalOverflow();
     await capture("files-preview-board-menu");
     await expect.poll(menuLeft).toBeGreaterThan(0);
