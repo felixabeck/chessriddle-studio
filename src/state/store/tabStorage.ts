@@ -46,6 +46,7 @@ const NON_TREE_SESSION_KEYS = new Set([
     "activeTab",
     "database-view",
     "expanded-directories",
+    "expanded-database-folders",
     "workspace-session-unavailable",
 ]);
 export const MAX_TREE_NODES = 100_000;

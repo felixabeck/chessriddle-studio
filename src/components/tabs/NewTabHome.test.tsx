@@ -422,8 +422,16 @@ test.each(["listing", "unreadable", "metadata", "database-listing", "unread-data
       databases: [],
       unread:
         failure === "unread-database"
-          ? [{ filename: "Unreadable.db3", error: "Permission denied" }]
+          ? [
+              {
+                filename: "Unreadable.db3",
+                error: "Permission denied",
+                kind: "database" as const,
+                parent: null,
+              },
+            ]
           : [],
+      folders: [],
       workspaceFilenames: failure === "unread-database" ? ["Unreadable.db3"] : [],
       root: { kind: "databaseRoot", id: { id: "root" } },
     };
@@ -543,6 +551,7 @@ test("choosing a collection retires an in-flight recent open", async () => {
     collections: [collection],
     databases: [],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { kind: "databaseRoot", id: { id: "root" } },
   };
@@ -574,6 +583,7 @@ test("changing the filter retires an in-flight collection open", async () => {
     collections: [collection],
     databases: [],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { kind: "databaseRoot", id: { id: "root" } },
   };
@@ -599,6 +609,7 @@ test.each(["collection", "own game", "recent game"])(
       collections: [collection],
       databases: [],
       unread: [],
+      folders: [],
       workspaceFilenames: [],
       root: { kind: "databaseRoot", id: { id: "root" } },
     };
@@ -638,6 +649,7 @@ test("choosing a file retires an in-flight collection open", async () => {
     collections: [collection],
     databases: [],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { kind: "databaseRoot", id: { id: "root" } },
   };
@@ -667,6 +679,7 @@ test.each([1, 4])("a collection of %s games opens a game or its table", async (c
     collections: [collection],
     databases: [],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { kind: "databaseRoot", id: { id: "root" } },
   };
@@ -689,6 +702,7 @@ test.each(["Meine Partien.pgn", "Meine Partien.PGN", "Meine Partien"])(
       collections: [ownCollection],
       databases: [],
       unread: [],
+      folders: [],
       workspaceFilenames: [],
       root: { kind: "databaseRoot", id: { id: "root" } },
     };
@@ -733,6 +747,7 @@ test("Games puts reference databases first, then own games, and opens each by ki
       },
     ],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { kind: "databaseRoot", id: { id: "root" } },
   };
@@ -765,6 +780,7 @@ test.each([
       { type: "error", file: database, filename: "Failed.db3", error: message, indexed: false },
     ],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { kind: "databaseRoot", id: { id: "root" } },
   };
@@ -808,6 +824,7 @@ test.each<{ metadata: DatabaseInfoResult; message: string }>([
       collections: [collection],
       databases: [],
       unread: [],
+      folders: [],
       workspaceFilenames: [],
       root: { kind: "databaseRoot", id: { id: "root" } },
     };
@@ -900,6 +917,7 @@ test("All sorts recent games by their recorded opening and deduplicates appended
     collections: [collection],
     databases: [],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { kind: "databaseRoot", id: { id: "root" } },
   };
@@ -915,6 +933,7 @@ test("unusable collections explain their disabled state while failed decks stay 
     collections: [{ ...collection, status: "unavailable", database: null }],
     databases: [],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { kind: "databaseRoot", id: { id: "root" } },
   };

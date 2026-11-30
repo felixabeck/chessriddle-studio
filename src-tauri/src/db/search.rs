@@ -562,7 +562,7 @@ fn cache_loaded_index(
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
-    let index = search_cache.insert_index(identity.clone(), index, invalidation_snapshot);
+    let index = search_cache.insert_index(identity.clone(), index, invalidation_snapshot)?;
     Ok((identity, index))
 }
 
@@ -5295,11 +5295,14 @@ mod tests {
             .expect_durable();
         let identity = SearchIndexIdentity::for_test_database(&database, source.clone()).unwrap();
         let index = MmapSearchIndex::open(&preferred).unwrap();
-        state.search_cache.insert_index(
-            identity.clone(),
-            index,
-            state.search_cache.invalidation_snapshot(),
-        );
+        state
+            .search_cache
+            .insert_index(
+                identity.clone(),
+                index,
+                state.search_cache.invalidation_snapshot(),
+            )
+            .unwrap();
         std::fs::remove_file(&preferred).unwrap();
         SearchIndexChunk::default()
             .write_to_with_source(legacy_index_path(&database), source)

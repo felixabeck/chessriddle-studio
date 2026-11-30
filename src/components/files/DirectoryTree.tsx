@@ -5,7 +5,15 @@ import {
   libraryClasses,
 } from "@/components/library/presentation";
 import { Box, Group, Text } from "@mantine/core";
-import { FileText, Folder, FolderOpen, FolderSymlink, Trash2 } from "lucide-react";
+import {
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  FolderSymlink,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { DatabaseIcon } from "@/components/common/iconCatalog";
 import { useAtom } from "jotai";
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -27,6 +35,7 @@ import { openFile } from "@/utils/openFile";
 import { runTabCreation } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { FILE_TYPES, findEntry, type Directory, type Entry, type FileMetadata } from "./file";
+import { DATABASE_ROOT_KEY } from "@/components/library/databaseTree";
 import classes from "./DirectoryTree.module.css";
 
 export type CollectionPeer = {
@@ -38,8 +47,31 @@ export type CollectionPeer = {
   content: React.ReactNode;
   onSelect?: () => void;
   onOpen?: () => void;
+  /** Nesting level in the Databases tree; 0 directly in the root. */
+  depth?: number;
+  /** Present for a database that can move within the Databases tree (drag, M, Move). */
+  move?: { parentKey: string | null; onMove: () => void };
 };
-type VisibleEntry = { entry: Entry | CollectionPeer; depth: number };
+/** A folder of the Databases tree. Its open state lives with the page, not in this tree. */
+export type DatabaseFolderPeer = {
+  type: "databaseFolder";
+  key: string;
+  name: string;
+  depth: number;
+  open: boolean;
+  /** Only an empty folder can be deleted. */
+  empty: boolean;
+  parentKey: string | null;
+  /** Its own key and those of its subfolders: it cannot move into any of them. */
+  blockedKeys: readonly string[];
+  onToggle: () => void;
+  onNewFolder: () => void;
+  onRename: () => void;
+  onMove: () => void;
+  onDelete: () => void;
+};
+export type LibraryPeer = CollectionPeer | DatabaseFolderPeer;
+type VisibleEntry = { entry: Entry | LibraryPeer; depth: number };
 export function childUnreadableMessage(category: ErrorCategory, t: (key: string) => string) {
   switch (category) {
     case "permission":
@@ -54,12 +86,18 @@ export function childUnreadableMessage(category: ErrorCategory, t: (key: string)
   }
 }
 
-function entryKey(entry: Entry | CollectionPeer) {
+function entryKey(entry: Entry | LibraryPeer) {
   return entry.type === "database"
     ? `database:${entry.key}`
-    : entry.type === "unreadable"
-      ? entry.key
-      : `${entry.type}:${fileWorkspaceKey(entry.handle)}`;
+    : entry.type === "databaseFolder"
+      ? `databaseFolder:${entry.key}`
+      : entry.type === "unreadable"
+        ? entry.key
+        : `${entry.type}:${fileWorkspaceKey(entry.handle)}`;
+}
+
+function isPeer(entry: Entry | LibraryPeer): entry is LibraryPeer {
+  return entry.type === "database" || entry.type === "databaseFolder";
 }
 
 export function filteredTree(files: Entry[], search: string, filter: string): Entry[] {
@@ -101,6 +139,7 @@ export default function DirectoryTree({
   onVisibleCount,
   grouped = false,
   folderName = "",
+  onMoveDatabaseEntry,
 }: {
   files: Entry[];
   selectedFile: Entry | null;
@@ -114,12 +153,17 @@ export default function DirectoryTree({
   isCollectionSource?: (file: FileMetadata) => boolean;
   search: string;
   filter: string;
-  peers?: CollectionPeer[];
+  peers?: LibraryPeer[];
   label?: string;
   onVisibleCount?: (count: number) => void;
   grouped?: boolean;
   /** Display name of the listed folder, shown beside the Files heading. */
   folderName?: string;
+  /**
+   * A database or database folder row was released on a database folder or on the Databases
+   * heading (`destinationKey` is then `DATABASE_ROOT_KEY`).
+   */
+  onMoveDatabaseEntry?: (sourceKey: string, destinationKey: string) => void;
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useAtom(expandedDirectoriesAtom);
@@ -137,23 +181,36 @@ export default function DirectoryTree({
           visit(node.children, depth + 1);
       });
     visit(filtered, 0);
-    result.push(...peers.map((entry) => ({ entry, depth: 0 })));
+    result.push(...peers.map((entry) => ({ entry, depth: entry.depth ?? 0 })));
     return result;
   }, [expanded, filtered, peers]);
   const treeRef = useRef<HTMLDivElement>(null);
-  const dragProps = useRef({ visible, onMove, onCopyFile, isCollectionSource });
-  dragProps.current = { visible, onMove, onCopyFile, isCollectionSource };
+  const dragProps = useRef({
+    visible,
+    onMove,
+    onCopyFile,
+    isCollectionSource,
+    onMoveDatabaseEntry,
+  });
+  dragProps.current = { visible, onMove, onCopyFile, isCollectionSource, onMoveDatabaseEntry };
   useEffect(() => {
     const tree = treeRef.current!;
     const entryAt = (key: string | undefined) => {
       const entry = dragProps.current.visible.find((item) => entryKey(item.entry) === key)?.entry;
       return entry?.type === "file" || entry?.type === "directory" ? entry : undefined;
     };
+    const databaseTreeEntryAt = (key: string | undefined) => {
+      const entry = dragProps.current.visible.find((item) => entryKey(item.entry) === key)?.entry;
+      if (entry?.type === "databaseFolder") return entry;
+      return entry?.type === "database" && entry.move ? entry : undefined;
+    };
     return attachPointerDrag(tree, (_event, target): PointerDrag | null => {
       const row = target.closest<HTMLElement>("[data-tree-key]");
       const key = row?.dataset.treeKey;
+      if (!row || !tree.contains(row)) return null;
       const dragged = entryAt(key);
-      if (!row || !dragged || !tree.contains(row)) return null;
+      const databaseDragged = dragged ? undefined : databaseTreeEntryAt(key);
+      if (!dragged && !databaseDragged) return null;
       const payloadOf = (source: Entry): LibraryDragPayload =>
         source.type === "file"
           ? {
@@ -162,7 +219,41 @@ export default function DirectoryTree({
               canCopyToDatabase: !dragProps.current.isCollectionSource?.(source),
             }
           : { kind: "directory", key: key! };
+      const databasePayloadOf = (source: LibraryPeer): LibraryDragPayload | null =>
+        source.type === "databaseFolder"
+          ? {
+              kind: "databaseFolder",
+              key: source.key,
+              parentKey: source.parentKey,
+              blockedKeys: source.blockedKeys,
+            }
+          : source.move
+            ? { kind: "database", key: source.key, parentKey: source.move.parentKey }
+            : null;
+      const databaseTreeDropAt = (x: number, y: number) => {
+        const source = databaseTreeEntryAt(key);
+        const payload = source && databasePayloadOf(source);
+        const move = dragProps.current.onMoveDatabaseEntry;
+        if (!source || !payload || !move) return null;
+        const hit = document.elementFromPoint(x, y);
+        const heading = hit?.closest<HTMLElement>("[data-database-root-drop]");
+        if (heading && tree.contains(heading)) {
+          return libraryDropAction(payload, { kind: "databaseRoot" })
+            ? { element: heading, run: () => move(source.key, DATABASE_ROOT_KEY) }
+            : null;
+        }
+        const element = hit?.closest<HTMLElement>("[data-tree-key]");
+        const folder =
+          element && tree.contains(element)
+            ? databaseTreeEntryAt(element.dataset.treeKey)
+            : undefined;
+        if (folder?.type !== "databaseFolder") return null;
+        return libraryDropAction(payload, { kind: "databaseFolder", key: folder.key })
+          ? { element: element!, run: () => move(source.key, folder.key) }
+          : null;
+      };
       const dropAt = (x: number, y: number) => {
+        if (databaseDragged) return databaseTreeDropAt(x, y);
         // Read again at each move and the release, so a row that was relisted away moves nothing.
         const source = entryAt(key);
         if (!source) return null;
@@ -199,7 +290,7 @@ export default function DirectoryTree({
     });
   }, []);
   const fileCount = visible.filter(
-    ({ entry }) => entry.type !== "database" || entry.section === "files",
+    ({ entry }) => !isPeer(entry) || (entry.type === "database" && entry.section === "files"),
   ).length;
   useEffect(() => {
     onVisibleCount?.(visible.length);
@@ -240,10 +331,10 @@ export default function DirectoryTree({
     setSelectedFile(directory);
   };
   const render = ({ entry: node, depth }: VisibleEntry): React.ReactNode => {
-    const isDirectory = node.type === "directory";
+    const isDirectory = node.type === "directory" || node.type === "databaseFolder";
     const handleKey = entryKey(node);
     const expansionKey = node.type === "directory" ? fileWorkspaceKey(node.handle) : "";
-    const open = expanded.includes(expansionKey);
+    const open = node.type === "databaseFolder" ? node.open : expanded.includes(expansionKey);
     return (
       <Box
         key={handleKey}
@@ -252,14 +343,17 @@ export default function DirectoryTree({
         data-tree-key={handleKey}
         // A drag finds a database row only if the drop target registry knows its key.
         data-database-drop={node.type === "database" ? node.key : undefined}
+        data-database-folder={node.type === "databaseFolder" ? "" : undefined}
         aria-label={node.name}
         aria-level={depth + 1}
         aria-selected={
           node.type === "database"
             ? node.selected
-            : selectedFile
-              ? entryKey(selectedFile) === handleKey
-              : false
+            : node.type === "databaseFolder"
+              ? false
+              : selectedFile
+                ? entryKey(selectedFile) === handleKey
+                : false
         }
         aria-expanded={isDirectory ? open : undefined}
         tabIndex={
@@ -311,29 +405,36 @@ export default function DirectoryTree({
           }
           if (event.key === "ArrowRight" && isDirectory && !open) {
             event.preventDefault();
-            setExpanded((old) => [...old, expansionKey]);
+            if (node.type === "databaseFolder") node.onToggle();
+            else setExpanded((old) => [...old, expansionKey]);
           }
-          if (event.key === "ArrowLeft" && node.type === "directory" && open) {
+          if (event.key === "ArrowLeft" && isDirectory && open) {
             event.preventDefault();
-            collapseDirectory(node);
+            if (node.type === "databaseFolder") node.onToggle();
+            else if (node.type === "directory") collapseDirectory(node);
           }
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             if (node.type === "database") node.onSelect?.();
             else if (node.type === "file") setSelectedFile(node);
             if (node.type === "directory") toggleDirectory(node, open);
+            else if (node.type === "databaseFolder") node.onToggle();
             else if (event.key === "Enter") {
               if (node.type === "database") node.onOpen?.();
               else if (node.type === "file") openEntry(node);
             }
           }
-          if (
-            event.key.toLowerCase() === "m" &&
-            node.type !== "database" &&
-            node.type !== "unreadable"
-          ) {
+          if (event.key.toLowerCase() === "m" && !isPeer(node) && node.type !== "unreadable") {
             event.preventDefault();
             onRequestMove?.(node);
+          }
+          if (event.key.toLowerCase() === "m" && node.type === "databaseFolder") {
+            event.preventDefault();
+            node.onMove();
+          }
+          if (event.key.toLowerCase() === "m" && node.type === "database" && node.move) {
+            event.preventDefault();
+            node.move.onMove();
           }
         }}
         onClick={(event) => {
@@ -342,6 +443,7 @@ export default function DirectoryTree({
           if (node.type === "database") node.onSelect?.();
           else if (node.type === "file") setSelectedFile(node);
           else if (node.type === "directory") toggleDirectory(node, open);
+          else if (node.type === "databaseFolder") node.onToggle();
         }}
         onDoubleClick={() => {
           if (
@@ -354,6 +456,74 @@ export default function DirectoryTree({
       >
         {node.type === "database" ? (
           node.content
+        ) : node.type === "databaseFolder" ? (
+          <div className={classes.row}>
+            <div className={classes.name}>
+              {open ? <FolderOpen size={16} /> : <Folder size={16} />}
+              <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
+                {node.name}
+              </Text>
+            </div>
+            <div className={classes.metadata}>
+              <span aria-hidden />
+              <LibraryTypeBadge>{t("Library.Folder", { defaultValue: "Folder" })}</LibraryTypeBadge>
+            </div>
+            <div className={classes.actions}>
+              <IconAction
+                label={t("Files.CreateFolder", { defaultValue: "Create folder" })}
+                variant="subtle"
+                size="sm"
+                onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                  event.stopPropagation();
+                  node.onNewFolder();
+                }}
+              >
+                <FolderPlus size={16} aria-hidden />
+              </IconAction>
+              <IconAction
+                label={t("Library.Folders.Rename", { defaultValue: "Rename folder" })}
+                variant="subtle"
+                size="sm"
+                onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                  event.stopPropagation();
+                  node.onRename();
+                }}
+              >
+                <Pencil size={16} aria-hidden />
+              </IconAction>
+              <IconAction
+                label={t("Files.Move")}
+                variant="subtle"
+                size="sm"
+                onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                  event.stopPropagation();
+                  node.onMove();
+                }}
+              >
+                <FolderSymlink size={16} aria-hidden />
+              </IconAction>
+              <IconAction
+                label={
+                  node.empty
+                    ? t("Library.Folders.Delete", { defaultValue: "Delete folder" })
+                    : t("Library.Folders.DeleteOnlyEmpty", {
+                        defaultValue: "Only an empty folder can be deleted",
+                      })
+                }
+                color="danger"
+                className={classes.delete}
+                variant="subtle"
+                size="sm"
+                disabled={!node.empty}
+                onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                  event.stopPropagation();
+                  node.onDelete();
+                }}
+              >
+                <Trash2 size={16} aria-hidden />
+              </IconAction>
+            </div>
+          </div>
         ) : node.type === "unreadable" ? (
           <Group gap="xs" py={4}>
             <Text size="sm" className="wrap-anywhere">
@@ -467,10 +637,14 @@ export default function DirectoryTree({
             )}
             {visible.slice(0, fileCount).map(render)}
           </Box>
+          {/* A tree may own only items (and groups of them), so the heading holds no control:
+              "New folder in Databases" sits in the Library's Add new row. */}
           <Box role="presentation" className={libraryClasses.section} data-section="databases">
-            <LibrarySectionHeading count={visible.length - fileCount} icon={<DatabaseIcon />}>
-              {t("Databases.Title", { defaultValue: "Databases" })}
-            </LibrarySectionHeading>
+            <Box data-database-root-drop className={classes.databaseHeading}>
+              <LibrarySectionHeading count={visible.length - fileCount} icon={<DatabaseIcon />}>
+                {t("Databases.Title", { defaultValue: "Databases" })}
+              </LibrarySectionHeading>
+            </Box>
             {visible.length > fileCount && (
               <LibraryDatabaseColumns
                 name={t("Common.Name")}

@@ -865,7 +865,8 @@ mod tests {
             .with_mut(|auth| {
                 let db_root = auth.get_or_create_database_root(&db_dir, "dbs", None)?;
                 auth.set_active_database_root(&db_root)?;
-                let db = auth.create_database_child(&db_root, std::ffi::OsStr::new("acct.db3"))?;
+                let db =
+                    auth.create_database_child(&db_root, None, std::ffi::OsStr::new("acct.db3"))?;
                 let pgn_ref = auth.get_or_create_persistent_file(
                     &pgn_path,
                     "player_lichess.pgn",

@@ -27,6 +27,8 @@ export type AppError = {
     engineFailure?: EngineTerminalSnapshot;
     remoteHttpRejection?: RemoteHttpRejection;
     nameTaken?: true;
+    folderNotEmpty?: true;
+    crossDevice?: true;
     databaseAdmission?: true;
     databaseBusy?: true;
     chessBaseDatabase?: true;
@@ -249,6 +251,8 @@ export function normalizeError(error: unknown): AppError {
             backendCategory: error.category,
             message: redact(error.message),
             ...(error.nameTaken === true ? { nameTaken: true } : {}),
+            ...(error.folderNotEmpty === true ? { folderNotEmpty: true } : {}),
+            ...(error.crossDevice === true ? { crossDevice: true } : {}),
             ...(error.databaseAdmission === true ? { databaseAdmission: true } : {}),
             ...(error.databaseBusy === true ? { databaseBusy: true } : {}),
             ...(error.chessBaseDatabase === true ? { chessBaseDatabase: true } : {}),

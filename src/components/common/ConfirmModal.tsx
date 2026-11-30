@@ -1,3 +1,4 @@
+import { databaseTreeRefusalMessage } from "@/components/databases/databaseTreeErrors";
 import { Button, Group, Stack, Text } from "@mantine/core";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,6 +19,13 @@ export function confirmationErrorMessage(
 ) {
   const { category, backendCategory, nameTaken } = normalizeError(cause);
   if (backendCategory === "durability") return durabilityUncertainMessage(t);
+  const databaseTreeRefusal = databaseTreeRefusalMessage(cause, t);
+  if (databaseTreeRefusal) return databaseTreeRefusal;
+  if (backendCategory === "operation-and-cleanup")
+    return t("Common.ConfirmationError.operation-and-cleanup", {
+      defaultValue:
+        "The action failed and its cleanup could not finish. Check the Library before retrying.",
+    });
   if (category === "applied-despite-error") {
     return t("Common.ConfirmationError.applied-despite-error", {
       defaultValue: "Part of the operation was completed, and what is shown may no longer match.",

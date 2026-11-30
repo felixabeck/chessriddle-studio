@@ -173,17 +173,39 @@
   gap: var(--mantine-spacing-xs);
 }
 
-/* GenericCard paints the database row itself; the tree item must not paint over it. */
-.databaseList > .item,
-.databaseList > .item[aria-selected="true"],
-.databaseList > .item:hover {
+/* GenericCard paints the database row itself; the tree item must not paint over it. A folder row
+   of the Databases tree is a plain tree row and keeps the item states. */
+.databaseList > .item:not([data-database-folder]),
+.databaseList > .item:not([data-database-folder])[aria-selected="true"],
+.databaseList > .item:not([data-database-folder]):hover {
   background: none;
   box-shadow: none;
 }
 
 /* So a database row under a drag shows the same state on its card. */
-[data-mantine-color-scheme] .databaseList > .item[data-drop-highlight] > * {
+[data-mantine-color-scheme]
+  .databaseList
+  > .item:not([data-database-folder])[data-drop-highlight]
+  > * {
   border-color: var(--cf-primary);
   background-color: color-mix(in srgb, var(--cf-primary) 12%, var(--cf-card));
   box-shadow: inset 0 0 0 1px var(--cf-primary);
+}
+
+/* The Databases heading is the drop target for the Databases root. */
+.databaseHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.databaseHeading > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.databaseHeading[data-drop-highlight] {
+  background: color-mix(in srgb, var(--cf-primary) 12%, transparent);
+  box-shadow: inset 0 0 0 2px var(--cf-primary);
 }

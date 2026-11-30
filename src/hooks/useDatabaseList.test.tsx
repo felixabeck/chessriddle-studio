@@ -150,6 +150,7 @@ test("a disabled subscription makes no request", async () => {
   vi.mocked(getDatabases).mockResolvedValue({
     databases: [],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { id: { id: "listing-test-root" }, kind: "databaseRoot" as const },
   });
@@ -177,6 +178,7 @@ test("a consumer reading only isLoading observes completion", async () => {
     resolve({
       databases: [],
       unread: [],
+      folders: [],
       workspaceFilenames: [],
       root: { id: { id: "listing-test-root" }, kind: "databaseRoot" },
     }),
@@ -214,6 +216,7 @@ function list(rootId: string): DatabaseList {
   return {
     databases: [],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { id: { id: rootId }, kind: "databaseRoot" },
   };

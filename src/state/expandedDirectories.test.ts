@@ -1,8 +1,15 @@
 import { createStore } from "jotai";
 import type { FileWorkspaceHandle } from "@/bindings";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { expandedDirectoriesAtom, fileWorkspaceAtom, initializeRendererState } from "./atoms";
 import {
+    databaseRootKeyAtom,
+    expandedDatabaseFoldersAtom,
+    expandedDirectoriesAtom,
+    fileWorkspaceAtom,
+    initializeRendererState,
+} from "./atoms";
+import {
+    EXPANDED_DATABASE_FOLDERS_STORAGE_KEY,
     EXPANDED_DIRECTORIES_STORAGE_KEY,
     MAX_EXPANDED_DIRECTORY_IDS,
     MAX_EXPANDED_DIRECTORY_JSON_BYTES,
@@ -310,5 +317,33 @@ test("keeps legacy bytes when hydration repair fails", () => {
     expect(persistError.report).toHaveBeenCalledOnce();
     const repairFailure = persistError.report.mock.calls[0]?.[0] as Error;
     expect((repairFailure.cause as Error).message).toBe("repair write refused");
+    unsubscribe();
+});
+
+test("database folders open without a PGN workspace, survive a Files switch and reset with another Databases root", () => {
+    const store = createStore();
+    store.set(fileWorkspaceAtom, null);
+    store.set(databaseRootKeyAtom, "root-a");
+    const unsubscribe = store.sub(expandedDatabaseFoldersAtom, () => undefined);
+    store.set(expandedDatabaseFoldersAtom, ["online"]);
+    expect(store.get(expandedDatabaseFoldersAtom)).toEqual(["online"]);
+    expect(store.get(expandedDirectoriesAtom)).toEqual([]);
+    expect(
+        deserializeStorageValue(sessionStorage.getItem(EXPANDED_DATABASE_FOLDERS_STORAGE_KEY)!),
+    ).toEqual({
+        version: 1,
+        workspaceId: "root-a",
+        ids: ["online"],
+    });
+
+    // The PGN tree has its own record: a Files switch leaves the database folders open.
+    store.set(fileWorkspaceAtom, workspace("files-b"));
+    expect(store.get(expandedDatabaseFoldersAtom)).toEqual(["online"]);
+
+    // A different Databases root inherits nothing, and the first root's folders come back with it.
+    store.set(databaseRootKeyAtom, "root-b");
+    expect(store.get(expandedDatabaseFoldersAtom)).toEqual([]);
+    store.set(databaseRootKeyAtom, "root-a");
+    expect(store.get(expandedDatabaseFoldersAtom)).toEqual(["online"]);
     unsubscribe();
 });

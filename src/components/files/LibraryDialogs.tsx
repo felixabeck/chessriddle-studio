@@ -1,0 +1,132 @@
+import { libraryButtonProps } from "@/components/library/presentation";
+import { Button, Radio, Stack, Text, TextInput } from "@mantine/core";
+import type { ReactNode, RefObject } from "react";
+import { useTranslation } from "react-i18next";
+import AppModal from "../common/AppModal";
+
+// At 320px/200% the default modal clipped the type Select's "Repertoire"; below this width the
+// Library's dialogs go full-screen. The threshold follows the app font scale, in scaled root-em.
+export const COMPACT_DIALOG_WIDTH_EM = 30;
+
+/** A Library name prompt: create or rename a file or folder, with optional extra fields. */
+export function NameDialog({
+  opened,
+  title,
+  name,
+  onNameChange,
+  error,
+  pending,
+  fullScreen,
+  inputRef,
+  onClose,
+  onSubmit,
+  children,
+}: {
+  opened: boolean;
+  title: string;
+  name: string;
+  onNameChange: (name: string) => void;
+  error?: ReactNode;
+  pending: boolean;
+  fullScreen: boolean;
+  inputRef?: RefObject<HTMLInputElement | null>;
+  onClose: () => void;
+  onSubmit: () => void;
+  children?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <AppModal
+      opened={opened}
+      fullScreen={fullScreen}
+      onClose={onClose}
+      pending={pending}
+      title={title}
+    >
+      <Stack miw={0}>
+        <TextInput
+          miw={0}
+          ref={inputRef}
+          autoFocus
+          data-autofocus
+          label={t("Common.Name", { defaultValue: "Name" })}
+          value={name}
+          onChange={(event) => onNameChange(event.currentTarget.value)}
+          error={error}
+        />
+        {children}
+        <Button miw={0} {...libraryButtonProps} disabled={pending} onClick={onSubmit}>
+          {t("Common.Confirm", { defaultValue: "Confirm" })}
+        </Button>
+      </Stack>
+    </AppModal>
+  );
+}
+
+/** A Library destination picker: move a file, database or folder into one of `destinations`. */
+export function MoveDialog({
+  opened,
+  title,
+  destinations,
+  value,
+  onChange,
+  pending,
+  error,
+  fullScreen,
+  onClose,
+  onConfirm,
+}: {
+  opened: boolean;
+  title: string;
+  destinations: readonly { key: string; label: string }[];
+  value: string | null;
+  onChange: (key: string) => void;
+  pending: boolean;
+  error?: string;
+  fullScreen: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <AppModal opened={opened} fullScreen={fullScreen} onClose={onClose} title={title}>
+      <Stack miw={0}>
+        <Radio.Group
+          miw={0}
+          classNames={{ label: "wrap-anywhere" }}
+          styles={{ label: { minWidth: 0 } }}
+          label={t("Files.DestinationFolder", { defaultValue: "Destination folder" })}
+          value={value ?? ""}
+          onChange={onChange}
+        >
+          <Stack miw={0} mt="xs">
+            {destinations.map((entry) => (
+              <Radio
+                key={entry.key}
+                miw={0}
+                value={entry.key}
+                label={entry.label}
+                classNames={{ label: "wrap-anywhere" }}
+                styles={{ labelWrapper: { minWidth: 0 }, label: { minWidth: 0 } }}
+              />
+            ))}
+          </Stack>
+        </Radio.Group>
+        <Button
+          miw={0}
+          {...libraryButtonProps}
+          px="xs"
+          disabled={!value || pending}
+          onClick={onConfirm}
+        >
+          {t("Files.Move", { defaultValue: "Move" })}
+        </Button>
+        {error && (
+          <Text c="danger" role="alert">
+            {error}
+          </Text>
+        )}
+      </Stack>
+    </AppModal>
+  );
+}

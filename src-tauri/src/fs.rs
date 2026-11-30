@@ -1314,6 +1314,27 @@ fn report_running_download_progress<R: tauri::Runtime>(
     )
 }
 
+/// Database leaf names stay unique across the Databases tree (opponent links, account lookups and
+/// Coach sources name a database by its leaf), so a catalog download whose name a database in a
+/// folder already has is refused like one whose name is taken at the top.
+fn refuse_database_leaf_in_folders(
+    op: OpClass,
+    authority: &mut crate::infra::path_authority::PathAuthority,
+    destination: &crate::infra::path_authority::PathRef,
+    filename: &std::ffi::OsStr,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    if !matches!(op, OpClass::Db) {
+        return Ok(());
+    }
+    if authority.database_leaf_in_download_folders(destination, filename, cancellation)? {
+        return Err(Error::Conflict(
+            crate::error::WORKSPACE_FILE_NAME_TAKEN.into(),
+        ));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn download_to_destination_inner<R: tauri::Runtime>(
     id: &str,
@@ -1359,6 +1380,7 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                     crate::error::WORKSPACE_FILE_NAME_TAKEN.into(),
                 ));
             }
+            refuse_database_leaf_in_folders(op, authority, &destination, &filename, &cancellation)?;
             Ok::<_, Error>((op, resolved))
         })??
     };
@@ -1524,6 +1546,16 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
     } else {
         None
     };
+    // A database of that name may have appeared in a folder while the bytes were downloaded.
+    let leaf_check = (|| {
+        state.pgn_path_authority.with_mut(|authority| {
+            refuse_database_leaf_in_folders(op, authority, &destination, &filename, &cancellation)
+        })?
+    })();
+    if let Err(error) = leaf_check {
+        report_error(&error);
+        return Err(error);
+    }
     let install_reservation = reservation.clone();
     let commit_gate = commit_gate.clone();
     let install_result = crate::infra::blocking::BLOCKING_GATEWAY
@@ -11730,6 +11762,77 @@ pub(crate) mod tests {
                 if message == crate::error::WORKSPACE_FILE_NAME_TAKEN));
             assert_eq!(std::fs::read(target).unwrap(), b"concurrent user database");
             assert_eq!(transport.requests_seen.lock().unwrap().len(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn catalog_database_download_refuses_a_name_a_database_in_a_folder_has() {
+        use crate::infra::path_authority::PathOperation;
+
+        // Before the network (the name was taken already) and at commit (it appeared in a
+        // folder during the transfer): either way nothing is created at the top.
+        for during_transfer in [false, true] {
+            let dir = tempdir().unwrap();
+            let (authority, destination, root) = test_downloads_destination_with_operations(
+                &dir,
+                vec![PathOperation::DownloadFile, PathOperation::DatabaseRead],
+            );
+            let nested = root.join("Opponents").join("library.db3");
+            std::fs::create_dir(root.join("Opponents")).unwrap();
+            if !during_transfer {
+                std::fs::write(&nested, b"user database").unwrap();
+            }
+            let concurrent = nested.clone();
+            let payload: &'static [u8] = b"downloaded database";
+            let response = DownloadResponse {
+                stream: Box::pin(futures_util::stream::once(async move {
+                    if during_transfer {
+                        std::fs::write(concurrent, b"user database").unwrap();
+                    }
+                    Ok(bytes::Bytes::from_static(payload))
+                })),
+                ..mock_successful_response(payload)
+            };
+            let transport = Arc::new(MockTransport {
+                responses: Mutex::new(vec![Ok(response)]),
+                requests_seen: Mutex::new(vec![]),
+            });
+            let state = AppState {
+                http_transport: transport.clone(),
+                ..AppState::default()
+            };
+            state.pgn_path_authority.install(authority).unwrap();
+            let app = test_progress_app();
+            let (job_id, lease) = test_download_lease(&state);
+            let error = download_to_destination_inner(
+                "catalog_nested_name_taken",
+                "https://example.com/library.db3",
+                destination,
+                "library.db3".into(),
+                app.handle(),
+                &state,
+                None,
+                None,
+                job_id,
+                false,
+                Some(&unsigned_test_integrity(payload)),
+                lease.token(),
+                lease.commit_gate(),
+                None,
+                None,
+                Box::new(accept_any_integrity),
+            )
+            .await
+            .unwrap_err();
+
+            assert!(matches!(error, Error::Conflict(ref message)
+                if message == crate::error::WORKSPACE_FILE_NAME_TAKEN));
+            assert!(!root.join("library.db3").exists());
+            assert_eq!(std::fs::read(&nested).unwrap(), b"user database");
+            assert_eq!(
+                transport.requests_seen.lock().unwrap().len(),
+                usize::from(during_transfer)
+            );
         }
     }
 

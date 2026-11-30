@@ -515,6 +515,19 @@ describe("help topics", () => {
         );
     });
 
+    test("the Guide says how database folders work and where downloads go", () => {
+        // The translations carry the same labels (checked below), so they say it too.
+        const topic = englishTopicSources["./topics/library-and-files.md"];
+        for (const label of [
+            "Library.Folders.NewInDatabases",
+            "Library.Folders.OnlineGames",
+            "Library.Folders.Opponents",
+        ]) {
+            expect(topic).toContain(`{{label:${label}}}`);
+        }
+        expect(topic).toContain("Folders are real folders in your Databases folder.");
+    });
+
     describe("localized topic translations", () => {
         test("every required non-English locale translates every English topic with matching refs and source hash", async () => {
             expect(REQUIRED_TRANSLATED_LOCALES.length).toBe(supportedLocales.length - 2);

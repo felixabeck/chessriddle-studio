@@ -571,24 +571,59 @@ describe("production database metadata pipeline", () => {
     it("returns unread children and the original root without reading their database info", async () => {
         const root = { id: { id: "unread-root" }, kind: "databaseRoot" };
         mocks.getDatabaseWorkspace.mockResolvedValue({ root: root, displayName: "Databases" });
+        const folder = { id: { id: "folder" }, kind: "databaseFolder" as const };
         mocks.listWorkspaceDatabases.mockResolvedValue({
             entries: [
-                { handle: handle("healthy"), filename: "healthy.db3", availability: "available" },
+                {
+                    handle: handle("healthy"),
+                    filename: "healthy.db3",
+                    availability: "available",
+                    parent: folder,
+                },
             ],
+            folders: [{ handle: folder, name: "Online games", parent: null }],
             unread: [
-                { filename: "�.db3", category: "permission" },
-                { filename: "�.db3", category: "permission" },
+                { filename: "�.db3", category: "permission", kind: "database", parent: null },
+                { filename: "�.db3", category: "permission", kind: "database", parent: folder },
+                { filename: "Locked", category: "permission", kind: "folder", parent: null },
+                { filename: "Deep", category: "resource-limit", kind: "folder", parent: folder },
             ],
         });
         mocks.getDbInfo.mockResolvedValue(database("healthy"));
         const result = await getDatabases();
         expect(result.root).toBe(root);
         expect(result.databases).toHaveLength(1);
+        expect(result.databases[0].parent).toEqual(folder);
+        expect(result.folders).toEqual([{ handle: folder, name: "Online games", parent: null }]);
         expect(result.unread).toEqual([
-            { filename: "�.db3", error: i18n.t("Databases.LoadError.Permission") },
-            { filename: "�.db3", error: i18n.t("Databases.LoadError.Permission") },
+            {
+                filename: "�.db3",
+                error: i18n.t("Databases.LoadError.Permission"),
+                kind: "database",
+                parent: null,
+            },
+            {
+                filename: "�.db3",
+                error: i18n.t("Databases.LoadError.Permission"),
+                kind: "database",
+                parent: folder,
+            },
+            // A folder is not described as a database file.
+            {
+                filename: "Locked",
+                error: i18n.t("Library.Folders.Unreadable"),
+                kind: "folder",
+                parent: null,
+            },
+            {
+                filename: "Deep",
+                error: i18n.t("Library.Folders.TooDeep"),
+                kind: "folder",
+                parent: folder,
+            },
         ]);
         expect(mocks.getDbInfo).toHaveBeenCalledExactlyOnceWith(handle("healthy"));
+        // A folder name is never a database leaf.
         expect(result.workspaceFilenames).toEqual(["healthy.db3", "�.db3", "�.db3"]);
         expect(
             result.unread.every(

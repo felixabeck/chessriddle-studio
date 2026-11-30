@@ -731,7 +731,7 @@ fn default_root_under_a_case_variant_studio_folder_activates_and_lists() {
         .unwrap();
     // A database below the default re-proves under the on-disk spelling too.
     let child = authority
-        .create_database_child(&root, OsStr::new("games.db3"))
+        .create_database_child(&root, None, OsStr::new("games.db3"))
         .unwrap();
     authority
         .database_file_target(&child, PathOperation::DatabaseMutate)
@@ -757,7 +757,7 @@ fn default_root_whose_kind_folder_exists_in_another_case_activates_and_resolves_
         .unwrap();
     authority.set_active_database_root(&root).unwrap();
     let child = authority
-        .create_database_child(&root, OsStr::new("games.db3"))
+        .create_database_child(&root, None, OsStr::new("games.db3"))
         .unwrap();
     authority
         .database_file_target(&child, PathOperation::DatabaseMutate)
@@ -807,7 +807,7 @@ fn windows_quiesce_drains_sqlite_and_ecsi_before_rename() {
         .unwrap();
     auth.set_active_database_root(&root).unwrap();
     let db_handle = auth
-        .create_database_child(&root, OsStr::new("pooled.db3"))
+        .create_database_child(&root, None, OsStr::new("pooled.db3"))
         .unwrap();
     // A complete current schema: a partial one would send `connection` into a schema upgrade
     // that refuses the file.
@@ -873,7 +873,9 @@ fn windows_quiesce_drains_sqlite_and_ecsi_before_rename() {
     let db_guard = repo
         .quiesce_root(src_id, &src, &CancellationToken::new())
         .unwrap();
-    let sc_guard = search_cache.quiesce_root(src_id);
+    let sc_guard = search_cache
+        .quiesce_scope(db_guard.scope(), &CancellationToken::new())
+        .unwrap();
     assert_eq!(search_cache.cached_index_count(), 0);
 
     let _ = crate::infra::fs::rename_entry_at(
@@ -1024,7 +1026,7 @@ fn app_owned_default_whose_leaf_exists_in_another_case_resolves_children() {
         .unwrap();
     authority.set_active_database_root(&root).unwrap();
     let child = authority
-        .create_database_child(&root, OsStr::new("games.db3"))
+        .create_database_child(&root, None, OsStr::new("games.db3"))
         .unwrap();
     authority
         .database_file_target(&child, PathOperation::DatabaseMutate)

@@ -3731,10 +3731,14 @@ fn search_index_insert_checks_invalidation_under_the_indexes_mutex() {
         &body,
         &[
             "let(loaded,discarded)={",
+            // The quiesce check and reader registration share the barrier lock, taken first.
+            "letmutbarrier=self.barrier.lock()",
+            "ifbarrier.covers(&identity){",
             "letmutcache=self.indexes.lock()",
             "cache.get(&identity)",
             "self.invalidation_snapshot()!=invalidation_snapshot",
-            "cache.insert(identity,",
+            "cache.insert(identity.clone(),",
+            "barrier.readers.push(",
             "};drop(discarded);",
         ],
     );

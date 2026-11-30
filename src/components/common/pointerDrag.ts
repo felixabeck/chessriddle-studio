@@ -111,7 +111,11 @@ export function attachPointerDrag(
         if (session || event.button !== 0 || !event.isPrimary) return;
         suppressClick = false;
         const target = event.target;
-        if (!(target instanceof Element) || target.closest("button")) return;
+        if (!(target instanceof Element)) return;
+        // A control's press is its own; only a button that is the row itself (a card that
+        // selects the row) may start a drag, and it says so with `data-drag-surface`.
+        const control = target.closest("button");
+        if (control && !control.hasAttribute("data-drag-surface")) return;
         const drag = start(event, target);
         if (!drag) return;
         drag.preview.setAttribute("aria-hidden", "true");

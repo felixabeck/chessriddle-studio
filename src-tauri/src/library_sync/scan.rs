@@ -475,6 +475,28 @@ pub(crate) fn scan_workspace_blocking(
     })
 }
 
+/// The folder names from the Databases root down to `parent`. A database's locator is this chain
+/// followed by its leaf, so a database directly in the root keeps the one-component locator it had
+/// before folders existed.
+fn database_folder_chain<'a>(
+    folders: &std::collections::HashMap<
+        &'a str,
+        &'a crate::infra::path_authority::DatabaseFolderDescriptor,
+    >,
+    mut parent: Option<&'a crate::infra::path_authority::DatabaseFolderHandle>,
+) -> Vec<OsString> {
+    let mut chain = Vec::new();
+    while let Some(folder) = parent.and_then(|handle| folders.get(handle.id.id.as_str()).copied()) {
+        chain.push(OsString::from(&folder.name));
+        parent = folder.parent.as_ref();
+        if chain.len() > crate::infra::path_authority::MAX_DATABASE_TREE_DEPTH {
+            break;
+        }
+    }
+    chain.reverse();
+    chain
+}
+
 #[allow(clippy::too_many_arguments)]
 fn scan_databases_into(
     authority: &SharedPathAuthority,
@@ -519,9 +541,21 @@ fn scan_databases_into(
         }
     };
 
-    let mut databases_complete = db_listing.unread.is_empty();
+    let crate::infra::path_authority::DatabaseListing {
+        entries: database_entries,
+        folders: database_folders,
+        unread: database_unread,
+    } = db_listing;
+    let mut databases_complete = database_unread.is_empty();
+    let folders: std::collections::HashMap<
+        &str,
+        &crate::infra::path_authority::DatabaseFolderDescriptor,
+    > = database_folders
+        .iter()
+        .map(|folder| (folder.handle.id.id.as_str(), folder))
+        .collect();
 
-    for descriptor in db_listing.entries {
+    for descriptor in database_entries {
         if token.is_cancelled() {
             return Err(Error::Cancellation);
         }
@@ -539,7 +573,8 @@ fn scan_databases_into(
                 }
             };
 
-        let locator = vec![target.leaf().to_os_string()];
+        let mut locator = database_folder_chain(&folders, descriptor.parent.as_ref());
+        locator.push(target.leaf().to_os_string());
         let handle = LibrarySyncHandle::Database(descriptor.handle.clone());
 
         if descriptor.availability != PathAvailability::Available {
@@ -1697,7 +1732,7 @@ mod tests {
     }
 
     #[test]
-    fn scan_lists_active_database_root_only_and_skips_collection_root_indexes() {
+    fn scan_lists_the_active_database_tree_and_skips_collection_root_indexes() {
         use crate::{
             db::linked_collections::CollectionService,
             infra::path_authority::{
@@ -1738,6 +1773,9 @@ mod tests {
                 .execute(&mut conn)
                 .unwrap();
         }
+        // A database in a folder is part of the tree; its locator names the folder.
+        std::fs::create_dir_all(db_dir.join("Opponents")).unwrap();
+        std::fs::copy(&db_path, db_dir.join("Opponents").join("opponent.db3")).unwrap();
         // Seed a second database inside Collections (must NOT be listed).
         let collection_db_path = collections_root.path().join("collection_index.db3");
         {
@@ -1818,12 +1856,14 @@ mod tests {
         assert!(result.files_complete);
         assert!(result.databases_complete);
 
-        let db_candidates: Vec<&ScannedCandidate> = result
+        let mut db_candidates: Vec<&ScannedCandidate> = result
             .candidates
             .iter()
             .filter(|c| c.source == SyncSource::Database)
             .collect();
-        assert_eq!(db_candidates.len(), 1);
+        db_candidates.sort_by_key(|candidate| candidate.locator.len());
+        assert_eq!(db_candidates.len(), 2);
+        // A database directly in the root keeps its one-component locator.
         assert_eq!(
             db_candidates[0].locator,
             vec![OsString::from("personal.db3")]
@@ -1831,6 +1871,88 @@ mod tests {
         assert_eq!(db_candidates[0].name, "personal.db3");
         assert!(db_candidates[0].folder_label.is_empty());
         assert_eq!(db_candidates[0].kind, LibraryFileKind::Games);
+        assert_eq!(
+            db_candidates[1].locator,
+            vec![OsString::from("Opponents"), OsString::from("opponent.db3")]
+        );
+
+        // A folder that cannot be read makes the database scan incomplete, so sync removes
+        // nothing from the website on its account.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = db_dir.join("Locked");
+            std::fs::create_dir_all(&locked).unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let readable = std::fs::read_dir(&locked).is_ok();
+            let incomplete = scan_workspace_blocking(
+                &authority,
+                &workspace_mutation,
+                &workspace,
+                &db_repo,
+                true,
+                DatabaseExportPolicy::CheapInfoOnly,
+                &HashMap::new(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+            if !readable {
+                assert!(!incomplete.databases_complete);
+            }
+        }
+    }
+
+    #[test]
+    fn a_database_moved_into_a_folder_keeps_its_entry_selection_and_takes_the_new_locator() {
+        let handle = LibrarySyncHandle::Database(DatabaseHandle::new(PathRef {
+            id: "db-moved".to_owned(),
+        }));
+        let mut state = SyncState::off();
+        let id = "33333333-3333-4333-8333-333333333333".to_owned();
+        state.entries.insert(
+            id.clone(),
+            SyncEntry {
+                source: SyncSource::Database,
+                locator: vec![OsString::from("games.db3")],
+                handle: Some(handle.clone()),
+                // Deselected and never uploaded: only the handle can find it again.
+                selected: false,
+                last_content_sha256: None,
+                missed_scans: 0,
+                last_rejection: None,
+            },
+        );
+        let mut moved = cand("db-moved", "games.db3", None);
+        moved.source = SyncSource::Database;
+        moved.handle = handle;
+        moved.locator = vec![OsString::from("Opponents"), OsString::from("games.db3")];
+
+        let matched = match_candidates_to_entries(
+            &[moved],
+            &mut state,
+            Some(&[]),
+            true,
+            true,
+            true,
+            true,
+            &HashSet::new(),
+            &HashSet::new(),
+            &HashSet::new(),
+            &HashSet::new(),
+        );
+        assert_eq!(matched, vec![Some(id.clone())]);
+        assert_eq!(
+            state.entries.len(),
+            1,
+            "no second entry, so nothing is removed and re-uploaded"
+        );
+        let entry = &state.entries[&id];
+        assert_eq!(
+            entry.locator,
+            vec![OsString::from("Opponents"), OsString::from("games.db3")]
+        );
+        assert!(!entry.selected);
     }
 
     #[test]

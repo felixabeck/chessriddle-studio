@@ -1,18 +1,12 @@
-import { libraryButtonProps } from "@/components/library/presentation";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { Box, Button, Radio, Select, Stack, Text, TextInput } from "@mantine/core";
+import { Box, Select } from "@mantine/core";
 import { useTranslation } from "react-i18next";
-import AppModal from "../common/AppModal";
 import ConfirmModal from "../common/ConfirmModal";
 import { RepertoireColorControl } from "../tabs/RepertoireColorControl";
 import { FILE_TYPES, type FileType } from "./file";
+import { COMPACT_DIALOG_WIDTH_EM, MoveDialog, NameDialog } from "./LibraryDialogs";
 import type { FileWorkspace } from "./useFileWorkspace";
-
-// At 320px/200% the default modal clipped the type Select's "Repertoire";
-// below this width the shared create/rename/edit dialog and Move go full-screen.
-// The threshold follows the app font scale, measured in scaled root-em.
-const COMPACT_DIALOG_WIDTH_EM = 30;
 
 export function FileWorkspaceDialogs({ files }: { files: FileWorkspace }) {
   const { t } = useTranslation();
@@ -24,7 +18,7 @@ export function FileWorkspaceDialogs({ files }: { files: FileWorkspace }) {
   const { deleteTarget, restoreTarget, purgeTarget } = files;
   return (
     <>
-      <AppModal
+      <NameDialog
         opened={files.action !== null}
         fullScreen={compactDialog}
         onClose={files.closePresentation}
@@ -38,94 +32,50 @@ export function FileWorkspaceDialogs({ files }: { files: FileWorkspace }) {
                 ? t("Files.CreateFolder", { defaultValue: "Create folder" })
                 : t("Files.CreateFile", { defaultValue: "Create file" })
         }
+        inputRef={files.actionInputRef}
+        name={files.name}
+        onNameChange={files.setName}
+        error={files.actionError}
+        onSubmit={files.submitAction}
       >
-        <Stack miw={0}>
-          <TextInput
+        {files.action === "edit" && (
+          <Select
             miw={0}
-            ref={files.actionInputRef}
-            autoFocus
-            data-autofocus
-            label={t("Common.Name", { defaultValue: "Name" })}
-            value={files.name}
-            onChange={(event) => files.setName(event.currentTarget.value)}
-            error={files.actionError}
+            required
+            allowDeselect={false}
+            label={t("Files.FileType")}
+            value={files.fileType}
+            onChange={(value) => {
+              if (value) files.setFileType(value as FileType);
+            }}
+            data={fileTypeOptions}
           />
-          {files.action === "edit" && (
-            <Select
-              miw={0}
-              required
-              allowDeselect={false}
-              label={t("Files.FileType")}
-              value={files.fileType}
-              onChange={(value) => {
-                if (value) files.setFileType(value as FileType);
-              }}
-              data={fileTypeOptions}
+        )}
+        {files.action === "edit" && files.fileType === "repertoire" && (
+          <Box miw={0}>
+            <RepertoireColorControl
+              value={files.repertoireColor}
+              onChange={files.setRepertoireColor}
+              disabled={files.submitting}
             />
-          )}
-          {files.action === "edit" && files.fileType === "repertoire" && (
-            <Box miw={0}>
-              <RepertoireColorControl
-                value={files.repertoireColor}
-                onChange={files.setRepertoireColor}
-                disabled={files.submitting}
-              />
-            </Box>
-          )}
-          <Button
-            miw={0}
-            {...libraryButtonProps}
-            disabled={files.submitting}
-            onClick={files.submitAction}
-          >
-            {t("Common.Confirm", { defaultValue: "Confirm" })}
-          </Button>
-        </Stack>
-      </AppModal>
-      <AppModal
+          </Box>
+        )}
+      </NameDialog>
+      <MoveDialog
         opened={files.moveTarget !== null}
         fullScreen={compactDialog}
         onClose={files.closePresentation}
         title={t("Files.MoveFile", { defaultValue: "Move file" })}
-      >
-        <Stack miw={0}>
-          <Radio.Group
-            miw={0}
-            classNames={{ label: "wrap-anywhere" }}
-            styles={{ label: { minWidth: 0 } }}
-            label={t("Files.DestinationFolder", { defaultValue: "Destination folder" })}
-            value={files.moveTarget ?? ""}
-            onChange={files.selectMoveDestination}
-          >
-            <Stack miw={0} mt="xs">
-              {files.moveDestinations.map((entry) => (
-                <Radio
-                  key={fileWorkspaceKey(entry.handle)}
-                  miw={0}
-                  value={fileWorkspaceKey(entry.handle)}
-                  label={entry.label}
-                  classNames={{ label: "wrap-anywhere" }}
-                  styles={{ labelWrapper: { minWidth: 0 }, label: { minWidth: 0 } }}
-                />
-              ))}
-            </Stack>
-          </Radio.Group>
-          <Button
-            miw={0}
-            {...libraryButtonProps}
-            px="xs"
-            disabled={!files.moveTarget || files.moving}
-            onClick={files.confirmMove}
-          >
-            {t("Files.Move", { defaultValue: "Move" })}
-          </Button>
-          {files.actionError && (
-            <Text c="danger" role="alert">
-              {files.actionError}
-            </Text>
-          )}
-        </Stack>
-      </AppModal>
+        destinations={files.moveDestinations.map((entry) => ({
+          key: fileWorkspaceKey(entry.handle),
+          label: entry.label,
+        }))}
+        value={files.moveTarget}
+        onChange={files.selectMoveDestination}
+        pending={files.moving}
+        error={files.actionError || undefined}
+        onConfirm={files.confirmMove}
+      />
       {deleteTarget && (
         <ConfirmModal
           title={t("Files.MoveToTrash", { defaultValue: "Move to trash" })}

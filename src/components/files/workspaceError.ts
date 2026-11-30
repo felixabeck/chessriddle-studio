@@ -1,3 +1,4 @@
+import { databaseTreeRefusalMessage } from "@/components/databases/databaseTreeErrors";
 import type { TFunction } from "i18next";
 import i18n from "@/i18n";
 import {
@@ -22,12 +23,17 @@ export function workspaceErrorMessage(
     return fallback;
 }
 
-/** Only the Files create, rename, metadata and move forms opt into this guidance. */
+/**
+ * Guidance for a refused Library mutation: the Files create, rename, metadata and move forms, and
+ * the Databases tree's folder create, rename and move (whose own refusals come first).
+ */
 export function filesMutationErrorMessage(error: unknown, fallback: string, t: TFunction): string {
     const failure = normalizeError(error);
     if (isOperationAndCleanup(error) || failure.nameTaken === true)
         return workspaceErrorMessage(error, fallback, t);
     if (failure.category === "cancelled") return "";
+    const databaseTreeRefusal = databaseTreeRefusalMessage(error, t);
+    if (databaseTreeRefusal) return databaseTreeRefusal;
     if (failure.backendCategory === "resource-limit")
         return t("Files.Refusal.Limit", {
             defaultValue:

@@ -48,6 +48,12 @@ import {
 } from "@/state/accountCompletions";
 import type { ManagedDatabaseInfo } from "@/utils/db";
 import { accountDatabaseFilename, type AccountDatabaseIssue } from "./accountDatabase";
+import {
+  listedDefaultDatabaseFolder,
+  inDatabaseFolder,
+  lookupDatabaseByFilename,
+} from "@/components/databases/databaseLookup";
+import i18n from "i18next";
 import { capitalize } from "@/utils/format";
 import { logFailureSafely, runWithAppliedRecovery, safeFailureContext } from "@/platform/errors";
 import { SiteLogo } from "./SiteLogo";
@@ -96,16 +102,25 @@ export async function ensureAccountDatabaseHandle(
   if (existing) return existing;
   const root = (await tauri.getDatabaseWorkspace()).root;
   const filename = accountDatabaseFilename(title, type);
-  const registered = (await tauri.listWorkspaceDatabases(root)).entries.find(
-    (candidate) => candidate.filename === filename,
-  );
-  if (registered) return registered.handle;
+  const listing = await tauri.listWorkspaceDatabases(root);
+  // A re-download updates the account's database wherever the user put it. One that cannot be
+  // told apart from a copy, or may sit in a folder that could not be read, stops the download
+  // instead of creating a second one.
+  const lookup = lookupDatabaseByFilename(listing.entries, listing.unread, filename);
+  if (lookup.kind === "found") return lookup.database.handle;
+  if (lookup.kind === "unavailable") throw new Error(i18n.t("Home.Accounts.HistoryUnavailable"));
   return runWithAppliedRecovery(
-    () => tauri.createWorkspaceDatabase(root, filename),
-    async () =>
-      (await tauri.listWorkspaceDatabases(root)).entries.find(
-        (candidate) => candidate.filename === filename,
-      )?.handle,
+    () => tauri.createWorkspaceDatabase(root, filename, { kind: "default", folder: "onlineGames" }),
+    async () => {
+      // Only the file in the folder this creation targeted counts as its own.
+      const after = await tauri.listWorkspaceDatabases(root);
+      const folder = listedDefaultDatabaseFolder(after.folders, "onlineGames");
+      return folder
+        ? after.entries.find(
+            (candidate) => candidate.filename === filename && inDatabaseFolder(candidate, folder),
+          )?.handle
+        : undefined;
+    },
   );
 }
 

@@ -175,6 +175,7 @@ beforeEach(async () => {
   mocks.publishDatabaseList.mockResolvedValue({
     databases: [],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: ROOT,
   } satisfies DatabaseList);
@@ -316,6 +317,7 @@ describe("OnlineOpponentDownload", () => {
     const filename = (mocks.importOpponentGames.mock.calls[0][0] as OpponentImportRequest).filename;
     mocks.publishDatabaseList.mockResolvedValue({
       databases: [successDatabase(filename)],
+      folders: [],
       unread: [],
       workspaceFilenames: [filename],
       root: ROOT,
@@ -352,6 +354,7 @@ describe("OnlineOpponentDownload", () => {
     mocks.publishDatabaseList.mockResolvedValue({
       databases: [successDatabase(filename)],
       unread: [],
+      folders: [],
       workspaceFilenames: [filename],
       root: ROOT,
     } satisfies DatabaseList);
@@ -393,6 +396,7 @@ describe("OnlineOpponentDownload", () => {
     mocks.publishDatabaseList.mockResolvedValue({
       databases: [successDatabase(filename)],
       unread: [],
+      folders: [],
       workspaceFilenames: [filename],
       root: ROOT,
     } satisfies DatabaseList);
@@ -500,6 +504,7 @@ describe("OnlineOpponentDownload", () => {
     mocks.publishDatabaseList.mockResolvedValue({
       databases: [successDatabase(filename)],
       unread: [],
+      folders: [],
       workspaceFilenames: [filename],
       root: ROOT,
     } satisfies DatabaseList);

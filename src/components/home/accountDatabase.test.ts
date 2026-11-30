@@ -45,7 +45,12 @@ test.each(["lichess", "chesscom"] as const)(
             collection: linkedAccount(provider, "fELIX"),
         };
         const unread = [
-            { filename: accountDatabaseFilename("felix", provider), error: "Unreadable" },
+            {
+                filename: accountDatabaseFilename("felix", provider),
+                error: "Unreadable",
+                kind: "database" as const,
+                parent: null,
+            },
         ];
         expect(findAccountDatabase({ databases: [old, linked], unread }, provider, "Felix")).toBe(
             linked,
@@ -84,7 +89,12 @@ test("a linked account never falls back to its filename for another provider or 
 });
 
 test("legacy matching retains one case variant and refuses unread association evidence", () => {
-    const unread = { filename: "Felix_lichess.db3", error: "Unreadable" };
+    const unread = {
+        filename: "Felix_lichess.db3",
+        error: "Unreadable",
+        kind: "database" as const,
+        parent: null,
+    };
     const old = legacy(unread.filename);
     expect(findAccountDatabase({ databases: [old], unread: [] }, "lichess", "felix")).toBe(old);
     expect(findAccountDatabase({ databases: [], unread: [unread] }, "lichess", "felix")).toEqual({
@@ -103,7 +113,16 @@ test.each(["readable", "unread"])(
         const first = legacy("Felix_lichess.db3");
         const second = legacy("felix_lichess.db3");
         const unread =
-            kind === "unread" ? [{ filename: second.filename, error: "Unreadable" }] : [];
+            kind === "unread"
+                ? [
+                      {
+                          filename: second.filename,
+                          error: "Unreadable",
+                          kind: "database" as const,
+                          parent: null,
+                      },
+                  ]
+                : [];
         const databases = kind === "unread" ? [first] : [first, second];
         for (const entries of [databases, [...databases].reverse()]) {
             expect(

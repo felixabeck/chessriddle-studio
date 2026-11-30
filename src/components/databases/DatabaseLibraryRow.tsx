@@ -38,6 +38,8 @@ export function DatabaseLibraryRow({
       error={item.type === "error" && !item.transient ? item.error : ""}
       orientation="horizontal"
       className={libraryClasses.databaseCard}
+      // Dragged to move the database into a folder of the Databases tree.
+      dragSurface
       onDoubleClick={() => {
         if (item.type === "error") return;
         library.openDatabase(item);

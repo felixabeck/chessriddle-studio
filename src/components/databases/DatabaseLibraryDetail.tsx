@@ -31,7 +31,14 @@ import { InstalledDatabaseCredit } from "./DatabaseCredit";
 import { databaseRouteTarget, type DatabaseRouteTarget } from "./databaseRoute";
 import type { DatabaseLibrary } from "./useDatabaseLibrary";
 
-export function DatabaseLibraryDetail({ library }: { library: DatabaseLibrary }) {
+export function DatabaseLibraryDetail({
+  library,
+  onRequestMove,
+}: {
+  library: DatabaseLibrary;
+  /** Moves the selected database to another folder of the Databases tree. */
+  onRequestMove?: () => void;
+}) {
   const { t } = useTranslation();
   const { selectedDatabase } = library;
   const coachEnabled = useAtomValue(coachEnabledAtom);
@@ -207,6 +214,11 @@ export function DatabaseLibraryDetail({ library }: { library: DatabaseLibrary })
                   {t("Databases.Settings.ExportPGN")}
                 </Button>
               </Group>
+            )}
+            {onRequestMove && (
+              <Button {...libraryButtonProps} variant="default" onClick={onRequestMove}>
+                {t("Files.Move", { defaultValue: "Move" })}
+              </Button>
             )}
             <Button {...libraryDangerButtonProps} onClick={() => library.requestDelete()}>
               {t("Common.Delete")}

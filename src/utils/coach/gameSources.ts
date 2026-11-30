@@ -11,6 +11,7 @@ import {
 import { isOpponentDatabaseFile } from "@/state/opponentLinks";
 import { getDatabases, type ManagedDatabaseInfo } from "@/utils/db";
 import type { AccountSite, Session } from "@/utils/session";
+import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
 
 const EXCLUDED_COLLECTION_STATUSES = new Set(["retired", "trashed", "preservedOriginal"]);
 
@@ -18,8 +19,11 @@ export interface LoadedGameSources {
     collectionsSupported: boolean;
     collections: CollectionDescriptor[];
     databases: ManagedDatabaseInfo[];
-    unread: { filename: string; error: string }[];
+    unread: GameSourceUnread[];
 }
+
+/** An unreadable entry of the Databases tree; a folder never names a database. */
+type GameSourceUnread = { filename: string; error: string; kind?: "database" | "folder" };
 
 export async function loadGameSources(): Promise<LoadedGameSources> {
     const [collectionsSupported, list] = await Promise.all([
@@ -38,7 +42,7 @@ export interface ResolveGameSourcesParams {
     collectionsSupported: boolean;
     collections: readonly CollectionDescriptor[];
     databases: readonly ManagedDatabaseInfo[];
-    unread: readonly { filename: string; error: string }[];
+    unread: readonly GameSourceUnread[];
     sessions: readonly Session[];
     identity: OwnGamesIdentity;
 }
@@ -99,6 +103,9 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
 
     const autoCollectionIds = new Set<string>();
     const autoDatabaseFiles = new Set<string>();
+    // Automatic account databases the lookup could not settle (a duplicate or unread copy). They
+    // stay known, not ready, so the reviewer keeps their finished reviews.
+    const autoUnavailableFiles = new Set<string>();
 
     if (collectionsSupported) {
         for (const col of collections) {
@@ -115,6 +122,8 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
         for (const { site, username } of sessionAccounts(sessions)) {
             const found = findAccountDatabase(listing, site, username);
             if (found && "file" in found) autoDatabaseFiles.add(found.filename);
+            else if (found?.type === "unavailable")
+                found.filenames.forEach((filename) => autoUnavailableFiles.add(filename));
         }
     }
 
@@ -139,6 +148,11 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
         }
     }
 
+    // A database source is keyed by its leaf name. Two databases in different folders, or a
+    // database beside an unreadable copy, sharing a leaf (only possible through another program)
+    // make that source unavailable instead of silently choosing one.
+    const sourceDatabases = databases.filter((db) => !db.collection);
+
     for (const db of databases) {
         // A collection's search index is listed as a database too. The collection is the source
         // the user knows, under the name they gave it; the index would show it a second time
@@ -150,15 +164,35 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
         if (seenIds.has(sourceId)) continue;
         seenIds.add(sourceId);
         const title = db.type === "success" ? db.title : db.filename;
+        const ambiguous =
+            lookupDatabaseByFilename(sourceDatabases, unread, db.filename).kind !== "found";
+        const automatic =
+            autoDatabaseFiles.has(db.filename) || autoUnavailableFiles.has(db.filename);
         items.push({
             sourceId,
             title,
             markedSource,
-            automatic: autoDatabaseFiles.has(db.filename),
-            active: isActive(autoDatabaseFiles.has(db.filename), markedSource),
-            status: "ready",
-            database: db.file,
+            automatic,
+            active: isActive(automatic, markedSource),
+            status: ambiguous ? "notReady" : "ready",
+            database: ambiguous ? null : db.file,
             databaseTitle: title,
+        });
+    }
+
+    for (const filename of autoUnavailableFiles) {
+        const markedSource: MarkedGameSource = { kind: "database", fileName: filename };
+        const sourceId = markedGameSourceKey(markedSource);
+        if (seenIds.has(sourceId)) continue;
+        seenIds.add(sourceId);
+        items.push({
+            sourceId,
+            title: filename,
+            markedSource,
+            automatic: true,
+            active: isActive(true, markedSource),
+            status: "notReady",
+            database: null,
         });
     }
 

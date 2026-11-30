@@ -70,7 +70,7 @@ function handle(id: string): DatabaseHandle {
 }
 
 function listed(filename: string): DatabaseDescriptor {
-    return { handle: handle(filename), filename, availability: "available" };
+    return { handle: handle(filename), filename, availability: "available", parent: null };
 }
 
 function payload(overrides: Partial<ErrorPayload>): ErrorPayload {
@@ -107,7 +107,7 @@ beforeEach(() => {
         run("ticket-1"),
     );
     mocks.getDatabaseWorkspace.mockResolvedValue({ root, displayName: "Databases" });
-    mocks.listWorkspaceDatabases.mockResolvedValue({ entries: [], unread: [] });
+    mocks.listWorkspaceDatabases.mockResolvedValue({ entries: [], folders: [], unread: [] });
     mocks.deleteDatabase.mockResolvedValue(null);
     mocks.cancelDownload.mockResolvedValue(true);
     mocks.publishDatabaseList.mockResolvedValue(undefined);
@@ -117,6 +117,7 @@ describe("importOpponentGames", () => {
     const request: OpponentImportRequest = {
         root,
         filename: `opponent-${ID}-0a1b2c3d.db3`,
+        target: { kind: "default", folder: "opponents" },
         title: "Carlsen, Magnus",
         accounts: [account],
         sinceUnixSeconds: 1_700_000_000,
@@ -526,6 +527,74 @@ describe("runOpponentImport", () => {
             settle(resolveImport, rejectImport);
             await expect(run).resolves.toMatchObject({ kind: expectedKind });
             expect(isOpponentImportRunning(ID)).toBe(false);
+        },
+    );
+});
+
+describe("where the opponent's games go", () => {
+    const club = { id: { id: "club" }, kind: "databaseFolder" } as const;
+    const unreadFolder = { filename: "Locked", error: "denied", kind: "folder", parent: null };
+
+    test.each([
+        [
+            "a first download goes into the Opponents folder",
+            undefined,
+            [],
+            { kind: "default", folder: "opponents" },
+        ],
+        [
+            "a refresh stays in the previous file's folder",
+            OLD,
+            [{ ...listed(OLD), parent: club }],
+            { kind: "folder", folder: club },
+        ],
+        ["a refresh of a file at the top stays at the top", OLD, [listed(OLD)], { kind: "root" }],
+        [
+            "a refresh whose folder is no longer listed goes into the Opponents folder",
+            OLD,
+            [{ ...listed(OLD), parent: { id: { id: "gone" }, kind: "databaseFolder" } }],
+            { kind: "default", folder: "opponents" },
+        ],
+    ] as const)("%s", async (_label, database, entries, target) => {
+        const { deps } = setup({ database });
+        mocks.listWorkspaceDatabases.mockResolvedValue({
+            entries,
+            folders: [{ handle: club, name: "Club", parent: null }],
+            unread: [],
+        });
+        mocks.importOpponentGames.mockResolvedValue(imported(3));
+
+        await runOpponentImport(deps, ID, "Carlsen, Magnus (online)");
+
+        expect(mocks.importOpponentGames.mock.calls[0][0]).toMatchObject({ target });
+    });
+
+    test.each([
+        [
+            "two files share the link's name",
+            [listed(OLD), { ...listed(OLD), handle: handle("copy") }],
+            [],
+        ],
+        [
+            "the link's file cannot be read",
+            [],
+            [{ filename: OLD, error: "locked", kind: "database", parent: null }],
+        ],
+        ["a folder that could hold it cannot be read", [], [unreadFolder]],
+    ] as const)(
+        "nothing is downloaded or deleted, and the link is kept, when %s",
+        async (_label, entries, unread) => {
+            const { store, deps } = setup({ database: OLD });
+            mocks.listWorkspaceDatabases.mockResolvedValue({ entries, folders: [], unread });
+
+            const result = await runOpponentImport(deps, ID, "Carlsen, Magnus (online)");
+
+            expect(result.kind).toBe("failed");
+            await expect(removeOpponentGames(deps, ID)).rejects.toThrow("unavailable");
+            await expect(unlinkOpponent(deps, ID)).rejects.toThrow("unavailable");
+            expect(mocks.importOpponentGames).not.toHaveBeenCalled();
+            expect(mocks.deleteDatabase).not.toHaveBeenCalled();
+            expect(currentLink(store)?.database).toBe(OLD);
         },
     );
 });

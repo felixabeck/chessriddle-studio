@@ -278,23 +278,26 @@ pub(crate) fn failure_count_for_test(repository: &DatabaseRepository) -> usize {
     repository.content_validation.state.lock().failures.len()
 }
 
-/// Cancels active content-validation scans under `root_identity` / `root_path`, waits for them
-/// to drain, and forgets cached validation failures for files under that root.
-pub(crate) fn quiesce_root(
+/// Cancels active content-validation scans inside `scope` (or under the textual `root_path`
+/// fallback), waits for them to drain, and forgets cached validation failures there.
+pub(crate) fn quiesce_scope(
     repository: &DatabaseRepository,
-    root_identity: (u64, u64),
-    root_path: &Path,
+    scope: &super::quiesce::QuiesceScope,
+    root_path: Option<&Path>,
     cancellation: &CancellationToken,
 ) -> Result<(), Error> {
     let deadline = Instant::now() + DELETE_WAIT_TIMEOUT;
+    let in_scope = |path: &Path, parent: Option<(u64, u64)>| {
+        root_path.is_some_and(|root| path.starts_with(root))
+            || parent.is_some_and(|parent| scope.covers_parent(parent))
+    };
     let mut state = repository.content_validation.state.lock();
     loop {
         let mut active = false;
         for (path, scans) in state.scans.iter() {
-            let matches_root = path.starts_with(root_path)
-                || scans
-                    .iter()
-                    .any(|scan| scan.parent_identity == Some(root_identity));
+            let matches_root = scans
+                .iter()
+                .any(|scan| in_scope(path, scan.parent_identity));
             if matches_root && !scans.is_empty() {
                 active = true;
                 for scan in scans {
@@ -303,9 +306,9 @@ pub(crate) fn quiesce_root(
             }
         }
         if !active {
-            state.failures.retain(|path, failure| {
-                !path.starts_with(root_path) && failure.parent_identity != Some(root_identity)
-            });
+            state
+                .failures
+                .retain(|path, failure| !in_scope(path, failure.parent_identity));
             return Ok(());
         }
         if cancellation.is_cancelled() {
@@ -602,22 +605,26 @@ pub(super) async fn schedule<R: tauri::Runtime>(
             let target = mutate_target(&stamp_authority, &stamp_file)?;
             let parent_id =
                 crate::infra::path_authority::opened_file_identity(target.parent()).ok();
-            if parent_id.is_some_and(|id| stamp_repository.is_root_quiesced(id)) {
+            if parent_id.is_some_and(|id| stamp_repository.is_quiesced(id)) {
                 return Ok((true, parent_id));
             }
-            let already_valid =
-                read_stamp(&target)?.is_some_and(|stamp| stamp.identity == stamp_identity);
+            // A stamp that cannot be read is no verdict: the scan writes a new one.
+            let already_valid = read_stamp(&target)
+                .ok()
+                .flatten()
+                .is_some_and(|stamp| stamp.identity == stamp_identity);
             Ok((already_valid, parent_id))
         })
         .await;
+    // A scan whose folder cannot be identified could not be covered by a folder move's barrier;
+    // it would fail on that unresolvable target anyway, so none is admitted.
     let parent_identity = match stamp_check {
-        Ok((true, _)) => return,
-        Ok((false, parent_id)) => parent_id,
-        Err(_) => None,
+        Ok((false, Some(parent_id))) => Some(parent_id),
+        _ => return,
     };
     let (lease, token) = {
         let mut state = repository.content_validation.state.lock();
-        if parent_identity.is_some_and(|id| repository.is_root_quiesced(id))
+        if parent_identity.is_some_and(|id| repository.is_quiesced(id))
             || state.deleting.contains(&path)
             || state
                 .failures

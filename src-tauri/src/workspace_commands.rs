@@ -738,6 +738,7 @@ pub(crate) fn list_workspace_databases_blocking(
 pub async fn create_workspace_database(
     root: crate::infra::path_authority::DatabaseRootHandle,
     filename: String,
+    target: crate::infra::path_authority::DatabaseCreateTarget,
     state: tauri::State<'_, AppState>,
 ) -> Result<crate::infra::path_authority::DatabaseHandle, Error> {
     state
@@ -751,7 +752,7 @@ pub async fn create_workspace_database(
     crate::infra::operations::run_accepted_blocking(
         &state.operations,
         "create_workspace_database",
-        move || create_workspace_database_blocking(&authority, root, filename),
+        move || create_workspace_database_blocking(&authority, root, filename, target),
     )
     .await
 }
@@ -760,12 +761,16 @@ pub(crate) fn create_workspace_database_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     root: crate::infra::path_authority::DatabaseRootHandle,
     filename: String,
+    target: crate::infra::path_authority::DatabaseCreateTarget,
 ) -> Result<crate::infra::path_authority::DatabaseHandle, Error> {
     if filename.is_empty() || filename.contains('/') || filename.contains('\\') {
         return Err(Error::InvalidInput("invalid database filename".into()));
     }
+    // The folder is found or created in the same authority section as the database, so the
+    // database is never created in a folder another operation just moved away.
     authority.with_mut(|authority| {
-        authority.create_database_child(&root, std::ffi::OsStr::new(&filename))
+        let folder = authority.database_create_folder(&root, &target)?;
+        authority.create_database_child(&root, folder.as_ref(), std::ffi::OsStr::new(&filename))
     })?
 }
 
@@ -1115,7 +1120,14 @@ pub(crate) async fn execute_quiesced_folder_move<R: tauri::Runtime>(
                         let search_guard = if prepared.kind
                             == crate::infra::path_authority::FolderSwitchKind::Database
                         {
-                            Some(search_cache.quiesce_root(prepared.source_identity))
+                            Some(search_cache.quiesce_scope(guard.scope(), token).map_err(
+                                |error| match error.unlabelled() {
+                                    Error::Cancellation => Error::Cancellation,
+                                    _ => Error::FolderSwitch(
+                                        crate::error::FolderSwitchFailure::RootBusy,
+                                    ),
+                                },
+                            )?)
                         } else {
                             None
                         };

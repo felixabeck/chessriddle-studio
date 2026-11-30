@@ -91,6 +91,7 @@ function list(databases: SuccessDatabaseInfo[]): DatabaseList {
   return {
     databases,
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { id: { id: "root" }, kind: "databaseRoot" },
   };

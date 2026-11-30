@@ -22,6 +22,7 @@ import {
     runOpponentImport,
 } from "./opponentImport";
 import { reportOpponentImport, reportOpponentUnavailable } from "./opponentImportNotice";
+import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
 
 type Store = ReturnType<typeof createStore>;
 
@@ -126,11 +127,15 @@ export async function enterOnlineOpponent(
     const existingWithAccount = findLinkWithAccount(links, account);
     if (existingWithAccount) {
         if (existingWithAccount.database) {
-            const entry = listing?.databases.find(
-                (database) => database.filename === existingWithAccount.database,
-            );
-            if (entry) {
-                if (entry.type === "success") {
+            const lookup = listing
+                ? lookupDatabaseByFilename(
+                      listing.databases,
+                      listing.unread,
+                      existingWithAccount.database,
+                  )
+                : undefined;
+            if (lookup?.kind === "found") {
+                if (lookup.database.type === "success") {
                     await openOpponentCard(
                         deps.store,
                         deps.navigate,
@@ -142,7 +147,7 @@ export async function enterOnlineOpponent(
                 reportOpponentUnavailable(deps.t);
                 return;
             }
-            if (listing?.unread.some((item) => item.filename === existingWithAccount.database)) {
+            if (lookup?.kind === "unavailable") {
                 reportOpponentUnavailable(deps.t);
                 return;
             }

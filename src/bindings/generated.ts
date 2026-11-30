@@ -590,9 +590,9 @@ async listWorkspaceDatabases(root: DatabaseRootHandle, ticket: string | null) : 
     else return { status: "error", error: e  as any };
 }
 },
-async createWorkspaceDatabase(root: DatabaseRootHandle, filename: string) : Promise<Result<DatabaseHandle, ErrorPayload>> {
+async createWorkspaceDatabase(root: DatabaseRootHandle, filename: string, target: DatabaseCreateTarget) : Promise<Result<DatabaseHandle, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("create_workspace_database", { root, filename }) };
+    return { status: "ok", data: await TAURI_INVOKE("create_workspace_database", { root, filename, target }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1534,6 +1534,38 @@ async insertDbGame(file: DatabaseHandle, pgn: string) : Promise<Result<InsertedD
 async deleteDatabase(file: DatabaseHandle) : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("delete_database", { file }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async createDatabaseFolder(parent: DatabaseFolderHandle | null, name: string) : Promise<Result<DatabaseFolderHandle, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("create_database_folder", { parent, name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async renameDatabaseFolder(folder: DatabaseFolderHandle, name: string) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("rename_database_folder", { folder, name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async deleteDatabaseFolder(folder: DatabaseFolderHandle) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_database_folder", { folder }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async moveDatabaseEntry(entry: DatabaseTreeEntry, destination: DatabaseFolderHandle | null) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("move_database_entry", { entry, destination }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2800,7 +2832,25 @@ export type DailyStatsData = { date: string; time_control: string; won: number; 
  */
 max_player_elo: number | null }
 export type DatabaseContentFailure = { filename: string; message: string }
-export type DatabaseDescriptor = { handle: DatabaseHandle; filename: string; availability: PathAvailability }
+/**
+ * Where a new database is created: the Databases root, one of its folders, or a default folder
+ * that is found or created by name.
+ */
+export type DatabaseCreateTarget = { kind: "root" } | { kind: "folder"; folder: DatabaseFolderHandle } | { kind: "default"; folder: DefaultDatabaseFolder }
+export type DatabaseDescriptor = { handle: DatabaseHandle; filename: string; availability: PathAvailability; 
+/**
+ * The folder holding the database, `None` directly in the Databases root.
+ */
+parent: DatabaseFolderHandle | null }
+/**
+ * A folder inside the Databases root. Its name is display metadata only.
+ */
+export type DatabaseFolderDescriptor = { handle: DatabaseFolderHandle; name: string; parent: DatabaseFolderHandle | null }
+/**
+ * A folder inside the active Databases root. Never the root itself.
+ */
+export type DatabaseFolderHandle = { id: PathRef; kind: DatabaseFolderHandleKind }
+export type DatabaseFolderHandleKind = "databaseFolder"
 /**
  * Opaque handle for one exact database file.  It is deliberately a distinct
  * type from a generic path capability so a database command cannot accidentally
@@ -2810,7 +2860,11 @@ export type DatabaseHandle = { id: PathRef; kind: DatabaseHandleKind }
 export type DatabaseHandleKind = "database"
 export type DatabaseInfo = { title: string; description: string; player_count: number; event_count: number; game_count: number; storage_size: string; filename: string; indexed: boolean }
 export type DatabaseInfoResult = ({ status: "ready" } & DatabaseInfo) | { status: "upgrading"; filename: string; title: string | null } | { status: "busy"; filename: string } | { status: "upgrade-failed"; filename: string; message: string; reason: DatabaseUpgradeFailureReason }
-export type DatabaseListing = { entries: DatabaseDescriptor[]; unread: DatabaseUnread[] }
+/**
+ * The Databases root as a tree: every database and folder names its parent folder. A listing
+ * with an unread folder is incomplete: what the folder holds is unknown.
+ */
+export type DatabaseListing = { entries: DatabaseDescriptor[]; folders: DatabaseFolderDescriptor[]; unread: DatabaseUnread[] }
 export type DatabaseRootDescriptor = { root: DatabaseRootHandle; displayName: string }
 /**
  * Opaque handle for a database root.  A root is the only capability that may
@@ -2819,10 +2873,20 @@ export type DatabaseRootDescriptor = { root: DatabaseRootHandle; displayName: st
  */
 export type DatabaseRootHandle = { id: PathRef; kind: DatabaseRootHandleKind }
 export type DatabaseRootHandleKind = "databaseRoot"
-export type DatabaseUnread = { filename: string; category: ErrorCategory }
+/**
+ * One entry of the Databases tree a move can name.
+ */
+export type DatabaseTreeEntry = DatabaseHandle | DatabaseFolderHandle
+export type DatabaseUnread = { filename: string; category: ErrorCategory; kind: DatabaseUnreadKind; parent: DatabaseFolderHandle | null }
+export type DatabaseUnreadKind = "database" | "folder"
 export type DatabaseUpgradeFailureReason = "disk-full" | "other"
 export type DbGameHeadersUpdate = { white?: string | null; black?: string | null; white_elo?: number | null; black_elo?: number | null; event?: string | null; site?: string | null; round?: string | null; date?: string | null; result?: string | null; time_control?: string | null }
 export type DbGameLookup = { kind: "found"; game: NormalizedGame } | { kind: "missing" }
+/**
+ * A folder the app files its own downloads into, created on demand directly below the Databases
+ * root with a fixed English name on disk (the Library shows it translated).
+ */
+export type DefaultDatabaseFolder = "onlineGames" | "opponents"
 export type DisconnectOutcome = { status: "notFound" } | { status: "removed"; revocation_pending: boolean; durability_uncertain: boolean }
 export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement"
 export type DurabilityStage = "ArchiveCommitMarker" | "ArchiveReservationJournal" | "DatabasePgnReplacement" | "DirectoryInstall" | "DownloadTargetReplacement" | "NativeExport" | "OldDirectoryCleanup" | "OldDirectoryCleanupSync" | "PgnEdit" | "PgnCacheInvalidation" | "CollectionIndexRefresh" | "PgnCapabilityRebind" | "RegistryReplacement" | "SearchIndexReplacement" | "WorkspaceDirectoryCreation" | "WorkspacePgnCreation" | "WorkspaceRemoval" | "WorkspaceRename" | "WorkspaceSidecarCreation" | "WorkspaceSidecarReplacement" | "PracticePositions" | "PracticeReviewShard" | "PracticeState" | "UnsavedGame" | "WorkspaceSession"
@@ -2887,7 +2951,7 @@ export type EngineTerminalEntry = { type: "infoString"; value: string } | { type
  */
 export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: EngineExitStatus | null; reason: string | null; entries: EngineTerminalEntry[] }
 export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable"
-export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; chessBaseDatabase?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null }
+export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; chessBaseDatabase?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
 export type Event = { id: number; name: string | null; start_date: string | null; end_date: string | null; site: string | null; player_count: number; game_count: number; avg_elo: number | null }
 export type FeedbackOutcome = "sent" | "inProgress" | "keyMismatch" | "invalidInput" | "invalidImage" | "rateLimited" | "deliveryFailed" | "serviceUnavailable"
@@ -3156,7 +3220,7 @@ export type OpeningStatsData = { time_control: string; is_player_white: boolean;
 export type OpponentAccount = { provider: OpponentProvider; username: string }
 export type OpponentAccountGames = { account: OpponentAccount; games: number }
 export type OpponentImportOutcome = { kind: "imported"; database: DatabaseHandle | null; accounts: OpponentAccountGames[]; merged: boolean } | { kind: "accountFailed"; account: OpponentAccount; error: ErrorPayload }
-export type OpponentImportRequest = { root: DatabaseRootHandle; filename: string; title: string; accounts: OpponentAccount[]; sinceUnixSeconds: number | null; timeControls: OpponentTimeControl[]; lichessHandle: LichessAccountHandle | null }
+export type OpponentImportRequest = { root: DatabaseRootHandle; filename: string; target: DatabaseCreateTarget; title: string; accounts: OpponentAccount[]; sinceUnixSeconds: number | null; timeControls: OpponentTimeControl[]; lichessHandle: LichessAccountHandle | null }
 export type OpponentProvider = "lichess" | "chesscom"
 /**
  * One category covers what both sites call that pace; a site without a matching class is not
@@ -3166,7 +3230,7 @@ export type OpponentTimeControl = "bullet" | "blitz" | "rapid" | "classical" | "
 export type OutOpening = { name: string; fen: string; chess960: boolean }
 export type Outcome = "1-0" | "0-1" | "1/2-1/2" | "*"
 export type PathAvailability = "available" | "unavailable"
-export type PathOwnerFamily = "engines" | "downloadDestination" | "fileWorkspace" | "recentFiles" | "referenceDatabase" | "puzzleDatabase" | "openingBook" | "sessionWorkspace" | "expandedDirectories" | "databaseView" | "practiceDeck"
+export type PathOwnerFamily = "engines" | "downloadDestination" | "fileWorkspace" | "recentFiles" | "referenceDatabase" | "puzzleDatabase" | "openingBook" | "sessionWorkspace" | "expandedDirectories" | "expandedDatabaseFolders" | "databaseView" | "practiceDeck"
 /**
  * Opaque renderer-safe identifier. It deliberately has no path parsing API.
  */

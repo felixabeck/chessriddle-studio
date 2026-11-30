@@ -1314,7 +1314,7 @@ async fn content_validation_production_database_lister_excludes_integrity_stamp(
         .get_or_create_database_root(&root_path, "Databases", None)
         .unwrap();
     let handle = authority
-        .create_database_child(&root, OsStr::new("games.db3"))
+        .create_database_child(&root, None, OsStr::new("games.db3"))
         .unwrap();
     std::fs::write(root_path.join("games.db3.integrity"), b"stamp").unwrap();
     let listed = authority

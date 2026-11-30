@@ -9,6 +9,7 @@ import { type DatabaseList, databaseHandleKey } from "@/utils/db";
 import { type DatabaseRouteTarget, databaseRouteTarget } from "./databaseRoute";
 import { reportOpponentUnavailable } from "./opponentImportNotice";
 import { type OpponentPlayer, opponentPlayers } from "./opponentLookup";
+import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
 
 type Store = ReturnType<typeof createStore>;
 
@@ -37,7 +38,10 @@ export async function openOpponentCard(
         return false;
     }
 
-    const entry = listing?.databases.find((database) => database.filename === link.database);
+    const lookup = listing
+        ? lookupDatabaseByFilename(listing.databases, listing.unread, link.database)
+        : undefined;
+    const entry = lookup?.kind === "found" ? lookup.database : undefined;
     if (!entry || entry.type !== "success") {
         reportOpponentUnavailable(i18n.t);
         return false;

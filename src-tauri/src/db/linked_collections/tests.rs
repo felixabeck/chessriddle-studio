@@ -1223,6 +1223,7 @@ mod native_tests {
                 account: "player".into(),
             },
             identity: None,
+            folder: None,
         });
         let mut candidate = registry.clone();
         candidate.records.clear();
@@ -1406,6 +1407,26 @@ mod native_tests {
                 .path()
                 .join("library")
                 .join(format!("{name}.pgn"))
+        }
+
+        /// The folder new account collections are created in.
+        pub fn account_folder(&self) -> PathBuf {
+            self.directory
+                .path()
+                .join("library")
+                .join(ACCOUNT_COLLECTION_FOLDER)
+        }
+
+        /// An account file by name inside the account folder.
+        pub fn account_path(&self, name: &str) -> PathBuf {
+            self.account_folder().join(format!("{name}.pgn"))
+        }
+
+        /// Where a creation intent puts its file: inside its folder, or at the top for an intent
+        /// without one.
+        fn creation_path(&self, creation: &CreationIntent) -> PathBuf {
+            creation_directory(&self.directory.path().join("library"), creation)
+                .join(crate::file_workspace::pgn_name(&creation.name).unwrap())
         }
 
         fn rows(&self, collection: &CollectionDescriptor) -> Vec<NormalizedGame> {
@@ -1659,6 +1680,7 @@ mod native_tests {
                 &fixture.state.pgn_path_authority,
                 root,
                 "restored.db3".into(),
+                crate::infra::path_authority::DatabaseCreateTarget::Root,
             )
             .unwrap();
             Self {
@@ -5245,9 +5267,10 @@ mod native_tests {
     async fn account_preparation_numbers_a_taken_name_and_persists_it() {
         use tauri::Manager;
         let fixture = Fixture::new();
-        let library = fixture.directory.path().join("library");
-        std::fs::write(library.join("GGalile0 (Chess.com).pgn"), b"foreign").unwrap();
-        std::fs::write(library.join("GGalile0 (Chess.com) 2.pgn"), b"foreign").unwrap();
+        let folder = fixture.account_folder();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("GGalile0 (Chess.com).pgn"), b"foreign").unwrap();
+        std::fs::write(folder.join("GGalile0 (Chess.com) 2.pgn"), b"foreign").unwrap();
         let app = fixture.app();
         let prepared = prepare_account_collection(
             fixture.workspace.clone(),
@@ -5271,18 +5294,21 @@ mod native_tests {
             .unwrap();
         assert_eq!(
             record.locator,
-            vec![OsString::from("GGalile0 (Chess.com) 3.pgn")]
+            vec![
+                OsString::from(ACCOUNT_COLLECTION_FOLDER),
+                OsString::from("GGalile0 (Chess.com) 3.pgn")
+            ]
         );
         assert_eq!(
-            std::fs::read(library.join("GGalile0 (Chess.com).pgn")).unwrap(),
+            std::fs::read(folder.join("GGalile0 (Chess.com).pgn")).unwrap(),
             b"foreign"
         );
         assert_eq!(
-            std::fs::read(library.join("GGalile0 (Chess.com) 2.pgn")).unwrap(),
+            std::fs::read(folder.join("GGalile0 (Chess.com) 2.pgn")).unwrap(),
             b"foreign"
         );
         assert_eq!(
-            std::fs::read(library.join("GGalile0 (Chess.com) 3.pgn")).unwrap(),
+            std::fs::read(folder.join("GGalile0 (Chess.com) 3.pgn")).unwrap(),
             b""
         );
 
@@ -5305,14 +5331,11 @@ mod native_tests {
     async fn account_preparation_falls_back_to_the_id_after_every_numbered_name() {
         use tauri::Manager;
         let fixture = Fixture::new();
-        let library = fixture.directory.path().join("library");
-        std::fs::write(library.join("Player (Lichess).pgn"), b"foreign").unwrap();
+        let folder = fixture.account_folder();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("Player (Lichess).pgn"), b"foreign").unwrap();
         for n in 2..=ACCOUNT_FILE_NAME_NUMBERED_MAX {
-            std::fs::write(
-                library.join(format!("Player (Lichess) {n}.pgn")),
-                b"foreign",
-            )
-            .unwrap();
+            std::fs::write(folder.join(format!("Player (Lichess) {n}.pgn")), b"foreign").unwrap();
         }
         let app = fixture.app();
         let collection = prepare_account_collection(
@@ -5338,10 +5361,10 @@ mod native_tests {
             .unwrap();
         assert_eq!(
             record.locator,
-            vec![OsString::from(format!(
-                "Player (Lichess) {}.pgn",
-                collection.id
-            ))]
+            vec![
+                OsString::from(ACCOUNT_COLLECTION_FOLDER),
+                OsString::from(format!("Player (Lichess) {}.pgn", collection.id))
+            ]
         );
     }
 
@@ -5365,6 +5388,7 @@ mod native_tests {
                 name: legacy.clone(),
                 account: account.clone(),
                 identity: None,
+                folder: None,
             });
             fixture.service.save(&mut guard, registry).unwrap();
         }
@@ -5425,7 +5449,10 @@ mod native_tests {
                     && creation.identity.is_some()
                     && !self.raced.swap(true, Ordering::SeqCst)
                 {
-                    std::fs::write(self.library.join("Player (Chess.com).pgn"), b"foreign")?;
+                    std::fs::write(
+                        creation_directory(&self.library, creation).join("Player (Chess.com).pgn"),
+                        b"foreign",
+                    )?;
                 }
                 if point == fs::AtomicFileFaultPoint::TempfileCreate
                     && creation.name == "Player (Chess.com) 2"
@@ -5471,10 +5498,10 @@ mod native_tests {
             "the next candidate was not persisted, or kept the lost attempt's identity"
         );
         assert_eq!(
-            std::fs::read(library.join("Player (Chess.com).pgn")).unwrap(),
+            std::fs::read(fixture.account_path("Player (Chess.com)")).unwrap(),
             b"foreign"
         );
-        assert!(!library.join("Player (Chess.com) 2.pgn").exists());
+        assert!(!fixture.account_path("Player (Chess.com) 2").exists());
 
         let collection = prepare_account_collection(
             fixture.workspace.clone(),
@@ -5496,10 +5523,13 @@ mod native_tests {
             .unwrap();
         assert_eq!(
             record.locator,
-            vec![OsString::from("Player (Chess.com) 2.pgn")]
+            vec![
+                OsString::from(ACCOUNT_COLLECTION_FOLDER),
+                OsString::from("Player (Chess.com) 2.pgn")
+            ]
         );
         assert_eq!(
-            std::fs::read(library.join("Player (Chess.com).pgn")).unwrap(),
+            std::fs::read(fixture.account_path("Player (Chess.com)")).unwrap(),
             b"foreign"
         );
     }
@@ -5513,10 +5543,12 @@ mod native_tests {
             account: "player".into(),
         };
         let mut creation = interrupt_account_before_sidecar(&fixture, &account).await;
-        // An intent persisted by a build that named account files `<provider>-<account>-<id>`.
+        // An intent persisted by a build that named account files `<provider>-<account>-<id>`
+        // and created them at the top of the workspace, before account folders.
         let legacy = format!("chesscom-player-{}", creation.id);
-        std::fs::rename(fixture.path(&creation.name), fixture.path(&legacy)).unwrap();
+        std::fs::rename(fixture.creation_path(&creation), fixture.path(&legacy)).unwrap();
         creation.name = legacy.clone();
+        creation.folder = None;
         {
             let mut guard = fixture.service.lock(&CancellationToken::new()).unwrap();
             let mut registry = CollectionService::state(&mut guard).unwrap().clone();
@@ -5547,6 +5579,7 @@ mod native_tests {
             vec![OsString::from(format!("{legacy}.pgn"))]
         );
         assert!(!fixture.path("Player (Chess.com)").exists());
+        assert!(!fixture.account_path("Player (Chess.com)").exists());
         assert_eq!(fixture.list().len(), 1);
     }
 
@@ -5587,11 +5620,14 @@ mod native_tests {
             .directory
             .path()
             .join("library")
-            .join(&record.locator[0]);
+            .join(record.locator.iter().collect::<PathBuf>());
         assert_eq!(std::fs::read(&source_path).unwrap(), b"");
         assert_eq!(
             record.locator,
-            vec![OsString::from("Player (Chess.com).pgn")],
+            vec![
+                OsString::from(ACCOUNT_COLLECTION_FOLDER),
+                OsString::from("Player (Chess.com).pgn")
+            ],
             "the account file keeps the username as sent and names the provider"
         );
         let (listing, _) = crate::file_workspace::collect_tree_entries(
@@ -5705,6 +5741,30 @@ mod native_tests {
         );
     }
 
+    /// The directory below `library` a creation intent puts its file in.
+    fn creation_directory(library: &Path, creation: &CreationIntent) -> PathBuf {
+        match &creation.folder {
+            Some(folder) => library.join(folder),
+            None => library.to_path_buf(),
+        }
+    }
+
+    /// The single account file listed inside the account folder.
+    fn account_entry(
+        entries: &[crate::file_workspace::WorkspaceEntry],
+    ) -> &crate::file_workspace::WorkspaceEntry {
+        let folder = entries
+            .iter()
+            .find(|entry| entry.name == ACCOUNT_COLLECTION_FOLDER)
+            .expect("the account folder is not listed");
+        assert_eq!(
+            folder.children.len(),
+            1,
+            "the account folder holds one file"
+        );
+        &folder.children[0]
+    }
+
     async fn refuse_account_activation(
         fixture: &Fixture,
         account: &AccountIdentity,
@@ -5748,8 +5808,12 @@ mod native_tests {
                         .map_err(std::io::Error::other)?;
                     if creation.identity.is_some()
                         && cache_registered
-                        && self.library.join(&filename).exists()
-                        && self.library.join(sidecar).exists()
+                        && creation_directory(&self.library, creation)
+                            .join(&filename)
+                            .exists()
+                        && creation_directory(&self.library, creation)
+                            .join(sidecar)
+                            .exists()
                         && self
                             .registry
                             .parent()
@@ -5805,7 +5869,7 @@ mod native_tests {
     }
 
     fn created_source_bytes(fixture: &Fixture, creation: &CreationIntent) -> (Vec<u8>, Vec<u8>) {
-        let source = fixture.path(&creation.name);
+        let source = fixture.creation_path(creation);
         let metadata = source.with_file_name(
             authority::workspace_sidecar_leaf(source.file_name().unwrap()).unwrap(),
         );
@@ -5840,8 +5904,9 @@ mod native_tests {
                     }
                     let filename = crate::file_workspace::pgn_name(&creation.name).unwrap();
                     let sidecar = authority::workspace_sidecar_leaf(OsStr::new(&filename)).unwrap();
-                    let source = self.library.join(&filename);
-                    if source.exists() && !self.library.join(sidecar).exists() {
+                    let directory = creation_directory(&self.library, creation);
+                    let source = directory.join(&filename);
+                    if source.exists() && !directory.join(sidecar).exists() {
                         assert_eq!(
                             authority::opened_file_identity(&File::open(source).unwrap()).unwrap(),
                             creation.identity.unwrap()
@@ -5913,8 +5978,9 @@ mod native_tests {
                     }
                     let filename = crate::file_workspace::pgn_name(&creation.name).unwrap();
                     let sidecar = authority::workspace_sidecar_leaf(OsStr::new(&filename)).unwrap();
-                    if self.library.join(filename).exists()
-                        && !self.library.join(sidecar).exists()
+                    let directory = creation_directory(&self.library, creation);
+                    if directory.join(filename).exists()
+                        && !directory.join(sidecar).exists()
                         && !self.paused.swap(true, Ordering::SeqCst)
                     {
                         self.hook.notify_and_wait();
@@ -5962,7 +6028,7 @@ mod native_tests {
                 assert!(registry.records.is_empty());
                 let creation = registry.creations.first().unwrap().clone();
                 assert_eq!(creation.account, account);
-                let source = fixture.path(&creation.name);
+                let source = fixture.creation_path(&creation);
                 let sidecar = source.with_file_name(
                     authority::workspace_sidecar_leaf(source.file_name().unwrap()).unwrap(),
                 );
@@ -5978,7 +6044,11 @@ mod native_tests {
                 )
                 .unwrap();
                 assert_eq!(
-                    stale.entries[0].metadata.as_ref().unwrap().file_type,
+                    account_entry(&stale.entries)
+                        .metadata
+                        .as_ref()
+                        .unwrap()
+                        .file_type,
                     WorkspaceFileType::Other
                 );
                 assert!(!sidecar.exists());
@@ -6016,7 +6086,11 @@ mod native_tests {
                         .await
                         .map(|listing| {
                             assert_eq!(
-                                listing.entries[0].metadata.as_ref().unwrap().file_type,
+                                account_entry(&listing.entries)
+                                    .metadata
+                                    .as_ref()
+                                    .unwrap()
+                                    .file_type,
                                 WorkspaceFileType::Game,
                                 "complete workspace discovery returned stale metadata"
                             );
@@ -6079,7 +6153,11 @@ mod native_tests {
                     .await
                     .unwrap();
                     assert_eq!(
-                        listing.entries[0].metadata.as_ref().unwrap().file_type,
+                        account_entry(&listing.entries)
+                            .metadata
+                            .as_ref()
+                            .unwrap()
+                            .file_type,
                         WorkspaceFileType::Game
                     );
                     let collections = list_linked_collections_core(
@@ -6144,7 +6222,7 @@ mod native_tests {
             },
         )
         .await;
-        let source = fixture.path(&creation.name);
+        let source = fixture.creation_path(&creation);
         let sidecar = source.with_file_name(
             authority::workspace_sidecar_leaf(source.file_name().unwrap()).unwrap(),
         );
@@ -6223,7 +6301,11 @@ mod native_tests {
         .await
         .unwrap();
         assert_eq!(
-            listing.entries[0].metadata.as_ref().unwrap().file_type,
+            account_entry(&listing.entries)
+                .metadata
+                .as_ref()
+                .unwrap()
+                .file_type,
             WorkspaceFileType::Game
         );
         assert_eq!(fixture.list()[0].id, creation.id.to_string());
@@ -6246,7 +6328,7 @@ mod native_tests {
             )
             .unwrap();
             assert_eq!(
-                before_publication.entries[0]
+                account_entry(&before_publication.entries)
                     .metadata
                     .as_ref()
                     .unwrap()
@@ -6262,7 +6344,11 @@ mod native_tests {
             .await
             .unwrap();
             assert_eq!(
-                listing.entries[0].metadata.as_ref().unwrap().file_type,
+                account_entry(&listing.entries)
+                    .metadata
+                    .as_ref()
+                    .unwrap()
+                    .file_type,
                 WorkspaceFileType::Game,
                 "recovered workspace view retained stale Other metadata"
             );
@@ -6290,7 +6376,7 @@ mod native_tests {
             );
             assert!(reconciled[0].database.is_some());
             assert!(fixture.rows(&reconciled[0]).is_empty());
-            let source_before = std::fs::read(fixture.path(&creation.name)).unwrap();
+            let source_before = std::fs::read(fixture.creation_path(&creation)).unwrap();
             let app = fixture.app();
             crate::file_workspace::write_workspace_file_metadata(
                 fixture.workspace.clone(),
@@ -6326,11 +6412,15 @@ mod native_tests {
             .await
             .unwrap();
             assert_eq!(
-                listing.entries[0].metadata.as_ref().unwrap().file_type,
+                account_entry(&listing.entries)
+                    .metadata
+                    .as_ref()
+                    .unwrap()
+                    .file_type,
                 WorkspaceFileType::Repertoire
             );
             assert_eq!(
-                std::fs::read(fixture.path(&creation.name)).unwrap(),
+                std::fs::read(fixture.creation_path(&creation)).unwrap(),
                 source_before
             );
         }
@@ -6363,7 +6453,7 @@ mod native_tests {
                         File::open(&plain).unwrap_err().kind(),
                         std::io::ErrorKind::PermissionDenied
                     );
-                    let source = fixture.path(&creation.name);
+                    let source = fixture.creation_path(&creation);
                     let sidecar = source.with_file_name(
                         authority::workspace_sidecar_leaf(source.file_name().unwrap()).unwrap(),
                     );
@@ -6447,7 +6537,7 @@ mod native_tests {
                     account: "player".into(),
                 };
                 let creation = interrupt_account_before_sidecar(&fixture, &account).await;
-                let source = fixture.path(&creation.name);
+                let source = fixture.creation_path(&creation);
                 let sidecar = source.with_file_name(
                     authority::workspace_sidecar_leaf(source.file_name().unwrap()).unwrap(),
                 );
@@ -6602,7 +6692,7 @@ mod native_tests {
                 .unwrap();
             assert_ne!(owner.id, creation.id.to_string());
             assert_eq!(owner.account, Some(account.clone()));
-            let source = fixture.path(&creation.name);
+            let source = fixture.creation_path(&creation);
             let sidecar = source.with_file_name(
                 authority::workspace_sidecar_leaf(source.file_name().unwrap()).unwrap(),
             );
@@ -6655,7 +6745,7 @@ mod native_tests {
             account: "player".into(),
         };
         let creation = refuse_account_activation(&fixture, &account).await;
-        let source = fixture.path(&creation.name);
+        let source = fixture.creation_path(&creation);
         let published = created_source_bytes(&fixture, &creation);
         assert!(published.0.is_empty());
         fixture.restart();
@@ -6728,12 +6818,22 @@ mod native_tests {
             fixture.restart();
         }
         assert!(std::fs::read(source).unwrap().is_empty());
-        let sources: Vec<_> = std::fs::read_dir(fixture.directory.path().join("library"))
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|extension| extension == "pgn"))
-            .collect();
-        assert_eq!(sources.len(), 1, "recovery created another account source");
+        let sources = |directory: PathBuf| -> Vec<PathBuf> {
+            std::fs::read_dir(directory)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| path.extension().is_some_and(|extension| extension == "pgn"))
+                .collect()
+        };
+        assert_eq!(
+            sources(fixture.account_folder()).len(),
+            1,
+            "recovery created another account source"
+        );
+        assert!(
+            sources(fixture.directory.path().join("library")).is_empty(),
+            "recovery created another account source"
+        );
     }
 
     #[tokio::test]
@@ -6753,6 +6853,10 @@ mod native_tests {
         .unwrap();
         let file = listing
             .entries
+            .iter()
+            .find(|entry| entry.name == ACCOUNT_COLLECTION_FOLDER)
+            .unwrap()
+            .children
             .iter()
             .find(|entry| entry.name == creation.name)
             .unwrap()
@@ -7085,17 +7189,20 @@ mod native_tests {
         );
         assert!(fixture.rows(&owner).is_empty());
         assert_eq!(fixture.list().len(), 1);
-        assert_eq!(
-            std::fs::read_dir(fixture.directory.path().join("library"))
+        let pgn_count = |directory: PathBuf| {
+            std::fs::read_dir(directory)
                 .unwrap()
                 .filter_map(Result::ok)
-                .filter(|entry| entry
-                    .path()
-                    .extension()
-                    .is_some_and(|extension| extension == "pgn"))
-                .count(),
-            1
-        );
+                .filter(|entry| {
+                    entry
+                        .path()
+                        .extension()
+                        .is_some_and(|extension| extension == "pgn")
+                })
+                .count()
+        };
+        assert_eq!(pgn_count(fixture.account_folder()), 1);
+        assert_eq!(pgn_count(fixture.directory.path().join("library")), 0);
         if cache_lost {
             assert_ne!(
                 old_identity, current_identity,
@@ -7281,7 +7388,7 @@ mod native_tests {
             .directory
             .path()
             .join("library")
-            .join(&record.locator[0]);
+            .join(record.locator.iter().collect::<PathBuf>());
         let pending_path = fixture
             .service
             .root
@@ -7544,7 +7651,7 @@ mod native_tests {
             .directory
             .path()
             .join("library")
-            .join(&record.locator[0]);
+            .join(record.locator.iter().collect::<PathBuf>());
         let paths = [
             fixture.path("original"),
             chosen_path.clone(),

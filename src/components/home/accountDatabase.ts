@@ -1,11 +1,15 @@
+import type { DatabaseUnreadKind } from "@/bindings";
 import type { DatabaseList, ManagedDatabaseInfo } from "@/utils/db";
+import { databaseListingIncomplete } from "@/components/databases/databaseLookup";
 import { capabilityKey } from "@/utils/pathCapabilities";
 
 export function accountDatabaseFilename(username: string, type: "lichess" | "chesscom"): string {
     return `${username}_${type}.db3`;
 }
 
-export type AccountDatabaseListing = Pick<DatabaseList, "databases" | "unread" | "collections">;
+export type AccountDatabaseListing = Pick<DatabaseList, "databases" | "collections"> & {
+    unread: readonly { filename: string; error: string; kind?: DatabaseUnreadKind }[];
+};
 export type AccountDatabaseIssue = { type: "unavailable"; filenames: string[]; error?: string };
 
 /** Canonical links win. Legacy case variants require one distinct, fully readable association. */
@@ -43,7 +47,9 @@ export function findAccountDatabase(
               );
     const distinct = [...new Map(candidates.map((db) => [capabilityKey(db.file), db])).values()];
     const unread =
-        linked.length > 0 ? [] : listing.unread.filter((db) => legacyMatches(db.filename));
+        linked.length > 0
+            ? []
+            : listing.unread.filter((db) => db.kind !== "folder" && legacyMatches(db.filename));
     if (distinct.length + unread.length > 1 || unread.length > 0) {
         return {
             type: "unavailable",
@@ -51,5 +57,9 @@ export function findAccountDatabase(
             error: distinct.length === 0 && unread.length === 1 ? unread[0].error : undefined,
         };
     }
+    // No database found while a folder could not be read: it may hold the account's database,
+    // and a download now would create a second one.
+    if (!distinct[0] && databaseListingIncomplete(listing.unread))
+        return { type: "unavailable", filenames: [] };
     return distinct[0] ?? null;
 }

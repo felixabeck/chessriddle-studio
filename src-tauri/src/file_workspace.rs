@@ -2962,6 +2962,46 @@ pub async fn create_workspace_directory(
     .await
 }
 
+/// The folder `name` directly below `workspace`, created when it is missing. Opened without
+/// following links: a link, a junction or a file of that name fails closed, and so does a case
+/// or Unicode variant of the name on a filesystem that tells them apart (on one that does not,
+/// the variant opens as the folder itself and is reused under its spelling on disk).
+pub(crate) fn ensure_workspace_folder_blocking(
+    workspace: &FileWorkspaceHandle,
+    name: &str,
+    pgn_path_authority: &SharedPathAuthority,
+    workspace_mutation: &Mutex<()>,
+    cancellation: &CancellationToken,
+) -> Result<FileWorkspaceHandle, Error> {
+    let root = mutation_target(pgn_path_authority, workspace)?;
+    match crate::infra::path_authority::find_named_directory_at(
+        root.directory()?,
+        name,
+        cancellation,
+    )? {
+        crate::infra::path_authority::NamedDirectory::Existing { spelling, identity } => {
+            register_created_entry(
+                pgn_path_authority,
+                workspace,
+                &root.path().join(&spelling),
+                spelling.to_string_lossy().into_owned(),
+                identity,
+                root.identity,
+                true,
+            )
+        }
+        crate::infra::path_authority::NamedDirectory::Missing => create_workspace_directory_inner(
+            workspace.clone(),
+            workspace.clone(),
+            name.into(),
+            pgn_path_authority,
+            workspace_mutation,
+            cancellation,
+        )
+        .map(|entry| entry.handle),
+    }
+}
+
 fn create_workspace_directory_inner(
     workspace: FileWorkspaceHandle,
     parent: FileWorkspaceHandle,

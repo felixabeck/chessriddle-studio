@@ -3,6 +3,9 @@ use shakmaty::Chess;
 use specta::Type;
 
 pub(crate) const DATABASE_SCHEMA_NOT_CURRENT: &str = "database schema upgrade is required";
+/// A quiesce barrier (a database folder being moved or renamed, a Settings folder switch, or a
+/// single database being moved) covers this database; retry after it lifts.
+pub(crate) const DATABASE_QUIESCED: &str = "database folder move is in progress";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
 pub enum DurabilityStage {
@@ -228,6 +231,12 @@ pub struct ErrorPayload {
     pub name_taken: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
+    pub folder_not_empty: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub cross_device: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
     pub database_admission: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
@@ -255,6 +264,10 @@ pub enum RootFailure {
 }
 
 pub(crate) const WORKSPACE_FILE_NAME_TAKEN: &str = "workspace file already exists";
+/// A database folder can be deleted only when it holds nothing.
+pub(crate) const DATABASE_FOLDER_NOT_EMPTY: &str = "database folder is not empty";
+/// A database or database folder moves only by renaming on the same drive, never by copying.
+pub(crate) const DATABASE_MOVE_CROSS_DEVICE: &str = "database folder is on another drive";
 pub(crate) const DATABASE_OPEN_THROUGH_ANOTHER_DIRECTORY: &str =
     "database is open through another directory";
 pub(crate) const DATABASE_OPEN_THROUGH_ANOTHER_NAME: &str = "database is open through another name";
@@ -514,7 +527,9 @@ impl Error {
             }
             Self::Conflict(message) => matches!(
                 message.as_str(),
-                "database connection acquisition timed out" | DATABASE_SCHEMA_NOT_CURRENT
+                "database connection acquisition timed out"
+                    | DATABASE_SCHEMA_NOT_CURRENT
+                    | DATABASE_QUIESCED
             ),
             _ => false,
         }
@@ -1214,6 +1229,12 @@ impl Error {
             name_taken:
                 matches!(self, Self::Conflict(message) if message == WORKSPACE_FILE_NAME_TAKEN)
                     .then_some(true),
+            folder_not_empty: matches!(self.unlabelled(), Self::Conflict(message)
+                if message == DATABASE_FOLDER_NOT_EMPTY)
+            .then_some(true),
+            cross_device: matches!(self.unlabelled(), Self::Conflict(message)
+                if message == DATABASE_MOVE_CROSS_DEVICE)
+            .then_some(true),
             database_admission: matches!(self, Self::Conflict(message)
                 if message == DATABASE_OPEN_THROUGH_ANOTHER_DIRECTORY
                     || message == DATABASE_OPEN_THROUGH_ANOTHER_NAME)
@@ -1501,10 +1522,25 @@ mod tests {
     }
 
     #[test]
+    fn database_folder_conflicts_carry_their_own_payload_flags() {
+        let payload =
+            serde_json::to_value(Error::Conflict(DATABASE_FOLDER_NOT_EMPTY.into())).unwrap();
+        assert_eq!(payload["folderNotEmpty"], true);
+        assert!(payload.get("crossDevice").is_none());
+        let payload =
+            serde_json::to_value(Error::Conflict(DATABASE_MOVE_CROSS_DEVICE.into())).unwrap();
+        assert_eq!(payload["crossDevice"], true);
+        assert!(payload.get("folderNotEmpty").is_none());
+        let other = serde_json::to_value(Error::Conflict("other conflict".into())).unwrap();
+        assert!(other.get("folderNotEmpty").is_none() && other.get("crossDevice").is_none());
+    }
+
+    #[test]
     fn only_busy_owned_conflicts_and_sqlite_lock_errors_receive_database_busy() {
         for error in [
             Error::Conflict(DATABASE_SCHEMA_NOT_CURRENT.into()),
             Error::Conflict("database connection acquisition timed out".into()),
+            Error::Conflict(DATABASE_QUIESCED.into()),
         ] {
             assert_eq!(serde_json::to_value(error).unwrap()["databaseBusy"], true);
         }

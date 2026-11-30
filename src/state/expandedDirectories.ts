@@ -1,12 +1,12 @@
 import { atom } from "jotai";
 import type { Atom } from "jotai/vanilla";
 import type { SyncStringStorage } from "jotai/vanilla/utils/atomWithStorage";
-import type { FileWorkspaceHandle } from "@/bindings";
-import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { decodeCompressedOrJson, serializeStorageValue } from "./store/debouncedStorage";
 import { reportPreferenceStorageFailure } from "./utils";
 
 export const EXPANDED_DIRECTORIES_STORAGE_KEY = "expanded-directories";
+/** Open folders of the Databases tree, scoped to the active Databases root. */
+export const EXPANDED_DATABASE_FOLDERS_STORAGE_KEY = "expanded-database-folders";
 export const MAX_EXPANDED_DIRECTORY_IDS = 1_000;
 export const MAX_EXPANDED_DIRECTORY_JSON_BYTES = 65_536;
 const EXPANDED_DIRECTORIES_VERSION = 1;
@@ -110,14 +110,14 @@ export function parseExpandedDirectoriesValue(value: unknown): ParsedExpandedDir
     return { kind: "record", record, ids, needsRepair };
 }
 
-function createSnapshotReader(storage: SyncStringStorage) {
+function createSnapshotReader(storage: SyncStringStorage, storageKey: string) {
     let cachedRaw: string | null | typeof readFailureMarker | undefined;
     let cachedSnapshot: StoredSnapshot | undefined;
 
     const read = (): StoredSnapshot => {
         let stored: string | null;
         try {
-            stored = storage.getItem(EXPANDED_DIRECTORIES_STORAGE_KEY);
+            stored = storage.getItem(storageKey);
         } catch (cause) {
             if (cachedRaw === readFailureMarker && cachedSnapshot) return cachedSnapshot;
             cachedRaw = readFailureMarker;
@@ -174,6 +174,7 @@ function oversizedRecordError(jsonBytes: number): RangeError {
 
 function persistRecord(
     storage: SyncStringStorage,
+    storageKey: string,
     record: ExpandedDirectoriesRecord,
     operation: "save" | "repair",
     noteWrite: (record: ExpandedDirectoriesRecord, encoded: string) => void,
@@ -185,7 +186,7 @@ function persistRecord(
     }
     const encoded = serializeStorageValue(record);
     try {
-        storage.setItem(EXPANDED_DIRECTORIES_STORAGE_KEY, encoded);
+        storage.setItem(storageKey, encoded);
         noteWrite(record, encoded);
         return true;
     } catch (cause) {
@@ -221,6 +222,7 @@ export function repairExpandedDirectoriesAtStartup(storage: SyncStringStorage): 
     if (parsed.needsRepair) {
         persistRecord(
             storage,
+            EXPANDED_DIRECTORIES_STORAGE_KEY,
             recordFor(parsed.record.workspaceId, parsed.ids),
             "repair",
             () => {},
@@ -232,6 +234,7 @@ function snapshotIds(
     snapshot: StoredSnapshot,
     workspaceId: string,
     storage: SyncStringStorage,
+    storageKey: string,
     noteWrite: (record: ExpandedDirectoriesRecord, encoded: string) => void,
 ): string[] {
     if (snapshot.kind === "absent") return [];
@@ -249,7 +252,7 @@ function snapshotIds(
     if (parsed.kind === "legacy") {
         // A legacy entry has no workspace provenance, so no ID can be trusted.
         if (markRepairAttempt(snapshot, workspaceId)) {
-            persistRecord(storage, recordFor(workspaceId, []), "repair", noteWrite);
+            persistRecord(storage, storageKey, recordFor(workspaceId, []), "repair", noteWrite);
         }
         return [];
     }
@@ -257,6 +260,7 @@ function snapshotIds(
     if (parsed.needsRepair && markRepairAttempt(snapshot, parsed.record.workspaceId)) {
         persistRecord(
             storage,
+            storageKey,
             recordFor(parsed.record.workspaceId, parsed.ids),
             "repair",
             noteWrite,
@@ -272,33 +276,48 @@ function tooLargeAsSingleId(workspaceId: string, id: string): boolean {
     );
 }
 
+/**
+ * Open folders of one tree, persisted with the id of the root they belong to (`scopeAtom`), so a
+ * different root never inherits them. Shared by the PGN workspace and the Databases tree.
+ */
 export function createExpandedDirectoriesAtom(
-    workspaceAtom: Atom<FileWorkspaceHandle | null>,
+    scopeAtom: Atom<string | null>,
     storage: SyncStringStorage,
+    storageKey: string = EXPANDED_DIRECTORIES_STORAGE_KEY,
 ) {
-    const readSnapshot = createSnapshotReader(storage);
+    const readSnapshot = createSnapshotReader(storage, storageKey);
     const memoryAtom = atom<ExpandedMemory>(null);
     const reportedOversizedIds = new Set<string>();
 
     return atom(
         (get) => {
-            const workspace = get(workspaceAtom);
-            if (!workspace) return [];
-            const workspaceId = fileWorkspaceKey(workspace);
+            const workspaceId = get(scopeAtom);
+            if (!workspaceId) return [];
             const memory = get(memoryAtom);
             if (memory?.workspaceId === workspaceId) return memory.ids;
-            return snapshotIds(readSnapshot.read(), workspaceId, storage, readSnapshot.noteWrite);
+            return snapshotIds(
+                readSnapshot.read(),
+                workspaceId,
+                storage,
+                storageKey,
+                readSnapshot.noteWrite,
+            );
         },
         (get, set, update: string[] | ((previous: string[]) => string[])) => {
-            const workspace = get(workspaceAtom);
-            if (!workspace) return;
-            const workspaceId = fileWorkspaceKey(workspace);
+            const workspaceId = get(scopeAtom);
+            if (!workspaceId) return;
             const snapshot = readSnapshot.read();
             const memory = get(memoryAtom);
             const previous =
                 memory?.workspaceId === workspaceId
                     ? memory.ids
-                    : snapshotIds(snapshot, workspaceId, storage, readSnapshot.noteWrite);
+                    : snapshotIds(
+                          snapshot,
+                          workspaceId,
+                          storage,
+                          storageKey,
+                          readSnapshot.noteWrite,
+                      );
             const requested = typeof update === "function" ? update(previous) : update;
             const ids = uniqueInRecencyOrder(requested);
 
@@ -330,7 +349,7 @@ export function createExpandedDirectoriesAtom(
             }
 
             const record = recordFor(workspaceId, boundedIds);
-            persistRecord(storage, record, "save", readSnapshot.noteWrite);
+            persistRecord(storage, storageKey, record, "save", readSnapshot.noteWrite);
         },
     );
 }

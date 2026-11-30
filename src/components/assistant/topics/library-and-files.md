@@ -13,6 +13,7 @@ On [[page:library]]:
 - Use the {{label:Common.Search}} input and the {{label:Files.FileType}} dropdown to filter by file type or {{label:Library.GamesDatabase}}.
 - Select a file to preview its games (the preview can hide its moves with the eye button, [[setting:hide-preview-moves]]), open it on the analysis board, or use {{label:Files.Rename}}, {{label:Files.Move}}, and {{label:Files.Trash}}.
 - Drag a PGN file or a single game onto a database to copy it. Drop PGN files from your file manager onto a database to import them, or anywhere else to open them as board tabs.
+- {{label:Library.Folders.NewInDatabases}} creates a folder for your databases. Drag databases and folders into it, or use {{label:Files.Move}}. Folders are real folders in your Databases folder. New downloads of your own online games go into {{label:Library.Folders.OnlineGames}}, an opponent's games into {{label:Library.Folders.Opponents}}; you can move them anywhere.
 
 While editing a file on the analysis board:
 - Save changes with the save button in the board's top bar (shown when auto-save is off, unavailable, or failed), {{label:Menu.File}} -> {{label:Common.Save}}, or the {{label:Settings.Keybinds.Actions.SAVE_FILE}} shortcut.

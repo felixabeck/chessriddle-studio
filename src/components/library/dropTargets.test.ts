@@ -44,6 +44,26 @@ test.each([
     expect(libraryDropAction(payloads[payload], places[place])).toBe(action);
 });
 
+test("Databases tree rows move only within the Databases tree, never onto their own place", () => {
+    const database = { kind: "database", key: "db", parentKey: "online" } as const;
+    const folder = {
+        kind: "databaseFolder",
+        key: "online",
+        parentKey: null,
+        blockedKeys: ["online", "online-2025"],
+    } as const;
+    expect(libraryDropAction(database, { kind: "databaseFolder", key: "opponents" })).toBe("move");
+    expect(libraryDropAction(database, { kind: "databaseRoot" })).toBe("move");
+    expect(libraryDropAction(database, { kind: "databaseFolder", key: "online" })).toBeNull();
+    expect(libraryDropAction(database, { kind: "folder", key: "directory:b" })).toBeNull();
+    expect(libraryDropAction(database, { kind: "database", eligible: true })).toBeNull();
+    expect(libraryDropAction(folder, { kind: "databaseRoot" })).toBeNull();
+    expect(libraryDropAction(folder, { kind: "databaseFolder", key: "online-2025" })).toBeNull();
+    expect(libraryDropAction(folder, { kind: "databaseFolder", key: "opponents" })).toBe("move");
+    for (const payload of Object.values(payloads))
+        expect(libraryDropAction(payload, { kind: "databaseFolder", key: "opponents" })).toBeNull();
+});
+
 test("a folder is not dropped onto itself", () => {
     expect(
         libraryDropAction(payloads.directory, { kind: "folder", key: "directory:a" }),

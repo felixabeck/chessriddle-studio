@@ -107,4 +107,58 @@ describe("resolveGameSourceCatalog", () => {
         ).toHaveLength(1);
         expect(resolveActiveSources({ ...params, identity }).resolved).toEqual([]);
     });
+
+    test("a leaf name shared by two databases, or by a database and an unread copy, is not ready", () => {
+        const twin = (folder: string) =>
+            ({
+                ...database("games.db3", `games in ${folder}`),
+                file: handle(`games-${folder}`),
+            }) as ManagedDatabaseInfo;
+        for (const params of [
+            { databases: [twin("a"), twin("b")], unread: [] },
+            {
+                databases: [twin("a")],
+                unread: [{ filename: "games.db3", error: "Unreadable", kind: "database" as const }],
+            },
+        ]) {
+            const catalog = resolveGameSourceCatalog({
+                collectionsSupported: false,
+                collections: [],
+                sessions: [],
+                identity: {
+                    ...EMPTY_OWN_GAMES_IDENTITY,
+                    sources: [{ kind: "database", fileName: "games.db3" }],
+                },
+                ...params,
+            });
+            const games = catalog.filter((item) => item.sourceId === "database:games.db3");
+            expect(games).toHaveLength(1);
+            expect(games[0]).toMatchObject({ status: "notReady", database: null });
+        }
+        // An unread folder never names a database.
+        const folderOnly = resolveGameSourceCatalog({
+            collectionsSupported: false,
+            collections: [],
+            sessions: [],
+            identity: EMPTY_OWN_GAMES_IDENTITY,
+            databases: [twin("a")],
+            unread: [{ filename: "games.db3", error: "Unreadable", kind: "folder" }],
+        });
+        expect(folderOnly.find((item) => item.sourceId === "database:games.db3")?.status).toBe(
+            "ready",
+        );
+    });
+
+    test("an unavailable account database stays a known source so its reviews are kept", () => {
+        const summary = resolveActiveSources({
+            collectionsSupported: false,
+            collections: [],
+            databases: [],
+            unread: [{ filename: "felix_lichess.db3", error: "Unreadable", kind: "database" }],
+            sessions: [{ lichess: { username: "felix" } as never, updatedAt: 1 }],
+            identity: EMPTY_OWN_GAMES_IDENTITY,
+        });
+        expect(summary.resolved).toEqual([]);
+        expect(summary.allKnownSourceIds).toContain("database:felix_lichess.db3");
+    });
 });

@@ -194,7 +194,7 @@ fn metadata_sidecar_refuses_a_pgn_replaced_before_the_sidecar_open() {
     assert!(post.load(Ordering::SeqCst));
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Db3ListingKind {
     Database,
     Puzzle,
@@ -299,7 +299,12 @@ fn directory_listing_bound_database_and_puzzle_snapshots_retire_only_direct_chil
         )?
         .is_empty());
         assert!(!authority.persistent.contains_key(&child_id.id));
-        assert!(authority.persistent.contains_key(&nested_id.id));
+        // Puzzles are a flat listing and keep an entry outside it. Databases are a tree: a
+        // nested database whose folder is gone is retired like a direct child.
+        assert_eq!(
+            authority.persistent.contains_key(&nested_id.id),
+            kind == Db3ListingKind::Puzzle
+        );
     }
     Ok(())
 }
@@ -439,11 +444,12 @@ fn listing_child_database_lossy_names_remain_distinct_without_paths() {
     assert_eq!(listing.unread.len(), 2);
     assert_eq!(listing.unread[0].filename, listing.unread[1].filename);
     let payload = serde_json::to_value(listing).unwrap();
-    assert!(payload["unread"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|row| row.as_object().unwrap().len() == 2));
+    assert!(payload["unread"].as_array().unwrap().iter().all(|row| {
+        // Display name, category, kind and parent folder only: never a path.
+        let mut keys: Vec<_> = row.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        keys == ["category", "filename", "kind", "parent"]
+    }));
 }
 
 #[test]

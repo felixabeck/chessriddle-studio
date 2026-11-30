@@ -2,7 +2,7 @@
 id: library-and-files
 title: 文件与资料库
 summary: 设置工作区文件夹、创建和整理 PGN 文件、打开和保存对局，以及管理回收站。
-source: 993f0de88943de86
+source: 77647d7f4b376f85
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) 将您的工作区 PGN 文件（对局、开局库、赛事、谜题和其他文件）以及棋局数据库集中在一起。
@@ -14,6 +14,7 @@ source: 993f0de88943de86
 - 使用 {{label:Common.Search}} 输入框和 {{label:Files.FileType}} 下拉菜单按文件类型或 {{label:Library.GamesDatabase}} 进行筛选。
 - 选择一个文件以预览其中的对局（预览可用眼睛按钮隐藏着法，[[setting:hide-preview-moves]]）、在分析棋盘上打开，或使用 {{label:Files.Rename}}、{{label:Files.Move}} 和 {{label:Files.Trash}} 操作。
 - 将 PGN 文件或单个对局拖到数据库上即可复制。将文件管理器中的 PGN 文件拖放到数据库上可导入它们，拖放到其他任意位置则会在棋盘标签页中打开。
+- {{label:Library.Folders.NewInDatabases}} 会为你的数据库创建一个文件夹。将数据库和文件夹拖入其中，或使用 {{label:Files.Move}}。这些文件夹是你的数据库文件夹中的真实文件夹。你自己的在线对局的新下载会放入 {{label:Library.Folders.OnlineGames}}，对手的对局放入 {{label:Library.Folders.Opponents}}；你可以把它们移到任意位置。
 
 在分析棋盘上编辑文件时：
 - 通过棋盘顶部栏中的保存按钮（在自动保存关闭、不可用或失败时显示）、{{label:Menu.File}} -> {{label:Common.Save}}，或 {{label:Settings.Keybinds.Actions.SAVE_FILE}} 快捷键保存更改。

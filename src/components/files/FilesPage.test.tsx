@@ -1985,8 +1985,9 @@ test.each(["trash", "restore"] as const)(
     await act(async () => button(action === "trash" ? "Common.Delete" : "Restore").click());
     expect(mocks.mutate).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    // The dialog says the cleanup did not finish, rather than inviting a blind retry.
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "The action could not be completed. Please try again.",
+      "The action failed and its cleanup could not finish. Check the Library before retrying.",
     );
     expect(container.textContent).not.toContain("list unavailable");
 

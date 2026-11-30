@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { activeTabAtom, expandedDirectoriesAtom, fileWorkspaceAtom, tabsAtom } from "@/state/atoms";
 import { workspaceListingToEntries, type Entry, type FileMetadata, type UsableEntry } from "./file";
 import DirectoryTree, { childUnreadableMessage } from "./DirectoryTree";
+import { DATABASE_ROOT_KEY } from "@/components/library/databaseTree";
 import { registerDatabaseDropTargets } from "@/components/library/dropTargets";
 import { dragOnto } from "@/tests/pointer";
 import type { ErrorCategory } from "@/bindings";
@@ -934,4 +935,89 @@ test.each([
     element.textContent?.startsWith("Files.Title"),
   );
   expect(title?.textContent).toBe(heading);
+});
+
+test("database rows and database folders drag within the Databases tree only", async () => {
+  const store = createStore();
+  store.set(expandedDirectoriesAtom, []);
+  const onMoveDatabaseEntry = vi.fn();
+  const onMove = vi.fn();
+  const folderPeer = (key: string, name: string, empty: boolean, parentKey: string | null) => ({
+    type: "databaseFolder" as const,
+    key,
+    name,
+    depth: parentKey ? 1 : 0,
+    open: true,
+    empty,
+    parentKey,
+    blockedKeys: key === "fa" ? ["fa", "fa-child"] : [key],
+    onToggle: vi.fn(),
+    onNewFolder: vi.fn(),
+    onRename: vi.fn(),
+    onMove: vi.fn(),
+    onDelete: vi.fn(),
+  });
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <DirectoryTree
+          files={[directory, rootFile]}
+          selectedFile={null}
+          setSelectedFile={vi.fn()}
+          onRequestDelete={vi.fn()}
+          onMove={onMove}
+          grouped
+          onMoveDatabaseEntry={onMoveDatabaseEntry}
+          peers={[
+            folderPeer("fa", "Online games", false, null),
+            folderPeer("fa-child", "2025", true, "fa"),
+            folderPeer("fb", "Opponents", true, null),
+            {
+              type: "database",
+              key: "db",
+              name: "Games",
+              selected: false,
+              depth: 1,
+              content: <span>Games</span>,
+              move: { parentKey: "fa", onMove: vi.fn() },
+            },
+          ]}
+          search=""
+          filter=""
+        />
+      </Provider>,
+    ),
+  );
+
+  // A database moves into another database folder and onto the Databases heading (the root),
+  // but never onto its own folder or a PGN folder.
+  await dragOnto(item("Games"), item("Opponents"));
+  expect(onMoveDatabaseEntry).toHaveBeenLastCalledWith("db", "fb");
+  const heading = container.querySelector("[data-database-root-drop]")!;
+  await dragOnto(item("Games"), heading, () =>
+    expect(heading.hasAttribute("data-drop-highlight")).toBe(true),
+  );
+  expect(onMoveDatabaseEntry).toHaveBeenLastCalledWith("db", DATABASE_ROOT_KEY);
+  onMoveDatabaseEntry.mockClear();
+  for (const target of [item("Online games"), item("Folder")])
+    await dragOnto(item("Games"), target);
+  expect(onMoveDatabaseEntry).not.toHaveBeenCalled();
+
+  // A folder never moves into itself or below itself; a PGN row never lands in a database folder.
+  for (const target of [item("Online games"), item("2025")])
+    await dragOnto(item("Online games"), target);
+  expect(onMoveDatabaseEntry).not.toHaveBeenCalled();
+  await dragOnto(item("Online games"), item("Opponents"));
+  expect(onMoveDatabaseEntry).toHaveBeenLastCalledWith("fa", "fb");
+  for (const source of ["Folder", "Root"]) await dragOnto(item(source), item("Opponents"));
+  expect(onMove).not.toHaveBeenCalled();
+
+  // Only an empty folder offers Delete.
+  const deleteOf = (name: string) =>
+    item(name).querySelector<HTMLButtonElement>("button[aria-label^='Library.Folders.Delete']")!;
+  expect(deleteOf("Online games").disabled).toBe(true);
+  expect(deleteOf("Opponents").disabled).toBe(false);
 });

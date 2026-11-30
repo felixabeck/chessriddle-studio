@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   databases: [] as ManagedDatabaseInfo[] | undefined,
   collections: [] as import("@/bindings").CollectionDescriptor[],
   unread: [] as { filename: string; error: string }[],
+  databaseFolders: [] as unknown[],
   fileError: undefined as unknown,
   databaseError: undefined as unknown,
   fileMutate: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock("swr", async () => {
               data: mocks.databases
                 ? {
                     databases: mocks.databases,
+                    folders: mocks.databaseFolders,
                     collections: mocks.collections,
                     unread: mocks.unread,
                     root: { id: { id: "library-db-root" }, kind: "databaseRoot" },
@@ -210,6 +212,7 @@ beforeEach(async () => {
   mocks.linkSupported = false;
   mocks.mutate.mockReset().mockResolvedValue(undefined);
   mocks.unread = [];
+  mocks.databaseFolders = [];
   mocks.fileError = undefined;
   mocks.databaseError = undefined;
   mocks.fileMutate.mockResolvedValue(undefined);
@@ -977,6 +980,17 @@ test("a pending Delete confirmation is retired when its selected row becomes tra
   expect(button("Delete")).toBeDefined();
 });
 
+test("a Databases tree holding only empty folders is not an empty library", async () => {
+  mocks.files = [];
+  mocks.databases = [];
+  mocks.databaseFolders = [
+    { handle: { id: { id: "club" }, kind: "databaseFolder" }, name: "Club", parent: null },
+  ];
+  await render();
+  expect(host.textContent).not.toContain("Your library is empty");
+  expect(host.querySelector('[role="treeitem"][aria-label="Club"]')).not.toBeNull();
+});
+
 test("empty success differs from loading and source failure", async () => {
   mocks.files = [];
   mocks.databases = [];
@@ -1006,13 +1020,19 @@ function dragState() {
   };
 }
 
-test("database rows cannot request a file move or start a pointer drag", async () => {
+test("a database row moves only within the Databases tree, never as a PGN file", async () => {
   const [fileRow, databaseRow] = rows();
+  // Dragged onto a PGN file it highlights nothing and moves nothing.
+  expect(await dragOnto(databaseRow, fileRow, dragState)).toEqual({
+    preview: true,
+    highlighted: [],
+  });
+  expect(mocks.moveWorkspaceEntry).not.toHaveBeenCalled();
+  // M asks where in the Databases tree it should go.
   await act(async () => {
     databaseRow.dispatchEvent(new KeyboardEvent("keydown", { key: "m", bubbles: true }));
   });
-  expect((await dragOnto(databaseRow, fileRow, dragState)).preview).toBe(false);
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Destination folder");
   expect(mocks.moveWorkspaceEntry).not.toHaveBeenCalled();
 });
 

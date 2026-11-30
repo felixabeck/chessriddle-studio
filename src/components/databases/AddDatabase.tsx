@@ -43,6 +43,7 @@ import FileInput from "../common/FileInput";
 import CatalogDownloadCard from "../common/CatalogDownloadCard";
 import { DatabaseCredit } from "./DatabaseCredit";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { inDatabaseFolder } from "@/components/databases/databaseLookup";
 
 interface AddDatabaseFormValues {
   title: string;
@@ -88,10 +89,10 @@ export async function convertLocalDatabase(
   const root = (await tauri.getDatabaseWorkspace()).root;
   const filename = `${crypto.randomUUID()}.db3`;
   const dbPath = await runWithAppliedRecovery(
-    () => tauri.createWorkspaceDatabase(root, filename),
+    () => tauri.createWorkspaceDatabase(root, filename, { kind: "root" }),
     async () =>
       (await tauri.listWorkspaceDatabases(root)).entries.find(
-        (candidate) => candidate.filename === filename,
+        (candidate) => candidate.filename === filename && inDatabaseFolder(candidate, null),
       )?.handle,
   );
   onCreated(dbPath);

@@ -1507,6 +1507,10 @@ test("reading and writing reserved session keys never admits them as tab trees",
         ["activeTab", JSON.stringify("other-tab")],
         ["database-view", JSON.stringify({ activeTab: "games" })],
         ["expanded-directories", JSON.stringify({ expanded: ["/games"] })],
+        [
+            "expanded-database-folders",
+            JSON.stringify({ version: 1, workspaceId: "root", ids: ["folder"] }),
+        ],
         ["workspace-session-unavailable", "1"],
     ]);
 

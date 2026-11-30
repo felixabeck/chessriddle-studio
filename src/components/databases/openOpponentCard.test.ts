@@ -91,6 +91,7 @@ beforeEach(async () => {
     mocks.publishDatabaseList.mockResolvedValue({
         databases: [DATABASE_INFO],
         unread: [],
+        folders: [],
         workspaceFilenames: [DATABASE],
         root: { id: { id: "root-1" }, kind: "databaseRoot" },
     } satisfies DatabaseList);

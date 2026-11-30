@@ -65,11 +65,24 @@ export type LibraryDragPayload =
     /** `canCopyToDatabase` is false for a linked collection source, which cannot be imported. */
     | { kind: "file"; key: string; canCopyToDatabase: boolean }
     /** One line row of a PGN file. Section headings carry no game. */
-    | { kind: "game" };
+    | { kind: "game" }
+    /** A database of the Databases tree; `parentKey` is its folder, `null` in the root. */
+    | { kind: "database"; key: string; parentKey: string | null }
+    /** A folder of the Databases tree; `blockedKeys` are its own key and those of its subfolders. */
+    | {
+          kind: "databaseFolder";
+          key: string;
+          parentKey: string | null;
+          blockedKeys: readonly string[];
+      };
 
 export type LibraryDropPlace =
     | { kind: "folder"; key: string }
-    | { kind: "database"; eligible: boolean };
+    | { kind: "database"; eligible: boolean }
+    /** A folder of the Databases tree. */
+    | { kind: "databaseFolder"; key: string }
+    /** The Databases root, reached through the Databases section heading. */
+    | { kind: "databaseRoot" };
 
 export type LibraryDropAction = "move" | "copyFile" | "copyGame";
 
@@ -79,9 +92,25 @@ export function libraryDropAction(
     place: LibraryDropPlace | null,
 ): LibraryDropAction | null {
     if (!place) return null;
+    const fromDatabaseTree = payload.kind === "database" || payload.kind === "databaseFolder";
+    // Databases and PGN files live in different folders on disk: neither drops into the other.
     if (place.kind === "folder")
-        return payload.kind !== "game" && payload.key !== place.key ? "move" : null;
-    if (!place.eligible) return null;
+        return payload.kind !== "game" && !fromDatabaseTree && payload.key !== place.key
+            ? "move"
+            : null;
+    if (place.kind === "databaseFolder" || place.kind === "databaseRoot") {
+        if (!fromDatabaseTree) return null;
+        const target = place.kind === "databaseFolder" ? place.key : null;
+        if (payload.parentKey === target) return null;
+        if (
+            payload.kind === "databaseFolder" &&
+            target !== null &&
+            payload.blockedKeys.includes(target)
+        )
+            return null;
+        return "move";
+    }
+    if (fromDatabaseTree || !place.eligible) return null;
     if (payload.kind === "game") return "copyGame";
     return payload.kind === "file" && payload.canCopyToDatabase ? "copyFile" : null;
 }

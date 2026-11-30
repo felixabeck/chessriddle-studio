@@ -126,6 +126,7 @@ function successDatabase(
 function makeListing(overrides: Partial<DatabaseList> = {}): DatabaseList {
     return {
         databases: [],
+        folders: [],
         unread: [],
         workspaceFilenames: [],
         root: ROOT,
@@ -295,7 +296,14 @@ describe("enterOnlineOpponent", () => {
                 "unread file",
                 makeListing({
                     databases: [],
-                    unread: [{ filename: DB_FILENAME, error: "permission denied" }],
+                    unread: [
+                        {
+                            filename: DB_FILENAME,
+                            error: "permission denied",
+                            kind: "database" as const,
+                            parent: null,
+                        },
+                    ],
                 }),
             ],
         ])(

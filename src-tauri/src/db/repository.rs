@@ -41,6 +41,8 @@ use parking_lot::{Condvar as ParkingCondvar, Mutex as ParkingMutex, RwLock as Pa
 use scheduled_thread_pool::{OnPoolDropBehavior, ScheduledThreadPool};
 use tokio_util::sync::CancellationToken;
 
+use super::quiesce::QuiesceScope;
+
 use crate::error::{
     Error, DATABASE_OPEN_THROUGH_ANOTHER_DIRECTORY, DATABASE_OPEN_THROUGH_ANOTHER_NAME,
 };
@@ -717,15 +719,21 @@ type UpgradeTestHook =
 #[cfg(test)]
 type SchemaProbeTestHook = Arc<dyn Fn() + Send + Sync>;
 
-/// RAII guard for a root-scoped database quiesce barrier. Lifts the barrier on explicit
-/// `lift()` or on `Drop` (best-effort, never panics).
-pub(crate) struct DatabaseRootQuiesceGuard<'a> {
+/// RAII guard for a database quiesce barrier over one [`QuiesceScope`]. Lifts the barrier on
+/// explicit `lift()` or on `Drop` (best-effort, never panics).
+pub(crate) struct DatabaseQuiesceGuard<'a> {
     repository: &'a DatabaseRepository,
-    root_identity: (u64, u64),
+    id: u64,
+    scope: QuiesceScope,
     lifted: bool,
 }
 
-impl DatabaseRootQuiesceGuard<'_> {
+impl DatabaseQuiesceGuard<'_> {
+    /// The scope this barrier holds, for the search cache and other holders to join.
+    pub(crate) fn scope(&self) -> &QuiesceScope {
+        &self.scope
+    }
+
     pub(crate) fn lift(mut self) {
         self.lift_inner();
     }
@@ -740,26 +748,46 @@ impl DatabaseRootQuiesceGuard<'_> {
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.quiesced_roots.remove(&self.root_identity);
+        state.quiesced.retain(|(id, _)| *id != self.id);
     }
 }
 
-impl Drop for DatabaseRootQuiesceGuard<'_> {
+impl Drop for DatabaseQuiesceGuard<'_> {
     fn drop(&mut self) {
         self.lift_inner();
     }
+}
+
+/// Why a quiesce barrier could not be raised; each caller maps it to its own contract.
+enum QuiesceRefusal {
+    /// A deletion, move or pool build is in flight inside the scope.
+    Busy,
+    /// Another barrier already covers part of the scope.
+    Overlapping,
+    Failed(Error),
 }
 
 #[derive(Default)]
 struct RepositoryState {
     entries: HashMap<EntryKey, Arc<DatabaseEntry>>,
     tombstones: HashSet<PathBuf>,
-    quiesced_roots: HashSet<(u64, u64)>,
+    /// Tombstoned paths whose database is being moved, not deleted: readers see it as busy.
+    moving: HashSet<PathBuf>,
+    quiesced: Vec<(u64, QuiesceScope)>,
+    next_quiesce_id: u64,
     building: HashSet<EntryKey>,
     retired: Vec<Retirement>,
     retirement_reservations: usize,
     admissions: Vec<Weak<Admission>>,
     clock: u64,
+}
+
+impl RepositoryState {
+    fn quiesce_covers(&self, parent: (u64, u64)) -> bool {
+        self.quiesced
+            .iter()
+            .any(|(_, scope)| scope.covers_parent(parent))
+    }
 }
 
 fn repository_state_poisoned<T>(_: std::sync::PoisonError<T>) -> Error {
@@ -1760,12 +1788,12 @@ impl DatabaseRepository {
             .remove(path);
     }
 
-    pub(crate) fn is_root_quiesced(&self, parent_identity: (u64, u64)) -> bool {
+    /// Whether a quiesce barrier covers databases in directory `parent`.
+    pub(crate) fn is_quiesced(&self, parent: (u64, u64)) -> bool {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .quiesced_roots
-            .contains(&parent_identity)
+            .quiesce_covers(parent)
     }
 
     pub(crate) fn check_target_not_quiesced(
@@ -1773,29 +1801,28 @@ impl DatabaseRepository {
         target: &crate::infra::path_authority::DatabaseFileTarget,
     ) -> Result<(), Error> {
         let parent_identity = crate::infra::path_authority::opened_file_identity(target.parent())?;
-        if self.is_root_quiesced(parent_identity) {
-            return Err(Error::Conflict(
-                "database folder move is in progress".into(),
-            ));
+        if self.is_quiesced(parent_identity) {
+            return Err(Error::Conflict(crate::error::DATABASE_QUIESCED.into()));
         }
         Ok(())
     }
 
-    /// Refuses database access when `target` has an active deletion tombstone OR its parent root
-    /// is currently quiesced for a folder move (`state.quiesced_roots`).
+    /// Refuses database access when `target` has an active deletion tombstone OR a quiesce
+    /// barrier covers it (`state.quiesced`).
     fn tombstone_conflict(
         &self,
         target: &crate::infra::path_authority::DatabaseFileTarget,
     ) -> Result<(), Error> {
         let parent_identity = crate::infra::path_authority::opened_file_identity(target.parent())?;
         let state = self.state.lock().map_err(repository_state_poisoned)?;
+        if state.moving.contains(target.path()) {
+            return Err(Error::Conflict(crate::error::DATABASE_QUIESCED.into()));
+        }
         if state.tombstones.contains(target.path()) {
             return Err(Error::Conflict("database is being deleted".into()));
         }
-        if state.quiesced_roots.contains(&parent_identity) {
-            return Err(Error::Conflict(
-                "database folder move is in progress".into(),
-            ));
+        if state.quiesce_covers(parent_identity) {
+            return Err(Error::Conflict(crate::error::DATABASE_QUIESCED.into()));
         }
         Ok(())
     }
@@ -1936,6 +1963,30 @@ impl DatabaseRepository {
         self.delete_exclusive_inner(target, Some(cancellation), operation)
     }
 
+    /// Reserves and retires a database entry like [`Self::delete_exclusive_cancellable`], for a
+    /// move: while `operation` runs, opens of the database refuse with the retryable
+    /// `databaseBusy` conflict instead of "being deleted".
+    pub(crate) fn move_exclusive_cancellable<T>(
+        &self,
+        target: &crate::infra::path_authority::DatabaseFileTarget,
+        cancellation: &CancellationToken,
+        operation: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let path = target.path().to_owned();
+        self.state
+            .lock()
+            .map_err(repository_state_poisoned)?
+            .moving
+            .insert(path.clone());
+        let result = self.delete_exclusive_inner(target, Some(cancellation), operation);
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .moving
+            .remove(&path);
+        result
+    }
+
     fn delete_exclusive_inner<T>(
         &self,
         target: &crate::infra::path_authority::DatabaseFileTarget,
@@ -2016,21 +2067,73 @@ impl DatabaseRepository {
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    /// Installs a root-scoped barrier refusing new database openings under `root_identity`,
-    /// checks for in-flight mutations/builds under that root, and exclusively closes and drops
-    /// every open pool/binding under that root. Lifting the guard (explicitly or on drop)
-    /// removes the barrier on every exit path.
+    /// Installs a barrier over the whole tree of the root at `root_path` (`root_identity` and
+    /// every directory below it) refusing new database openings there, checks for in-flight
+    /// mutations/builds there, and exclusively closes and drops every open pool/binding there.
+    /// Lifting the guard (explicitly or on drop) removes the barrier on every exit path.
+    /// Refusals keep the folder-switch contract (`RootBusy`, `SwitchInProgress`).
     pub(crate) fn quiesce_root<'a>(
         &'a self,
         root_identity: (u64, u64),
         root_path: &std::path::Path,
         cancellation: &CancellationToken,
-    ) -> Result<DatabaseRootQuiesceGuard<'a>, Error> {
+    ) -> Result<DatabaseQuiesceGuard<'a>, Error> {
+        let root = crate::infra::path_authority::open_directory_for_identity_probe(root_path)?;
+        let mut scope = QuiesceScope::for_tree(&root, cancellation)?;
+        scope.include_directory(root_identity);
+        self.quiesce_scope_inner(scope, Some(root_path), cancellation)
+            .map_err(|refusal| match refusal {
+                QuiesceRefusal::Busy => {
+                    Error::FolderSwitch(crate::error::FolderSwitchFailure::RootBusy)
+                }
+                QuiesceRefusal::Overlapping => {
+                    Error::FolderSwitch(crate::error::FolderSwitchFailure::SwitchInProgress)
+                }
+                QuiesceRefusal::Failed(error) => error,
+            })
+    }
+
+    /// Installs a barrier over `scope` (a database folder being moved or renamed). Work in flight
+    /// inside the scope, or another barrier overlapping it, refuses with the retryable
+    /// `databaseBusy` conflict.
+    pub(crate) fn quiesce_subtree<'a>(
+        &'a self,
+        scope: QuiesceScope,
+        cancellation: &CancellationToken,
+    ) -> Result<DatabaseQuiesceGuard<'a>, Error> {
+        self.quiesce_scope_inner(scope, None, cancellation)
+            .map_err(|refusal| match refusal {
+                QuiesceRefusal::Busy | QuiesceRefusal::Overlapping => {
+                    Error::Conflict(crate::error::DATABASE_QUIESCED.into())
+                }
+                // A pool or validation scan that outlives the wait is busy work, not a failure.
+                QuiesceRefusal::Failed(Error::Conflict(message))
+                    if message.contains("timed out") =>
+                {
+                    Error::Conflict(crate::error::DATABASE_QUIESCED.into())
+                }
+                QuiesceRefusal::Failed(error) => error,
+            })
+    }
+
+    fn quiesce_scope_inner<'a>(
+        &'a self,
+        scope: QuiesceScope,
+        root_path: Option<&std::path::Path>,
+        cancellation: &CancellationToken,
+    ) -> Result<DatabaseQuiesceGuard<'a>, QuiesceRefusal> {
         let deadline = Instant::now() + self.retire_wait;
-        let matching_entries: Vec<(EntryKey, Arc<DatabaseEntry>)> = {
-            let mut state = self.state.lock().map_err(repository_state_poisoned)?;
+        let under_scope = |key: &EntryKey| {
+            scope.covers_parent(key.parent_identity)
+                || root_path.is_some_and(|root| key.path.starts_with(root))
+        };
+        let (id, matching_entries): (u64, Vec<(EntryKey, Arc<DatabaseEntry>)>) = {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|error| QuiesceRefusal::Failed(repository_state_poisoned(error)))?;
             let tombstone_matches = state.tombstones.iter().any(|path| {
-                if path.starts_with(root_path) {
+                if root_path.is_some_and(|root| path.starts_with(root)) {
                     return true;
                 }
                 let Some(parent) = path.parent() else {
@@ -2039,47 +2142,50 @@ impl DatabaseRepository {
                 match crate::infra::path_authority::open_directory_for_identity_probe(parent)
                     .and_then(|dir| crate::infra::path_authority::opened_file_identity(&dir))
                 {
-                    Ok(id) => id == root_identity,
+                    Ok(id) => scope.covers_parent(id),
                     // Never silently degrade to unrelated when an identity probe fails.
                     Err(_) => true,
                 }
             });
-            if tombstone_matches
-                || state.building.iter().any(|key| {
-                    key.parent_identity == root_identity || key.path.starts_with(root_path)
-                })
+            if tombstone_matches || state.building.iter().any(under_scope) {
+                return Err(QuiesceRefusal::Busy);
+            }
+            if state
+                .quiesced
+                .iter()
+                .any(|(_, existing)| existing.overlaps(&scope))
             {
-                return Err(Error::FolderSwitch(
-                    crate::error::FolderSwitchFailure::RootBusy,
-                ));
+                return Err(QuiesceRefusal::Overlapping);
             }
-            if !state.quiesced_roots.insert(root_identity) {
-                return Err(Error::FolderSwitch(
-                    crate::error::FolderSwitchFailure::SwitchInProgress,
-                ));
-            }
-            state
+            state.next_quiesce_id = state.next_quiesce_id.wrapping_add(1);
+            let id = state.next_quiesce_id;
+            state.quiesced.push((id, scope.clone()));
+            let matching = state
                 .entries
                 .iter()
-                .filter(|(key, _)| {
-                    key.parent_identity == root_identity || key.path.starts_with(root_path)
-                })
+                .filter(|(key, _)| under_scope(key))
                 .map(|(key, entry)| (key.clone(), Arc::clone(entry)))
-                .collect()
+                .collect();
+            (id, matching)
         };
-        let guard = DatabaseRootQuiesceGuard {
+        let guard = DatabaseQuiesceGuard {
             repository: self,
-            root_identity,
+            id,
+            scope,
             lifted: false,
         };
         for (key, entry) in matching_entries {
-            entry.retire_and_wait_cancellable(
-                deadline.saturating_duration_since(Instant::now()),
-                Some(cancellation),
-            )?;
-            self.close_retired_entry_until(&key, &entry, deadline, Some(cancellation))?;
+            entry
+                .retire_and_wait_cancellable(
+                    deadline.saturating_duration_since(Instant::now()),
+                    Some(cancellation),
+                )
+                .map_err(QuiesceRefusal::Failed)?;
+            self.close_retired_entry_until(&key, &entry, deadline, Some(cancellation))
+                .map_err(QuiesceRefusal::Failed)?;
         }
-        super::content_validation::quiesce_root(self, root_identity, root_path, cancellation)?;
+        super::content_validation::quiesce_scope(self, guard.scope(), root_path, cancellation)
+            .map_err(QuiesceRefusal::Failed)?;
         Ok(guard)
     }
 
@@ -2111,13 +2217,14 @@ impl DatabaseRepository {
         loop {
             let mut state = self.state.lock().map_err(repository_state_poisoned)?;
             state.prune_retirements();
+            if state.moving.contains(target.path()) {
+                return Err(Error::Conflict(crate::error::DATABASE_QUIESCED.into()));
+            }
             if state.tombstones.contains(target.path()) {
                 return Err(Error::Conflict("database is being deleted".into()));
             }
-            if state.quiesced_roots.contains(&key.parent_identity) {
-                return Err(Error::Conflict(
-                    "database folder move is in progress".into(),
-                ));
+            if state.quiesce_covers(key.parent_identity) {
+                return Err(Error::Conflict(crate::error::DATABASE_QUIESCED.into()));
             }
             state.clock = state.clock.saturating_add(1);
             let now = state.clock;

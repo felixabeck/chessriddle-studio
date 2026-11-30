@@ -55,8 +55,10 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
     },
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
+
+use tokio_util::sync::CancellationToken;
 
 use chess::BestMovesPayload;
 use db::{
@@ -80,10 +82,11 @@ use crate::chess::{
 };
 use crate::chesscom::{download_chess_com_games, get_public_chess_com_json};
 use crate::db::{
-    cancel_conversion, clear_games, convert_pgn, create_indexes, delete_database, delete_db_game,
-    delete_empty_games, delete_indexes, export_to_pgn, get_player, get_player_tournaments,
-    get_players_game_info, get_tournaments, preload_reference_db, prepare_conversion,
-    release_conversion, search_position, search_positions_stats, MmapSearchIndex,
+    cancel_conversion, clear_games, convert_pgn, create_database_folder, create_indexes,
+    delete_database, delete_database_folder, delete_db_game, delete_empty_games, delete_indexes,
+    export_to_pgn, get_player, get_player_tournaments, get_players_game_info, get_tournaments,
+    move_database_entry, preload_reference_db, prepare_conversion, release_conversion,
+    rename_database_folder, search_position, search_positions_stats, MmapSearchIndex,
 };
 use crate::error::Error;
 use crate::game::{
@@ -410,7 +413,9 @@ pub(crate) struct SearchCache {
     results: Mutex<WeightedSearchCache<SearchResultKey, SearchResult>>,
     position_stats: Mutex<WeightedSearchCache<PositionStatsKey, Vec<PositionStats>>>,
     indexes: Mutex<BoundedSearchCache<SearchIndexIdentity, MmapSearchIndex>>,
-    quiesced_roots: Mutex<std::collections::HashSet<(u64, u64)>>,
+    /// Quiesce scopes and every mapping handed out, under one lock so a mapping is either
+    /// registered before a barrier (and waited for) or refused by it.
+    barrier: Mutex<SearchBarrierState>,
     collisions: KeyedLocks<(GameQuery, (u64, u64)), parking_lot::Mutex<()>>,
     generation_locks: KeyedLocks<(u64, u64), parking_lot::Mutex<()>>,
     /// Global invalidation sequence: one atomic, no per-database registry. A load of
@@ -418,18 +423,45 @@ pub(crate) struct SearchCache {
     invalidation_counter: AtomicU64,
 }
 
+#[derive(Default)]
+struct SearchBarrierState {
+    scopes: Vec<(u64, db::quiesce::QuiesceScope)>,
+    next_id: u64,
+    /// One entry per mapping handed out; a clone of a mapping shares its `Arc`, so a dead weak
+    /// reference means no reader of that mapping remains. Pruned on every registration.
+    readers: Vec<SearchReader>,
+}
+
+struct SearchReader {
+    parent: (u64, u64),
+    mapping: std::sync::Weak<memmap2::Mmap>,
+}
+
+impl SearchBarrierState {
+    fn covers(&self, identity: &SearchIndexIdentity) -> bool {
+        self.scopes
+            .iter()
+            .any(|(_, scope)| scope.covers_parent(identity.parent_object))
+    }
+}
+
+/// How long a search-cache barrier waits for readers of mapped indexes inside its scope.
+const SEARCH_READER_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+const SEARCH_READER_DRAIN_POLL: Duration = Duration::from_millis(5);
+
 pub(crate) struct SearchCacheQuiesceGuard<'a> {
     cache: &'a SearchCache,
-    root_identity: (u64, u64),
+    id: u64,
 }
 
 impl Drop for SearchCacheQuiesceGuard<'_> {
     fn drop(&mut self) {
         self.cache
-            .quiesced_roots
+            .barrier
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&self.root_identity);
+            .scopes
+            .retain(|(id, _)| *id != self.id);
     }
 }
 
@@ -505,35 +537,48 @@ impl SearchCache {
         self.indexes.lock().ok()?.get(identity)
     }
 
-    /// The only insert path for mapped indexes. Deduplicates under the indexes
-    /// mutex, then caches only if no invalidation began since the loader's probe
-    /// snapshot. Displaced mappings are dropped after releasing that mutex.
+    /// The only path by which a mapped index reaches a reader. Refuses with the retryable
+    /// `databaseBusy` conflict while a quiesce barrier covers the database; otherwise registers
+    /// the mapping as a reader, deduplicates under the indexes mutex, and caches only if no
+    /// invalidation began since the loader's probe snapshot. Displaced mappings are dropped after
+    /// releasing both mutexes. Lock order: barrier, then indexes.
     pub(crate) fn insert_index(
         &self,
         identity: SearchIndexIdentity,
         index: MmapSearchIndex,
         invalidation_snapshot: u64,
-    ) -> MmapSearchIndex {
+    ) -> Result<MmapSearchIndex, Error> {
         let (loaded, discarded) = {
-            let mut cache = self.indexes.lock().expect("search index cache poisoned");
-            let quiesced = self
-                .quiesced_roots
+            let mut barrier = self
+                .barrier
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .contains(&identity.parent_object);
-            if quiesced {
-                (index, Vec::new())
-            } else if let Some(existing) = cache.get(&identity) {
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if barrier.covers(&identity) {
+                drop(barrier);
+                drop(index);
+                return Err(Error::Conflict(error::DATABASE_QUIESCED.into()));
+            }
+            let mut cache = self.indexes.lock().expect("search index cache poisoned");
+            let (loaded, discarded) = if let Some(existing) = cache.get(&identity) {
                 (existing, vec![index])
             } else if self.invalidation_snapshot() != invalidation_snapshot {
                 (index, Vec::new())
             } else {
-                let evicted = cache.insert(identity, index.clone(), SEARCH_INDEX_CACHE_CAPACITY);
+                let evicted =
+                    cache.insert(identity.clone(), index.clone(), SEARCH_INDEX_CACHE_CAPACITY);
                 (index, evicted)
-            }
+            };
+            barrier
+                .readers
+                .retain(|reader| reader.mapping.strong_count() > 0);
+            barrier.readers.push(SearchReader {
+                parent: identity.parent_object,
+                mapping: loaded.mapping_weak(),
+            });
+            (loaded, discarded)
         };
         drop(discarded);
-        loaded
+        Ok(loaded)
     }
 
     pub(crate) fn collision_lock(
@@ -583,36 +628,82 @@ impl SearchCache {
         drop(evicted);
     }
 
-    /// Evicts all cached indexes, results, and position stats whose parent directory matches
-    /// `root_identity` so no `.ecsi` mmap pins a file in a folder being moved.
-    pub(crate) fn invalidate_root(&self, root_identity: (u64, u64)) {
+    /// Evicts every cached mapped index inside `scope`, so the cache itself holds no `.ecsi`
+    /// mapping there. Results and position stats hold no mapping and are keyed by the old
+    /// parent identity, so a moved database never reads them again.
+    fn evict_mappings_in_scope(&self, scope: &db::quiesce::QuiesceScope) {
         self.invalidation_counter.fetch_add(1, Ordering::SeqCst);
-        let matches_root = |identity: &SearchIndexIdentity| identity.parent_object == root_identity;
-        if let Ok(mut stats) = self.position_stats.lock() {
-            stats.retain(|key, _| !matches_root(&key.identity));
-        }
-        if let Ok(mut results) = self.results.lock() {
-            results.retain(|key, _| !matches_root(&key.identity));
-        }
+        let in_scope = |identity: &SearchIndexIdentity| scope.covers_parent(identity.parent_object);
         let evicted = self
             .indexes
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .retain(|identity, _| !matches_root(identity));
+            .retain(|identity, _| !in_scope(identity));
         drop(evicted);
     }
 
-    /// Installs a root-scoped barrier preventing repopulation of `SearchCache` for `root_identity`
-    /// and evicts all existing cached entries under that root. Lifted on `Drop`.
-    pub(crate) fn quiesce_root(&self, root_identity: (u64, u64)) -> SearchCacheQuiesceGuard<'_> {
-        self.quiesced_roots
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(root_identity);
-        self.invalidate_root(root_identity);
-        SearchCacheQuiesceGuard {
-            cache: self,
-            root_identity,
+    /// Installs a barrier over `scope` (a database folder being moved or renamed, or the whole
+    /// root during a Settings folder switch): refuses new mappings there, evicts every cached
+    /// mapping there, and waits until no reader of a mapping there remains (an in-flight position
+    /// scan finishes with its own mapping). Windows refuses to rename a directory while a file
+    /// below it is open, whatever its share mode. A single database's own delete or move needs no
+    /// drain: its `.ecsi` is opened with FILE_SHARE_DELETE, so readers keep their mapped
+    /// generation across the unlink or rename (d-20261005-06). A reader that outlives [`SEARCH_READER_DRAIN_TIMEOUT`]
+    /// refuses with the retryable `databaseBusy` conflict before the caller renames anything.
+    /// Lifted on `Drop`, including every error return.
+    pub(crate) fn quiesce_scope(
+        &self,
+        scope: &db::quiesce::QuiesceScope,
+        cancellation: &CancellationToken,
+    ) -> Result<SearchCacheQuiesceGuard<'_>, Error> {
+        self.quiesce_scope_until(
+            scope,
+            Instant::now() + SEARCH_READER_DRAIN_TIMEOUT,
+            cancellation,
+        )
+    }
+
+    fn quiesce_scope_until(
+        &self,
+        scope: &db::quiesce::QuiesceScope,
+        deadline: Instant,
+        cancellation: &CancellationToken,
+    ) -> Result<SearchCacheQuiesceGuard<'_>, Error> {
+        let guard = {
+            let mut barrier = self
+                .barrier
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            barrier.next_id = barrier.next_id.wrapping_add(1);
+            let id = barrier.next_id;
+            barrier.scopes.push((id, scope.clone()));
+            SearchCacheQuiesceGuard { cache: self, id }
+        };
+        self.evict_mappings_in_scope(scope);
+        loop {
+            let readers_remain = {
+                let mut barrier = self
+                    .barrier
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                barrier
+                    .readers
+                    .retain(|reader| reader.mapping.strong_count() > 0);
+                barrier
+                    .readers
+                    .iter()
+                    .any(|reader| scope.covers_parent(reader.parent))
+            };
+            if !readers_remain {
+                return Ok(guard);
+            }
+            if cancellation.is_cancelled() {
+                return Err(Error::Cancellation);
+            }
+            if Instant::now() >= deadline {
+                return Err(Error::Conflict(error::DATABASE_QUIESCED.into()));
+            }
+            std::thread::sleep(SEARCH_READER_DRAIN_POLL);
         }
     }
 }
@@ -1843,6 +1934,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             write_db_game_headers,
             insert_db_game,
             delete_database,
+            create_database_folder,
+            rename_database_folder,
+            delete_database_folder,
+            move_database_entry,
             export_to_pgn,
             authenticate,
             get_authentication_status,
@@ -2677,6 +2772,85 @@ mod search_cache_tests {
         );
     }
 
+    #[test]
+    fn scope_barrier_waits_for_an_active_reader_and_refuses_new_mappings() {
+        let directory = tempdir().unwrap();
+        let nested = directory.path().join("folder/inner");
+        std::fs::create_dir_all(&nested).unwrap();
+        let cache = Arc::new(SearchCache::default());
+        let (identity, _) = seed_database(&cache, &nested.join("cached.db"));
+        let reader = cache.get_index(&identity).unwrap();
+        let root = crate::infra::path_authority::open_directory_for_identity_probe(
+            &directory.path().join("folder"),
+        )
+        .unwrap();
+        let scope = db::quiesce::QuiesceScope::for_tree(&root, &CancellationToken::new()).unwrap();
+
+        // A reader that outlives the bound refuses with the retryable busy conflict and leaves
+        // no barrier behind.
+        let refused = cache
+            .quiesce_scope_until(&scope, Instant::now(), &CancellationToken::new())
+            .err()
+            .expect("an active reader must hold the barrier");
+        assert!(refused.is_database_busy());
+        assert!(!cache.barrier.lock().unwrap().covers(&identity));
+
+        // The barrier returns only after the in-flight reader released its mapping.
+        let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(1);
+        std::thread::scope(|threads| {
+            let barrier_cache: &SearchCache = &cache;
+            let scope = scope.clone();
+            let waiter = threads.spawn(move || {
+                let guard = barrier_cache
+                    .quiesce_scope(&scope, &CancellationToken::new())
+                    .unwrap();
+                let _ = entered_tx.send(());
+                guard
+            });
+            assert!(
+                entered_rx.recv_timeout(Duration::from_millis(200)).is_err(),
+                "the barrier must not return while a reader holds the mapping"
+            );
+            drop(reader);
+            entered_rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("the barrier returns once the reader is gone");
+            let guard = waiter.join().unwrap();
+            assert_eq!(cache.cached_index_count(), 0);
+            let fresh =
+                MmapSearchIndex::open(db::get_index_path(&nested.join("cached.db"))).unwrap();
+            assert!(cache
+                .insert_index(identity.clone(), fresh, cache.invalidation_snapshot())
+                .unwrap_err()
+                .is_database_busy());
+            drop(guard);
+        });
+        let fresh = MmapSearchIndex::open(db::get_index_path(&nested.join("cached.db"))).unwrap();
+        cache
+            .insert_index(identity.clone(), fresh, cache.invalidation_snapshot())
+            .expect("mapping is admitted again after the barrier lifts");
+    }
+
+    #[test]
+    fn scope_barrier_keeps_mappings_outside_its_scope() {
+        let directory = tempdir().unwrap();
+        std::fs::create_dir_all(directory.path().join("moved")).unwrap();
+        std::fs::create_dir_all(directory.path().join("kept")).unwrap();
+        let cache = SearchCache::default();
+        let (kept, _) = seed_database(&cache, &directory.path().join("kept/kept.db"));
+        let _held_reader = cache.get_index(&kept).unwrap();
+        let moved = crate::infra::path_authority::open_directory_for_identity_probe(
+            &directory.path().join("moved"),
+        )
+        .unwrap();
+        let scope = db::quiesce::QuiesceScope::for_tree(&moved, &CancellationToken::new()).unwrap();
+        let guard = cache
+            .quiesce_scope_until(&scope, Instant::now(), &CancellationToken::new())
+            .expect("a reader outside the scope never holds the barrier");
+        assert!(cache.get_index(&kept).is_some());
+        drop(guard);
+    }
+
     fn invalidation_fixture() -> (
         tempfile::TempDir,
         SearchCache,
@@ -2705,7 +2879,9 @@ mod search_cache_tests {
         let identity = SearchIndexIdentity::for_test_database(database, source).unwrap();
         let index = MmapSearchIndex::open(&preferred).unwrap();
         let key = SearchResultKey::new(GameQuery::new(), identity.clone());
-        cache.insert_index(identity.clone(), index, cache.invalidation_snapshot());
+        cache
+            .insert_index(identity.clone(), index, cache.invalidation_snapshot())
+            .unwrap();
         cache.insert_result(key.clone(), (Vec::new(), Vec::new()));
         (identity, key)
     }
@@ -2736,7 +2912,9 @@ mod search_cache_tests {
             &identity.source,
             "readers retain the mapped generation"
         );
-        cache.insert_index(identity.clone(), reader, snapshot);
+        cache
+            .insert_index(identity.clone(), reader, snapshot)
+            .unwrap();
         assert!(
             cache.get_index(&identity).is_none(),
             "late insertion must remain uncached"
@@ -2798,7 +2976,9 @@ mod search_cache_tests {
                 "metadata failure must clear every result"
             );
         }
-        cache.insert_index(identity.clone(), reader, snapshot);
+        cache
+            .insert_index(identity.clone(), reader, snapshot)
+            .unwrap();
         assert!(
             cache.get_index(&identity).is_none(),
             "metadata failure must reject late insertion"
@@ -2840,11 +3020,13 @@ mod search_cache_tests {
             .write_to_with_source(&alternate, alternate_source)
             .unwrap()
             .expect_durable();
-        let shared = cache.insert_index(
-            alias_identity,
-            MmapSearchIndex::open(alternate).unwrap(),
-            cache.invalidation_snapshot(),
-        );
+        let shared = cache
+            .insert_index(
+                alias_identity,
+                MmapSearchIndex::open(alternate).unwrap(),
+                cache.invalidation_snapshot(),
+            )
+            .unwrap();
         assert_eq!(
             shared.source(),
             &identity.source,

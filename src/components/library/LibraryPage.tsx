@@ -21,12 +21,12 @@ import { TriangleAlert, ChevronRight, Search } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { useAtom, useAtomValue, useStore } from "jotai";
-import { fileWorkspaceDisplayNameAtom } from "@/state/atoms";
+import { expandedDatabaseFoldersAtom, fileWorkspaceDisplayNameAtom } from "@/state/atoms";
 import useSWR, { useSWRConfig } from "swr";
 import { tauri } from "@/platform/tauri";
 import { CollectionMigration, LinkedCollection, isCollectionConsumer } from "./LinkedCollection";
 import { useTranslation } from "react-i18next";
-import DirectoryTree, { type CollectionPeer } from "@/components/files/DirectoryTree";
+import DirectoryTree, { type LibraryPeer } from "@/components/files/DirectoryTree";
 import { FILE_TYPE_EMOJI, FILE_TYPES, type FileType } from "@/components/files/file";
 import { EmojiLabel } from "@/components/common/Emoji";
 import { emojiOf } from "@/components/common/iconCatalog";
@@ -55,6 +55,13 @@ import { useCollectionCurrencies } from "@/state/linkedCollections";
 import { databaseGameCopiesAtom } from "@/components/databases/copyGameToDatabase";
 import { registerDatabaseDropTargets, type DatabaseDropTarget } from "./dropTargets";
 import { collectionsByFile, joinLibraryCollections } from "./libraryData";
+import { databaseFolderDisplayName, databaseFolderKey, databaseTreeRows } from "./databaseTree";
+import {
+  folderAndDescendantKeys,
+  useDatabaseFolders,
+  type DatabaseTreeItem,
+} from "@/components/databases/useDatabaseFolders";
+import { DatabaseFolderDialogs } from "@/components/databases/DatabaseFolderDialogs";
 
 const LIBRARY_FILTER_EMOJI: Record<FileType | "database", string> = {
   ...FILE_TYPE_EMOJI,
@@ -72,6 +79,9 @@ export default function LibraryPage() {
   const [search, setSearch] = useAtom(librarySearchAtom);
   const [filter, setFilter] = useAtom(libraryFilterAtom);
   const [visibleCount, setVisibleCount] = useState(0);
+  const [expandedDatabaseFolders, setExpandedDatabaseFolders] = useAtom(
+    expandedDatabaseFoldersAtom,
+  );
   const folderName = useAtomValue(fileWorkspaceDisplayNameAtom);
   const [migrationDatabase, setMigrationDatabase] = useState<string | null>(null);
   const [addingOpponent, setAddingOpponent] = useState(false);
@@ -93,6 +103,7 @@ export default function LibraryPage() {
       });
     },
   );
+  const databaseFolders = useDatabaseFolders(databases);
   const selectedLibraryFile =
     selection?.kind === "workspace" && selection.entry?.type === "file" ? selection.entry : null;
   const omitNewGame =
@@ -182,7 +193,32 @@ export default function LibraryPage() {
     ),
   ];
   useLayoutEffect(() => registerDatabaseDropTargets(dropTargets));
-  const peers: CollectionPeer[] = [
+  const showDatabases = !filter || filter === "database";
+  const databaseRows = showDatabases
+    ? databaseTreeRows({
+        folders: databases.folders,
+        databases: databases.visibleDatabases,
+        unread: databases.unread,
+        expanded: expandedDatabaseFolders,
+        filtering: Boolean(normalizedSearch || filter),
+        // Asking for the database type shows folders only around matching databases.
+        foldersMatch: (folder) =>
+          !filter && databaseFolderDisplayName(folder, t).toLowerCase().includes(normalizedSearch),
+        databaseMatches: (item) =>
+          !normalizedSearch ||
+          [
+            item.filename,
+            item.type === "success" ? item.title : item.transient ? item.filename : item.error,
+            item.type === "success" ? item.description : "",
+          ].some((value) => value.toLowerCase().includes(normalizedSearch)),
+        unreadMatches: (item) =>
+          !normalizedSearch ||
+          [item.filename, item.error].some((value) =>
+            value.toLowerCase().includes(normalizedSearch),
+          ),
+      })
+    : [];
+  const peers: LibraryPeer[] = [
     ...missing
       .filter(
         (collection) =>
@@ -223,50 +259,79 @@ export default function LibraryPage() {
           </Alert>
         ),
       })),
-    ...databases.visibleDatabases
-      .filter(
-        (item) =>
-          (!filter || filter === "database") &&
-          (!normalizedSearch ||
-            [
-              item.filename,
-              item.type === "success" ? item.title : item.transient ? item.filename : item.error,
-              item.type === "success" ? item.description : "",
-            ].some((value) => value.toLowerCase().includes(normalizedSearch))),
-      )
-      .map((item) => ({
-        type: "database" as const,
-        key: databaseHandleKey(item.file),
-        name: item.type === "success" ? item.title : item.filename,
-        selected: selection?.kind === "database" && selection.key === databaseHandleKey(item.file),
-        onSelect: () => setSelection({ kind: "database", key: databaseHandleKey(item.file) }),
-        onOpen: () => databases.openDatabase(item),
-        content: (
-          <DatabaseLibraryRow key={databaseHandleKey(item.file)} library={databases} item={item} />
-        ),
-      })),
-    ...databases.unread
-      .filter(
-        (item) =>
-          (!filter || filter === "database") &&
-          (!normalizedSearch ||
-            [item.filename, item.error].some((value) =>
-              value.toLowerCase().includes(normalizedSearch),
-            )),
-      )
-      .map((item) => ({
-        type: "database" as const,
+    ...databaseRows.map((row): LibraryPeer => {
+      if (row.kind === "folder") {
+        const folder = row.folder;
+        const key = databaseFolderKey(folder.handle);
+        return {
+          type: "databaseFolder",
+          key,
+          name: databaseFolderDisplayName(folder, t),
+          depth: row.depth,
+          open: row.open,
+          empty: row.empty,
+          parentKey: folder.parent ? databaseFolderKey(folder.parent) : null,
+          blockedKeys: [...folderAndDescendantKeys(databases.folders, folder.handle)],
+          onToggle: () =>
+            setExpandedDatabaseFolders((old) =>
+              old.includes(key) ? old.filter((id) => id !== key) : [...old, key],
+            ),
+          onNewFolder: () => {
+            setExpandedDatabaseFolders((old) => (old.includes(key) ? old : [...old, key]));
+            databaseFolders.requestCreate(folder.handle);
+          },
+          onRename: () => databaseFolders.requestRename(folder),
+          onMove: () => databaseFolders.requestMove({ kind: "folder", folder }),
+          onDelete: () => databaseFolders.requestDelete(folder),
+        };
+      }
+      if (row.kind === "database") {
+        const item = row.item;
+        const treeItem: DatabaseTreeItem = {
+          kind: "database",
+          handle: item.file,
+          name: item.type === "success" ? item.title : item.filename,
+          parent: item.parent ?? null,
+        };
+        return {
+          type: "database",
+          key: databaseHandleKey(item.file),
+          depth: row.depth,
+          move: {
+            parentKey: item.parent ? databaseFolderKey(item.parent) : null,
+            onMove: () => databaseFolders.requestMove(treeItem),
+          },
+          name: item.type === "success" ? item.title : item.filename,
+          selected:
+            selection?.kind === "database" && selection.key === databaseHandleKey(item.file),
+          onSelect: () => setSelection({ kind: "database", key: databaseHandleKey(item.file) }),
+          onOpen: () => databases.openDatabase(item),
+          content: (
+            <DatabaseLibraryRow
+              key={databaseHandleKey(item.file)}
+              library={databases}
+              item={item}
+            />
+          ),
+        };
+      }
+      const item = row.item;
+      return {
+        type: "database",
         key: item.key,
+        depth: row.depth,
         name: item.filename,
         selected: false,
         content: <DatabaseLibraryUnreadRow key={item.key} item={item} />,
-      })),
+      };
+    }),
   ];
   const loadedEmpty =
     files.workspace &&
     files.data?.length === 0 &&
     databases.databases?.length === 0 &&
     databases.unread.length === 0 &&
+    databases.folders.length === 0 &&
     missing.length === 0 &&
     files.failure === "silent" &&
     databases.failure === "silent";
@@ -310,6 +375,14 @@ export default function LibraryPage() {
           variant="default"
         >
           {t("Library.OnlineOpponent", { defaultValue: "Online opponent" })}
+        </Button>
+        <Button
+          miw={0}
+          onClick={() => databaseFolders.requestCreate(null)}
+          {...libraryButtonProps}
+          variant="default"
+        >
+          {t("Library.Folders.NewInDatabases", { defaultValue: "New folder in Databases" })}
         </Button>
         <Suspense fallback={null}>
           <LibrarySyncControl workspace={files.workspace} />
@@ -409,6 +482,26 @@ export default function LibraryPage() {
                 grouped
                 folderName={files.workspace ? folderName : ""}
                 label={t("Library.Title", { defaultValue: "Library" })}
+                onMoveDatabaseEntry={(sourceKey, destination) => {
+                  const folder = databases.folders.find(
+                    (entry) => databaseFolderKey(entry.handle) === sourceKey,
+                  );
+                  const database = databases.visibleDatabases.find(
+                    (entry) => databaseHandleKey(entry.file) === sourceKey,
+                  );
+                  if (folder)
+                    void databaseFolders.dragMove({ kind: "folder", folder }, destination);
+                  else if (database)
+                    void databaseFolders.dragMove(
+                      {
+                        kind: "database",
+                        handle: database.file,
+                        name: database.filename,
+                        parent: database.parent ?? null,
+                      },
+                      destination,
+                    );
+                }}
                 onVisibleCount={setVisibleCount}
               />
               {(loadedEmpty || filteredEmpty) && (
@@ -474,7 +567,22 @@ export default function LibraryPage() {
             />
           ) : databases.selectedDatabase ? (
             <Stack key={`database:${databaseHandleKey(databases.selectedDatabase.file)}`} miw={0}>
-              <DatabaseLibraryDetail library={databases} />
+              <DatabaseLibraryDetail
+                library={databases}
+                onRequestMove={
+                  databases.selectedDatabase.collection
+                    ? undefined
+                    : () => {
+                        const selected = databases.selectedDatabase!;
+                        databaseFolders.requestMove({
+                          kind: "database",
+                          handle: selected.file,
+                          name: selected.filename,
+                          parent: selected.parent ?? null,
+                        });
+                      }
+                }
+              />
               {linkSupported &&
                 databases.selectedDatabase.type === "success" &&
                 files.workspace && (
@@ -504,6 +612,7 @@ export default function LibraryPage() {
       </SimpleGrid>
       <FileWorkspaceDialogs files={files} />
       <DatabaseLibraryDialogs library={databases} />
+      <DatabaseFolderDialogs folders={databaseFolders} />
       <AddOpponentAccount
         opened={addingOpponent}
         onClose={() => setAddingOpponent(false)}

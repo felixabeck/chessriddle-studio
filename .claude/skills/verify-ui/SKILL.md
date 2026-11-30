@@ -93,7 +93,9 @@ now does (proof 2 below).
    does that install, plays a short game on an Analysis Board and runs a real game report
    with it; Import Game cannot be driven on a fresh profile because it needs a library folder
    from the native picker. `pnpm verify:app --library-drag`
-   proves a real WebKitGTK pointer drag of a game onto a database and of a file onto a folder.
+   proves a real WebKitGTK pointer drag of a game onto a database and of a file onto a folder,
+   then makes a database folder, drags the database into it, opens it, and moves it back
+   through the Move dialog.
 
    Prerequisites, both one-off and named in the failure message if missing:
    `sudo apt install webkit2gtk-driver` (must match the installed

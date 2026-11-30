@@ -283,6 +283,7 @@ export function LinkedCollection({
               const destination = await tauri.createWorkspaceDatabase(
                 root,
                 `restored-${crypto.randomUUID()}.db3`,
+                { kind: "root" },
               );
               await tauri.restoreCollectionArchive(current.id, destination);
             })

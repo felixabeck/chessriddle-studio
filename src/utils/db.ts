@@ -6,10 +6,13 @@ import puzzleCatalogSignature from "@/catalogs/puzzles.json.minisig?raw";
 import { z } from "zod";
 import useSWR, { type Arguments, type ScopedMutator } from "swr";
 import type {
+    DatabaseFolderDescriptor,
+    DatabaseFolderHandle,
     DatabaseInfo,
     DatabaseInfoResult,
     DatabaseHandle,
     DatabaseRootHandle,
+    DatabaseUnreadKind,
     GameListQuery,
     NormalizedGame,
     Player,
@@ -38,11 +41,21 @@ export type SuccessDatabaseInfo = Extract<DatabaseInfo, { type: "success" }> & {
 export type ManagedDatabaseInfo = DatabaseInfo & {
     file: DatabaseHandle;
     collection?: import("@/bindings").CollectionDescriptor;
+    /** The folder holding the database; absent or `null` directly in the Databases root. */
+    parent?: DatabaseFolderHandle | null;
+};
+export type DatabaseUnreadRow = {
+    filename: string;
+    error: string;
+    kind: DatabaseUnreadKind;
+    parent: DatabaseFolderHandle | null;
 };
 export type DatabaseList = {
     databases: ManagedDatabaseInfo[];
-    unread: { filename: string; error: string }[];
-    /** Every `.db3` leaf in the workspace root, including unread and retired files hidden from `databases`. */
+    /** Every folder of the Databases tree. */
+    folders: DatabaseFolderDescriptor[];
+    unread: DatabaseUnreadRow[];
+    /** Every `.db3` leaf in the Databases tree, including unread and retired files hidden from `databases`; never a folder name. */
     workspaceFilenames: string[];
     root: DatabaseRootHandle;
     /** Absent when linked collections are unsupported, rather than an empty authoritative listing. */
@@ -306,9 +319,15 @@ export async function getDatabases(options: { signal?: AbortSignal } = {}): Prom
             collection.retiredDatabase ? [databaseHandleKey(collection.retiredDatabase)] : [],
         ),
     );
+    const listed = databases.entries.filter(
+        (database) => !retired.has(databaseHandleKey(database.handle)),
+    );
     const { values } = await collectSequential(
-        databases.entries.filter((database) => !retired.has(databaseHandleKey(database.handle))),
-        (database, index) => getDatabase(database.handle, database.filename, index, options.signal),
+        listed,
+        async (database, index): Promise<ManagedDatabaseInfo> => ({
+            ...(await getDatabase(database.handle, database.filename, index, options.signal)),
+            parent: database.parent,
+        }),
         { signal: options.signal, operation: "getDatabases metadata" },
     );
     for (const collection of collections) {
@@ -338,20 +357,39 @@ export async function getDatabases(options: { signal?: AbortSignal } = {}): Prom
     }
     return {
         databases: values,
+        folders: databases.folders,
         collections: linkedSupported ? collections : undefined,
         root,
         workspaceFilenames: [
             ...databases.entries.map((database) => database.filename),
-            ...databases.unread.map((database) => database.filename),
+            ...databases.unread
+                .filter((entry) => entry.kind === "database")
+                .map((database) => database.filename),
         ],
-        unread: databases.unread.map(({ filename, category }) => ({
+        unread: databases.unread.map(({ filename, category, kind, parent }) => ({
             filename,
-            error: databaseReadErrorMessage(
-                category === "permission",
-                category === "missing-resource",
-            ),
+            kind,
+            parent,
+            error:
+                kind === "folder"
+                    ? unreadFolderMessage(category)
+                    : databaseReadErrorMessage(
+                          category === "permission",
+                          category === "missing-resource",
+                      ),
         })),
     };
+}
+
+/** Why a folder of the Databases tree is shown without its contents. */
+function unreadFolderMessage(category: string): string {
+    return category === "resource-limit"
+        ? i18n.t("Library.Folders.TooDeep", {
+              defaultValue: "This folder is nested too deeply to show what it holds.",
+          })
+        : i18n.t("Library.Folders.Unreadable", {
+              defaultValue: "This folder could not be read.",
+          });
 }
 
 export function databaseMetadataFailureMessage(

@@ -73,6 +73,7 @@ test.each([true, false])(
       data: {
         databases: [],
         unread: [],
+        folders: [],
         workspaceFilenames: [],
         root: { kind: "databaseRoot", id: { id: "root" } },
         collections: supported ? [] : undefined,

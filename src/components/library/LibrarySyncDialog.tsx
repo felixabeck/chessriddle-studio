@@ -17,8 +17,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LibrarySyncBadge, type LibrarySyncBadgeColor } from "./LibrarySyncBadge";
 import { libraryButtonProps, libraryDangerButtonProps } from "./presentation";
-
-const COMPACT_DIALOG_WIDTH_EM = 30;
+import { COMPACT_DIALOG_WIDTH_EM } from "../files/LibraryDialogs";
 
 export type LibrarySyncDialogProps = {
   opened: boolean;

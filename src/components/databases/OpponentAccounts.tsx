@@ -49,6 +49,7 @@ import {
 import { reportOpponentImport, reportOpponentLeftover } from "./opponentImportNotice";
 import { useOpponentPlayers } from "./useOpponentPlayers";
 import classes from "./OpponentAccounts.module.css";
+import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
 
 /** What the database listing says about the link's downloaded games. */
 export type OpponentGames =
@@ -70,8 +71,10 @@ export function opponentGames(
   if (!link?.database) return { kind: "none" };
   if (failureUnlessCancelled(listingError)) return { kind: "failed" };
   if (!listing) return { kind: "pending" };
-  const entry = listing.databases.find((database) => database.filename === link.database);
-  if (!entry) return { kind: "none" };
+  const lookup = lookupDatabaseByFilename(listing.databases, listing.unread, link.database);
+  if (lookup.kind === "absent") return { kind: "none" };
+  if (lookup.kind === "unavailable") return { kind: "unreadable" };
+  const entry = lookup.database;
   return entry.type === "success"
     ? { kind: "games", count: entry.game_count, file: entry.file }
     : { kind: "unreadable" };

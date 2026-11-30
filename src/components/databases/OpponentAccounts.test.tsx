@@ -132,6 +132,8 @@ function listed(type: "success" | "error", gameCount = 0) {
         ? { type, file, filename: DATABASE, title: "online", game_count: gameCount }
         : { type, file, filename: DATABASE, error: "unreadable" },
     ],
+    folders: [],
+    unread: [],
   };
 }
 
@@ -222,7 +224,7 @@ async function settle(result: Ending) {
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  mocks.listing = { databases: [] };
+  mocks.listing = { databases: [], folders: [], unread: [] };
   mocks.listingError = undefined;
   progressMock.reset();
   mocks.pathname = "/databases/other-db";
@@ -268,7 +270,9 @@ describe("opponentGames", () => {
     expect(opponentGames(withDatabase, listed("error") as never, undefined)).toEqual({
       kind: "unreadable",
     });
-    expect(opponentGames(withDatabase, { databases: [] } as never, undefined)).toEqual({
+    expect(
+      opponentGames(withDatabase, { databases: [], folders: [], unread: [] } as never, undefined),
+    ).toEqual({
       kind: "none",
     });
   });
@@ -291,7 +295,13 @@ describe("opponentGames", () => {
     const stale = listed("success", 5) as never;
 
     expect(opponentGames(withDatabase, stale, new Error("disk"))).toEqual({ kind: "failed" });
-    expect(opponentGames(withDatabase, { databases: [] } as never, new Error("disk"))).toEqual({
+    expect(
+      opponentGames(
+        withDatabase,
+        { databases: [], folders: [], unread: [] } as never,
+        new Error("disk"),
+      ),
+    ).toEqual({
       kind: "failed",
     });
   });

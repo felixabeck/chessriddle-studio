@@ -5,6 +5,10 @@ use crate::progress::ProgressUpdateHook;
 #[cfg(all(test, unix))]
 pub(crate) mod allocation_probe;
 pub(crate) mod bound_sqlite;
+mod database_folders;
+pub use database_folders::{
+    create_database_folder, delete_database_folder, move_database_entry, rename_database_folder,
+};
 mod deletion;
 mod export;
 mod import;
@@ -34,6 +38,7 @@ pub(crate) use models::BoardOrientation;
 mod name_identity;
 mod ops;
 mod pgn_date;
+pub(crate) mod quiesce;
 mod repository;
 #[cfg(all(test, unix))]
 mod test_support;
@@ -4015,11 +4020,13 @@ mod tests {
                 {
                     assert_eq!(self.cache.cached_index_count(), 0);
                     let index = self.index.lock().unwrap().take().unwrap();
-                    self.cache.insert_index(
-                        self.identity.clone(),
-                        index,
-                        self.cache.invalidation_snapshot(),
-                    );
+                    self.cache
+                        .insert_index(
+                            self.identity.clone(),
+                            index,
+                            self.cache.invalidation_snapshot(),
+                        )
+                        .unwrap();
                     assert_eq!(self.cache.cached_index_count(), 1);
                     self.inserted
                         .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -13237,7 +13244,9 @@ mod tests {
         let index = MmapSearchIndex::open(&index_path).unwrap();
         let key = crate::SearchResultKey::new(GameQuery::new(), identity.clone());
         let cache = &app.state::<AppState>().search_cache;
-        cache.insert_index(identity.clone(), index, cache.invalidation_snapshot());
+        cache
+            .insert_index(identity.clone(), index, cache.invalidation_snapshot())
+            .unwrap();
         cache.insert_result(key.clone(), (Vec::new(), Vec::new()));
         (key, identity)
     }

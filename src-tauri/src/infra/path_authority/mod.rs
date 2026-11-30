@@ -46,6 +46,9 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 mod catalog_install;
+mod database_tree;
+pub(crate) use database_tree::MAX_DATABASE_TREE_DEPTH;
+pub use database_tree::{DatabaseCreateTarget, DefaultDatabaseFolder};
 mod databases;
 mod dialogs;
 mod engine_attachments;
@@ -57,6 +60,7 @@ mod listing;
 mod registry;
 mod shared;
 mod workspace;
+pub(crate) use database_tree::DatabaseTreeDirectory;
 use dialogs::DialogGrant;
 use engine_attachments::ActiveImageIssuances;
 pub(crate) use engine_attachments::{
@@ -75,7 +79,8 @@ use engine_attachments::{
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use engine_attachments::{set_engine_launch_failure, EngineLaunchFailure};
 pub(crate) use folder_switch::{
-    execute_folder_move_blocking, open_directory_for_identity_probe, DefaultDirSource,
+    db3_sidecar_candidates, execute_folder_move_blocking, fold_leaf_name_for_collision,
+    is_cross_device_error, open_directory_for_identity_probe, DefaultDirSource,
     FolderSwitchCoordinator, LegacyMigrationCandidate, MigrationGateGuard, PreparedFolderMove,
 };
 pub use folder_switch::{FolderSwitchGrant, FolderSwitchKind, FolderSwitchMode, WorkspaceChoice};
@@ -1266,6 +1271,30 @@ impl DatabaseHandle {
     }
 }
 
+/// A folder inside the active Databases root. Never the root itself.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseFolderHandle {
+    pub id: PathRef,
+    pub kind: DatabaseFolderHandleKind,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DatabaseFolderHandleKind {
+    DatabaseFolder,
+}
+impl DatabaseFolderHandle {
+    pub(crate) fn new(id: PathRef) -> Self {
+        Self {
+            id,
+            kind: DatabaseFolderHandleKind::DatabaseFolder,
+        }
+    }
+    pub(crate) fn path_ref(&self) -> &PathRef {
+        &self.id
+    }
+}
+
 /// Opaque authority-managed engine installation root.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 pub struct EngineRootHandle {
@@ -1827,6 +1856,24 @@ pub struct DatabaseDescriptor {
     pub handle: DatabaseHandle,
     pub filename: String,
     pub availability: PathAvailability,
+    /// The folder holding the database, `None` directly in the Databases root.
+    pub parent: Option<DatabaseFolderHandle>,
+}
+
+/// A folder inside the Databases root. Its name is display metadata only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseFolderDescriptor {
+    pub handle: DatabaseFolderHandle,
+    pub name: String,
+    pub parent: Option<DatabaseFolderHandle>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DatabaseUnreadKind {
+    Database,
+    Folder,
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
@@ -1834,12 +1881,17 @@ pub struct DatabaseDescriptor {
 pub struct DatabaseUnread {
     pub filename: String,
     pub category: ErrorCategory,
+    pub kind: DatabaseUnreadKind,
+    pub parent: Option<DatabaseFolderHandle>,
 }
 
+/// The Databases root as a tree: every database and folder names its parent folder. A listing
+/// with an unread folder is incomplete: what the folder holds is unknown.
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DatabaseListing {
     pub entries: Vec<DatabaseDescriptor>,
+    pub folders: Vec<DatabaseFolderDescriptor>,
     pub unread: Vec<DatabaseUnread>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -2053,6 +2105,9 @@ enum EntryPurpose {
     DownloadDestination,
     DatabaseRoot,
     DatabaseFile,
+    /// A directory below the Databases root. Distinct from the root by its operation set: a
+    /// folder neither exports nor receives downloads.
+    DatabaseFolder,
     PuzzleRoot,
     PuzzleFile,
     EngineRoot,
@@ -2076,6 +2131,7 @@ pub enum PathOwnerFamily {
     OpeningBook,
     SessionWorkspace,
     ExpandedDirectories,
+    ExpandedDatabaseFolders,
     DatabaseView,
     PracticeDeck,
 }
@@ -2136,6 +2192,11 @@ fn canonical_operations(purpose: EntryPurpose) -> Vec<PathOperation> {
             PathOperation::DatabaseCreate,
             PathOperation::DatabaseExport,
         ],
+        EntryPurpose::DatabaseFolder => vec![
+            PathOperation::DatabaseRead,
+            PathOperation::DatabaseMutate,
+            PathOperation::DatabaseCreate,
+        ],
         EntryPurpose::PuzzleRoot => vec![
             PathOperation::PuzzleRead,
             PathOperation::PuzzleDelete,
@@ -2163,6 +2224,7 @@ fn purpose_matches_shape(purpose: EntryPurpose, class: PathClass, target_is_dir:
         EntryPurpose::PgnWorkspace
             | EntryPurpose::DownloadDestination
             | EntryPurpose::DatabaseRoot
+            | EntryPurpose::DatabaseFolder
             | EntryPurpose::PuzzleRoot
             | EntryPurpose::EngineRoot
     ) || (purpose == EntryPurpose::EngineResource && target_is_dir);
@@ -2186,6 +2248,7 @@ fn purpose_for_shape(
         EntryPurpose::DownloadDestination,
         EntryPurpose::DatabaseRoot,
         EntryPurpose::DatabaseFile,
+        EntryPurpose::DatabaseFolder,
         EntryPurpose::PuzzleRoot,
         EntryPurpose::PuzzleFile,
         EntryPurpose::EngineRoot,
@@ -2218,6 +2281,10 @@ fn owner_families_for_purpose(purpose: EntryPurpose) -> Option<Vec<PathOwnerFami
             Family::SessionWorkspace,
             Family::DatabaseView,
         ],
+        // No renderer reports this family as trusted, so startup reconciliation never purges a
+        // folder entry: its handle stays stable across restarts (the Library's open folders are
+        // keyed by it) until a listing no longer sees the folder and retires it.
+        EntryPurpose::DatabaseFolder => vec![Family::ExpandedDatabaseFolders],
         EntryPurpose::PuzzleFile => vec![Family::PuzzleDatabase],
         EntryPurpose::EngineExecutable => vec![Family::Engines],
         EntryPurpose::OpeningBook => vec![Family::OpeningBook],
@@ -4476,6 +4543,48 @@ fn nfc_leaf_name(leaf: &OsStr) -> OsString {
     match leaf.to_str() {
         Some(name) => name.nfc().collect::<String>().into(),
         None => leaf.to_os_string(),
+    }
+}
+
+/// A folder the app files things into by a fixed name, as found in its parent.
+pub(crate) enum NamedDirectory {
+    /// Under its spelling on disk, which differs from the name only where the filesystem
+    /// ignores case and the folder was made by someone else.
+    Existing {
+        spelling: OsString,
+        identity: (u64, u64),
+    },
+    Missing,
+}
+
+/// Finds the folder `name` in `parent` without following links. A link, a junction or a file of
+/// that name fails closed, and so does a case or Unicode variant of the name on a filesystem that
+/// tells them apart; on one that does not, the variant opens as the folder itself.
+pub(crate) fn find_named_directory_at(
+    parent: &fs::File,
+    name: &str,
+    cancellation: &CancellationToken,
+) -> Result<NamedDirectory, Error> {
+    let leaf = OsStr::new(name);
+    let wanted = name.to_lowercase();
+    let variants = read_directory_entries_at(parent, cancellation, None, &mut |entry| {
+        nfc_leaf_name(entry).to_string_lossy().to_lowercase() == wanted
+    })?;
+    match open_directory_at(parent, leaf, false) {
+        Ok(directory) => Ok(NamedDirectory::Existing {
+            spelling: match variants.as_slice() {
+                [only] => only.name.clone(),
+                _ => leaf.to_os_string(),
+            },
+            identity: opened_file_identity(&directory)?,
+        }),
+        Err(error) if error.is_missing_entry() && variants.is_empty() => {
+            Ok(NamedDirectory::Missing)
+        }
+        Err(error) if error.is_missing_entry() => Err(Error::Conflict(format!(
+            "a folder named like {name} exists"
+        ))),
+        Err(error) => Err(error),
     }
 }
 

@@ -277,7 +277,8 @@ const scoresheetPasteOnly = process.argv.includes("--scoresheet-paste");
 const boardPasteOnly = process.argv.includes("--board-paste");
 const timedRunOnly = process.argv.includes("--timed-run");
 const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
-// Real pointer drags in the Library: a game row onto a database, a file row onto a folder.
+// Real pointer drags in the Library: a game row onto a database, a file row onto a folder, a
+// database into a new database folder.
 const libraryDragOnly = process.argv.includes("--library-drag");
 
 export const EXCLUSIVE_FLOW_FLAGS = [
@@ -2614,6 +2615,7 @@ async function verifyConversionCancellation(session, ownedRoot) {
     database = await invoke("create_workspace_database", {
       root,
       filename: "verify-conversion-cancellation.db3",
+      target: { kind: "root" },
     });
   } catch (cause) {
     for (const label of ["CC0", "CC1", "CC2", "CC3", "CC4", "CC5"])
@@ -3684,7 +3686,11 @@ async function verifyLinkedCollections(session, filesWorkspace, profileDirectory
     game("789", "c4 c5", "database version"),
   );
   const root = (await invoke("get_database_workspace", {})).root;
-  const database = await invoke("create_workspace_database", { root, filename: `${prefix}.db3` });
+  const database = await invoke("create_workspace_database", {
+    root,
+    filename: `${prefix}.db3`,
+    target: { kind: "root" },
+  });
   await invoke("convert_pgn", {
     progressId: prefix,
     files: [original.handle],
@@ -3764,6 +3770,7 @@ async function verifyLinkedCollections(session, filesWorkspace, profileDirectory
   const restored = await invoke("create_workspace_database", {
     root,
     filename: `${prefix}-restored.db3`,
+    target: { kind: "root" },
   });
   await invoke("restore_collection_archive", { collection: collection.id, destination: restored });
   const archiveExport = await createWorkspacePgnFixture(
@@ -3831,6 +3838,7 @@ async function verifyLinkedCollections(session, filesWorkspace, profileDirectory
   const chosenDatabase = await invoke("create_workspace_database", {
     root,
     filename: `${prefix}-database-choice.db3`,
+    target: { kind: "root" },
   });
   await invoke("convert_pgn", {
     progressId: `${prefix}-database-choice`,
@@ -3867,6 +3875,7 @@ async function verifyLinkedCollections(session, filesWorkspace, profileDirectory
   const restoredDatabaseChoice = await invoke("create_workspace_database", {
     root,
     filename: `${prefix}-database-choice-restored.db3`,
+    target: { kind: "root" },
   });
   await invoke("restore_collection_archive", {
     collection: databaseChoice.id,
@@ -4078,6 +4087,7 @@ async function verifyDatabaseOrientation(session) {
       database = await invoke("create_workspace_database", {
         root,
         filename: "verify-orientation.db3",
+        target: { kind: "root" },
       });
       await invoke("convert_pgn", {
         progressId: `verify-orientation:${randomUUID()}`,
@@ -4274,6 +4284,7 @@ async function verifyPlayerOverview(session) {
       database = await invoke("create_workspace_database", {
         root,
         filename: "verify-player-overview.db3",
+        target: { kind: "root" },
       });
       await invoke("convert_pgn", {
         progressId: `verify-player-overview:${randomUUID()}`,
@@ -4481,6 +4492,7 @@ async function verifyNewGameToDatabase(session) {
     const database = await invoke("create_workspace_database", {
       root,
       filename: "verify-new-game.db3",
+      target: { kind: "root" },
     });
     const title = "verify new game database";
     await invoke("convert_pgn", {
@@ -4682,6 +4694,7 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
       database = await invoke("create_workspace_database", {
         root,
         filename: "verify-game-opening.db3",
+        target: { kind: "root" },
       });
       await invoke("convert_pgn", {
         progressId: `verify-opening:${randomUUID()}`,
@@ -5262,6 +5275,7 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
     citationDatabase = await invoke("create_workspace_database", {
       root: citationRoot,
       filename: `${citationPrefix}.db3`,
+      target: { kind: "root" },
     });
     await invoke("convert_pgn", {
       progressId: `${citationPrefix}:import`,
@@ -7986,6 +8000,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
         {
           root: customWorkspace.root,
           filename: "move-verify.db3",
+          target: { kind: "root" },
         },
       );
       await invokeIpc(session, "__folderMoveInitDb", "convert_pgn", {
@@ -9024,6 +9039,7 @@ async function verifyCoachReview(session, { profileDirectory, onSessionChange } 
       const database = await invoke("create_workspace_database", {
         root: dbWorkspace.root,
         filename: "coach-verify.db3",
+        target: { kind: "root" },
       });
       await invoke("convert_pgn", {
         progressId: `coach-verify:${randomUUID()}`,
@@ -10827,6 +10843,7 @@ async function seedDatabaseProfile(
     const database = await invoke("create_workspace_database", {
       root,
       filename: databaseFilename,
+      target: { kind: "root" },
     });
     await invoke("convert_pgn", {
       progressId: `verify-${flow}:${randomUUID()}`,
@@ -11144,6 +11161,9 @@ const LIBRARY_DRAG_STEP_MS = 20;
 const LIBRARY_DRAG_SETTLE_MS = 1_000;
 const libraryDragRow = (name) => `[role="treeitem"][aria-label="${name}"]`;
 const libraryDragDatabaseRow = `${libraryDragRow(LIBRARY_DRAG_DATABASE_TITLE)}[data-database-drop]`;
+const LIBRARY_DRAG_DATABASE_FILENAME = "verify-library-drag.db3";
+const LIBRARY_DRAG_DATABASE_FOLDER = "verify drag folder";
+const libraryDragDatabaseFolderRow = `${libraryDragRow(LIBRARY_DRAG_DATABASE_FOLDER)}[data-database-folder]`;
 
 function libraryDragPgn(white, moves) {
   return fixtureGamePgn("verify:library-drag", white, "Drag Black", `${moves} *`);
@@ -11224,6 +11244,8 @@ async function waitForLibraryDragHover(session, name) {
 async function verifyLibraryDrag(profileDirectory, screenshotDirectory) {
   const fixtureDirectory = join(profileDirectory, "path-owner-fixture");
   const filesWorkspace = join(fixtureDirectory, "files-workspace");
+  // Where seedDatabaseProfile puts the database root.
+  const databaseRoot = join(fixtureDirectory, "owned-database-root");
   const folderPath = join(filesWorkspace, LIBRARY_DRAG_FOLDER_NAME);
   const sourcePath = join(filesWorkspace, `${LIBRARY_DRAG_SOURCE_NAME}.pgn`);
   const seedPath = join(filesWorkspace, `${LIBRARY_DRAG_SEED_NAME}.pgn`);
@@ -11236,7 +11258,7 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
     flow: "library-drag",
     filesWorkspace,
     rootId: LIBRARY_DRAG_ROOT_ID,
-    databaseFilename: "verify-library-drag.db3",
+    databaseFilename: LIBRARY_DRAG_DATABASE_FILENAME,
     databaseTitle: LIBRARY_DRAG_DATABASE_TITLE,
     seedPgnName: LIBRARY_DRAG_SEED_NAME,
   });
@@ -11384,6 +11406,183 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
         throw new Error("moving the file changed its content");
       }
     });
+    const folderCreated = await ld(
+      "LD6 New folder in Databases creates a real folder in the database root",
+      async () => {
+        if (!listed) throw new Error("LD1 Library fixtures were not listed");
+        await clickButton(session, "New folder in Databases");
+        await waitFor("the folder name dialog", () =>
+          session.execute(`return !!document.querySelector('[role="dialog"] input');`),
+        );
+        await fillInput(session, '[role="dialog"] input', LIBRARY_DRAG_DATABASE_FOLDER);
+        await clickButton(session, "Confirm");
+        await reachableStableCoordinates(
+          session,
+          "new database folder row",
+          `document.querySelector(arguments[0])`,
+          [libraryDragDatabaseFolderRow],
+        );
+        const created = join(databaseRoot, LIBRARY_DRAG_DATABASE_FOLDER);
+        if (!(await stat(created)).isDirectory()) throw new Error(`${created} is not a folder`);
+      },
+    );
+    const databaseMoved = await ld(
+      "LD7 a pointer drag of the database row onto the folder moves the database and its handle keeps reading it",
+      async () => {
+        if (!folderCreated) throw new Error("LD6 the database folder was not created");
+        const target = await reachableStableCoordinates(
+          session,
+          "database folder row",
+          `document.querySelector(arguments[0])`,
+          [libraryDragDatabaseFolderRow],
+        );
+        const source = await reachableStableCoordinates(
+          session,
+          "database row",
+          `document.querySelector(arguments[0])`,
+          [libraryDragDatabaseRow],
+          { leftInset: 60 },
+        );
+        await dragWithoutRelease(session, source, target);
+        await waitForLibraryDragHover(session, LIBRARY_DRAG_DATABASE_FOLDER);
+        await writeFlowScreenshot(
+          "library-drag",
+          screenshotDirectory,
+          "database-hover.png",
+          session,
+        );
+        await releaseDrag(session);
+        const before = join(databaseRoot, LIBRARY_DRAG_DATABASE_FILENAME);
+        const after = join(
+          databaseRoot,
+          LIBRARY_DRAG_DATABASE_FOLDER,
+          LIBRARY_DRAG_DATABASE_FILENAME,
+        );
+        await waitFor(
+          "the database file to be inside the folder",
+          () => existsSync(after) && !existsSync(before),
+          { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+        );
+        // The handle an open tab holds is rebound, not replaced: it reads the moved file.
+        const count = await gameCount();
+        if (count !== 2) throw new Error(`the moved database had ${count} games, expected 2`);
+        const listing = await invoke("list_workspace_databases", {
+          root: { id: { id: LIBRARY_DRAG_ROOT_ID }, kind: "databaseRoot" },
+          ticket: null,
+        });
+        const folder = listing.folders.find((entry) => entry.name === LIBRARY_DRAG_DATABASE_FOLDER);
+        const moved = listing.entries.find(
+          (entry) => entry.filename === LIBRARY_DRAG_DATABASE_FILENAME,
+        );
+        if (!folder || JSON.stringify(moved?.parent) !== JSON.stringify(folder.handle)) {
+          throw new Error(`listing after the move: ${JSON.stringify(listing)}`);
+        }
+        if (JSON.stringify(moved.handle) !== JSON.stringify(database)) {
+          throw new Error(`the database handle changed: ${JSON.stringify(moved.handle)}`);
+        }
+        // The folder starts closed: opening it shows the database row inside it.
+        const folderRow = await reachableStableCoordinates(
+          session,
+          "database folder row",
+          `document.querySelector(arguments[0])`,
+          [libraryDragDatabaseFolderRow],
+        );
+        await clickAt(session, folderRow.x, folderRow.y);
+        await reachableStableCoordinates(
+          session,
+          "database row inside the folder",
+          `document.querySelector(arguments[0])`,
+          [`${libraryDragDatabaseRow}[aria-level="2"]`],
+        );
+        await writeFlowScreenshot(
+          "library-drag",
+          screenshotDirectory,
+          "database-moved.png",
+          session,
+        );
+      },
+    );
+    await ld(
+      "LD8 the moved database opens and lists its games, and the Move dialog moves it back to the top",
+      async () => {
+        if (!databaseMoved) throw new Error("LD7 the database was not moved into the folder");
+        const browseGames = async (rowSelector) => {
+          await showLibraryOverview(session);
+          const opener = await reachableStableCoordinates(
+            session,
+            "Open database button",
+            `[...(document.querySelector(arguments[0])?.querySelectorAll('button') ?? [])].find(node => node.textContent.trim() === 'Open database')`,
+            [rowSelector],
+          );
+          await clickAt(session, opener.x, opener.y);
+          const pageState = () =>
+            session.execute(
+              `const rows = [...document.querySelectorAll('tbody tr')].map(node => node.textContent);
+               return { path: location.pathname,
+                        games: arguments[0].map(white => rows.filter(row => row.includes(white)).length) };`,
+              [[LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_SEED_WHITE]],
+            );
+          try {
+            await waitFor("the database page to list both games", async () => {
+              const state = await pageState();
+              return (
+                state.path === `/databases/${database.id.id}` &&
+                // The table renders each row in its fixed-column copy too.
+                state.games.every((count) => count >= 1)
+              );
+            });
+          } catch (error) {
+            console.log(`  .. database page state: ${JSON.stringify(await pageState())}`);
+            throw error;
+          }
+        };
+        await browseGames(`${libraryDragDatabaseRow}[aria-level="2"]`);
+        await writeFlowScreenshot(
+          "library-drag",
+          screenshotDirectory,
+          "database-page.png",
+          session,
+        );
+        await showLibraryOverview(session);
+        const card = await reachableStableCoordinates(
+          session,
+          "database row inside the folder",
+          `document.querySelector(arguments[0])`,
+          [`${libraryDragDatabaseRow}[aria-level="2"]`],
+          { leftInset: 60 },
+        );
+        await clickAt(session, card.x, card.y);
+        const move = await reachableStableCoordinates(
+          session,
+          "database detail Move button",
+          `[...document.querySelectorAll('button')].find(node => node.textContent.trim() === 'Move' && !node.closest('[role="treeitem"]') && !node.closest('[role="dialog"]'))`,
+        );
+        await clickAt(session, move.x, move.y);
+        const root = await reachableStableCoordinates(
+          session,
+          "Databases destination",
+          `document.querySelector('[role="dialog"] input[type="radio"][value="databases-root"]')`,
+        );
+        await clickAt(session, root.x, root.y);
+        const confirm = await reachableStableCoordinates(
+          session,
+          "Move dialog button",
+          `[...document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent.trim() === 'Move' && !node.disabled)`,
+        );
+        await clickAt(session, confirm.x, confirm.y);
+        const atRoot = join(databaseRoot, LIBRARY_DRAG_DATABASE_FILENAME);
+        await waitFor(
+          "the database file to be back at the top of the Databases folder",
+          () =>
+            existsSync(atRoot) &&
+            !existsSync(
+              join(databaseRoot, LIBRARY_DRAG_DATABASE_FOLDER, LIBRARY_DRAG_DATABASE_FILENAME),
+            ),
+          { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+        );
+        await browseGames(`${libraryDragDatabaseRow}[aria-level="1"]`);
+      },
+    );
     await ld("LD-Close library-drag application exits cleanly", async () => {
       const closed = await closeApplicationThroughTitlebar(session, "library-drag");
       if (!closed.gone || closed.survivors.length > 0) {

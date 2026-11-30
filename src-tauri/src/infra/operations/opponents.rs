@@ -11,7 +11,7 @@ use crate::{
     infra::{
         blocking::BLOCKING_GATEWAY,
         operations::run_native_operation,
-        path_authority::{DatabaseHandle, DatabaseRootHandle},
+        path_authority::{DatabaseCreateTarget, DatabaseHandle, DatabaseRootHandle},
     },
     progress::{
         begin_progress, report_running_progress, update_progress_with_state, GameCountSink,
@@ -112,6 +112,9 @@ impl OpponentAccount {
 pub(crate) struct OpponentImportRequest {
     pub root: DatabaseRootHandle,
     pub filename: String,
+    // The folder the new database goes into: `Opponents` for a new opponent, the previous
+    // file's folder for a refresh.
+    pub target: DatabaseCreateTarget,
     pub title: String,
     pub accounts: Vec<OpponentAccount>,
     // Games that ended before this instant, in seconds since the Unix epoch, are left out.
@@ -466,6 +469,7 @@ fn import_staged_blocking<R: tauri::Runtime>(
         &state.pgn_path_authority,
         request.root.clone(),
         request.filename.clone(),
+        request.target.clone(),
     )?;
     let usernames: Vec<String> = request
         .accounts
@@ -654,6 +658,7 @@ mod tests {
             OpponentImportRequest {
                 root: self.root.clone(),
                 filename: "opponent.db3".into(),
+                target: DatabaseCreateTarget::Root,
                 title: "Opponent".into(),
                 accounts: accounts
                     .iter()
@@ -1182,6 +1187,7 @@ mod tests {
             &fixture.state.pgn_path_authority,
             fixture.root.clone(),
             "opponent.db3".into(),
+            DatabaseCreateTarget::Root,
         )
         .unwrap();
         let request = fixture.request(&[(Lichess, "Opp")], &[Blitz]);
@@ -1190,6 +1196,36 @@ mod tests {
 
         assert_eq!(error.category(), ErrorCategory::Conflict, "{error:?}");
         assert_eq!(fixture.database_files(), ["opponent.db3"]);
+    }
+
+    #[tokio::test]
+    async fn a_new_opponent_database_is_filed_into_the_opponents_folder() {
+        let fixture = Fixture::new(|_| (200, lichess_body(&[("aaaaaaaa", "Opp", "x")])));
+        fixture
+            .state
+            .pgn_path_authority
+            .with_mut(|authority| authority.set_active_database_root(&fixture.root))
+            .unwrap()
+            .unwrap();
+        let mut request = fixture.request(&[(Lichess, "Opp")], &[Blitz]);
+        // As the renderer sends it.
+        request.target =
+            serde_json::from_str(r#"{"kind":"default","folder":"opponents"}"#).unwrap();
+
+        let outcome = fixture.run(request).await.unwrap();
+
+        assert!(
+            matches!(
+                outcome,
+                OpponentImportOutcome::Imported {
+                    database: Some(_),
+                    ..
+                }
+            ),
+            "{outcome:?}"
+        );
+        assert!(fixture.root_path.join("Opponents/opponent.db3").is_file());
+        assert!(!fixture.database_path().exists());
     }
 
     #[tokio::test]

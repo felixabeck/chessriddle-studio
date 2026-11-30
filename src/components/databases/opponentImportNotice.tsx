@@ -5,6 +5,14 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { opponentProviderName } from "@/state/opponentLinks";
 import type { OpponentImportResult } from "./opponentImport";
 
+/** The link's database cannot be told apart from a copy, or may sit in a folder that was not read. */
+export class OpponentDatabaseUnavailableError extends Error {
+  constructor() {
+    super("opponent database is unavailable");
+    this.name = "OpponentDatabaseUnavailableError";
+  }
+}
+
 /** Reports that an opponent's downloaded online games could not be read. */
 export function reportOpponentUnavailable(t: TFunction): void {
   notifications.show({
@@ -29,7 +37,9 @@ export function reportOpponentLeftover(t: TFunction): void {
 function announce(t: TFunction, result: OpponentImportResult, onOpen?: () => void): void {
   if (result.kind === "cancelled") return;
   if (result.kind === "failed") {
-    notifyUnlessCancelled(t("Common.Error"), result.error, "database");
+    // The same words as opening the card when its games cannot be read.
+    if (result.error instanceof OpponentDatabaseUnavailableError) reportOpponentUnavailable(t);
+    else notifyUnlessCancelled(t("Common.Error"), result.error, "database");
     return;
   }
   if (result.kind === "imported") {

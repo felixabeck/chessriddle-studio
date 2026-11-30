@@ -215,19 +215,74 @@ test.each([
     const root = { id: { id: "database-root" }, kind: "databaseRoot" };
     const handle = { id: { id: "database" }, kind: "database" };
     mocks.getDatabaseWorkspace.mockResolvedValue({ root: root, displayName: "Databases" });
+    const online = { id: { id: "online" }, kind: "databaseFolder" };
+    const elsewhere = { id: { id: "elsewhere" }, kind: "databaseFolder" };
     mocks.listWorkspaceDatabases
-      .mockResolvedValueOnce({ entries: [], unread: [] })
+      .mockResolvedValueOnce({ entries: [], folders: [], unread: [] })
       .mockResolvedValueOnce({
-        entries: [{ handle, filename: "Felix_lichess.db3", availability: "available" }],
+        entries: [
+          // Recovery binds only the file in the folder the creation targeted.
+          {
+            handle: { id: { id: "foreign" }, kind: "database" },
+            filename: "Felix_lichess.db3",
+            availability: "available",
+            parent: elsewhere,
+          },
+          { handle, filename: "Felix_lichess.db3", availability: "available", parent: online },
+        ],
+        folders: [
+          { handle: online, name: "Online games", parent: null },
+          { handle: elsewhere, name: "Elsewhere", parent: null },
+        ],
         unread: [],
       });
     mocks.createWorkspaceDatabase.mockRejectedValue(rejection);
 
     await expect(ensureAccountDatabaseHandle(undefined, "Felix", "lichess")).resolves.toBe(handle);
-    expect(mocks.createWorkspaceDatabase).toHaveBeenCalledWith(root, "Felix_lichess.db3");
+    expect(mocks.createWorkspaceDatabase).toHaveBeenCalledWith(root, "Felix_lichess.db3", {
+      kind: "default",
+      folder: "onlineGames",
+    });
     expect(mocks.listWorkspaceDatabases).toHaveBeenCalledTimes(2);
   },
 );
+
+test("a re-download updates the account's database in a user folder without creating one", async () => {
+  const root = { id: { id: "database-root" }, kind: "databaseRoot" };
+  const handle = { id: { id: "database" }, kind: "database" };
+  const club = { id: { id: "club" }, kind: "databaseFolder" };
+  mocks.getDatabaseWorkspace.mockResolvedValue({ root, displayName: "Databases" });
+  mocks.listWorkspaceDatabases.mockResolvedValueOnce({
+    entries: [{ handle, filename: "Felix_lichess.db3", availability: "available", parent: club }],
+    folders: [{ handle: club, name: "Club", parent: null }],
+    unread: [],
+  });
+
+  await expect(ensureAccountDatabaseHandle(undefined, "Felix", "lichess")).resolves.toBe(handle);
+  expect(mocks.createWorkspaceDatabase).not.toHaveBeenCalled();
+});
+
+test.each([
+  [
+    "a copy of the database exists",
+    [{ filename: "Felix_lichess.db3", error: "locked", kind: "database", parent: null }],
+  ],
+  [
+    "a folder that could hold it cannot be read",
+    [{ filename: "Locked", error: "denied", kind: "folder", parent: null }],
+  ],
+])("an account download stops when %s", async (_label, unread) => {
+  mocks.getDatabaseWorkspace.mockResolvedValue({
+    root: { id: { id: "database-root" }, kind: "databaseRoot" },
+    displayName: "Databases",
+  });
+  mocks.listWorkspaceDatabases.mockResolvedValueOnce({ entries: [], folders: [], unread });
+
+  await expect(ensureAccountDatabaseHandle(undefined, "Felix", "lichess")).rejects.toBeInstanceOf(
+    Error,
+  );
+  expect(mocks.createWorkspaceDatabase).not.toHaveBeenCalled();
+});
 
 test("a progress frame does not publish databases before or after unmount", async () => {
   let progressListener!: (event: { payload: ProgressEvent }) => void;

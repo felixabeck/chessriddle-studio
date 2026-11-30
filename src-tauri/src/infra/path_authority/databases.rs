@@ -266,6 +266,8 @@ impl PathAuthority {
                             unread.push(DatabaseUnread {
                                 filename: display_name,
                                 category,
+                                kind: DatabaseUnreadKind::Database,
+                                parent: None,
                             });
                         }
                         Ok(None)
@@ -334,45 +336,6 @@ impl PathAuthority {
         )
     }
 
-    /// Returns database children known below a root and reconciles newly
-    /// discovered native files into persistent opaque handles.  File names are
-    /// backend-derived display metadata only; callers cannot feed them back as
-    /// paths.
-    pub(crate) fn list_database_children_cancellable(
-        &mut self,
-        root: &DatabaseRootHandle,
-        cancellation: &CancellationToken,
-    ) -> Result<DatabaseListing, Error> {
-        if self.has_unresolved_journal(FolderSwitchKind::Database) {
-            return Err(Self::interrupted_move_root_error());
-        }
-        self.reconcile_db3_listing(
-            root.path_ref(),
-            EntryPurpose::DatabaseFile,
-            PathOperation::DatabaseRead,
-            cancellation,
-            |authority, filename, display_name, identity| {
-                let entry = authority.prepare_database_listing_child(
-                    root,
-                    &filename,
-                    display_name.clone(),
-                    identity,
-                    true,
-                )?;
-                let id = entry.id();
-                Ok((
-                    entry,
-                    DatabaseDescriptor {
-                        handle: DatabaseHandle::new(id),
-                        filename: display_name,
-                        availability: PathAvailability::Available,
-                    },
-                ))
-            },
-        )
-        .map(|(entries, unread)| DatabaseListing { entries, unread })
-    }
-
     /// Registers an exact database child after validating it relative to the
     /// root.  This avoids a join-and-open race and preserves non-UTF8 names in
     /// the registry; only lossy display metadata leaves the backend.
@@ -396,6 +359,7 @@ impl PathAuthority {
         Ok(DatabaseHandle::new(commit.id))
     }
 
+    #[cfg(test)]
     pub(super) fn prepare_database_listing_child(
         &mut self,
         root: &DatabaseRootHandle,
@@ -408,8 +372,30 @@ impl PathAuthority {
         label_root_acquisition: bool,
     ) -> Result<PreparedEntry, Error> {
         validate_windows_database_leaf(filename)?;
-        let components = vec![filename.to_os_string()];
-        let resolved = self.resolve(root.path_ref(), PathOperation::DatabaseRead, &components)?;
+        self.prepare_nested_database_listing_child(
+            root,
+            &[filename.to_os_string()],
+            display_name,
+            observed,
+            label_root_acquisition,
+        )
+    }
+
+    /// Prepares a database at `components` below the root (the last component is the `.db3`
+    /// leaf, the others its folders).
+    pub(super) fn prepare_nested_database_listing_child(
+        &mut self,
+        root: &DatabaseRootHandle,
+        components: &[OsString],
+        display_name: impl Into<String>,
+        observed: (u64, u64),
+        label_root_acquisition: bool,
+    ) -> Result<PreparedEntry, Error> {
+        let filename = components
+            .last()
+            .ok_or_else(|| Error::InvalidInput("database child is required".into()))?;
+        validate_windows_database_leaf(filename)?;
+        let resolved = self.resolve(root.path_ref(), PathOperation::DatabaseRead, components)?;
         let resolved_identity = refuse_unobserved(resolved.identity()?, observed)?;
         #[cfg(test)]
         DATABASE_CHILD_POST_RESOLVE_HOOK.with(|slot| {
@@ -419,7 +405,7 @@ impl PathAuthority {
         });
         self.prepare_database_child_verified(
             root,
-            filename,
+            components,
             display_name.into(),
             &resolved,
             resolved_identity,
@@ -430,14 +416,14 @@ impl PathAuthority {
     pub(super) fn register_database_child_verified(
         &mut self,
         root: &DatabaseRootHandle,
-        filename: &OsStr,
+        components: &[OsString],
         display_name: String,
         resolved: &ResolvedPath,
         expected_identity: VerifiedIdentity,
     ) -> Result<DatabaseHandle, Error> {
         let prepared = self.prepare_database_child_verified(
             root,
-            filename,
+            components,
             display_name,
             resolved,
             expected_identity,
@@ -451,7 +437,7 @@ impl PathAuthority {
     pub(super) fn prepare_database_child_verified(
         &mut self,
         root: &DatabaseRootHandle,
-        filename: &OsStr,
+        components: &[OsString],
         display_name: String,
         resolved: &ResolvedPath,
         expected_identity: VerifiedIdentity,
@@ -471,7 +457,9 @@ impl PathAuthority {
                 error
             }
         })?;
-        let path = root_path.join(filename);
+        let path = components
+            .iter()
+            .fold(root_path, |path, leaf| path.join(leaf));
         let validated_identity =
             validate_target(&path, PathClass::PersistentFile).map_err(|error| {
                 if resolved.is_regular_file()
@@ -529,11 +517,13 @@ impl PathAuthority {
     }
 
     /// Creates an empty database leaf exactly once below a validated database
-    /// root, then persists its opaque identity before returning it.  The
-    /// filename is a single native component and cannot escape the root.
+    /// root, directly or in `folder`, then persists its opaque identity before
+    /// returning it.  The filename is a single native component and cannot
+    /// escape the root.
     pub(crate) fn create_database_child(
         &mut self,
         root: &DatabaseRootHandle,
+        folder: Option<&DatabaseFolderHandle>,
         filename: &OsStr,
     ) -> Result<DatabaseHandle, Error> {
         validate_windows_database_leaf(filename)?;
@@ -543,7 +533,11 @@ impl PathAuthority {
                 "database filename must end in .db3".into(),
             ));
         }
-        let components = vec![filename.to_os_string()];
+        let mut components = match folder {
+            None => Vec::new(),
+            Some(folder) => self.database_folder_components(root, folder)?,
+        };
+        components.push(filename.to_os_string());
         let resolved = self.resolve(root.path_ref(), PathOperation::DatabaseCreate, &components)?;
         #[cfg(test)]
         DATABASE_CHILD_POST_RESOLVE_HOOK.with(|slot| {
@@ -557,7 +551,22 @@ impl PathAuthority {
         let leaf = resolved
             .leaf()
             .ok_or_else(|| Error::InvalidInput("database child has no retained leaf".into()))?;
-        if !equivalent_sibling_leaves(parent, leaf, &CancellationToken::new())?.is_empty() {
+        // Leaf names stay unique across the whole tree, whichever folder the database goes into.
+        let tree_root = match folder {
+            None => None,
+            Some(_) => Some(
+                self.capability_directory(root.path_ref(), PathOperation::DatabaseRead)?
+                    .directory,
+            ),
+        };
+        let tree_root = tree_root.as_ref().unwrap_or(parent);
+        if !equivalent_sibling_leaves(tree_root, leaf, &CancellationToken::new())?.is_empty()
+            || super::database_tree::database_leaf_in_subfolders(
+                tree_root,
+                leaf,
+                &CancellationToken::new(),
+            )?
+        {
             return Err(Error::Conflict("database filename already exists".into()));
         }
         let (file, verified_identity) = match resolved.create_database_file() {
@@ -588,7 +597,7 @@ impl PathAuthority {
         });
         match self.register_database_child_verified(
             root,
-            filename,
+            &components,
             filename.to_string_lossy().into_owned(),
             &resolved,
             verified_identity,
@@ -602,6 +611,23 @@ impl PathAuthority {
                 error,
             )),
         }
+    }
+
+    /// The folder chain from `root` down to `folder`, which must lie inside `root`.
+    fn database_folder_components(
+        &mut self,
+        root: &DatabaseRootHandle,
+        folder: &DatabaseFolderHandle,
+    ) -> Result<Vec<OsString>, Error> {
+        let (path, _) = self.database_folder_location(folder)?;
+        let root_path = self.database_root_path(root)?;
+        let relative = path.strip_prefix(&root_path).map_err(|_| {
+            Error::InvalidInput("database folder is outside the Databases folder".into())
+        })?;
+        Ok(relative
+            .components()
+            .map(|component| component.as_os_str().to_os_string())
+            .collect())
     }
 
     pub(super) fn cleanup_created_database_child(

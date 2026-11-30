@@ -91,6 +91,7 @@ beforeEach(() => {
   mocks.data = {
     databases: [fresh],
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { id: { id: "root" }, kind: "databaseRoot" },
   };

@@ -907,7 +907,7 @@ fn create_database_child_uses_captured_identity_without_post_handoff_query() {
             .is_none());
     });
 
-    let result = authority.create_database_child(&root, OsStr::new("captured.db3"));
+    let result = authority.create_database_child(&root, None, OsStr::new("captured.db3"));
     DATABASE_CREATE_IDENTITY_FAILURE.with(|slot| slot.set(None));
     DATABASE_CHILD_POST_CREATE_HOOK.with(|slot| slot.borrow_mut().take());
     let created = result.expect(
@@ -939,11 +939,11 @@ fn create_database_child_refuses_unicode_composition_duplicates() {
         .get_or_create_database_root(&root_path, "Databases", None)
         .unwrap();
     let original = authority
-        .create_database_child(&root, OsStr::new("José.db3"))
+        .create_database_child(&root, None, OsStr::new("José.db3"))
         .unwrap();
     let registry = fs::read(dir.path().join("registry.json")).unwrap();
     let error = authority
-        .create_database_child(&root, OsStr::new("Jose\u{301}.db3"))
+        .create_database_child(&root, None, OsStr::new("Jose\u{301}.db3"))
         .unwrap_err();
     assert!(
         matches!(error, Error::Conflict(ref message) if message == "database filename already exists")
@@ -973,7 +973,7 @@ fn database_listing_refuses_unicode_composition_sibling_without_registering_it()
             .unwrap();
         if registered {
             authority
-                .create_database_child(&root, OsStr::new("José.db3"))
+                .create_database_child(&root, None, OsStr::new("José.db3"))
                 .unwrap();
         } else {
             fs::write(root_path.join("José.db3"), b"original").unwrap();
@@ -1006,10 +1006,10 @@ fn database_child_names_preserve_ascii_case_distinctions() {
         .get_or_create_database_root(&root_path, "Databases", None)
         .unwrap();
     let upper = authority
-        .create_database_child(&root, OsStr::new("Foo.db3"))
+        .create_database_child(&root, None, OsStr::new("Foo.db3"))
         .unwrap();
     let lower = authority
-        .create_database_child(&root, OsStr::new("foo.db3"))
+        .create_database_child(&root, None, OsStr::new("foo.db3"))
         .unwrap();
     assert_ne!(upper, lower);
     let listing = authority
@@ -1031,7 +1031,7 @@ fn create_database_child_is_exclusive_listable_and_validates_names() {
         .unwrap();
 
     let created = authority
-        .create_database_child(&root, OsStr::new("created.db3"))
+        .create_database_child(&root, None, OsStr::new("created.db3"))
         .unwrap();
     assert_eq!(fs::read(root_path.join("created.db3")).unwrap(), b"");
     let listed = authority
@@ -1058,7 +1058,7 @@ fn create_database_child_is_exclusive_listable_and_validates_names() {
 
     fs::write(root_path.join("existing.db3"), b"original").unwrap();
     let conflict = authority
-        .create_database_child(&root, OsStr::new("existing.db3"))
+        .create_database_child(&root, None, OsStr::new("existing.db3"))
         .expect_err("exclusive creation must preserve an existing database");
     assert!(matches!(conflict, Error::Conflict(_)));
     assert_eq!(
@@ -1071,7 +1071,9 @@ fn create_database_child_is_exclusive_listable_and_validates_names() {
         OsStr::new("nested/child.db3"),
         OsStr::new(""),
     ] {
-        assert!(authority.create_database_child(&root, filename).is_err());
+        assert!(authority
+            .create_database_child(&root, None, filename)
+            .is_err());
     }
 }
 
@@ -1176,7 +1178,7 @@ fn create_database_child_cleans_through_retained_root_after_path_swap() {
     });
 
     let error = authority
-        .create_database_child(&root, OsStr::new("created.db3"))
+        .create_database_child(&root, None, OsStr::new("created.db3"))
         .expect_err("registration must reject the swapped logical root");
     assert!(matches!(error, Error::InvalidInput(_) | Error::Conflict(_)));
     assert!(!moved_root.join("created.db3").exists());
@@ -1215,7 +1217,7 @@ fn create_database_child_refuses_late_file_and_symlink_substitution() {
         });
 
         let error = authority
-            .create_database_child(&root, OsStr::new("late.db3"))
+            .create_database_child(&root, None, OsStr::new("late.db3"))
             .expect_err("exclusive creation must refuse the late leaf");
         assert!(matches!(error, Error::Conflict(_)));
         if symlink_leaf {
@@ -1254,7 +1256,7 @@ fn create_database_child_does_not_adopt_or_unlink_substituted_leaf() {
     });
 
     let error = authority
-        .create_database_child(&root, OsStr::new("created.db3"))
+        .create_database_child(&root, None, OsStr::new("created.db3"))
         .expect_err("registration must reject the substituted inode");
     assert!(matches!(error, Error::OperationAndCleanup { .. }));
     assert_eq!(fs::read(&replacement).unwrap(), b"replacement");
@@ -1278,7 +1280,7 @@ fn create_database_child_registry_failure_cleans_created_leaf_and_reports_cleanu
 
     set_test_atomic_file_injector(Some(Arc::new(AlwaysIo)));
     let error = authority
-        .create_database_child(&root, OsStr::new("failed.db3"))
+        .create_database_child(&root, None, OsStr::new("failed.db3"))
         .expect_err("registry failure must be returned");
     set_test_atomic_file_injector(None);
     assert!(matches!(error, Error::Io(_)));
@@ -1289,7 +1291,7 @@ fn create_database_child_registry_failure_cleans_created_leaf_and_reports_cleanu
         RemovalFaultPoint::BeforeTopOpen,
     ))));
     let error = authority
-        .create_database_child(&root, OsStr::new("cleanup-failed.db3"))
+        .create_database_child(&root, None, OsStr::new("cleanup-failed.db3"))
         .expect_err("cleanup failure must be surfaced with the registry failure");
     set_test_atomic_file_injector(None);
     set_test_removal_injector(None);
@@ -1646,7 +1648,7 @@ fn database_file_target_mints_all_database_operations_for_a_created_child() {
         .get_or_create_database_root(&root_path, "Databases", None)
         .unwrap();
     let handle = authority
-        .create_database_child(&root, OsStr::new("created.db3"))
+        .create_database_child(&root, None, OsStr::new("created.db3"))
         .unwrap();
     let expected_parent = authority
         .capability_directory(root.path_ref(), PathOperation::DatabaseRead)
@@ -2231,7 +2233,7 @@ fn picker_root_opening_book_and_migration_store_canonical_spellings() {
         .unwrap();
     assert_eq!(same_database.id, database.id);
     authority
-        .create_database_child(&database, OsStr::new("child.db3"))
+        .create_database_child(&database, None, OsStr::new("child.db3"))
         .unwrap();
 
     let opening_book = authority
@@ -9145,7 +9147,7 @@ fn create_database_child_parent_sync_does_not_roll_back_completed_file() {
         "uncertain",
     ))));
     let error = authority
-        .create_database_child(&root, OsStr::new("created.db3"))
+        .create_database_child(&root, None, OsStr::new("created.db3"))
         .expect_err("uncertain registry durability must be surfaced");
     set_test_atomic_file_injector(None);
     assert!(matches!(error, Error::CommittedDurabilityUncertain(_)));

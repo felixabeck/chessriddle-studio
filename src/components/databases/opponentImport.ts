@@ -1,7 +1,9 @@
 import type { createStore } from "jotai";
 import type { ScopedMutator } from "swr";
 import type {
+    DatabaseCreateTarget,
     DatabaseDescriptor,
+    DatabaseFolderDescriptor,
     DatabaseHandle,
     ErrorPayload,
     OpponentAccount,
@@ -24,7 +26,10 @@ import {
     withOpponentDatabase,
     withoutOpponentLink,
 } from "@/state/opponentLinks";
+import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
+import { capabilityKey } from "@/utils/pathCapabilities";
 import { deleteDatabaseAndInvalidate } from "./databaseMutation";
+import { OpponentDatabaseUnavailableError } from "./opponentImportNotice";
 import { forgetDeletedDatabase } from "./forgetDeletedDatabase";
 
 type Store = ReturnType<typeof createStore>;
@@ -88,13 +93,24 @@ function setInFlight(store: Store, linkId: string, ticket: string | null | undef
 }
 
 /** The link's database files as the database folder lists them now. */
-async function listLinkDatabases(linkId: string) {
+/**
+ * The link's databases anywhere in the Databases tree, and the one the link names. A named
+ * database that cannot be told apart from a copy, or may sit in a folder that could not be read,
+ * throws: the link is never moved off, or freed of, a database the listing could not see.
+ */
+async function listLinkDatabases(linkId: string, current: string | undefined) {
     const { root } = await tauri.getDatabaseWorkspace();
     const listing = await tauri.listWorkspaceDatabases(root);
     const prefix = opponentDatabasePrefix(linkId);
+    const lookup = current
+        ? lookupDatabaseByFilename(listing.entries, listing.unread, current)
+        : ({ kind: "absent" } as const);
+    if (lookup.kind === "unavailable") throw new OpponentDatabaseUnavailableError();
     return {
         root,
         databases: listing.entries.filter((entry) => entry.filename.startsWith(prefix)),
+        current: lookup.kind === "found" ? lookup.database : undefined,
+        folders: listing.folders,
     };
 }
 
@@ -142,6 +158,22 @@ function refreshListing(deps: OpponentFlowDeps): Promise<void> {
     );
 }
 
+/**
+ * Where a download goes: next to the previous file while its folder is still listed (the root for
+ * a file at the top), else into the Opponents folder.
+ */
+function refreshTarget(
+    previous: DatabaseDescriptor | undefined,
+    folders: readonly DatabaseFolderDescriptor[],
+): DatabaseCreateTarget {
+    if (!previous) return { kind: "default", folder: "opponents" };
+    if (!previous.parent) return { kind: "root" };
+    const parent = previous.parent;
+    return folders.some((folder) => capabilityKey(folder.handle) === capabilityKey(parent))
+        ? { kind: "folder", folder: parent }
+        : { kind: "default", folder: "opponents" };
+}
+
 /** `cleanup.leftovers` is counted as the run goes, so it is known however the run ends. */
 async function importLink(
     deps: OpponentFlowDeps,
@@ -152,11 +184,16 @@ async function importLink(
     const { store } = deps;
     const link = store.get(opponentLinksAtom).find((other) => other.id === linkId);
     if (!link) return { kind: "failed", error: new Error("unknown opponent link") };
-    const { root, databases } = await listLinkDatabases(linkId);
+    const {
+        root,
+        databases,
+        current: previous,
+        folders,
+    } = await listLinkDatabases(linkId, link.database);
     // Files of an interrupted earlier run. One that cannot be deleted does not stop this run.
     cleanup.leftovers += await deleteAll(
         deps,
-        databases.filter((entry) => entry.filename !== link.database),
+        databases.filter((entry) => entry !== previous),
     );
     const nonce = crypto.randomUUID().slice(0, 8);
     const filename = opponentDatabaseFilename(linkId, nonce);
@@ -164,6 +201,9 @@ async function importLink(
         {
             root,
             filename,
+            // A refresh stays where the user keeps the opponent's games; a first download goes
+            // into the Opponents folder.
+            target: refreshTarget(previous, folders),
             title,
             accounts: link.accounts,
             sinceUnixSeconds: opponentSinceUnixSeconds(link.filter, new Date()),
@@ -189,7 +229,6 @@ async function importLink(
     await refreshListing(deps);
     // The link switches first; the previous database goes only once the new one is in place.
     store.set(opponentLinksAtom, (links) => withOpponentDatabase(links, linkId, filename));
-    const previous = databases.find((entry) => entry.filename === link.database);
     if (previous) cleanup.leftovers += await deleteAll(deps, [previous]);
     return {
         kind: "imported",
@@ -258,8 +297,7 @@ async function deleteLinkDatabases(deps: OpponentFlowDeps, linkId: string): Prom
     if (running.has(linkId)) throw new Error("opponent import is running");
     const link = deps.store.get(opponentLinksAtom).find((other) => other.id === linkId);
     try {
-        const { databases } = await listLinkDatabases(linkId);
-        const current = databases.find((entry) => entry.filename === link?.database);
+        const { databases, current } = await listLinkDatabases(linkId, link?.database);
         if (current) await deleteOpponentDatabase(deps, current.handle);
         return await deleteAll(
             deps,

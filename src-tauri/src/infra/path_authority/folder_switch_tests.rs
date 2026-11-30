@@ -65,7 +65,7 @@ fn same_volume_move_preserves_path_refs_and_foreign_files_stay() {
         .with_mut(|auth| {
             let root = auth.get_or_create_database_root(&source, "src-dbs", None)?;
             auth.set_active_database_root(&root)?;
-            auth.create_database_child(&root, OsStr::new("games.db3"))
+            auth.create_database_child(&root, None, OsStr::new("games.db3"))
         })
         .unwrap()
         .unwrap();
@@ -146,7 +146,7 @@ fn volume_identity_decides_rename_vs_copy_and_exdev_falls_back_to_copy() {
         .with_mut(|auth| {
             let root = auth.get_or_create_database_root(&source, "src-exdev", None)?;
             auth.set_active_database_root(&root)?;
-            auth.create_database_child(&root, OsStr::new("exdev.db3"))
+            auth.create_database_child(&root, None, OsStr::new("exdev.db3"))
         })
         .unwrap()
         .unwrap();
@@ -218,7 +218,7 @@ fn copy_mode_verifies_and_rebinds_ecsi_and_integrity_headers() {
         .with_mut(|auth| {
             let root = auth.get_or_create_database_root(&source, "src-copy", None)?;
             auth.set_active_database_root(&root)?;
-            auth.create_database_child(&root, OsStr::new("indexed.db3"))
+            auth.create_database_child(&root, None, OsStr::new("indexed.db3"))
         })
         .unwrap()
         .unwrap();
@@ -338,7 +338,7 @@ fn sidecar_rebind_followed_by_commit_failure_rolls_back_completely() {
         .with_mut(|auth| {
             let root = auth.get_or_create_database_root(&source, "src-rebind-fail", None)?;
             auth.set_active_database_root(&root)?;
-            auth.create_database_child(&root, OsStr::new("rebind.db3"))
+            auth.create_database_child(&root, None, OsStr::new("rebind.db3"))
         })
         .unwrap()
         .unwrap();
@@ -423,8 +423,8 @@ fn mismatched_or_corrupt_source_sidecar_is_not_rebound_on_move() {
         .with_mut(|auth| {
             let root = auth.get_or_create_database_root(&source, "src-stale", None)?;
             auth.set_active_database_root(&root)?;
-            let a = auth.create_database_child(&root, OsStr::new("stale.db3"))?;
-            let b = auth.create_database_child(&root, OsStr::new("corrupt.db3"))?;
+            let a = auth.create_database_child(&root, None, OsStr::new("stale.db3"))?;
+            let b = auth.create_database_child(&root, None, OsStr::new("corrupt.db3"))?;
             Ok::<_, Error>((a, b))
         })
         .unwrap()
@@ -548,7 +548,7 @@ fn preflight_refusals_leave_source_and_registry_unchanged() {
         .with_mut(|auth| {
             let root = auth.get_or_create_database_root(&source, "source", None)?;
             auth.set_active_database_root(&root)?;
-            auth.create_database_child(&root, OsStr::new("a.db3"))
+            auth.create_database_child(&root, None, OsStr::new("a.db3"))
         })
         .unwrap()
         .unwrap();
@@ -796,8 +796,8 @@ fn transfer_failure_rolls_back_and_rollback_failure_returns_closed_reason() {
         .with_mut(|auth| {
             let root = auth.get_or_create_database_root(&source, "src-fail", None)?;
             auth.set_active_database_root(&root)?;
-            auth.create_database_child(&root, OsStr::new("one.db3"))?;
-            auth.create_database_child(&root, OsStr::new("two.db3"))
+            auth.create_database_child(&root, None, OsStr::new("one.db3"))?;
+            auth.create_database_child(&root, None, OsStr::new("two.db3"))
         })
         .unwrap()
         .unwrap();
@@ -910,7 +910,7 @@ fn rename_mode_crash_before_journal_write_recovers_item_to_source() {
         .get_or_create_database_root(&source, "src-crash", None)
         .unwrap();
     auth.set_active_database_root(&root).unwrap();
-    auth.create_database_child(&root, OsStr::new("window.db3"))
+    auth.create_database_child(&root, None, OsStr::new("window.db3"))
         .unwrap();
 
     let src_id = dir_identity(&source);
@@ -982,7 +982,7 @@ fn copy_mode_mid_copy_failure_and_crash_after_creation_leave_target_clean() {
         .with_mut(|auth| {
             let root = auth.get_or_create_database_root(&source, "src-mid", None)?;
             auth.set_active_database_root(&root)?;
-            auth.create_database_child(&root, OsStr::new("big.db3"))
+            auth.create_database_child(&root, None, OsStr::new("big.db3"))
         })
         .unwrap()
         .unwrap();
@@ -1106,7 +1106,7 @@ fn journal_recovery_settles_prepared_transferring_committed_and_unrecoverable() 
         .get_or_create_database_root(&source, "src-rec", None)
         .unwrap();
     auth.set_active_database_root(&root).unwrap();
-    auth.create_database_child(&root, OsStr::new("r.db3"))
+    auth.create_database_child(&root, None, OsStr::new("r.db3"))
         .unwrap();
 
     let src_id = dir_identity(&source);
@@ -1269,7 +1269,7 @@ fn post_commit_cleanup_failure_returns_interrupted_move_status() {
         .with_mut(|auth| {
             let root = auth.get_or_create_database_root(&source, "src-cleanup", None)?;
             auth.set_active_database_root(&root)?;
-            auth.create_database_child(&root, OsStr::new("c.db3"))
+            auth.create_database_child(&root, None, OsStr::new("c.db3"))
         })
         .unwrap()
         .unwrap();
@@ -1334,7 +1334,7 @@ fn use_only_reproves_both_source_and_target_identities() {
         .get_or_create_database_root(&source_a, "source-a", None)
         .unwrap();
     auth.set_active_database_root(&root_a).unwrap();
-    auth.create_database_child(&root_a, OsStr::new("stay.db3"))
+    auth.create_database_child(&root_a, None, OsStr::new("stay.db3"))
         .unwrap();
 
     let (grant, _, count) = auth
@@ -1586,7 +1586,7 @@ fn descendant_matching_by_identity_works_with_variant_root_spelling() {
         .with_mut(|auth| {
             let root = auth.get_or_create_database_root(&real_src, "real-src", None)?;
             auth.set_active_database_root(&root)?;
-            let child = auth.create_database_child(&root, OsStr::new("variant.db3"))?;
+            let child = auth.create_database_child(&root, None, OsStr::new("variant.db3"))?;
             Ok::<_, Error>((root, child))
         })
         .unwrap()
@@ -1844,6 +1844,80 @@ async fn engine_root_quiesce_blocks_new_registrations_and_drains_resource_lease_
 }
 
 #[test]
+fn root_quiesce_covers_nested_databases_and_subtree_barriers_refuse_as_busy() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path().join("dbs");
+    let nested = root.join("Online games").join("deep");
+    fs::create_dir_all(&nested).unwrap();
+    fs::create_dir_all(root.join("Other")).unwrap();
+    let nested_db = nested.join("n.db3");
+    let other_db = root.join("Other").join("o.db3");
+    create_initialized_sqlite_db(&nested_db);
+    create_initialized_sqlite_db(&other_db);
+    let nested_target = DatabaseFileTarget::for_test_path(&nested_db).unwrap();
+    let other_target = DatabaseFileTarget::for_test_path(&other_db).unwrap();
+    let repo = crate::db::DatabaseRepository::default();
+    let token = CancellationToken::new();
+    let available = |target: &DatabaseFileTarget| {
+        repo.database_identity_expected(target, target.identity(), None)
+            .is_ok()
+    };
+    assert!(available(&nested_target));
+    let root_id = dir_identity(&root);
+
+    // The root barrier covers a database two folders down: new opens there are refused with
+    // the retryable busy conflict.
+    let guard = repo.quiesce_root(root_id, &root, &token).unwrap();
+    assert!(repo
+        .connection(&nested_target, None)
+        .err()
+        .expect("refused while quiesced")
+        .is_database_busy());
+    assert!(repo
+        .database_identity_expected(&nested_target, nested_target.identity(), None)
+        .is_err());
+    drop(guard);
+    assert!(available(&nested_target));
+
+    // A folder barrier covers only its own subtree.
+    let folder = open_directory_for_identity_probe(&root.join("Online games")).unwrap();
+    let scope = crate::db::quiesce::QuiesceScope::for_tree(&folder, &token).unwrap();
+    let subtree = repo.quiesce_subtree(scope.clone(), &token).unwrap();
+    assert!(repo
+        .connection(&nested_target, None)
+        .err()
+        .expect("refused while quiesced")
+        .is_database_busy());
+    assert!(available(&other_target));
+    // An overlapping barrier refuses: as busy for a folder operation, as SwitchInProgress for
+    // the Settings folder switch.
+    assert!(repo
+        .quiesce_subtree(scope, &token)
+        .err()
+        .expect("overlapping folder barrier")
+        .is_database_busy());
+    assert_eq!(
+        repo.quiesce_root(root_id, &root, &token)
+            .err()
+            .and_then(|error| error.folder_switch_failure()),
+        Some(FolderSwitchFailure::SwitchInProgress)
+    );
+    subtree.lift();
+    assert!(available(&nested_target));
+
+    // A deletion in flight inside the folder refuses the barrier as busy and leaves none behind.
+    repo.insert_tombstone_for_test(nested_db.clone());
+    let scope = crate::db::quiesce::QuiesceScope::for_tree(&folder, &token).unwrap();
+    assert!(repo
+        .quiesce_subtree(scope, &token)
+        .err()
+        .expect("tombstone inside the folder")
+        .is_database_busy());
+    assert!(!repo.is_quiesced(dir_identity(&nested)));
+    repo.remove_tombstone_for_test(&nested_db);
+}
+
+#[test]
 fn database_and_puzzle_quiesce_barriers_caches_and_operations() {
     let tmp = TempDir::new().unwrap();
     let db_dir = tmp.path().join("dbs");
@@ -1854,7 +1928,7 @@ fn database_and_puzzle_quiesce_barriers_caches_and_operations() {
         .unwrap();
     auth.set_active_database_root(&root).unwrap();
     let db_handle = auth
-        .create_database_child(&root, OsStr::new("q.db3"))
+        .create_database_child(&root, None, OsStr::new("q.db3"))
         .unwrap();
     create_initialized_sqlite_db(&db_dir.join("q.db3"));
 
@@ -1889,7 +1963,7 @@ fn database_and_puzzle_quiesce_barriers_caches_and_operations() {
         .and_then(|e| e.folder_switch_failure());
     assert_eq!(busy_err, Some(FolderSwitchFailure::RootBusy));
     assert!(
-        !repo.is_root_quiesced(root_id),
+        !repo.is_quiesced(root_id),
         "quiesce_root failure must not leave root barrier installed"
     );
     repo.remove_tombstone_for_test(&db_dir.join("q.db3"));
@@ -1905,8 +1979,16 @@ fn database_and_puzzle_quiesce_barriers_caches_and_operations() {
             .unwrap()
             .expect("valid .ecsi");
     let snap = search_cache.invalidation_snapshot();
-    let _ = search_cache.insert_index(idx_id.clone(), mmap_idx.clone(), snap);
+    let _ = search_cache
+        .insert_index(idx_id.clone(), mmap_idx, snap)
+        .unwrap();
     assert_eq!(search_cache.cached_index_count(), 1);
+    let reopen = || {
+        crate::db::open_valid_preferred(&target, &index_source, &CancellationToken::new(), None)
+            .unwrap()
+            .expect("valid .ecsi")
+            .1
+    };
 
     // While quiesced, BOTH pooled opens and read-only identity probes are refused, and
     // content_validation failures are evicted!
@@ -1928,11 +2010,17 @@ fn database_and_puzzle_quiesce_barriers_caches_and_operations() {
         "pooled connection must be refused while root is quiesced"
     );
 
-    // SearchCache::quiesce_root evicts the populated entry AND refuses repopulation while held!
-    let sc_guard = search_cache.quiesce_root(root_id);
+    // The search-cache barrier joins the repository scope: it evicts the populated entry AND
+    // refuses repopulation while held, with the retryable busy conflict.
+    let sc_guard = search_cache
+        .quiesce_scope(guard.scope(), &CancellationToken::new())
+        .unwrap();
     assert_eq!(search_cache.cached_index_count(), 0);
     let snap2 = search_cache.invalidation_snapshot();
-    let _ = search_cache.insert_index(idx_id.clone(), mmap_idx.clone(), snap2);
+    let refused = search_cache
+        .insert_index(idx_id.clone(), reopen(), snap2)
+        .unwrap_err();
+    assert!(refused.is_database_busy());
     assert_eq!(
         search_cache.cached_index_count(),
         0,
@@ -1940,7 +2028,7 @@ fn database_and_puzzle_quiesce_barriers_caches_and_operations() {
     );
     drop(sc_guard);
     let snap3 = search_cache.invalidation_snapshot();
-    let _ = search_cache.insert_index(idx_id, mmap_idx, snap3);
+    let _ = search_cache.insert_index(idx_id, reopen(), snap3).unwrap();
     assert_eq!(search_cache.cached_index_count(), 1);
 
     // Lifting the guard restores access.
@@ -2706,6 +2794,7 @@ async fn legacy_default_migration_gate_waits_for_commands_and_engine_admissions(
         crate::workspace_commands::create_workspace_database(
             db_root_clone,
             "created-after-gate.db3".into(),
+            crate::infra::path_authority::DatabaseCreateTarget::Root,
             app_create_db.state::<crate::AppState>(),
         )
         .await
@@ -3890,7 +3979,7 @@ async fn startup_migration_preserves_unrelated_active_read_while_interactive_mov
                 )
                 .unwrap();
             auth.set_active_database_root(&db_root).unwrap();
-            auth.create_database_child(&db_root, OsStr::new("ref.db3"))
+            auth.create_database_child(&db_root, None, OsStr::new("ref.db3"))
                 .unwrap()
         })
         .unwrap();
@@ -4064,7 +4153,7 @@ async fn startup_migration_ignores_unrelated_downloads_and_migrates_second_kind_
                 .unwrap();
             auth.set_active_database_root(&db_root).unwrap();
             let _ = auth
-                .create_database_child(&db_root, OsStr::new("a.db3"))
+                .create_database_child(&db_root, None, OsStr::new("a.db3"))
                 .unwrap();
             let puzzle_root = auth
                 .get_or_create_puzzle_root(
@@ -4194,4 +4283,385 @@ async fn startup_migration_ignores_unrelated_downloads_and_migrates_second_kind_
         "expected FolderSwitchFailure::RootBusy, got {busy_err:?}"
     );
     drop(unrelated_dl_lease);
+}
+
+/// A Databases folder with a database at the top, `Online games/2025/archive.db3`, an empty
+/// folder and a hidden folder, listed so the nested database and the folders hold handles.
+struct NestedDatabases {
+    _tmp: TempDir,
+    home: PathBuf,
+    app_data: PathBuf,
+    source: PathBuf,
+    target: PathBuf,
+    authority: SharedPathAuthority,
+    archive: DatabaseHandle,
+    year: DatabaseFolderHandle,
+}
+
+fn nested_databases(name: &str) -> NestedDatabases {
+    let tmp = TempDir::new().unwrap();
+    let home = tmp.path().join("home");
+    let app_data = tmp.path().join("app");
+    let source = tmp.path().join(format!("src-{name}"));
+    let target = tmp.path().join(format!("dst-{name}"));
+    for path in [&home, &app_data, &source, &target] {
+        fs::create_dir_all(path).unwrap();
+    }
+    fs::create_dir_all(source.join("Online games/2025")).unwrap();
+    fs::create_dir_all(source.join("Empty")).unwrap();
+    fs::create_dir_all(source.join(".trash")).unwrap();
+    fs::write(source.join(".trash/old.db3"), b"hidden").unwrap();
+    let authority = open_test_authority(&tmp);
+    let listing = authority
+        .with_mut(|auth| {
+            let root = auth.get_or_create_database_root(&source, "src", None)?;
+            auth.set_active_database_root(&root)?;
+            auth.create_database_child(&root, None, OsStr::new("top.db3"))?;
+            create_initialized_sqlite_db(&source.join("Online games/2025/archive.db3"));
+            auth.list_database_children_cancellable(&root, &CancellationToken::new())
+        })
+        .unwrap()
+        .unwrap();
+    let archive = listing
+        .entries
+        .iter()
+        .find(|entry| entry.filename == "archive.db3")
+        .unwrap()
+        .handle
+        .clone();
+    let year = listing
+        .folders
+        .iter()
+        .find(|folder| folder.name == "2025")
+        .unwrap()
+        .handle
+        .clone();
+    NestedDatabases {
+        _tmp: tmp,
+        home,
+        app_data,
+        source,
+        target,
+        authority,
+        archive,
+        year,
+    }
+}
+
+impl NestedDatabases {
+    fn choose(&self) -> Result<(FolderSwitchGrant, u32), Error> {
+        self.authority
+            .with_mut(|auth| {
+                auth.choose_folder_switch(
+                    FolderSwitchKind::Database,
+                    &self.target,
+                    "dst".into(),
+                    None,
+                )
+            })
+            .unwrap()
+            .map(|pending| {
+                let (grant, _, count) = pending.expect("Pending");
+                (grant, count)
+            })
+    }
+
+    fn execute(&self, grant: &FolderSwitchGrant) -> Result<FolderStatus, Error> {
+        let (h, a) = make_lookups(&self.home, &self.app_data);
+        let lookups = DefaultDirLookups::new(&h, &a);
+        let prepared = self
+            .authority
+            .with_mut(|auth| auth.prepare_folder_move(grant))
+            .unwrap()
+            .unwrap()
+            .ok()
+            .unwrap();
+        execute_folder_move_blocking(
+            &self.authority,
+            Some(grant),
+            &prepared,
+            &lookups,
+            &CancellationToken::new(),
+        )
+    }
+}
+
+#[test]
+fn a_database_switch_moves_folders_with_their_databases_on_one_volume_and_across_volumes() {
+    for copy in [false, true] {
+        let tree = nested_databases(if copy { "copy" } else { "rename" });
+        let (grant, count) = tree.choose().unwrap();
+        assert_eq!(
+            count, 2,
+            "both databases are counted, the hidden one is not"
+        );
+        let _fault =
+            copy.then(|| install_folder_switch_fault(FolderSwitchTestFault::ForceCopyMode));
+        tree.execute(&grant).unwrap();
+
+        let target = &tree.target;
+        assert!(target.join("top.db3").is_file());
+        assert!(target.join("Online games/2025/archive.db3").is_file());
+        assert!(target.join("Empty").is_dir(), "an empty folder moves too");
+        assert!(!target.join(".trash").exists(), "a hidden folder stays");
+        assert!(tree.source.join(".trash/old.db3").is_file());
+        assert!(!tree.source.join("Online games").exists());
+        assert!(!tree.source.join("Empty").exists());
+
+        // The nested database and the folder keep their handles at the new place.
+        let resolved = tree
+            .authority
+            .with_mut(|auth| auth.database_file_target(&tree.archive, PathOperation::DatabaseRead))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            opened_file_identity(resolved.parent()).unwrap(),
+            dir_identity(&target.join("Online games/2025"))
+        );
+        let (folder_path, _) = tree
+            .authority
+            .with_mut(|auth| auth.database_folder_location(&tree.year))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            dir_identity(&folder_path),
+            dir_identity(&target.join("Online games/2025"))
+        );
+    }
+}
+
+#[test]
+fn a_copied_nested_database_keeps_its_index_and_stamp_valid() {
+    let tree = nested_databases("nested-copy");
+    let repo = crate::db::DatabaseRepository::default();
+    let source_target = tree
+        .authority
+        .with_mut(|auth| auth.database_file_target(&tree.archive, PathOperation::DatabaseMutate))
+        .unwrap()
+        .unwrap();
+    let source_identity = repo
+        .database_identity_expected(&source_target, source_target.identity(), None)
+        .unwrap();
+    let source_index = crate::IndexSource::from_database_identity(&source_identity).unwrap();
+    let _ = crate::db::SearchIndexChunk::new()
+        .write_to_with_source(
+            tree.source.join("Online games/2025/archive.db3.ecsi"),
+            source_index.clone(),
+        )
+        .unwrap();
+    crate::db::write_stamp_for_test(&repo, &source_target, &source_identity).unwrap();
+    drop(source_target);
+
+    let (grant, _) = tree.choose().unwrap();
+    let _fault = install_folder_switch_fault(FolderSwitchTestFault::ForceCopyMode);
+    tree.execute(&grant).unwrap();
+
+    let resolved = tree
+        .authority
+        .with_mut(|auth| auth.database_file_target(&tree.archive, PathOperation::DatabaseRead))
+        .unwrap()
+        .unwrap();
+    let copied_identity = repo
+        .database_identity_expected(&resolved, resolved.identity(), None)
+        .unwrap();
+    let copied_index = crate::IndexSource::from_database_identity(&copied_identity).unwrap();
+    assert_ne!(copied_index.object, source_index.object);
+    assert!(
+        crate::db::open_valid_preferred(&resolved, &copied_index, &CancellationToken::new(), None)
+            .unwrap()
+            .is_some(),
+        "the rebound index is accepted without a rebuild"
+    );
+    assert!(!crate::db::inspect_content_validation(
+        &repo,
+        &resolved,
+        &copied_identity,
+        &tree.authority,
+        &tree.archive,
+    )
+    .unwrap());
+}
+
+#[test]
+fn a_folder_of_the_same_name_in_the_target_refuses_before_anything_moves() {
+    let tree = nested_databases("collision");
+    fs::create_dir_all(tree.target.join("Online games")).unwrap();
+    let error = match tree.choose() {
+        Err(error) => error,
+        Ok((grant, _)) => tree.execute(&grant).unwrap_err(),
+    };
+    assert!(matches!(
+        error.folder_switch_failure(),
+        Some(FolderSwitchFailure::NameCollision { .. })
+    ));
+    assert!(tree.source.join("Online games/2025/archive.db3").is_file());
+    assert!(tree.source.join("top.db3").is_file());
+    assert!(!tree.target.join("top.db3").exists());
+}
+
+#[test]
+fn a_failed_transfer_puts_moved_folders_back() {
+    for copy in [false, true] {
+        let tree = nested_databases(if copy {
+            "rollback-copy"
+        } else {
+            "rollback-rename"
+        });
+        // Folders move after the top-level databases, in name order: with no database at the
+        // top, `Empty` (now holding one) is moved first and the failure comes before the next.
+        fs::remove_file(tree.source.join("top.db3")).unwrap();
+        fs::write(tree.source.join("Empty/inner.db3"), b"inner").unwrap();
+        let (grant, _) = tree.choose().unwrap();
+        let _faults = install_folder_switch_faults(if copy {
+            &[
+                FolderSwitchTestFault::ForceCopyMode,
+                FolderSwitchTestFault::FailTransferAfterFirst,
+            ]
+        } else {
+            &[FolderSwitchTestFault::FailTransferAfterFirst]
+        });
+        let error = tree.execute(&grant).unwrap_err();
+        assert_eq!(
+            error.folder_switch_failure(),
+            Some(FolderSwitchFailure::TransferFailedRolledBack)
+        );
+        assert!(tree.source.join("Online games/2025/archive.db3").is_file());
+        assert_eq!(
+            fs::read(tree.source.join("Empty/inner.db3")).unwrap(),
+            b"inner"
+        );
+        assert_eq!(
+            fs::read_dir(&tree.target).unwrap().count(),
+            0,
+            "nothing is left behind"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_or_an_unreadable_folder_inside_a_database_folder_refuses_the_switch() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let linked = nested_databases("nested-link");
+    symlink(
+        linked.target.clone(),
+        linked.source.join("Online games/2025/away"),
+    )
+    .unwrap();
+    assert_eq!(
+        linked.choose().unwrap_err().folder_switch_failure(),
+        Some(FolderSwitchFailure::SymlinkInTree)
+    );
+
+    let locked = nested_databases("nested-locked");
+    let folder = locked.source.join("Online games/2025");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o000)).unwrap();
+    let outcome = locked.choose();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        outcome.unwrap_err().folder_switch_failure(),
+        Some(FolderSwitchFailure::SourceUnreadable)
+    );
+    assert!(folder.join("archive.db3").is_file());
+}
+
+/// Next-start recovery puts a moved database folder back: renamed before the journal said so,
+/// or half copied with its copy recorded. Only the journalled folder is touched.
+#[test]
+fn crash_recovery_puts_a_journalled_database_folder_back() {
+    for copy in [false, true] {
+        let tmp = TempDir::new().unwrap();
+        let home = tmp.path().join("home");
+        let app_data = tmp.path().join("app");
+        let source = tmp.path().join("src-folder-crash");
+        let target = tmp.path().join("dst-folder-crash");
+        for path in [&home, &app_data, &source, &target] {
+            fs::create_dir_all(path).unwrap();
+        }
+        fs::create_dir_all(source.join("Online games/2025")).unwrap();
+        fs::write(source.join("Online games/2025/archive.db3"), b"archive").unwrap();
+        fs::create_dir_all(target.join("Theirs")).unwrap();
+        let (h, a) = make_lookups(&home, &app_data);
+        let lookups = DefaultDirLookups::new(&h, &a);
+        let mut auth = PathAuthority::open(tmp.path().join("registry.json"), vec![]).unwrap();
+        let root = auth
+            .get_or_create_database_root(&source, "src-folder-crash", None)
+            .unwrap();
+        auth.set_active_database_root(&root).unwrap();
+        let folder_id = dir_identity(&source.join("Online games"));
+        let target_identity = if copy {
+            // A copy that crashed part-way: the target folder exists with part of the tree.
+            fs::create_dir_all(target.join("Online games/2025")).unwrap();
+            Some(dir_identity(&target.join("Online games")))
+        } else {
+            // A rename that landed before the journal recorded it.
+            fs::rename(source.join("Online games"), target.join("Online games")).unwrap();
+            None
+        };
+        let (src_id, dst_id) = (dir_identity(&source), dir_identity(&target));
+        let journal = FolderSwitchJournal {
+            version: JOURNAL_VERSION,
+            kind: FolderSwitchKind::Database,
+            grant_id: "g-folder".into(),
+            mode: if copy {
+                TransferMode::Copy
+            } else {
+                TransferMode::Rename
+            },
+            source_root_id: root.path_ref().clone(),
+            source_root_path: NativePath::from_path(&source),
+            source_root_identity: Identity {
+                a: src_id.0,
+                b: src_id.1,
+            },
+            target_root_path: NativePath::from_path(&target),
+            target_root_identity: Identity {
+                a: dst_id.0,
+                b: dst_id.1,
+            },
+            target_display_name: "dst-folder-crash".into(),
+            stage: JournalStage::Transferring,
+            items: vec![JournalItem {
+                leaf: NativePath::from_path(Path::new("Online games")),
+                is_dir: true,
+                is_primary_db: false,
+                source_identity: Identity {
+                    a: folder_id.0,
+                    b: folder_id.1,
+                },
+                target_identity: target_identity.map(|id| Identity { a: id.0, b: id.1 }),
+                transferred: false,
+            }],
+        };
+        auth.write_journal_file(&journal).unwrap();
+
+        auth.recover_folder_switch_journals(&lookups);
+
+        assert!(!auth.has_unresolved_journal(FolderSwitchKind::Database));
+        assert_eq!(
+            fs::read(source.join("Online games/2025/archive.db3")).unwrap(),
+            b"archive"
+        );
+        assert!(!target.join("Online games").exists());
+        assert!(
+            target.join("Theirs").is_dir(),
+            "a folder the switch did not make stays"
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_junction_inside_a_database_folder_refuses_the_switch() {
+    let tree = nested_databases("nested-junction");
+    let outside = TempDir::new().unwrap();
+    crate::infra::fs::windows_test_junction(
+        &tree.source.join("Online games/2025/away"),
+        outside.path(),
+    );
+    assert_eq!(
+        tree.choose().unwrap_err().folder_switch_failure(),
+        Some(FolderSwitchFailure::SymlinkInTree)
+    );
+    assert!(tree.source.join("Online games/2025/archive.db3").is_file());
 }

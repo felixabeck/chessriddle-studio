@@ -19,6 +19,8 @@ type Props<T> = {
   /** Places the footer beside the selection instead of below it. */
   orientation?: "vertical" | "horizontal";
   className?: string;
+  /** The card is the row a pointer drag starts from (see `attachPointerDrag`). */
+  dragSurface?: boolean;
 };
 
 export default function GenericCard<T>({
@@ -33,6 +35,7 @@ export default function GenericCard<T>({
   footer,
   orientation = "vertical",
   className,
+  dragSurface = false,
 }: Props<T>) {
   const cardClasses = cx(classes.card, className, {
     [classes.horizontal]: orientation === "horizontal",
@@ -44,6 +47,7 @@ export default function GenericCard<T>({
       type="button"
       tabIndex={tabIndex}
       aria-pressed={isSelected}
+      data-drag-surface={dragSurface ? "" : undefined}
       className={footer ? classes.selection : cardClasses}
       onClick={() => setSelected(id)}
       onDoubleClick={onDoubleClick}

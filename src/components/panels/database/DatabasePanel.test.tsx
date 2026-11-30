@@ -483,6 +483,7 @@ describe("DatabasePanel", () => {
   const databaseList = (databases: ManagedDatabaseInfo[]): DatabaseList => ({
     databases,
     unread: [],
+    folders: [],
     workspaceFilenames: [],
     root: { id: { id: "database-root" }, kind: "databaseRoot" },
   });
@@ -3348,6 +3349,7 @@ describe("DatabasePanel", () => {
       mocks.getDatabases.mockResolvedValue({
         databases,
         unread: [],
+        folders: [],
         workspaceFilenames: [],
         root: { id: { id: "database-root" }, kind: "databaseRoot" },
       } satisfies DatabaseList);

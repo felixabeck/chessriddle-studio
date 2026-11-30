@@ -2,7 +2,8 @@ import { tauri } from "@/platform/tauri";
 import { listingFailure } from "@/components/files/listingFailure";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtom, useStore } from "jotai";
+import { useAtom, useSetAtom, useStore } from "jotai";
+import { databaseRootKeyAtom } from "@/state/atoms";
 import {
     useCallback,
     useEffect,
@@ -57,6 +58,12 @@ export function useDatabaseLibrary(
 
     const { data, error, mutate, owner: databaseOwner } = useDatabaseList();
     const databases = data?.databases;
+    const rootKey = data?.root ? capabilityKey(data.root) : null;
+    const setDatabaseRootKey = useSetAtom(databaseRootKeyAtom);
+    useEffect(() => {
+        // Scopes the Databases tree's open folders; a different root starts with none open.
+        if (rootKey) setDatabaseRootKey(rootKey);
+    }, [rootKey, setDatabaseRootKey]);
     const unread = (data?.unread ?? []).map((item, index) => ({
         ...item,
         key: `${capabilityKey(data!.root)}:unread:${index}`,
@@ -179,6 +186,7 @@ export function useDatabaseLibrary(
     return {
         databases,
         visibleDatabases,
+        folders: data?.folders ?? [],
         collections: data?.collections ?? [],
         unread,
         selectedDatabase,

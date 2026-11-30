@@ -763,6 +763,12 @@ impl Drop for MoveValidationObserver {
 }
 
 impl MmapSearchIndex {
+    /// A weak handle to the mapping shared by every clone of this index, so the search cache can
+    /// tell when no reader of it remains.
+    pub(crate) fn mapping_weak(&self) -> std::sync::Weak<Mmap> {
+        Arc::downgrade(&self.mmap)
+    }
+
     #[cfg(test)]
     pub fn open<P: AsRef<Path>>(path: P) -> io::Result<Self> {
         Self::open_file(File::open(path)?)

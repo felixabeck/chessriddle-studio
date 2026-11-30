@@ -217,6 +217,7 @@ async function useRealLookup(candidate: NormalizedGame) {
     getDatabases: async () => ({
       root: { id: { id: "root" }, kind: "databaseRoot" },
       unread: [],
+      folders: [],
       workspaceFilenames: [],
       databases: [
         {

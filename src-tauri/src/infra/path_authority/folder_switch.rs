@@ -684,7 +684,8 @@ pub(crate) fn same_volume_identities(source: (u64, u64), target: (u64, u64)) -> 
     source.0 == target.0
 }
 
-fn is_cross_device_error(error: &Error) -> bool {
+/// A rename refused because source and target are on different devices or volumes.
+pub(crate) fn is_cross_device_error(error: &Error) -> bool {
     let Error::Io(io_err) = error.unlabelled() else {
         return false;
     };
@@ -877,7 +878,8 @@ fn is_db3_leaf(leaf: &OsStr) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("db3"))
 }
 
-fn db3_sidecar_candidates(db_leaf: &OsStr) -> Vec<OsString> {
+/// Every sidecar leaf a `.db3` database may have, in a fixed order.
+pub(crate) fn db3_sidecar_candidates(db_leaf: &OsStr) -> Vec<OsString> {
     let mut candidates = Vec::with_capacity(6);
     for suffix in ["-wal", "-shm", "-journal"] {
         let mut name = db_leaf.to_os_string();
@@ -895,7 +897,13 @@ fn db3_sidecar_candidates(db_leaf: &OsStr) -> Vec<OsString> {
     candidates
 }
 
-fn verify_tree_has_no_links(dir: &fs::File, depth: usize) -> Result<(), Error> {
+/// Checks a tree for links and unreadable entries, as a move would meet them, and reports every
+/// regular file to `on_file` (a database folder counts its databases with it).
+fn verify_tree_has_no_links(
+    dir: &fs::File,
+    depth: usize,
+    on_file: &mut dyn FnMut(&OsStr),
+) -> Result<(), Error> {
     if depth >= MAX_COPY_TREE_DEPTH {
         return Err(Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable));
     }
@@ -917,9 +925,9 @@ fn verify_tree_has_no_links(dir: &fs::File, depth: usize) -> Result<(), Error> {
                 {
                     return Err(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged));
                 }
-                verify_tree_has_no_links(&child_dir, depth + 1)?;
+                verify_tree_has_no_links(&child_dir, depth + 1, on_file)?;
             }
-            DirectoryEntryKind::RegularFile => {}
+            DirectoryEntryKind::RegularFile => on_file(&entry.name),
             DirectoryEntryKind::Other => {
                 return Err(Error::FolderSwitch(FolderSwitchFailure::SymlinkInTree));
             }
@@ -933,12 +941,26 @@ pub(crate) struct MovablePlan {
     pub(crate) items: Vec<JournalItem>,
 }
 
-fn enumerate_db3_movable(source_dir: &fs::File) -> Result<MovablePlan, Error> {
+/// The databases at the top of `source_dir` with their sidecars and, with `include_folders`
+/// (the Databases folder, whose Library shows folders), every folder that is not hidden, moved
+/// whole with what it holds. Hidden folders stay where they are.
+fn enumerate_database_movable(
+    source_dir: &fs::File,
+    include_folders: bool,
+) -> Result<MovablePlan, Error> {
     let entries =
         read_directory_entries_at(source_dir, &CancellationToken::new(), None, &mut |_| true)
             .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable))?;
     let mut db_leaves = Vec::new();
+    let mut folders = Vec::new();
     for entry in entries {
+        if include_folders
+            && entry.kind == DirectoryEntryKind::Directory
+            && !super::database_tree::is_hidden_leaf(&entry.name)
+        {
+            folders.push(entry);
+            continue;
+        }
         if !is_db3_leaf(&entry.name) {
             continue;
         }
@@ -1000,7 +1022,38 @@ fn enumerate_db3_movable(source_dir: &fs::File) -> Result<MovablePlan, Error> {
             }
         }
     }
-    let item_count = u32::try_from(db_leaves.len()).unwrap_or(u32::MAX);
+    let mut item_count = u32::try_from(db_leaves.len()).unwrap_or(u32::MAX);
+    folders.sort_by(|left, right| left.name.cmp(&right.name));
+    for folder in folders {
+        let directory = open_directory_at(source_dir, &folder.name, false).map_err(|error| {
+            if matches!(error.unlabelled(), Error::InvalidInput(_)) {
+                Error::FolderSwitch(FolderSwitchFailure::SymlinkInTree)
+            } else {
+                Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable)
+            }
+        })?;
+        let identity = opened_file_identity(&directory)
+            .map_err(|_| Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable))?;
+        if identity != folder.identity {
+            return Err(Error::FolderSwitch(FolderSwitchFailure::IdentityChanged));
+        }
+        verify_tree_has_no_links(&directory, 1, &mut |name| {
+            if is_db3_leaf(name) {
+                item_count = item_count.saturating_add(1);
+            }
+        })?;
+        items.push(JournalItem {
+            leaf: NativePath::from_path(Path::new(&folder.name)),
+            is_dir: true,
+            is_primary_db: false,
+            source_identity: Identity {
+                a: identity.0,
+                b: identity.1,
+            },
+            target_identity: None,
+            transferred: false,
+        });
+    }
     Ok(MovablePlan { item_count, items })
 }
 
@@ -1419,7 +1472,61 @@ fn rebind_copied_database_sidecars(
         .collect();
 
     for db_leaf_owned in primary_leaves {
-        let db_leaf = db_leaf_owned.as_os_str();
+        for rebound in rebind_database_sidecars_at(source_dir, target_dir, &db_leaf_owned)? {
+            update_rebound_sidecar_identity(authority, journal, target_dir, &rebound)?;
+        }
+    }
+    // Databases inside moved folders: the folder item's identity is what rollback and cleanup
+    // check, so their rebound sidecars need no journal entry of their own.
+    let folders: Vec<OsString> = journal
+        .items
+        .iter()
+        .filter(|item| item.is_dir)
+        .filter_map(|item| item.leaf.to_path().ok().map(|p| p.into_os_string()))
+        .collect();
+    for folder in folders {
+        let source = open_directory_at(source_dir, &folder, false)?;
+        let target = open_directory_at(target_dir, &folder, false)?;
+        rebind_copied_database_folder(&source, &target, 1)?;
+    }
+    Ok(())
+}
+
+fn rebind_copied_database_folder(
+    source_dir: &fs::File,
+    target_dir: &fs::File,
+    depth: usize,
+) -> Result<(), Error> {
+    if depth >= MAX_COPY_TREE_DEPTH {
+        return Err(Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable));
+    }
+    for entry in
+        read_directory_entries_at(source_dir, &CancellationToken::new(), None, &mut |_| true)?
+    {
+        match entry.kind {
+            DirectoryEntryKind::Directory => {
+                let source = open_directory_at(source_dir, &entry.name, false)?;
+                let target = open_directory_at(target_dir, &entry.name, false)?;
+                rebind_copied_database_folder(&source, &target, depth + 1)?;
+            }
+            DirectoryEntryKind::RegularFile if is_db3_leaf(&entry.name) => {
+                rebind_database_sidecars_at(source_dir, target_dir, &entry.name)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Rebinds the copied `.ecsi` indexes and `.integrity` stamp of the copy of `db_leaf` to the
+/// copy, and returns the sidecar leaves it rewrote.
+fn rebind_database_sidecars_at(
+    source_dir: &fs::File,
+    target_dir: &fs::File,
+    db_leaf: &OsStr,
+) -> Result<Vec<OsString>, Error> {
+    let mut rebound = Vec::new();
+    {
         let src_file = open_regular_at(source_dir, db_leaf, RegularFileAccess::ReadOnly)?;
         let src_object = opened_file_identity(&src_file)?;
         let src_meta = src_file.metadata()?;
@@ -1448,21 +1555,20 @@ fn rebind_copied_database_sidecars(
         // Rebind preferred `.db3.ecsi` and legacy `.ecsi` if present and valid for source.
         let preferred = crate::db::preferred_sidecar_leaf(db_leaf);
         if crate::db::rebind_index_source_at(target_dir, &preferred, src_stamp, dst_stamp)? {
-            update_rebound_sidecar_identity(authority, journal, target_dir, &preferred)?;
+            rebound.push(preferred.clone());
         }
         let legacy = crate::db::legacy_sidecar_leaf(db_leaf);
         if legacy != preferred
             && crate::db::rebind_index_source_at(target_dir, &legacy, src_stamp, dst_stamp)?
         {
-            update_rebound_sidecar_identity(authority, journal, target_dir, &legacy)?;
+            rebound.push(legacy);
         }
         // Rebind `.db3.integrity` stamp if present and valid for source.
         if crate::db::rebind_stamp_at(target_dir, db_leaf, src_stamp, dst_stamp)? {
-            let stamp_leaf = crate::db::integrity_stamp_leaf(db_leaf);
-            update_rebound_sidecar_identity(authority, journal, target_dir, &stamp_leaf)?;
+            rebound.push(crate::db::integrity_stamp_leaf(db_leaf));
         }
     }
-    Ok(())
+    Ok(rebound)
 }
 
 pub(crate) enum FolderSwitchGrantLookup {
@@ -2097,9 +2203,8 @@ impl PathAuthority {
         source_identity: (u64, u64),
     ) -> Result<MovablePlan, Error> {
         match kind {
-            FolderSwitchKind::Database | FolderSwitchKind::Puzzle => {
-                enumerate_db3_movable(source_dir)
-            }
+            FolderSwitchKind::Database => enumerate_database_movable(source_dir, true),
+            FolderSwitchKind::Puzzle => enumerate_database_movable(source_dir, false),
             FolderSwitchKind::Engine => {
                 let leaves = self.catalog_install_leaves_for_root(Identity {
                     a: source_identity.0,
@@ -2117,7 +2222,7 @@ impl PathAuthority {
                                         Error::FolderSwitch(FolderSwitchFailure::SourceUnreadable)
                                     }
                                 })?;
-                            verify_tree_has_no_links(&child_dir, 0)?;
+                            verify_tree_has_no_links(&child_dir, 0, &mut |_| {})?;
                             items.push(JournalItem {
                                 leaf: NativePath::from_path(Path::new(&leaf)),
                                 is_dir: true,

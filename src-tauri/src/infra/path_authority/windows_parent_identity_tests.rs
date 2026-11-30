@@ -87,7 +87,7 @@ fn database_file_target_refuses_a_same_inode_parent_replacement_without_open_han
         .get_or_create_database_root(&root_path, "Databases", None)
         .unwrap();
     let handle = authority
-        .create_database_child(&root, OsStr::new("child.db3"))
+        .create_database_child(&root, None, OsStr::new("child.db3"))
         .unwrap();
     let path = root_path.join("child.db3");
     assert!(authority

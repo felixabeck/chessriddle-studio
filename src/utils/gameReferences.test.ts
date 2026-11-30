@@ -79,6 +79,7 @@ function setup() {
     const library: DatabaseList = {
         root,
         unread: [],
+        folders: [],
         workspaceFilenames: [],
         databases: [
             {
@@ -1407,7 +1408,12 @@ test("trashed non-account sources do not produce reference failures", async () =
 
 test("preserves unread, unavailable and omitted source guidance alongside successful candidates", async () => {
     const { library, search } = setup();
-    library.unread.push({ filename: "Unread", error: "Select this source again" });
+    library.unread.push({
+        filename: "Unread",
+        error: "Select this source again",
+        kind: "database",
+        parent: null,
+    });
     library.databases.push({
         type: "error",
         file: database,
@@ -1628,6 +1634,8 @@ test("bounded failure retention never hides an incomplete search", async () => {
     library.unread = Array.from({ length: 101 }, (_, index) => ({
         filename: `Unread ${index}`,
         error: "Unread source",
+        kind: "database" as const,
+        parent: null,
     }));
     const result = await search();
     expect(result.complete).toBe(false);

@@ -388,3 +388,130 @@ test("library-drag: an os drop on a converting database imports nothing and says
     await page.evaluate(() => window.__E2E_TAURI__.release("convert_pgn"));
     await expect(progress).toHaveCount(0);
 });
+
+const databaseHandle = { id: { id: databaseId }, kind: "database" } as const;
+const databaseFolder = (id: string, name: string, parent: string | null) => ({
+    handle: { id: { id }, kind: "databaseFolder" },
+    name,
+    parent: parent ? { id: { id: parent }, kind: "databaseFolder" } : null,
+});
+const onlineGames = databaseFolder("folder-online", "Online games", null);
+const year = databaseFolder("folder-2025", "2025", "folder-online");
+
+/** The Databases tree with `Online games / 2025` beside the database at the top level. */
+function databaseTreeCommands(
+    move: NonNullable<MockScenario["commands"]>[string] = { result: null },
+): NonNullable<MockScenario["commands"]> {
+    return {
+        list_workspace_databases: {
+            result: {
+                entries: [
+                    {
+                        handle: databaseHandle,
+                        filename: "drag.db3",
+                        availability: "available",
+                        parent: null,
+                    },
+                ],
+                folders: [onlineGames, year],
+                unread: [],
+            },
+        },
+        move_database_entry: move,
+    };
+}
+
+async function openOnlineGames(tree: Locator) {
+    const online = tree.getByRole("treeitem", { name: onlineGames.name, exact: true });
+    await online.click();
+    const nested = tree.getByRole("treeitem", { name: year.name, exact: true });
+    await expect(nested).toBeVisible();
+    return { online, nested };
+}
+
+test("library-drag: a database dragged onto a database folder moves into it", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    const { tree, databaseRow } = await openLibrary(page, mockScenario, {
+        commands: databaseTreeCommands(),
+    });
+    const { nested } = await openOnlineGames(tree);
+    await assertNoHorizontalOverflow();
+    await expect(tree.locator('[data-section="databases"]')).toHaveScreenshot(
+        "database-folders.png",
+    );
+    await dragTo(page, databaseRow.getByText(databaseTitle, { exact: true }), nested, treePreview);
+    await expect(nested).toHaveAttribute("data-drop-highlight", "");
+    await page.mouse.up();
+    await expect(nested).not.toHaveAttribute("data-drop-highlight");
+    await expect
+        .poll(() => invocations(page, "move_database_entry"))
+        .toEqual([{ entry: databaseHandle, destination: year.handle }]);
+});
+
+test("library-drag: a database folder dragged onto the Databases heading moves to the top", async ({
+    page,
+    mockScenario,
+}) => {
+    const { tree } = await openLibrary(page, mockScenario, { commands: databaseTreeCommands() });
+    const { online, nested } = await openOnlineGames(tree);
+    const heading = tree.locator("[data-database-root-drop]");
+    // A folder is no destination for itself, nor for the folder it already sits in.
+    await dragTo(page, nested.getByText(year.name, { exact: true }), online, treePreview);
+    await expect(online).not.toHaveAttribute("data-drop-highlight");
+    const box = (await heading.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+    await expect(heading).toHaveAttribute("data-drop-highlight", "");
+    await page.mouse.up();
+    await expect
+        .poll(() => invocations(page, "move_database_entry"))
+        .toEqual([{ entry: year.handle, destination: null }]);
+});
+
+test("library-drag: a refused database move says why", async ({ page, mockScenario }) => {
+    const { tree, databaseRow } = await openLibrary(page, mockScenario, {
+        commands: databaseTreeCommands({
+            error: {
+                tag: "backend-error",
+                category: "conflict",
+                message: "database folder move is in progress",
+                databaseBusy: true,
+            },
+        }),
+    });
+    const online = tree.getByRole("treeitem", { name: onlineGames.name, exact: true });
+    await dragTo(page, databaseRow.getByText(databaseTitle, { exact: true }), online, treePreview);
+    await page.mouse.up();
+    await expect(page.getByText("Could not move", { exact: true })).toBeVisible();
+    await expect(
+        page.getByText("A database in it is in use. Try again when the work on it has finished.", {
+            exact: true,
+        }),
+    ).toBeVisible();
+    await expect(databaseRow).toBeVisible();
+});
+
+test("library-drag: databases and PGN files stay in their own trees", async ({
+    page,
+    mockScenario,
+}) => {
+    const { tree, databaseRow, folderRow, fileName } = await openLibrary(page, mockScenario, {
+        commands: databaseTreeCommands(),
+    });
+    const online = tree.getByRole("treeitem", { name: onlineGames.name, exact: true });
+    await dragTo(
+        page,
+        databaseRow.getByText(databaseTitle, { exact: true }),
+        folderRow,
+        treePreview,
+    );
+    await expect(folderRow).not.toHaveAttribute("data-drop-highlight");
+    await page.mouse.up();
+    await dragTo(page, fileName, online, treePreview);
+    await expect(online).not.toHaveAttribute("data-drop-highlight");
+    await page.mouse.up();
+    expect(await invocations(page, "move_database_entry")).toEqual([]);
+    expect(await invocations(page, "move_workspace_entry")).toEqual([]);
+});

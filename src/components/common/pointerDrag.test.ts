@@ -230,3 +230,16 @@ test("a press inside a button starts nothing", () => {
     pointer(icon, "pointerdown", 10, 10);
     expect(start).not.toHaveBeenCalled();
 });
+
+test("a button that is the row's drag surface starts the drag, a control inside it does not", () => {
+    const card = document.createElement("button");
+    card.dataset.dragSurface = "";
+    const name = document.createElement("span");
+    const control = document.createElement("button");
+    card.append(name);
+    row.append(card, control);
+    pointer(control, "pointerdown", 10, 10);
+    expect(start).not.toHaveBeenCalled();
+    pointer(name, "pointerdown", 10, 10);
+    expect(start).toHaveBeenCalledOnce();
+});

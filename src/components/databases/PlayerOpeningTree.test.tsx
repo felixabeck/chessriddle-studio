@@ -127,6 +127,8 @@ vi.mock("@/hooks/useDatabaseList", () => ({
         })),
         ...mocks.listedToo,
       ],
+      folders: [],
+      unread: [],
     },
   }),
 }));

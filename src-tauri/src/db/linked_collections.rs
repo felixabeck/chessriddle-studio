@@ -321,9 +321,7 @@ impl Registry {
         let mut matched = None;
         let mut source_identity = None;
         for creation in &self.creations {
-            let intended_locator = vec![OsString::from(crate::file_workspace::pgn_name(
-                &creation.name,
-            )?)];
+            let intended_locator = creation.intended_locator()?;
             let at_locator = creation.workspace == *workspace && intended_locator == locator;
             if !at_locator
                 && !matches!(
@@ -472,7 +470,31 @@ struct CreationIntent {
     account: AccountIdentity,
     name: String,
     identity: Option<(u64, u64)>,
+    /// The folder below the workspace the file is created in, by name (`Online games`), so a
+    /// retry finds it again or recreates it. Absent for intents written before folders, whose
+    /// file is at the top of the workspace.
+    #[serde(default)]
+    folder: Option<String>,
 }
+
+impl CreationIntent {
+    /// The file's locator relative to the workspace: the folder, if any, then the file.
+    fn intended_locator(&self) -> Result<Vec<OsString>, Error> {
+        Ok(self
+            .folder
+            .iter()
+            .map(OsString::from)
+            .chain(std::iter::once(OsString::from(
+                crate::file_workspace::pgn_name(&self.name)?,
+            )))
+            .collect())
+    }
+}
+
+/// The PGN folder new account collections are created in: the same name as the Databases folder
+/// account databases go into on Windows.
+const ACCOUNT_COLLECTION_FOLDER: &str =
+    crate::infra::path_authority::DefaultDatabaseFolder::OnlineGames.name();
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1142,7 +1164,7 @@ impl CollectionService {
         expected: Option<(u64, u64)>,
         cancellation: &CancellationToken,
     ) -> Result<Option<FileWorkspaceHandle>, Error> {
-        let file = self.recover_created_source(authority, workspace, name, expected)?;
+        let file = self.recover_created_source(authority, workspace, None, name, expected)?;
         let Some(file) = file else {
             return Ok(None);
         };
@@ -1184,10 +1206,13 @@ impl CollectionService {
             .ok_or(Error::StaleGame)? = creation.clone();
         self.save(&mut guard, registry)
     }
+    /// The file a creation published before an interruption, looked up only where the intent
+    /// put it: a missing folder or file is a creation still to do.
     fn recover_created_source(
         &self,
         authority: &SharedPathAuthority,
         workspace: &FileWorkspaceHandle,
+        folder: Option<&str>,
         name: &str,
         expected: Option<(u64, u64)>,
     ) -> Result<Option<FileWorkspaceHandle>, Error> {
@@ -1197,7 +1222,28 @@ impl CollectionService {
         let filename = crate::file_workspace::pgn_name(name)?;
         let target =
             authority.with_mut(|authority| authority.workspace_mutation_target(workspace))??;
-        let identity = match entry_identity_at(target.directory()?, OsStr::new(&filename), false) {
+        let locator: Vec<OsString> = folder
+            .iter()
+            .map(OsString::from)
+            .chain(std::iter::once(OsString::from(&filename)))
+            .collect();
+        let folder = match folder {
+            None => None,
+            Some(folder) => match crate::infra::fs::open_directory_at(
+                target.directory()?,
+                OsStr::new(folder),
+                false,
+            ) {
+                Ok(directory) => Some(directory),
+                Err(error) if error.is_missing_entry() => return Ok(None),
+                Err(error) => return Err(error),
+            },
+        };
+        let (directory, parent_identity) = match &folder {
+            Some(directory) => (directory, authority::opened_file_identity(directory)?),
+            None => (target.directory()?, target.identity),
+        };
+        let identity = match entry_identity_at(directory, OsStr::new(&filename), false) {
             Ok(identity) => identity,
             Err(error) if error.is_missing_entry() => return Ok(None),
             Err(error) => return Err(error),
@@ -1210,9 +1256,9 @@ impl CollectionService {
         let file = authority.with_mut(|authority| {
             authority.register_workspace_child_observed_with_parent(
                 workspace,
-                &[filename.into()],
+                &locator,
                 name,
-                authority::IdentityBinding::from_pairs(identity, target.identity),
+                authority::IdentityBinding::from_pairs(identity, parent_identity),
                 false,
                 PathOperation::WritePgn,
             )
@@ -2112,8 +2158,9 @@ impl CollectionService {
             // its intended Game purpose before inspecting the actual sidecar independently.
             if registry.creations.iter().any(|creation| {
                 creation.workspace == *workspace
-                    && crate::file_workspace::pgn_name(&creation.name)
-                        .is_ok_and(|name| locator == [OsString::from(name)])
+                    && creation
+                        .intended_locator()
+                        .is_ok_and(|intended| intended == locator)
             }) {
                 registry.creation_for_source(
                     authority,
@@ -2813,6 +2860,7 @@ pub(crate) async fn prepare_account_collection(
                                 name: account_file_name(&display_account, &account.provider, 1, id),
                                 account: account.clone(),
                                 identity: None,
+                                folder: Some(ACCOUNT_COLLECTION_FOLDER.into()),
                             }
                         });
                     if !registry
@@ -2828,6 +2876,7 @@ pub(crate) async fn prepare_account_collection(
                     let recovered = service.recover_created_source(
                         &authority,
                         &creation.workspace,
+                        creation.folder.as_deref(),
                         &creation.name,
                         creation.identity,
                     )?;
@@ -2840,14 +2889,23 @@ pub(crate) async fn prepare_account_collection(
                         let mut attempt = 0;
                         loop {
                             let workspace = creation.workspace.clone();
+                            // Found again, or made again after the user removed it.
+                            let parent = match creation.folder.as_deref() {
+                                Some(folder) => {
+                                    crate::file_workspace::ensure_workspace_folder_blocking(
+                                        &workspace, folder, &authority, &mutation, token,
+                                    )?
+                                }
+                                None => workspace.clone(),
+                            };
                             let name = creation.name.clone();
                             let mut owner = |identity| {
                                 creation.identity = Some(identity);
                                 service.update_creation(&creation, token)
                             };
                             match crate::file_workspace::create_owned_workspace_file_blocking(
-                                workspace.clone(),
                                 workspace,
+                                parent,
                                 name,
                                 crate::file_workspace::WorkspaceMetadata {
                                     file_type: WorkspaceFileType::Game,
