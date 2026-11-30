@@ -203,7 +203,10 @@ where
     BLOCKING_GATEWAY
         .spawn(move || Ok(read_picked_document(&authority, &path, &cancellation)))
         .await
-        .map_err(|_| CoachError::DocumentUnreadable)?
+        .map_err(|error| {
+            log::error!("document read task failed: {error}");
+            CoachError::DocumentUnreadable
+        })?
 }
 
 /// Reads the chosen file only through a single-use grant and the bounded no-follow read.

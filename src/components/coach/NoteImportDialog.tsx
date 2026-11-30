@@ -379,8 +379,12 @@ function CheckAndCompareStep({
     return (
       <Stack gap="sm" data-testid="note-import-check-failed">
         <Text size="sm" c="danger" role="alert">
-          {t("Coach.Import.CheckFailed")}{" "}
-          {run.checkError && formatNotebookErrorMessage(t, run.checkError)}
+          {t("Coach.Import.CheckFailed")}
+          {/* The notebook's own reason, except `invalidInput`: its text points at fields this
+              screen does not have, and the failed check above already says what happened. */}
+          {run.checkError && run.checkError !== "invalidInput"
+            ? ` ${formatNotebookErrorMessage(t, run.checkError)}`
+            : null}
         </Text>
         <Group gap="xs" justify="flex-end" wrap="wrap">
           <Button variant="default" onClick={onCancel} data-testid="note-import-cancel">

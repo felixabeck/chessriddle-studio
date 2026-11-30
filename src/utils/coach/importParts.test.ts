@@ -65,3 +65,9 @@ describe("splitIntoParts", () => {
         expect(parts[1].heading).toBe("Ü".repeat(MAX_IMPORT_PART_HEADING_CHARS));
     });
 });
+
+test("a long line that starts with white space sends no blank part", () => {
+    const parts = splitIntoParts(`${" ".repeat(MAX_IMPORT_PART_BYTES)}x`);
+    expect(parts.map((part) => part.text)).toEqual(["x"]);
+    expect(parts.every((part) => part.text.trim() !== "")).toBe(true);
+});

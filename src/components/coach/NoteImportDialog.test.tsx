@@ -664,8 +664,10 @@ describe("reading the parts (I3) and the review (I5)", () => {
     await answer(0, reply([note("A"), note("B")]));
     expect(query("note-import-review")).toBeNull();
     const failed = query("note-import-check-failed");
-    expect(failed?.textContent).toContain("Coach.Notebook.Error.InvalidInput");
+    expect(failed?.textContent).toContain("Coach.Import.CheckFailed");
+    // Neither the storage text nor the field-pointing invalid-input text.
     expect(failed?.textContent).not.toContain("Coach.Notebook.Error.Storage");
+    expect(failed?.textContent).not.toContain("Coach.Notebook.Error.InvalidInput");
   });
 
   test("keep after closing on a part that failed on its own does not call the model again", async () => {

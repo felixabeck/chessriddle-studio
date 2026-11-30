@@ -67,7 +67,8 @@ function cutLine(line: string, maxBytes: number): string[] {
     while (utf8ByteLength(rest) > maxBytes) {
         const at = cutPoint(rest, maxBytes);
         const piece = rest.slice(0, at).trimEnd();
-        pieces.push(piece === "" ? rest.slice(0, at) : piece);
+        // A piece of white space only is dropped: the native side refuses a blank part.
+        if (piece !== "") pieces.push(piece);
         rest = rest.slice(at).trimStart();
     }
     if (rest.trim() !== "") pieces.push(rest);
