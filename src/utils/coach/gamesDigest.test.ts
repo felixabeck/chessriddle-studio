@@ -8,6 +8,7 @@ import {
     type DigestGameItem,
     formatDigestGameLine,
     formatDigestWindow,
+    GAME_ID_LENGTH,
     GAME_LINE_MARKER,
     latestRatings,
     loadGamesDigest,
@@ -21,6 +22,7 @@ import {
 } from "./gamesDigest";
 import { computeCoachInsights } from "./insights";
 import type { ReviewedGameSummaryDocument } from "./reviewDocuments";
+import reviewCacheSource from "../../../src-tauri/src/coach/review_cache.rs?raw";
 
 const mocks = vi.hoisted(() => ({
     reviewCacheQueryReviewedWindow: vi.fn(),
@@ -633,5 +635,15 @@ describe("the games packet of a pattern review (step 4, K5)", () => {
             new ReviewCacheCommandError("storage"),
         );
         expect(await loadGamesPacket(filters, now)).toBeNull();
+    });
+});
+
+describe("game identifiers", () => {
+    test("name a game with as many characters as read_game accepts", () => {
+        // `read_game` refuses an identifier of any other length, so the two constants move together.
+        expect(reviewCacheSource).toContain(
+            `pub(crate) const GAME_ID_LENGTH: usize = ${GAME_ID_LENGTH};`,
+        );
+        expect(shortGameId("0123456789abcdef0123")).toHaveLength(GAME_ID_LENGTH);
     });
 });

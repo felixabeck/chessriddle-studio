@@ -137,7 +137,7 @@ pub(crate) const MAX_GAME_RATING: u32 = 4_000;
 pub(crate) const MAX_GAME_SHEET_BYTES: usize = 12 * 1024;
 /// Maximum byte size of a sheet's line for `find_games` (L1).
 pub(crate) const MAX_SHEET_LINE_BYTES: usize = 512;
-/// Maximum byte size of a sheet's text with both players' names (L1, the activity line).
+/// Maximum byte size of the sheet's `Players` field, both players' names for the activity line (L1).
 pub(crate) const MAX_SHEET_PLAYERS_BYTES: usize = 200;
 /// Maximum characters of the opponent's name handed over with a sheet (the summary's own bound).
 pub(crate) const MAX_SHEET_OPPONENT_CHARS: usize = 512;
@@ -495,12 +495,14 @@ pub(crate) struct GameSheetRead {
 }
 
 /// Which games the Coach's tools see (step 4b L5): a sheet row holding a sheet, of a summary that
-/// is reviewed, of the current rules version (`?1`) and not left out by a complete listing.
+/// is reviewed, of the current rules version (`?1`) and not left out by a complete listing. The
+/// sheet version is deliberately not filtered: a sheet of an older format stays readable until the
+/// next pass writes it again.
 const VISIBLE_SHEETS_SQL: &str = "FROM GameSummaries g \
      JOIN GameSheets s ON s.SourceId = g.SourceId AND s.ContentId = g.ContentId \
      WHERE g.State = 'reviewed' AND g.RulesVersion = ?1 AND g.UnseenPasses = 0 \
        AND s.Sheet IS NOT NULL";
-/// Newest by date, then by source, as the reviewed window orders.
+/// Newest by date, then by source: the order of the reviewed window and of the Coach's tools.
 const NEWEST_FIRST_SQL: &str = "ORDER BY (g.DateKey IS NULL) ASC, g.DateKey DESC, \
      (g.GameTime IS NULL) ASC, g.GameTime DESC, g.SourceId ASC, g.ContentId ASC";
 
@@ -652,6 +654,7 @@ impl ReviewCache {
     ) -> Result<ReconcileSourceResult, ReviewCacheError> {
         validate_source_id(&source_id)?;
         validate_rules_version(rules_version)?;
+        // A sheet version follows the same contract as a rules version: a positive number.
         validate_rules_version(sheet_version)?;
         if seen.len() > MAX_RECONCILE_SEEN {
             return Err(ReviewCacheError::TooLarge);
@@ -695,7 +698,7 @@ impl ReviewCache {
                         Some(version) => Some(StoredSheet {
                             version,
                             attempts: row.get(9)?,
-                            present: row.get(10)?,
+                            has_sheet: row.get(10)?,
                         }),
                     };
                     Ok((
@@ -1146,19 +1149,19 @@ impl ReviewCache {
                 } => (Some(start_date_key.as_str()), Some(end_date_key.as_str())),
             };
 
-            let mut stmt = open.connection.prepare(
-                "SELECT SourceId, ContentId, RowNumberHint, Document, \
-                        UserRating, OpponentRating, Platform \
-                 FROM GameSummaries \
-                 WHERE State = 'reviewed' \
-                   AND RulesVersion = ?1 \
-                   AND UnseenPasses = 0 \
-                   AND (?2 = 0 OR TimeClass IN (?3, ?4, ?5, ?6)) \
-                   AND (?7 IS NULL OR UserSide = ?7) \
-                   AND (?8 IS NULL OR (DateKey IS NOT NULL AND DateKey >= ?8 AND DateKey <= ?9)) \
-                 ORDER BY (DateKey IS NULL) ASC, DateKey DESC, (GameTime IS NULL) ASC, GameTime DESC, SourceId ASC, ContentId ASC \
+            let mut stmt = open.connection.prepare(&format!(
+                "SELECT g.SourceId, g.ContentId, g.RowNumberHint, g.Document, \
+                        g.UserRating, g.OpponentRating, g.Platform \
+                 FROM GameSummaries g \
+                 WHERE g.State = 'reviewed' \
+                   AND g.RulesVersion = ?1 \
+                   AND g.UnseenPasses = 0 \
+                   AND (?2 = 0 OR g.TimeClass IN (?3, ?4, ?5, ?6)) \
+                   AND (?7 IS NULL OR g.UserSide = ?7) \
+                   AND (?8 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey >= ?8 AND g.DateKey <= ?9)) \
+                 {NEWEST_FIRST_SQL} \
                  LIMIT ?10",
-            )?;
+            ))?;
             let mapped = stmt.query_map(
                 params![
                     query.rules_version,
@@ -1435,7 +1438,7 @@ struct ExistingSummary {
 struct StoredSheet {
     version: u32,
     attempts: u32,
-    present: bool,
+    has_sheet: bool,
 }
 
 /// Whether a reviewed game of the current rules version needs its sheet (re)built (step 4b L2):
@@ -1444,7 +1447,7 @@ fn sheet_is_pending(sheet: Option<StoredSheet>, sheet_version: u32) -> bool {
     match sheet {
         None => true,
         Some(sheet) if sheet.version != sheet_version => true,
-        Some(sheet) => !sheet.present && sheet.attempts < MAX_SHEET_ATTEMPTS,
+        Some(sheet) => !sheet.has_sheet && sheet.attempts < MAX_SHEET_ATTEMPTS,
     }
 }
 

@@ -694,7 +694,15 @@ mod tests {
         // A sheet of another sheet version is still shown (it is rebuilt on the next pass).
         let mut older_sheet = game('5', "20261116", "OlderSheet");
         older_sheet.sheet_version = 7;
-        for g in [&visible, &other_rules, &unseen, &failed_sheet, &older_sheet] {
+        let not_reviewed = game('6', "20261115", "NotReviewed");
+        for g in [
+            &visible,
+            &other_rules,
+            &unseen,
+            &failed_sheet,
+            &older_sheet,
+            &not_reviewed,
+        ] {
             put(&cache, g).await;
         }
         // '3' was left out by a complete listing; '4' holds only the mark.
@@ -703,16 +711,22 @@ mod tests {
                 "src".into(),
                 RULES,
                 1,
-                [&visible, &other_rules, &failed_sheet, &older_sheet]
-                    .iter()
-                    .map(|g| crate::coach::review_cache::SeenGameInput {
-                        content_id: g.content.clone(),
-                        row_number: 1,
-                        user_rating: None,
-                        opponent_rating: None,
-                        platform: ReviewPlatform::Other,
-                    })
-                    .collect(),
+                [
+                    &visible,
+                    &other_rules,
+                    &failed_sheet,
+                    &older_sheet,
+                    &not_reviewed,
+                ]
+                .iter()
+                .map(|g| crate::coach::review_cache::SeenGameInput {
+                    content_id: g.content.clone(),
+                    row_number: 1,
+                    user_rating: None,
+                    opponent_rating: None,
+                    platform: ReviewPlatform::Other,
+                })
+                .collect(),
                 true,
             )
             .await
@@ -736,13 +750,21 @@ mod tests {
         };
         marked.sheet = Some(GameSheetWrite::Failed { sheet_version: 1 });
         cache.put_game_summary(marked).await.unwrap();
+        // '6' keeps a sheet row although its summary is no longer reviewed: the state alone hides it.
+        rusqlite::Connection::open(dir.path().join("coach").join("reviews.db3"))
+            .unwrap()
+            .execute(
+                "UPDATE GameSummaries SET State = 'failed' WHERE ContentId = ?1",
+                [&not_reviewed.content],
+            )
+            .unwrap();
 
         let tools = tools_for(&cache, &nb);
         let (res, _) = call(&tools, FIND_GAMES, json!({})).await;
         assert_eq!(listed(&res.unwrap()), vec![id('1'), id('5')]);
         let (res, _) = call(&tools, READ_GAME, json!({ "id": id('5') })).await;
         assert!(res.unwrap().contains("SHEET-5"));
-        for ch in ['2', '3', '4'] {
+        for ch in ['2', '3', '4', '6'] {
             let (res, activities) = call(&tools, READ_GAME, json!({ "id": id(ch) })).await;
             let res = res.unwrap();
             assert!(

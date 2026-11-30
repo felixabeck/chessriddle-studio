@@ -2,7 +2,8 @@
 //!
 //! Builds the native briefing from [`NotebookStore`], attaches the bounded fenced open-page
 //! context (C3b), exposes the notebook reading and writing tools (`search_notebook`,
-//! `read_notebook`, `training_log`, `reviews`, `write_note`, `change_note`, `archive_note`)
+//! `read_notebook`, `training_log`, `reviews`, `write_note`, `change_note`, `archive_note`),
+//! the game tools over the review cache (`find_games`, `read_game`)
 //! and `propose_plan`,
 //! runs the shared bounded model loop and turn driver under a window-owned read reservation,
 //! waits for any in-flight store operation after the driver returns, and emits

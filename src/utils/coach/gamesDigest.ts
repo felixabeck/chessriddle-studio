@@ -234,7 +234,7 @@ export function formatDigestGameLine(
     return `- ${date} | ${side} vs ${opponent} | ${result} | ${classPart} | acc ${accuracy} | ${mistakes} mistake(s)${repertoirePart}`;
 }
 
-/** How many characters of a game's content identifier name it to the Coach (step 4b L4). */
+/** How many characters of a game's content identifier name it to the Coach (step 4b L4); mirrors `review_cache.rs`. */
 export const GAME_ID_LENGTH = 12;
 /** The list marker every game line starts with. */
 export const GAME_LINE_MARKER = "- ";
