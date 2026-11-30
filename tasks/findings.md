@@ -31191,13 +31191,16 @@ Not a product defect, withdrawn in the same run (db-puzzle-flow, 2026-11-30). Th
 
 ### rust-windows-test red on master: four new database-folder tests fail on Windows
 
-* **ID:** f-20261130-08 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261130-08 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 46471558060
 * **Defect:** the database folders push (68d1baec5, bundle ceiling 706d243cc) adds tests that pass on Linux and macOS but fail in `rust-windows-test`: `db::database_folders::tests::moving_a_database_keeps_its_handle_and_valid_sidecars` (src/db/database_folders.rs:745), `an_occupied_destination_slot_refuses_the_move_and_moves_nothing` (:788), `renaming_and_moving_a_folder_rebases_nested_databases` (:802) and `infra::path_authority::database_tree::tests::nested_folders_list_with_parents_and_keep_their_handles` (src/infra/path_authority/database_tree.rs:765). Every other job of the run is green. Whether the product code or only the tests mishandle Windows paths is not established.
 * **Failure scenario:** Test run 46471558060 on 706d243cc fails `rust-windows-test`; every later push to master meets the same red (8af8de56c, the database search push, inherited it) until the folder move/rename path or its tests work on Windows.
 * **Spotted outside diff:** build run db-search-tournament (feedback row 23), 2026-11-30, while pushing; that change does not touch the database folder or path-authority code.
 * **Proof:** the four tests pass in `rust-windows-test` on the next master Test run.
+
+Duplicate of f-20261130-09, filed for the same CI run 46471558060 by the database folders session, which claimed the repair and pushed 974acbc97. The red also fails `infra::path_authority::folder_switch_tests::a_copied_nested_database_keeps_its_index_and_stamp_valid`, which f-20261130-09 names. The database search push (8af8de56c) inherited the red: `node scripts/check-remote-ci.mjs --owner 706d243cc..218666bc0` attributes nothing to that range.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"4c0ddbbbd0f8238765b632f36e93edc92866e9192019c39ae02162f006e04696","header_sha256":"678243c3640b8103d3c4b021dc6f946a07daf77b4d0e5cc91b2bc07b7dc1ee66","header_status":"handled","input_sha256":"497b539e1ca3c82df37c8bb2ef7b7a57940c314703009c8ecc90b2a380cfdff0","kind":"mutation-receipt","operation":"5624c20e26052dd061233a70429e1908bc87d663331bdcb69562cfe260168337","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-08"],"target":"f-20261130-08","v":1} -->
 
 ---
 
