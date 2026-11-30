@@ -31120,3 +31120,17 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 * **Failure scenario:** `pnpm verify:app` on a release build of origin/master b9c2ee62a (the installed release b9c2ee62a-20261130T031806, run from a b9c2ee62a worktree) ends "1 check(s) failed" with this GO14 line; the same failure repeats twice on the coach-4-debrief build on top of it (195 ok, 1 FAIL each time). verify:app is the only check that drives the real window, so every later run carries this red.
 * **Spotted outside diff:** build run coach-4-debrief (Coach platform step 4), 2026-11-30, in the final verify:app; the step touches no Files, tab or PGN-editor code and `scripts/verify-app.mjs` is unchanged against b9c2ee62a.
 * **Proof:** `pnpm verify:app` passes GO14 on a release build of master, and the repair says whether the product or the harness was at fault.
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### macOS CI: `one_chosen_picture_is_read_through_the_grant_and_never_reaches_the_pdf_helper` hits its 10 s timeout under the full suite
+
+* **ID:** f-20261130-03 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 46361693846
+* **Defect:** `coach::scoresheet_photo::tests::pick_path` wraps `pick_picture_with` in `tokio::time::timeout(10 s)` and panics "a picked picture never blocks: Elapsed(())". In the full `--bins` suite on the macOS runner (4,352 tests in parallel) the pick took longer than 10 s once, so the timeout measures the runner's load (the blocking slot the read waits for), not whether the pick blocks.
+* **Failure scenario:** `rust-macos-test` of Test run 46361693846 on 4a092e852 failed with exactly this test (4,352 passed, 1 failed); the identical code tree passed `rust-macos-test` in runs 46361586840 (ce66b01f7) and 46361635210 (09cb6f8a7). The test came in with e1d1132eb (Coach platform step P1).
+* **Spotted outside diff:** build run coach-4-debrief, 2026-11-30, in the post-push CI wait; step 4 does not touch `scoresheet_photo.rs`.
+* **Proof:** the test proves "never blocks" without a wall-clock bound that a loaded runner can exceed (for example a bound on the pick's own steps, or a timeout only around the part that could block forever), and `rust-macos-test` stays green on reruns.
