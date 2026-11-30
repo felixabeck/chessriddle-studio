@@ -102,8 +102,9 @@ takes a heavy-gate slot when run locally: with `CI` empty, its entrypoint re-run
 `agent-gate` with `CHESSFABLE_E2E_GATE_SLOT` set, so the marked inner run starts the container in
 place, and signals pass through unchanged so the container cleanup finishes. Without `agent-gate`
 on PATH (a contributor machine) it runs in place and says so; exit 125 propagates. CI takes no
-slot (`d-20261125-13`). It runs with a 5 GiB limit (`E2E_CONTAINER_MEMORY_BYTES`), sized 2026-11-22 at 1.2x the measured anon +
-kernel peak (f-20261122-01, d-20261122-05). The placement and reserve constants are
+slot (`d-20261125-13`). It runs with a 7 GiB limit (`E2E_CONTAINER_MEMORY_BYTES`), sized 2026-11-30 at the smallest whole GiB
+at or above 1.2x the largest shard's anon + kernel peak measured at an uncommitted 12 GiB limit
+(f-20261130-04, d-20261130-56, superseding d-20261122-05's 5 GiB). The placement and reserve constants are
 `d-20260930-03`, `d-20261124-02` (per-Rust-command placement, superseding `d-20261002-01`'s
 placement clause for `gates:push` and `checks:pre-review`), and `d-20261002-03` (reserve). This
 Rust admission replaces only the concurrent Rust and Rust-related frontend-share clauses of

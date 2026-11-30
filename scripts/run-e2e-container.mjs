@@ -38,14 +38,17 @@ export const DOCKER_REMOVE_TIMEOUT_MS = 10_000;
 // after cancellation.
 export const DOCKER_INFO_TIMEOUT_MS = 10_000;
 
-// The former 4 GiB limit (sized from a 2.3 GiB peak on 2026-09-30, quantity unrecorded)
-// OOM-killed Chromium renderers (`f-20261122-01`). Three full 490-case runs at `workers: 6` on
-// 2026-11-22 measured max cgroup `anon + kernel` (not `memory.peak`, which includes page cache,
-// d-20261002-03) of 4317294592, 4300824576 and 4240818176 bytes (~4.02, 4.01, 3.95 GiB);
-// 1.2 x 4317294592 = 5180753510 bytes (~4.83 GiB), rounded up to 5 GiB so the container keeps
-// headroom above the measured anon + kernel peak while fitting comfortably inside a 7 GiB usable
-// fallback scope.
-export const E2E_CONTAINER_MEMORY = "5g";
+// Sized as the smallest whole GiB at or above 1.2 x the largest sampled cgroup `anon + kernel`
+// (not `memory.peak`, which includes page cache, d-20261002-03), measured at an uncommitted 12 GiB
+// limit. The former 5 GiB (2026-11-22, f-20261122-01) had become smaller than the uncapped demand:
+// on 2026-11-30 shard 1 of 3 peaked at 5551239168, 5452566528 and 5588676608 bytes, shard 2 at
+// 5771276288, 5791182848 and 5849341952 bytes (~5.45 GiB), and CI shard 2 was killed with exit 137
+// twice (f-20261130-04). 1.2 x 5849341952 = 7019210342 bytes (~6.54 GiB), rounded up to 7 GiB;
+// shards 1 and 2 then passed at 7 GiB with peaks of 4693417984 and 5778735104 bytes, no OOM kill.
+// The former 5 GiB ceiling kept frontend coverage runnable beside an e2e reservation in the
+// push-gate budget; e2e left the push gates on 2026-11-23 (49ceaa981), which removed that
+// reservation, and a local run now takes a whole heavy-gate slot.
+export const E2E_CONTAINER_MEMORY = "7g";
 
 // A local run loads every core (six Playwright workers plus headless Chromium), so it queues for
 // one machine-wide heavy-gate slot like the Rust gate commands instead of oversubscribing the host
@@ -58,7 +61,7 @@ export const E2E_GATE_SLOT_MARKER = "CHESSFABLE_E2E_GATE_SLOT";
 export function takesGateSlot(env = process.env) {
   return !env.CI && !env[E2E_GATE_SLOT_MARKER];
 }
-export const E2E_CONTAINER_MEMORY_BYTES = 5 * 1024 ** 3;
+export const E2E_CONTAINER_MEMORY_BYTES = 7 * 1024 ** 3;
 
 /**
  * The arguments handed to `playwright test` for this script's own argv tail.
