@@ -1674,8 +1674,12 @@ pub(super) mod tests {
         path: &Path,
     ) -> Result<ScoresheetPhoto, CoachError> {
         let path = path.to_path_buf();
+        // A hang guard for a pick that never returns (a FIFO, a held permit), not a speed check:
+        // the read decodes a 3,000 px fixture in a test build while the whole suite runs in
+        // parallel, and on the macOS runner that took over 10 s (Test run 46361693846, both
+        // attempts; f-20261130-03). 60 s is the bound the Coach turn tests already wait.
         tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+            std::time::Duration::from_secs(60),
             pick_picture_with(state, move || -> Option<Result<PathBuf, ()>> {
                 Some(Ok(path))
             }),
