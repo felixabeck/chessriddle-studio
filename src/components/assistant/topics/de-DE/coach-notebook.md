@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: dein Notizbuch
 summary: Eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen mit Fehlerzählung direkt in Studio führen, mit täglichen Sicherungen und Markdown-Export.
-source: cb73c4e8e23dc32b
+source: 59d4e40c3080e7c3
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), um eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen an einem Ort zu sammeln. Das Notizbuch startet leer, bleibt auf diesem Computer und funktioniert ohne KI-Verbindung.
@@ -26,6 +26,14 @@ Mit einer KI-Verbindung kann eine Lektion ihre Stellung aus einem Bild übernehm
 - Klicke auf den Knopf mit dem Namen deiner Verbindung, um die Stellung zu lesen. Bevor das erste Bild an eine Verbindung geht, fragt Studio einmal nach ({{label:Coach.Notebook.Picture.Notice.Title}}).
 - Die Stellung erscheint in {{label:Coach.Notebook.Dialog.PositionLabel}}, und {{label:Common.Undo}} holt zurück, was vorher im Feld stand. Korrigiere eine falsch gelesene Figur in diesem Feld; {{label:Coach.Notebook.Dialog.SideToMove}}, das jede Lektion hat, legt fest, wer am Zug ist.
 - Studio speichert das Bild nie: Es ist weg, wenn du es entfernst, eine andere Art wählst oder den Dialog schließt.
+
+Mit einer KI-Verbindung holst du Notizen, die du anderswo führst, etwa ein Trainingsdokument, ins Notizbuch:
+- Öffne das Menü {{label:Coach.Notebook.Menu.Label}} und wähle {{label:Coach.Notebook.Menu.Import}}. Wähle ein Word-Dokument (.docx), eine Textdatei (.txt) oder eine Markdown-Datei (.md), oder füge Text ein. PDF-Dateien lassen sich nicht importieren; ein Bild in einem Dokument wird zum Wort `[picture]`, das Bild selbst wird nicht gesendet.
+- Der Dialog zeigt die Größe des Textes und in wie vielen Teilen er gelesen wird. Nichts wird gesendet, bevor du auf den Knopf klickst, der deine Verbindung nennt; dann geht der Text Teil für Teil an diesen Anbieter. Der persönliche Coach muss für diese Verbindung eingeschaltet sein.
+- Das Modell ordnet deine Notizen in deinen eigenen Worten in Prinzipien, Lektionen und Notizen und schlägt einen Trainingsplan vor, wenn die Notizen beschreiben, wie du trainierst. Eigene Ratschläge fügt es nicht hinzu. Eine importierte Lektion beginnt ohne Stellung.
+- Danach markiert Studio Vorschläge, die schon in deinem Notizbuch stehen, und die späteren Kopien eines Vorschlags, der im Text doppelt vorkommt; diese sind zu Beginn ausgeschaltet, die erste Kopie bleibt eingeschaltet, sofern sie nicht schon im Notizbuch steht. Das Modell markiert außerdem Vorschläge, die dasselbe sagen oder einander widersprechen, mit seiner Begründung. Klicke auf {{label:Coach.Import.SkipCompare}}, um ohne die Markierungen des Modells zum Durchsehen zu gelangen.
+- Schalte beim Durchsehen jeden Vorschlag ein oder aus, und klicke auf {{label:Coach.Import.Review.Edit}}, um Titel, Notizen, Gruppe oder Art zu ändern. Prüfe einen vorgeschlagenen Plan mit {{label:PersonalCoach.Proposal.Review}}, und sieh unter {{label:Coach.Import.Review.NotImported}}, was weggelassen wurde.
+- {{label:Coach.Import.Save.Button}} speichert alle eingeschalteten Vorschläge auf einmal als deine eigenen Einträge, mit einer Quelle, die den Import, die Datei (oder eingefügten Text) und das Datum nennt. Vorher wird nichts gespeichert, und beim Schließen fragt Studio einmal nach.
 
 Schreibe eine Partienotiz vom Analysebrett aus, ohne die Partie zu verändern:
 - Öffne {{label:Board.Action.More}} und wähle {{label:Board.Action.GameNote}}, um die Notiz für die geöffnete Partie zu schreiben oder zu bearbeiten.

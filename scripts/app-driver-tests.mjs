@@ -38,6 +38,7 @@ import {
   evaluateCoachNotebookGameNotesView,
   evaluateCoachNotebookPersistedView,
   evaluateCoachPersonalIntroState,
+  evaluateNoteImportWithoutConnection,
   evaluateCoachReviewPollState,
   evaluateCoachTrainingPlanView,
   evaluateCoachTrainingSuggestionEditor,
@@ -2082,5 +2083,34 @@ test("coach-notebook helpers validate empty Coach's notes tab and personal intro
   assert.throws(
     () => evaluateCoachPersonalIntroState({ ...validIntro, headerHasAskCoachButton: true }),
     /Ask the Coach/u,
+  );
+
+  const validImport = {
+    dialogVisible: true,
+    gateText: "Import notes\nConnect an AI provider in Settings to import notes.\nOpen settings",
+    hasOpenSettingsButton: true,
+    hasReadButton: false,
+    hasSourceStep: false,
+  };
+  assert.doesNotThrow(() => evaluateNoteImportWithoutConnection(validImport));
+  assert.throws(
+    () => evaluateNoteImportWithoutConnection({ ...validImport, dialogVisible: false }),
+    /did not open/u,
+  );
+  assert.throws(
+    () => evaluateNoteImportWithoutConnection({ ...validImport, gateText: "Import notes" }),
+    /showed/u,
+  );
+  assert.throws(
+    () => evaluateNoteImportWithoutConnection({ ...validImport, hasOpenSettingsButton: false }),
+    /Open settings/u,
+  );
+  assert.throws(
+    () => evaluateNoteImportWithoutConnection({ ...validImport, hasReadButton: true }),
+    /read button/u,
+  );
+  assert.throws(
+    () => evaluateNoteImportWithoutConnection({ ...validImport, hasSourceStep: true }),
+    /source/u,
   );
 });

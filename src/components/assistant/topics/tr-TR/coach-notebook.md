@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: cb73c4e8e23dc32b
+source: 59d4e40c3080e7c3
 ---
 
 Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
@@ -26,6 +26,14 @@ Bir yapay zekâ bağlantısıyla bir ders konumunu bir resimden alabilir; örne�
 - Konumu okumak için bağlantınızın adını taşıyan düğmeye tıklayın. İlk resim bir bağlantıya gitmeden önce Studio bir kez sorar ({{label:Coach.Notebook.Picture.Notice.Title}}).
 - Konum {{label:Coach.Notebook.Dialog.PositionLabel}} alanında görünür ve {{label:Common.Undo}} alanın önceki içeriğini geri getirir. Yanlış okunan bir taşı bu alanda düzeltin; her derste bulunan {{label:Coach.Notebook.Dialog.SideToMove}}, hamle sırasının kimde olduğunu belirler.
 - Studio resmi hiçbir zaman kaydetmez: resmi kaldırdığınızda, başka bir tür seçtiğinizde veya iletişim kutusunu kapattığınızda resim gider.
+
+Bir yapay zekâ bağlantısıyla, başka bir yerde tuttuğunuz notları, örneğin bir antrenman belgesini, deftere aktarabilirsiniz:
+- {{label:Coach.Notebook.Menu.Label}} menüsünü açın ve {{label:Coach.Notebook.Menu.Import}} seçeneğini seçin. Bir Word belgesi (.docx), bir metin dosyası (.txt) ya da bir Markdown dosyası (.md) seçin veya metin yapıştırın. PDF dosyaları içe aktarılamaz; belgedeki bir resim `[picture]` sözcüğüne dönüşür, resmin kendisi gönderilmez.
+- İletişim kutusu metnin boyutunu ve kaç bölümde okunacağını gösterir. Bağlantınızın adını taşıyan düğmeye tıklamadan hiçbir şey gönderilmez; tıkladığınızda metin bölüm bölüm o sağlayıcıya gider. Kişisel Coach bu bağlantı için açık olmalıdır.
+- Model notlarınızı kendi sözlerinizle ilkelere, derslere ve notlara ayırır, notlar nasıl antrenman yaptığınızı anlatıyorsa bir antrenman planı önerir. Kendi tavsiyesini eklemez. İçe aktarılan bir ders konumsuz başlar.
+- Ardından Studio, defterinizde zaten bulunan önerileri ve metinde iki kez geçen bir önerinin sonraki kopyalarını işaretler; bunlar kapalı başlar, ilk kopya, defterinizde zaten yoksa açık kalır. Model ayrıca aynı şeyi söyleyen ya da birbiriyle çelişen önerileri gerekçesiyle işaretler. İncelemeyi modelin işaretleri olmadan açmak için {{label:Coach.Import.SkipCompare}} düğmesine tıklayın.
+- İncelemede her öneriyi açın ya da kapatın, başlığını, notlarını, grubunu veya türünü değiştirmek için {{label:Coach.Import.Review.Edit}} düğmesine tıklayın. Önerilen bir planı {{label:PersonalCoach.Proposal.Review}} ile inceleyin, dışarıda kalanları {{label:Coach.Import.Review.NotImported}} altında görün.
+- {{label:Coach.Import.Save.Button}}, açık olan tüm önerileri tek seferde kendi girdileriniz olarak, içe aktarmayı, dosyayı (ya da yapıştırılan metni) ve tarihi belirten bir kaynakla kaydeder. Öncesinde hiçbir şey kaydedilmez, incelemeyi kapatırken Studio bir kez sorar.
 
 Oyunu değiştirmeden analiz tahtasından oyun notu yazın:
 - Açık oyunun notunu yazmak veya düzenlemek için {{label:Board.Action.More}} menüsünü açın ve {{label:Board.Action.GameNote}} seçeneğini seçin.

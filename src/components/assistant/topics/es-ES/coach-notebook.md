@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Entrenador: tu cuaderno
 summary: Guarda tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida con recuento de errores en Studio, con copias de seguridad diarias y exportación a Markdown.
-source: cb73c4e8e23dc32b
+source: 59d4e40c3080e7c3
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) y cambia a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir en un solo lugar tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida. El cuaderno empieza vacío, permanece en este ordenador y funciona sin conexión de IA.
@@ -26,6 +26,14 @@ Con una conexión de IA, una lección puede tomar su posición de una imagen, co
 - Haz clic en el botón que nombra tu conexión para leer la posición. Antes de que la primera imagen vaya a una conexión, Studio pregunta una vez ({{label:Coach.Notebook.Picture.Notice.Title}}).
 - La posición aparece en {{label:Coach.Notebook.Dialog.PositionLabel}}, y {{label:Common.Undo}} devuelve lo que había antes en el campo. Corrige en ese campo una pieza mal leída; {{label:Coach.Notebook.Dialog.SideToMove}}, que tiene cada lección, fija a quién le toca mover.
 - Studio nunca guarda la imagen: desaparece cuando la quitas, eliges otro tipo o cierras el diálogo.
+
+Con una conexión de IA puedes traer al cuaderno las notas que guardas en otro sitio, como un documento de entrenamiento:
+- Abre el menú {{label:Coach.Notebook.Menu.Label}} y elige {{label:Coach.Notebook.Menu.Import}}. Elige un documento de Word (.docx), un archivo de texto (.txt) o un archivo Markdown (.md), o pega texto. Los archivos PDF no se pueden importar; una imagen de un documento se convierte en la palabra `[picture]` y la imagen en sí no se envía.
+- El diálogo muestra el tamaño del texto y en cuántas partes se lee. No se envía nada antes de que hagas clic en el botón que nombra tu conexión; entonces el texto va a ese proveedor parte por parte. El Coach personal debe estar activado para esa conexión.
+- El modelo ordena tus notas en principios, lecciones y notas con tus propias palabras, y propone un plan de entrenamiento cuando las notas describen cómo entrenas. No añade consejos propios. Una lección importada empieza sin posición.
+- Después, Studio marca las propuestas que ya están en tu cuaderno y las copias posteriores de una propuesta que aparece dos veces en el texto; estas empiezan desactivadas y la primera copia sigue activada, salvo que ya esté en tu cuaderno. El modelo también marca las propuestas que dicen lo mismo o se contradicen, con su motivo. Haz clic en {{label:Coach.Import.SkipCompare}} para abrir la revisión sin las marcas del modelo.
+- En la revisión, activa o desactiva cada propuesta y haz clic en {{label:Coach.Import.Review.Edit}} para cambiar su título, notas, grupo o tipo. Revisa un plan propuesto con {{label:PersonalCoach.Proposal.Review}} y consulta en {{label:Coach.Import.Review.NotImported}} lo que se dejó fuera.
+- {{label:Coach.Import.Save.Button}} guarda de una vez todas las propuestas activadas como entradas tuyas, con una fuente que nombra la importación, el archivo (o el texto pegado) y la fecha. Antes no se guarda nada, y al cerrar la revisión Studio pregunta una vez.
 
 Escribe una nota de partida desde un tablero de análisis sin modificar la partida:
 - Abre {{label:Board.Action.More}} y elige {{label:Board.Action.GameNote}} para escribir o editar la nota de la partida abierta.

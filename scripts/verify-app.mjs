@@ -9731,6 +9731,29 @@ export function evaluateCoachPersonalIntroState({
   }
 }
 
+/**
+ * CN19: the Notebook menu's "Import notes…" opens the import dialog, and without an AI connection
+ * it shows the connection gate's text with "Open settings" and nothing to read or send.
+ */
+export function evaluateNoteImportWithoutConnection({
+  dialogVisible,
+  gateText,
+  hasOpenSettingsButton,
+  hasReadButton,
+  hasSourceStep,
+}) {
+  if (!dialogVisible) throw new Error("Import notes dialog did not open from the Notebook menu");
+  if (!gateText.includes("Connect an AI provider in Settings to import notes.")) {
+    throw new Error(`Import notes dialog without a connection showed ${JSON.stringify(gateText)}`);
+  }
+  if (!hasOpenSettingsButton) {
+    throw new Error('Import notes dialog without a connection is missing "Open settings"');
+  }
+  if (hasReadButton || hasSourceStep) {
+    throw new Error("Import notes dialog offered a source or a read button without a connection");
+  }
+}
+
 async function selectMantineOption(session, inputTarget, optionLabel, label) {
   const inputExpr =
     typeof inputTarget === "string"
@@ -10552,6 +10575,56 @@ async function verifyCoachNotebook() {
         `);
         evaluateCoachPersonalIntroState(introObservation);
         await writeCoachFlowScreenshot("coach-intro-card", "coach intro card");
+      },
+    );
+
+    await assertion(
+      "CN19 without an AI connection, Notebook -> Import notes… opens the import dialog with the connection gate and nothing to send",
+      async () => {
+        if (!restarted) throw new Error("CN4 restart did not succeed");
+        await openCoachNotebookSection(session);
+        const trigger = await reachableStableCoordinates(
+          session,
+          "Notebook actions menu",
+          "document.querySelector('[data-testid=\"notebook-menu-trigger\"]')",
+        );
+        await clickAt(session, trigger.x, trigger.y);
+        const importItem = await reachableStableCoordinates(
+          session,
+          "Import notes menu item",
+          "document.querySelector('[data-testid=\"notebook-menu-import\"]')",
+        );
+        await clickAt(session, importItem.x, importItem.y);
+        await waitFor("import notes dialog", () =>
+          session.execute(
+            "return !!document.querySelector('[data-testid=\"note-import-dialog\"]')",
+          ),
+        );
+        await waitForDialogShown(session, "import notes dialog");
+        const importObservation = await session.execute(`
+          const dialog = document.querySelector('[data-testid="note-import-dialog"]')
+            ?.closest('.mantine-Modal-content') ?? document.querySelector('[data-testid="note-import-dialog"]');
+          return {
+            dialogVisible: !!dialog,
+            gateText: dialog?.innerText ?? "",
+            hasOpenSettingsButton: [...(dialog?.querySelectorAll('button') ?? [])].some(
+              btn => btn.textContent.trim() === 'Open settings',
+            ),
+            hasReadButton: !!document.querySelector('[data-testid="note-import-read"]'),
+            hasSourceStep: !!document.querySelector('[data-testid="note-import-source"]'),
+          };
+        `);
+        evaluateNoteImportWithoutConnection(importObservation);
+        await writeCoachFlowScreenshot("note-import-no-connection", "import notes dialog");
+        const close = await reachableStableCoordinates(
+          session,
+          "Import notes dialog close button",
+          "document.querySelector('.mantine-Modal-close')",
+        );
+        await clickAt(session, close.x, close.y);
+        await waitFor("import notes dialog closed", () =>
+          session.execute("return !document.querySelector('[data-testid=\"note-import-dialog\"]')"),
+        );
       },
     );
 

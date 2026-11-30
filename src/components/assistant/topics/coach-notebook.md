@@ -26,6 +26,14 @@ With an AI connection, a lesson can take its position from a picture, such as a 
 - The position appears in {{label:Coach.Notebook.Dialog.PositionLabel}}, and {{label:Common.Undo}} brings back what the field held before. Correct a misread piece in that field; {{label:Coach.Notebook.Dialog.SideToMove}}, which every lesson has, sets whose move it is.
 - Studio never saves the picture: it is gone when you remove it, choose another kind, or close the dialog.
 
+With an AI connection, you can bring notes you keep elsewhere, such as a training document, into the notebook:
+- Open the {{label:Coach.Notebook.Menu.Label}} menu and choose {{label:Coach.Notebook.Menu.Import}}. Choose a Word document (.docx), a text file (.txt), or a Markdown file (.md), or paste text. PDF files cannot be imported; a picture in a document becomes the word `[picture]`, and the picture itself is not sent.
+- The dialog shows the size of the text and in how many parts it is read. Nothing is sent before you click the button that names your connection; then the text goes to that provider part by part. The personal Coach must be on for that connection.
+- The model sorts your notes into principles, lessons, and notes in your own words, and proposes a training plan when the notes describe how you train. It adds no advice of its own. An imported lesson starts without a position.
+- Studio then marks proposals that are already in your notebook and the later copies of a proposal that appears twice in the text; these start switched off, and the first copy stays on unless it is already in your notebook. The model also marks proposals that say the same or contradict each other, with its reason. Click {{label:Coach.Import.SkipCompare}} to open the review without the model's marks.
+- In the review, switch each proposal on or off, and click {{label:Coach.Import.Review.Edit}} to change its title, notes, group, or kind. Review a proposed plan with {{label:PersonalCoach.Proposal.Review}}, and see under {{label:Coach.Import.Review.NotImported}} what was left out.
+- {{label:Coach.Import.Save.Button}} saves every switched-on proposal at once as your own entry, with a source that names the import, the file (or pasted text), and the date. Nothing is saved before that, and closing the review asks once.
+
 Write a game note from an analysis board without changing the game:
 - Open {{label:Board.Action.More}} and choose {{label:Board.Action.GameNote}} to write or edit the note for the open game.
 - Click {{label:Board.Analysis.Report.Note}} on a key moment in the {{label:Board.Analysis.Report}} panel to add a prefilled takeaway for that move.

@@ -2,10 +2,10 @@
 id: coach
 title: Entrenador: tus partidas y conclusiones
 summary: Analiza automáticamente tus partidas en segundo plano con tu motor local, consulta métricas entre partidas y abre análisis guardados sin volver a analizar.
-source: 522c0a1eafea76a2
+source: 637aef431a347792
 ---
 
-Abre [[page:coach]] ({{label:SideBar.Coach}}) desde el enlace fijado en la cabecera o desde el menú de la aplicación para revisar tus propias partidas y seguir patrones entre ellas. La revisión se hace localmente con tu propio motor de ajedrez, y tus partidas y revisiones se quedan en este ordenador. Desde la página del Coach, algo va a un proveedor de IA solo cuando lo usas con una conexión de IA: las preguntas a tu Coach personal y una imagen de tablero de la que lees la posición de una lección en el cuaderno.
+Abre [[page:coach]] ({{label:SideBar.Coach}}) desde el enlace fijado en la cabecera o desde el menú de la aplicación para revisar tus propias partidas y seguir patrones entre ellas. La revisión se hace localmente con tu propio motor de ajedrez, y tus partidas y revisiones se quedan en este ordenador. Desde la página del Coach, algo va a un proveedor de IA solo cuando lo usas con una conexión de IA: las preguntas a tu Coach personal y una imagen de tablero de la que lees la posición de una lección en el cuaderno. Las notas que importas al cuaderno también se envían, parte por parte, cuando empiezas la lectura.
 
 En {{label:Coach.YourGames.Title}}, Studio combina tus cuentas conectadas de Lichess, Chess.com o alias de [[page:accounts]] con los nombres de jugador que añadas mediante {{label:Coach.YourGames.AddName}}. Las colecciones y bases de datos de cuentas conectadas se incluyen automáticamente; cualquier otra colección o base de datos de tu biblioteca puede activarse o desactivarse como fuente. Una partida cuenta como tuya cuando exactamente uno de los jugadores coincide con alguno de tus nombres; si hay partidas sin coincidencia, verás un aviso para añadir otro nombre.
 

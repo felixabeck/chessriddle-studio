@@ -2,10 +2,10 @@
 id: coach
 title: Antrenör: kendi oyunlarınız ve içgörüler
 summary: Kendi oyunlarınızı yerel motorunuzla arka planda otomatik olarak analiz edin, oyunlar arası eğilimleri izleyin ve kayıtlı analizleri yeniden hesaplamadan açın.
-source: 522c0a1eafea76a2
+source: 637aef431a347792
 ---
 
-Kendi oyunlarınızı incelemek ve aralarındaki örüntüleri izlemek için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını başlıktaki sabitlenmiş bağlantıdan veya uygulama menüsünden açın. İnceleme kendi satranç motorunuzla yerel olarak çalışır; oyunlarınız ve incelemeleriniz bu bilgisayarda kalır. Coach sayfasından bir yapay zekâ sağlayıcısına yalnızca bir yapay zekâ bağlantısıyla kullandığınız şeyler gider: kişisel Coach'unuza sorduğunuz sorular ve not defterinde bir dersin konumunu okuduğunuz tahta resmi.
+Kendi oyunlarınızı incelemek ve aralarındaki örüntüleri izlemek için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını başlıktaki sabitlenmiş bağlantıdan veya uygulama menüsünden açın. İnceleme kendi satranç motorunuzla yerel olarak çalışır; oyunlarınız ve incelemeleriniz bu bilgisayarda kalır. Coach sayfasından bir yapay zekâ sağlayıcısına yalnızca bir yapay zekâ bağlantısıyla kullandığınız şeyler gider: kişisel Coach'unuza sorduğunuz sorular ve not defterinde bir dersin konumunu okuduğunuz tahta resmi. Deftere aktardığınız notlar da okumayı başlattığınızda bölüm bölüm gönderilir.
 
 {{label:Coach.YourGames.Title}} altında Studio, [[page:accounts]] sayfasındaki bağlı Lichess, Chess.com veya takma ad hesaplarınızı {{label:Coach.YourGames.AddName}} ile eklediğiniz oyuncu adlarıyla birleştirir. Hesap koleksiyonları ve hesap veritabanları otomatik olarak dahil edilir; kitaplığınızdaki diğer tüm koleksiyon veya veritabanları kaynak olarak açılıp kapatılabilir. İki oyuncudan yalnızca biri adlarınızdan biriyle eşleştiğinde oyun size ait sayılır; eşleşmeyen oyunlar varsa yeni bir ad eklemeniz önerilir.
 

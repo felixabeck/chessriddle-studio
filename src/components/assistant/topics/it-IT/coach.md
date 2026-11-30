@@ -2,10 +2,10 @@
 id: coach
 title: Coach: le tue partite e statistiche
 summary: Analizza automaticamente le tue partite in background con il tuo motore locale, consulta le statistiche aggregate e apri le analisi salvate senza ricalcolarle.
-source: 522c0a1eafea76a2
+source: 637aef431a347792
 ---
 
-Apri [[page:coach]] ({{label:SideBar.Coach}}) dal link fissato nell’intestazione o dal menu dell’applicazione per analizzare le tue partite e seguire gli schemi che si ripetono. L’analisi gira in locale con il tuo motore scacchistico, e le tue partite e analisi restano su questo computer. Dalla pagina del Coach qualcosa va a un fornitore di IA solo quando lo usi con una connessione IA: le domande al tuo Coach personale e un’immagine della scacchiera da cui leggi la posizione di una lezione nel quaderno.
+Apri [[page:coach]] ({{label:SideBar.Coach}}) dal link fissato nell’intestazione o dal menu dell’applicazione per analizzare le tue partite e seguire gli schemi che si ripetono. L’analisi gira in locale con il tuo motore scacchistico, e le tue partite e analisi restano su questo computer. Dalla pagina del Coach qualcosa va a un fornitore di IA solo quando lo usi con una connessione IA: le domande al tuo Coach personale e un’immagine della scacchiera da cui leggi la posizione di una lezione nel quaderno. Anche gli appunti che importi nel taccuino vengono inviati, parte per parte, quando avvii la lettura.
 
 In {{label:Coach.YourGames.Title}}, Studio unisce gli account Lichess, Chess.com o alias collegati in [[page:accounts]] con i nomi giocatore aggiunti tramite {{label:Coach.YourGames.AddName}}. Le raccolte e i database collegati agli account vengono inclusi automaticamente; qualsiasi altra raccolta o database nella libreria può essere attivato o disattivato come fonte. Una partita viene considerata tua quando esattamente uno dei due giocatori corrisponde a uno dei tuoi nomi, e in presenza di partite non abbinate viene proposto di aggiungere un altro nome.
 

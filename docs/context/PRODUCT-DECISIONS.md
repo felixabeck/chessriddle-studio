@@ -1102,6 +1102,23 @@ finding ids and date.
 - **Ruled out:** Virtual folders kept only in Studio; a one-time automatic move of existing downloads at first start (it could not tell an account database from a user file of the same name, would change sync locators and, on Linux and macOS, move linked collection files); deleting a folder with databases in it; folder paths in drop-downs outside the Library.
 - **Felix's reason (verbatim):** feedback sheet row 13 (29.11.2026, Wunsch, a user's words): "Ich hätte gerne eine Ordnerstruktur für die Bibliothek, um zB alle Onlinepartien-Datenbanken zu gruppieren und die Übersichtlichkeit zu verbessern." Felix, 2026-11-30: "What do you think about this? Is it worth building?"; on the plan: "For the plan, go with your recommendations above for the two questions and see if anti-gravity agrees with them."; after the agy-reviewed plan: "I agree with your decisions. Do you want to build it here in this terminal or with a handover prompt in a new terminal? You should build this inline and then at the end use grog lenses for the review."
 - **Agent decisions inside that frame (not Felix's wording):** the recommendations Felix accepted (real folders, downloads filing themselves, no automatic move) and `d-20261130-82` to `d-20261130-92` in `tasks/decisions.md`; plan `tasks/plans/2026-11-30-database-folders.md`.
+
+## 2026-11-30 — Coach platform step 5a — importing notes into the notebook
+
+- **Question:** May a player bring the notes they keep elsewhere, such as a Word document with training principles, into the notebook, with the connected AI model sorting them into entries?
+- **Choice:**
+  - "Import notes…" in the Notebook's menu reads a Word document, a text file, a Markdown file or pasted text. The model reads it part by part and proposes principles, lessons, notes and a training plan in the player's own words.
+  - Before anything is saved, a review shows every proposal sorted by kind, marks what is already in the notebook, what appears twice, and what the model calls the same or contradictory, and lists what was left out. The player switches proposals on or off, edits them, and saves.
+  - Nothing is sent before the button that names the provider; the personal coach's notice names imports.
+- **Ruled out (for now):** PDF files, pictures in a document (step 5c), game notes from a document (step 5b makes game notes from games), lessons with positions from prose, importing a training log.
+- **Felix's reason (MANDATE of the plan, 2026-11-28, verbatim):**
+  1. "many players have some kind of notes … should be able to import … or a training philosophy".
+  2. "What I imagine is to no longer keep everything into this Word document … keep a record like this inside Studio."
+  3. On his own document: "it's completely fine for me if you take my notes and import them, because I will import them anyway later … feel free to import them at the end."
+  4. "I just want to offer the platform to do this", not "preset how you should train".
+  5. Process: "decide everything that comes up on your own".
+- **Recorded as his decisions (the plan's MANDATE lines marked "as recorded", not his words):** question 7 of 11, the import shows a review, sorted by kind, with duplicates, contradictions and exclusions, before anything is saved, answered "As you recommend."; question 1 of 11, structured entries (principle, lesson, game takeaway, plan item, session note, free note) rather than free pages, answered "As you recommend."
+- **Agent decisions inside that frame (not Felix's wording):** D1–D8 of the plan as `d-20261130-98`; the bundle growth as `d-20261130-81`, `d-20261130-94` and `d-20261130-97`; the wording of the model's instructions, the notice sentence and the review's texts; the acceptance key `personal-coach-notice-accepted-v5`; plan `tasks/plans/2026-11-28-coach-5a-import-notes.md`.
 - **Date:** 2026-11-30.
 
 ## 2026-11-30 — Tournaments tab: open and edit games, one word for tournaments

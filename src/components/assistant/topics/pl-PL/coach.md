@@ -2,10 +2,10 @@
 id: coach
 title: Trener: Twoje partie i wnioski
 summary: Automatycznie analizuj własne partie w tle za pomocą lokalnego silnika, śledź przekrojowe wnioski i otwieraj zapisane analizy bez ponownego liczenia.
-source: 522c0a1eafea76a2
+source: 637aef431a347792
 ---
 
-Otwórz [[page:coach]] ({{label:SideBar.Coach}}) z przypiętego łącza w nagłówku lub z menu aplikacji, aby przeglądać własne partie i śledzić powtarzające się wzorce. Przegląd działa lokalnie z Twoim własnym silnikiem szachowym, a Twoje partie i przeglądy zostają na tym komputerze. Ze strony Coacha coś trafia do dostawcy AI tylko wtedy, gdy używasz tego z połączeniem AI: pytania do Twojego osobistego Coacha oraz obraz szachownicy, z którego odczytujesz pozycję lekcji w notatniku.
+Otwórz [[page:coach]] ({{label:SideBar.Coach}}) z przypiętego łącza w nagłówku lub z menu aplikacji, aby przeglądać własne partie i śledzić powtarzające się wzorce. Przegląd działa lokalnie z Twoim własnym silnikiem szachowym, a Twoje partie i przeglądy zostają na tym komputerze. Ze strony Coacha coś trafia do dostawcy AI tylko wtedy, gdy używasz tego z połączeniem AI: pytania do Twojego osobistego Coacha oraz obraz szachownicy, z którego odczytujesz pozycję lekcji w notatniku. Notatki importowane do notatnika też są wysyłane, część po części, gdy rozpoczniesz czytanie.
 
 W sekcji {{label:Coach.YourGames.Title}} Studio łączy Twoje połączone konta Lichess, Chess.com lub aliasy ze strony [[page:accounts]] z nazwami gracza dodanymi przyciskiem {{label:Coach.YourGames.AddName}}. Kolekcje i bazy danych konta są uwzględniane automatycznie; każdą inną kolekcję lub bazę z biblioteki można włączyć lub wyłączyć jako źródło partii. Partia liczy się jako Twoja, gdy dokładnie jeden z graczy pasuje do jednej z Twoich nazw, a partie bez dopasowania wyświetlają podpowiedź zachęcającą do dodania nazwy.
 

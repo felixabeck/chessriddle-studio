@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教練：你的筆記本
 summary: 在 Studio 中整理你自己的西洋棋原則、局面課程、學習筆記與附帶失誤統計的對局筆記，提供每日自動備份與 Markdown 匯出。
-source: cb73c4e8e23dc32b
+source: 59d4e40c3080e7c3
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
@@ -26,6 +26,14 @@ source: cb73c4e8e23dc32b
 - 按一下帶有你連線名稱的按鈕讀出局面。第一張圖片傳給某個連線之前，Studio 會詢問一次（{{label:Coach.Notebook.Picture.Notice.Title}}）。
 - 局面會出現在 {{label:Coach.Notebook.Dialog.PositionLabel}} 中，{{label:Common.Undo}} 可以還原該欄位之前的內容。讀錯的棋子請在該欄位中更正；每個課程都有的 {{label:Coach.Notebook.Dialog.SideToMove}} 用來設定輪到哪一方走棋。
 - Studio 從不儲存圖片：移除圖片、選擇其他類型或關閉對話框後，圖片就會消失。
+
+有了 AI 連線，你可以把在別處記下的筆記（例如訓練文件）匯入筆記本：
+- 開啟 {{label:Coach.Notebook.Menu.Label}} 選單並選擇 {{label:Coach.Notebook.Menu.Import}}。選擇 Word 文件（.docx）、文字檔（.txt）或 Markdown 檔（.md），或貼上文字。PDF 檔無法匯入；文件中的圖片會變成文字 `[picture]`，圖片本身不會傳送。
+- 對話框會顯示文字大小以及分成幾部分讀取。在你點擊寫有連線名稱的按鈕之前，什麼都不會傳送；點擊後，文字會分部分傳送給該服務商。必須為該連線開啟個人 Coach。
+- 模型會用你自己的原話把筆記整理成原則、課程和筆記；如果筆記描述了你的訓練方式，它還會提出訓練計畫。它不會加入自己的建議。匯入的課程起初沒有局面。
+- 接著，Studio 會標記筆記本中已有的建議，以及在文字中出現兩次的建議的後續副本；這些建議一開始是關閉的，第一份若尚未在筆記本中則保持開啟。模型也會標記內容相同或互相矛盾的建議，並附上理由。點擊 {{label:Coach.Import.SkipCompare}} 可在沒有模型標記的情況下開啟檢視。
+- 在檢視中，逐一開啟或關閉建議，點擊 {{label:Coach.Import.Review.Edit}} 可修改標題、筆記、分組或類型。用 {{label:PersonalCoach.Proposal.Review}} 檢視建議的計畫，並在 {{label:Coach.Import.Review.NotImported}} 中查看被略去的內容。
+- {{label:Coach.Import.Save.Button}} 會一次把所有開啟的建議儲存為你自己的條目，來源中註明匯入、檔案（或貼上的文字）和日期。在此之前不會儲存任何內容，關閉檢視時會詢問一次。
 
 無需更動對局，即可從分析棋盤撰寫對局筆記：
 - 開啟 {{label:Board.Action.More}} 並選擇 {{label:Board.Action.GameNote}}，為目前開啟的對局撰寫或編輯筆記。

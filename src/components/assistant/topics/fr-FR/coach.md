@@ -2,10 +2,10 @@
 id: coach
 title: Coach : vos parties et tendances
 summary: Analysez automatiquement vos propres parties en arrière-plan avec votre moteur local, suivez vos tendances transversales et affichez les bilans enregistrés sans relancer d'analyse.
-source: 522c0a1eafea76a2
+source: 637aef431a347792
 ---
 
-Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) depuis le lien épinglé dans l’en-tête ou depuis le menu de l’application pour analyser vos propres parties et suivre des tendances sur l’ensemble. L’analyse s’exécute localement avec votre propre moteur d’échecs, et vos parties et analyses restent sur cet ordinateur. Depuis la page Coach, quelque chose part vers un fournisseur d’IA uniquement quand vous l’utilisez avec une connexion d’IA : les questions à votre Coach personnel, et une image d’échiquier dont vous lisez la position d’une leçon dans le carnet.
+Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) depuis le lien épinglé dans l’en-tête ou depuis le menu de l’application pour analyser vos propres parties et suivre des tendances sur l’ensemble. L’analyse s’exécute localement avec votre propre moteur d’échecs, et vos parties et analyses restent sur cet ordinateur. Depuis la page Coach, quelque chose part vers un fournisseur d’IA uniquement quand vous l’utilisez avec une connexion d’IA : les questions à votre Coach personnel, et une image d’échiquier dont vous lisez la position d’une leçon dans le carnet. Les notes que vous importez dans le carnet sont aussi envoyées, partie par partie, dès que vous lancez la lecture.
 
 Sous {{label:Coach.YourGames.Title}}, Studio associe vos comptes Lichess, Chess.com ou alias connectés dans [[page:accounts]] aux noms de joueur ajoutés via {{label:Coach.YourGames.AddName}}. Les collections et bases de données de compte sont incluses automatiquement ; toute autre collection ou base de données de votre bibliothèque peut être activée ou désactivée comme source. Une partie est reconnue comme la vôtre lorsqu'un seul des deux joueurs correspond à l'un de vos noms, et les parties non reconnues affichent une invite pour ajouter un nom.
 
