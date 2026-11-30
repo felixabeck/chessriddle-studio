@@ -1,8 +1,8 @@
 import { test, expect, databaseLayoutCommands, gameOpeningFixture } from "./fixtures";
 
 // A player's tournaments from that player's side (feedback sheet row 21): the database player
-// card's Tournaments tab with one row expanded, and the Events tab's "You" and "Perf" columns for
-// the user's own database.
+// card's Tournaments tab with one row expanded, and the database's own Tournaments tab with its
+// "You" and "Perf" columns for the user's own database.
 
 const tournaments = [
     {
@@ -102,7 +102,7 @@ test("the player card's Tournaments tab lists the player's tournaments and expan
     await expect(card).toHaveScreenshot("player-card-tournaments-expanded.png");
 });
 
-test("the Events tab adds the user's own points and performance", async ({
+test("the database's Tournaments tab adds the user's own points and performance", async ({
     page,
     mockScenario,
 }) => {
@@ -119,9 +119,9 @@ test("the Events tab adds the user's own points and performance", async ({
     }, "opening.db3");
     await mockScenario({ commands });
     await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
-    await page.getByRole("tab", { name: "Events", exact: true }).click();
-    const events = page.getByRole("tabpanel", { name: "Events", exact: true });
-    const table = events.locator('[data-database-pane="table"]');
+    await page.getByRole("tab", { name: "Tournaments", exact: true }).click();
+    const tournaments = page.getByRole("tabpanel", { name: "Tournaments", exact: true });
+    const table = tournaments.locator('[data-database-pane="table"]');
     await expect(table.getByRole("columnheader", { name: "You", exact: true })).toBeVisible();
     await expect(table.locator("tbody tr").first()).toContainText("5/7");
     // The added columns sit at the table's right end; the half-width pane scrolls to them.

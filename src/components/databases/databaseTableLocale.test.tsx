@@ -169,7 +169,7 @@ test("GameTable renders German column headers without an English fallback", asyn
     "Datum",
     "Ergebnis",
     "Halbzüge",
-    "Ereignis",
+    "Turnier",
     "Runde",
     "Ort",
   ]);

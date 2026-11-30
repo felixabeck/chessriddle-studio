@@ -223,7 +223,7 @@ test("Autosave on a database game shows Saving then Saved in the board bar witho
     await expect(topBar.locator('[class*="_material_"]')).toHaveCSS("display", "none");
 
     await page.getByRole("tab", { name: "Info", exact: true }).click();
-    const eventField = page.getByLabel("Event", { exact: true });
+    const eventField = page.getByLabel("Tournament", { exact: true });
     await eventField.fill("Club Championship");
     await expect(status).toHaveText("Saving…");
     await expect(status.locator(".mantine-Loader-root")).toBeVisible();

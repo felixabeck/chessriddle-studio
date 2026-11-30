@@ -217,6 +217,30 @@
 }
 
 @container (max-width: 35.999rem) {
+  /* A narrow card gives the tournament its own line under each game, so neither the header nor
+     a long tournament name squeezes the date, opponent and result columns. */
+  .games thead tr,
+  .games tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 0.8fr);
+  }
+
+  .games th:nth-child(n),
+  .games td {
+    min-width: 0;
+    width: auto;
+  }
+
+  .games th:nth-child(4) {
+    display: none;
+  }
+
+  .games td:nth-child(4) {
+    grid-column: 1 / -1;
+    padding-top: 0;
+    color: var(--mantine-color-dimmed);
+  }
+
   .movesTable thead tr,
   .movesTable tbody tr {
     display: grid;

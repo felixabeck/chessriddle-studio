@@ -61,7 +61,7 @@ test("the tournament filter offers each edition by year and marks the collapsed 
     const moreOptions = games.getByRole("button", { name: "More options", exact: true });
     await moreOptions.click();
 
-    const field = games.getByRole("textbox", { name: "Event", exact: true });
+    const field = games.getByRole("textbox", { name: "Tournament", exact: true });
     await field.fill("first");
     const options = page.getByRole("option");
     await expect(options).toHaveText([
@@ -100,10 +100,10 @@ test("Show in game list opens the Games tab on the tournament with its filter in
 }) => {
     await mockScenario({ commands });
     await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
-    await page.getByRole("tab", { name: "Events", exact: true }).click();
-    const events = page.getByRole("tabpanel", { name: "Events", exact: true });
-    await events.locator('[data-database-pane="table"] tbody tr').nth(1).click();
-    const card = events.locator('[data-database-pane="preview"]');
+    await page.getByRole("tab", { name: "Tournaments", exact: true }).click();
+    const tournaments = page.getByRole("tabpanel", { name: "Tournaments", exact: true });
+    await tournaments.locator('[data-database-pane="table"] tbody tr').nth(1).click();
+    const card = tournaments.locator('[data-database-pane="preview"]');
     await expect(card).toHaveScreenshot("tournament-card-show-in-game-list.png");
 
     await card.getByRole("button", { name: "Show in game list", exact: true }).click();
@@ -112,7 +112,7 @@ test("Show in game list opens the Games tab on the tournament with its filter in
         "true",
     );
     const games = page.getByRole("tabpanel", { name: "Games", exact: true });
-    await expect(games.getByRole("textbox", { name: "Event", exact: true })).toHaveValue(
+    await expect(games.getByRole("textbox", { name: "Tournament", exact: true })).toHaveValue(
         "First event (2025)",
     );
 });

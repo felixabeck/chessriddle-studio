@@ -4,8 +4,7 @@ import { Bookmark, EllipsisVertical, ScanSearch } from "lucide-react";
 import dayjs from "dayjs";
 import { useAtomValue } from "jotai";
 import { DataTable } from "mantine-datatable";
-import { useCallback, useContext, useMemo, useState } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import type { GameSort, NormalizedGame, Outcome } from "@/bindings";
@@ -13,17 +12,15 @@ import { EloRangeSlider } from "@/components/common/EloRangeSlider";
 import { IconAction } from "@/components/common/IconAction";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { lastOpenedAtom } from "@/state/atoms";
-import { hasCommandModifier, keyMapAtom } from "@/state/keybinds";
 import { lastOpenedDatabaseGame } from "@/state/lastOpened";
 import { hasMoreOptionsGamesFilter } from "@/state/store/database";
 import { databaseGameListSnapshot } from "@/utils/databaseGame";
 import { query_games, sameDatabaseHandle } from "@/utils/db";
-import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { DatabaseListFooter } from "./DatabaseListFooter";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import { dateColumn, displayedRound, numericColumn, truncatedTextColumn } from "./databaseColumns";
-import { EditGameDataModal, type EditGameDataTarget } from "./EditGameDataModal";
+import { EditGameDataModal } from "./EditGameDataModal";
 import GameCard from "./GameCard";
 import GridLayout from "./GridLayout";
 import layoutClasses from "./GridLayout.module.css";
@@ -35,6 +32,7 @@ import sideInputClasses from "./SideInput.module.css";
 import classes from "./styles.module.css";
 import { useDatabaseListQuery } from "./useDatabaseListQuery";
 import { useDatabaseListTable } from "./useDatabaseListTable";
+import { useEditGameData } from "./useEditGameData";
 import { useGamesLanding } from "./useGamesLanding";
 import { usePositionSearchBoard } from "./usePositionSearchBoard";
 
@@ -88,32 +86,11 @@ function GameTable() {
   });
 
   const game = list.records.find((row) => row.id === selectedGameId);
-  const [editTarget, setEditTarget] = useState<EditGameDataTarget | null>(null);
-  const keyMap = useAtomValue(keyMapAtom);
-  const openEditModal = useCallback(
-    (targetGame: NormalizedGame | undefined) => {
-      if (!targetGame || targetGame.linked) return;
-      setEditTarget({ file, gameId: targetGame.id });
-    },
-    [file],
-  );
-  const editGameDataKeys = keyMap.EDIT_GAME_DATA.keys;
-  const editKeysAreCommand = hasCommandModifier(editGameDataKeys);
-  useHotkeys(
-    editGameDataKeys,
-    (event) => {
-      if (event.repeat) return;
-      openEditModal(game);
-    },
-    {
-      enabled: isActive && Boolean(game) && !game?.linked && editTarget === null,
-      enableOnFormTags: editKeysAreCommand,
-      enableOnContentEditable: editKeysAreCommand,
-      ignoreEventWhen: (event) => event.defaultPrevented || isHotkeySuppressed(event, null),
-      preventDefault: true,
-    },
-    [editTarget, game, isActive, openEditModal],
-  );
+  const { editTarget, openEditModal, closeEditModal } = useEditGameData({
+    file,
+    selectedGame: game,
+    isActive,
+  });
   const gameOpen = useOpenDatabaseGame(
     (record: NormalizedGame) => ({
       game: record,
@@ -376,7 +353,7 @@ function GameTable() {
       }
       preview={
         <>
-          <EditGameDataModal target={editTarget} onClose={() => setEditTarget(null)} />
+          <EditGameDataModal target={editTarget} onClose={closeEditModal} />
           <GameCard
             game={game}
             file={file}

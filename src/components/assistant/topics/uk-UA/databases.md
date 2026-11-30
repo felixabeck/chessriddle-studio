@@ -2,7 +2,7 @@
 id: databases
 title: Бази даних, оглядач, пошук позицій, гравці та турніри
 summary: Додавання або завантаження баз партій, вибір довідкової бази, пошук позицій в оглядачі та перегляд партій, гравців і турнірів.
-source: 6c4e657a76bdb6e5
+source: 9170b4b79c5e4af2
 ---
 
 Бази даних містяться в [[page:library]] ({{label:SideBar.Library}}) поряд із вашими файлами PGN і зберігаються в [[setting:databases-directory]].
@@ -18,11 +18,11 @@ source: 6c4e657a76bdb6e5
 - У розділі {{label:Databases.Settings.Actions}} скористайтеся {{label:Databases.Settings.AddGames}} для додавання файлів PGN, {{label:Databases.Settings.ExportPGN}} для експорту в PGN або {{label:Common.Delete}} для видалення бази.
 - У розділі {{label:Databases.Settings.AdvancedTools}} використовуйте {{label:Databases.Settings.MergePlayers}} для об’єднання дубльованих записів гравців або {{label:Databases.Settings.RemoveDup}} і {{label:Databases.Settings.RemoveEmpty}} для очищення партій.
 
-У табличному перегляді бази даних перемикайтеся між {{label:Common.Games}}, {{label:Databases.Card.Players}} та {{label:Databases.Settings.Events}} (турнірами):
+У табличному перегляді бази даних перемикайтеся між {{label:Common.Games}}, {{label:Databases.Card.Players}} та {{label:Databases.Settings.Events}}:
 - Шукайте та сортуйте партії, переглядайте партію (попередній перегляд може приховати ходи кнопкою-оком, [[setting:hide-preview-moves]]) чи відкривайте її на дошці аналізу. Натисніть {{label:Common.MoreOptions}}, щоб відкрити інші фільтри, серед них {{label:Databases.Game.Event}} (кожен випуск регулярного турніру показано з його роком); коли вони згорнуті, крапка на кнопці показує, що один із них задано. {{label:Databases.Game.SearchByPosition}} відкриває дошку, панель {{label:Board.Tabs.Database}} якої показує партії цієї бази для позиції, яку ви там розставите або розіграєте.
 - У розділі {{label:Databases.Card.Players}} виберіть гравця, щоб переглянути {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} та {{label:Home.Personal.Openings}} (інтерактивне дерево дебютів), а також інформацію ФІДЕ через {{label:Databases.FIDE.Info}}. Кнопка {{label:Databases.OpeningTree.Prepare}} у вкладці {{label:Home.Personal.Openings}} переносить вибраний варіант, колір і період {{label:Databases.OpeningTree.Since}}.
 - Щоб побачити офіційні рейтинги FIDE гравця, відкрийте {{label:Databases.FIDE.Info}} і виберіть потрібного гравця кнопкою {{label:Databases.FIDE.ThisIsThePlayer}}. Studio запам’ятає вибір, покаже поточні рейтинги FIDE під ім’ям гравця та історію рейтингу в {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} і {{label:Databases.FIDE.Unlink}} виправляють вибір.
-- У розділі {{label:Databases.Settings.Events}} шукайте турніри за назвою та сортуйте за датою, кількістю гравців, партій або середнім рейтингом Ело. {{label:Databases.Tournament.ShowInGameList}} у турнірі відкриває {{label:Common.Games}} з фільтром за цим турніром.
+- У розділі {{label:Databases.Settings.Events}} шукайте турніри за назвою та сортуйте за датою, кількістю гравців, партій або середнім рейтингом Ело. Виберіть турнір, щоб побачити його партії: двічі клацніть партію або натисніть Enter, щоб відкрити її, а щоб змінити дані партії, клацніть олівець ({{label:Databases.Game.EditData}}) або натисніть F2. {{label:Databases.Tournament.ShowInGameList}} у турнірі відкриває {{label:Common.Games}} з фільтром за цим турніром.
 
 На картці гравця відкрийте вкладку {{label:Home.Personal.Preparation}}, щоб порівняти його партії з вашими файлами репертуару:
 - Виберіть колір суперника, період {{label:Databases.OpeningTree.Since}} та (за наявності прив’язаних онлайн-акаунтів) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} або {{label:Databases.Preparation.Both}}. Натисніть {{label:Databases.Preparation.Refresh}}, щоб запустити порівняння знову, або натисніть {{label:Databases.OpeningTree.Prepare}}, щоб відкрити початкову позицію на дошці аналізу з кольором і періодом {{label:Databases.OpeningTree.Since}} цієї вкладки.

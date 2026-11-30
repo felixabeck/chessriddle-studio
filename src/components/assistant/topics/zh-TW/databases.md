@@ -2,7 +2,7 @@
 id: databases
 title: 資料庫、開局探索器、局面搜尋、棋手與賽事
 summary: 新增或下載棋局資料庫、選取參考資料庫、在探索器中搜尋局面，以及瀏覽對局、棋手與賽事。
-source: 6c4e657a76bdb6e5
+source: 9170b4b79c5e4af2
 ---
 
 資料庫與您的 PGN 檔案一同位在 [[page:library]] ({{label:SideBar.Library}}) 中，並儲存於 [[setting:databases-directory]]。
@@ -18,11 +18,11 @@ source: 6c4e657a76bdb6e5
 - 在 {{label:Databases.Settings.Actions}} 下，使用 {{label:Databases.Settings.AddGames}} 附加 PGN 檔案、使用 {{label:Databases.Settings.ExportPGN}} 匯出為 PGN，或使用 {{label:Common.Delete}} 刪除資料庫。
 - 在 {{label:Databases.Settings.AdvancedTools}} 下，使用 {{label:Databases.Settings.MergePlayers}} 合併重複的棋手項目，或使用 {{label:Databases.Settings.RemoveDup}} 與 {{label:Databases.Settings.RemoveEmpty}} 清理對局。
 
-在資料庫表格檢視中，可在 {{label:Common.Games}}、{{label:Databases.Card.Players}} 與 {{label:Databases.Settings.Events}}（賽事）之間切換：
+在資料庫表格檢視中，可在 {{label:Common.Games}}、{{label:Databases.Card.Players}} 與 {{label:Databases.Settings.Events}} 之間切換：
 - 搜尋與排序對局、預覽對局（預覽可用眼睛按鈕隱藏著法，[[setting:hide-preview-moves]]），或在分析棋盤上開啟。 點擊{{label:Common.MoreOptions}}可使用更多篩選條件，其中包括{{label:Databases.Game.Event}}（定期舉辦的賽事每一屆都標有年份）；這些條件收起時，按鈕上的圓點表示其中有條件已設定。{{label:Databases.Game.SearchByPosition}}會開啟一個棋盤，其{{label:Board.Tabs.Database}}面板顯示本資料庫中與你在棋盤上擺出或下到的局面相符的對局。
 - 在 {{label:Databases.Card.Players}} 中選取一位棋手，可檢視 {{label:Home.Personal.Overview}}、{{label:Home.Personal.Ratings}} 與 {{label:Home.Personal.Openings}}（互動式開局樹），以及透過 {{label:Databases.FIDE.Info}} 查看國際棋總（FIDE）資訊。在 {{label:Home.Personal.Openings}} 分頁中使用 {{label:Databases.OpeningTree.Prepare}} 會帶入所選變化、棋色與 {{label:Databases.OpeningTree.Since}} 期間。
 - 要查看棋手的官方 FIDE 等級分，請開啟 {{label:Databases.FIDE.Info}}，用 {{label:Databases.FIDE.ThisIsThePlayer}} 選擇對應的棋手。Studio 會記住這個選擇，在棋手姓名下方顯示目前的 FIDE 等級分，並在 {{label:Databases.FIDE.Info}} 中顯示等級分歷史。用 {{label:Databases.FIDE.Change}} 和 {{label:Databases.FIDE.Unlink}} 更正選擇。
-- 在 {{label:Databases.Settings.Events}} 中依名稱搜尋賽事，並依日期、棋手數、對局數或平均 Elo 排序。 在賽事上點擊{{label:Databases.Tournament.ShowInGameList}}會開啟依該賽事篩選的{{label:Common.Games}}。
+- 在 {{label:Databases.Settings.Events}} 中依名稱搜尋賽事，並依日期、棋手數、對局數或平均 Elo 排序。 選擇一個賽事即可查看其對局：雙擊對局或按 Enter 開啟，點擊鉛筆（{{label:Databases.Game.EditData}}）或按 F2 編輯對局資訊。 在賽事上點擊{{label:Databases.Tournament.ShowInGameList}}會開啟依該賽事篩選的{{label:Common.Games}}。
 
 在棋手卡片中開啟 {{label:Home.Personal.Preparation}} 分頁，將對手的對局與您的開局庫檔案進行比較：
 - 選擇對手的執棋顏色、{{label:Databases.OpeningTree.Since}} 期間，以及（在連結線上帳戶時）{{label:Databases.OpeningTree.OverTheBoard}}、{{label:Databases.OpeningTree.Online}} 或 {{label:Databases.Preparation.Both}}。點擊 {{label:Databases.Preparation.Refresh}} 可重新執行比較，或點擊 {{label:Databases.OpeningTree.Prepare}} 使用該分頁的棋色與 {{label:Databases.OpeningTree.Since}} 期間在分析棋盤上開啟起始局面。

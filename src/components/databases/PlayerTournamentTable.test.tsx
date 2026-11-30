@@ -11,7 +11,7 @@ import PlayerTable from "./PlayerTable";
 import TournamentTable from "./TournamentTable";
 
 const mocks = vi.hoisted(() => ({
-  hotkeys: new Map<string, () => void>(),
+  hotkeys: new Map<string, (event: KeyboardEvent) => void>(),
   table: null as null | {
     sortStatus: { columnAccessor: string; direction: "asc" | "desc" };
     onSortStatusChange: (value: { columnAccessor: string; direction: "asc" | "desc" }) => void;
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@mantine/hooks", async (original) => ({
   ...(await original<typeof import("@mantine/hooks")>()),
-  useHotkeys: (hotkeys: [string, () => void][]) =>
+  useHotkeys: (hotkeys: [string, (event: KeyboardEvent) => void][]) =>
     hotkeys.forEach(([key, callback]) => mocks.hotkeys.set(key, callback)),
 }));
 vi.mock("react-i18next", () => ({
@@ -179,7 +179,9 @@ describe.each([
 
   async function press(key: "ArrowUp" | "ArrowDown") {
     await act(async () => {
-      expect(() => mocks.hotkeys.get(key)!()).not.toThrow();
+      // The list's handler reads the event: a key a nested list already handled is left alone.
+      const event = new KeyboardEvent("keydown", { key, cancelable: true });
+      expect(() => mocks.hotkeys.get(key)!(event)).not.toThrow();
     });
   }
 

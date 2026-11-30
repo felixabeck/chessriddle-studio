@@ -25,6 +25,12 @@ const mocks = vi.hoisted(() => ({
   gamesRowFactory: undefined as unknown,
   gamesHeight: undefined as string | number | undefined,
   showTournamentGames: vi.fn(() => true),
+  databaseTab: "tournaments",
+  tournamentsTab: "games",
+}));
+vi.mock("@/platform/native", async (original) => ({
+  ...(await original<typeof import("@/platform/native")>()),
+  platform: () => "linux",
 }));
 vi.mock("@/state/linkedCollections", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/state/linkedCollections")>();
@@ -61,7 +67,8 @@ vi.mock("react-i18next", () => ({
 vi.mock("zustand", () => ({
   useStore: (_store: unknown, selector: (state: unknown) => unknown) =>
     selector({
-      tournaments: { activeTab: "games" },
+      activeTab: mocks.databaseTab,
+      tournaments: { activeTab: mocks.tournamentsTab },
       setTournamentsActiveTab: vi.fn(),
       showTournamentGames: mocks.showTournamentGames,
     }),
@@ -96,6 +103,9 @@ vi.mock("mantine-datatable", () => ({
     scrollViewportRef,
     rowFactory,
     height,
+    onRowClick,
+    customRowAttributes,
+    rowClassName,
   }: {
     records: Record[];
     columns?: { accessor: string; render?: (game: Record) => ReactNode }[];
@@ -103,6 +113,9 @@ vi.mock("mantine-datatable", () => ({
     scrollViewportRef?: { current: HTMLDivElement | null };
     rowFactory?: unknown;
     height?: string | number;
+    onRowClick?: (row: { record: Record }) => void;
+    customRowAttributes?: (record: Record) => object;
+    rowClassName?: (record: Record) => string;
   }) => {
     if (onSortStatusChange !== undefined) {
       mocks.gamesRowFactory = rowFactory;
@@ -140,7 +153,12 @@ vi.mock("mantine-datatable", () => ({
         <table data-testid="games">
           <tbody>
             {records.map((game) => (
-              <tr key={game.id}>
+              <tr
+                key={game.id}
+                {...customRowAttributes?.(game)}
+                className={rowClassName?.(game)}
+                onClick={() => onRowClick?.({ record: game })}
+              >
                 <td>{columns?.find((column) => column.accessor === "actions")?.render?.(game)}</td>
                 <td>{game.white}</td>
               </tr>
@@ -176,9 +194,32 @@ vi.mock("mantine-datatable", () => ({
   },
 }));
 vi.mock("@/components/common/IconAction", () => ({
-  IconAction: ({ label, onClick }: { label: string; onClick?: () => void }) => (
-    <button type="button" aria-label={label} onClick={onClick} />
-  ),
+  IconAction: ({
+    label,
+    onClick,
+    disabled,
+  }: {
+    label: string;
+    onClick?: () => void;
+    disabled?: boolean;
+  }) => <button type="button" aria-label={label} disabled={disabled} onClick={onClick} />,
+}));
+vi.mock("./EditGameDataModal", () => ({
+  EditGameDataModal: ({
+    target,
+    onClose,
+  }: {
+    target: { gameId: number } | null;
+    onClose: () => void;
+  }) =>
+    target ? (
+      <div data-testid="edit-game-data">
+        {target.gameId}
+        <button type="button" onClick={onClose}>
+          Close edit
+        </button>
+      </div>
+    ) : null,
 }));
 vi.mock("@/utils/tabs", async (original) => ({
   ...(await original<typeof import("@/utils/tabs")>()),
@@ -282,6 +323,8 @@ beforeEach(() => {
   mocks.pending = false;
   mocks.unavailable = false;
   mocks.scrollTop = 0;
+  mocks.databaseTab = "tournaments";
+  mocks.tournamentsTab = "games";
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -807,4 +850,131 @@ test("a pending tournament open ignores a second Open click", async () => {
     second.click();
   });
   expect(mocks.createTab).toHaveBeenCalledTimes(1);
+});
+
+const gameRows = () =>
+  Array.from(container.querySelectorAll<HTMLTableRowElement>('[data-testid="games"] tbody tr'));
+const editTarget = () =>
+  container.querySelector('[data-testid="edit-game-data"]')?.firstChild?.textContent ?? null;
+
+function key(target: EventTarget, name: string) {
+  const event = new KeyboardEvent("keydown", {
+    key: name,
+    code: name,
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+  return event;
+}
+
+async function renderThreeGames(data: NormalizedGame[] = games(3)) {
+  mocks.getTournamentGames.mockResolvedValue({ data });
+  await render(file("tournament-rows"));
+  await vi.waitFor(() => expect(gameRows()).toHaveLength(data.length));
+}
+
+test("a row click selects the game, and Enter or a double-click on a row opens it", async () => {
+  await renderThreeGames();
+  await act(async () => gameRows()[1].click());
+  expect(gameRows().map((row) => row.getAttribute("aria-selected"))).toEqual([
+    "false",
+    "true",
+    "false",
+  ]);
+
+  key(gameRows()[1], "Enter");
+  await vi.waitFor(() => expect(mocks.createTab).toHaveBeenCalledOnce());
+  expect(mocks.createTab.mock.calls[0]?.[0]).toMatchObject({ headers: { id: 2 } });
+});
+
+test("a double-click on a tournament game row opens that game", async () => {
+  await renderThreeGames();
+  await act(async () => {
+    gameRows()[2].dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(mocks.createTab).toHaveBeenCalledOnce());
+  expect(mocks.createTab.mock.calls[0]?.[0]).toMatchObject({ headers: { id: 3 } });
+});
+
+test("arrow keys on a focused row step through the games, move focus, and mark the key handled", async () => {
+  await renderThreeGames();
+  act(() => gameRows()[0].focus());
+
+  const down = key(gameRows()[0], "ArrowDown");
+  expect(down.defaultPrevented).toBe(true);
+  expect(gameRows()[1].getAttribute("aria-selected")).toBe("true");
+  expect(document.activeElement).toBe(gameRows()[1]);
+
+  key(gameRows()[1], "ArrowDown");
+  expect(gameRows()[2].getAttribute("aria-selected")).toBe("true");
+  // At the last row the selection stays, and the key is still handled here so the tournament
+  // list on the left does not step instead.
+  const edge = key(gameRows()[2], "ArrowDown");
+  expect(edge.defaultPrevented).toBe(true);
+  expect(gameRows()[2].getAttribute("aria-selected")).toBe("true");
+
+  key(gameRows()[2], "ArrowUp");
+  expect(gameRows()[1].getAttribute("aria-selected")).toBe("true");
+});
+
+test("the pencil and F2 open Edit game data for the selected game while its list is on screen", async () => {
+  await renderThreeGames();
+  // No selection: F2 does nothing.
+  key(document.body, "F2");
+  expect(editTarget()).toBeNull();
+
+  const pencils = container.querySelectorAll<HTMLButtonElement>(
+    '[aria-label="Databases.Game.EditData"]',
+  );
+  await act(async () => pencils[2].click());
+  expect(editTarget()).toBe("3");
+  await click("Close edit");
+  expect(editTarget()).toBeNull();
+
+  // F2 pressed on the focused row reaches the hotkey: the row's own key handler leaves it alone.
+  await act(async () => gameRows()[0].click());
+  act(() => gameRows()[0].focus());
+  const f2 = key(gameRows()[0], "F2");
+  expect(f2.defaultPrevented).toBe(true);
+  expect(editTarget()).toBe("1");
+  await click("Close edit");
+
+  // Leaderboard sub-tab, or another database tab: the hidden list ignores F2.
+  mocks.tournamentsTab = "leaderboard";
+  await render(file("tournament-rows"));
+  key(document.body, "F2");
+  expect(editTarget()).toBeNull();
+  mocks.tournamentsTab = "games";
+  mocks.databaseTab = "games";
+  await render(file("tournament-rows"));
+  key(document.body, "F2");
+  expect(editTarget()).toBeNull();
+});
+
+test("a linked tournament game cannot be edited from the pencil or F2", async () => {
+  await renderThreeGames([tournamentGame(locator)]);
+  const pencil = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Databases.Game.EditLinkedDisabled"]',
+  );
+  expect(pencil?.disabled).toBe(true);
+  await act(async () => gameRows()[0].click());
+  key(document.body, "F2");
+  expect(editTarget()).toBeNull();
+});
+
+test("in All mode an arrow step past the rendered window scrolls the next game into view", async () => {
+  await renderGames();
+  await click("Common.All");
+  expect(gameRows()).toHaveLength(INITIAL_WINDOW_ROWS);
+  const last = gameRows()[INITIAL_WINDOW_ROWS - 1];
+  act(() => last.focus());
+  mocks.scrollTo.mockClear();
+
+  // Only the step's scrollToIndex scrolls on this key (jsdom gives the viewport no size, so the
+  // offset itself is not meaningful here).
+  key(last, "ArrowDown");
+  expect(mocks.scrollTo).toHaveBeenCalled();
 });

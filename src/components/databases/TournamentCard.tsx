@@ -1,12 +1,13 @@
 import { Box, Button, Group, Paper, Stack, Tabs, Text, useMantineTheme } from "@mantine/core";
-import { Eye, ListFilter } from "lucide-react";
+import { Eye, ListFilter, Pencil } from "lucide-react";
 import { DataTable, type DataTableSortStatus } from "mantine-datatable";
-import { useContext, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWRImmutable from "swr/immutable";
 import { match } from "ts-pattern";
 import { useStore } from "zustand";
 import type { DatabaseHandle, Event, NormalizedGame } from "@/bindings";
+import { gameRowActivation } from "@/components/common/gameOpen";
 import { IconAction } from "@/components/common/IconAction";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -21,8 +22,12 @@ import { getTournamentGames } from "@/utils/db";
 import { DatabaseListFooter, DEFAULT_PAGE_SIZE } from "./DatabaseListFooter";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import { dateColumn, displayedRound, numericColumn, tableScrollAreaProps } from "./databaseColumns";
+import { EditGameDataModal } from "./EditGameDataModal";
+import { getAdjacentRecordId } from "./pageSelection";
 import PlayerRatingCell from "./PlayerRatingCell";
+import classes from "./styles.module.css";
 import { ALL_RECORDS_MAX_ROWS } from "./useDatabaseListQuery";
+import { useEditGameData } from "./useEditGameData";
 import { tournamentLabel } from "./tournamentLabel";
 import { useWindowedTableRows } from "./useWindowedTableRows";
 
@@ -71,6 +76,10 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
   const tournamentsActiveTab = useStore(store, (s) => s.tournaments.activeTab);
   const setTournamentsActiveTab = useStore(store, (s) => s.setTournamentsActiveTab);
   const showTournamentGames = useStore(store, (s) => s.showTournamentGames);
+  const tournamentsTabShown = useStore(store, (s) => s.activeTab === "tournaments");
+  const [selectedGameId, setSelectedGameId] = useState<number | undefined>();
+  // The row a keyboard step selected, focused once the table has rendered it.
+  const focusRowId = useRef<number | null>(null);
 
   const theme = useMantineTheme();
   const gameOpen = useOpenDatabaseGame((record: NormalizedGame) => ({
@@ -161,6 +170,38 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
     resetKey: `${mode}:${String(sort.columnAccessor)}:${sort.direction}`,
   });
 
+  const selectedGame = displayedGames.find((game) => game.id === selectedGameId);
+  const { editTarget, openEditModal, closeEditModal } = useEditGameData({
+    file,
+    selectedGame,
+    isActive: tournamentsTabShown && tournamentsActiveTab === "games",
+  });
+
+  useEffect(() => {
+    const id = focusRowId.current;
+    if (id === null) return;
+    const row = scrollViewportRef.current?.querySelector<HTMLElement>(
+      `[data-tournament-game-id="${id}"]`,
+    );
+    if (row) {
+      focusRowId.current = null;
+      row.focus();
+    }
+  });
+
+  // Arrow keys step through this card's games while focus is on one of its rows. Preventing
+  // the default tells the tournament list on the left that the key is already handled.
+  const handleRowKeyDown = (game: NormalizedGame, event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const id = getAdjacentRecordId(displayedGames, game.id, event.key === "ArrowUp" ? -1 : 1);
+    if (id === undefined) return;
+    setSelectedGameId(id);
+    focusRowId.current = id;
+    const index = displayedGames.findIndex((candidate) => candidate.id === id);
+    if (index >= 0) windowing.scrollToIndex(index);
+  };
+
   const handleSortStatusChange = (nextSort: DataTableSortStatus<NormalizedGame>) => {
     setSort(nextSort);
     if (mode !== "all") {
@@ -182,6 +223,7 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
 
   return (
     <Paper shadow="sm" p="sm" withBorder h="100%">
+      <EditGameDataModal target={editTarget} onClose={closeEditModal} />
       <Stack h="100%" style={{ minHeight: 0 }}>
         <Group justify="space-between" wrap="nowrap" gap="xs">
           <Text fz="lg" fw={500} truncate>
@@ -236,19 +278,47 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
                   rowFactory={windowing.rowFactory}
                   sortStatus={sort}
                   onSortStatusChange={handleSortStatusChange}
+                  onRowClick={({ record }) => setSelectedGameId(record.id)}
+                  customRowAttributes={(game) => {
+                    const activation = gameRowActivation(game, gameOpen.activate);
+                    return {
+                      ...activation,
+                      onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+                        activation.onKeyDown(event);
+                        handleRowKeyDown(game, event);
+                      },
+                      "aria-selected": game.id === selectedGameId,
+                      "data-tournament-game-id": game.id,
+                    };
+                  }}
+                  rowClassName={(game) => (game.id === selectedGameId ? classes.selected : "")}
                   columns={[
                     {
                       accessor: "actions",
                       title: "",
                       render: (game) => (
-                        <IconAction
-                          label={t("Common.Open")}
-                          variant="filled"
-                          color={theme.primaryColor}
-                          onClick={() => void gameOpen.activate(game)}
-                        >
-                          <Eye size="1rem" strokeWidth={2} />
-                        </IconAction>
+                        <Group gap={4} wrap="nowrap">
+                          <IconAction
+                            label={t("Common.Open")}
+                            variant="filled"
+                            color={theme.primaryColor}
+                            onClick={() => void gameOpen.activate(game)}
+                          >
+                            <Eye size="1rem" strokeWidth={2} />
+                          </IconAction>
+                          <IconAction
+                            label={
+                              game.linked
+                                ? t("Databases.Game.EditLinkedDisabled")
+                                : t("Databases.Game.EditData")
+                            }
+                            variant="subtle"
+                            disabled={Boolean(game.linked)}
+                            onClick={() => openEditModal(game)}
+                          >
+                            <Pencil size="1rem" strokeWidth={2} />
+                          </IconAction>
+                        </Group>
                       ),
                     },
                     {

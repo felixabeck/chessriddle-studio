@@ -2,7 +2,7 @@
 id: databases
 title: Database, esploratore, ricerca di posizione, giocatori e tornei
 summary: Aggiungi o scarica database di partite, scegli un database di riferimento, cerca posizioni nell’esploratore e sfoglia partite, giocatori e tornei.
-source: 6c4e657a76bdb6e5
+source: 9170b4b79c5e4af2
 ---
 
 I database si trovano in [[page:library]] ({{label:SideBar.Library}}) insieme ai tuoi file PGN e sono archiviati in [[setting:databases-directory]].
@@ -18,11 +18,11 @@ Seleziona un database in [[page:library]] per gestirlo:
 - Sotto {{label:Databases.Settings.Actions}}, usa {{label:Databases.Settings.AddGames}} per accodare file PGN, {{label:Databases.Settings.ExportPGN}} per esportare in PGN oppure {{label:Common.Delete}} per eliminare il database.
 - Sotto {{label:Databases.Settings.AdvancedTools}}, usa {{label:Databases.Settings.MergePlayers}} per unire voci giocatore duplicate, oppure {{label:Databases.Settings.RemoveDup}} e {{label:Databases.Settings.RemoveEmpty}} per ripulire le partite.
 
-All’interno della vista tabellare del database, passa tra {{label:Common.Games}}, {{label:Databases.Card.Players}} e {{label:Databases.Settings.Events}} (tornei):
+All’interno della vista tabellare del database, passa tra {{label:Common.Games}}, {{label:Databases.Card.Players}} e {{label:Databases.Settings.Events}}:
 - Cerca e ordina le partite, visualizza un’anteprima (l’anteprima può nascondere le mosse con il pulsante a forma di occhio, [[setting:hide-preview-moves]]) o apri una partita sulla scacchiera di analisi. Fai clic su {{label:Common.MoreOptions}} per altri filtri, tra cui {{label:Databases.Game.Event}} (ogni edizione di un torneo ricorrente compare con il suo anno); quando sono nascosti, un punto sul pulsante indica che uno di essi è impostato. {{label:Databases.Game.SearchByPosition}} apre una scacchiera il cui pannello {{label:Board.Tabs.Database}} mostra le partite di questo database per la posizione che vi imposti o giochi.
 - In {{label:Databases.Card.Players}}, seleziona un giocatore per consultare {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} e {{label:Home.Personal.Openings}} (un albero delle aperture interattivo), oltre alle informazioni FIDE tramite {{label:Databases.FIDE.Info}}. Usa {{label:Databases.OpeningTree.Prepare}} in {{label:Home.Personal.Openings}} per mantenere la variante, il colore e il periodo {{label:Databases.OpeningTree.Since}} selezionati.
 - Per vedere i punteggi FIDE ufficiali di un giocatore, apri {{label:Databases.FIDE.Info}} e scegli il giocatore giusto con {{label:Databases.FIDE.ThisIsThePlayer}}. Studio ricorda la scelta, mostra i punteggi FIDE attuali sotto il nome del giocatore e lo storico del punteggio in {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} e {{label:Databases.FIDE.Unlink}} correggono la scelta.
-- In {{label:Databases.Settings.Events}}, cerca i tornei per nome e ordina per data, giocatori, partite o Elo medio. {{label:Databases.Tournament.ShowInGameList}} su un torneo apre {{label:Common.Games}} filtrate su quel torneo.
+- In {{label:Databases.Settings.Events}}, cerca i tornei per nome e ordina per data, giocatori, partite o Elo medio. Seleziona un torneo per vederne le partite: fai doppio clic su una partita o premi Invio per aprirla, e fai clic sulla matita ({{label:Databases.Game.EditData}}) o premi F2 per modificarne i dati. {{label:Databases.Tournament.ShowInGameList}} su un torneo apre {{label:Common.Games}} filtrate su quel torneo.
 
 Nella scheda di un giocatore, apri {{label:Home.Personal.Preparation}} per confrontare le sue partite con i tuoi file di repertorio:
 - Scegli il colore dell’avversario, il periodo {{label:Databases.OpeningTree.Since}} e (con account online collegati) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} oppure {{label:Databases.Preparation.Both}}. Fai clic su {{label:Databases.Preparation.Refresh}} per ripetere il confronto, oppure fai clic su {{label:Databases.OpeningTree.Prepare}} per aprire la posizione iniziale su una scacchiera di analisi usando il colore e il periodo {{label:Databases.OpeningTree.Since}} di quella scheda.

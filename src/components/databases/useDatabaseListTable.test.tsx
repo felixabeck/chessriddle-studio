@@ -2,6 +2,7 @@ import { act, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { QueryOptions } from "@/bindings";
+import { focusedDialogButton } from "@/tests/keyboard";
 import classes from "./styles.module.css";
 import { useDatabaseListTable } from "./useDatabaseListTable";
 import { DEFAULT_ROW_HEIGHT_ESTIMATE, INITIAL_WINDOW_ROWS } from "./useWindowedTableRows";
@@ -186,6 +187,58 @@ test("document arrow keys move the selection, typing in a field does not, and hi
   press("ArrowDown");
   press("ArrowUp");
   expect(setSelectedId).not.toHaveBeenCalled();
+});
+
+test("an arrow key a nested list already handled does not step, and a hidden list leaves the key unhandled", async () => {
+  await mount({ selectedId: 2 });
+  const handled = new KeyboardEvent("keydown", {
+    key: "ArrowDown",
+    bubbles: true,
+    cancelable: true,
+  });
+  handled.preventDefault();
+  act(() => {
+    document.body.dispatchEvent(handled);
+  });
+  expect(setSelectedId).not.toHaveBeenCalled();
+
+  const visible = new KeyboardEvent("keydown", {
+    key: "ArrowDown",
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    document.body.dispatchEvent(visible);
+  });
+  expect(setSelectedId).toHaveBeenLastCalledWith(3);
+  expect(visible.defaultPrevented).toBe(true);
+
+  // A hidden list must not mark the key handled, or the visible list mounted after it would
+  // never see it.
+  setSelectedId.mockClear();
+  await mount({ selectedId: 2, isActive: false });
+  const hidden = new KeyboardEvent("keydown", {
+    key: "ArrowDown",
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    document.body.dispatchEvent(hidden);
+  });
+  expect(setSelectedId).not.toHaveBeenCalled();
+  expect(hidden.defaultPrevented).toBe(false);
+});
+
+test("an arrow key on a focused dialog button stays with the dialog", async () => {
+  await mount({ selectedId: 2 });
+  const { dialog, button } = focusedDialogButton();
+  const event = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+  act(() => {
+    button.dispatchEvent(event);
+  });
+  expect(setSelectedId).not.toHaveBeenCalled();
+  expect(event.defaultPrevented).toBe(false);
+  dialog.remove();
 });
 
 test("in All mode records are windowed with rowFactory while footer shownCount reflects all loaded rows", async () => {

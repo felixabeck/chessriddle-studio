@@ -2,7 +2,7 @@
 id: databases
 title: Bases de dados, explorador, pesquisa de posição, jogadores e torneios
 summary: Adicione ou transfira bases de dados de partidas, escolha uma base de referência, pesquise posições no explorador e consulte partidas, jogadores e torneios.
-source: 6c4e657a76bdb6e5
+source: 9170b4b79c5e4af2
 ---
 
 As bases de dados ficam em [[page:library]] ({{label:SideBar.Library}}) junto aos seus ficheiros PGN e são guardadas em [[setting:databases-directory]].
@@ -18,11 +18,11 @@ Selecione uma base de dados em [[page:library]] para a gerir:
 - Em {{label:Databases.Settings.Actions}}, utilize {{label:Databases.Settings.AddGames}} para acrescentar ficheiros PGN, {{label:Databases.Settings.ExportPGN}} para exportar para PGN ou {{label:Common.Delete}} para remover a base de dados.
 - Em {{label:Databases.Settings.AdvancedTools}}, utilize {{label:Databases.Settings.MergePlayers}} para combinar registos duplicados de jogadores, ou {{label:Databases.Settings.RemoveDup}} e {{label:Databases.Settings.RemoveEmpty}} para limpar partidas.
 
-Dentro da vista de tabela da base de dados, alterne entre {{label:Common.Games}}, {{label:Databases.Card.Players}} e {{label:Databases.Settings.Events}} (torneios):
+Dentro da vista de tabela da base de dados, alterne entre {{label:Common.Games}}, {{label:Databases.Card.Players}} e {{label:Databases.Settings.Events}}:
 - Pesquise e ordene partidas, pré-visualize uma partida (a pré-visualização pode ocultar os lances com o botão do olho, [[setting:hide-preview-moves]]) ou abra-a no tabuleiro de análise. Clica em {{label:Common.MoreOptions}} para mais filtros, incluindo {{label:Databases.Game.Event}} (cada edição de um torneio recorrente aparece com o seu ano); enquanto estão ocultos, um ponto no botão indica que um deles está definido. {{label:Databases.Game.SearchByPosition}} abre um tabuleiro cujo painel {{label:Board.Tabs.Database}} mostra os jogos desta base de dados para a posição que lá montares ou jogares.
 - Em {{label:Databases.Card.Players}}, selecione um jogador para consultar {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} e {{label:Home.Personal.Openings}} (uma árvore de aberturas interativa), bem como informação FIDE através de {{label:Databases.FIDE.Info}}. Utilize {{label:Databases.OpeningTree.Prepare}} nas {{label:Home.Personal.Openings}} para manter a linha, a cor e o período {{label:Databases.OpeningTree.Since}} selecionados.
 - Para ver os ratings FIDE oficiais de um jogador, abra {{label:Databases.FIDE.Info}} e escolha o jogador certo com {{label:Databases.FIDE.ThisIsThePlayer}}. O Studio lembra-se da escolha, mostra os ratings FIDE atuais sob o nome do jogador e o histórico de rating em {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} e {{label:Databases.FIDE.Unlink}} corrigem a escolha.
-- Em {{label:Databases.Settings.Events}}, pesquise torneios por nome e ordene por data, jogadores, partidas ou Elo médio. {{label:Databases.Tournament.ShowInGameList}} num torneio abre {{label:Common.Games}} filtrados por esse torneio.
+- Em {{label:Databases.Settings.Events}}, pesquise torneios por nome e ordene por data, jogadores, partidas ou Elo médio. Selecione um torneio para ver as suas partidas: faça duplo clique numa partida ou prima Enter para a abrir, e clique no lápis ({{label:Databases.Game.EditData}}) ou prima F2 para editar os dados da partida. {{label:Databases.Tournament.ShowInGameList}} num torneio abre {{label:Common.Games}} filtrados por esse torneio.
 
 No cartão de um jogador, abra o separador {{label:Home.Personal.Preparation}} para comparar as partidas dele com os seus ficheiros de repertório:
 - Escolha a cor do adversário, o período {{label:Databases.OpeningTree.Since}} e (com contas online associadas) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} ou {{label:Databases.Preparation.Both}}. Clique em {{label:Databases.Preparation.Refresh}} para repetir a comparação, ou clique em {{label:Databases.OpeningTree.Prepare}} para abrir a posição inicial num tabuleiro de análise utilizando a cor e o período {{label:Databases.OpeningTree.Since}} desse separador.

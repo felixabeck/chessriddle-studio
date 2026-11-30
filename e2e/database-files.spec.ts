@@ -923,7 +923,7 @@ test("database-files: the local explorer options keep their controls legible and
     ).toHaveCSS("cursor", "not-allowed");
 
     const toggle = options.getByRole("switch", {
-        name: "Exclude blitz, bullet, and armageddon events",
+        name: "Exclude blitz, bullet, and armageddon tournaments",
         exact: true,
     });
     await toggle.scrollIntoViewIfNeeded();
@@ -2648,7 +2648,7 @@ test("database-files: bounded drags share a preference across tabs, compact refl
     await expect
         .soft(page)
         .toHaveScreenshot("database-adaptive-tall.png", { stylePath: scrollbarFreeScreenshot });
-    for (const name of ["Players", "Events", "Games"]) {
+    for (const name of ["Players", "Tournaments", "Games"]) {
         await page.getByRole("tab", { name, exact: true }).first().click();
         await expect(page.locator("[data-database-layout]:visible")).toHaveAttribute(
             "data-percentage",
@@ -2849,7 +2849,7 @@ for (const width of [320, 1250]) {
             expect(await page.evaluate(() => matchMedia("(min-width: 72em)").matches)).toBe(true);
             expect(await view.evaluate((element) => element.clientWidth)).toBeLessThan(1286);
         }
-        for (const name of ["Games", "Players", "Events"]) {
+        for (const name of ["Games", "Players", "Tournaments"]) {
             const tab = page.getByRole("tab", { name, exact: true }).first();
             await tab.scrollIntoViewIfNeeded();
             await tab.click();
@@ -3762,9 +3762,9 @@ for (const appearance of [
         if (appearance.variant === "dim") {
             await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
         }
-        await page.getByRole("tab", { name: "Events", exact: true }).click();
-        const events = page.getByRole("tabpanel", { name: "Events", exact: true });
-        await events.getByRole("button", { name: "25", exact: true }).click();
+        await page.getByRole("tab", { name: "Tournaments", exact: true }).click();
+        const tournaments = page.getByRole("tabpanel", { name: "Tournaments", exact: true });
+        await tournaments.getByRole("button", { name: "25", exact: true }).click();
         const current = page.getByRole("menuitem", { name: "25", exact: true });
         await expect(current).toBeVisible();
 

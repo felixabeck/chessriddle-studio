@@ -2,7 +2,7 @@
 id: databases
 title: 데이터베이스, 탐색기, 포지션 검색, 선수 및 토너먼트
 summary: 기보 데이터베이스 추가 또는 다운로드, 참조 데이터베이스 지정, 탐색기에서 포지션 검색, 대국·선수·토너먼트 탐색하기.
-source: 6c4e657a76bdb6e5
+source: 9170b4b79c5e4af2
 ---
 
 데이터베이스는 PGN 파일과 함께 [[page:library]] ({{label:SideBar.Library}})에 표시되며 [[setting:databases-directory]]에 저장됩니다.
@@ -18,11 +18,11 @@ source: 6c4e657a76bdb6e5
 - {{label:Databases.Settings.Actions}}에서 {{label:Databases.Settings.AddGames}}로 PGN 파일을 추가하거나, {{label:Databases.Settings.ExportPGN}}로 PGN으로 내보내거나, {{label:Common.Delete}}로 데이터베이스를 삭제할 수 있습니다.
 - {{label:Databases.Settings.AdvancedTools}}에서 {{label:Databases.Settings.MergePlayers}}로 중복된 선수 항목을 병합하거나 {{label:Databases.Settings.RemoveDup}} 및 {{label:Databases.Settings.RemoveEmpty}}로 대국을 정리할 수 있습니다.
 
-데이터베이스 표 보기에서는 {{label:Common.Games}}, {{label:Databases.Card.Players}}, {{label:Databases.Settings.Events}}(토너먼트) 사이를 전환할 수 있습니다:
+데이터베이스 표 보기에서는 {{label:Common.Games}}, {{label:Databases.Card.Players}}, {{label:Databases.Settings.Events}} 사이를 전환할 수 있습니다:
 - 대국을 검색 및 정렬하고, 미리 보거나(미리보기는 눈 버튼으로 수를 숨길 수 있습니다, [[setting:hide-preview-moves]]) 분석 보드에서 엽니다. {{label:Common.MoreOptions}}를 누르면 {{label:Databases.Game.Event}} 등 다른 필터가 나옵니다(반복 개최되는 대회는 회차마다 연도와 함께 표시됩니다). 필터가 접혀 있을 때 버튼의 점은 그중 하나가 설정되어 있음을 뜻합니다. {{label:Databases.Game.SearchByPosition}}는 보드를 열고, 그 보드의 {{label:Board.Tabs.Database}} 패널은 거기서 배치하거나 둔 포지션에 대한 이 데이터베이스의 게임을 보여 줍니다.
 - {{label:Databases.Card.Players}}에서 선수를 선택하면 {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}}, {{label:Home.Personal.Openings}}(대화형 오프닝 트리)와 {{label:Databases.FIDE.Info}}를 통한 FIDE 정보를 볼 수 있습니다. {{label:Home.Personal.Openings}} 탭에서 {{label:Databases.OpeningTree.Prepare}}을(를) 사용하면 선택한 수순, 색상, {{label:Databases.OpeningTree.Since}} 기간을 그대로 이어서 엽니다.
 - 선수의 공식 FIDE 레이팅을 보려면 {{label:Databases.FIDE.Info}}를 열고 {{label:Databases.FIDE.ThisIsThePlayer}}로 맞는 선수를 선택하세요. Studio는 선택을 기억하고, 현재 FIDE 레이팅을 선수 이름 아래에, 레이팅 기록을 {{label:Databases.FIDE.Info}}에 표시합니다. {{label:Databases.FIDE.Change}}와 {{label:Databases.FIDE.Unlink}}로 선택을 바로잡을 수 있습니다.
-- {{label:Databases.Settings.Events}}에서는 이름으로 토너먼트를 검색하고 날짜, 참가자 수, 대국 수 또는 평균 Elo로 정렬할 수 있습니다. 대회에서 {{label:Databases.Tournament.ShowInGameList}}를 누르면 그 대회로 필터링된 {{label:Common.Games}}이 열립니다.
+- {{label:Databases.Settings.Events}}에서는 이름으로 토너먼트를 검색하고 날짜, 참가자 수, 대국 수 또는 평균 Elo로 정렬할 수 있습니다. 토너먼트를 선택하면 그 대국이 표시됩니다. 대국을 두 번 클릭하거나 Enter를 누르면 열리고, 연필({{label:Databases.Game.EditData}})을 클릭하거나 F2를 누르면 대국 정보를 편집할 수 있습니다. 대회에서 {{label:Databases.Tournament.ShowInGameList}}를 누르면 그 대회로 필터링된 {{label:Common.Games}}이 열립니다.
 
 선수 카드의 {{label:Home.Personal.Preparation}} 탭에서 상대의 대국을 내 레퍼토리 파일과 비교하세요:
 - 상대의 색, {{label:Databases.OpeningTree.Since}} 기간을 고르고(온라인 계정이 연결된 경우) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} 또는 {{label:Databases.Preparation.Both}} 중 하나를 선택합니다. {{label:Databases.Preparation.Refresh}}을(를) 클릭하면 비교를 다시 실행하고, {{label:Databases.OpeningTree.Prepare}}을(를) 클릭하면 해당 탭의 색상과 {{label:Databases.OpeningTree.Since}} 기간을 사용해 분석 보드에서 시작 포지션을 엽니다.

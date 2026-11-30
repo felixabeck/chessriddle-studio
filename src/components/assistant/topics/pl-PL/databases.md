@@ -2,7 +2,7 @@
 id: databases
 title: Bazy danych, eksplorator, wyszukiwanie pozycji, gracze i turnieje
 summary: Dodawaj lub pobieraj bazy partii, wybieraj bazę odniesienia, wyszukuj pozycje w eksploratorze i przeglądaj partie, graczy oraz turnieje.
-source: 6c4e657a76bdb6e5
+source: 9170b4b79c5e4af2
 ---
 
 Bazy danych znajdują się w [[page:library]] ({{label:SideBar.Library}}) obok plików PGN i są przechowywane w [[setting:databases-directory]].
@@ -18,11 +18,11 @@ Wybierz bazę danych w [[page:library]], aby nią zarządzać:
 - W sekcji {{label:Databases.Settings.Actions}} użyj {{label:Databases.Settings.AddGames}}, aby dopisać pliki PGN, {{label:Databases.Settings.ExportPGN}}, aby wyeksportować do PGN, lub {{label:Common.Delete}}, aby usunąć bazę.
 - W sekcji {{label:Databases.Settings.AdvancedTools}} użyj {{label:Databases.Settings.MergePlayers}}, aby połączyć zduplikowane wpisy graczy, albo {{label:Databases.Settings.RemoveDup}} i {{label:Databases.Settings.RemoveEmpty}}, aby uporządkować partie.
 
-W widoku tabeli bazy danych przełączaj się między {{label:Common.Games}}, {{label:Databases.Card.Players}} i {{label:Databases.Settings.Events}} (turnieje):
+W widoku tabeli bazy danych przełączaj się między {{label:Common.Games}}, {{label:Databases.Card.Players}} i {{label:Databases.Settings.Events}}:
 - Wyszukuj i sortuj partie, podejrzyj partię (podgląd może ukryć ruchy przyciskiem oka, [[setting:hide-preview-moves]]) lub otwórz ją na tablicy analizy. Kliknij {{label:Common.MoreOptions}}, aby zobaczyć więcej filtrów, w tym {{label:Databases.Game.Event}} (każda edycja cyklicznego turnieju jest pokazana z rokiem); gdy są zwinięte, kropka na przycisku oznacza, że któryś z nich jest ustawiony. {{label:Databases.Game.SearchByPosition}} otwiera szachownicę, której panel {{label:Board.Tabs.Database}} pokazuje partie z tej bazy dla pozycji ustawionej lub rozegranej na niej.
 - W {{label:Databases.Card.Players}} wybierz gracza, aby zobaczyć {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} i {{label:Home.Personal.Openings}} (interaktywne drzewo debiutowe), a także informacje FIDE poprzez {{label:Databases.FIDE.Info}}. Przycisk {{label:Databases.OpeningTree.Prepare}} w {{label:Home.Personal.Openings}} przenosi wybrany wariant, kolor oraz okres {{label:Databases.OpeningTree.Since}}.
 - Aby zobaczyć oficjalne rankingi FIDE zawodnika, otwórz {{label:Databases.FIDE.Info}} i wybierz właściwego zawodnika przyciskiem {{label:Databases.FIDE.ThisIsThePlayer}}. Studio zapamięta wybór, pokaże aktualne rankingi FIDE pod nazwiskiem zawodnika i historię rankingu w {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} i {{label:Databases.FIDE.Unlink}} poprawiają wybór.
-- W {{label:Databases.Settings.Events}} wyszukuj turnieje po nazwie i sortuj według daty, graczy, partii lub średniego Elo. {{label:Databases.Tournament.ShowInGameList}} przy turnieju otwiera {{label:Common.Games}} odfiltrowane do tego turnieju.
+- W {{label:Databases.Settings.Events}} wyszukuj turnieje po nazwie i sortuj według daty, graczy, partii lub średniego Elo. Wybierz turniej, aby zobaczyć jego partie: kliknij dwukrotnie partię lub naciśnij Enter, aby ją otworzyć, a kliknij ołówek ({{label:Databases.Game.EditData}}) lub naciśnij F2, aby edytować jej dane. {{label:Databases.Tournament.ShowInGameList}} przy turnieju otwiera {{label:Common.Games}} odfiltrowane do tego turnieju.
 
 Na karcie gracza otwórz kartę {{label:Home.Personal.Preparation}}, aby porównać jego partie z twoimi plikami repertuaru:
 - Wybierz kolor przeciwnika, okres {{label:Databases.OpeningTree.Since}} oraz (przy powiązanych kontach internetowych) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} lub {{label:Databases.Preparation.Both}}. Kliknij {{label:Databases.Preparation.Refresh}}, aby uruchomić porównanie ponownie, albo kliknij {{label:Databases.OpeningTree.Prepare}}, aby otworzyć pozycję początkową na tablicy analizy z kolorem i okresem {{label:Databases.OpeningTree.Since}} z tej karty.

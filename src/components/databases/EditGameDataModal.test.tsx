@@ -175,7 +175,7 @@ describe("EditGameDataModal", () => {
   }
 
   function eventInput() {
-    return dialog().querySelector<HTMLInputElement>('input[aria-label="Event"]')!;
+    return dialog().querySelector<HTMLInputElement>('input[aria-label="Tournament"]')!;
   }
 
   function siteInput() {
