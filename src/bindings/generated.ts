@@ -345,6 +345,40 @@ async scoresheetReadPhotos(ids: string[], ticket: string | null) : Promise<Resul
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * One board picture from the system clipboard, at most 1,024 px on its long edge.
+ */
+async coachPastePicture() : Promise<Result<ScoresheetPhoto, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_paste_picture") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * One board picture from a single-file picker (JPEG, PNG or WebP), at most 1,024 px on its long
+ * edge. A dismissed picker is `cancelled`.
+ */
+async coachChoosePicture() : Promise<Result<ScoresheetPhoto, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_choose_picture") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Reads the chess position in one board picture with the chosen connection.
+ */
+async coachReadPosition(read: PositionReadInput, ticket: string | null) : Promise<Result<PositionReading, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_read_position", { read, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async closeSplashscreen() : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("close_splashscreen") };
@@ -2591,7 +2625,11 @@ export type CoachError =
 /**
  * The photos could not be read as a chess scoresheet with any legal move.
  */
-"scoresheetUnreadable"
+"scoresheetUnreadable" | 
+/**
+ * The model's reading of a board picture was refused in every round.
+ */
+"positionUnreadable"
 /**
  * Broadcast to every window; the receiver keeps only the turn it is waiting for.
  */
@@ -3057,6 +3095,22 @@ export type PlayerQuery = { options: QueryOptions<PlayerSort>; name?: string | n
 export type PlayerSort = "id" | "name" | "elo" | "games"
 export type PlayersTime = { white: number; black: number; winc: number; binc: number }
 export type PositionQueryJs = { fen: string; type_: string }
+/**
+ * What the reading of one picture is asked with. Unknown fields are refused.
+ */
+export type PositionReadInput = { connection: CoachConnectionHandle; model: string; 
+/**
+ * Absent sends no effort level: the provider's default applies.
+ */
+effort?: string | null; 
+/**
+ * The picture as the intake commands gave it: a re-encoded JPEG data URL.
+ */
+picture: string }
+/**
+ * The result of a reading: a position, or no chess board in the picture.
+ */
+export type PositionReading = { status: "position"; fen: string; orientation: BoardOrientation } | { status: "noBoard" }
 /**
  * Only these filters are accepted by position search, which has no pagination
  * and returns at most 500 sample games (`MAX_SAMPLES`).

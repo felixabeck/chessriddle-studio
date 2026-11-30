@@ -55,8 +55,9 @@ pub(crate) mod sync_export;
 /// Shared with the non-engine start positions of `engine::parse_fen_to_position`, which keeps
 /// its FEN text through `database_fen_to_chess`.
 pub(crate) use encoding::database_fen_to_chess;
-#[cfg(test)]
-use encoding::database_setup_to_chess;
+/// Shared with the Coach's reading of a position from a picture, which accepts a FEN only under
+/// the import policy.
+pub(crate) use encoding::database_setup_to_chess;
 
 use crate::{
     cancellable_read::{map_read_error, CancellableRead, SourceRead, SourceReadState},

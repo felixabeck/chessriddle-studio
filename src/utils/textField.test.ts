@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest";
-import { isEditableContent, isTextField } from "./textField";
+import { isEditableContent, isPictureShortcut, isTextField } from "./textField";
 
 afterEach(() => document.body.replaceChildren());
 
@@ -54,4 +54,24 @@ test("an unrecognised contenteditable value defers to the next editable ancestor
     expect(isEditableContent(target('<span contenteditable="inherit" data-target>x</span>'))).toBe(
         false,
     );
+});
+
+test("Ctrl/Cmd+V is the picture shortcut only outside a text field and without Alt", () => {
+    const press = (init: KeyboardEventInit, on: Element) => {
+        const event = new KeyboardEvent("keydown", { key: "v", bubbles: true, ...init });
+        let seen = false;
+        on.addEventListener("keydown", (received) => {
+            seen = isPictureShortcut(received as KeyboardEvent);
+        });
+        on.dispatchEvent(event);
+        return seen;
+    };
+    const outside = target("<div data-target></div>");
+    expect(press({ ctrlKey: true }, outside)).toBe(true);
+    expect(press({ metaKey: true, key: "V" }, outside)).toBe(true);
+    expect(press({ ctrlKey: true, altKey: true }, outside)).toBe(false);
+    expect(press({ key: "v" }, outside)).toBe(false);
+    expect(press({ ctrlKey: true, key: "c" }, outside)).toBe(false);
+    const field = target("<input data-target>");
+    expect(press({ ctrlKey: true }, field)).toBe(false);
 });

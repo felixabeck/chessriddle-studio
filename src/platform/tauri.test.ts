@@ -38,6 +38,9 @@ const mocks = vi.hoisted(() => ({
     scoresheetRead: vi.fn(),
     scoresheetStorePhotos: vi.fn(),
     scoresheetReadPhotos: vi.fn(),
+    coachPastePicture: vi.fn(),
+    coachChoosePicture: vi.fn(),
+    coachReadPosition: vi.fn(),
     reviewCacheReconcileSource: vi.fn(),
     reviewCachePruneSources: vi.fn(),
     reviewCacheGetAnalysis: vi.fn(),
@@ -283,6 +286,9 @@ test.each([
     "scoresheetRead",
     "scoresheetStorePhotos",
     "scoresheetReadPhotos",
+    "coachPastePicture",
+    "coachChoosePicture",
+    "coachReadPosition",
 ] as const)("%s uses the closed Coach boundary", async (command) => {
     const { tauri } = await import("./tauri");
     const invoke = async () => {
@@ -330,6 +336,12 @@ test.each([
                 return tauri.scoresheetStorePhotos(["data:image/jpeg;base64,AAAA"]);
             case "scoresheetReadPhotos":
                 return tauri.scoresheetReadPhotos(["a".repeat(64)]);
+            case "coachPastePicture":
+                return tauri.coachPastePicture();
+            case "coachChoosePicture":
+                return tauri.coachChoosePicture();
+            case "coachReadPosition":
+                return tauri.coachReadPosition({} as never);
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -348,6 +360,7 @@ test.each([
         "clipboardEmpty",
         "imagesUnsupported",
         "scoresheetUnreadable",
+        "positionUnreadable",
         "cancelled",
         "notFound",
     ]) {
@@ -863,6 +876,9 @@ vi.mock("@/bindings/generated", () => ({
         scoresheetRead: mocks.scoresheetRead,
         scoresheetStorePhotos: mocks.scoresheetStorePhotos,
         scoresheetReadPhotos: mocks.scoresheetReadPhotos,
+        coachPastePicture: mocks.coachPastePicture,
+        coachChoosePicture: mocks.coachChoosePicture,
+        coachReadPosition: mocks.coachReadPosition,
         reviewCacheReconcileSource: mocks.reviewCacheReconcileSource,
         reviewCachePruneSources: mocks.reviewCachePruneSources,
         reviewCacheGetAnalysis: mocks.reviewCacheGetAnalysis,

@@ -39,7 +39,7 @@ import { requestSettingsNavigation } from "@/state/settingsNavigation";
 import { buildScoresheetTree, MAX_SCORESHEET_PHOTOS } from "@/utils/scoresheet";
 import type { ReplaceNewTabResult, Tab } from "@/utils/tabs";
 import { getGameName, type TreeState } from "@/utils/treeReducer";
-import { isTextField } from "@/utils/textField";
+import { isPictureShortcut } from "@/utils/textField";
 import classes from "./ImportPhotoPane.module.css";
 
 export type ImportPhotoPaneProps = {
@@ -234,9 +234,7 @@ function ImportPhotoPane({
   useEffect(() => {
     if (!hasConnection) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || !(event.ctrlKey || event.metaKey)) return;
-      if (event.key.toLowerCase() !== "v") return;
-      if (isTextField(document.activeElement) || isTextField(event.target)) return;
+      if (!isPictureShortcut(event)) return;
       event.preventDefault();
       void handlePastePhoto();
     };

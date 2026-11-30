@@ -26,6 +26,7 @@ pub(crate) mod notebook;
 pub(crate) mod personal;
 pub(crate) mod personal_briefing;
 pub(crate) mod personal_tools;
+pub(crate) mod picture_position;
 pub(crate) mod prompt;
 pub(crate) mod responses;
 pub(crate) mod review_cache;
@@ -61,6 +62,7 @@ pub(crate) use self::personal::{
     PersonalTurnEvent, PersonalTurnInput, PersonalTurnUpdate, MAX_PERSONAL_TURNS,
     MAX_PERSONAL_TURN_ID_CHARS,
 };
+pub(crate) use self::picture_position::{PositionReadInput, PositionReading, MAX_POSITION_READS};
 pub(crate) use self::review_cache::ReviewCache;
 pub(crate) use self::scoresheet::{ScoresheetGame, ScoresheetReadInput, MAX_SCORESHEET_READS};
 pub(crate) use self::scoresheet_photo::{
@@ -153,6 +155,8 @@ pub(crate) struct Coach {
     assistant_turns: Arc<TurnSlots<String, MAX_ASSISTANT_TURNS>>,
     personal_turns: Arc<TurnSlots<String, MAX_PERSONAL_TURNS>>,
     scoresheet_reads: Arc<TurnSlots<String, MAX_SCORESHEET_READS>>,
+    /// Position readings from a board picture: one per window, two overall.
+    position_reads: Arc<TurnSlots<String, MAX_POSITION_READS>>,
     chatgpt: Arc<ChatGpt>,
     grok: Arc<Grok>,
     /// The tokens of the signed-in connections.
@@ -565,6 +569,7 @@ impl Coach {
             assistant_turns: Arc::default(),
             personal_turns: Arc::default(),
             scoresheet_reads: Arc::default(),
+            position_reads: Arc::default(),
             chatgpt,
             grok,
             sign_ins: Arc::default(),
@@ -973,6 +978,38 @@ pub(crate) async fn scoresheet_read(
     window: tauri::WebviewWindow,
 ) -> Result<ScoresheetGame, CoachError> {
     scoresheet::read_scoresheet(read, ticket, &state, window.label()).await
+}
+
+/// One board picture from the system clipboard, at most 1,024 px on its long edge.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_paste_picture(
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<ScoresheetPhoto, CoachError> {
+    scoresheet_photo::paste_picture(&state).await
+}
+
+/// One board picture from a single-file picker (JPEG, PNG or WebP), at most 1,024 px on its long
+/// edge. A dismissed picker is `cancelled`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_choose_picture(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<ScoresheetPhoto, CoachError> {
+    scoresheet_photo::pick_picture(app, &state).await
+}
+
+/// Reads the chess position in one board picture with the chosen connection.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_read_position(
+    read: PositionReadInput,
+    ticket: Option<String>,
+    state: tauri::State<'_, crate::AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<PositionReading, CoachError> {
+    picture_position::read_position(read, ticket, &state, window.label()).await
 }
 
 fn map_photo_store_error(error: PhotoStoreError) -> CoachError {
@@ -1565,6 +1602,27 @@ mod tests {
             );
             assert_eq!(
                 open_usage(&state, &no_browser).unwrap_err(),
+                CoachError::Unavailable
+            );
+            assert_eq!(
+                scoresheet_photo::paste_picture(&state).await.unwrap_err(),
+                CoachError::Unavailable
+            );
+            let ticket = state.operations.prepare_read("main").unwrap();
+            assert_eq!(
+                picture_position::read_position(
+                    PositionReadInput {
+                        connection: handle(),
+                        model: "m".into(),
+                        effort: None,
+                        picture: picture_position::tests::picture(),
+                    },
+                    Some(ticket),
+                    &state,
+                    "main",
+                )
+                .await
+                .unwrap_err(),
                 CoachError::Unavailable
             );
             // The lifecycle hooks have nothing to end and do not mind.
@@ -3693,5 +3751,125 @@ mod tests {
         .await;
         assert_eq!(missing, Err(CoachError::InvalidInput));
         assert_eq!(running(&state), 0);
+    }
+
+    /// The reading of a board picture through a provider double, end to end through the command.
+    #[tokio::test]
+    async fn a_board_picture_is_read_through_the_provider_and_refusals_keep_their_codes() {
+        use axum::{
+            body::StreamBody, http::header::CONTENT_TYPE, response::IntoResponse, routing::post,
+            Json,
+        };
+        use serde_json::{json, Value};
+
+        let picture = picture_position::tests::picture();
+        let input = |connection: &CoachConnectionHandle, picture: &str| PositionReadInput {
+            connection: connection.clone(),
+            model: "vision".into(),
+            effort: None,
+            picture: picture.to_owned(),
+        };
+        let reply = json!({
+            "status": "position",
+            "fen": "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+            "bottom": "white"
+        })
+        .to_string();
+        let seen = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let record = seen.clone();
+        let answering = test_server::serve(Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                record.lock().unwrap().push(body);
+                let chunks = vec![
+                    format!(
+                        "data: {}\n\n",
+                        json!({ "choices": [{ "index": 0, "delta": { "content": reply } }] })
+                    ),
+                    format!(
+                        "data: {}\n\n",
+                        json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }] })
+                    ),
+                    "data: [DONE]\n\n".to_owned(),
+                ];
+                async move {
+                    let stream = futures_util::stream::iter(
+                        chunks.into_iter().map(Ok::<_, std::convert::Infallible>),
+                    );
+                    (
+                        [(CONTENT_TYPE, "text/event-stream")],
+                        StreamBody::new(stream),
+                    )
+                        .into_response()
+                }
+            }),
+        ));
+        let refusing = test_server::serve(Router::new().route(
+            "/v1/chat/completions",
+            post(|| async {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": { "message": "This model does not support image inputs." } })),
+                )
+            }),
+        ));
+
+        let (coach, _directory) = test_coach(true);
+        let answers = local_connection(&coach, &answering.url("/v1"), None).await;
+        let refuses = local_connection(&coach, &refusing.url("/v1"), None).await;
+        let state = crate::AppState::default();
+        assert!(state.coach.set(coach).is_ok());
+        let ticket = || Some(state.operations.prepare_read("main").unwrap());
+
+        let reading =
+            picture_position::read_position(input(&answers, &picture), ticket(), &state, "main")
+                .await;
+        assert_eq!(
+            reading,
+            Ok(PositionReading::Position {
+                fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1".into(),
+                orientation: crate::db::BoardOrientation::White,
+            })
+        );
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 1);
+            let user = &seen[0]["messages"][1];
+            assert_eq!(user["content"][1]["image_url"]["url"], json!(picture));
+        }
+
+        assert_eq!(
+            picture_position::read_position(input(&refuses, &picture), ticket(), &state, "main")
+                .await,
+            Err(CoachError::ImagesUnsupported)
+        );
+
+        // Refused before any request: a bad picture, a missing ticket, a window already reading.
+        assert_eq!(
+            picture_position::read_position(
+                input(&answers, "data:image/png;base64,iVBORw0KGgo="),
+                ticket(),
+                &state,
+                "main"
+            )
+            .await,
+            Err(CoachError::InvalidInput)
+        );
+        assert_eq!(
+            picture_position::read_position(input(&answers, &picture), None, &state, "main").await,
+            Err(CoachError::InvalidInput)
+        );
+        let held = the_coach(&state)
+            .position_reads
+            .take_key("main".into())
+            .unwrap();
+        assert_eq!(
+            picture_position::read_position(input(&answers, &picture), ticket(), &state, "main")
+                .await,
+            Err(CoachError::Busy)
+        );
+        drop(held);
+        // None of the refusals reached the provider.
+        assert_eq!(seen.lock().unwrap().len(), 1);
     }
 }

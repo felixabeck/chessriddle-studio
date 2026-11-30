@@ -3490,3 +3490,113 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
     );
     await expect(page.getByTestId("training-setup-plan-with-coach")).toBeEnabled();
 });
+
+// A small board picture (white king e1 and pawn e2, black king e8) as the intake commands give it.
+const BOARD_PICTURE =
+    "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCADQANADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD6goormq5atX2dtDaEOY6WiuaorL6z5F+x8zpaK+dqKn635G/1P+9+B9E0V87V7JTWKv0InhuXqdLRXNUU/rPkZ+x8zpaK+dqKn635G/1P+9+B9E0V87V6trWq2Oh6Vc6lq1zHa2Nsm+WV+gHQDA5JJIAA5JIAyTTWKv0M54bk6nZ0V8uz/tH2Q1QJb+G7p9N3qDNJdKk23jcfKClcjnA384GSM8exeD/E2meLtCh1XRZvMt5PldG4eFxjKOOzDI9iCCCQQTrKrKCvKJkoRlsz0CivnaisfrfkdP1P+9+B9E0V87V7JTWKv0InhuXqdLRXNUU/rPkZ+x8zpaK+dqKn635G/wBT/vfgfRNFfO1fRNbUa3tb6GFaj7K2t7hXNV0tc1WeJ6BR6hRRRXKbnjdFFFZHcFeyV43XslXEwrdAoooqjA8booorI7grG/aymvRpnhuCMSf2a880kxCZXzlVRHlscHa02Bnnk4O3jZr0nxh4Z0zxdoU2la1D5lvJ8yOvDwuM4dD2YZPsQSCCCQdqElCXMzmxMeaNkfB9e2/spzXq+L9ZhiEn9nPYB5yEyolWRRFlscHa02Bnnnrt4J/2dfEC6oI7fWdKk07eoNw6yJKFONx8oAjI5wN/OByM8e5fDjwPpngXQxZaePOupcNd3jrh7hx/6Coydq54yepLE9tatBwstbnDTpyUrs4eiiivMPXCvZK8br2SriYVugUUUVRgeN0UUVkdwV9E187V9E124TqcOM+z8wr52r6Jr52oxfQMH9r5BRRRXEdx7JRRRWpwhXjdeyV43UyN6PUKKKKg3PZKKKK1OEK8br2SvG6mRvR6hRRRUG57JRRRWpwhXjdeyV43UyN6PUKKKKg3PZKKKK1OEK6Wuarpa6sN1MK3QK+dq+ia5qlilexphp8tzxuivZKK5OU6vbeQUV43RRzB7HzPZK8bor2Sj4g/hedzxuivZKKOUPbeQUV43RRzB7HzPZK8bor2Sj4g/hedzxuivZKKOUPbeQUV43RRzB7HzPZK8bor2Sj4g/hedzxuivZKKOUPbeQUV43RRzB7HzPZK6WvnavomuvCu9zlxMOWwVzVdLXNU8T0M6PUKKKK5Tc8booorI7gr2SvG69kq4mFboFFFFUYHjdFFFZHcFeyV43XslXEwrdAoooqjA8booorI7gr2SvG69kq4mFboFFFFUYHjdFFFZHcFfRNfO1fRNduE6nDjPs/MK+dq+ia+dqMX0DB/a+QUUUVxHceyUUUVqcIV43XsleN1Mjej1CiiioNz2SiiitThCvG69krxupkb0eoUUUVBueyUUUVqcIV43XsleN1Mjej1CiiioNz2SiiitThCulrmq6WurDdTCt0CvnavomuapYpXsaYafLc8bor2SiuTlOr23kFFeN0Ucwex8z2SvG6K9ko+IP4Xnc8bor2SijlD23kFFeN0Ucwex8z2SvG6K9ko+IP4Xnc8bor2SijlD23kFFeN0Ucwex8z2SvG6K9ko+IP4Xnc8bor2SijlD23kFFeN0Ucwex8z2Sulr52r6Jrrwrvc5cTDlsFc1XS1zVPE9DOj1CiiiuU3PG6KKKyO4K9krxuvZKuJhW6BRRRVGB43RRRWR3BXsleN17JVxMK3QKKKKowPG6KKKyO4K9krxuvZKuJhW6BRRRVGB43RRRWR3BX0TXztX0TXbhOpw4z7PzCvnavomvnajF9Awf2vkFFFFcR3HslFFFanCFeN17JXjdTI3o9QoooqDc9kooorU4QrxuvZK8bqZG9HqFFFFQbnslFFFanCFeN17JXjdTI3o9QoooqDc9kooorU4Qrpa5qulrqw3UwrdAr52r6JrmqWKV7GmGny3PG6K9kork5Tq9t5BRXjdFHMHsfM9krxuivZKPiD+F53PG6K9koo5Q9t5BRXjdFHMHsfM9krxuivW9QvbfT7R7m7cpEmBwpZmYkBVVQCWZmIUKASSQACSBR8QfwjySivTgPF0ifaY/DVpHaj5jb3GqKt4QOoCJG0O44O0ecAcruZMnFrTL+O/hkIjlgnhcxXFtMAJbeQAEo4BIzgggglWUqyllYE3KhKCvIlYmMti5RXjdFRzFex8z2SvG6K9ko+IP4Xnc8bor2SijlD23kFFeN0Ucwex8z2Sulr52r6Jrrwrvc5cTDlsFc1XS1zVPE9DOj1CiiiuU3PG6KKKyO4K9krxuvZKuJhW6BRRRVGB43RRRWR3BXpwCyfEXw1Hd4FqlveTwFjtBvAsaIAe7eTJd4TuAzY+TI8xr1jU7CO/hjBklgnhcS29zCQJbeQAgOhIIzgkEEFWUsrBlYg7UJKEuZnNiY80bI7quB8RhY/iZZG1wXn0iUX+07sCOZPsu7+7nzLzb03Yfrs+UGueM40+zGy8PXDn5f7QFxNCBn+L7LsfO3P3fPG7H3kz8rtOsXglnu76f7Xql1tNxcldoYDO1EXJ2Rrk7UycZJJZmdm7a1aDhZa3OGnTkpXZ5TRRRXmHrhXsleN17JVxMK3QKKKKowPG6KKKyO4K+ia+dq+ia7cJ1OHGfZ+YV87V9E187UYvoGD+18goooriO49kooorU4QrxuvZK8bqZG9HqFFFFQbnslFFFanCFeLzypBHvfcckKqopZnYkBVVRksxJACgEkkAAk17RXmfw8SCX4n6ML0qEjtLua23NtzdARooH95vJe5+XngM2PlyHCHPNRLU+SEpBH4J8aS2hu10awiQAt9kn1EC7OP4Qqo0W44+X97jkZK84xFLiWaC4hltru3cxT28oAeFwAdrYJHQgggkMCGUlSCfpWvF/jGkCePdIktipuZtMlW8CtkhElT7PuH8IzJdYPG7DddnHVXw0Iw5o9DKhiZynyy6ndUUUVyFBXjdeyV43UyN6PUKKKKg3PZKKKK1OEK6Wuarpa6sN1MK3QK+dq+iaK0rUfa21CjW9lfS9z52or6JorH6p5m/1z+7+JzVFdLRVfVvMw9t5HNV43X0TRSeFv1NIYnl6HztRX0TRS+qeZf1z+7+JzVFdLRVfVvMw9t5HNV4wwcSwz280ttd27iWC4iIDwuARuXII6EggghgSrAqSD9GUUfVne6kXHEJJpq55BH8T/FKWhgk0jRJ7nBAvluZYkBPRvs+1iQvHy+d82PvLnjlrme6v7+fUdUn+06jcY82XbtUKM7Y0XJ2Rrk4XJ6kkszMx+iKKudKdRWlL8BQrQpu8Y/ic1RXS0VH1bzJ9t5HNV43X0TRSeFv1NIYnl6HztRX0TRS+qeZf1z+7+JzVFdLRVfVvMw9t5HNV0tFFa0qXs76kTnzH/9k=";
+
+test("Coach Notebook lesson dialog reads a position from a pasted picture", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        !["coach-page", "coach-page-dark", "coach-page-320"].includes(testInfo.project.name),
+        "The picture reading is pinned wide in light and dark, and at 320 px",
+    );
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            coach_paste_picture: { result: { dataUrl: BOARD_PICTURE } },
+            coach_read_position: {
+                result: {
+                    status: "position",
+                    fen: "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+                    orientation: "white",
+                },
+            },
+        },
+    });
+    await page.goto("/coach?section=notebook&kind=lesson");
+    await page.getByTestId("notebook-new-button").click();
+    const dialog = page.getByTestId("notebook-entry-dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("notebook-dialog-title").fill("King and pawn from the course");
+
+    // Without a position the side to move cannot be chosen yet.
+    await expect(
+        dialog.getByTestId("notebook-dialog-side-to-move").getByRole("radio", { name: "Black" }),
+    ).toBeDisabled();
+
+    await dialog.getByTestId("notebook-dialog-picture-paste").click();
+    const thumbnail = dialog.getByTestId("notebook-dialog-picture-thumbnail").locator("img");
+    await expect(thumbnail).toBeVisible();
+    // The re-encoded picture renders under the real CSP.
+    expect(
+        await thumbnail.evaluate((image: HTMLImageElement) => image.naturalWidth),
+    ).toBeGreaterThan(0);
+
+    const read = dialog.getByTestId("notebook-dialog-picture-read");
+    await expect(read).toHaveText("Read position with OpenAI");
+    await read.click();
+    const notice = page.getByRole("dialog", { name: "Before you send a picture", exact: true });
+    await expect(notice).toBeVisible();
+    if (testInfo.project.name === "coach-page") {
+        await page.mouse.move(10, 10);
+        await waitForTransitionsSettled(page);
+        await assertAccessible();
+        await expect(notice).toHaveScreenshot("notebook-lesson-picture-notice.png");
+    }
+    await notice.getByRole("button", { name: "Send picture", exact: true }).click();
+    await expect(notice).toHaveCount(0);
+
+    await expect(dialog.getByTestId("notebook-dialog-position")).toHaveValue(
+        "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+    );
+    await expect(dialog.getByTestId("notebook-dialog-board-preview")).toBeVisible();
+    await expect(
+        dialog.getByTestId("notebook-dialog-side-to-move").getByRole("radio", { name: "White" }),
+    ).toBeChecked();
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    // The whole dialog wide; at 320 px the dialog fills the window, so the window is captured.
+    const modal = page.getByRole("dialog", { name: "New notebook entry", exact: true });
+    // The picture row starts just below the dialog's header, so the board, the picture and the
+    // read position are in view together.
+    await dialog.getByTestId("notebook-dialog-picture").evaluate((element) => {
+        const content = element.closest(".mantine-Modal-content");
+        const header = content?.querySelector(".mantine-Modal-header");
+        if (!content || !header) throw new Error("the dialog's scroll area was not found");
+        content.scrollTop +=
+            element.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 12;
+    });
+    await waitForTransitionsSettled(page);
+    await expect(testInfo.project.name === "coach-page-320" ? page : modal).toHaveScreenshot(
+        "notebook-lesson-picture-read.png",
+        { stylePath: scrollbarFreeScreenshot },
+    );
+
+    // Side to move rewrites the field; Remove picture drops the picture and keeps the position.
+    await dialog
+        .getByTestId("notebook-dialog-side-to-move")
+        .getByText("Black", { exact: true })
+        .click();
+    await expect(dialog.getByTestId("notebook-dialog-position")).toHaveValue(
+        "4k3/8/8/8/8/8/4P3/4K3 b - - 0 1",
+    );
+    await dialog.getByTestId("notebook-dialog-picture-remove").click();
+    await expect(dialog.getByTestId("notebook-dialog-picture-thumbnail")).toHaveCount(0);
+    await expect(dialog.getByTestId("notebook-dialog-position")).toHaveValue(
+        "4k3/8/8/8/8/8/4P3/4K3 b - - 0 1",
+    );
+});

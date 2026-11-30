@@ -41,6 +41,7 @@ export function useCoachErrorMessages(): Record<CoachError, string> {
             clipboardEmpty: t("Coach.Error.ClipboardEmpty"),
             imagesUnsupported: t("Coach.Error.ImagesUnsupported"),
             scoresheetUnreadable: t("Coach.Error.ScoresheetUnreadable"),
+            positionUnreadable: t("Coach.Error.PositionUnreadable"),
         }),
         [t],
     );
@@ -81,6 +82,30 @@ export function useScoresheetErrorMessages(): Record<CoachError, string> {
             limitExceeded: t("Scoresheet.Error.LimitExceeded"),
             unavailable: t("Scoresheet.Error.Unavailable"),
             invalidInput: t("Scoresheet.Error.InvalidInput"),
+        }),
+        [coach, t],
+    );
+}
+
+/**
+ * One sentence per native error code for a picture read by the model (a board picture in the
+ * lesson dialog; plan 5c's document pictures). Codes whose Coach wording speaks of a PDF, the
+ * connection form, a question or the Coach get picture wording; the rest inherit from the Coach.
+ */
+export function usePictureErrorMessages(): Record<CoachError, string> {
+    const { t } = useTranslation();
+    const coach = useCoachErrorMessages();
+    return useMemo(
+        () => ({
+            ...coach,
+            positionUnreadable: t("Picture.Error.PositionUnreadable"),
+            imagesUnsupported: t("Picture.Error.ImagesUnsupported"),
+            photoUnreadable: t("Picture.Error.PhotoUnreadable"),
+            clipboardEmpty: t("Picture.Error.ClipboardEmpty"),
+            invalidInput: t("Picture.Error.InvalidInput"),
+            busy: t("Picture.Error.Busy"),
+            limitExceeded: t("Picture.Error.LimitExceeded"),
+            unavailable: t("Picture.Error.Unavailable"),
         }),
         [coach, t],
     );

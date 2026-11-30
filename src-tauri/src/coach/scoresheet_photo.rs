@@ -1,9 +1,11 @@
-//! Native scoresheet intake: file picker (photos and PDFs), system clipboard (images), and
-//! window drag-and-drop (photos and PDFs).
+//! Native picture intake: for scoresheets the file picker (photos and PDFs), the system clipboard
+//! (images) and window drag-and-drop (photos and PDFs); for one picture read outside a scoresheet
+//! (a board picture in the lesson dialog) the clipboard and a single-image picker.
 //!
 //! Raster images and PDF pages rendered by the isolated helper feed one bounded processor that
-//! validates magic bytes, applies EXIF orientation, scales down to at most 2,048 px on the long
-//! edge, and re-encodes as JPEG from pixels (stripping all metadata, including camera location).
+//! validates magic bytes, applies EXIF orientation, scales down to the caller's long edge
+//! ([`MAX_LONG_EDGE`] for scoresheets, [`MAX_PICTURE_LONG_EDGE`] for single pictures), and
+//! re-encodes as JPEG from pixels (stripping all metadata, including camera location).
 
 use std::{
     collections::HashMap,
@@ -44,8 +46,6 @@ pub(crate) const MAX_DECODE_DIMENSION: u32 = 12_000;
 pub(crate) const MAX_DECODE_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
 /// Long edge of a scoresheet photo or PDF page.
 pub(crate) const MAX_LONG_EDGE: u32 = 2_048;
-// Temporary: the position reading of the next commit is the first caller.
-#[allow(dead_code)]
 /// Long edge of one picture read by the model outside a scoresheet: a board picture in the
 /// lesson dialog, and the document pictures of plan 5c.
 pub(crate) const MAX_PICTURE_LONG_EDGE: u32 = 1_024;
@@ -64,6 +64,9 @@ const SCORESHEET_EXTENSIONS: [&str; 5] = ["jpg", "jpeg", "png", "webp", "pdf"];
 const PICKER_EXTENSIONS: [&str; 10] = [
     "jpg", "JPG", "jpeg", "JPEG", "png", "PNG", "webp", "WEBP", "pdf", "PDF",
 ];
+/// The single-picture picker: images only, in lower and upper case like [`PICKER_EXTENSIONS`].
+const PICTURE_PICKER_EXTENSIONS: [&str; 8] =
+    ["jpg", "JPG", "jpeg", "JPEG", "png", "PNG", "webp", "WEBP"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -224,7 +227,8 @@ pub(crate) fn process_image_bytes(bytes: &[u8]) -> Result<ScoresheetPhoto, Coach
     process_image_bytes_within(bytes, MAX_LONG_EDGE)
 }
 
-/// [`process_image_bytes`] with the long edge given.
+/// Decodes JPEG/PNG/WebP bytes (by magic bytes, never extension), applies EXIF orientation,
+/// scales down to at most `long_edge` px on the long edge, and re-encodes as metadata-free JPEG.
 pub(crate) fn process_image_bytes_within(
     bytes: &[u8],
     long_edge: u32,
@@ -252,7 +256,10 @@ pub(crate) fn process_image_bytes_within(
     encode_processed_image(image, long_edge, MAX_OUTPUT_JPEG_BYTES)
 }
 
-/// Processes raw RGBA pixels from the native clipboard through the same scaling and JPEG encoder.
+/// Processes raw RGBA pixels from the native clipboard through the same scaling and JPEG encoder,
+/// at the scoresheet's 2,048 px; the clipboard read passes its edge to
+/// [`process_rgba_image_within`].
+#[cfg(test)]
 pub(crate) fn process_rgba_image(
     width: usize,
     height: usize,
@@ -585,13 +592,91 @@ where
 
 /// Reads an image from the native system clipboard and processes it into a JPEG data URL.
 pub(crate) async fn paste_photo(state: &crate::AppState) -> Result<ScoresheetPhoto, CoachError> {
+    paste_with(state, MAX_LONG_EDGE, read_clipboard_photo).await
+}
+
+/// One picture from the system clipboard, at most [`MAX_PICTURE_LONG_EDGE`] on its long edge.
+pub(crate) async fn paste_picture(state: &crate::AppState) -> Result<ScoresheetPhoto, CoachError> {
+    paste_picture_with(state, read_clipboard_photo).await
+}
+
+async fn paste_picture_with<R>(
+    state: &crate::AppState,
+    read: R,
+) -> Result<ScoresheetPhoto, CoachError>
+where
+    R: FnOnce(u32) -> Result<ScoresheetPhoto, CoachError> + Send + 'static,
+{
+    paste_with(state, MAX_PICTURE_LONG_EDGE, read).await
+}
+
+/// Runs the clipboard read `read` with `long_edge` off the UI thread.
+async fn paste_with<R>(
+    state: &crate::AppState,
+    long_edge: u32,
+    read: R,
+) -> Result<ScoresheetPhoto, CoachError>
+where
+    R: FnOnce(u32) -> Result<ScoresheetPhoto, CoachError> + Send + 'static,
+{
     let _ = coach(state)?;
     // Always off the UI thread (required on Linux so reading our own clipboard cannot deadlock)
     // and off Tokio worker threads through the blocking gateway.
     BLOCKING_GATEWAY
-        .spawn(|| Ok(read_clipboard_photo()))
+        .spawn(move || Ok(read(long_edge)))
         .await
         .map_err(|_| CoachError::ClipboardEmpty)?
+}
+
+/// Opens the native picker for exactly one image file and processes it into one picture of at
+/// most [`MAX_PICTURE_LONG_EDGE`] on its long edge. A dismissed picker is `Cancelled`.
+pub(crate) async fn pick_picture(
+    app: tauri::AppHandle,
+    state: &crate::AppState,
+) -> Result<ScoresheetPhoto, CoachError> {
+    pick_picture_with(state, move || {
+        app.dialog()
+            .file()
+            .add_filter("Images", &PICTURE_PICKER_EXTENSIONS)
+            .blocking_pick_file()
+            .map(tauri_plugin_dialog::FilePath::into_path)
+    })
+    .await
+}
+
+async fn pick_picture_with<F, E>(
+    state: &crate::AppState,
+    pick: F,
+) -> Result<ScoresheetPhoto, CoachError>
+where
+    F: FnOnce() -> Option<Result<PathBuf, E>> + Send + 'static,
+    E: Send + 'static,
+{
+    let _ = coach(state)?;
+    // Picker runs on spawn_blocking outside BLOCKING_GATEWAY so an open dialog never holds a permit.
+    let picked = tokio::task::spawn_blocking(pick).await.map_err(|error| {
+        log::error!("picture picker task failed: {error}");
+        CoachError::PhotoUnreadable
+    })?;
+    let path = picked
+        .ok_or(CoachError::Cancelled)?
+        .map_err(|_| CoachError::PhotoUnreadable)?;
+    let authority = state.pgn_path_authority.clone();
+    BLOCKING_GATEWAY
+        .spawn(move || Ok(read_picked_picture(&authority, &path)))
+        .await
+        .map_err(|_| CoachError::PhotoUnreadable)?
+}
+
+/// Reads the chosen file only through a single-use grant and the bounded no-follow read, and
+/// decodes it as JPEG, PNG or WebP by its first bytes: a PDF never reaches the PDF helper.
+fn read_picked_picture(
+    authority: &SharedPathAuthority,
+    path: &Path,
+) -> Result<ScoresheetPhoto, CoachError> {
+    let grant = grant_image_path(authority, path).map_err(|_| CoachError::PhotoUnreadable)?;
+    let bytes = read_grant_bytes(authority, &grant)?;
+    process_image_bytes_within(&bytes, MAX_PICTURE_LONG_EDGE)
 }
 
 fn map_clipboard_error(error: arboard::Error) -> CoachError {
@@ -605,7 +690,7 @@ fn map_clipboard_error(error: arboard::Error) -> CoachError {
     }
 }
 
-fn read_clipboard_photo() -> Result<ScoresheetPhoto, CoachError> {
+fn read_clipboard_photo(long_edge: u32) -> Result<ScoresheetPhoto, CoachError> {
     let mut clipboard = match arboard::Clipboard::new() {
         Ok(clipboard) => clipboard,
         Err(error) => {
@@ -614,7 +699,7 @@ fn read_clipboard_photo() -> Result<ScoresheetPhoto, CoachError> {
         }
     };
     match clipboard.get_image() {
-        Ok(image) => process_rgba_image(image.width, image.height, &image.bytes),
+        Ok(image) => process_rgba_image_within(image.width, image.height, &image.bytes, long_edge),
         Err(error) => Err(map_clipboard_error(error)),
     }
 }
@@ -1557,5 +1642,157 @@ pub(super) mod tests {
         assert_eq!(picked.photos.len(), 1);
         assert_eq!(picked.skipped, 0);
         assert_eq!(picked.failed, 0);
+    }
+
+    fn picture_state(
+        authority: SharedPathAuthority,
+        enabled: Option<bool>,
+    ) -> (crate::AppState, Option<tempfile::TempDir>) {
+        use crate::{
+            coach::Coach,
+            credentials::{CoachCredentials, MemoryCredentialStore},
+        };
+        use std::sync::Arc;
+        let state = crate::AppState {
+            pgn_path_authority: authority,
+            ..Default::default()
+        };
+        let directory = enabled.map(|flag| {
+            let (credentials, directory) =
+                CoachCredentials::for_test(Arc::new(MemoryCredentialStore::default()));
+            assert!(state
+                .coach
+                .set(Coach::new(flag, Arc::new(credentials)).expect("coach"))
+                .is_ok());
+            directory
+        });
+        (state, directory)
+    }
+
+    async fn pick_path(
+        state: &crate::AppState,
+        path: &Path,
+    ) -> Result<ScoresheetPhoto, CoachError> {
+        let path = path.to_path_buf();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            pick_picture_with(state, move || -> Option<Result<PathBuf, ()>> {
+                Some(Ok(path))
+            }),
+        )
+        .await
+        .expect("a picked picture never blocks")
+    }
+
+    #[tokio::test]
+    async fn one_chosen_picture_is_read_through_the_grant_and_never_reaches_the_pdf_helper() {
+        let (dir, authority) = make_test_authority();
+        let (state, _credentials) = picture_state(authority, Some(true));
+
+        let board = dir.path().join("board.JPG");
+        std::fs::write(&board, make_rgb_jpeg(3_000, 1_500, [200, 180, 150])).unwrap();
+        let picture = pick_path(&state, &board).await.expect("a board picture");
+        let (_, decoded) = decode_data_url(&picture);
+        assert_eq!(decoded.dimensions(), (MAX_PICTURE_LONG_EDGE, 512));
+
+        // A PDF, also one renamed to .png, is refused by its first bytes.
+        let pdf_bytes = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n";
+        for name in ["page.pdf", "page.png"] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, pdf_bytes).unwrap();
+            assert_eq!(
+                pick_path(&state, &path).await,
+                Err(CoachError::PhotoUnreadable)
+            );
+        }
+
+        // Something that is not a regular file is refused by the grant read.
+        let folder = dir.path().join("folder.png");
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(
+            pick_path(&state, &folder).await,
+            Err(CoachError::PhotoUnreadable)
+        );
+        assert_eq!(
+            pick_path(&state, &dir.path().join("missing.png")).await,
+            Err(CoachError::PhotoUnreadable)
+        );
+
+        // A dismissed picker says nothing; an unusable selection is unreadable.
+        assert_eq!(
+            pick_picture_with(&state, || -> Option<Result<PathBuf, ()>> { None }).await,
+            Err(CoachError::Cancelled)
+        );
+        assert_eq!(
+            pick_picture_with(&state, || -> Option<Result<PathBuf, ()>> { Some(Err(())) }).await,
+            Err(CoachError::PhotoUnreadable)
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_chosen_symlink_or_fifo_is_refused() {
+        let (dir, authority) = make_test_authority();
+        let (state, _credentials) = picture_state(authority, Some(true));
+        let real = dir.path().join("real.jpg");
+        std::fs::write(&real, make_rgb_jpeg(20, 20, [90, 90, 90])).unwrap();
+        let link = dir.path().join("link.jpg");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(
+            pick_path(&state, &link).await,
+            Err(CoachError::PhotoUnreadable)
+        );
+
+        let fifo = dir.path().join("pipe.png");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("mkfifo");
+        assert!(status.success());
+        assert_eq!(
+            pick_path(&state, &fifo).await,
+            Err(CoachError::PhotoUnreadable)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pasted_picture_is_read_at_the_picture_edge() {
+        let (_dir, authority) = make_test_authority();
+        let (state, _credentials) = picture_state(authority, Some(true));
+        let (width, height) = (3_000usize, 1_500usize);
+        let picture = paste_picture_with(&state, move |long_edge| {
+            process_rgba_image_within(width, height, &vec![90u8; width * height * 4], long_edge)
+        })
+        .await
+        .expect("a pasted picture");
+        assert_eq!(decode_data_url(&picture).1.dimensions(), (1_024, 512));
+    }
+
+    #[test]
+    fn the_picture_picker_lists_every_image_extension_in_both_cases_and_no_pdf() {
+        for extension in ["jpg", "jpeg", "png", "webp"] {
+            assert!(PICTURE_PICKER_EXTENSIONS.contains(&extension));
+            assert!(PICTURE_PICKER_EXTENSIONS.contains(&extension.to_ascii_uppercase().as_str()));
+        }
+        assert_eq!(PICTURE_PICKER_EXTENSIONS.len(), 8);
+        assert!(!PICTURE_PICKER_EXTENSIONS
+            .iter()
+            .any(|extension| extension.eq_ignore_ascii_case("pdf")));
+    }
+
+    #[tokio::test]
+    async fn the_picture_intake_refuses_while_the_coach_is_off() {
+        for enabled in [None, Some(false)] {
+            let (_dir, authority) = make_test_authority();
+            let (state, _credentials) = picture_state(authority, enabled);
+            assert_eq!(
+                pick_picture_with(&state, || -> Option<Result<PathBuf, ()>> {
+                    panic!("the picker must not open while the Coach is off")
+                })
+                .await,
+                Err(CoachError::Unavailable)
+            );
+            assert_eq!(paste_picture(&state).await, Err(CoachError::Unavailable));
+        }
     }
 }

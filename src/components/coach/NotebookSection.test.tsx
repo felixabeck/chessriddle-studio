@@ -73,6 +73,11 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+// The lesson dialog's picture part links to the AI settings through the tab commands.
+vi.mock("@/components/tabs/TabCommands", () => ({
+  useTabCommands: () => ({ showPageTab: vi.fn() }),
+}));
+
 vi.mock("@/platform/tauri", () => ({
   tauri: {
     coachAvailable: mocks.coachAvailable,
@@ -1690,7 +1695,11 @@ describe("NotebookSection kind descriptions", () => {
       );
     });
     const dialog = document.querySelector('[data-testid="notebook-entry-dialog"]')!;
-    expect(dialog.querySelector('input[type="radio"]')).toBeNull();
+    // The only choice is the lesson's "Side to move", never the kind.
+    const radios = Array.from(dialog.querySelectorAll('input[type="radio"]'));
+    expect(
+      radios.filter((radio) => !radio.closest('[data-testid="notebook-dialog-side-to-move"]')),
+    ).toEqual([]);
     const descriptions = dialog.querySelectorAll(
       '[data-testid^="notebook-dialog-kind-description-"]',
     );

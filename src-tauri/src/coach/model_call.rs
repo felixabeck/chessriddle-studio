@@ -196,8 +196,6 @@ pub(crate) fn extract_first_json_object(text: &str) -> Option<&str> {
     None
 }
 
-// Temporary: the position reading of the next commit is the first caller.
-#[allow(dead_code)]
 /// What a caller's parser says about one reply.
 pub(crate) enum Attempt<T> {
     /// The reply is usable; the loop ends with it.
@@ -206,8 +204,6 @@ pub(crate) enum Attempt<T> {
     Refuse(String),
 }
 
-// Temporary: the position reading of the next commit is the first caller.
-#[allow(dead_code)]
 /// Where the bounded loop ended.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ParseOutcome<T> {
@@ -216,8 +212,6 @@ pub(crate) enum ParseOutcome<T> {
     Exhausted,
 }
 
-// Temporary: the position reading of the next commit is the first caller.
-#[allow(dead_code)]
 /// Asks at most `max_rounds` times. Each reply's first JSON object (`None` when the reply has
 /// none) goes to `parse`; a refused reply is answered with the parser's retry text, except after
 /// the last round. A failing round ends the loop with its code.

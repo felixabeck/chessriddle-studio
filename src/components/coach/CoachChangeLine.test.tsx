@@ -17,6 +17,11 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+// The lesson dialog's picture part links to the AI settings through the tab commands.
+vi.mock("@/components/tabs/TabCommands", () => ({
+  useTabCommands: () => ({ showPageTab: vi.fn() }),
+}));
+
 vi.mock("@/platform/tauri", () => ({
   tauri: {
     notebookUndoCoachChange: mocks.notebookUndoCoachChange,

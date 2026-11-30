@@ -73,6 +73,7 @@ const coachErrors: Record<CoachError, true> = {
     clipboardEmpty: true,
     imagesUnsupported: true,
     scoresheetUnreadable: true,
+    positionUnreadable: true,
 };
 
 const coachBoundary = createClosedCommandError("CoachCommandError", coachErrors, "providerFailure");

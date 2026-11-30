@@ -1,0 +1,442 @@
+//! Reading a chess position from one board picture (Coach P1, the lesson dialog; plan 5c's V3).
+//!
+//! One model call through [`run_model_call`] with its own slot pool, asked with the bounded loop
+//! [`ask_until_parsed`]: the reply is "no board", "no image", or a FEN with the side at the
+//! bottom of the picture. A FEN is accepted only through the database import policy
+//! ([`database_setup_to_chess`]), which mirrors the renderer's lesson validation; the renderer
+//! validates the answer again and stays the authority for saving (d-20261129-10).
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use shakmaty::fen::Fen;
+use specta::Type;
+
+use super::{
+    coach, effort_is_plain,
+    error::CoachError,
+    lines::position_fen,
+    model_call::{ask_until_parsed, run_model_call, Attempt, CallPrompt, CallTarget, ParseOutcome},
+    notebook::MAX_POSITION_FEN_CHARS,
+    plain,
+    scoresheet_photo::MAX_OUTPUT_JPEG_BYTES,
+    MAX_MODEL_CHARS,
+};
+use crate::{
+    credentials::CoachConnectionHandle,
+    db::{database_setup_to_chess, BoardOrientation},
+    infra::validation::{validate_image_data_url, RasterFormat},
+};
+
+/// Position readings running at the same time over all windows (at most one per window).
+pub(crate) const MAX_POSITION_READS: usize = 2;
+/// Model rounds of one reading: the first and up to two repairs of a refused reply.
+pub(crate) const MAX_POSITION_ROUNDS: usize = 3;
+/// The reservation label of the reading command.
+const COMMAND: &str = "coach_read_position";
+
+const SYSTEM_PROMPT: &str = "\
+You read one picture of a chess board and answer with the position it shows, as JSON.\n\
+Rules:\n\
+- Read only the pieces and the squares they stand on. Ignore arrows, square highlights, move lists and captions.\n\
+- \"bottom\" is the side whose first rank is at the bottom edge of the picture: \"white\" when a1 is at the bottom left, \"black\" when the board is seen from Black's side. Use printed coordinates when there are any.\n\
+- Give the side to move only when the picture shows it. Otherwise it is White, unless only Black's king is in check; then it is Black.\n\
+- Give no castling rights and no en-passant square unless you are certain of them; otherwise write \"-\".\n\
+- Use status \"no_board\" when the picture is not exactly one chess board.\n\
+- Use status \"no_image\" if you cannot see any attached image.\n\
+Answer with exactly one JSON object and nothing else, one of:\n\
+{\"status\": \"position\", \"fen\": \"<the full FEN>\", \"bottom\": \"white\" | \"black\"}\n\
+{\"status\": \"no_board\"}\n\
+{\"status\": \"no_image\"}";
+
+const USER_PROMPT: &str = "Read the chess position in this picture.";
+
+/// What the reading of one picture is asked with. Unknown fields are refused.
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PositionReadInput {
+    pub connection: CoachConnectionHandle,
+    pub model: String,
+    /// Absent sends no effort level: the provider's default applies.
+    #[specta(optional)]
+    pub effort: Option<String>,
+    /// The picture as the intake commands gave it: a re-encoded JPEG data URL.
+    pub picture: String,
+}
+
+impl PositionReadInput {
+    fn validate(&self) -> Result<(), CoachError> {
+        if !plain(&self.model, MAX_MODEL_CHARS) || !effort_is_plain(self.effort.as_deref()) {
+            return Err(CoachError::InvalidInput);
+        }
+        validate_image_data_url(&self.picture, &[RasterFormat::Jpeg], MAX_OUTPUT_JPEG_BYTES)
+            .ok_or(CoachError::InvalidInput)?;
+        Ok(())
+    }
+}
+
+/// The result of a reading: a position, or no chess board in the picture.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub(crate) enum PositionReading {
+    #[serde(rename_all = "camelCase")]
+    Position {
+        /// The canonical six-field FEN of the accepted position (at most 128 characters).
+        fen: String,
+        /// The side at the bottom of the picture.
+        orientation: BoardOrientation,
+    },
+    NoBoard,
+}
+
+/// One reply the parser accepted.
+#[derive(Debug, PartialEq, Eq)]
+enum Reply {
+    Reading(PositionReading),
+    NoImage,
+}
+
+const RETRY_FORMAT: &str = "Your answer could not be used: it was not one JSON object with \
+\"status\" \"position\", \"no_board\" or \"no_image\". Look at the picture again and answer as \
+described.";
+const RETRY_FEN: &str = "Your answer could not be used: \"fen\" is not a valid FEN. Look at the \
+picture again and give the full FEN of the position.";
+const RETRY_ILLEGAL: &str = "Your answer could not be used: the position is not legal. Each side \
+needs exactly one king, the side not to move must not be in check, and no pawn may stand on the \
+first or last rank. Look at the picture again, check every square and the side to move, and \
+answer as described.";
+const RETRY_BOTTOM: &str = "Your answer could not be used: \"bottom\" must be \"white\" or \
+\"black\". Look at the picture again and answer as described.";
+
+/// Accepts a FEN only when the database import policy accepts the position, and answers its
+/// canonical form within the lesson bound.
+fn accepted_fen(fen: &str) -> Result<String, &'static str> {
+    let fen = fen.trim();
+    if fen.chars().count() > MAX_POSITION_FEN_CHARS {
+        return Err(RETRY_FEN);
+    }
+    let parsed = Fen::from_ascii(fen.as_bytes()).map_err(|_| RETRY_FEN)?;
+    let position = database_setup_to_chess(parsed.into_setup()).map_err(|_| RETRY_ILLEGAL)?;
+    let canonical = position_fen(&position);
+    if canonical.chars().count() > MAX_POSITION_FEN_CHARS {
+        return Err(RETRY_FEN);
+    }
+    Ok(canonical)
+}
+
+fn parse_reply(json: Option<&str>) -> Attempt<Reply> {
+    let Some(object) = json
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .and_then(|value| match value {
+            Value::Object(map) => Some(map),
+            _ => None,
+        })
+    else {
+        return Attempt::Refuse(RETRY_FORMAT.into());
+    };
+    match object.get("status").and_then(Value::as_str) {
+        Some("no_board") => Attempt::Accept(Reply::Reading(PositionReading::NoBoard)),
+        Some("no_image") => Attempt::Accept(Reply::NoImage),
+        Some("position") => {
+            let orientation = match object.get("bottom").and_then(Value::as_str) {
+                Some("white") => BoardOrientation::White,
+                Some("black") => BoardOrientation::Black,
+                _ => return Attempt::Refuse(RETRY_BOTTOM.into()),
+            };
+            let Some(fen) = object.get("fen").and_then(Value::as_str) else {
+                return Attempt::Refuse(RETRY_FEN.into());
+            };
+            match accepted_fen(fen) {
+                Ok(fen) => Attempt::Accept(Reply::Reading(PositionReading::Position {
+                    fen,
+                    orientation,
+                })),
+                Err(retry) => Attempt::Refuse(retry.into()),
+            }
+        }
+        _ => Attempt::Refuse(RETRY_FORMAT.into()),
+    }
+}
+
+fn reading_prompt(picture: String) -> CallPrompt {
+    CallPrompt {
+        system: SYSTEM_PROMPT,
+        user_text: USER_PROMPT.into(),
+        images: vec![picture],
+    }
+}
+
+/// Maps the bounded loop's end to the command's answer.
+fn finish(outcome: ParseOutcome<Reply>) -> Result<PositionReading, CoachError> {
+    match outcome {
+        ParseOutcome::Accepted(Reply::Reading(reading)) => Ok(reading),
+        ParseOutcome::Accepted(Reply::NoImage) => Err(CoachError::ImagesUnsupported),
+        ParseOutcome::Exhausted => Err(CoachError::PositionUnreadable),
+    }
+}
+
+/// Reads the position in one board picture for the calling window.
+pub(crate) async fn read_position(
+    read: PositionReadInput,
+    ticket: Option<String>,
+    state: &crate::AppState,
+    window: &str,
+) -> Result<PositionReading, CoachError> {
+    // The Coach check and the ticket answer before a bad input does, as in the scoresheet read.
+    coach(state)?;
+    if ticket
+        .as_deref()
+        .is_none_or(|value| value.trim().is_empty())
+    {
+        return Err(CoachError::InvalidInput);
+    }
+    read.validate()?;
+    let PositionReadInput {
+        connection,
+        model,
+        effort,
+        picture,
+    } = read;
+    run_model_call(
+        state,
+        window,
+        ticket,
+        COMMAND,
+        |coach| &coach.position_reads,
+        CallTarget {
+            connection,
+            model,
+            effort,
+        },
+        reading_prompt(picture),
+        |rounds, messages| {
+            Box::pin(async move {
+                finish(ask_until_parsed(&rounds, messages, MAX_POSITION_ROUNDS, parse_reply).await?)
+            })
+        },
+    )
+    .await
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::time::Duration;
+
+    use serde_json::json;
+    use tokio_util::sync::CancellationToken;
+
+    use super::*;
+    use crate::coach::{
+        backend::{Message, RoundFailure},
+        model_call::run_call_under_deadline,
+        turn::tests::{text, ScriptedBackend},
+    };
+
+    pub(crate) fn picture() -> String {
+        crate::coach::scoresheet_photo::encode_jpeg_data_url(
+            &crate::coach::scoresheet_photo::tests::make_rgb_jpeg(16, 16, [10, 20, 30]),
+        )
+    }
+
+    async fn read_scripted(backend: &ScriptedBackend) -> Result<PositionReading, CoachError> {
+        run_call_under_deadline(
+            backend,
+            "m",
+            None,
+            reading_prompt(picture()),
+            &CancellationToken::new(),
+            Duration::from_secs(10),
+            |rounds, messages| {
+                Box::pin(async move {
+                    finish(
+                        ask_until_parsed(&rounds, messages, MAX_POSITION_ROUNDS, parse_reply)
+                            .await?,
+                    )
+                })
+            },
+        )
+        .await
+    }
+
+    fn position(fen: &str, bottom: &str) -> String {
+        json!({ "status": "position", "fen": fen, "bottom": bottom }).to_string()
+    }
+
+    const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+    #[tokio::test]
+    async fn a_position_is_answered_as_canonical_fen_with_the_side_at_the_bottom() {
+        let backend = ScriptedBackend::new(vec![text(&format!(
+            "Here it is: ```json\n{}\n```",
+            position("8/8/8/4k3/8/8/4P3/4K3 w - -", "black")
+        ))]);
+        assert_eq!(
+            read_scripted(&backend).await,
+            Ok(PositionReading::Position {
+                fen: "8/8/8/4k3/8/8/4P3/4K3 w - - 0 1".into(),
+                orientation: BoardOrientation::Black,
+            })
+        );
+        assert_eq!(backend.rounds(), 1);
+        let first = backend.seen_round(0);
+        assert_eq!(first.system, SYSTEM_PROMPT);
+        assert!(first.tools.is_empty());
+        assert_eq!(
+            first.messages,
+            vec![Message::UserWithImages {
+                text: USER_PROMPT.into(),
+                images: vec![picture()],
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn no_board_is_a_result_and_no_image_is_images_unsupported() {
+        let backend = ScriptedBackend::new(vec![text("{\"status\": \"no_board\"}")]);
+        assert_eq!(read_scripted(&backend).await, Ok(PositionReading::NoBoard));
+        let backend = ScriptedBackend::new(vec![text("{\"status\": \"no_image\"}")]);
+        assert_eq!(
+            read_scripted(&backend).await,
+            Err(CoachError::ImagesUnsupported)
+        );
+        // An HTTP refusal of pictures fails the round with the same code and is not retried.
+        let backend =
+            ScriptedBackend::new(vec![Err(RoundFailure::new(CoachError::ImagesUnsupported))]);
+        assert_eq!(
+            read_scripted(&backend).await,
+            Err(CoachError::ImagesUnsupported)
+        );
+        assert_eq!(backend.rounds(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_illegal_position_is_repaired_in_the_second_round() {
+        // White to move while Black's king is in check from the rook: the side not to move is in
+        // check.
+        let backend = ScriptedBackend::new(vec![
+            text(&position("4k2R/8/8/8/8/8/8/4K3 w - - 0 1", "white")),
+            text(&position("4k2R/8/8/8/8/8/8/4K3 b - - 0 1", "white")),
+        ]);
+        assert_eq!(
+            read_scripted(&backend).await,
+            Ok(PositionReading::Position {
+                fen: "4k2R/8/8/8/8/8/8/4K3 b - - 0 1".into(),
+                orientation: BoardOrientation::White,
+            })
+        );
+        assert_eq!(backend.rounds(), 2);
+        let second = backend.seen_round(1).messages;
+        assert_eq!(second.last(), Some(&Message::User(RETRY_ILLEGAL.into())));
+    }
+
+    #[tokio::test]
+    async fn a_reply_refused_three_times_is_position_unreadable_after_three_requests() {
+        let backend = ScriptedBackend::new(vec![
+            text(&position("8/8/8/8/8/8/8/4K3 w - - 0 1", "white")),
+            text("I cannot tell."),
+            text(&position(START, "sideways")),
+            text(&position(START, "white")),
+        ]);
+        assert_eq!(
+            read_scripted(&backend).await,
+            Err(CoachError::PositionUnreadable)
+        );
+        assert_eq!(backend.rounds(), 3);
+        assert_eq!(
+            backend.seen_round(1).messages.last(),
+            Some(&Message::User(RETRY_ILLEGAL.into()))
+        );
+        assert_eq!(
+            backend.seen_round(2).messages.last(),
+            Some(&Message::User(RETRY_FORMAT.into()))
+        );
+    }
+
+    #[test]
+    fn the_import_policy_decides_which_fens_are_accepted() {
+        // Accepted, in canonical form: Chess960 castling (written as X-FEN), impossible castling
+        // rights and en-passant squares dropped, extra material.
+        for (fen, canonical) in [
+            (START, START),
+            (
+                "bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1",
+                "bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w KQkq - 0 1",
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w KQkq - 0 1",
+                "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - e3 0 1",
+                "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
+            ),
+            (
+                "4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1",
+                "4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1",
+            ),
+        ] {
+            assert_eq!(accepted_fen(fen).as_deref(), Ok(canonical), "{fen}");
+        }
+        // Refused: the side not to move in check, a missing king, a pawn on the back rank, an
+        // impossible check, text that is no FEN, and more than 128 characters.
+        for (fen, retry) in [
+            ("4k2R/8/8/8/8/8/8/4K3 w - - 0 1", RETRY_ILLEGAL),
+            ("8/8/8/8/8/8/8/4K3 w - - 0 1", RETRY_ILLEGAL),
+            ("P3k3/8/8/8/8/8/8/4K3 w - - 0 1", RETRY_ILLEGAL),
+            ("4k3/8/8/1b6/8/3n4/4R3/4K3 w - - 0 1", RETRY_ILLEGAL),
+            ("not a fen", RETRY_FEN),
+            (
+                &START.replace(" 0 1", &format!(" {} 1", "0".repeat(80))),
+                RETRY_FEN,
+            ),
+        ] {
+            assert_eq!(accepted_fen(fen), Err(retry), "{fen}");
+        }
+    }
+
+    #[test]
+    fn the_input_refuses_unknown_fields_and_bad_pictures() {
+        let input = |value: Value| serde_json::from_value::<PositionReadInput>(value);
+        let connection = "0f8b8f3e-6d34-4c1e-9d7a-1c3c7a3d9f00";
+        assert!(input(json!({
+            "connection": connection, "model": "m", "picture": picture(), "extra": 1
+        }))
+        .is_err());
+        let ok = input(json!({ "connection": connection, "model": "m", "picture": picture() }))
+            .expect("known fields");
+        assert_eq!(ok.validate(), Ok(()));
+        for bad in [
+            "data:image/png;base64,iVBORw0KGgo=".to_owned(),
+            "not a data url".to_owned(),
+            String::new(),
+        ] {
+            let read =
+                input(json!({ "connection": connection, "model": "m", "picture": bad })).unwrap();
+            assert_eq!(read.validate(), Err(CoachError::InvalidInput));
+        }
+        let read = input(json!({
+            "connection": connection, "model": "m\nx", "picture": picture()
+        }))
+        .unwrap();
+        assert_eq!(read.validate(), Err(CoachError::InvalidInput));
+    }
+
+    #[test]
+    fn the_result_crosses_as_a_tagged_object() {
+        assert_eq!(
+            serde_json::to_value(PositionReading::Position {
+                fen: START.into(),
+                orientation: BoardOrientation::White,
+            })
+            .unwrap(),
+            json!({ "status": "position", "fen": START, "orientation": "white" })
+        );
+        assert_eq!(
+            serde_json::to_value(PositionReading::NoBoard).unwrap(),
+            json!({ "status": "noBoard" })
+        );
+        assert_eq!(
+            serde_json::to_value(CoachError::PositionUnreadable).unwrap(),
+            json!("positionUnreadable")
+        );
+    }
+}

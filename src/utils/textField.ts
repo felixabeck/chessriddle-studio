@@ -39,3 +39,13 @@ export function isTextField(target: EventTarget | null): boolean {
     const role = element.getAttribute("role");
     return role !== null && TEXT_FIELD_ROLES.has(role);
 }
+
+/**
+ * True for Ctrl/Cmd+V (without Alt) while focus and the event are outside a text field: the key
+ * that pastes a picture into a picture intake, leaving a text paste into a field alone.
+ */
+export function isPictureShortcut(event: KeyboardEvent): boolean {
+    if (event.altKey || !(event.ctrlKey || event.metaKey)) return false;
+    if (event.key.toLowerCase() !== "v") return false;
+    return !isTextField(document.activeElement) && !isTextField(event.target);
+}

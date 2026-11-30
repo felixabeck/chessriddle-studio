@@ -1698,6 +1698,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::scoresheet_read,
             coach::scoresheet_store_photos,
             coach::scoresheet_read_photos,
+            coach::coach_paste_picture,
+            coach::coach_choose_picture,
+            coach::coach_read_position,
             close_splashscreen,
             verify_signed_bytes,
             prepare_native_read,
@@ -6505,6 +6508,18 @@ mod blocking_offload_scans {
             (
                 "scoresheet_read",
                 "sends already-read photo bytes to the Coach provider over HTTPS; touches no file root",
+            ),
+            (
+                "coach_paste_picture",
+                "reads an image from the clipboard; touches no file root",
+            ),
+            (
+                "coach_choose_picture",
+                "reads one user-picked image through a one-shot ImageRead dialog grant; no Database/Puzzle/Engine root",
+            ),
+            (
+                "coach_read_position",
+                "sends an already-read picture to the Coach provider over HTTPS; touches no file root",
             ),
             (
                 "scoresheet_store_photos",

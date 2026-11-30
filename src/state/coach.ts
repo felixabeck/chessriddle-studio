@@ -98,6 +98,14 @@ export const coachNoticeAcceptedAtom = createNoticeAcceptedAtom("coach-notice-ac
     getOnInit: true,
 });
 
+/**
+ * The connections for which the user accepted the notice before a picture is sent (a board
+ * picture in the lesson dialog; plan 5c's document pictures). Per connection handle, newest last.
+ */
+export const pictureNoticeAcceptedAtom = createNoticeAcceptedAtom("picture-notice-accepted", {
+    getOnInit: true,
+});
+
 /** Opens the provider's page where the usage of a ChatGPT plan is managed, in the system browser. */
 export function openCoachUsage() {
     tauri.coachOpenUsage().catch((cause: unknown) => {

@@ -7,6 +7,7 @@ import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import {
   useAssistantErrorMessages,
   useCoachErrorMessages,
+  usePictureErrorMessages,
   useScoresheetErrorMessages,
 } from "./useCoachErrorMessages";
 
@@ -46,5 +47,50 @@ test.each(catalogues.map(({ locale }) => locale))(
     expect(expected?.trim()).toBeTruthy();
     expect(expected).not.toBe(translation[FAILURE_KEY]);
     expect(seen.slice(-3)).toEqual([expected, expected, expected]);
+  },
+);
+
+// The picture surface's own codes and their keys, as lookup data.
+const PICTURE_KEYS = {
+  positionUnreadable: "Picture.Error.PositionUnreadable",
+  imagesUnsupported: "Picture.Error.ImagesUnsupported",
+  photoUnreadable: "Picture.Error.PhotoUnreadable",
+  clipboardEmpty: "Picture.Error.ClipboardEmpty",
+  invalidInput: "Picture.Error.InvalidInput",
+  busy: "Picture.Error.Busy",
+  limitExceeded: "Picture.Error.LimitExceeded",
+  unavailable: "Picture.Error.Unavailable",
+} as const;
+
+test.each(catalogues.map(({ locale }) => locale))(
+  "a picture failure shows its own text from the shipped catalogue in %s",
+  async (locale) => {
+    const translation = catalogues.find((entry) => entry.locale === locale)!.translation;
+    const i18n = await catalogueI18n(locale as SupportedLocale);
+    let picture: Record<string, string> = {};
+    let coach: Record<string, string> = {};
+    function Probe() {
+      picture = usePictureErrorMessages();
+      coach = useCoachErrorMessages();
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <Probe />
+        </I18nextProvider>,
+      );
+    });
+    act(() => root.unmount());
+
+    for (const [code, key] of Object.entries(PICTURE_KEYS)) {
+      expect(translation[key]?.trim()).toBeTruthy();
+      expect(picture[code]).toBe(translation[key]);
+    }
+    // The shared texts stay for the other codes, and the new code has a shared text too.
+    expect(picture.network).toBe(coach.network);
+    expect(coach.positionUnreadable).toBe(translation["Coach.Error.PositionUnreadable"]);
+    expect(coach.positionUnreadable?.trim()).toBeTruthy();
   },
 );

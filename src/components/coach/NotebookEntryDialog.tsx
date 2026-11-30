@@ -11,7 +11,8 @@ import {
   TextInput,
 } from "@mantine/core";
 import { AlertCircle, ArrowUpDown, X } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useAtomValue } from "jotai";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BoardOrientation, NotebookEntry, NotebookEntryKind, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
@@ -19,6 +20,7 @@ import { IconAction } from "@/components/common/IconAction";
 import { MiniBoard } from "@/components/common/MiniBoard";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { coachEnabledAtom } from "@/state/coachAvailability";
 import {
   formatLessonLine,
   hasNotebookDraftErrors,
@@ -34,7 +36,9 @@ import {
   validateLessonPosition,
 } from "@/utils/coach/notebook";
 import classes from "./CoachPage.module.css";
+import { LessonPicture } from "./LessonPicture";
 import { NotebookKindDescription, notebookKindDescriptionId } from "./NotebookKindDescription";
+import { SideToMoveControl } from "./SideToMoveControl";
 
 const CHOOSABLE_KINDS: readonly NotebookEntryKind[] = ["principle", "lesson", "note"];
 
@@ -140,6 +144,7 @@ export function NotebookEntryDialog({
 }) {
   const { t } = useTranslation();
   const kindDescriptionIdPrefix = useId();
+  const coachEnabled = useAtomValue(coachEnabledAtom);
 
   const [kind, setKind] = useState<NotebookEntryKind>(initialKind);
   const [title, setTitle] = useState("");
@@ -197,6 +202,20 @@ export function NotebookEntryDialog({
     [isLesson, positionFen],
   );
 
+  /**
+   * Writes the position field from outside its text input (side to move, a reading, Undo), with
+   * the orientation when one is given, and clears the position's field errors.
+   */
+  const writePositionField = useCallback((fen: string, nextOrientation?: BoardOrientation) => {
+    setPositionFen(fen);
+    if (nextOrientation) setOrientation(nextOrientation);
+    setFieldErrors((prev) =>
+      prev.positionFen || prev.line
+        ? { ...prev, positionFen: undefined, line: undefined, invalidMove: undefined }
+        : prev,
+    );
+  }, []);
+
   const handleSubmit = async () => {
     const prepared = prepareNotebookDraft({
       kind: effectiveKind,
@@ -244,6 +263,45 @@ export function NotebookEntryDialog({
       setSubmitting(false);
     }
   };
+
+  // The small board while the position is valid, and the controls that apply to every lesson.
+  const boardBlock = (
+    <div className={classes.notebookDialogPreviewRow}>
+      {positionPreview?.status === "ok" && (
+        <div
+          className={classes.notebookDialogPreviewBoard}
+          data-testid="notebook-dialog-board-preview"
+        >
+          <MiniBoard
+            fen={positionPreview.fen}
+            orientation={orientation}
+            turnColor={positionPreview.position.turn}
+            check={positionPreview.position.isCheck()}
+          />
+        </div>
+      )}
+      <Stack gap="xs" align="flex-start">
+        <SideToMoveControl
+          fen={positionFen}
+          onChange={(fen) => writePositionField(fen)}
+          disabled={submitting}
+          testId="notebook-dialog-side-to-move"
+        />
+        {positionPreview?.status === "ok" && (
+          <Button
+            size="xs"
+            variant="default"
+            leftSection={<ArrowUpDown size="0.875rem" strokeWidth={2} aria-hidden />}
+            onClick={() => setOrientation((prev) => (prev === "white" ? "black" : "white"))}
+            disabled={submitting}
+            data-testid="notebook-dialog-flip-board"
+          >
+            {t("Coach.Notebook.Dialog.FlipBoard")}
+          </Button>
+        )}
+      </Stack>
+    </div>
+  );
 
   const modalTitle =
     mode === "edit"
@@ -331,30 +389,18 @@ export function NotebookEntryDialog({
 
         {isLesson && (
           <Stack gap="xs">
-            {positionPreview?.status === "ok" && (
-              <div
-                className={classes.notebookDialogPreviewRow}
-                data-testid="notebook-dialog-board-preview"
-              >
-                <div className={classes.notebookDialogPreviewBoard}>
-                  <MiniBoard
-                    fen={positionPreview.fen}
-                    orientation={orientation}
-                    turnColor={positionPreview.position.turn}
-                    check={positionPreview.position.isCheck()}
-                  />
-                </div>
-                <Button
-                  size="xs"
-                  variant="default"
-                  leftSection={<ArrowUpDown size="0.875rem" strokeWidth={2} aria-hidden />}
-                  onClick={() => setOrientation((prev) => (prev === "white" ? "black" : "white"))}
-                  disabled={submitting}
-                  data-testid="notebook-dialog-flip-board"
-                >
-                  {t("Coach.Notebook.Dialog.FlipBoard")}
-                </Button>
-              </div>
+            {opened && coachEnabled ? (
+              <LessonPicture
+                board={boardBlock}
+                positionFen={positionFen}
+                orientation={orientation}
+                saving={submitting}
+                onRead={writePositionField}
+                onRestore={writePositionField}
+                onCloseDialog={onClose}
+              />
+            ) : (
+              boardBlock
             )}
 
             <TextInput

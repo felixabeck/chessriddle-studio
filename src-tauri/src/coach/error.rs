@@ -68,4 +68,6 @@ pub(crate) enum CoachError {
     ImagesUnsupported,
     /// The photos could not be read as a chess scoresheet with any legal move.
     ScoresheetUnreadable,
+    /// The model's reading of a board picture was refused in every round.
+    PositionUnreadable,
 }
