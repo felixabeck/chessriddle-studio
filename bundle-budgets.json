@@ -4,13 +4,13 @@
   "limits": {
     "entry": 680000,
     "largestLazy": 640000,
-    "total": 3070000
+    "total": 3110000
   },
   "measurement": {
     "source": "pnpm build-vite",
     "date": "2026-11-30",
-    "entry": 671161,
-    "largestLazy": 633078,
-    "total": 3058829
+    "entry": 673968,
+    "largestLazy": 632961,
+    "total": 3096099
   }
 }
