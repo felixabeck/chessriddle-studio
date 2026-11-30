@@ -288,7 +288,7 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
                     sources: [{ kind: "database", fileName: "my-games.db3" }],
                 }),
             );
-            localStorage.setItem("personal-coach-notice-accepted", JSON.stringify(["conn-1"]));
+            localStorage.setItem("personal-coach-notice-accepted-v2", JSON.stringify(["conn-1"]));
             localStorage.setItem(
                 "coach-selection",
                 JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
@@ -3393,7 +3393,7 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
                 localStorage.setItem("mantine-color-scheme-value", "dark");
                 localStorage.setItem("theme-variant", JSON.stringify("dim"));
             }
-            localStorage.setItem("personal-coach-notice-accepted", JSON.stringify(["conn-1"]));
+            localStorage.setItem("personal-coach-notice-accepted-v2", JSON.stringify(["conn-1"]));
             localStorage.setItem(
                 "coach-selection",
                 JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
