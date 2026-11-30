@@ -159,6 +159,7 @@ function expectRoundHeaderSortable() {
 test("GameTable renders German column headers without an English fallback", async () => {
   await render(<GameTable />);
   expect(headers()).toEqual([
+    "#",
     "Weiß",
     "Schwarz",
     "Datum",
@@ -300,13 +301,15 @@ test("PlayerTable renders Elo and Games with the shared numeric preset", async (
 test("GameTable renders shared date, plies, event and site presets without reformatting dates", async () => {
   await render(<GameTable />);
   const cells = host.querySelectorAll<HTMLElement>("tbody tr:first-child td");
-  expectDate(cells[2]);
-  expect(cells[2].textContent).toBe(game.date);
-  expectNumeric(cells[4]);
-  expectTruncated(cells[5], game.event);
-  expectDate(cells[6]);
-  expect(cells[6].textContent).toBe("");
-  expectTruncated(cells[7], game.site);
+  expectNumeric(cells[0]);
+  expect(cells[0].textContent).toBe(String(game.id));
+  expectDate(cells[3]);
+  expect(cells[3].textContent).toBe(game.date);
+  expectNumeric(cells[5]);
+  expectTruncated(cells[6], game.event);
+  expectDate(cells[7]);
+  expect(cells[7].textContent).toBe("");
+  expectTruncated(cells[8], game.site);
 });
 
 test.each([

@@ -72,9 +72,10 @@ export interface DatabaseViewStore {
     setTournamentsActiveTab: (value: DatabaseViewStore["tournaments"]["activeTab"]) => boolean;
 }
 
+// Game number ascending is the order the games were imported in, i.e. the file's (book's) order.
 const defaultGamesQueryOptions: QueryOptions<GameSort> = {
-    sort: "date",
-    direction: "desc",
+    sort: "id",
+    direction: "asc",
     pageSize: 25,
     page: 1,
     skipCount: false,

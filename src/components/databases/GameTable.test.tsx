@@ -321,7 +321,19 @@ test("plies sorting maps the native tag to the row accessor in both directions",
   expect(mocks.table!.sortStatus).toEqual({ columnAccessor: "date", direction: "desc" });
 });
 
+test("a fresh database opens in game-number order with the # column sorted ascending", async () => {
+  activeDatabaseViewStore.getState().setDatabase(activeDatabaseViewStore.getState().database!);
+  await render();
+  expect(activeDatabaseViewStore.getState().games.query.options).toMatchObject({
+    sort: "id",
+    direction: "asc",
+  });
+  expect(mocks.table!.columns[0]).toMatchObject({ accessor: "id", sortable: true });
+  expect(mocks.table!.sortStatus).toEqual({ columnAccessor: "id", direction: "asc" });
+});
+
 test.each([
+  ["id", "id"],
   ["white", "white"],
   ["black", "black"],
   ["result", "result"],

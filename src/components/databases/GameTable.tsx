@@ -30,6 +30,7 @@ import { useDatabaseListQuery } from "./useDatabaseListQuery";
 import { useDatabaseListTable } from "./useDatabaseListTable";
 
 const gameSortByAccessor = {
+  id: "id",
   white: "white",
   black: "black",
   date: "date",
@@ -117,7 +118,7 @@ function GameTable() {
     setRecordsPerPage,
     selectedId: selectedGameId,
     setSelectedId: setSelectedGameId,
-    sortAccessor: (sort) => gameSortAccessors[sort ?? "date"] ?? "date",
+    sortAccessor: (sort) => gameSortAccessors[sort ?? "id"] ?? "id",
     sortOf: (accessor) => (isGameSortAccessor(accessor) ? gameSortByAccessor[accessor] : undefined),
     emptyText: t("Databases.Game.NoGamesFound"),
     activate: gameOpen.activate,
@@ -240,6 +241,12 @@ function GameTable() {
             <DataTable<NormalizedGame>
               {...tableProps}
               columns={[
+                {
+                  ...numericColumn,
+                  accessor: "id",
+                  title: "#",
+                  sortable: true,
+                },
                 {
                   accessor: "white",
                   title: t("Fen.White"),
