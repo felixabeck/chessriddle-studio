@@ -30,7 +30,7 @@ import { PlayerSelect } from "./PlayerSelect";
 import PlayerOpeningTree from "../databases/PlayerOpeningTree";
 import PlayerPreparation from "../databases/PlayerPreparation";
 import { PlayerTournamentsTable } from "../databases/PlayerTournamentsTable";
-import type { OwnTournamentsView } from "../databases/useOwnTournamentSources";
+import type { TournamentsTabView } from "../databases/usePlayerTournamentRows";
 import { databaseHandleKey } from "@/utils/db";
 import type { DatabaseHandle, Player } from "@/bindings";
 
@@ -94,7 +94,7 @@ function PersonalPlayerCard({
    * The user's own tournaments for a card without `databasePlayer` (the Personal card); absent
    * shows no Tournaments tab there.
    */
-  ownTournaments?: OwnTournamentsView;
+  ownTournaments?: TournamentsTabView;
 }) {
   const { t } = useTranslation();
   const store = useContext(DatabaseViewStateContext)!;
@@ -102,7 +102,7 @@ function PersonalPlayerCard({
   const setActiveTab = useStore(store, (s) => s.setPlayersActiveTab);
   const hasPreparation = Boolean(isDatabase && databasePlayer);
   // Absent: the card has no Tournaments tab.
-  const tournamentsTab = useMemo<OwnTournamentsView | undefined>(
+  const tournamentsTab = useMemo<TournamentsTabView | undefined>(
     () =>
       databasePlayer
         ? {

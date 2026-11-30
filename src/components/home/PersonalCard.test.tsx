@@ -7,7 +7,7 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { DatabaseViewStateContext } from "../databases/DatabaseViewStateContext";
 import type { PlayerGameInfo } from "@/bindings";
-import type { OwnTournamentsView } from "../databases/useOwnTournamentSources";
+import type { TournamentsTabView } from "../databases/usePlayerTournamentRows";
 import PersonalPlayerCard, { type OnlineStatistics } from "./PersonalCard";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -473,7 +473,7 @@ test("database player card renders the Tournaments tab for that player while acc
 test("the Personal card shows the user's own tournaments, the Coach hint without any, and a loader while looking up", async () => {
   await withCard(async (container, root) => {
     activeDatabaseViewStore.getState().setPlayersActiveTab("tournaments");
-    const render = (ownTournaments: OwnTournamentsView) =>
+    const render = (ownTournaments: TournamentsTabView) =>
       act(async () =>
         root.render(
           <MantineProvider>

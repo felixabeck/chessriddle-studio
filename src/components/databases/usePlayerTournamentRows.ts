@@ -17,7 +17,21 @@ export type PlayerTournamentSource = {
     databaseTitle?: string;
 };
 
+/**
+ * What a card's Tournaments tab shows: the user's own tournaments on the Personal card, a database
+ * player's on the player card.
+ */
+export type TournamentsTabView =
+    | { kind: "loading" }
+    /** No own name or no own player in any database: the tab points to Coach → Your games. */
+    | { kind: "none" }
+    /** The lookup as a whole failed (the database listing could not be read). */
+    | { kind: "failed"; notices: string[] }
+    | { kind: "ready"; sources: PlayerTournamentSource[]; notices: string[] };
+
 export type PlayerTournamentRowsState =
+    /** No source: nothing is read. */
+    | { kind: "idle" }
     | { kind: "loading" }
     | { kind: "ready"; rows: PlayerTournament[] }
     | { kind: "failed"; message: string };
@@ -37,8 +51,7 @@ export function unavailableIndexMessage(t: TFunction): string {
 
 /**
  * One source's tournaments, keyed by its database content revision. A cancelled read stays
- * loading; only a real failure gives a (typed) message. A `null` source reads nothing and its
- * state stays loading.
+ * loading; only a real failure gives a (typed) message. A `null` source reads nothing (`idle`).
  */
 export function usePlayerTournamentRows(
     source: PlayerTournamentSource | null,
@@ -63,13 +76,16 @@ export function usePlayerTournamentRows(
                   "database",
                   t("Databases.LoadError.Title"),
               );
+    const hasSource = source !== null;
     return useMemo(
         () =>
-            failure !== undefined
-                ? { kind: "failed", message: failure }
-                : data
-                  ? { kind: "ready", rows: data }
-                  : { kind: "loading" },
-        [data, failure],
+            !hasSource
+                ? { kind: "idle" }
+                : failure !== undefined
+                  ? { kind: "failed", message: failure }
+                  : data
+                    ? { kind: "ready", rows: data }
+                    : { kind: "loading" },
+        [data, failure, hasSource],
     );
 }

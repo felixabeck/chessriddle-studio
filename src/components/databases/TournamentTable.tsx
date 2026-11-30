@@ -203,16 +203,20 @@ function useOwnResults(file: DatabaseHandle): OwnResults {
       };
     }
     // Until the lookup names this database, the table stays as it is: no columns flash in and out.
-    if (!source) return { kind: "none" };
+    if (rows.kind === "idle") return { kind: "none" };
     if (rows.kind === "failed") return { kind: "failed", message: rows.message };
     if (rows.kind === "loading") return { kind: "loading" };
     return { kind: "ready", byEvent: new Map(rows.rows.map((row) => [row.id, row])) };
-  }, [fallback, lookupFailure, rows, source]);
+  }, [fallback, lookupFailure, rows]);
 }
 
-function ownCell(own: OwnResults, event: Event, value: "points" | "performance"): string {
+/** One own-result cell; the columns exist only while the results load or are ready. */
+function ownCell(
+  own: Extract<OwnResults, { kind: "loading" | "ready" }>,
+  event: Event,
+  value: "points" | "performance",
+): string {
   if (own.kind === "loading") return "…";
-  if (own.kind !== "ready") return "";
   const row = own.byEvent.get(event.id);
   if (!row) return "–";
   const summary = summarizePlayerTournament(row);

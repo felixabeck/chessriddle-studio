@@ -10,7 +10,7 @@ import { effectiveOwnNamesAtom, ownGamesIdentityAtom, sessionsAtom } from "@/sta
 import { normalizeOwnName } from "@/state/ownGamesIdentity";
 import { resolveGameSourceCatalog } from "@/utils/coach/gameSources";
 import { databaseHandleKey, query_players } from "@/utils/db";
-import type { PlayerTournamentSource } from "./usePlayerTournamentRows";
+import type { PlayerTournamentSource, TournamentsTabView } from "./usePlayerTournamentRows";
 
 /** The most players one name search returns; `get_players` pages hold at most 1000 rows. */
 export const OWN_PLAYER_SEARCH_PAGE_SIZE = 1000;
@@ -141,20 +141,11 @@ export function useOwnTournamentSources(): {
 
 const NO_OWN_SOURCES: OwnTournamentSources = { sources: [], failed: [] };
 
-/** What the Personal card's Tournaments tab shows. */
-export type OwnTournamentsView =
-    | { kind: "loading" }
-    /** No own name or no own player in any database: the tab points to Coach → Your games. */
-    | { kind: "none" }
-    /** The lookup as a whole failed (the database listing could not be read). */
-    | { kind: "failed"; notices: string[] }
-    | { kind: "ready"; sources: PlayerTournamentSource[]; notices: string[] };
-
-/** The tab's state from the lookup, with each failure's typed message. */
+/** The Personal card's Tournaments tab from the own-player lookup, with each failure's typed message. */
 export function ownTournamentsView(
     own: ReturnType<typeof useOwnTournamentSources>,
     fallback: string,
-): OwnTournamentsView {
+): TournamentsTabView {
     const message = (error: unknown) =>
         inlineFailureMessage(error, "database", fallback) ?? fallback;
     if (own.error !== undefined) return { kind: "failed", notices: [message(own.error)] };
