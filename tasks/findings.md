@@ -31355,3 +31355,20 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 * **Failure scenario:** in a new analysis tab, open Info and type `Najdorf`, `Dragon`, `Marshall`, `gambit` or `English Attack` into the FEN/opening field. The dropdown does not offer the Sicilian Najdorf, the Dragon, the Marshall Attack, any Queen's/Benko/Evans/Danish Gambit, or the English Attack, because those scores sit in the 0.48–0.75 range under `strsim 0.11.0` (the version in `src-tauri/Cargo.toml`). Typing `Sicilian` or the full `Queen's Gambit` still works, because those are prefixes of the official names.
 * **Fix:** treat a case-insensitive substring (or token) match as a hit, then keep the current typo threshold for the rest; rank exact/substring matches ahead of fuzzy ones. Add tests that `"Najdorf"` returns the Najdorf rows and `"gambit"` returns the gambit rows.
 * **Found by:** full-scope review of the old opening-name module, Felix t97u, 2026-11-30. Verified with a throwaway probe that called `strsim 0.11` `sorensen_dice` / `jaro_winkler` on those queries (probe deleted afterwards). Related handled findings (not the same defect): f-20261111-82 (unbounded query, ran on the async IPC worker; the 256-character cap and `BLOCKING_GATEWAY` are already in place), f-20261101-07 (transpositions and move clocks in position lookup).
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### Merging players who have faced each other is refused with "Players aren't the same"
+
+* **ID:** f-20261130-13 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Spotted outside diff:** yes (full-scope review of `src-tauri/src/error.rs`, Felix t97u/t98u, on a local master that has `f-20261130-07`, `f-20261130-11` and `f-20261130-12` and is one ledger commit behind origin/master)
+* **Where:** `src-tauri/src/error.rs:354-355`, `Error::NotDistinctPlayers`, Display `"Players aren't the same. They have played against each other"`. Raised only from `src-tauri/src/db/mod.rs:2884-2901` `merge_players_transaction`, when the two player IDs already appear on opposite sides of a game. The Library Merge Players control surfaces it through `notifyUnlessCancelled` (`src/components/databases/DatabaseLibraryDetail.tsx:349-350`). The frontend fallback classifier also keys on the first sentence (`src/platform/errors.ts:225`, `src/platform/errors.test.ts:551`).
+* **Defect:** the message's first sentence contradicts both the user's action and the real refusal. The player has just picked two records to merge (typically two spellings of one person). The check is that those IDs have faced each other, so merging them would rewrite a game as self-play — the comment at `db/mod.rs:2884` already says this clearly. "Players aren't the same" reads as if the merge was refused because the two picks were different, which is the normal case. The variant name `NotDistinctPlayers` is similarly inverted: the error fires because the records *are* distinct people who met. (`merge_players_named` treats the same error as a soft skip and does not show it.)
+* **Failure scenario:** in a database, open Settings → Merge Players, pick two player records that have at least one game against each other, and click Merge. The toast title is the generic "Error"; the body is "Players aren't the same. They have played against each other", which hides the actual reason behind a contradictory first sentence.
+* **Fix:** change the Display (and the string-match in `src/platform/errors.ts` / `errors.test.ts`) to the reason already in the comment, e.g. "These players cannot be merged because they have played against each other." Optionally rename the variant to match. Recommended: rewrite the Display and keep the variant until a rename is cheap.
+* **Found by:** full-scope review of Rust error mapping, Felix t97u/t98u, 2026-11-30. Verified by reading the raise site, the Display, and the Merge Players notify path on this checkout. Related handled findings (not the same defect): f-20261112-40 (Merge acts on a player the field no longer shows).
+
+---
