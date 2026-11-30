@@ -31235,6 +31235,10 @@ Duplicate of f-20261130-09, filed for the same CI run 46471558060 by the databas
 * **Failure scenario:** a push whose renderer is unchanged meets a red `e2e` shard on this snapshot under CI load, and the push route treats it as an own red.
 * **Spotted outside diff:** build run db-search-tournament (feedback row 23), 2026-11-30, while waiting on CI for its records-only push.
 * **Proof:** the failed CI image shows what took the extra 31 px; the test waits for that layout before the screenshot; the next runs stay green.
+* **Second occurrence (2026-11-30):** Test run 46519571282, `e2e (1/3)`, head 3cd2f697c: the same test and snapshot failed the same way (expected 668×208, received 668×239, 1252 pixels differ). The pushed range 5f353ca88..3cd2f697c changes only `scripts/verify-app.mjs` (f-20261130-02, real-app verifier, not loaded by e2e) and `tasks/findings.md`, so the renderer is unchanged against the green run 46516546487. `ci:remote:check --owner` classifies it as an own red only because the previous run was green.
+* **CI run:** 46519571282
+* **Repair owner:** 91211abe-adf5-4d78-aa58-7fc221e0d912 on tuxedo-atlas, 2026-11-30T23:30:27+01:00
+<!-- ledger-meta {"command":"annotate","effect_lines":3,"effect_sha256":"06b713b9c3d847cc82c23da466747e7f620362b64d3b0aa07fb8b60862226cfe","input_sha256":"837cd776ee914e18f800ca366138ad891e1a3ac19b3b8a73794c132d8dd6df07","kind":"mutation-receipt","operation":"55417e48744632fd4129dacce20530a6ba7d5c14d7b7282719e585893e0c45f0","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-10"],"target":"f-20261130-10","v":1} -->
 
 ---
 
