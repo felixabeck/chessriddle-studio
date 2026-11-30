@@ -2440,8 +2440,9 @@ export type AdjacentGame = { game: NormalizedGame;
  */
 position: number | null; 
 /**
- * The neighbour was found in game-number order because the database changed since the
- * snapshot (or there was no positioned snapshot); the list order no longer applies.
+ * The list order no longer applies and stepping continues in ascending game-number order:
+ * the database changed under a non-id snapshot, a step left its count, or the tab has no
+ * sorted list. An id-sorted snapshot keeps its own order and reports `false`.
  */
 byGameNumber: boolean }
 /**
