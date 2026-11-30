@@ -1,10 +1,14 @@
 import { useOwnerTab } from "@/state/tabScope";
-import { Box, Divider, ScrollArea, Stack, Text } from "@mantine/core";
+import { Box, Divider, Group, ScrollArea, Stack, Text } from "@mantine/core";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import type { DatabaseHandle } from "@/bindings";
+import { useStepGame } from "@/components/boards/FileChapterSwitch";
 import GameInfo from "@/components/common/GameInfo";
+import { IconAction } from "@/components/common/IconAction";
+import type { DatabaseGameOrigin } from "@/utils/tabs";
+import { formatNumber } from "@/utils/format";
 import { TreeStatsBar } from "@/components/common/TreeStatsBar";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import {
@@ -61,7 +65,7 @@ function InfoPanel({ addGame }: { addGame?: () => void }) {
   return (
     <Stack h="100%" gap={0}>
       {currentTab?.gameOrigin.kind === "database" && (
-        <DatabaseInfo path={currentTab.gameOrigin.database} id={currentTab.gameOrigin.gameId} />
+        <DatabaseInfo origin={currentTab.gameOrigin} />
       )}
       <GameSelectorAccordion games={games} setGames={setGames} addGame={addGame} />
       <ScrollArea pb="sm">
@@ -78,36 +82,77 @@ function InfoPanel({ addGame }: { addGame?: () => void }) {
   );
 }
 
-function DatabaseInfo({ path, id: _id }: { path: DatabaseHandle; id: number }) {
+function DatabaseInfo({ origin }: { origin: DatabaseGameOrigin }) {
   const { t } = useTranslation();
   const { data: databases, isLoading } = useDatabaseList();
 
-  const dbInfo = databases?.databases.find((db) => sameDatabaseHandle(db.file, path));
+  const dbInfo = databases?.databases.find((db) => sameDatabaseHandle(db.file, origin.database));
   const navigate = useNavigate();
   const setActiveDatabase = useActiveDatabaseViewStore((store) => store.setDatabase);
+  const shown = !isLoading && dbInfo?.type === "success" ? dbInfo : null;
 
-  if (isLoading || !dbInfo || dbInfo.type !== "success") {
-    return null;
-  }
   return (
     <Stack gap={0}>
-      <Box
-        className={classes.databaseCard}
-        onClick={async () => {
-          if (setActiveDatabase(dbInfo) !== true) return;
-          await navigate(databaseRouteTarget(dbInfo));
-        }}
-      >
-        <Text tt="uppercase" c="dimmed" fw={700} size="xs">
-          {t("Board.Tabs.Database")}
-        </Text>
-        <Text fw="bold">{dbInfo.title}</Text>
-        <Text size="xs" c="dimmed">
-          {dbInfo.description}
-        </Text>
-      </Box>
+      {shown && (
+        <Box
+          className={classes.databaseCard}
+          onClick={async () => {
+            if (setActiveDatabase(shown) !== true) return;
+            await navigate(databaseRouteTarget(shown));
+          }}
+        >
+          <Text tt="uppercase" c="dimmed" fw={700} size="xs">
+            {t("Board.Tabs.Database")}
+          </Text>
+          <Text fw="bold">{shown.title}</Text>
+          <Text size="xs" c="dimmed">
+            {shown.description}
+          </Text>
+        </Box>
+      )}
+      {/* A sibling of the card: a button inside the clickable card is nested-interactive. */}
+      <DatabaseGameStepper origin={origin} />
       <Divider />
     </Stack>
+  );
+}
+
+/** ‹ › through the list the game was opened from, with the game's place in it. */
+function DatabaseGameStepper({ origin }: { origin: DatabaseGameOrigin }) {
+  const { t } = useTranslation();
+  const stepGame = useStepGame();
+  const position = origin.list?.position;
+  const count = origin.list?.count;
+  const positioned = position !== undefined && count !== undefined;
+  return (
+    <Group gap="xs" wrap="nowrap" justify="space-between" px="xs" py={4}>
+      <IconAction
+        label={t("Board.GameNavigation.Previous")}
+        size="sm"
+        variant="subtle"
+        disabled={!stepGame || (positioned && position === 0)}
+        onClick={() => void stepGame?.("previous")}
+      >
+        <ChevronLeft size="1rem" />
+      </IconAction>
+      <Text size="sm" c="dimmed" truncate data-testid="database-game-place">
+        {positioned
+          ? t("Board.GameNavigation.Position", {
+              position: formatNumber(position + 1),
+              total: formatNumber(count),
+            })
+          : `#${origin.gameId}`}
+      </Text>
+      <IconAction
+        label={t("Board.GameNavigation.Next")}
+        size="sm"
+        variant="subtle"
+        disabled={!stepGame || (positioned && position === count - 1)}
+        onClick={() => void stepGame?.("next")}
+      >
+        <ChevronRight size="1rem" />
+      </IconAction>
+    </Group>
   );
 }
 

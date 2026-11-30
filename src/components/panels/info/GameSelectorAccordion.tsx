@@ -3,9 +3,8 @@ import { notifications } from "@mantine/notifications";
 import { Accordion, Box, Group, Text } from "@mantine/core";
 import { Plus } from "lucide-react";
 import { errorUnlessCancelled, normalizeError } from "@/platform/errors";
-import { useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
+import { useSetAtom, useStore as useJotaiStore } from "jotai";
 import { use, useCallback, useEffect, useRef } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import type { FileWorkspaceHandle } from "@/bindings";
@@ -16,7 +15,6 @@ import { getGameName } from "@/utils/treeReducer";
 import { IconAction } from "@/components/common/IconAction";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { tabsAtom } from "@/state/atoms";
-import { keyMapAtom } from "@/state/keybinds";
 import { formatNumber } from "@/utils/format";
 import {
   getTabGameNumber,
@@ -27,7 +25,6 @@ import {
 import GameSelector, { type DeleteGameSnapshot, type GameSelectorRow } from "./GameSelector";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { withFileWrite } from "@/utils/files";
 import { setFileFreshness, useFileFreshness } from "@/state/fileFreshness";
 import { beginFileStructureChange, hasFileOpenInFlight } from "@/state/fileStructureChange";
@@ -66,35 +63,7 @@ export default function GameSelectorAccordion({
     ? lineTitleOf(headers)
     : { name: getGameName(headers) };
 
-  const keyMap = useAtomValue(keyMapAtom);
   const { t } = useTranslation();
-
-  useHotkeys(
-    keyMap.NEXT_GAME.keys,
-    () => {
-      if (!tabFile?.numGames) return;
-      const nextPage = Math.min(gameNumber + 1, tabFile.numGames - 1);
-      if (nextPage === gameNumber) return;
-      void setPage(nextPage);
-    },
-    {
-      ...backgroundHotkeyOptions,
-      enabled: !!tabFile,
-    },
-  );
-
-  useHotkeys(
-    keyMap.PREVIOUS_GAME.keys,
-    () => {
-      const nextPage = Math.max(0, gameNumber - 1);
-      if (nextPage === gameNumber) return;
-      void setPage(nextPage);
-    },
-    {
-      ...backgroundHotkeyOptions,
-      enabled: !!tabFile,
-    },
-  );
 
   const countRefreshAbortRef = useRef<AbortController | null>(null);
   const countRefreshGenerationRef = useRef(0);

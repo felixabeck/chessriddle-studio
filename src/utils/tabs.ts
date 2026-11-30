@@ -546,10 +546,12 @@ export type ReplaceNewTabResult =
     | { kind: "superseded" }
     | { kind: "refused"; stage: "tree" | "workspace" };
 
-export type ReplaceFileGameResult =
+export type ReplaceTabGameResult =
     | { kind: "committed"; treeKey: string }
     | { kind: "superseded" }
     | { kind: "refused"; stage: "tree" | "workspace" };
+
+export type ReplaceFileGameResult = ReplaceTabGameResult;
 
 export function replaceNewTab({
     store,
@@ -597,28 +599,38 @@ export function replaceNewTab({
     return result;
 }
 
-/** Stage a fresh durable generation without changing the logical tab or its runtime owners. */
-export function replaceFileGame({
+/** File tabs follow their file game across file/temp-file kinds; other origins must match exactly. */
+function sameGameOrigin(left: GameOrigin, right: GameOrigin): boolean {
+    return left.kind === "file" || left.kind === "temp_file"
+        ? sameFileGameOrigin(left, right)
+        : sameOrigin(left, right);
+}
+
+/**
+ * Stage a fresh durable generation of a tab's game without changing the logical tab or its runtime
+ * owners. `successor` names the tab's new name and origin from the committed tab; the replacement
+ * is refused as superseded unless the tab, its origin, its cached tree store and the tree snapshot
+ * are all still the owner's.
+ */
+export function replaceTabGame<T extends Tab>({
     store,
     owner,
     treeStore,
     snapshot,
     tree,
-    page,
-    appendCount,
+    successor,
     isCurrent,
     onAdmitted,
 }: {
     store: ReturnType<typeof getDefaultStore>;
-    owner: FileBackedTab;
+    owner: T;
     treeStore: TreeStore;
     snapshot: Pick<TreeState, "root" | "headers">;
     tree: TreeState;
-    page: number;
-    appendCount?: number;
+    successor: (current: T) => Pick<Tab, "name" | "gameOrigin">;
     isCurrent: () => boolean;
-    onAdmitted?: (successor: FileBackedTab) => void;
-}): ReplaceFileGameResult {
+    onAdmitted?: (successor: T) => void;
+}): ReplaceTabGameResult {
     const oldKey = getTabTreeKey(owner);
     const owns = () => {
         const current = store.get(tabsAtom).find((tab) => tab.value === owner.value);
@@ -627,7 +639,7 @@ export function replaceFileGame({
             isCurrent() &&
             sameTabOwner(current, owner) &&
             !store.get(closingTabsAtom).has(owner.value) &&
-            sameFileGameOrigin(current.gameOrigin, owner.gameOrigin) &&
+            sameGameOrigin(current.gameOrigin, owner.gameOrigin) &&
             getCachedTreeStore(owner.value) === treeStore &&
             live.root === snapshot.root &&
             live.headers === snapshot.headers
@@ -653,33 +665,13 @@ export function replaceFileGame({
                 (tabs) =>
                     tabs.map((tab) =>
                         tab.value === owner.value
-                            ? {
-                                  ...tab,
-                                  name: getFileGameName(
-                                      tree.headers,
-                                      (tab as FileBackedTab).gameOrigin.file,
-                                  ),
-                                  treeKey: id,
-                                  gameOrigin:
-                                      appendCount === undefined
-                                          ? { ...tab.gameOrigin, gameNumber: page }
-                                          : {
-                                                kind: "file" as const,
-                                                gameNumber: page,
-                                                file: {
-                                                    ...(tab as FileBackedTab).gameOrigin.file,
-                                                    numGames: appendCount,
-                                                },
-                                            },
-                              }
+                            ? { ...tab, ...successor(tab as T), treeKey: id }
                             : tab,
                     ),
                 undefined,
                 (saved) => {
                     try {
-                        onAdmitted?.(
-                            saved.tabs.find((tab) => tab.value === owner.value)! as FileBackedTab,
-                        );
+                        onAdmitted?.(saved.tabs.find((tab) => tab.value === owner.value)! as T);
                     } finally {
                         install();
                     }
@@ -693,6 +685,40 @@ export function replaceFileGame({
         return { kind: "committed", treeKey: result.id };
     }
     return result;
+}
+
+/** Replace a file tab's game with game `page` of its file (or a just appended game). */
+export function replaceFileGame({
+    page,
+    appendCount,
+    tree,
+    ...rest
+}: {
+    store: ReturnType<typeof getDefaultStore>;
+    owner: FileBackedTab;
+    treeStore: TreeStore;
+    snapshot: Pick<TreeState, "root" | "headers">;
+    tree: TreeState;
+    page: number;
+    appendCount?: number;
+    isCurrent: () => boolean;
+    onAdmitted?: (successor: FileBackedTab) => void;
+}): ReplaceFileGameResult {
+    return replaceTabGame({
+        ...rest,
+        tree,
+        successor: (tab) => ({
+            name: getFileGameName(tree.headers, tab.gameOrigin.file),
+            gameOrigin:
+                appendCount === undefined
+                    ? { ...tab.gameOrigin, gameNumber: page }
+                    : {
+                          kind: "file" as const,
+                          gameNumber: page,
+                          file: { ...tab.gameOrigin.file, numGames: appendCount },
+                      },
+        }),
+    });
 }
 
 export async function runTabCreation({
@@ -713,6 +739,96 @@ export async function runTabCreation({
         onError(error);
         return null;
     }
+}
+
+export type DatabaseGameOrigin = Extract<GameOrigin, { kind: "database" }>;
+
+/** A database game prepared for admission, exactly as a fresh database open builds it. */
+export type SeededDatabaseGame = {
+    /** The row as stored now. */
+    game: NormalizedGame;
+    name: string;
+    tree: TreeState;
+    /** The database origin, or the file game's origin when the row indexes a linked file game. */
+    origin: GameOrigin;
+};
+
+/**
+ * Everything a database game tab needs before admission: the row as stored now, the linked file
+ * game it may index, the tree with its row stamp, and the seeded board orientation. `presetTree`
+ * replaces the row's own tree unless the row resolves to a linked file game.
+ */
+export async function seedDatabaseGame({
+    origin,
+    game,
+    presetTree,
+    position,
+    signal,
+}: {
+    origin: DatabaseGameOrigin;
+    game?: NormalizedGame;
+    presetTree?: TreeState;
+    position?: number[];
+    signal?: AbortSignal;
+}): Promise<SeededDatabaseGame> {
+    const readOptions = signal ? ([{ signal }] as const) : ([] as const);
+    const current = await tauri.getDbGame(
+        origin.database,
+        origin.gameId,
+        game?.linked ? { locator: game.linked, signature: gameSignature(game) } : null,
+        ...readOptions,
+    );
+    if (current.kind === "missing") {
+        throw {
+            category: "not-found",
+            message: i18n.t("Databases.Game.NoLongerExists"),
+        } satisfies AppError;
+    }
+    const stored = current.game;
+    const databaseOrigin: DatabaseGameOrigin = {
+        ...origin,
+        gameId: stored.id,
+        linked: stored.linked ?? undefined,
+    };
+    let seededOrigin: GameOrigin = databaseOrigin;
+    let tree = presetTree;
+    const linked = await tauri.resolveLinkedGame(
+        databaseOrigin.database,
+        databaseOrigin.gameId,
+        databaseOrigin.linked ?? null,
+        ...readOptions,
+    );
+    if (linked) {
+        const parsed = await parsePGN(linked.game.pgn);
+        tree = {
+            ...parsed,
+            sourceStamp: linked.game.stamp,
+            linkedSource: linked.locator,
+        } as TreeState;
+        seededOrigin = {
+            kind: "file",
+            gameNumber: linked.ordinal,
+            file: {
+                type: "file",
+                handle: linked.file,
+                name: linked.name,
+                numGames: linked.numGames,
+                metadata: { type: linked.purpose, tags: [] },
+                lastModified: Date.now(),
+            },
+        };
+    }
+    if (!tree) {
+        tree = await databaseGameToTree(stored);
+        if (position) tree.position = position;
+    }
+    await seedDatabaseOrientation(tree, origin.database, stored.id);
+    return {
+        game: stored,
+        name: `${stored.white} - ${stored.black}`,
+        tree,
+        origin: seededOrigin,
+    };
 }
 
 export async function createTab({
@@ -750,61 +866,22 @@ export async function createTab({
     signal?: AbortSignal;
 }): Promise<string | null> {
     let treeToSeed: TreeState | undefined = initialTree;
-    const databaseOrigin = gameOrigin?.kind === "database" ? gameOrigin : undefined;
-    const readOptions = signal ? ([{ signal }] as const) : ([] as const);
     if (gameOrigin?.kind === "database") {
-        const current = await tauri.getDbGame(
-            gameOrigin.database,
-            gameOrigin.gameId,
-            databaseGame?.linked
-                ? { locator: databaseGame.linked, signature: gameSignature(databaseGame) }
-                : null,
-            ...readOptions,
-        );
-        if (current.kind === "missing") {
-            throw {
-                category: "not-found",
-                message: i18n.t("Databases.Game.NoLongerExists"),
-            } satisfies AppError;
-        }
-        databaseGame = current.game;
-        gameOrigin = {
-            ...gameOrigin,
-            gameId: databaseGame.id,
-            linked: databaseGame.linked ?? undefined,
-        };
-        tab = { ...tab, name: `${databaseGame.white} - ${databaseGame.black}` };
-        const linked = await tauri.resolveLinkedGame(
-            gameOrigin.database,
-            gameOrigin.gameId,
-            gameOrigin.linked ?? null,
-            ...readOptions,
-        );
-        if (linked) {
-            const tree = await parsePGN(linked.game.pgn);
-            treeToSeed = {
-                ...tree,
-                sourceStamp: linked.game.stamp,
-                linkedSource: linked.locator,
-            } as TreeState;
-            gameOrigin = {
-                kind: "file",
-                gameNumber: linked.ordinal,
-                file: {
-                    type: "file",
-                    handle: linked.file,
-                    name: linked.name,
-                    numGames: linked.numGames,
-                    metadata: { type: linked.purpose, tags: [] },
-                    lastModified: Date.now(),
-                },
-            };
-        }
+        const seeded = await seedDatabaseGame({
+            origin: gameOrigin,
+            game: databaseGame,
+            presetTree: treeToSeed,
+            position,
+            signal,
+        });
+        treeToSeed = seeded.tree;
+        gameOrigin = seeded.origin;
+        tab = { ...tab, name: seeded.name };
     }
 
     if (!treeToSeed && databaseGame) {
         treeToSeed = await databaseGameToTree(databaseGame);
-        if (gameOrigin?.kind !== "database") treeToSeed.sourceStamp = null;
+        treeToSeed.sourceStamp = null;
         if (position) treeToSeed.position = position;
     }
 
@@ -823,14 +900,6 @@ export async function createTab({
     if (treeToSeed && targetFens !== undefined) {
         const path = findMainlinePath(treeToSeed.root, targetFens);
         if (path) treeToSeed.position = path;
-    }
-
-    if (treeToSeed && databaseOrigin) {
-        await seedDatabaseOrientation(
-            treeToSeed,
-            databaseOrigin.database,
-            databaseGame?.id ?? databaseOrigin.gameId,
-        );
     }
 
     const preparedTab = { ...tab, gameOrigin: gameOrigin ?? { kind: "none" as const } };

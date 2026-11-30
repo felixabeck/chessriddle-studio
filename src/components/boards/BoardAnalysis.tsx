@@ -107,7 +107,7 @@ import EvalListener from "./EvalListener";
 import { useFileFreshness } from "@/state/fileFreshness";
 import { requestFilePositionIndex } from "@/state/filePositionIndex";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { FileChapterSwitchProvider } from "./FileChapterSwitch";
+import { GameSwitchProvider } from "./FileChapterSwitch";
 import { useAutoSave } from "./useAutoSave";
 import ConfirmChangesModal from "@/components/tabs/ConfirmChangesModal";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
@@ -683,7 +683,7 @@ function BoardAnalysis() {
   );
 
   return (
-    <FileChapterSwitchProvider>
+    <GameSwitchProvider>
       {nameDialog && (
         <GameNameModal
           opened
@@ -979,7 +979,7 @@ function BoardAnalysis() {
           </NotationColumn>
         )}
       </Portal>
-    </FileChapterSwitchProvider>
+    </GameSwitchProvider>
   );
 }
 

@@ -15,6 +15,7 @@ import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { lastOpenedAtom } from "@/state/atoms";
 import { hasCommandModifier, keyMapAtom } from "@/state/keybinds";
 import { lastOpenedDatabaseGame } from "@/state/lastOpened";
+import { databaseGameListSnapshot } from "@/utils/databaseGame";
 import { query_games, sameDatabaseHandle } from "@/utils/db";
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { capabilityKey } from "@/utils/pathCapabilities";
@@ -111,6 +112,13 @@ function GameTable() {
     (record: NormalizedGame) => ({
       game: record,
       database: file,
+      list: databaseGameListSnapshot({
+        query,
+        listMode: list.recordsMode,
+        records: list.records,
+        count: list.count,
+        gameId: record.id,
+      }),
     }),
     { fromPreview: true },
   );

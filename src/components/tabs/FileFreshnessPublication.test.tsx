@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import GameNotation from "@/components/common/GameNotation";
 import EvalChart from "@/components/common/EvalChart";
-import { FileChapterSwitchProvider } from "@/components/boards/FileChapterSwitch";
+import { GameSwitchProvider } from "@/components/boards/FileChapterSwitch";
 import InfoPanel from "@/components/panels/info/InfoPanel";
 import RepertoireInfo from "@/components/panels/practice/RepertoireInfo";
 import { activeTabAtom, pgnOptionsFamily, referenceDbAtom, tabsAtom } from "@/state/atoms";
@@ -210,7 +210,7 @@ function panels() {
         <TabCommandsProvider>
           <WorkspaceTabScope tabId={tabId}>
             <TreeStateContext.Provider value={store}>
-              <FileChapterSwitchProvider>
+              <GameSwitchProvider>
                 <FileFreshnessGate tab={tab} closeTab={() => undefined}>
                   <section data-panel="inner-notation">
                     <GameNotation />
@@ -240,7 +240,7 @@ function panels() {
                 <section data-panel="chart">
                   <EvalChart isAnalysing={false} />
                 </section>
-              </FileChapterSwitchProvider>
+              </GameSwitchProvider>
             </TreeStateContext.Provider>
           </WorkspaceTabScope>
         </TabCommandsProvider>

@@ -148,3 +148,36 @@ test("canonicalTabExplorerOptions omits player_database when player is null or p
     });
     expect("player_database" in emptyDatabase!).toBe(false);
 });
+
+test("a database origin's list parses to itself and an invalid list fails only the strict schema", () => {
+    const list = {
+        query: {
+            options: { skipCount: false, sort: "id" as const, direction: "asc" as const },
+            player1: 3,
+            range1: [1800, 2400] as [number, number],
+            sides: "Any" as const,
+        },
+        position: 0,
+        count: 1,
+    };
+    const tab = {
+        name: "Puzzle",
+        value: "tab",
+        type: "analysis" as const,
+        gameOrigin: {
+            kind: "database" as const,
+            database: { kind: "database" as const, id: { id: "db" } },
+            gameId: 1,
+            list,
+        },
+    };
+    expect(tabSchema.parse(tab)).toEqual(tab);
+    expect(storedTabSchema.parse(tab)).toEqual(tab);
+    const unpositioned = { ...tab, gameOrigin: { ...tab.gameOrigin, list: { query: list.query } } };
+    expect(tabSchema.parse(unpositioned)).toEqual(unpositioned);
+
+    const invalid = { ...tab, gameOrigin: { ...tab.gameOrigin, list: { ...list, position: -1 } } };
+    expect(tabSchema.safeParse(invalid).success).toBe(false);
+    const { list: _dropped, ...origin } = tab.gameOrigin;
+    expect(storedTabSchema.parse(invalid)).toEqual({ ...tab, gameOrigin: origin });
+});

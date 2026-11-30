@@ -19,7 +19,12 @@ import { WORKSPACE_STORAGE_KEY } from "@/state/workspace";
 import signatureCases from "./gameSignature.cases.json";
 import { tabStorage } from "@/state/store/tabStorage";
 import { closeTreeStore, createTreeStore } from "@/state/store/tree";
-import { databaseGameSeed, normalizeGameSignature, openDatabaseGame } from "./databaseGame";
+import {
+    databaseGameListSnapshot,
+    databaseGameSeed,
+    normalizeGameSignature,
+    openDatabaseGame,
+} from "./databaseGame";
 import { createTab, runTabCreation, serializeStoreTree } from "./tabs";
 import type { TreeState } from "./treeReducer";
 
@@ -697,3 +702,65 @@ test.each([
         expect(workspace.get(invisibleFamily(id!))).toBe(hidden);
     },
 );
+
+test.each([
+    {
+        name: "a paged row counts the rows of the pages before it",
+        listMode: "paged" as const,
+        page: 3,
+        row: 1,
+        count: 135,
+        expected: { position: 51, count: 135 },
+    },
+    {
+        name: "an all-records row is its index in the loaded records",
+        listMode: "all" as const,
+        page: 1,
+        row: 1,
+        count: 135,
+        expected: { position: 1, count: 135 },
+    },
+    {
+        name: "an unknown count leaves the snapshot unpositioned",
+        listMode: "paged" as const,
+        page: 1,
+        row: 1,
+        count: null,
+        expected: {},
+    },
+])("databaseGameListSnapshot: $name", ({ listMode, page, row, count, expected }) => {
+    const records = [{ id: 20 }, { id: 21 }, { id: 22 }];
+    expect(
+        databaseGameListSnapshot({
+            query: {
+                options: { skipCount: false, page, pageSize: 25, sort: "date", direction: "desc" },
+                player1: undefined,
+                outcome: "1-0",
+                sides: "WhiteBlack",
+            },
+            listMode,
+            records,
+            count,
+            gameId: records[row]!.id,
+        }),
+    ).toEqual({
+        query: {
+            options: { skipCount: false, sort: "date", direction: "desc" },
+            outcome: "1-0",
+            sides: "WhiteBlack",
+        },
+        ...expected,
+    });
+});
+
+test("databaseGameListSnapshot opens without a list when the query exceeds the stored bounds", () => {
+    expect(
+        databaseGameListSnapshot({
+            query: { playerName: "x".repeat(300) },
+            listMode: "paged",
+            records: [{ id: 1 }],
+            count: 1,
+            gameId: 1,
+        }),
+    ).toBeUndefined();
+});

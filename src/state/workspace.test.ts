@@ -3407,3 +3407,50 @@ test("tab explorer state round-trips on live writes, rejects invalid live writes
     ]);
     expect("explorer" in loaded.tabs[0]!).toBe(false);
 });
+
+test("a database tab's list round-trips, and a restored workspace with a corrupt list keeps the tab without it", () => {
+    sessionStorage.clear();
+    const id = crypto.randomUUID();
+    const database = { kind: "database" as const, id: { id: "puzzle-db" } };
+    const list = {
+        query: {
+            options: { skipCount: false, sort: "date" as const, direction: "desc" as const },
+            outcome: "1-0",
+        },
+        position: 4,
+        count: 135,
+    };
+    const tab: Tab = {
+        name: "White - Black",
+        value: id,
+        type: "analysis",
+        gameOrigin: { kind: "database", database, gameId: 7, list },
+    };
+    const workspace = { version: 1 as const, tabs: [tab], activeTab: id };
+    expect(saveWorkspace(sessionStorage, WORKSPACE_STORAGE_KEY, workspace)).toEqual(workspace);
+    expect(loadStoredWorkspace()).toEqual(workspace);
+
+    const stripped = {
+        name: "White - Black",
+        value: id,
+        type: "analysis",
+        gameOrigin: { kind: "database", database, gameId: 7 },
+    };
+    for (const corrupt of [
+        { ...list, position: 135 },
+        { ...list, count: undefined },
+        { ...list, query: { ...list.query, page: 2 } },
+        { ...list, query: { ...list.query, playerName: "x".repeat(257) } },
+        "not a list",
+    ]) {
+        const raw = serializeStorageValue({
+            ...workspace,
+            tabs: [{ ...tab, gameOrigin: { ...tab.gameOrigin, list: corrupt } }],
+        });
+        expect(parseStoredWorkspaceForRestore(raw)?.tabs).toEqual([stripped]);
+        sessionStorage.setItem(WORKSPACE_STORAGE_KEY, raw);
+        const loaded = loadStoredWorkspace();
+        expect(loaded.tabs).toEqual([stripped]);
+        expect("list" in loaded.tabs[0]!.gameOrigin).toBe(false);
+    }
+});

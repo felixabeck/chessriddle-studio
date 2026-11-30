@@ -13,6 +13,67 @@ import {
     normalizeExplorerFilters,
 } from "./explorerFilters";
 
+// Match the Rust i32 query DTOs and the u32 list positions of `get_adjacent_game`.
+const listIntegerSchema = z.number().int().min(-2_147_483_648).max(2_147_483_647);
+const listPositionSchema = z.number().int().min(0).max(4_294_967_295);
+const MAX_LIST_TEXT_LENGTH = 256;
+const listTextSchema = z.string().max(MAX_LIST_TEXT_LENGTH).nullish();
+const listRangeSchema = z.tuple([listIntegerSchema, listIntegerSchema]).nullish();
+
+/**
+ * The database game list a tab was opened from, so the tab can step to the next or previous game
+ * of that list: its query without page (filters, sort, direction), and the game's 0-based position
+ * in the whole result together with that result's count. Bounded and non-transforming: a stored
+ * value parses to itself.
+ */
+export const databaseGameListSchema = z
+    .object({
+        query: z
+            .object({
+                options: z
+                    .object({
+                        skipCount: z.boolean(),
+                        sort: z.enum([
+                            "id",
+                            "date",
+                            "newest",
+                            "whiteElo",
+                            "blackElo",
+                            "plyCount",
+                            "white",
+                            "black",
+                            "result",
+                            "event",
+                            "site",
+                            "round",
+                        ]),
+                        direction: z.enum(["asc", "desc"]),
+                    })
+                    .strict()
+                    .nullish(),
+                player1: listIntegerSchema.nullish(),
+                player2: listIntegerSchema.nullish(),
+                playerName: listTextSchema,
+                tournamentId: listIntegerSchema.nullish(),
+                startDate: listTextSchema,
+                endDate: listTextSchema,
+                range1: listRangeSchema,
+                range2: listRangeSchema,
+                sides: z.enum(["BlackWhite", "WhiteBlack", "Any"]).nullish(),
+                outcome: listTextSchema,
+            })
+            .strict(),
+        position: listPositionSchema.optional(),
+        count: listPositionSchema.optional(),
+    })
+    .strict()
+    // A position is only meaningful inside the count it was taken from.
+    .refine(({ position, count }) =>
+        position === undefined ? count === undefined : count !== undefined && position < count,
+    );
+
+export type DatabaseGameList = z.infer<typeof databaseGameListSchema>;
+
 const gameOriginSchema = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("none") }),
     z.object({ kind: z.literal("databaseDraft"), database: databaseHandleSchema }),
@@ -25,6 +86,7 @@ const gameOriginSchema = z.discriminatedUnion("kind", [
         database: databaseHandleSchema,
         gameId: z.number(),
         linked: linkedGameLocatorSchema.optional(),
+        list: databaseGameListSchema.optional(),
     }),
 ]);
 
@@ -90,14 +152,32 @@ function buildTabSchema(
 
 export const tabSchema = buildTabSchema(tabExplorerSchema.optional());
 
-/** Lenient tab schema for reading stored workspaces: drops only an invalid `explorer`. */
-export const storedTabSchema: z.ZodType<Tab, z.ZodTypeDef, unknown> = buildTabSchema(
-    tabExplorerSchema.optional().catch(undefined),
-).transform((tab) => {
-    if (tab.explorer !== undefined) return tab;
-    const { explorer: _dropped, ...rest } = tab;
-    return rest;
-});
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Drops an invalid database `list`, so the tab survives and steps in game-number order. */
+function withoutInvalidDatabaseList(value: unknown): unknown {
+    if (!isRecord(value) || !isRecord(value.gameOrigin)) return value;
+    const origin = value.gameOrigin;
+    if (origin.kind !== "database" || !Object.hasOwn(origin, "list")) return value;
+    if (databaseGameListSchema.safeParse(origin.list).success) return value;
+    const { list: _dropped, ...rest } = origin;
+    return { ...value, gameOrigin: rest };
+}
+
+/**
+ * Lenient tab schema for reading stored workspaces: drops only an invalid `explorer` or an
+ * invalid database `list`.
+ */
+export const storedTabSchema: z.ZodType<Tab, z.ZodTypeDef, unknown> = z.preprocess(
+    withoutInvalidDatabaseList,
+    buildTabSchema(tabExplorerSchema.optional().catch(undefined)).transform((tab) => {
+        if (tab.explorer !== undefined) return tab;
+        const { explorer: _dropped, ...rest } = tab;
+        return rest;
+    }),
+);
 
 /** Canonical persisted form of a tab's own explorer filters; returns `undefined` at defaults. */
 export function canonicalTabExplorerOptions(

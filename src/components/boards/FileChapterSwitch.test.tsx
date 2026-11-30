@@ -14,11 +14,12 @@ import { tabStorage } from "@/state/store/tabStorage";
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { WORKSPACE_STORAGE_KEY } from "@/state/workspace";
 import type { Tab } from "@/state/workspaceTypes";
+import { press } from "@/tests/keyboard";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { loadFileGame } from "@/utils/files";
 import { defaultTree, getBoardState, getNodeAtPath } from "@/utils/treeReducer";
 import {
-  FileChapterSwitchProvider,
+  GameSwitchProvider,
   useFileChapterSwitch,
   type ChapterLandingTarget,
   type SwitchFileChapter,
@@ -121,7 +122,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-describe("FileChapterSwitchProvider", () => {
+describe("GameSwitchProvider", () => {
   let container: HTMLDivElement;
   let root: Root;
   let treeStore: TreeStore;
@@ -159,9 +160,9 @@ describe("FileChapterSwitchProvider", () => {
           <TabCommandsProvider>
             <TreeStateContext.Provider value={store}>
               <WorkspaceTabScope tabId={activeTabId}>
-                <FileChapterSwitchProvider>
+                <GameSwitchProvider>
                   <Consumer />
-                </FileChapterSwitchProvider>
+                </GameSwitchProvider>
               </WorkspaceTabScope>
             </TreeStateContext.Provider>
           </TabCommandsProvider>
@@ -225,7 +226,7 @@ describe("FileChapterSwitchProvider", () => {
     tabStorage.flush();
   });
 
-  test("returns null outside FileChapterSwitchProvider", async () => {
+  test("returns null outside GameSwitchProvider", async () => {
     let outside: SwitchFileChapter | null | undefined;
     function Outside() {
       outside = useFileChapterSwitch();
@@ -264,6 +265,33 @@ describe("FileChapterSwitchProvider", () => {
       verifiedRevision: "rev-1",
     });
     expect(mocks.notify).not.toHaveBeenCalled();
+  });
+
+  test("PageDown switches to the next chapter in the same tab without InfoPanel mounted", async () => {
+    const targetTree = buildChapterTree(["d4", "d5"], undefined, "Chapter 2");
+    mocks.loadFileGame.mockResolvedValueOnce({
+      pgn: "1. d4 d5 *",
+      stamp: targetTree.sourceStamp,
+      revision: "rev-1",
+      present: true,
+      tree: targetTree,
+    });
+    await act(async () => root.render(renderOwner()));
+    expect(document.body.querySelector('[data-testid="no-info-panel-consumer"]')).not.toBeNull();
+
+    press("PageDown");
+    await vi.waitFor(() => expect(treeStore.getState().root).toBe(targetTree.root));
+
+    expect(mocks.loadFileGame).toHaveBeenCalledExactlyOnceWith(
+      tab.gameOrigin.kind === "file" ? tab.gameOrigin.file.handle : undefined,
+      1,
+      expect.any(AbortSignal),
+    );
+    expect(jotaiStore.get(tabsAtom)).toHaveLength(1);
+    expect(jotaiStore.get(currentTabAtom)).toMatchObject({
+      value: tabId,
+      gameOrigin: { kind: "file", gameNumber: 1 },
+    });
   });
 
   test("landing target installs the chapter with cursor on the remembered path when it still matches", async () => {

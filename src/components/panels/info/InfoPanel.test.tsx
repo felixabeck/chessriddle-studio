@@ -31,7 +31,7 @@ import type { SuccessDatabaseInfo } from "@/utils/db";
 import type { loadFileGame } from "@/utils/files";
 import type { GameSelectorRow } from "./GameSelector";
 import InfoPanel from "./InfoPanel";
-import { FileChapterSwitchProvider } from "@/components/boards/FileChapterSwitch";
+import { GameSwitchProvider } from "@/components/boards/FileChapterSwitch";
 import { TabCommandsProvider } from "@/components/tabs/TabCommands";
 import classes from "./InfoPanel.module.css";
 import gameSelectorClasses from "./GameSelector.module.css";
@@ -479,9 +479,9 @@ describe("InfoPanel game loading and cancellation", () => {
           <TabCommandsProvider>
             <TreeStateContext.Provider value={store}>
               <WorkspaceTabScope tabId={tabId}>
-                <FileChapterSwitchProvider>
+                <GameSwitchProvider>
                   <InfoPanel addGame={addGame} />
-                </FileChapterSwitchProvider>
+                </GameSwitchProvider>
               </WorkspaceTabScope>
             </TreeStateContext.Provider>
           </TabCommandsProvider>

@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import type { DatabaseHandle, NormalizedGame } from "@/bindings";
+import type { DatabaseGameList } from "@/state/workspaceTypes";
 import { useGameOpen } from "@/components/common/gameOpen";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
@@ -22,6 +23,8 @@ export type DatabaseGameTarget = {
      * reaches, otherwise at the start.
      */
     targetFens?: readonly string[];
+    /** The game list the game is opened from, so its tab can step to the next or previous game. */
+    list?: DatabaseGameList;
 };
 
 type OpenOptions = Pick<
@@ -41,7 +44,7 @@ export function useDatabaseGameOpener() {
     const { cache } = useSWRConfig();
     return useCallback(
         async (
-            { game, database, databaseTitle, targetFens }: DatabaseGameTarget,
+            { game, database, databaseTitle, targetFens, list }: DatabaseGameTarget,
             options: OpenOptions = {},
         ): Promise<string | null> => {
             const id = await openDatabaseGame({
@@ -53,6 +56,7 @@ export function useDatabaseGameOpener() {
                 setTabs,
                 addRecentFile,
                 targetFens,
+                list,
                 store,
                 ...options,
             });

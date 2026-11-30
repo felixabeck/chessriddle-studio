@@ -169,6 +169,20 @@ const games: NormalizedGame[] = [
     fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq d3 0 7",
   },
 ];
+// The list snapshot an opened game tab carries: the default query without page, the row's
+// position in the whole result and the result count.
+function openedFromList(position: number) {
+  return {
+    query: {
+      options: { skipCount: false, sort: "id", direction: "asc" },
+      range1: [0, ELO_FILTER_MAX],
+      range2: [0, ELO_FILTER_MAX],
+      sides: "WhiteBlack",
+    },
+    position,
+    count: games.length,
+  };
+}
 installMatchMediaStub();
 globalThis.ResizeObserver = class {
   observe() {}
@@ -688,7 +702,7 @@ test("single click previews, labelled button admits the selected content and dat
   expect(jotai.get(tabsAtom)).toEqual([
     expect.objectContaining({
       name: "Second - B",
-      gameOrigin: { kind: "database", database: file, gameId: 22 },
+      gameOrigin: { kind: "database", database: file, gameId: 22, list: openedFromList(1) },
     }),
   ]);
   const stored = tabStorage.read<ReturnType<typeof defaultTree>>(jotai.get(tabsAtom)[0].value);
@@ -817,6 +831,7 @@ test("direct non-first double-click captures its target and all gestures share a
     kind: "database",
     database: file,
     gameId: 22,
+    list: openedFromList(1),
   });
 });
 
@@ -839,6 +854,7 @@ test("row Enter opens its own game and ignores repeated keys and nested inputs",
     kind: "database",
     database: file,
     gameId: 22,
+    list: openedFromList(1),
   });
 });
 
