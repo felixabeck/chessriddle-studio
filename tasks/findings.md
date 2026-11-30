@@ -31168,3 +31168,17 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 
 Not a product defect, withdrawn in the same run (db-puzzle-flow, 2026-11-30). The "#" column made the game table wider than its pane, so Playwright's `dblclick()` / `click()` on the whole row aimed at the row's centre, which lies off to the right behind a horizontal scroll; the scroll Playwright performs to reach it is what moved the second click away. A gesture on the visible "White" cell opens the game in Chromium and selects it in WebKit at 200 % with the default game-number order (`e2e/database-files.spec.ts`, "visible database opener and explicit game double-click" and "game info fields stay inside the preview at every layout step, 200%", both green). A user cannot click a row part that is scrolled out of view, so nothing in the product needs to change.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"6b18e5b5ac3a950d46a758b8c7e9add8108814a223e1abde0d5f1695dfe52bfc","header_sha256":"ea1ee32a14c2651c2931ca900add9d71cf2eea872ccd90c4b82df58c75934109","header_status":"handled","input_sha256":"c7da0f859add854fbb29b3157f93a09d2f18e7e4c8c8eb2ed15262611a1e45e2","kind":"mutation-receipt","operation":"24ca29c5a945f62deee698fe6f50effad93f1f34dc9c377b5296aa04a8f071be","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-05"],"target":"f-20261130-05","v":1} -->
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### e2e red on master: the board copy and paste push changed two menus that files-preview and saved-layouts pin
+
+* **ID:** f-20261130-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 46383996474
+* **Repair owner:** build session board-pgn-copy-paste (Claude Code session c9cd801f) on tuxedo-felix, 2026-11-30T09:10:00Z
+* **Defect:** the copy and paste push (aa367beb1) adds "Copy PGN" to the game preview's right-click menu and "Copy PGN" / "Paste PGN or FEN" to the board's ⋯ menu. `e2e/files-preview.spec.ts` ("a right click on the board offers flip and copy FEN") counts the preview menu's items, and `e2e/saved-layouts.spec.ts` snapshots the ⋯ menu; the run's local proof ran only the new spec, not the full suite.
+* **Failure scenario:** `e2e (1/3)` and `e2e (3/3)` of Test run 46383996474 on 65a224577 fail those two tests; every later push to master meets the same red until the specs and the snapshot follow the new menus.
+* **Proof:** the files-preview test expects the three items, the saved-layouts snapshots are re-recorded in the container, and the full e2e container suite passes locally; the next master Test run's e2e jobs are green.
