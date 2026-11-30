@@ -161,7 +161,13 @@ private application-owned `coach` root (`AppOwnedDefaultRoot::Coach`, `0o700` on
 and drop connections on shutdown. `ReviewCache` bounds storage (`20,000` analyses up to `64 KiB`,
 `50,000` game summaries up to `4 KiB`, LRU eviction by last write), removes and recreates corrupt or
 wrong-version databases with their side files, and exposes a closed error enum (`unavailable`,
-`invalidInput`, `tooLarge`, `storage`, `cancelled`).
+`invalidInput`, `tooLarge`, `storage`, `cancelled`). Its schema is at version 3: three tables,
+`Analyses`, `GameSummaries` and, since step 4b, `GameSheets` (one row per reviewed summary holding
+the game sheet the personal Coach's `find_games` / `read_game` read, or the record that the sheet of
+a sheet version could not be built; deleted with its summary by an `AFTER DELETE` trigger). An older
+file migrates in place through the ordered `CACHE_MIGRATION_STEPS` (`1 → 2` the step-3c rating and
+platform columns, `2 → 3` the sheets), one transaction per step on one connection, so no stored
+analysis is lost; a failed step resets the cache, any other version resets as before.
 
 The background reviewer is renderer-driven (`src/components/coach/BackgroundReviewHost.tsx` mounted
 once in `src/routes/__root.tsx`, dynamically loading `src/utils/coach/backgroundReviewer.ts` after
