@@ -31127,13 +31127,15 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 
 ### macOS CI: `one_chosen_picture_is_read_through_the_grant_and_never_reaches_the_pdf_helper` hits its 10 s timeout under the full suite
 
-* **ID:** f-20261130-03 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261130-03 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 46361693846
 * **Defect:** `coach::scoresheet_photo::tests::pick_path` wraps `pick_picture_with` in `tokio::time::timeout(10 s)` and panics "a picked picture never blocks: Elapsed(())". In the full `--bins` suite on the macOS runner (4,352 tests in parallel) the pick took longer than 10 s once, so the timeout measures the runner's load (the blocking slot the read waits for), not whether the pick blocks.
 * **Failure scenario:** `rust-macos-test` of Test run 46361693846 on 4a092e852 failed with exactly this test (4,352 passed, 1 failed); the identical code tree passed `rust-macos-test` in runs 46361586840 (ce66b01f7) and 46361635210 (09cb6f8a7). The test came in with e1d1132eb (Coach platform step P1).
 * **Spotted outside diff:** build run coach-4-debrief, 2026-11-30, in the post-push CI wait; step 4 does not touch `scoresheet_photo.rs`.
 * **Proof:** the test proves "never blocks" without a wall-clock bound that a loaded runner can exceed (for example a bound on the pick's own steps, or a timeout only around the part that could block forever), and `rust-macos-test` stays green on reruns.
+* **Handled 2026-11-30 (build run coach-4-debrief):** a617cafa5 raises the `pick_path` hang guard from 10 s to 60 s, the bound the Coach turn tests already wait, with a comment that it guards a pick that never returns (the FIFO case) and is not a speed check. The lenses correctness, root-cause and tests (Grok) approved; root-cause's nit about the comment (test builds give each thread its own gateway permits, so the load is CPU, not gateway queuing) was adopted. `coach::scoresheet_photo::` 27 passed locally. CI proof follows on the next Test run.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"affd3ca1b025d3bd94a010b9a958bc2001bdef524217aa775ad6f2f1a505af93","header_sha256":"c303b3e6c29368e98a7b3dff40e9b26e206d6af2ee93fdf8036865009fcef5a0","header_status":"handled","input_sha256":"9082b40395d7a2ce040d272ecf95168f674c9fdd999fd204480fe74c9e76c860","kind":"mutation-receipt","operation":"bb604c3fdf84c3b125325d82d742acda148094144d7e74d5ec8b32e8875e5355","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-03"],"target":"f-20261130-03","v":1} -->
 
 ---
 
