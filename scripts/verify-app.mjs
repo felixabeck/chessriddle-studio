@@ -10601,6 +10601,12 @@ async function verifyCoachNotebook() {
           ),
         );
         await waitForDialogShown(session, "import notes dialog");
+        // Choosing the item closes the Notebook's menu behind the dialog.
+        await waitFor("notebook menu closed behind the import dialog", () =>
+          session.execute(
+            "return !document.querySelector('[data-testid=\"notebook-menu-dropdown\"]')",
+          ),
+        );
         const importObservation = await session.execute(`
           const dialog = document.querySelector('[data-testid="note-import-dialog"]')
             ?.closest('.mantine-Modal-content') ?? document.querySelector('[data-testid="note-import-dialog"]');

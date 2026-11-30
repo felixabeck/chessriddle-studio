@@ -4079,6 +4079,8 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
     await page.getByTestId("notebook-menu-import").click();
     const dialog = page.getByRole("dialog", { name: "Import notes", exact: true });
     await expect(dialog).toBeVisible();
+    // Choosing the item closes the Notebook's menu behind the dialog.
+    await expect(page.getByTestId("notebook-menu-dropdown")).toBeHidden();
     await dialog.getByTestId("note-import-choose-file").click();
     await expect(dialog.getByTestId("note-import-file")).toContainText("Schach-Training.docx");
     await expect(dialog.getByTestId("note-import-summary")).toHaveText(
@@ -4172,9 +4174,8 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
         ({ command }) => command === "coach_import_compare",
     );
     expect(compared).toHaveLength(1);
-    const comparedInput = (
-        compared[0].args as { input: { proposals: Record<string, unknown>[] } }
-    ).input;
+    const comparedInput = (compared[0].args as { input: { proposals: Record<string, unknown>[] } })
+        .input;
     expect(comparedInput.proposals).toHaveLength(7);
     expect(Object.keys(comparedInput.proposals[0]).sort()).toEqual([
         "body",
