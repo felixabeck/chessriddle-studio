@@ -17368,3 +17368,103 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the approved feature: most of it the twelve new sentences in the 16 lazily loaded catalogues, the rest the help helper with its position count and the four call sites; no library was added. Entry grows by en-US's share of the strings. Reversal path: tighten the total against a future smaller production measurement.
 * **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-search-limit-help, full auto on Felix's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"036ad1f5387b0324945205ed5babf5955e584f125554781d7cf475073e230746","input_sha256":"54ec84c5b9ab35c0d022595e47b15fc10f44262081084c1425bfcd60feabbe05","kind":"mutation-receipt","operation":"df0b7ae00655fd6dd334683c409d7d547dab59b6813147d79898e9c4c71dbe48","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-76"],"target":"decisions-ledger","v":1} -->
+
+### d-20261130-64 — Where does the Coach read a looked-up game from?
+
+* **Question:** Step 4b lets the personal Coach find and read the player's reviewed games. The native side cannot turn a review source into a database, has no writer for one game's text, and the functions that write a game's text and its review packet live in the renderer.
+* **Governs:** `src-tauri/src/coach/review_cache.rs`, `src-tauri/src/coach/personal_games.rs`, `src/utils/coach/gameSheet.ts`, `src/utils/coach/backgroundReviewer.ts`
+* **Chosen:** The background reviewer writes a game sheet per reviewed game into a third table of the review cache (`GameSheets`): a head, the game's text with the player's comments and side lines (5.5 KiB), the review packet (5.5 KiB), at most 12 KiB. `find_games` and `read_game` are plain reads of that table and the notebook.
+* **Rejected:** Reading the game from its source at tool time through a request to the renderer (a second path from a native tool into the renderer, and a database read during a provider turn).
+* **Reason:** One store, one writer for each text, and tools that reach no database file, path or network. Cost: storage, and a sheet is as old as the reviewer's last pass. Reversal path: drop the table and read from the source through a request to the renderer.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-4b-game-lookup (D1), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-65 — Does step 4b raise the review rules version?
+
+* **Question:** Every reviewed game needs a sheet after the update. Raising the rules version would produce them, but would analyse every game again with the engine.
+* **Governs:** `src/utils/gameReview.ts`, `src/utils/coach/gameSheet.ts`, `src-tauri/src/coach/review_cache.rs`
+* **Chosen:** The rules version stays 1. The sheet has a version of its own (`GAME_SHEET_VERSION` 1); a missing or older sheet is rebuilt from the stored analysis without the engine.
+* **Rejected:** Raising `REVIEW_RULES_VERSION`.
+* **Reason:** No analysis the engine computed is spent again. Reversal path: raise the rules version, which reviews every game again.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-4b-game-lookup (D2), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-66 — Is the review cache migrated or created again for the sheets?
+
+* **Question:** The cache's schema grows a table. Creating the cache again would cost every stored analysis.
+* **Governs:** `src-tauri/src/coach/review_cache.rs`, `scripts/verify-app.mjs`
+* **Chosen:** A migration step 2→3 (`SCHEMA_VERSION` 3) after step 3c's 1→2, each step one transaction on one connection; a failed migration is rolled back before the existing reset path runs; a file of another version resets as before.
+* **Rejected:** Creating the cache again on the new version.
+* **Reason:** The cache stays rebuildable while no analysis is lost on the normal path. Reversal path: remove the step, which resets older caches.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-4b-game-lookup (D3), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-67 — Are game sheets written only with the personal Coach on?
+
+* **Question:** Sheets serve only the personal Coach's tools.
+* **Governs:** `src/utils/coach/backgroundReviewer.ts`
+* **Chosen:** Sheets are written for every user with reviewed games. Nothing leaves the computer by them.
+* **Rejected:** Building sheets only while the personal Coach is on, plus a pass on turning it on.
+* **Reason:** One path in the reviewer; turning the Coach on later needs no pass. Cost: the storage of the sheets for users who never use the Coach. Reversal path: build sheets only while the personal Coach is on, and on turning it on.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-4b-game-lookup (D4), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-68 — Does a read game include the player's own comments?
+
+* **Question:** A game's text can be sent with or without the player's comments and side lines.
+* **Governs:** `src/utils/coach/gameSheet.ts`, the personal Coach notice in the 16 catalogues, the Guide topic `ai-connections`
+* **Chosen:** The sheet's game text carries the player's comments and side lines (step 4's `coachGameContext`), fenced as data; the notice names them.
+* **Rejected:** Moves only.
+* **Reason:** The player's thoughts about a game are what a question about an old game is about, and Felix wants the Coach to have full access (plan MANDATE 3). Reversal path: write the game text without comments and raise the sheet version.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-4b-game-lookup (D5), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-69 — How many games does one `read_game` call return?
+
+* **Question:** One call could return one game or several.
+* **Governs:** `src-tauri/src/coach/personal_games.rs`
+* **Chosen:** One game per call; the result is cut at the tool's bound.
+* **Rejected:** Several games per call with a second rule for cutting them.
+* **Reason:** A result fits the bound without a second cutting rule. Reversal path: accept a list of identifiers and divide the bound.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-4b-game-lookup (D6), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-70 — How does the Coach name a game?
+
+* **Question:** The digest, `find_games` and `read_game` need a shared game identifier.
+* **Governs:** `src/utils/coach/gamesDigest.ts`, `src-tauri/src/coach/review_cache.rs`, `src-tauri/src/coach/personal_games.rs`
+* **Chosen:** The first 12 lower-case hex characters of the game's content identifier, in brackets on every digest and packet line; `read_game` answers the newest of two games that share it. A vitest pins the renderer's length to the native constant.
+* **Rejected:** The full 64-character identifier (too long for a hundred lines); a row number (not stable across passes).
+* **Reason:** Short enough for the packet; a clash is answered, not excluded. Reversal path: lengthen `GAME_ID_LENGTH` on both sides.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-4b-game-lookup (D7), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-71 — How does `find_games` search by opening and opponent?
+
+* **Question:** The search needs opening and opponent matching that works outside ASCII and reads no argument as a pattern.
+* **Governs:** `src-tauri/src/coach/review_cache.rs`, `src-tauri/src/coach/personal_games.rs`
+* **Chosen:** The opening by name or ECO code as stored with the sheet; the name and the opponent through lower-case copies folded natively and matched with `INSTR`, as the notebook searches. No search by position, inside comments, or by where the repertoire was left.
+* **Rejected:** `LIKE` patterns; a search by repertoire departure (not among the look-ups Felix accepted: date, opponent, colour, result, time control, opening).
+* **Reason:** Case-insensitive matching outside ASCII with no pattern injection; the line of each game still says where the repertoire was left. Reversal path: add a filter column and raise the sheet version.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-4b-game-lookup (D8), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-72 — What does a sheet row carry for the native side?
+
+* **Question:** `find_games` shows one line per game and the activity line names the players; the native side would otherwise need to read the summary's JSON document.
+* **Governs:** `src-tauri/src/coach/review_cache.rs`, `src/utils/coach/gameSheet.ts`
+* **Chosen:** The row carries the game's line written by the digest's `formatDigestGameLine` (plus the opening) and both players' names, so the native side never reads the summary document.
+* **Rejected:** A native reader and formatter of the summary document.
+* **Reason:** One formatter and one reader of the document. Reversal path: a native reader of the summary document.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-4b-game-lookup (D9), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-73 — How is a sheet that cannot be built recorded?
+
+* **Question:** A sheet can fail (too large, a refused write); retrying on every pass wastes work, never retrying loses a game after a fix.
+* **Governs:** `src-tauri/src/coach/review_cache.rs`, `src/utils/coach/backgroundReviewer.ts`
+* **Chosen:** A failed row with its attempts and sheet version; at most two attempts per sheet version, and a new sheet version tries again.
+* **Rejected:** Retrying on every pass; an in-memory retry count.
+* **Reason:** The retry bound survives passes and restarts. Reversal path: drop the failed rows and retry on every pass.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-4b-game-lookup (D10), full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261130-74 — Where does the native side learn the current rules version?
+
+* **Question:** The tools show only games of the current rules version, which only the renderer knows.
+* **Governs:** `src-tauri/src/coach/personal.rs`, `src/state/personalCoachTurns.ts`
+* **Chosen:** The renderer sends `rulesVersion` with every personal turn; the native side refuses a value below 1.
+* **Rejected:** A native copy of the constant.
+* **Reason:** One source of the rules version. Reversal path: a native constant pinned to the renderer's by a test.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-29-coach-4b-game-lookup (D11), full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":98,"effect_sha256":"1ae6d91342a9a84d55c6f092b211799d4317f98086b1083a952dd72653148d5c","input_sha256":"b1d05dbaf181a0ef9e4729234d60b76e1a3da3c8e8ab3ee1e6b1f634cd72ce90","kind":"mutation-receipt","operation":"a9c24029a066ccfa9d59aab3dae0bac863cd42f5f55495d82adee82f24395342","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-64","d-20261130-65","d-20261130-66","d-20261130-67","d-20261130-68","d-20261130-69","d-20261130-70","d-20261130-71","d-20261130-72","d-20261130-73","d-20261130-74"],"target":"decisions-ledger","v":1} -->
