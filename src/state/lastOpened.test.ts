@@ -2,7 +2,15 @@ import { createStore } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { afterEach, expect, test, vi } from "vitest";
 import { lastOpenedAtom, recordLastOpenedAtom } from "./atoms";
-import { createLastOpenedStorage, MAX_LAST_OPENED, type LastOpened } from "./lastOpened";
+import {
+    createLastOpenedStorage,
+    databaseGameOpenedKey,
+    lastOpenedDatabaseGame,
+    MAX_LAST_OPENED,
+    parseDatabaseGameOpenedKey,
+    replaceLastOpenedDatabase,
+    type LastOpened,
+} from "./lastOpened";
 import { deserializeStorageValue, serializeStorageValue } from "./store/debouncedStorage";
 
 const report = vi.hoisted(() => vi.fn());
@@ -129,4 +137,38 @@ test("read and quota failures are handled by the existing preference error route
     expect(() => storage.setItem("last-opened", { opaque: 1 })).not.toThrow();
     expect(() => storage.removeItem("last-opened")).not.toThrow();
     expect(report).toHaveBeenCalledTimes(3);
+});
+
+const puzzles = { id: { id: "puzzles" }, kind: "database" } as const;
+const other = { id: { id: "other" }, kind: "database" } as const;
+
+test("a database's last opened game is its most recently opened game key", () => {
+    const record: LastOpened = {
+        puzzles: 900,
+        [databaseGameOpenedKey(puzzles, 86)]: 100,
+        [databaseGameOpenedKey(puzzles, 87)]: 300,
+        [databaseGameOpenedKey(puzzles, 12)]: 200,
+        [databaseGameOpenedKey(other, 5)]: 400,
+    };
+    expect(lastOpenedDatabaseGame(record, "puzzles")).toBe(87);
+    expect(lastOpenedDatabaseGame(record, "other")).toBe(5);
+    expect(lastOpenedDatabaseGame(record, "missing")).toBeUndefined();
+    expect(parseDatabaseGameOpenedKey("puzzles")).toBeNull();
+    expect(parseDatabaseGameOpenedKey('["database-game",')).toBeNull();
+    expect(parseDatabaseGameOpenedKey('["database-game","puzzles","7"]')).toBeNull();
+});
+
+test("a replaced database handle carries its game keys and keeps other keys", () => {
+    const record: LastOpened = {
+        old: 50,
+        [databaseGameOpenedKey({ id: { id: "old" }, kind: "database" }, 7)]: 100,
+        [databaseGameOpenedKey(other, 5)]: 400,
+    };
+    const moved = replaceLastOpenedDatabase(record, "old", "new");
+    expect(moved).toEqual({
+        old: 50,
+        [databaseGameOpenedKey({ id: { id: "new" }, kind: "database" }, 7)]: 100,
+        [databaseGameOpenedKey(other, 5)]: 400,
+    });
+    expect(replaceLastOpenedDatabase(record, "absent", "new")).toBe(record);
 });

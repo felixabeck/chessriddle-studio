@@ -531,6 +531,31 @@ describe("collectOriginalPathOwners", () => {
         expect(owners.retainedIds).toContainEqual(path("reference"));
     });
 
+    test("retains the databases of last opened game keys under the recent-files family", () => {
+        setJson(localStorage, "recent-files", []);
+        setJson(localStorage, "last-opened", {
+            version: 1,
+            items: {
+                '["database-game","puzzles",87]': 300,
+                "plain-file-key": 200,
+            },
+        });
+        const owners = collectOriginalPathOwners(localStorage, sessionStorage);
+        expect(owners.trustedFamilies).toContain("recentFiles");
+        expect(owners.retainedIds).toContainEqual(path("puzzles"));
+        expect(owners.retainedIds).not.toContainEqual(path("plain-file-key"));
+    });
+
+    test.each([
+        ["malformed JSON", "{malformed"],
+        ["no version", JSON.stringify({ items: {} })],
+    ])("a last-opened record stored as %s withholds recent-files trust", (_name, raw) => {
+        setJson(localStorage, "recent-files", []);
+        localStorage.setItem("last-opened", raw);
+        const owners = collectOriginalPathOwners(localStorage, sessionStorage);
+        expect(owners.trustedFamilies).not.toContain("recentFiles");
+    });
+
     test("retains the explorer's comparison database under the reference family", () => {
         setJson(localStorage, "reference-database", databaseHandle("reference"));
         setJson(localStorage, "comparison-database", databaseHandle("comparison"));

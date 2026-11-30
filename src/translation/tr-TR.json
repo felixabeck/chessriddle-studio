@@ -1264,6 +1264,7 @@
     "Databases.Game.EditStaleReloaded": "Bu oyun başka bir yerde değiştirildi. Girdileriniz korundu; güncel veriler yeniden yüklendi.",
     "Databases.Game.EloRangeError": "Elo {{min}} ile {{max}} arasında olmalıdır.",
     "Databases.Game.Event": "Etkinlik",
+    "Databases.Game.LastOpened": "Son açılan",
     "Databases.Game.NoGamesFound": "Oyun bulunamadı",
     "Databases.Game.NoLongerExists": "Bu oyun artık veritabanında mevcut değil.",
     "Databases.Game.NoSelection": "Oyun seçilmedi",

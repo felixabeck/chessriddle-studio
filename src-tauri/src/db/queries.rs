@@ -222,6 +222,21 @@ pub struct GameQuery {
     /// "" also matches a missing value. `None` applies no filter.
     #[specta(optional)]
     pub time_controls: Option<Vec<String>>,
+    /// Internal row window `(limit, offset)` replacing the page fields. Never read from IPC.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub window: Option<(i64, i64)>,
+    /// Internal game-number bound for primary-key seeks. Never read from IPC.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub id_bound: Option<GameIdBound>,
+}
+
+/// Keeps only games whose id lies strictly above or below the given id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GameIdBound {
+    Above(i32),
+    Below(i32),
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash, Type)]
@@ -429,22 +444,10 @@ pub(super) fn get_db_game_blocking(
     cancellation: &CancellationToken,
 ) -> Result<DbGameLookup, Error> {
     cancellation_check(cancellation)?;
-    if !authority.with_mut(|authority| authority.has_persistent_id(&file.path_ref().id))? {
+    let Some(mut connection) = open_existing_database(authority, repository, &file, cancellation)?
+    else {
         return Ok(DbGameLookup::Missing);
-    }
-    // Resolve collections first so a lost disposable cache can be rebuilt. Ordinary databases
-    // still require an existing file target before opening a connection.
-    let target = match resolve_database(authority, &file, PathOperation::DatabaseRead) {
-        Ok(target) => target,
-        Err(error) if error.is_missing_entry() => return Ok(DbGameLookup::Missing),
-        Err(error) => return Err(error),
     };
-    let mut connection =
-        match get_db_or_create(repository, &target, Some(cancellation), authority, &file) {
-            Ok(connection) => connection,
-            Err(error) if error.is_missing_entry() => return Ok(DbGameLookup::Missing),
-            Err(error) => return Err(error),
-        };
     connection.transaction::<_, Error, _>(|db| {
         let id = if let Some(identity) = linked {
             match linked_collections::recent_game_id(
@@ -475,6 +478,272 @@ pub(super) fn get_db_game_blocking(
             },
             None => DbGameLookup::Missing,
         })
+    })
+}
+
+/// Opens the database for a read, or reports a definitive absence as `None`. Collections are
+/// resolved first so a lost disposable cache can be rebuilt; ordinary databases still require an
+/// existing file target before a connection opens.
+fn open_existing_database(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    file: &DatabaseHandle,
+    cancellation: &CancellationToken,
+) -> Result<Option<repository::DatabaseConnection>, Error> {
+    if !authority.with_mut(|authority| authority.has_persistent_id(&file.path_ref().id))? {
+        return Ok(None);
+    }
+    let target = match resolve_database(authority, file, PathOperation::DatabaseRead) {
+        Ok(target) => target,
+        Err(error) if error.is_missing_entry() => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    match get_db_or_create(repository, &target, Some(cancellation), authority, file) {
+        Ok(connection) => Ok(Some(connection)),
+        Err(error) if error.is_missing_entry() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// 1-based position of a game in game-number (id ascending) order, or `None` when the game or
+/// the database no longer exists. The game list uses it to open on the page holding the game.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_game_position(
+    file: DatabaseHandle,
+    game_id: i32,
+    ticket: Option<String>,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<u32>, Error> {
+    crate::wait_for_read_migration(
+        &state,
+        crate::infra::path_authority::FolderSwitchKind::Database,
+        ticket.as_deref(),
+        window.label(),
+    )
+    .await?;
+    let operation = crate::native_read_operation(ticket, &window, &state, "get_game_position")?;
+    let cancellation = operation.token();
+    let authority = state.pgn_path_authority.clone();
+    let repository = Arc::clone(&state.database_repository);
+    crate::infra::operations::run_native_operation(operation, "get_game_position", async move {
+        BLOCKING_GATEWAY
+            .spawn_cancellable(cancellation, move |token| {
+                get_game_position_blocking(&authority, &repository, file, game_id, token)
+            })
+            .await
+    })
+    .await
+}
+
+pub(super) fn get_game_position_blocking(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    file: DatabaseHandle,
+    game_id: i32,
+    cancellation: &CancellationToken,
+) -> Result<Option<u32>, Error> {
+    cancellation_check(cancellation)?;
+    let Some(mut connection) = open_existing_database(authority, repository, &file, cancellation)?
+    else {
+        return Ok(None);
+    };
+    // The existence check and the count share one read transaction, so a game deleted
+    // concurrently cannot be reported with a stale position.
+    connection.transaction::<_, Error, _>(|db| {
+        sqlite_cancellation::with_sqlite_cancellation(
+            cancellation,
+            || -> Result<Option<u32>, diesel::result::Error> {
+                let exists = games::table
+                    .filter(games::id.eq(game_id))
+                    .select(diesel::dsl::count(games::id))
+                    .first::<i64>(db)?
+                    > 0;
+                if !exists {
+                    return Ok(None);
+                }
+                let position = games::table
+                    .filter(games::id.le(game_id))
+                    .select(diesel::dsl::count(games::id))
+                    .first::<i64>(db)?;
+                Ok(u32::try_from(position).ok())
+            },
+        )
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum AdjacentDirection {
+    Next,
+    Previous,
+}
+
+#[derive(Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AdjacentGame {
+    pub game: NormalizedGame,
+    /// 0-based position in the snapshot's list order, or `None` when it is no longer known.
+    pub position: Option<u32>,
+    /// The neighbour was found in game-number order because the database changed since the
+    /// snapshot (or there was no positioned snapshot); the list order no longer applies.
+    pub by_game_number: bool,
+}
+
+/// What `get_adjacent_game` steps from: the list snapshot a game tab was opened with.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AdjacentGameRequest {
+    pub query: GameListQuery,
+    pub game_id: i32,
+    /// 0-based position of the game in the snapshot's list, if known.
+    pub position: Option<u32>,
+    /// The snapshot's result count, never a live recount.
+    pub count: Option<u32>,
+    pub direction: AdjacentDirection,
+}
+
+/// The next or previous game of the list a game was opened from.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_adjacent_game(
+    file: DatabaseHandle,
+    request: AdjacentGameRequest,
+    ticket: Option<String>,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<AdjacentGame>, Error> {
+    crate::wait_for_read_migration(
+        &state,
+        crate::infra::path_authority::FolderSwitchKind::Database,
+        ticket.as_deref(),
+        window.label(),
+    )
+    .await?;
+    let operation = crate::native_read_operation(ticket, &window, &state, "get_adjacent_game")?;
+    let cancellation = operation.token();
+    let authority = state.pgn_path_authority.clone();
+    let repository = Arc::clone(&state.database_repository);
+    crate::infra::operations::run_native_operation(operation, "get_adjacent_game", async move {
+        BLOCKING_GATEWAY
+            .spawn_cancellable(cancellation, move |token| {
+                get_adjacent_game_blocking(&authority, &repository, file, request, token)
+            })
+            .await
+    })
+    .await
+}
+
+/// The candidate position one step away, kept only while it stays inside the snapshot's list.
+fn stepped_position(
+    position: u32,
+    count: Option<u32>,
+    direction: AdjacentDirection,
+) -> Option<u32> {
+    let stepped = match direction {
+        AdjacentDirection::Next => position.checked_add(1)?,
+        AdjacentDirection::Previous => position.checked_sub(1)?,
+    };
+    count.filter(|count| stepped < *count).map(|_| stepped)
+}
+
+pub(super) fn get_adjacent_game_blocking(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    file: DatabaseHandle,
+    request: AdjacentGameRequest,
+    cancellation: &CancellationToken,
+) -> Result<Option<AdjacentGame>, Error> {
+    cancellation_check(cancellation)?;
+    let Some(mut connection) = open_existing_database(authority, repository, &file, cancellation)?
+    else {
+        return Ok(None);
+    };
+    let AdjacentGameRequest {
+        query,
+        game_id,
+        position,
+        count,
+        direction,
+    } = request;
+    let query: GameQuery = query.into();
+    let options = query.options.clone().unwrap_or_default();
+    let list_options = QueryOptions {
+        skip_count: true,
+        page: None,
+        page_size: None,
+        ..options.clone()
+    };
+    // Primary-key seek: the first game above or below `game_id` in id order, with the filters.
+    let seek =
+        |db: &mut SqliteConnection, ascending: bool| -> Result<Option<NormalizedGame>, Error> {
+            let mut seek_query = query.clone();
+            seek_query.options = Some(QueryOptions {
+                sort: GameSort::Id,
+                direction: if ascending {
+                    SortDirection::Asc
+                } else {
+                    SortDirection::Desc
+                },
+                ..list_options.clone()
+            });
+            seek_query.window = Some((1, 0));
+            seek_query.id_bound = Some(if ascending {
+                GameIdBound::Above(game_id)
+            } else {
+                GameIdBound::Below(game_id)
+            });
+            Ok(
+                load_games(db, authority, &file, seek_query, None, cancellation)?
+                    .data
+                    .into_iter()
+                    .next(),
+            )
+        };
+    let forward = direction == AdjacentDirection::Next;
+    connection.transaction::<_, Error, _>(|db| {
+        let Some(position) = position else {
+            return Ok(seek(db, forward)?.map(|game| AdjacentGame {
+                game,
+                position: None,
+                by_game_number: true,
+            }));
+        };
+        if options.sort == GameSort::Id {
+            let ascending = forward == (options.direction == SortDirection::Asc);
+            return Ok(seek(db, ascending)?.map(|game| AdjacentGame {
+                game,
+                position: stepped_position(position, count, direction),
+                by_game_number: false,
+            }));
+        }
+        let start = position.saturating_sub(1);
+        let limit = if position == 0 { 2 } else { 3 };
+        let mut window_query = query.clone();
+        window_query.options = Some(list_options.clone());
+        window_query.window = Some((limit, i64::from(start)));
+        let rows = load_games(db, authority, &file, window_query, None, cancellation)?.data;
+        let current = (position - start) as usize;
+        if rows.get(current).map(|game| game.id) == Some(game_id) {
+            let neighbour = match direction {
+                AdjacentDirection::Next => rows.into_iter().nth(current + 1),
+                AdjacentDirection::Previous => current
+                    .checked_sub(1)
+                    .and_then(|index| rows.into_iter().nth(index)),
+            };
+            return Ok(neighbour.map(|game| AdjacentGame {
+                game,
+                position: stepped_position(position, count, direction),
+                by_game_number: false,
+            }));
+        }
+        // The list changed under the snapshot: continue in game-number order.
+        Ok(seek(db, forward)?.map(|game| AdjacentGame {
+            game,
+            position: None,
+            by_game_number: true,
+        }))
     })
 }
 
@@ -675,6 +944,11 @@ pub(super) fn load_games(
                 if let Some(id) = game_id {
                     filtered = filtered.filter(games::id.eq(id));
                 }
+                match query.id_bound {
+                    Some(GameIdBound::Above(id)) => filtered = filtered.filter(games::id.gt(id)),
+                    Some(GameIdBound::Below(id)) => filtered = filtered.filter(games::id.lt(id)),
+                    None => {}
+                }
                 for pattern in name_patterns.iter().flatten() {
                     let matching_players = players::table
                         .filter(
@@ -755,7 +1029,10 @@ pub(super) fn load_games(
             }};
         }
 
-        let (limit, offset) = pagination_limit_offset(query_options.page, query_options.page_size)?;
+        let (limit, offset) = match query.window {
+            Some((limit, offset)) => (Some(limit), Some(offset)),
+            None => pagination_limit_offset(query_options.page, query_options.page_size)?,
+        };
         let name_index = name_sort_index(&query_options.sort);
         // A name sort needs the match count to choose its plan, even when the caller skips it.
         let matches = if !query_options.skip_count || name_index.is_some() {

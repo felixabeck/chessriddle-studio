@@ -1,3 +1,19 @@
 [data-mantine-color-scheme] .selected {
   background-color: var(--cf-surface-inset);
 }
+
+/* The database's last opened game (a puzzle collection's bookmark); the selection still wins. */
+[data-mantine-color-scheme] .lastOpened:not(.selected) {
+  background-color: color-mix(in srgb, var(--cf-primary) 12%, transparent);
+}
+
+.lastOpenedNumber {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lastOpenedIcon {
+  color: var(--cf-primary);
+  flex: none;
+}

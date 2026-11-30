@@ -18,6 +18,7 @@ import {
     withExplorerFilters,
     withoutExplorerFilters,
 } from "../explorerFilters";
+import { replaceLastOpenedDatabase } from "../lastOpened";
 import { type OpponentLink, opponentLinksSchema } from "../opponentLinks";
 import {
     fileWorkspaceHandleSchema,
@@ -31,6 +32,7 @@ import {
 } from "../../utils/pathCapabilities";
 import { createZodStorage, initializeBeforeUse } from "../utils";
 import { fileWorkspaceAtom } from "./directories";
+import { lastOpenedAtom } from "./recentFiles";
 import { documentPreferences, initializeRendererState } from "./rendererState";
 
 // Read at document initialization like the explorer's other database choices, so a write that
@@ -186,7 +188,7 @@ export const setExplorerFiltersAtom = atom(
     },
 );
 
-/** Database `from` was replaced by `to`: every stored explorer choice keyed on it follows. */
+/** Database `from` was replaced by `to`: every stored choice keyed on it follows. */
 export const replaceExplorerDatabaseAtom = atom(
     null,
     (get, set, change: { from: DatabaseHandle; to: DatabaseHandle }) => {
@@ -197,6 +199,10 @@ export const replaceExplorerDatabaseAtom = atom(
         if (entries.some((entry) => entry.database === from)) {
             set(explorerDatabaseFiltersAtom, replaceExplorerFilterDatabase(entries, from, to));
         }
+        // The game list's last opened game of the database follows its new handle.
+        const lastOpened = get(lastOpenedAtom);
+        const movedLastOpened = replaceLastOpenedDatabase(lastOpened, from, to);
+        if (movedLastOpened !== lastOpened) set(lastOpenedAtom, movedLastOpened);
         const reference = get(referenceDbAtom);
         if (reference && capabilityKey(reference) === from) set(referenceDbAtom, change.to);
         const comparison = get(comparisonDbAtom);

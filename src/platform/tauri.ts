@@ -230,6 +230,8 @@ type NativeReadCommandName =
     | "preloadReferenceDb"
     | "getGames"
     | "getDbGame"
+    | "getGamePosition"
+    | "getAdjacentGame"
     | "getPlayers"
     | "getTournaments"
     | "listWorkspaceDatabases"
@@ -280,6 +282,8 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     preloadReferenceDb: 1,
     getGames: 2,
     getDbGame: 3,
+    getGamePosition: 2,
+    getAdjacentGame: 2,
     getPlayers: 2,
     getTournaments: 2,
     listWorkspaceDatabases: 1,

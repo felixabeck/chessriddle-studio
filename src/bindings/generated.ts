@@ -1761,6 +1761,29 @@ async getDbGame(file: DatabaseHandle, gameId: number, linked: LinkedGameIdentity
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * 1-based position of a game in game-number (id ascending) order, or `None` when the game or
+ * the database no longer exists. The game list uses it to open on the page holding the game.
+ */
+async getGamePosition(file: DatabaseHandle, gameId: number, ticket: string | null) : Promise<Result<number | null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_game_position", { file, gameId, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The next or previous game of the list a game was opened from.
+ */
+async getAdjacentGame(file: DatabaseHandle, request: AdjacentGameRequest, ticket: string | null) : Promise<Result<AdjacentGame | null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_adjacent_game", { file, request, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async searchPosition(file: DatabaseHandle, query: PositionSearchQuery, tabId: string, ticket: string | null) : Promise<Result<[PositionStats[], NormalizedGame[]], ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("search_position", { file, query, tabId, ticket }) };
@@ -2410,6 +2433,29 @@ export type AccountImportResult = { collectionNotice: boolean }
 export type AccountImportTarget = { kind: "linked"; collection: string } | { kind: "unlinked"; database: DatabaseHandle; title: string }
 export type AccountProfile = { handle: ChessRiddleAccountHandle; username: string | null; plan: Plan; tactic_rating: number | null }
 export type AccountStatus = { status: "disconnected" } | { status: "reconnectNeeded" } | { status: "statusUnreadable"; error: AccountError } | { status: "connected"; account: AccountProfile; durability_uncertain: boolean }
+export type AdjacentDirection = "next" | "previous"
+export type AdjacentGame = { game: NormalizedGame; 
+/**
+ * 0-based position in the snapshot's list order, or `None` when it is no longer known.
+ */
+position: number | null; 
+/**
+ * The neighbour was found in game-number order because the database changed since the
+ * snapshot (or there was no positioned snapshot); the list order no longer applies.
+ */
+byGameNumber: boolean }
+/**
+ * What `get_adjacent_game` steps from: the list snapshot a game tab was opened with.
+ */
+export type AdjacentGameRequest = { query: GameListQuery; gameId: number; 
+/**
+ * 0-based position of the game in the snapshot's list, if known.
+ */
+position: number | null; 
+/**
+ * The snapshot's result count, never a live recount.
+ */
+count: number | null; direction: AdjacentDirection }
 export type AnalysisOptions = { fen: string; moves: string[]; annotateNovelties: boolean; referenceDb: DatabaseHandle | null }
 /**
  * An API connection as entered in Settings. No `Debug`: it may carry a key.

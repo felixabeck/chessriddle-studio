@@ -142,8 +142,9 @@ use crate::workspace_session::{
 use crate::{
     chess::get_best_moves,
     db::{
-        delete_duplicated_games, edit_db_info, get_db_game, get_db_info, get_games, get_players,
-        insert_db_game, merge_players, write_db_game, write_db_game_headers,
+        delete_duplicated_games, edit_db_info, get_adjacent_game, get_db_game, get_db_info,
+        get_game_position, get_games, get_players, insert_db_game, merge_players, write_db_game,
+        write_db_game_headers,
     },
     fs::{
         cancel_download, cancel_download_for_progress, download_file, download_lichess_games,
@@ -1866,6 +1867,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             get_db_info::<tauri::Wry>,
             get_games,
             get_db_game,
+            get_game_position,
+            get_adjacent_game,
             search_position,
             search_positions_stats,
             get_players,

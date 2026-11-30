@@ -6,7 +6,14 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { NormalizedGame } from "@/bindings";
 import { type AppError, normalizeError } from "@/platform/errors";
-import { tabsAtom, recentFilesAtom, hidePreviewMovesAtom, invisibleFamily } from "@/state/atoms";
+import {
+  tabsAtom,
+  recentFilesAtom,
+  hidePreviewMovesAtom,
+  invisibleFamily,
+  lastOpenedAtom,
+} from "@/state/atoms";
+import { databaseGameOpenedKey } from "@/state/lastOpened";
 import { activeDatabaseViewStore } from "@/state/store/database";
 import { tabStorage } from "@/state/store/tabStorage";
 import { defaultTree } from "@/utils/treeReducer";
@@ -22,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   parsePGN: vi.fn(),
   notify: vi.fn(),
   deleteDbGame: vi.fn(),
+  getGamePosition: vi.fn(),
+  nativeWarn: vi.fn(async () => {}),
   deletedGameId: undefined as number | undefined,
   queryError: undefined as Error | AppError | undefined,
   queryData: true,
@@ -31,13 +40,17 @@ const mocks = vi.hoisted(() => ({
         records: NormalizedGame[];
         rowFactory?: unknown;
         totalRecords?: number;
-        columns: { accessor: string; sortable?: boolean }[];
+        columns: { accessor: string; sortable?: boolean; render?: (record: any) => unknown }[];
         sortStatus: { columnAccessor: string; direction: "asc" | "desc" };
         onSortStatusChange: (value: { columnAccessor: string; direction: "asc" | "desc" }) => void;
       }
     | undefined,
 }));
-vi.mock("@/platform/native", () => ({ platform: () => "linux", warn: vi.fn(), error: vi.fn() }));
+vi.mock("@/platform/native", () => ({
+  platform: () => "linux",
+  warn: mocks.nativeWarn,
+  error: vi.fn(),
+}));
 vi.mock("@/platform/tauri", async (original) => {
   const actual = await original<typeof import("@/platform/tauri")>();
   return {
@@ -51,6 +64,7 @@ vi.mock("@/platform/tauri", async (original) => {
       }),
       inferGameOrientation: vi.fn(async () => null),
       deleteDbGame: mocks.deleteDbGame,
+      getGamePosition: mocks.getGamePosition,
     },
   };
 });
@@ -169,6 +183,7 @@ beforeEach(() => {
   mocks.queryData = true;
   mocks.queryLoading = false;
   mocks.deletedGameId = undefined;
+  mocks.getGamePosition.mockReset().mockResolvedValue(null);
   mocks.deleteDbGame.mockReset().mockImplementation(async (_file, id: number) => {
     mocks.deletedGameId = id;
   });
@@ -330,6 +345,105 @@ test("a fresh database opens in game-number order with the # column sorted ascen
   });
   expect(mocks.table!.columns[0]).toMatchObject({ accessor: "id", sortable: true });
   expect(mocks.table!.sortStatus).toEqual({ columnAccessor: "id", direction: "asc" });
+});
+
+test("the last opened game's row is marked under any sort without being selected", async () => {
+  jotai.set(lastOpenedAtom, {
+    [databaseGameOpenedKey(file, games[0].id)]: 100,
+    [databaseGameOpenedKey(file, games[1].id)]: 200,
+  });
+  await render();
+  await act(async () =>
+    mocks.table!.onSortStatusChange({ columnAccessor: "white", direction: "desc" }),
+  );
+  expect(row(1).className).toContain("lastOpened");
+  expect(row(0).className).not.toContain("lastOpened");
+  expect(row(1).getAttribute("aria-selected")).toBe("false");
+  expect(activeDatabaseViewStore.getState().games.selectedGameId).toBeUndefined();
+  const marked = document.createElement("div");
+  const cell = createRoot(marked);
+  await act(async () =>
+    cell.render(<>{mocks.table!.columns[0].render!(games[1]) as React.ReactNode}</>),
+  );
+  expect(marked.querySelector('[aria-label="Databases.Game.LastOpened"]')).not.toBeNull();
+  expect(marked.textContent).toBe(String(games[1].id));
+  await act(async () => cell.unmount());
+  expect(mocks.table!.columns[0].render!(games[0])).toBe(games[0].id);
+});
+
+test("an explicit open lands on the page of the last opened game", async () => {
+  jotai.set(lastOpenedAtom, { [databaseGameOpenedKey(file, 87)]: 100 });
+  mocks.getGamePosition.mockResolvedValue(60);
+  await render();
+  await vi.waitFor(() =>
+    expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(3),
+  );
+  expect(mocks.getGamePosition).toHaveBeenCalledExactlyOnceWith(file, 87, {
+    signal: expect.any(AbortSignal),
+  });
+  // A remount (route return) consumes no second intent and keeps the user's page.
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await render();
+  expect(mocks.getGamePosition).toHaveBeenCalledOnce();
+  expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(3);
+});
+
+test.each([
+  ["a deleted game", async () => null],
+  [
+    "a failed lookup",
+    async () => {
+      throw new Error("busy");
+    },
+  ],
+])("%s keeps the list on page 1", async (_name, answer) => {
+  jotai.set(lastOpenedAtom, { [databaseGameOpenedKey(file, 87)]: 100 });
+  mocks.getGamePosition.mockImplementation(answer);
+  await render();
+  await vi.waitFor(() => expect(mocks.getGamePosition).toHaveBeenCalledOnce());
+  await act(async () => {});
+  expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(1);
+  expect(mocks.nativeWarn.mock.calls.length).toBe(_name === "a failed lookup" ? 1 : 0);
+});
+
+test("a sort while the position is in flight cancels the landing", async () => {
+  jotai.set(lastOpenedAtom, { [databaseGameOpenedKey(file, 87)]: 100 });
+  let answer!: (position: number) => void;
+  mocks.getGamePosition.mockImplementation(
+    (_file, _id, options: { signal: AbortSignal }) =>
+      new Promise<number>((resolve) => {
+        answer = resolve;
+        expect(options.signal.aborted).toBe(false);
+      }),
+  );
+  await render();
+  await vi.waitFor(() => expect(mocks.getGamePosition).toHaveBeenCalledOnce());
+  const signal = mocks.getGamePosition.mock.calls[0][2].signal as AbortSignal;
+  await act(async () =>
+    mocks.table!.onSortStatusChange({ columnAccessor: "white", direction: "asc" }),
+  );
+  expect(signal.aborted).toBe(true);
+  await act(async () => answer(60));
+  expect(activeDatabaseViewStore.getState().games.query.options).toMatchObject({
+    sort: "white",
+    page: 1,
+  });
+});
+
+test("a linked collection's resync does not land", async () => {
+  jotai.set(lastOpenedAtom, { [databaseGameOpenedKey(file, 87)]: 100 });
+  mocks.getGamePosition.mockResolvedValue(60);
+  await render();
+  await vi.waitFor(() => expect(mocks.getGamePosition).toHaveBeenCalledOnce());
+  await act(async () =>
+    activeDatabaseViewStore
+      .getState()
+      .setDatabase({ file, title: "Fixture" } as SuccessDatabaseInfo, { landing: false }),
+  );
+  await act(async () => {});
+  expect(mocks.getGamePosition).toHaveBeenCalledOnce();
+  expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(1);
 });
 
 test.each([

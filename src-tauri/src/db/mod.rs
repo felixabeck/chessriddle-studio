@@ -3230,6 +3230,284 @@ mod tests {
         assert!(!database.exists());
     }
 
+    const ADJACENT_PGN: &str = r#"[White "A"]
+[Black "Z"]
+[Date "2001.01.01"]
+[Result "1-0"]
+
+1. e4 e5 1-0
+
+[White "B"]
+[Black "Z"]
+[Date "2005.01.01"]
+[Result "0-1"]
+
+1. d4 d5 0-1
+
+[White "C"]
+[Black "Z"]
+[Date "2003.01.01"]
+[Result "1-0"]
+
+1. c4 c5 1-0
+
+[White "D"]
+[Black "Z"]
+[Date "2002.01.01"]
+[Result "0-1"]
+
+1. Nf3 Nf6 0-1
+
+[White "E"]
+[Black "Z"]
+[Date "2004.01.01"]
+[Result "1-0"]
+
+1. g3 g6 1-0
+"#;
+
+    fn import_pgn_text(
+        app: &tauri::AppHandle<tauri::test::MockRuntime>,
+        dir: &tempfile::TempDir,
+        handle: &DatabaseHandle,
+        name: &str,
+        pgn: &str,
+    ) {
+        let source = dir.path().join(name);
+        std::fs::write(&source, pgn).unwrap();
+        run_import(
+            app,
+            handle.clone(),
+            vec![grant_import_file(app, &source)],
+            None,
+        )
+        .unwrap();
+    }
+
+    fn list_query(sort: GameSort, direction: SortDirection) -> GameListQuery {
+        GameListQuery {
+            options: Some(QueryOptions {
+                skip_count: false,
+                page: None,
+                page_size: None,
+                sort,
+                direction,
+            }),
+            ..GameListQuery::default()
+        }
+    }
+
+    /// White names of the database's games by id, so assertions read as the fixture's letters.
+    fn adjacent_white(result: Option<AdjacentGame>) -> Option<(String, Option<u32>, bool)> {
+        result.map(|adjacent| {
+            (
+                adjacent.game.white.clone(),
+                adjacent.position,
+                adjacent.by_game_number,
+            )
+        })
+    }
+
+    #[test]
+    fn game_position_counts_game_number_order_and_reports_deleted_games_as_none() {
+        let (dir, app, handle, _database) = blocking_database_case();
+        mount_convert_progress_events(&app);
+        import_pgn_text(&app, &dir, &handle, "adjacent.pgn", ADJACENT_PGN);
+        let state = app.state::<AppState>();
+        let token = CancellationToken::new();
+        let position = |id: i32| {
+            get_game_position_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                handle.clone(),
+                id,
+                &token,
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            (1..=5).map(position).collect::<Vec<_>>(),
+            [1, 2, 3, 4, 5].map(Some)
+        );
+        delete_db_game_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            handle.clone(),
+            2,
+            &token,
+        )
+        .unwrap();
+        assert_eq!(position(2), None);
+        assert_eq!(position(3), Some(2));
+        assert_eq!(position(i32::MAX), None);
+    }
+
+    #[test]
+    fn adjacent_game_follows_the_snapshot_order_and_its_edges() {
+        let (dir, app, handle, _database) = blocking_database_case();
+        mount_convert_progress_events(&app);
+        import_pgn_text(&app, &dir, &handle, "adjacent.pgn", ADJACENT_PGN);
+        let state = app.state::<AppState>();
+        let token = CancellationToken::new();
+        let adjacent = |query: GameListQuery,
+                        game_id: i32,
+                        position: Option<u32>,
+                        count: Option<u32>,
+                        direction: AdjacentDirection| {
+            adjacent_white(
+                get_adjacent_game_blocking(
+                    &state.pgn_path_authority,
+                    &state.database_repository,
+                    handle.clone(),
+                    AdjacentGameRequest {
+                        query,
+                        game_id,
+                        position,
+                        count,
+                        direction,
+                    },
+                    &token,
+                )
+                .unwrap(),
+            )
+        };
+        use AdjacentDirection::{Next, Previous};
+        let by_id = || list_query(GameSort::Id, SortDirection::Asc);
+        // Game-number order seeks by primary key and steps the position inside the list.
+        assert_eq!(
+            adjacent(by_id(), 1, Some(0), Some(5), Next),
+            Some(("B".into(), Some(1), false))
+        );
+        assert_eq!(adjacent(by_id(), 1, Some(0), Some(5), Previous), None);
+        assert_eq!(adjacent(by_id(), 5, Some(4), Some(5), Next), None);
+        let by_id_desc = list_query(GameSort::Id, SortDirection::Desc);
+        assert_eq!(
+            adjacent(by_id_desc, 5, Some(0), Some(5), Next),
+            Some(("D".into(), Some(1), false))
+        );
+        // Date descending: B(2005) E(2004) C(2003) D(2002) A(2001).
+        let by_date = || list_query(GameSort::Date, SortDirection::Desc);
+        assert_eq!(
+            adjacent(by_date(), 3, Some(2), Some(5), Next),
+            Some(("D".into(), Some(3), false))
+        );
+        assert_eq!(
+            adjacent(by_date(), 3, Some(2), Some(5), Previous),
+            Some(("E".into(), Some(1), false))
+        );
+        assert_eq!(
+            adjacent(by_date(), 2, Some(0), Some(5), Next),
+            Some(("E".into(), Some(1), false))
+        );
+        assert_eq!(adjacent(by_date(), 2, Some(0), Some(5), Previous), None);
+        assert_eq!(adjacent(by_date(), 1, Some(4), Some(5), Next), None);
+        // A stale position falls back to game-number order without a position.
+        assert_eq!(
+            adjacent(by_date(), 3, Some(0), Some(5), Next),
+            Some(("D".into(), None, true))
+        );
+        assert_eq!(
+            adjacent(by_date(), 3, Some(0), Some(5), Previous),
+            Some(("B".into(), None, true))
+        );
+        // Without a snapshot position, game-number order.
+        assert_eq!(
+            adjacent(by_id(), 2, None, None, Next),
+            Some(("C".into(), None, true))
+        );
+        assert_eq!(adjacent(by_id(), 1, None, None, Previous), None);
+        // Filters hold in both the window and the seek.
+        let mut wins = by_id();
+        wins.outcome = Some("1-0".into());
+        assert_eq!(
+            adjacent(wins.clone(), 1, Some(0), Some(3), Next),
+            Some(("C".into(), Some(1), false))
+        );
+        assert_eq!(
+            adjacent(wins.clone(), 3, None, None, Next),
+            Some(("E".into(), None, true))
+        );
+        let mut wins_by_date = by_date();
+        wins_by_date.outcome = Some("1-0".into());
+        // E(2004) C(2003) A(2001)
+        assert_eq!(
+            adjacent(wins_by_date, 5, Some(0), Some(3), Next),
+            Some(("C".into(), Some(1), false))
+        );
+    }
+
+    #[test]
+    fn adjacent_game_past_the_snapshot_end_loses_its_position() {
+        let (dir, app, handle, _database) = blocking_database_case();
+        mount_convert_progress_events(&app);
+        import_pgn_text(&app, &dir, &handle, "adjacent.pgn", ADJACENT_PGN);
+        import_pgn_text(
+            &app,
+            &dir,
+            &handle,
+            "later.pgn",
+            "[White \"F\"]\n[Black \"Z\"]\n[Date \"1999.01.01\"]\n[Result \"1-0\"]\n\n1. b3 b6 1-0\n",
+        );
+        let state = app.state::<AppState>();
+        let token = CancellationToken::new();
+        let adjacent = |query: GameListQuery, game_id: i32, position: u32, direction| {
+            adjacent_white(
+                get_adjacent_game_blocking(
+                    &state.pgn_path_authority,
+                    &state.database_repository,
+                    handle.clone(),
+                    AdjacentGameRequest {
+                        query,
+                        game_id,
+                        position: Some(position),
+                        count: Some(5),
+                        direction,
+                    },
+                    &token,
+                )
+                .unwrap(),
+            )
+        };
+        // The snapshot counted five games; game F (id 6, dated 1999) arrived after it.
+        assert_eq!(
+            adjacent(
+                list_query(GameSort::Id, SortDirection::Asc),
+                5,
+                4,
+                AdjacentDirection::Next
+            ),
+            Some(("F".into(), None, false))
+        );
+        assert_eq!(
+            adjacent(
+                list_query(GameSort::Date, SortDirection::Desc),
+                1,
+                4,
+                AdjacentDirection::Next
+            ),
+            Some(("F".into(), None, false))
+        );
+        assert_eq!(
+            adjacent(
+                list_query(GameSort::Id, SortDirection::Desc),
+                6,
+                0,
+                AdjacentDirection::Previous
+            ),
+            None
+        );
+        assert_eq!(
+            adjacent(
+                list_query(GameSort::Id, SortDirection::Desc),
+                5,
+                0,
+                AdjacentDirection::Previous
+            ),
+            Some(("F".into(), None, false))
+        );
+    }
+
     #[test]
     fn get_db_game_absent_file_is_not_created_and_other_failures_stay_errors() {
         let (_dir, app, handle, database) = blocking_database_case();

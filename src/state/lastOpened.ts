@@ -31,6 +31,67 @@ export function databaseGameOpenedKey(database: DatabaseHandle, gameId: number):
     return JSON.stringify(["database-game", capabilityKey(database), gameId]);
 }
 
+/**
+ * The stored record's shape for the startup path-owner snapshot, read without the bound or the
+ * storage contract's failure reporting.
+ */
+export const storedLastOpenedOwnersSchema = z
+    .object({ version: z.literal(1), items: z.record(z.string(), z.unknown()) })
+    .passthrough();
+
+const databaseGameKeySchema = z.tuple([
+    z.literal("database-game"),
+    z.string().min(1),
+    z.number().int(),
+]);
+
+/** The database id and game id of a key written by `databaseGameOpenedKey`, else `null`. */
+export function parseDatabaseGameOpenedKey(
+    key: string,
+): { database: string; gameId: number } | null {
+    if (!key.startsWith('["database-game",')) return null;
+    try {
+        const parsed = databaseGameKeySchema.safeParse(JSON.parse(key));
+        return parsed.success ? { database: parsed.data[1], gameId: parsed.data[2] } : null;
+    } catch {
+        return null;
+    }
+}
+
+/** The most recently opened game of `database`, which the game list marks and lands on. */
+export function lastOpenedDatabaseGame(record: LastOpened, database: string): number | undefined {
+    let latest: { gameId: number; at: number } | undefined;
+    for (const [key, at] of Object.entries(record)) {
+        const game = parseDatabaseGameOpenedKey(key);
+        if (game?.database === database && (latest === undefined || at > latest.at)) {
+            latest = { gameId: game.gameId, at };
+        }
+    }
+    return latest?.gameId;
+}
+
+/**
+ * Database `from` was replaced by `to`: its game keys follow, keeping their times. Returns
+ * `record` itself when no key names `from`.
+ */
+export function replaceLastOpenedDatabase(
+    record: LastOpened,
+    from: string,
+    to: string,
+): LastOpened {
+    if (!Object.keys(record).some((key) => parseDatabaseGameOpenedKey(key)?.database === from)) {
+        return record;
+    }
+    return Object.fromEntries(
+        Object.entries(record).map(([key, at]) => {
+            const game = parseDatabaseGameOpenedKey(key);
+            return game?.database === from
+                ? [JSON.stringify(["database-game", to, game.gameId]), at]
+                : [key, at];
+        }),
+    );
+}
+
 /** One compressed, validated storage contract for both hydration and writes. */
 export function createLastOpenedStorage(storage: SyncStringStorage): SyncStorage<LastOpened> {
     return {

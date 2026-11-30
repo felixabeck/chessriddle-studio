@@ -1,10 +1,10 @@
 import { Box, Collapse, Flex, Group, InputWrapper, Select, Stack } from "@mantine/core";
 import { DateInput } from "@mantine/dates";
-import { EllipsisVertical } from "lucide-react";
+import { Bookmark, EllipsisVertical } from "lucide-react";
 import dayjs from "dayjs";
 import { useAtomValue } from "jotai";
 import { DataTable } from "mantine-datatable";
-import { useCallback, useContext, useState } from "react";
+import { useCallback, useContext, useMemo, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -12,9 +12,12 @@ import type { GameSort, NormalizedGame, Outcome } from "@/bindings";
 import { EloRangeSlider } from "@/components/common/EloRangeSlider";
 import { IconAction } from "@/components/common/IconAction";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
+import { lastOpenedAtom } from "@/state/atoms";
 import { hasCommandModifier, keyMapAtom } from "@/state/keybinds";
+import { lastOpenedDatabaseGame } from "@/state/lastOpened";
 import { query_games, sameDatabaseHandle } from "@/utils/db";
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
+import { capabilityKey } from "@/utils/pathCapabilities";
 import { DatabaseListFooter } from "./DatabaseListFooter";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import { dateColumn, displayedRound, numericColumn, truncatedTextColumn } from "./databaseColumns";
@@ -26,8 +29,10 @@ import { PlayerSearchInput } from "./PlayerSearchInput";
 import PlayerRatingCell from "./PlayerRatingCell";
 import { SideInput } from "./SideInput";
 import sideInputClasses from "./SideInput.module.css";
+import classes from "./styles.module.css";
 import { useDatabaseListQuery } from "./useDatabaseListQuery";
 import { useDatabaseListTable } from "./useDatabaseListTable";
+import { useGamesLanding } from "./useGamesLanding";
 
 const gameSortByAccessor = {
   id: "id",
@@ -108,6 +113,14 @@ function GameTable() {
       database: file,
     }),
     { fromPreview: true },
+  );
+
+  useGamesLanding(file, store);
+  const lastOpened = useAtomValue(lastOpenedAtom);
+  const fileKey = capabilityKey(file);
+  const lastOpenedGameId = useMemo(
+    () => lastOpenedDatabaseGame(lastOpened, fileKey),
+    [lastOpened, fileKey],
   );
 
   const { tableProps, footerProps } = useDatabaseListTable({
@@ -240,12 +253,34 @@ function GameTable() {
           <Box className={layoutClasses.tableViewport}>
             <DataTable<NormalizedGame>
               {...tableProps}
+              rowClassName={(record) =>
+                [
+                  tableProps.rowClassName(record),
+                  record.id === lastOpenedGameId && classes.lastOpened,
+                ]
+                  .filter(Boolean)
+                  .join(" ")
+              }
               columns={[
                 {
                   ...numericColumn,
                   accessor: "id",
                   title: "#",
                   sortable: true,
+                  render: ({ id }) =>
+                    id === lastOpenedGameId ? (
+                      <span className={classes.lastOpenedNumber}>
+                        <Bookmark
+                          size="0.875rem"
+                          className={classes.lastOpenedIcon}
+                          aria-label={t("Databases.Game.LastOpened")}
+                          role="img"
+                        />
+                        {id}
+                      </span>
+                    ) : (
+                      id
+                    ),
                 },
                 {
                   accessor: "white",

@@ -15,7 +15,7 @@ import type {
 import { reportPersistError } from "@/state/persistError";
 import { storageErrorCause } from "@/state/storageError";
 import { ELO_FILTER_MAX, type SuccessDatabaseInfo } from "@/utils/db";
-import { databaseHandleSchema } from "@/utils/pathCapabilities";
+import { capabilityKey, databaseHandleSchema } from "@/utils/pathCapabilities";
 import { decodeCompressedOrJson, serializeStorageValue } from "./debouncedStorage";
 
 // Hydrated selections supply identity only. DatabaseView gets display metadata from the
@@ -52,7 +52,8 @@ export interface DatabaseViewStore {
         activeTab: "games" | "leaderboard";
     };
 
-    setDatabase: (database: SuccessDatabaseInfo) => boolean;
+    /** `landing: false` keeps the game list where it is (a linked collection's resync). */
+    setDatabase: (database: SuccessDatabaseInfo, options?: { landing?: boolean }) => boolean;
     clearDatabase: () => boolean;
     setActiveTab: (mode: DatabaseViewStore["activeTab"]) => boolean;
 
@@ -80,6 +81,17 @@ const defaultGamesQueryOptions: QueryOptions<GameSort> = {
     page: 1,
     skipCount: false,
 };
+
+/**
+ * In-memory request to open the game list on the page of the database's last opened game. Only an
+ * explicit open (`setDatabase`) issues one; it is never persisted, so a remount, route return or
+ * reload of the database view does not land again. Consumed by `useGamesLanding`.
+ */
+export type GamesLandingIntent = { database: string; generation: number };
+export const gamesLandingStore = createStore<{ intent: GamesLandingIntent | null }>(() => ({
+    intent: null,
+}));
+let landingGeneration = 0;
 
 export const defaultPlayersQueryOptions: QueryOptions<PlayerSort> = {
     page: 1,
@@ -340,8 +352,8 @@ const databaseViewStore = createStore<DatabaseViewStore>()<[["zustand/persist", 
             players: defaultPlayersState,
             tournaments: defaultTournamentState,
 
-            setDatabase: (database: SuccessDatabaseInfo) => {
-                return admit(
+            setDatabase: (database: SuccessDatabaseInfo, options?: { landing?: boolean }) => {
+                const admitted = admit(
                     produce((state: Draft<DatabaseViewStore>) => {
                         state.database = database;
                         state.games = defaultGamesState;
@@ -349,6 +361,16 @@ const databaseViewStore = createStore<DatabaseViewStore>()<[["zustand/persist", 
                         state.tournaments = defaultTournamentState;
                     }),
                 );
+                if (admitted && options?.landing !== false) {
+                    landingGeneration += 1;
+                    gamesLandingStore.setState({
+                        intent: {
+                            database: capabilityKey(database.file),
+                            generation: landingGeneration,
+                        },
+                    });
+                }
+                return admitted;
             },
             clearDatabase: () => {
                 return admit(

@@ -16,12 +16,14 @@ import {
     dbTypeFamily,
     explorerDatabaseFiltersAtom,
     forgetExplorerDatabaseAtom,
+    lastOpenedAtom,
     pinnedExplorerFurtherColumnsFamily,
     referenceDbAtom,
     replaceExplorerDatabaseAtom,
     setExplorerFiltersAtom,
 } from "./atoms";
 import { defaultExplorerFilters, explorerFiltersFor } from "./explorerFilters";
+import { databaseGameOpenedKey, lastOpenedDatabaseGame } from "./lastOpened";
 
 const handle = (id: string): DatabaseHandle => ({ id: { id }, kind: "database" });
 const stored = () => JSON.parse(localStorage.getItem("explorer-database-filters") ?? "null");
@@ -248,4 +250,12 @@ test("a tab's first source and further columns write no storage key besides work
     expect(localKeys()).toEqual(beforeLocal);
     expect(sessionKeys().every((key) => key === "workspace")).toBe(true);
     setItem.mockRestore();
+});
+
+test("a replaced database handle carries the game list's last opened game", () => {
+    const store = createStore();
+    store.set(lastOpenedAtom, { [databaseGameOpenedKey(handle("old"), 87)]: 100 });
+    store.set(replaceExplorerDatabaseAtom, { from: handle("old"), to: handle("new") });
+    expect(lastOpenedDatabaseGame(store.get(lastOpenedAtom), "new")).toBe(87);
+    expect(lastOpenedDatabaseGame(store.get(lastOpenedAtom), "old")).toBeUndefined();
 });

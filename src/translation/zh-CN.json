@@ -1244,6 +1244,7 @@
     "Databases.Game.EditStaleReloaded": "此对局已在别处被修改。您的输入已保留，当前数据已重新加载。",
     "Databases.Game.EloRangeError": "Elo 必须在 {{min}} 到 {{max}} 之间。",
     "Databases.Game.Event": "赛事",
+    "Databases.Game.LastOpened": "上次打开",
     "Databases.Game.NoGamesFound": "未找到对局",
     "Databases.Game.NoLongerExists": "此对局已不在数据库中。",
     "Databases.Game.NoSelection": "未选择对局",

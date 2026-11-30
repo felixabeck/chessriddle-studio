@@ -1284,6 +1284,7 @@
     "Databases.Game.EditStaleReloaded": "Esta partida foi alterada noutro local. As suas entradas foram mantidas; os dados atuais foram recarregados.",
     "Databases.Game.EloRangeError": "O Elo tem de estar entre {{min}} e {{max}}.",
     "Databases.Game.Event": "Evento",
+    "Databases.Game.LastOpened": "Última aberta",
     "Databases.Game.NoGamesFound": "Não foram encontradas partidas",
     "Databases.Game.NoLongerExists": "Esta partida já não existe na base de dados.",
     "Databases.Game.NoSelection": "Não foi selecionada nenhuma partida",

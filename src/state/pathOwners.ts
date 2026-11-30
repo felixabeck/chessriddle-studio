@@ -4,6 +4,7 @@ import type { PathOwnerFamily, PathRef, StartupPathOwners } from "@/bindings";
 import { tauri } from "@/platform/tauri";
 import { isDatabaseRecent, recentFileSchema } from "./recentFiles";
 import { explorerFilterOwnersSchema } from "./explorerFilters";
+import { parseDatabaseGameOpenedKey, storedLastOpenedOwnersSchema } from "./lastOpened";
 import { decodeCompressedOrJson } from "./store/debouncedStorage";
 import {
     EXPANDED_DIRECTORIES_STORAGE_KEY,
@@ -112,14 +113,26 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
         },
     );
     trust("fileWorkspace", fileWorkspaceReadable);
-    trust(
-        "recentFiles",
-        collectOne(readJson(local, "recent-files"), z.array(recentFileSchema), (values) =>
+    const recentReadable = collectOne(
+        readJson(local, "recent-files"),
+        z.array(recentFileSchema),
+        (values) =>
             values.forEach((entry) =>
                 ids.add(pathRefKey(isDatabaseRecent(entry) ? entry.database.id : entry.handle.id)),
             ),
-        ),
     );
+    // The game list marks and lands on a database's last opened game from these keys, so their
+    // databases stay alive like recent ones. An unreadable record withholds the purge.
+    const lastOpenedReadable = collectOne(
+        readCompressed(local, "last-opened"),
+        storedLastOpenedOwnersSchema,
+        (record) =>
+            Object.keys(record.items).forEach((key) => {
+                const game = parseDatabaseGameOpenedKey(key);
+                if (game) ids.add(game.database);
+            }),
+    );
+    trust("recentFiles", recentReadable && lastOpenedReadable);
     // The explorer's comparison database and saved filters own database ids like the reference
     // does. They share its family, so an unreadable value of any of the three keys withholds the
     // purge of database capabilities.

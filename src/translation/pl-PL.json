@@ -1304,6 +1304,7 @@
     "Databases.Game.EditStaleReloaded": "Ta partia została zmieniona w innym miejscu. Twoje wpisy zostały zachowane; załadowano bieżące dane.",
     "Databases.Game.EloRangeError": "Ranking Elo musi mieścić się między {{min}} a {{max}}.",
     "Databases.Game.Event": "Turniej",
+    "Databases.Game.LastOpened": "Ostatnio otwarta",
     "Databases.Game.NoGamesFound": "Nie znaleziono partii",
     "Databases.Game.NoLongerExists": "Ta partia już nie istnieje w bazie danych.",
     "Databases.Game.NoSelection": "Nie wybrano partii",
