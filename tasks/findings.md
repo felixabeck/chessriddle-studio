@@ -31217,3 +31217,17 @@ Duplicate of f-20261130-09, filed for the same CI run 46471558060 by the databas
 * **Proof:** the target folder handles open writable, the four tests compare canonical paths on both sides, and the next master Test run's `rust-windows-test` passes.
 * **Fixed (2026-11-30, Claude Code session 1ff90ecf):** 974acbc97 opens the copied folder's target directories writable for the sidecar rebind and compares canonical paths in the four folder tests. One Grok platform-semantics lens approved. Test run on 974acbc97 is green on every job including `rust-windows-test`; installed 974acbc97.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d783842da8bec2e68e6ab608202d8a617d5d635411d9fcd51809f374965ddd22","header_sha256":"cfb169c9a88c7ea4c68da109c969d2a19ea2da04d2d4e22236d709c316f75e37","header_status":"handled","input_sha256":"82b7da37406c5317f7c800e22d65d1a1cb948ca92efb15e66f66fa28e0b65a2a","kind":"mutation-receipt","operation":"ab0e6cd400930b495810f5918437d0f569ccee55a31cc12d2d4d4c274534621b","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-09"],"target":"f-20261130-09","v":1} -->
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### e2e flake: analysis-search-limit-help rendered 31 px taller once in CI
+
+* **ID:** f-20261130-10 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 46483593324
+* **Defect:** `e2e (1/3)` of Test run 46483593324 on afb38a3aa failed `e2e/engine-hotkeys.spec.ts` "analysis engine settings explain the search limit": the panel screenshot was 668×239 px instead of 668×208 (1252 pixels differ). afb38a3aa changes only `tasks/findings.md`; the identical renderer passed the same test in runs 46481870672 (974acbc97), 46477184865 and 46476524238, and the test passed 20 of 20 times in the local e2e container (`--repeat-each=20`). The test takes the panel screenshot right after clicking Settings and waiting for the help line, so a later layout change (a wrapped line or a late element in the settings block) can still land in the capture. The cause is not established; the failed image sits in the run's 1.8 GB `frontend-browser-audit-1` artifact.
+* **Failure scenario:** a push whose renderer is unchanged meets a red `e2e` shard on this snapshot under CI load, and the push route treats it as an own red.
+* **Spotted outside diff:** build run db-search-tournament (feedback row 23), 2026-11-30, while waiting on CI for its records-only push.
+* **Proof:** the failed CI image shows what took the extra 31 px; the test waits for that layout before the screenshot; the next runs stay green.
