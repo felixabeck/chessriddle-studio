@@ -31134,3 +31134,17 @@ Fixed in 55bfdb02c. The test renders the maximum note by design (30 rows, Select
 * **Failure scenario:** `rust-macos-test` of Test run 46361693846 on 4a092e852 failed with exactly this test (4,352 passed, 1 failed); the identical code tree passed `rust-macos-test` in runs 46361586840 (ce66b01f7) and 46361635210 (09cb6f8a7). The test came in with e1d1132eb (Coach platform step P1).
 * **Spotted outside diff:** build run coach-4-debrief, 2026-11-30, in the post-push CI wait; step 4 does not touch `scoresheet_photo.rs`.
 * **Proof:** the test proves "never blocks" without a wall-clock bound that a loaded runner can exceed (for example a bound on the pick's own steps, or a timeout only around the part that could block forever), and `rust-macos-test` stays green on reruns.
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### CI e2e (2/3): the e2e container is killed (exit 137) when six board-focus-webkit workers start
+
+* **ID:** f-20261130-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 46361693846
+* **Defect:** in shard 2 the six chromium board-focus tests pass, then the whole `pnpm test:e2e:container` process ends with exit code 137 about 25 s after the start, at the moment six board-focus-webkit workers start together. The container runs with `--memory 5g` (`E2E_CONTAINER_MEMORY` in scripts/run-e2e-container.mjs), sized on 2026-11-22 from Chromium-only peaks of ~4.02 GiB (f-20261122-01); six parallel WebKit pages plus the web server plausibly exceed it. Not yet measured.
+* **Failure scenario:** Test run 46361693846 on 4a092e852, `e2e (2/3)`: exit 137 in attempt 1 (job 141658064823) and attempt 2 (job 141668568458), both right after the same six tests. The same shard passed on ce66b01f7 (run 46361586840) and 09cb6f8a7 (run 46361635210), whose code tree is identical. Run 46336508533 on 2c109b69d failed the same shard at the same place (board-focus-webkit "switching or closing workspace tabs", exit 1).
+* **Spotted outside diff:** build run coach-4-debrief, 2026-11-30, post-push CI wait; step 4 does not touch the e2e container, Playwright config or board-focus.
+* **Proof:** the container's anon + kernel peak is measured with the WebKit projects in a shard, the limit or the WebKit worker count is set from that measurement, and shard 2 passes on repeated runs.
