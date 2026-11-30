@@ -31340,3 +31340,18 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 * **Failure scenario:** install on a machine whose OS language is Australian English (`en-AU`) or Hong Kong Chinese (`zh-HK`) and open the app without changing Settings → Language: the UI is British English, or Simplified Chinese, until the player picks another language.
 * **Fix:** give each language a chosen default (English → `en-US`, and `zh-HK` / `zh-MO` → `zh-TW`, with `zh-CN` remaining the default for `zh` / `zh-SG`), instead of "first in the array". Add tests for `en`, `en-AU`, `zh-HK` and `zh-SG`.
 * **Found by:** full-scope review of i18n wiring, Felix t97u, 2026-11-30. Verified by reading `resolveSupportedLocale` and comparing the `en-US`/`en-GB` and `zh-CN`/`zh-TW` catalogues on this checkout. Related handled findings (not the same defect): f-20261106-05 (dates ignoring the already-selected language).
+
+---
+
+## 2026-11-30 — filed through the inbox spool
+
+### Opening name search misses well-known variation names such as Najdorf, Dragon and Marshall
+
+* **ID:** f-20261130-12 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (full-scope review of `src-tauri/src/opening.rs`, Felix t97u)
+* **Where:** `src-tauri/src/opening.rs:125-156`, `search_opening_name_blocking`, used by the Info panel's FEN/opening field (`src/components/panels/info/FenSearch.tsx` via the `search_opening_name` command). Each catalogue name is scored with `sorensen_dice.max(jaro_winkler)` against the whole query, and only scores `> 0.8` are kept.
+* **Defect:** those two similarities reward a typo in a string of similar length, or a shared prefix (`Sicilian`, `Queen's Gambit`). They do not treat a query as a word inside a longer ECO name. A player who types the variation they know therefore gets no rows, even when that word appears verbatim in the catalogue. The existing tests never assert that a short variation query returns the matching opening: `equal_search_scores_have_a_stable_name_order` searches `"gambit"` but only checks that two calls return the same list (an empty list would pass).
+* **Failure scenario:** in a new analysis tab, open Info and type `Najdorf`, `Dragon`, `Marshall`, `gambit` or `English Attack` into the FEN/opening field. The dropdown does not offer the Sicilian Najdorf, the Dragon, the Marshall Attack, any Queen's/Benko/Evans/Danish Gambit, or the English Attack, because those scores sit in the 0.48–0.75 range under `strsim 0.11.0` (the version in `src-tauri/Cargo.toml`). Typing `Sicilian` or the full `Queen's Gambit` still works, because those are prefixes of the official names.
+* **Fix:** treat a case-insensitive substring (or token) match as a hit, then keep the current typo threshold for the rest; rank exact/substring matches ahead of fuzzy ones. Add tests that `"Najdorf"` returns the Najdorf rows and `"gambit"` returns the gambit rows.
+* **Found by:** full-scope review of the old opening-name module, Felix t97u, 2026-11-30. Verified with a throwaway probe that called `strsim 0.11` `sorensen_dice` / `jaro_winkler` on those queries (probe deleted afterwards). Related handled findings (not the same defect): f-20261111-82 (unbounded query, ran on the async IPC worker; the 256-character cap and `BLOCKING_GATEWAY` are already in place), f-20261101-07 (transpositions and move clocks in position lookup).
