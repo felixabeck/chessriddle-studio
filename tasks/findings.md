@@ -31175,10 +31175,12 @@ Not a product defect, withdrawn in the same run (db-puzzle-flow, 2026-11-30). Th
 
 ### e2e red on master: the board copy and paste push changed two menus that files-preview and saved-layouts pin
 
-* **ID:** f-20261130-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261130-06 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 46383996474
 * **Repair owner:** build session board-pgn-copy-paste (Claude Code session c9cd801f) on tuxedo-felix, 2026-11-30T09:10:00Z
 * **Defect:** the copy and paste push (aa367beb1) adds "Copy PGN" to the game preview's right-click menu and "Copy PGN" / "Paste PGN or FEN" to the board's ⋯ menu. `e2e/files-preview.spec.ts` ("a right click on the board offers flip and copy FEN") counts the preview menu's items, and `e2e/saved-layouts.spec.ts` snapshots the ⋯ menu; the run's local proof ran only the new spec, not the full suite.
 * **Failure scenario:** `e2e (1/3)` and `e2e (3/3)` of Test run 46383996474 on 65a224577 fail those two tests; every later push to master meets the same red until the specs and the snapshot follow the new menus.
 * **Proof:** the files-preview test expects the three items, the saved-layouts snapshots are re-recorded in the container, and the full e2e container suite passes locally; the next master Test run's e2e jobs are green.
+* **Fixed (2026-11-30, build session board-pgn-copy-paste):** b243aaa79 expects the three preview menu items in files-preview and re-records the saved-layouts ⋯-menu snapshot in the container; the full local e2e container suite passed 837/837. One Grok review-tests lens approved. The next master Test run's e2e jobs confirm it.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e33df894af9e6e52d04ddea5ee0982568df192263f021158f530f164615bc510","header_sha256":"8c68a19eb56e3a75fb7c27af5487976fcd7c3788eecfed4800ff5656c8e887e2","header_status":"handled","input_sha256":"f509501d802026c5728505e2913ffe19e0fc27dc06c06e4a8742e244c4f66b8a","kind":"mutation-receipt","operation":"d8fd91c1999c08f2a67819a909585d34eaedca2309757956b40e0cd53ab59743","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-06"],"target":"f-20261130-06","v":1} -->
