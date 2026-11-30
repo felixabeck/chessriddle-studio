@@ -9226,42 +9226,58 @@ async function verifyCoachReview(session, { profileDirectory, onSessionChange } 
     "CR6 the cache rows of the seeded games carry both ratings and the lichess platform",
     async () => {
       if (!reviewed) throw new Error("CR3 background review did not finish");
-      const windowResult = await invoke("review_cache_query_reviewed_window", windowQuery);
-      assertCoachReviewGameFacts(windowResult?.rows, seedGames);
+      // Accepting the stored review in CR5 changes the opened game's stored content: its old row
+      // is hidden until the next pass has reviewed the new content from the stored analysis.
+      const windowResult = await waitFor(
+        "every seeded game in the reviewed window after the next pass",
+        async () => {
+          const result = await invoke("review_cache_query_reviewed_window", windowQuery);
+          return result?.rows?.length >= seedGames.length ? result : false;
+        },
+        { timeoutMs: COACH_REVIEW_TIMEOUT_MS, everyMs: 1_000 },
+      );
+      assertCoachReviewGameFacts(windowResult.rows, seedGames);
       console.log(`  .. ${windowResult.rows.length} rows carry ratings and platform`);
     },
   );
 
   if (!profileDirectory || !onSessionChange) return session;
   const cachePath = join(profileDirectory, ".local/share/com.chessriddle.studio/coach/reviews.db3");
+  // The cache runs in rollback-journal mode without a busy timeout, so its file is read and written
+  // only while the application is closed; a read beside a writing reviewer answers "database is locked".
+  const withApplicationClosed = async (reason, fileWork) => {
+    const closed = await closeApplicationThroughTitlebar(session, reason);
+    if (!closed.gone || closed.survivors.length > 0) {
+      throw new Error(`processes survived close: ${closed.survivors.join(", ")}`);
+    }
+    await session.quit().catch(() => undefined);
+    const result = fileWork();
+    session = await Session.open(APP_BINARY);
+    onSessionChange(session);
+    await waitFor("renderer to expose Tauri after the restart", () =>
+      session.execute("return typeof window.__TAURI_INTERNALS__ === 'object'").catch(() => false),
+    );
+    return result;
+  };
   let analysesBefore = null;
   const restarted = await assertion(
     "CR7 the cache is turned back into the version-2 file of the version before step 4b and the application starts again",
     async () => {
       if (!factsChecked) throw new Error("CR6 did not pass");
-      // The first pass already wrote a sheet for every reviewed game (step 4b).
-      assertEveryReviewedGameHasASheet(readReviewCacheSheets(cachePath), seedGames.length);
-      const closed = await closeApplicationThroughTitlebar(session, "coach-review cache downgrade");
-      if (!closed.gone || closed.survivors.length > 0) {
-        throw new Error(`processes survived close: ${closed.survivors.join(", ")}`);
-      }
-      await session.quit().catch(() => undefined);
-      downgradeReviewCacheToVersion2(cachePath);
-      const downgraded = readReviewCacheSchema(cachePath);
-      if (downgraded.version !== 2 || downgraded.tables.includes("GameSheets")) {
-        throw new Error(`cache was not turned into version 2: ${JSON.stringify(downgraded)}`);
-      }
-      analysesBefore = readReviewCacheAnalyses(cachePath);
-      if (analysesBefore.length < seedGames.length) {
-        throw new Error(
-          `expected ${seedGames.length} stored analyses, got ${analysesBefore.length}`,
-        );
-      }
-      session = await Session.open(APP_BINARY);
-      onSessionChange(session);
-      await waitFor("renderer to expose Tauri after the restart", () =>
-        session.execute("return typeof window.__TAURI_INTERNALS__ === 'object'").catch(() => false),
-      );
+      analysesBefore = await withApplicationClosed("coach-review cache downgrade", () => {
+        // The first pass already wrote a sheet for every reviewed game (step 4b).
+        assertEveryReviewedGameHasASheet(readReviewCacheSheets(cachePath), seedGames.length);
+        downgradeReviewCacheToVersion2(cachePath);
+        const downgraded = readReviewCacheSchema(cachePath);
+        if (downgraded.version !== 2 || downgraded.tables.includes("GameSheets")) {
+          throw new Error(`cache was not turned into version 2: ${JSON.stringify(downgraded)}`);
+        }
+        const analyses = readReviewCacheAnalyses(cachePath);
+        if (analyses.length < seedGames.length) {
+          throw new Error(`expected ${seedGames.length} stored analyses, got ${analyses.length}`);
+        }
+        return analyses;
+      });
       console.log(`  .. version-2 cache with ${analysesBefore.length} stored analyses`);
     },
   );
@@ -9277,26 +9293,33 @@ async function verifyCoachReview(session, { profileDirectory, onSessionChange } 
         "background reviewer finishes its pass after the migration",
         seedGames.length,
       );
-      const schema = readReviewCacheSchema(cachePath);
-      if (
-        schema.version !== 3 ||
-        !schema.tables.includes("GameSheets") ||
-        !["UserRating", "OpponentRating", "Platform"].every((column) =>
-          schema.columns.includes(column),
-        )
-      ) {
-        throw new Error(`cache is not at version 3 with GameSheets: ${JSON.stringify(schema)}`);
-      }
-      const analysesAfter = readReviewCacheAnalyses(cachePath);
+      const windowResult = await invoke("review_cache_query_reviewed_window", windowQuery);
+      assertCoachReviewGameFacts(windowResult?.rows, seedGames);
+      const { analysesAfter, sheets } = await withApplicationClosed(
+        "coach-review migrated cache check",
+        () => {
+          const schema = readReviewCacheSchema(cachePath);
+          if (
+            schema.version !== 3 ||
+            !schema.tables.includes("GameSheets") ||
+            !["UserRating", "OpponentRating", "Platform"].every((column) =>
+              schema.columns.includes(column),
+            )
+          ) {
+            throw new Error(`cache is not at version 3 with GameSheets: ${JSON.stringify(schema)}`);
+          }
+          return {
+            analysesAfter: readReviewCacheAnalyses(cachePath),
+            sheets: readReviewCacheSheets(cachePath),
+          };
+        },
+      );
       if (JSON.stringify(analysesAfter) !== JSON.stringify(analysesBefore)) {
         throw new Error(
           `stored analyses changed across the pass (an engine ran or the cache was reset): before ${analysesBefore.length}, after ${analysesAfter.length}`,
         );
       }
-      const sheets = readReviewCacheSheets(cachePath);
       assertEveryReviewedGameHasASheet(sheets, seedGames.length);
-      const windowResult = await invoke("review_cache_query_reviewed_window", windowQuery);
-      assertCoachReviewGameFacts(windowResult?.rows, seedGames);
       console.log(
         `  .. ${analysesAfter.length} analyses unchanged; ${sheets.length} sheets, e.g. ${sheets[0].players}`,
       );
