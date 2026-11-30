@@ -3038,7 +3038,7 @@ for (const { scale, surfaces } of [
         await page.setViewportSize({ width: surfaces[0].width, height: 900 });
         await mockScenario({ commands: gameOpeningCommands });
         await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
-        await page.locator("tbody tr").filter({ hasText: "Second White" }).click();
+        await page.locator("tbody tr").getByText("Second White").click();
         for (const surface of surfaces) {
             await page.setViewportSize({ width: surface.width, height: 900 });
             const fields = page.locator("[data-game-info-fields]");
@@ -3110,8 +3110,9 @@ for (const gesture of ["button", "double-click", "Enter"] as const) {
                 stylePath: scrollbarFreeScreenshot,
             });
             await openGame.click();
-        } else if (gesture === "double-click") await second.dblclick();
-        else {
+        } else if (gesture === "double-click") {
+            await second.getByText("Second White").dblclick();
+        } else {
             await second.focus();
             await second.press("Enter");
         }
@@ -3121,6 +3122,15 @@ for (const gesture of ["button", "double-click", "Enter"] as const) {
             kind: "database",
             database: { id: { id: gameOpeningFixture.databaseId }, kind: "database" },
             gameId: 202,
+            // The list the game was opened from, for next/previous game in the same tab.
+            list: {
+                query: {
+                    options: { skipCount: false, sort: "id", direction: "asc" },
+                    sides: "WhiteBlack",
+                },
+                position: 1,
+                count: 2,
+            },
         });
         await expect(page.getByRole("button", { name: "d4", exact: true })).toBeVisible();
     });
@@ -3979,10 +3989,11 @@ test("database-files: windowed All mode bounds DOM across chunks, keeps ArrowDow
         node.scrollTop = 1000;
     });
     await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-    await tablePane
-        .locator("thead")
-        .getByRole("button", { name: /^Plies(\s|$)/ })
-        .click();
+    // A new sort column starts ascending (game-number order is ascending); a second click
+    // turns it to descending, which puts the longest game first.
+    const pliesHeader = tablePane.locator("thead").getByRole("button", { name: /^Plies(\s|$)/ });
+    await pliesHeader.click();
+    await pliesHeader.click();
     await expect(tablePane.locator("tbody tr").first()).toContainText("Window White 250");
     await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(0);
 });
