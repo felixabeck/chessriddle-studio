@@ -1695,11 +1695,21 @@ pub(super) mod tests {
         let (_, decoded) = decode_data_url(&picture);
         assert_eq!(decoded.dimensions(), (MAX_PICTURE_LONG_EDGE, 512));
 
-        // A PDF, also one renamed to .png, is refused by its first bytes.
-        let pdf_bytes = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n";
+        // A PDF that the scoresheet route renders, also one renamed to .png, is refused by its
+        // first bytes: the single-picture route has no PDF rendering.
+        let pdf_bytes =
+            crate::coach::scoresheet_pdf::test_pdf::make_jpeg_pages_pdf(1, 595.0, 842.0);
+        let renderable = dir.path().join("renders.pdf");
+        std::fs::write(&renderable, &pdf_bytes).unwrap();
+        let rendered = process_picked_selections_with::<(), _>(
+            &state.pgn_path_authority,
+            vec![Ok(renderable)],
+            render_pdf_in_process_for_test,
+        );
+        assert_eq!(rendered.photos.len(), 1, "the fixture is a renderable PDF");
         for name in ["page.pdf", "page.png"] {
             let path = dir.path().join(name);
-            std::fs::write(&path, pdf_bytes).unwrap();
+            std::fs::write(&path, &pdf_bytes).unwrap();
             assert_eq!(
                 pick_path(&state, &path).await,
                 Err(CoachError::PhotoUnreadable)

@@ -186,7 +186,10 @@ beforeEach(() => {
   mocks.chosenConnection.current = null;
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // Every read settles, as the native command always does, so none holds the next test's buttons.
+  for (const read of pendingReads) read.reject(new CoachCommandError("cancelled"));
+  await act(async () => {});
   act(() => root.unmount());
   host.remove();
   document.body.innerHTML = "";
@@ -309,6 +312,16 @@ describe("getting a picture", () => {
     await click(button("notebook-dialog-picture-paste"));
     await click(button("notebook-dialog-picture-read"));
     expect(document.body.textContent).toContain("Coach.Notebook.Picture.Notice.Title");
+    await pressPaste();
+    expect(mocks.coachPastePicture).toHaveBeenCalledTimes(1);
+  });
+
+  test("no paste listener while the larger picture is open", async () => {
+    withConnection();
+    await show();
+    await click(button("notebook-dialog-picture-paste"));
+    await click(button("notebook-dialog-picture-thumbnail"));
+    expect(query("notebook-dialog-picture-large")).not.toBeNull();
     await pressPaste();
     expect(mocks.coachPastePicture).toHaveBeenCalledTimes(1);
   });
@@ -515,6 +528,8 @@ describe("reading the position", () => {
     const lesson = document.querySelector('input[type="radio"][value="lesson"]');
     await click(lesson);
     expect(query("notebook-dialog-picture-thumbnail")).toBeNull();
+    await act(async () => pendingReads[1].reject(new CoachCommandError("cancelled")));
+    await act(async () => {});
 
     // A close, then a reopened dialog shows no picture.
     await click(button("notebook-dialog-picture-paste"));
@@ -523,6 +538,8 @@ describe("reading the position", () => {
     expect(pendingReads[2].signal.aborted).toBe(true);
     await show({ opened: true });
     expect(query("notebook-dialog-picture-thumbnail")).toBeNull();
+    await act(async () => pendingReads[2].reject(new CoachCommandError("cancelled")));
+    await act(async () => {});
 
     // A save.
     mocks.notebookCreateEntry.mockReturnValue(new Promise(() => {}));
@@ -537,6 +554,25 @@ describe("reading the position", () => {
     await click(button("notebook-dialog-save"));
     expect(mocks.notebookCreateEntry).toHaveBeenCalledTimes(1);
     expect(pendingReads[3].signal.aborted).toBe(true);
+  });
+});
+
+describe("a read ended by an unmount", () => {
+  test("a dialog opened again holds its buttons until the ended read's command has settled", async () => {
+    withConnection();
+    store.set(pictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await show();
+    await click(button("notebook-dialog-picture-paste"));
+    await click(button("notebook-dialog-picture-read"));
+    await show({ opened: false });
+    expect(pendingReads[0].signal.aborted).toBe(true);
+    await show({ opened: true });
+    expect(button("notebook-dialog-picture-paste")?.disabled).toBe(true);
+    await act(async () => pendingReads[0].reject(new CoachCommandError("cancelled")));
+    await act(async () => {});
+    expect(button("notebook-dialog-picture-paste")?.disabled).toBe(false);
+    await click(button("notebook-dialog-picture-paste"));
+    expect(button("notebook-dialog-picture-read")?.disabled).toBe(false);
   });
 });
 
