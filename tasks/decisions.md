@@ -17519,3 +17519,103 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** -
 * **Decided by:** Claude Code (Opus 5.5), build run player-rating-link, on Felix's 2026-11-30 order to plan, review and build inline · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"413b0bce0f7cbe2c0dad02bc039a3d2905049c37b398333c134381603036b200","input_sha256":"62fba385fc5dc6e18e61a0bf9252f1167b9b879044dd7aa5025c6bc00812778e","kind":"mutation-receipt","operation":"955bcd66ba5dfaac396dc446608327123d37f593c5794ec03bdaa62ce6c218e6","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-95"],"target":"decisions-ledger","v":1} -->
+
+### d-20261130-82 — Which directories does a database folder barrier cover?
+
+* **Question:** Moving or renaming a folder must first release every open pool, cached search index and running validation of the databases below it.
+* **Governs:** `src-tauri/src/db/quiesce.rs`, `src-tauri/src/db/repository.rs`, `src-tauri/src/main.rs`
+* **Chosen:** The set of directory identities found by a bounded, link-skipping walk of the subtree on disk (`QuiesceScope::for_tree`); a pool, index map or scan whose parent directory is in the set is covered, also for a database created below the folder while the barrier stands.
+* **Rejected:** The registry's parent links (the plan's wording), which miss databases the registry has not listed yet.
+* **Reason:** The disk walk is a superset of the registry view and needs no listing first. Reversal path: build the scope from registered entries only.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-database-folders, inline on Felix's order · **Superseded-by:** -
+
+### d-20261130-83 — Do single-database moves and deletes drain open search index readers?
+
+* **Question:** The plan asked the single-database reservation to wait for active `.ecsi` readers, like the folder barrier.
+* **Governs:** `src-tauri/src/db/database_folders.rs`, `src-tauri/src/db/deletion.rs`, `src-tauri/src/main.rs`
+* **Chosen:** Only folder barriers wait (at most 10 s, else `databaseBusy`) for covered index mappings to drop; moving or deleting one database keeps today's flow.
+* **Rejected:** Draining readers for a single database.
+* **Reason:** An `.ecsi` is opened with FILE_SHARE_DELETE and may be unlinked and renamed while mapped (d-20261005-06, `symlinked_ancestor_database_indexes_and_deletes_through_its_real_directory`, `windows_tests.rs` CI 45820095311); only a directory rename needs the drain. Reversal path: call the scope barrier from the single-database paths too.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-database-folders, inline on Felix's order · **Superseded-by:** -
+
+### d-20261130-84 — What keeps a database listing and a folder operation from overlapping?
+
+* **Question:** The plan proposed a database-tree mutex with a generation counter so a listing never registers a path a folder operation just moved.
+* **Governs:** `src-tauri/src/infra/path_authority/database_tree.rs`, `src-tauri/src/db/database_folders.rs`
+* **Chosen:** The whole listing walk and its commit run inside one `authority.with_mut` section, and folder operations rename and rebind inside one section after raising the barrier outside it.
+* **Rejected:** A separate mutex and generation counter.
+* **Reason:** The authority lock already serialises both; a second lock adds an ordering rule and no protection. Delete keeps its existing unlink-then-forget order. Reversal path: add the mutex if a listing ever has to run outside the authority section.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-database-folders, inline on Felix's order · **Superseded-by:** -
+
+### d-20261130-85 — How long do database folder handles live?
+
+* **Question:** The renderer remembers open folders by handle; startup reconciliation purges entries of trusted owner families that no reporter claims.
+* **Governs:** `src-tauri/src/infra/path_authority/mod.rs`, `src/state/expandedDirectories.ts`
+* **Chosen:** Folder entries belong to the never-trusted owner family `ExpandedDatabaseFolders`, so startup never purges them; a listing retires a folder that is gone. No `pathOwners.ts` reporter.
+* **Rejected:** A trusted family with a renderer reporter (the plan's proposal).
+* **Reason:** Handles stay stable across restarts without renderer state being authoritative. Reversal path: make the family trusted and add the reporter.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-database-folders, inline on Felix's order · **Superseded-by:** -
+
+### d-20261130-86 — When is a database looked up by its file name unavailable?
+
+* **Question:** Opponent links, account downloads and Coach sources name a database by its leaf name, which may now sit in any folder.
+* **Governs:** `src/utils/databaseLookup.ts`, `src/components/databases/opponentImport.ts`, `src/components/home/AccountCard.tsx`, `src/components/home/accountDatabase.ts`, `src/utils/coach/gameSources.ts`
+* **Chosen:** One lookup over the whole tree: two candidates, an unreadable candidate, or no candidate while a folder could not be read is `unavailable` (import, download, removal and unlink refuse); a single readable candidate is found even while another folder is unreadable.
+* **Rejected:** Relative-path or handle keys (would change stored links and make the review cache prune a moved database's reviews); treating an incomplete listing as absent.
+* **Reason:** Leaf names stay unique for everything the app creates, and the fail-closed rule never creates a second copy beside one it cannot see. Reversal path: key by handle with a migration of links and review keys.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-database-folders, inline on Felix's order · **Superseded-by:** -
+
+### d-20261130-87 — How are the download folders found or made?
+
+* **Question:** New opponent databases go into `Opponents`, account databases (Windows) into `Online games`; the folder may be missing, renamed, a link or a case variant.
+* **Governs:** `src-tauri/src/infra/path_authority/database_tree.rs`, `src-tauri/src/workspace_commands.rs`, `src-tauri/src/infra/operations/opponents.rs`
+* **Chosen:** `DatabaseCreateTarget::Default` resolves in Rust in the same authority section as the create: opened without following links; a link, junction, file or case/Unicode variant of the name fails closed on a case-sensitive filesystem, and on a case-insensitive one the variant is reused under its on-disk spelling; only in the active root; never a fallback to the root. A missing or renamed folder is made again by name.
+* **Rejected:** A separate renderer command to make the folder first.
+* **Reason:** One round trip and no window in which the folder is moved between finding it and creating inside it. Reversal path: a `get_or_create_database_folder` command called by the renderer.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-database-folders, inline on Felix's order · **Superseded-by:** -
+
+### d-20261130-88 — Where does an account collection's creation intent record its folder?
+
+* **Question:** On Linux and macOS a new account collection is a PGN file created in the PGN folder's `Online games`; recovery after an interrupted create must look only there.
+* **Governs:** `src-tauri/src/db/linked_collections.rs`, `src-tauri/src/file_workspace.rs`
+* **Chosen:** `CreationIntent` gains `folder: Option<String>` (the relative name, `serde(default)`); `intended_locator()` builds folder plus file for creation matching, reconciliation and recovery; an intent written before folders keeps the top level. A retry finds the folder again or makes it again (`ensure_workspace_folder_blocking`, same fail-closed rules as the Databases default folders).
+* **Rejected:** Storing the folder's handle (a deleted folder would leave the intent unresolvable).
+* **Reason:** Recovery confirms ownership in the intended folder and never binds a same-named file elsewhere. Reversal path: drop the field; new intents then create at the top again.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-database-folders, inline on Felix's order · **Superseded-by:** -
+
+### d-20261130-89 — How does a Databases folder switch carry folders?
+
+* **Question:** Switching the Databases folder moved only top-level `.db3` files and their sidecars; nested databases and folders must move too.
+* **Governs:** `src-tauri/src/infra/path_authority/folder_switch.rs`
+* **Chosen:** Every non-hidden top-level folder is one whole-directory journal item, as engine trees already are: rename on one volume, verified tree copy across volumes with nested `.ecsi`/`.integrity` rebinding, identity-checked recursive removal on rollback and cleanup. Links and unreadable folders refuse before any transfer; a same-named folder in the target is a name collision (no merge). The Puzzle switch is unchanged.
+* **Rejected:** Journaling every nested file by relative path with a list of created folders (the plan's proposal).
+* **Reason:** Reuses the tested engine-tree path and its crash recovery; registry rebasing already follows the first path component. Reversal path: per-file relative items.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-database-folders, inline on Felix's order · **Superseded-by:** -
+
+### d-20261130-90 — Which names may a catalog database download take?
+
+* **Question:** A catalog download refused a name taken at the top of the Databases folder but not one taken in a folder.
+* **Governs:** `src-tauri/src/fs.rs`, `src-tauri/src/infra/path_authority/database_tree.rs`
+* **Chosen:** A `.db3` download whose leaf a database in any folder has is refused with `nameTaken` before the network request and again just before the file is installed.
+* **Rejected:** Checking only before the download.
+* **Reason:** Keeps leaf names unique across the tree, also when a database of that name appears during the transfer. Reversal path: drop `refuse_database_leaf_in_folders`.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-database-folders, inline on Felix's order · **Superseded-by:** -
+
+### d-20261130-91 — How does a database card start a drag?
+
+* **Question:** Database rows are cards rendered as a `<button>`, and the Library's pointer drag refused every press inside a button, so database rows could not be dragged into folders.
+* **Governs:** `src/components/common/pointerDrag.ts`, `src/components/common/GenericCard.tsx`, `src/components/databases/DatabaseLibraryRow.tsx`
+* **Chosen:** A button that is the row itself opts in with `data-drag-surface` (GenericCard `dragSurface`); controls inside it keep refusing.
+* **Rejected:** Dropping the button check, which would let every control start a drag.
+* **Reason:** Only the selection card becomes a drag surface. Reversal path: remove the attribute and the check.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-database-folders, inline on Felix's order · **Superseded-by:** -
+
+### d-20261130-92 — Which real-app run proves the folder operations?
+
+* **Question:** The plan named a new `pnpm verify:app --database-folders` flow.
+* **Governs:** `scripts/verify-app.mjs`, `.claude/skills/verify-ui/SKILL.md`
+* **Chosen:** Steps LD6–LD8 of `--library-drag`: a folder made with the Databases heading button, the database row dragged into it (file on disk, same handle, listing parent), the database page listing its games, and the detail panel's Move dialog moving it back.
+* **Rejected:** A separate flag that would seed the same database again.
+* **Reason:** Reuses the seeded database and the drag helpers. Reversal path: split the steps into their own flag.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-11-30-database-folders, inline on Felix's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":98,"effect_sha256":"614ff5ecb4f4cd30de621bc5d51fe896f5435936f65e3c12291e5612ebdb8999","input_sha256":"5b9a8c64b1903037461f214ea2715785a50d588ba920467214074fdd24a24bc1","kind":"mutation-receipt","operation":"0ebd83a2b3ea50ca1e4bb9952fd533428353b4786de262a1f50e29651e1d8bdd","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-82","d-20261130-83","d-20261130-84","d-20261130-85","d-20261130-86","d-20261130-87","d-20261130-88","d-20261130-89","d-20261130-90","d-20261130-91","d-20261130-92"],"target":"decisions-ledger","v":1} -->
