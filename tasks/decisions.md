@@ -17216,3 +17216,31 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The uncapped demand of one shard is above the old limit; a limit below the demand can only be met by luck. Supersedes d-20261122-05's size and ceiling; its measurement rule stays. Reversal path: re-measure at an uncommitted 12 GiB limit and change the two constants in `scripts/run-e2e-container.mjs`, the literals in `scripts/run-e2e-launchers-tests.mjs` and the prose in `.claude/rules/gate-tooling.md`.
 * **Decided by:** Claude Code (Opus 5.5), build run coach-4-debrief, 2026-11-30 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"850a87359e7f341292edb4323f74d49dc6a2565b1f444f1dba330fc975401072","input_sha256":"9a40b5c34cd4aecfd6452caead3f2f507456fe897e0d829066338f321b1b758e","kind":"mutation-receipt","operation":"f54aa624a494ea47dec69a7f87c77d1fd95f05f64f18fafce68bb267ae889d65","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-56"],"target":"decisions-ledger","v":1} -->
+
+### d-20261130-57 — Where does the game list read a database's last opened game from?
+
+* **Question:** Where does the game list read a database's last opened game from (feedback row 16)?
+* **Governs:** -
+* **Chosen:** Derive it from the existing `last-opened` record (`lastOpenedAtom`, game keys from `databaseGameOpenedKey`), which every database open already writes. Its game keys now report their database ids to the startup path-owner reconciliation under the `recentFiles` family, and follow a replaced database handle in `replaceExplorerDatabaseAtom`.
+* **Rejected:** A new `database-last-opened-games` store, the reviewed plan's original choice. It would be a second record of the same opens (rule 11).
+* **Reason:** One record of database game opens. The plan's obligations hold: the record is persisted, bounded (1,000 keys), keeps its databases alive at startup, and follows handle replacement. Reversal path: reintroduce a per-database store and drop the `last-opened` path-owner report.
+* **Decided by:** Claude Code orchestrator, worktree db-puzzle-flow, under full auto · **Superseded-by:** -
+
+### d-20261130-58 — How does get_game_position count a game's place on large databases?
+
+* **Question:** How does `get_game_position` count a game's place in game-number order on large databases?
+* **Governs:** -
+* **Chosen:** A primary-key range count (`COUNT(ID) WHERE ID <= ?`) after an existence check in the same read transaction.
+* **Rejected:** Counting over a secondary index (`INDEXED BY games_result_idx`).
+* **Reason:** Measured on a copy of the 12.4M-game Mega Database: the primary-key count takes 0.13–0.61 s depending on the game's position, a secondary-index count a flat ~0.20 s. The lookup runs in the background while page 1 shows, small databases are instant either way, and `INDEXED BY` fails outright on a database without that index. Reversal path: switch the count to a secondary index after checking that it exists.
+* **Decided by:** Claude Code orchestrator, worktree db-puzzle-flow, under full auto · **Superseded-by:** -
+
+### d-20261130-59 — Does a Database panel docked beside the board hide while a game's moves are hidden?
+
+* **Question:** Does a Database panel docked in its own area beside the board hide while a game's moves are hidden (feedback row 19)?
+* **Governs:** -
+* **Chosen:** No. Only a board whose tab strip would start on the Database panel starts on Info. A docked Database area stays visible.
+* **Rejected:** Covering the docked Database panel's game list while moves are hidden.
+* **Reason:** The friend's report concerns the panel a board opens on. Felix was told the docked limit with the recommendation and did not ask for the cover. Reversal path: cover the Database panel's games section while `invisibleFamily` is on.
+* **Decided by:** Claude Code orchestrator, worktree db-puzzle-flow, under full auto · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":26,"effect_sha256":"05467b7f04e3e0868543a78088b28233370cfb6e88a75eddf52efd2b61547b79","input_sha256":"69a6365064a7c8e49037d690a5cf444561c8eb8e8c4a1d07067576d46e92363f","kind":"mutation-receipt","operation":"c330805aa6dbe355f810fac08f6fb4a7483f72c861cbffbf95e7cda5a4a1c514","options":{"section":null},"request_id_sha256":null,"results":["d-20261130-57","d-20261130-58","d-20261130-59"],"target":"decisions-ledger","v":1} -->
