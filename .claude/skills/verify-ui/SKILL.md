@@ -92,7 +92,8 @@ now does (proof 2 below).
    which performs a real download and registers the engine. `pnpm verify:app --game-report`
    does that install, plays a short game on an Analysis Board and runs a real game report
    with it; Import Game cannot be driven on a fresh profile because it needs a library folder
-   from the native picker.
+   from the native picker. `pnpm verify:app --library-drag`
+   proves a real WebKitGTK pointer drag of a game onto a database and of a file onto a folder.
 
    Prerequisites, both one-off and named in the failure message if missing:
    `sudo apt install webkit2gtk-driver` (must match the installed

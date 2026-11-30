@@ -65,7 +65,6 @@ export function attachLineDragController({
         const copies = !!copy && kind === "line";
         if (!reorder && !copies) return null;
 
-        const bounds = part.getBoundingClientRect();
         const rowBounds = slot
             .querySelector<HTMLElement>('[data-line-part="line"]')!
             .getBoundingClientRect();
@@ -156,8 +155,6 @@ export function attachLineDragController({
 
         return {
             preview,
-            offsetX: event.clientX - bounds.left,
-            offsetY: event.clientY - bounds.top,
             // Only a list that can reorder has a reason to scroll to places inside it.
             scrollContainer: reorder ? viewport : undefined,
             begin: () => {

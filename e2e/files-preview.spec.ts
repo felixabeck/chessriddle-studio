@@ -758,8 +758,9 @@ test("files-preview: a dragged row's preview keeps the row's real size and layou
     const rendered = (await preview.boundingBox())!;
     expect(rendered.width).toBeCloseTo(bounds.width, 0);
     expect(rendered.height).toBeCloseTo(bounds.height, 0);
-    expect(rendered.x).toBeCloseTo(bounds.x + 100, 0);
-    expect(rendered.y).toBeCloseTo(bounds.y + 100, 0);
+    // Below and right of the pointer, so the row under it stays visible.
+    expect(rendered.x).toBeCloseTo(grab.x + 100 + 12, 0);
+    expect(rendered.y).toBeCloseTo(grab.y + 100 + 12, 0);
     await expect(preview).toHaveCSS("position", "fixed");
     expect(await preview.locator('[role="treeitem"]').evaluate(columns)).toBe(rowColumns);
     await page.mouse.up();

@@ -149,7 +149,7 @@ export default function DirectoryTree({
       const entry = dragProps.current.visible.find((item) => entryKey(item.entry) === key)?.entry;
       return entry?.type === "file" || entry?.type === "directory" ? entry : undefined;
     };
-    return attachPointerDrag(tree, (event, target): PointerDrag | null => {
+    return attachPointerDrag(tree, (_event, target): PointerDrag | null => {
       const row = target.closest<HTMLElement>("[data-tree-key]");
       const key = row?.dataset.treeKey;
       const dragged = entryAt(key);
@@ -185,16 +185,13 @@ export default function DirectoryTree({
       };
 
       // The copy keeps the tree's container, whose width and variables lay out the row.
-      const bounds = row.getBoundingClientRect();
       const preview = document.createElement("div");
       preview.className = `${classes.tree} ${classes.dragPreview}`;
-      preview.style.width = `${bounds.width}px`;
+      preview.style.width = `${row.getBoundingClientRect().width}px`;
       preview.append(row.cloneNode(true));
       return {
         preview,
         scrollContainer: tree.closest<HTMLElement>("[data-drag-scroll]") ?? undefined,
-        offsetX: event.clientX - bounds.left,
-        offsetY: event.clientY - bounds.top,
         move: (x, y) => setDropHighlight(dropAt(x, y)?.element ?? null),
         drop: (x, y) => dropAt(x, y)?.run(),
         end: () => setDropHighlight(null),

@@ -2,7 +2,7 @@
 id: library-and-files
 title: Pliki i Biblioteka
 summary: Skonfiguruj folder roboczy, twórz i porządkuj pliki PGN, otwieraj i zapisuj partie oraz zarządzaj koszem.
-source: c4c2624190fac7bb
+source: 993f0de88943de86
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) łączy pliki PGN z Twojego obszaru roboczego (partie, repertuary, turnieje, zagadki i inne pliki) z Twoimi bazami partii.
@@ -13,6 +13,7 @@ W [[page:library]]:
 - Kliknij {{label:Files.CreateFile}}, aby utworzyć nowy plik PGN, lub {{label:Files.CreateFolder}}, aby uporządkować pliki w podfolderach.
 - Użyj pola {{label:Common.Search}} oraz listy rozwijanej {{label:Files.FileType}}, aby filtrować według typu pliku lub {{label:Library.GamesDatabase}}.
 - Wybierz plik, aby podejrzeć jego partie (podgląd może ukryć ruchy przyciskiem oka, [[setting:hide-preview-moves]]), otworzyć go na tablicy analizy lub użyć {{label:Files.Rename}}, {{label:Files.Move}} i {{label:Files.Trash}}.
+- Przeciągnij plik PGN lub pojedynczą partię na bazę danych, aby je do niej skopiować. Upuść pliki PGN z menedżera plików na bazę danych, aby je zaimportować, lub w dowolnym innym miejscu, aby otworzyć je w kartach szachownicy.
 
 Podczas edycji pliku na tablicy analizy:
 - Zapisz zmiany przyciskiem zapisu na górnym pasku szachownicy (widocznym, gdy automatyczny zapis jest wyłączony, niedostępny lub nie powiódł się), przez {{label:Menu.File}} -> {{label:Common.Save}} lub skrótem {{label:Settings.Keybinds.Actions.SAVE_FILE}}.

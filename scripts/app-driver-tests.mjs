@@ -208,7 +208,7 @@ test("prerequisites report wl-copy with its wl-clipboard install hint when missi
   );
 });
 
-test("verify-app single-flow modes including --coach-notebook, --coach-review, --scoresheet-paste and --external-link are mutually exclusive", () => {
+test("verify-app single-flow modes including --coach-notebook, --coach-review, --scoresheet-paste, --external-link and --library-drag are mutually exclusive", () => {
   assert.equal(assertExclusiveFlowModes(["node", "scripts/verify-app.mjs"]), null);
   for (const flag of EXCLUSIVE_FLOW_FLAGS) {
     assert.equal(assertExclusiveFlowModes(["node", "scripts/verify-app.mjs", flag]), flag);
@@ -217,11 +217,13 @@ test("verify-app single-flow modes including --coach-notebook, --coach-review, -
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--coach-review"));
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--scoresheet-paste"));
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--external-link"));
+  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--library-drag"));
   for (const targetFlag of [
     "--coach-notebook",
     "--coach-review",
     "--scoresheet-paste",
     "--external-link",
+    "--library-drag",
   ]) {
     const escaped = targetFlag.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const pattern = new RegExp(`${escaped}.*mutually exclusive`, "u");

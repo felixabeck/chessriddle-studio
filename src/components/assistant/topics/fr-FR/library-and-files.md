@@ -2,7 +2,7 @@
 id: library-and-files
 title: Fichiers et Bibliothèque
 summary: Configurez un dossier de travail, créez et organisez des fichiers PGN, ouvrez et enregistrez des parties et gérez la corbeille.
-source: c4c2624190fac7bb
+source: 993f0de88943de86
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) rassemble les fichiers PGN de votre espace de travail (parties, répertoires, tournois, problèmes et autres fichiers) ainsi que vos bases de parties.
@@ -13,6 +13,7 @@ Sur [[page:library]] :
 - Cliquez sur {{label:Files.CreateFile}} pour créer un nouveau fichier PGN ou sur {{label:Files.CreateFolder}} pour organiser vos fichiers en sous-dossiers.
 - Utilisez le champ {{label:Common.Search}} et le menu {{label:Files.FileType}} pour filtrer par type de fichier ou par {{label:Library.GamesDatabase}}.
 - Sélectionnez un fichier pour prévisualiser ses parties (l’aperçu peut masquer les coups avec le bouton œil, [[setting:hide-preview-moves]]), l’ouvrir sur l’échiquier d’analyse ou utiliser {{label:Files.Rename}}, {{label:Files.Move}} et {{label:Files.Trash}}.
+- Faites glisser un fichier PGN ou une seule partie sur une base de données pour les y copier. Déposez des fichiers PGN depuis le gestionnaire de fichiers sur une base de données pour les importer, ou ailleurs pour les ouvrir dans des onglets d’échiquier.
 
 Lorsque vous modifiez un fichier sur l’échiquier d’analyse :
 - Enregistrez vos modifications via le bouton d’enregistrement de la barre supérieure de l’échiquier (affiché lorsque l’enregistrement automatique est désactivé, indisponible ou a échoué), {{label:Menu.File}} -> {{label:Common.Save}}, ou le raccourci {{label:Settings.Keybinds.Actions.SAVE_FILE}}.

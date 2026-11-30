@@ -10,7 +10,7 @@ const calls = { begin: vi.fn(), move: vi.fn(), drop: vi.fn(), end: vi.fn() };
 const start = vi.fn((_event: PointerEvent, source: Element): PointerDrag | null => {
     const preview = source.cloneNode(true) as HTMLElement;
     preview.dataset.preview = "";
-    return { preview, offsetX: 4, offsetY: 6, ...calls };
+    return { preview, ...calls };
 });
 
 const preview = () => document.querySelector<HTMLElement>("[data-preview]");
@@ -61,13 +61,14 @@ test("a pointer that stays below the activation distance is a click", () => {
     expect(click(row).defaultPrevented).toBe(false);
 });
 
-test("a drag shows an inert preview under the grab point and drops once at the release", () => {
+test("a drag shows an inert preview below and right of the pointer and drops once at the release", () => {
     begin();
     expect(captured).toBe(1);
     expect(preview()?.getAttribute("aria-hidden")).toBe("true");
     expect(preview()?.hasAttribute("inert")).toBe(true);
-    expect(preview()?.style.left).toBe("16px");
-    expect(preview()?.style.top).toBe("4px");
+    // From the pointer at (20, 10), so the row under the pointer stays visible.
+    expect(preview()?.style.left).toBe("32px");
+    expect(preview()?.style.top).toBe("22px");
     // The grabbing cursor and the text-selection block hold for the whole drag.
     expect(document.body.className).not.toBe("");
     // The webview's own drag of the row's text or image would end the pointer drag.
@@ -77,7 +78,8 @@ test("a drag shows an inert preview under the grab point and drops once at the r
     // The payload and preview do not depend on the source staying in the page.
     row.remove();
     pointer(window, "pointermove", 50, 60);
-    expect(preview()?.style.left).toBe("46px");
+    expect(preview()?.style.left).toBe("62px");
+    expect(preview()?.style.top).toBe("72px");
     expect(calls.move).toHaveBeenLastCalledWith(50, 60);
     pointer(window, "pointerup", 70, 80);
     expect(calls.drop).toHaveBeenCalledExactlyOnceWith(70, 80);

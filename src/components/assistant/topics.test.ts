@@ -509,6 +509,12 @@ describe("help topics", () => {
         );
     });
 
+    test("the Guide says what drag and drop does with PGN files and games", () => {
+        expect(englishTopicSources["./topics/library-and-files.md"]).toContain(
+            "Drag a PGN file or a single game onto a database to copy it. Drop PGN files from your file manager onto a database to import them, or anywhere else to open them as board tabs.",
+        );
+    });
+
     describe("localized topic translations", () => {
         test("every required non-English locale translates every English topic with matching refs and source hash", async () => {
             expect(REQUIRED_TRANSLATED_LOCALES.length).toBe(supportedLocales.length - 2);

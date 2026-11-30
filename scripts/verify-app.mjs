@@ -277,6 +277,8 @@ const scoresheetPasteOnly = process.argv.includes("--scoresheet-paste");
 const boardPasteOnly = process.argv.includes("--board-paste");
 const timedRunOnly = process.argv.includes("--timed-run");
 const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
+// Real pointer drags in the Library: a game row onto a database, a file row onto a folder.
+const libraryDragOnly = process.argv.includes("--library-drag");
 
 export const EXCLUSIVE_FLOW_FLAGS = [
   "--board-paste",
@@ -285,6 +287,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--external-link",
   "--fallback-engine-install",
   "--game-report",
+  "--library-drag",
   "--progress-contract",
   "--scoresheet-paste",
   "--timed-run",
@@ -1197,12 +1200,18 @@ async function dirtyActiveTreeEventHeader(
 
 async function openRestoreSession(label) {
   const session = await Session.open(APP_BINARY);
-  await waitFor(`the ${label} renderer to expose Tauri`, () =>
-    session.execute("return typeof window.__TAURI_INTERNALS__ === 'object'").catch(() => false),
-  );
-  await waitFor(`the ${label} renderer to mount its window controls`, () =>
-    session.execute(closeControlProbe).catch(() => false),
-  );
+  try {
+    await waitFor(`the ${label} renderer to expose Tauri`, () =>
+      session.execute("return typeof window.__TAURI_INTERNALS__ === 'object'").catch(() => false),
+    );
+    await waitFor(`the ${label} renderer to mount its window controls`, () =>
+      session.execute(closeControlProbe).catch(() => false),
+    );
+  } catch (error) {
+    // A session that never became ready is still released, as the callers' own paths would.
+    await releaseSession(session, label);
+    throw error;
+  }
   return session;
 }
 
@@ -10493,7 +10502,8 @@ function timedRunChapterCards(sans) {
   return cards;
 }
 
-function timedRunPgn(event, white, black, moves) {
+/** One game of a fixture PGN file; `moves` ends with the game's termination marker. */
+function fixtureGamePgn(event, white, black, moves) {
   return `[Event "${event}"]
 [Site "verify:app"]
 [Date "2026.11.24"]
@@ -10506,19 +10516,19 @@ ${moves}
 `;
 }
 
-async function writeTimedRunScreenshot(directory, name, session) {
+async function writeFlowScreenshot(flow, directory, name, session) {
   const path = join(directory, name);
   await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
-  console.log(`  .. timed-run screenshot: ${path}`);
+  console.log(`  .. ${flow} screenshot: ${path}`);
 }
 
-function timedRunLogFile(profileDirectory) {
+function appLogFile(profileDirectory) {
   return join(profileDirectory, ".local/share/com.chessriddle.studio/logs/chessriddle-studio.log");
 }
 
 async function printTimedRunAppLog(profileDirectory) {
   try {
-    const text = await readFile(timedRunLogFile(profileDirectory), "utf8");
+    const text = await readFile(appLogFile(profileDirectory), "utf8");
     const { lines } = formatSinceOpenLog(text);
     console.log("  .. timed-run application-log ERROR/WARN:");
     if (lines.length === 0) console.log("     (none)");
@@ -10544,7 +10554,7 @@ async function captureTimedRunFailure(session, screenshotDirectory, label) {
     console.log(`  .. ${label} visible text unavailable: ${error.message}`);
   }
   try {
-    await writeTimedRunScreenshot(screenshotDirectory, `${slug}-fail.png`, session);
+    await writeFlowScreenshot("timed-run", screenshotDirectory, `${slug}-fail.png`, session);
   } catch (error) {
     console.log(`  .. ${label} failure screenshot unavailable: ${error.message}`);
   }
@@ -10680,70 +10690,37 @@ async function answerTimedRunChapter(session, cards, pointerPrefix, waitAfterLas
   }
 }
 
-async function verifyTimedRun(profileDirectory, screenshotDirectory) {
-  const italianCards = timedRunChapterCards(["e4", "e5", "Nf3", "Nc6", "Bc4"]);
-  italianCards[0].weight = TIMED_RUN_TRAILING_CHAPTER_WEIGHTS[0];
-  italianCards[1].weight = TIMED_RUN_TRAILING_CHAPTER_WEIGHTS[1];
-  const queensCards = timedRunChapterCards(["d4", "d5", "c4", "e6", "Nc3"]);
-  queensCards[0].weight = TIMED_RUN_LEADING_CHAPTER_WEIGHTS[0];
-  queensCards[1].weight = TIMED_RUN_LEADING_CHAPTER_WEIGHTS[1];
-  const dueTotal = italianCards.length + queensCards.length;
-  const repertoirePgn =
-    timedRunPgn(
-      TIMED_RUN_PGN_ITALIAN,
-      TIMED_RUN_PGN_ITALIAN,
-      "e5",
-      "1. e4 e5 2. Nf3 Nc6 3. Bc4 *",
-    ) +
-    "\n" +
-    timedRunPgn(
-      TIMED_RUN_PGN_QUEENS_GAMBIT,
-      TIMED_RUN_PGN_QUEENS_GAMBIT,
-      "d5",
-      "1. d4 d5 2. c4 e6 3. Nc3 *",
-    );
-  const referencePgn =
-    timedRunPgn(
-      "Reference Italian",
-      "Ref White",
-      "Ref Black",
-      "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 1-0",
-    ) +
-    "\n" +
-    timedRunPgn(
-      "Reference Queen's Gambit",
-      "Ref White",
-      "Ref Black",
-      "1. d4 d5 2. c4 e6 3. Nc3 Nf6 1-0",
-    );
-
-  const fixtureDirectory = join(profileDirectory, "path-owner-fixture");
-  const ownedRoot = join(fixtureDirectory, "owned-database-root");
-  const filesWorkspace = join(fixtureDirectory, "files-workspace");
-  const practiceDirectory = join(profileDirectory, ".local/share/com.chessriddle.studio/practice");
-  const repertoirePath = join(filesWorkspace, `${TIMED_RUN_REPERTOIRE_NAME}.pgn`);
-  const referencePath = join(filesWorkspace, `${TIMED_RUN_REFERENCE_NAME}.pgn`);
-  await mkdir(ownedRoot, { recursive: true });
-  await mkdir(filesWorkspace, { recursive: true });
-  await writeFile(repertoirePath, repertoirePgn);
+/**
+ * Seeds a throwaway profile with a database root and a PGN files workspace, whose files the caller
+ * has written: registers both, then runs the app once to create a database from one of those files
+ * and to store the renderer's settings. Returns the database handle.
+ */
+async function seedDatabaseProfile(
+  profileDirectory,
+  {
+    flow,
+    filesWorkspace,
+    rootId,
+    extraEntries = [],
+    databaseFilename,
+    databaseTitle,
+    seedPgnName,
+    extraStorage = () => ({}),
+  },
+) {
+  const databaseRoot = join(profileDirectory, "path-owner-fixture", "owned-database-root");
+  await mkdir(databaseRoot, { recursive: true });
+  const registryDirectory = join(profileDirectory, ".config/com.chessriddle.studio");
+  await mkdir(registryDirectory, { recursive: true });
   await writeFile(
-    join(filesWorkspace, `${TIMED_RUN_REPERTOIRE_NAME}.info`),
-    JSON.stringify({ type: "repertoire", tags: [] }),
-  );
-  await writeFile(referencePath, referencePgn);
-  await seedNativePracticeDeck(practiceDirectory, TIMED_RUN_REPERTOIRE_ID, 0, italianCards, 1);
-  await seedNativePracticeDeck(practiceDirectory, TIMED_RUN_REPERTOIRE_ID, 1, queensCards, 1);
-  const registryFile = join(profileDirectory, ".config/com.chessriddle.studio/path-authority.json");
-  await mkdir(join(profileDirectory, ".config/com.chessriddle.studio"), { recursive: true });
-  await writeFile(
-    registryFile,
+    join(registryDirectory, "path-authority.json"),
     JSON.stringify({
       schema_version: 1,
       entries: [
         await pathAuthorityEntry(
-          TIMED_RUN_DATABASE_ROOT_ID,
-          "Timed-run database root",
-          ownedRoot,
+          rootId,
+          `${flow} database root`,
+          databaseRoot,
           "databaseRoot",
           ["databaseRead", "databaseMutate", "databaseCreate", "databaseExport", "downloadFile"],
           true,
@@ -10756,6 +10733,119 @@ async function verifyTimedRun(profileDirectory, screenshotDirectory) {
           ["readPgn", "writePgn"],
           true,
         ),
+        ...extraEntries,
+      ],
+      active_database_root: { id: rootId },
+      pending_artifacts: [],
+      provisional_attachments: [],
+      image_cleanup: [],
+    }),
+  );
+
+  const label = `${flow} seed`;
+  console.log(`  .. opening ${label} WebDriver session`);
+  const session = await openRestoreSession(label);
+  try {
+    const invoke = (command, args) => invokeIpc(session, "__verifySeedIPC", command, args);
+    const seedFile = await waitFor(
+      `${flow} files workspace listing`,
+      async () => {
+        try {
+          const entries = await listFixtureEntries(invoke);
+          return entries.find((entry) => entry.name === seedPgnName)?.handle ?? false;
+        } catch {
+          return false;
+        }
+      },
+      { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+    );
+    const root = (await invoke("get_database_workspace", {})).root;
+    const database = await invoke("create_workspace_database", {
+      root,
+      filename: databaseFilename,
+    });
+    await invoke("convert_pgn", {
+      progressId: `verify-${flow}:${randomUUID()}`,
+      files: [seedFile],
+      database,
+      title: databaseTitle,
+      description: `${flow} fixture`,
+      ticket: null,
+    });
+    await seedRendererLocalStorage(session, {
+      "file-workspace": JSON.stringify({ id: { id: filesWorkspaceId }, kind: "fileWorkspace" }),
+      "file-workspace-display-name": JSON.stringify("Files fixture"),
+      "auto-save": "false",
+      ...extraStorage(database),
+    });
+    const closed = await closeApplicationThroughTitlebar(session, `${flow}-seed`);
+    if (!closed.gone || closed.survivors.length > 0) {
+      throw new Error(`${label} processes survived close: ${closed.survivors.join(", ")}`);
+    }
+    return database;
+  } finally {
+    await releaseSession(session, label);
+  }
+}
+
+async function verifyTimedRun(profileDirectory, screenshotDirectory) {
+  const italianCards = timedRunChapterCards(["e4", "e5", "Nf3", "Nc6", "Bc4"]);
+  italianCards[0].weight = TIMED_RUN_TRAILING_CHAPTER_WEIGHTS[0];
+  italianCards[1].weight = TIMED_RUN_TRAILING_CHAPTER_WEIGHTS[1];
+  const queensCards = timedRunChapterCards(["d4", "d5", "c4", "e6", "Nc3"]);
+  queensCards[0].weight = TIMED_RUN_LEADING_CHAPTER_WEIGHTS[0];
+  queensCards[1].weight = TIMED_RUN_LEADING_CHAPTER_WEIGHTS[1];
+  const dueTotal = italianCards.length + queensCards.length;
+  const repertoirePgn =
+    fixtureGamePgn(
+      TIMED_RUN_PGN_ITALIAN,
+      TIMED_RUN_PGN_ITALIAN,
+      "e5",
+      "1. e4 e5 2. Nf3 Nc6 3. Bc4 *",
+    ) +
+    "\n" +
+    fixtureGamePgn(
+      TIMED_RUN_PGN_QUEENS_GAMBIT,
+      TIMED_RUN_PGN_QUEENS_GAMBIT,
+      "d5",
+      "1. d4 d5 2. c4 e6 3. Nc3 *",
+    );
+  const referencePgn =
+    fixtureGamePgn(
+      "Reference Italian",
+      "Ref White",
+      "Ref Black",
+      "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 1-0",
+    ) +
+    "\n" +
+    fixtureGamePgn(
+      "Reference Queen's Gambit",
+      "Ref White",
+      "Ref Black",
+      "1. d4 d5 2. c4 e6 3. Nc3 Nf6 1-0",
+    );
+
+  const fixtureDirectory = join(profileDirectory, "path-owner-fixture");
+  const filesWorkspace = join(fixtureDirectory, "files-workspace");
+  const practiceDirectory = join(profileDirectory, ".local/share/com.chessriddle.studio/practice");
+  const repertoirePath = join(filesWorkspace, `${TIMED_RUN_REPERTOIRE_NAME}.pgn`);
+  const referencePath = join(filesWorkspace, `${TIMED_RUN_REFERENCE_NAME}.pgn`);
+  await mkdir(filesWorkspace, { recursive: true });
+  await writeFile(repertoirePath, repertoirePgn);
+  await writeFile(
+    join(filesWorkspace, `${TIMED_RUN_REPERTOIRE_NAME}.info`),
+    JSON.stringify({ type: "repertoire", tags: [] }),
+  );
+  await writeFile(referencePath, referencePgn);
+  await seedNativePracticeDeck(practiceDirectory, TIMED_RUN_REPERTOIRE_ID, 0, italianCards, 1);
+  await seedNativePracticeDeck(practiceDirectory, TIMED_RUN_REPERTOIRE_ID, 1, queensCards, 1);
+  let session;
+  try {
+    const database = await seedDatabaseProfile(profileDirectory, {
+      flow: "timed-run",
+      filesWorkspace,
+      rootId: TIMED_RUN_DATABASE_ROOT_ID,
+      extraEntries: [
         await pathAuthorityEntry(
           TIMED_RUN_REPERTOIRE_ID,
           "Timed-run repertoire",
@@ -10765,77 +10855,12 @@ async function verifyTimedRun(profileDirectory, screenshotDirectory) {
           false,
         ),
       ],
-      active_database_root: { id: TIMED_RUN_DATABASE_ROOT_ID },
-      pending_artifacts: [],
-      provisional_attachments: [],
-      image_cleanup: [],
-    }),
-  );
-
-  console.log("  .. opening timed-run seed WebDriver session");
-  const seedSession = await Session.open(APP_BINARY);
-  let session;
-  try {
-    try {
-      await waitFor("the timed-run seed renderer to expose Tauri", () =>
-        seedSession
-          .execute("return typeof window.__TAURI_INTERNALS__ === 'object'")
-          .catch(() => false),
-      );
-      const invoke = (command, args) =>
-        invokeIpc(seedSession, "__verifyTimedRunIPC", command, args);
-      const referenceFile = await waitFor(
-        "timed-run files workspace listing",
-        async () => {
-          try {
-            const listing = await invoke("list_file_workspace", {
-              workspace: { id: { id: filesWorkspaceId }, kind: "fileWorkspace" },
-              ticket: null,
-            });
-            const found = listing.entries?.find(
-              (entry) =>
-                entry.name === TIMED_RUN_REFERENCE_NAME ||
-                entry.name === `${TIMED_RUN_REFERENCE_NAME}.pgn`,
-            );
-            return found?.handle ?? false;
-          } catch {
-            return false;
-          }
-        },
-        { timeoutMs: FILES_PROBE_TIMEOUT_MS },
-      );
-      const root = (await invoke("get_database_workspace", {})).root;
-      const database = await invoke("create_workspace_database", {
-        root,
-        filename: "verify-timed-run-reference.db3",
-      });
-      await invoke("convert_pgn", {
-        progressId: `verify-timed-run:${randomUUID()}`,
-        files: [referenceFile],
-        database,
-        title: "verify timed-run reference",
-        description: "Timed-run reference fixture",
-        ticket: null,
-      });
-      console.log(`  .. reference database seeded: ${database.id.id}`);
-      await seedRendererLocalStorage(seedSession, {
-        "file-workspace": JSON.stringify({ id: { id: filesWorkspaceId }, kind: "fileWorkspace" }),
-        "file-workspace-display-name": JSON.stringify("Files fixture"),
-        "auto-save": "false",
-        "reference-database": JSON.stringify(database),
-      });
-      const seedClose = await closeApplicationThroughTitlebar(seedSession, "timed-run-seed");
-      if (!seedClose.gone || seedClose.survivors.length > 0) {
-        throw new Error(
-          `timed-run seed processes survived close: ${seedClose.survivors.join(", ")}`,
-        );
-      }
-    } finally {
-      const seedQuit = await seedSession.quit();
-      if (!seedQuit.released) {
-        console.log(`  .. timed-run seed WebDriver session release returned: ${seedQuit.error}`);
-      }
-    }
+      databaseFilename: "verify-timed-run-reference.db3",
+      databaseTitle: "verify timed-run reference",
+      seedPgnName: TIMED_RUN_REFERENCE_NAME,
+      extraStorage: (reference) => ({ "reference-database": JSON.stringify(reference) }),
+    });
+    console.log(`  .. reference database seeded: ${database.id.id}`);
 
     session = await Session.open(APP_BINARY);
     const tr = async (label, action) => {
@@ -10904,7 +10929,7 @@ async function verifyTimedRun(profileDirectory, screenshotDirectory) {
               `reference was seeded but the popover still shows the no-reference hint: ${text}`,
             );
           }
-          await writeTimedRunScreenshot(screenshotDirectory, "popover.png", session);
+          await writeFlowScreenshot("timed-run", screenshotDirectory, "popover.png", session);
         },
       );
       const started = await tr(
@@ -10941,7 +10966,12 @@ async function verifyTimedRun(profileDirectory, screenshotDirectory) {
                 `countdown was ${page.countdownSeconds}s, expected a ${TIMED_RUN_SELECTED_MINUTES}-minute run`,
               );
             }
-            await writeTimedRunScreenshot(screenshotDirectory, "first-segment.png", session);
+            await writeFlowScreenshot(
+              "timed-run",
+              screenshotDirectory,
+              "first-segment.png",
+              session,
+            );
             console.log(
               `  .. first segment: ${page.tab}; countdown ${Math.floor(page.countdownSeconds / 60)}:${String(
                 page.countdownSeconds % 60,
@@ -10987,7 +11017,12 @@ async function verifyTimedRun(profileDirectory, screenshotDirectory) {
               { timeoutMs: TIMED_RUN_TIMEOUT_MS },
             );
           });
-          await writeTimedRunScreenshot(screenshotDirectory, "second-segment.png", session);
+          await writeFlowScreenshot(
+            "timed-run",
+            screenshotDirectory,
+            "second-segment.png",
+            session,
+          );
           const page = await timedRunPageText(session);
           console.log(`  .. second segment: ${page.tab}`);
         },
@@ -11009,7 +11044,7 @@ async function verifyTimedRun(profileDirectory, screenshotDirectory) {
         if (page.summary.positions !== dueTotal || page.summary.correct !== dueTotal) {
           throw new Error(`unexpected summary: ${JSON.stringify(page.summary)}`);
         }
-        await writeTimedRunScreenshot(screenshotDirectory, "summary.png", session);
+        await writeFlowScreenshot("timed-run", screenshotDirectory, "summary.png", session);
         console.log(`  .. summary: ${JSON.stringify(page.summary)}`);
       });
       const closed = await closeApplicationThroughTitlebar(session, "timed-run");
@@ -11026,6 +11061,281 @@ async function verifyTimedRun(profileDirectory, screenshotDirectory) {
     }
   } finally {
     await printTimedRunAppLog(profileDirectory);
+  }
+}
+
+const LIBRARY_DRAG_ROOT_ID = "verify-library-drag-db-root";
+const LIBRARY_DRAG_DATABASE_TITLE = "verify drag database";
+const LIBRARY_DRAG_SOURCE_NAME = "verify-drag-source";
+const LIBRARY_DRAG_SEED_NAME = "verify-drag-seed";
+const LIBRARY_DRAG_FOLDER_NAME = "verify-drag-folder";
+const LIBRARY_DRAG_STAYING_WHITE = "Drag Staying White";
+const LIBRARY_DRAG_COPIED_WHITE = "Drag Copied White";
+const LIBRARY_DRAG_SEED_WHITE = "Drag Seed White";
+// Written as the database renders movetext, which it returns with the result appended.
+const LIBRARY_DRAG_COPIED_MOVES = "1. d4 d5 2. c4 e6";
+const LIBRARY_DRAG_STEPS = 12;
+const LIBRARY_DRAG_STEP_MS = 20;
+// After the count has reached its target, long enough for a second, unwanted copy to land.
+const LIBRARY_DRAG_SETTLE_MS = 1_000;
+const libraryDragRow = (name) => `[role="treeitem"][aria-label="${name}"]`;
+const libraryDragDatabaseRow = `${libraryDragRow(LIBRARY_DRAG_DATABASE_TITLE)}[data-database-drop]`;
+
+function libraryDragPgn(white, moves) {
+  return fixtureGamePgn("verify:library-drag", white, "Drag Black", `${moves} *`);
+}
+
+/** Presses on `from` and moves to `to` in steps. The button stays down until `releaseDrag`. */
+async function dragWithoutRelease(session, from, to) {
+  const steps = Array.from({ length: LIBRARY_DRAG_STEPS }, (_, index) => {
+    const share = (index + 1) / LIBRARY_DRAG_STEPS;
+    return {
+      type: "pointerMove",
+      duration: LIBRARY_DRAG_STEP_MS,
+      origin: "viewport",
+      x: Math.round(from.x + (to.x - from.x) * share),
+      y: Math.round(from.y + (to.y - from.y) * share),
+    };
+  });
+  await session.call("POST", "/actions", {
+    actions: [
+      {
+        type: "pointer",
+        id: "mouse",
+        parameters: { pointerType: "mouse" },
+        actions: [
+          { type: "pointerMove", duration: 0, origin: "viewport", x: from.x, y: from.y },
+          { type: "pointerDown", button: 0 },
+          ...steps,
+        ],
+      },
+    ],
+  });
+}
+
+async function releaseDrag(session) {
+  await session.call("POST", "/actions", {
+    actions: [
+      {
+        type: "pointer",
+        id: "mouse",
+        parameters: { pointerType: "mouse" },
+        actions: [{ type: "pointerUp", button: 0 }],
+      },
+    ],
+  });
+}
+
+function libraryDragState(session) {
+  return session.execute(
+    `const label = (node) => node.getAttribute('aria-label') ?? node.textContent.trim();
+     const database = document.querySelector(arguments[0]);
+     const games = database && [...database.querySelectorAll('*')]
+       .find((node) => node.children.length === 0 && node.textContent.trim() === 'Games');
+     return {
+       highlighted: [...document.querySelectorAll('[data-drop-highlight]')].map(label),
+       previews: [...document.body.children].filter((node) => node.hasAttribute('inert') && node.getAttribute('aria-hidden') === 'true').length,
+       databaseRowGames: games?.nextElementSibling?.textContent.trim() ?? null,
+       notifications: [...document.querySelectorAll('.mantine-Notification-root')]
+         .map((node) => node.innerText.replace(/\\s+/g, ' ').trim()),
+     };`,
+    [libraryDragDatabaseRow],
+  );
+}
+
+/** Waits until the drag in progress highlights exactly the named row and shows one preview. */
+async function waitForLibraryDragHover(session, name) {
+  await waitFor(
+    `the drag to highlight ${name}`,
+    async () => {
+      const state = await libraryDragState(session);
+      return (
+        state.highlighted.length === 1 && state.highlighted[0] === name && state.previews === 1
+      );
+    },
+    { timeoutMs: 5_000 },
+  );
+}
+
+async function verifyLibraryDrag(profileDirectory, screenshotDirectory) {
+  const fixtureDirectory = join(profileDirectory, "path-owner-fixture");
+  const filesWorkspace = join(fixtureDirectory, "files-workspace");
+  const folderPath = join(filesWorkspace, LIBRARY_DRAG_FOLDER_NAME);
+  const sourcePath = join(filesWorkspace, `${LIBRARY_DRAG_SOURCE_NAME}.pgn`);
+  const seedPath = join(filesWorkspace, `${LIBRARY_DRAG_SEED_NAME}.pgn`);
+  const sourcePgn = `${libraryDragPgn(LIBRARY_DRAG_STAYING_WHITE, "1. e4 e5")}
+${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
+  await mkdir(folderPath, { recursive: true });
+  await writeFile(sourcePath, sourcePgn);
+  await writeFile(seedPath, libraryDragPgn(LIBRARY_DRAG_SEED_WHITE, "1. c4 c5"));
+  const database = await seedDatabaseProfile(profileDirectory, {
+    flow: "library-drag",
+    filesWorkspace,
+    rootId: LIBRARY_DRAG_ROOT_ID,
+    databaseFilename: "verify-library-drag.db3",
+    databaseTitle: LIBRARY_DRAG_DATABASE_TITLE,
+    seedPgnName: LIBRARY_DRAG_SEED_NAME,
+  });
+
+  const { session, readLogSinceOpen } = await openAssertionSession({
+    label: "library-drag",
+    createLogReader: () => createSinceOpenLogReader(appLogFile(profileDirectory)),
+  });
+  const invoke = (command, args) => invokeIpc(session, "__verifyLibraryDragIPC", command, args);
+  const gameCount = async () => {
+    const info = await invoke("get_db_info", { file: database, ticket: null });
+    if (info.status !== "ready") throw new Error(`database was ${JSON.stringify(info)}`);
+    return info.game_count;
+  };
+  const ld = async (label, action) => {
+    const passed = await assertion(label, action);
+    if (!passed) {
+      try {
+        console.log(`  .. drag state: ${JSON.stringify(await libraryDragState(session))}`);
+        const slug = label.split(" ")[0];
+        await writeFlowScreenshot("library-drag", screenshotDirectory, `${slug}-fail.png`, session);
+        // A failed drag may still hold the button down, which would spoil the next check.
+        await session.call("DELETE", "/actions");
+      } catch (error) {
+        console.log(`  .. ${label} failure evidence unavailable: ${error.message}`);
+      }
+    }
+    return passed;
+  };
+  try {
+    const listed = await ld(
+      "LD1 the Library lists the seeded files, folder and one-game database",
+      async () => {
+        await waitFor("library-drag renderer startup", () => session.execute(closeControlProbe));
+        await session.call("POST", "/window/rect", { width: 1400, height: 900 });
+        await showLibraryOverview(session);
+        for (const name of [LIBRARY_DRAG_SOURCE_NAME, LIBRARY_DRAG_FOLDER_NAME]) {
+          await filesRowCoordinates(session, name);
+        }
+        await reachableStableCoordinates(
+          session,
+          "seeded database row",
+          `document.querySelector(arguments[0])`,
+          [libraryDragDatabaseRow],
+        );
+        const count = await gameCount();
+        if (count !== 1) throw new Error(`seeded database had ${count} games, expected 1`);
+      },
+    );
+    const previewed = await ld("LD2 selecting the PGN file lists its two game rows", async () => {
+      if (!listed) throw new Error("LD1 Library fixtures were not listed");
+      const file = await filesRowCoordinates(session, LIBRARY_DRAG_SOURCE_NAME);
+      await clickAt(session, file.x, file.y);
+      await waitFor("both game rows of the source file", () =>
+        session.execute(
+          `const rows = [...document.querySelectorAll('[data-line-index] [data-line-part="line"]')];
+           return rows.length === 2 && rows[0].textContent.includes(arguments[0]) &&
+             rows[1].textContent.includes(arguments[1]);`,
+          [LIBRARY_DRAG_STAYING_WHITE, LIBRARY_DRAG_COPIED_WHITE],
+        ),
+      );
+    });
+    const hovered = await ld(
+      "LD3 a pointer drag of the second game row highlights the database row under it",
+      async () => {
+        if (!previewed) throw new Error("LD2 game rows were not listed");
+        const target = await reachableStableCoordinates(
+          session,
+          "database drop row",
+          `document.querySelector(arguments[0])`,
+          [libraryDragDatabaseRow],
+        );
+        const source = await reachableStableCoordinates(
+          session,
+          "second game row",
+          `document.querySelector('[data-line-index="1"] [data-line-part="line"]')`,
+          [],
+          { leftInset: 60 },
+        );
+        await dragWithoutRelease(session, source, target);
+        await waitForLibraryDragHover(session, LIBRARY_DRAG_DATABASE_TITLE);
+        await writeFlowScreenshot("library-drag", screenshotDirectory, "game-hover.png", session);
+      },
+    );
+    await ld("LD4 releasing the game row copies exactly that game into the database", async () => {
+      if (!hovered) throw new Error("LD3 the drag did not reach the database row");
+      await releaseDrag(session);
+      await waitFor(
+        "the database to hold two games",
+        async () => (await gameCount().catch(() => null)) === 2,
+        { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+      );
+      await sleep(LIBRARY_DRAG_SETTLE_MS);
+      const count = await gameCount();
+      if (count !== 2) throw new Error(`database had ${count} games after the drop, expected 2`);
+      const games = await invoke("get_games", {
+        file: database,
+        query: {
+          sides: "WhiteBlack",
+          options: { page: 1, pageSize: 25, sort: "id", direction: "asc", skipCount: false },
+        },
+        ticket: null,
+      });
+      const whites = games.data.map((game) => game.white).sort();
+      const expected = [LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_SEED_WHITE];
+      if (JSON.stringify(whites) !== JSON.stringify(expected)) {
+        throw new Error(`database games were ${JSON.stringify(whites)}`);
+      }
+      const copied = games.data.find((game) => game.white === LIBRARY_DRAG_COPIED_WHITE);
+      if (copied.moves !== `${LIBRARY_DRAG_COPIED_MOVES} *`) {
+        throw new Error(`the copied game's moves were ${JSON.stringify(copied.moves)}`);
+      }
+      if ((await readFile(sourcePath, "utf8")) !== sourcePgn) {
+        throw new Error("copying a game changed the source PGN file");
+      }
+      await waitFor("the Library row to show two games after the drag ended", async () => {
+        const state = await libraryDragState(session);
+        return (
+          state.databaseRowGames === "2" &&
+          state.highlighted.length === 0 &&
+          state.previews === 0 &&
+          state.notifications.some((message) =>
+            message.includes(`Game copied to ${LIBRARY_DRAG_DATABASE_TITLE}.`),
+          )
+        );
+      });
+      await writeFlowScreenshot("library-drag", screenshotDirectory, "game-dropped.png", session);
+      console.log(`  .. database games after the drop: ${count} (${whites.join(", ")})`);
+    });
+    await ld("LD5 a pointer drag of a file row onto a folder row moves the file", async () => {
+      if (!listed) throw new Error("LD1 Library fixtures were not listed");
+      const target = await filesRowCoordinates(session, LIBRARY_DRAG_FOLDER_NAME);
+      const source = await filesRowCoordinates(session, LIBRARY_DRAG_SOURCE_NAME);
+      await dragWithoutRelease(session, source, target);
+      await waitForLibraryDragHover(session, LIBRARY_DRAG_FOLDER_NAME);
+      await writeFlowScreenshot("library-drag", screenshotDirectory, "file-hover.png", session);
+      await releaseDrag(session);
+      const movedPath = join(folderPath, `${LIBRARY_DRAG_SOURCE_NAME}.pgn`);
+      await waitFor(
+        "the dragged file to be inside the folder",
+        () => existsSync(movedPath) && !existsSync(sourcePath),
+        { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+      );
+      if ((await readFile(movedPath, "utf8")) !== sourcePgn) {
+        throw new Error("moving the file changed its content");
+      }
+    });
+    await ld("LD-Close library-drag application exits cleanly", async () => {
+      const closed = await closeApplicationThroughTitlebar(session, "library-drag");
+      if (!closed.gone || closed.survivors.length > 0) {
+        throw new Error(`library-drag processes survived close: ${closed.survivors.join(", ")}`);
+      }
+    });
+  } finally {
+    const log = await collectIndependently(readLogSinceOpen);
+    console.log(
+      `  .. library-drag application-log ERROR/WARN:\n${
+        log.ok
+          ? formatSinceOpenLog(log.value).lines.join("\n") || "(none)"
+          : `unavailable (${log.error})`
+      }`,
+    );
+    await releaseSession(session, "library-drag");
   }
 }
 
@@ -12462,6 +12772,13 @@ async function main() {
       await verifyTimedRun(profileDirectory, timedRunScreenshotDirectory);
     } else if (workspaceRestoreOnly) {
       await verifyWorkspaceRestore(profileDirectory);
+    } else if (libraryDragOnly) {
+      // Outside the profile unless named, so the screenshots outlive the run.
+      const libraryDragScreenshotDirectory =
+        screenshotDirectory ?? (await mkdtemp(join(tmpdir(), "chessriddle-library-drag-")));
+      await mkdir(libraryDragScreenshotDirectory, { recursive: true });
+      console.log(`  .. library-drag screenshots: ${libraryDragScreenshotDirectory}`);
+      await verifyLibraryDrag(profileDirectory, libraryDragScreenshotDirectory);
     } else {
       await verifyFullApplication(profileDirectory, appEnvironment);
     }

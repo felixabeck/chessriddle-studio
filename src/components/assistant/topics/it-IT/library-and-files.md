@@ -2,7 +2,7 @@
 id: library-and-files
 title: File e Biblioteca
 summary: Configura una cartella di lavoro, crea e organizza file PGN, apri e salva partite e gestisci il cestino.
-source: c4c2624190fac7bb
+source: 993f0de88943de86
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) riunisce i file PGN del tuo spazio di lavoro (partite, repertori, tornei, puzzle e altri file) e i tuoi database di partite.
@@ -13,6 +13,7 @@ Su [[page:library]]:
 - Fai clic su {{label:Files.CreateFile}} per creare un nuovo file PGN o su {{label:Files.CreateFolder}} per organizzare i file in sottocartelle.
 - Usa il campo {{label:Common.Search}} e il menu {{label:Files.FileType}} per filtrare per tipo di file o {{label:Library.GamesDatabase}}.
 - Seleziona un file per visualizzarne l’anteprima delle partite (l’anteprima può nascondere le mosse con il pulsante a forma di occhio, [[setting:hide-preview-moves]]), aprirlo sulla scacchiera di analisi oppure usare {{label:Files.Rename}}, {{label:Files.Move}} e {{label:Files.Trash}}.
+- Trascina un file PGN o una singola partita su un database per copiarli al suo interno. Rilascia file PGN dal gestore dei file su un database per importarli, oppure in qualsiasi altro punto per aprirli come schede scacchiera.
 
 Mentre modifichi un file sulla scacchiera di analisi:
 - Salva le modifiche con il pulsante di salvataggio nella barra superiore della scacchiera (visibile quando il salvataggio automatico è disattivato, non disponibile o non è riuscito), {{label:Menu.File}} -> {{label:Common.Save}}, oppure con la scorciatoia {{label:Settings.Keybinds.Actions.SAVE_FILE}}.

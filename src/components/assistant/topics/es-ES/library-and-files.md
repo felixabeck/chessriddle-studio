@@ -2,7 +2,7 @@
 id: library-and-files
 title: Archivos y la Biblioteca
 summary: Configura una carpeta de trabajo, crea y organiza archivos PGN, abre y guarda partidas y gestiona la papelera.
-source: c4c2624190fac7bb
+source: 993f0de88943de86
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) reúne tus archivos PGN del espacio de trabajo (partidas, repertorios, torneos, puzles y otros archivos) junto con tus bases de datos de partidas.
@@ -13,6 +13,7 @@ En [[page:library]]:
 - Haz clic en {{label:Files.CreateFile}} para crear un nuevo archivo PGN o en {{label:Files.CreateFolder}} para organizar los archivos en subcarpetas.
 - Usa el campo {{label:Common.Search}} y el desplegable {{label:Files.FileType}} para filtrar por tipo de archivo o por {{label:Library.GamesDatabase}}.
 - Selecciona un archivo para previsualizar sus partidas (la vista previa puede ocultar las jugadas con el botón del ojo, [[setting:hide-preview-moves]]), abrirlo en el tablero de análisis o usar {{label:Files.Rename}}, {{label:Files.Move}} y {{label:Files.Trash}}.
+- Arrastra un archivo PGN o una sola partida a una base de datos para copiarlos en ella. Suelta archivos PGN desde el gestor de archivos sobre una base de datos para importarlos, o en cualquier otro sitio para abrirlos como pestañas de tablero.
 
 Mientras editas un archivo en el tablero de análisis:
 - Guarda los cambios con el botón de guardar en la barra superior del tablero (visible cuando el guardado automático está desactivado, no disponible o falló), {{label:Menu.File}} -> {{label:Common.Save}}, o el atajo {{label:Settings.Keybinds.Actions.SAVE_FILE}}.

@@ -2,6 +2,8 @@ import { capturePointer, releasePointerCaptureSafely } from "@/utils/pointerCapt
 import classes from "./pointerDrag.module.css";
 
 const DRAG_ACTIVATION_DISTANCE_PX = 6;
+// The preview hangs below and right of the pointer, so the row under it and its highlight stay visible.
+const PREVIEW_POINTER_GAP_PX = 12;
 const MAX_AUTOSCROLL_FRAME_MS = 32;
 const INITIAL_AUTOSCROLL_FRAME_MS = 16;
 const AUTOSCROLL_EDGE_PX = 40;
@@ -15,9 +17,6 @@ const MAX_AUTOSCROLL_SPEED_PX_PER_MS = 0.6;
 export type PointerDrag = {
     /** A positioned (`position: fixed`) copy of the source; the core places and removes it. */
     preview: HTMLElement;
-    /** Where the pointer holds the preview, from its top left corner. */
-    offsetX: number;
-    offsetY: number;
     /**
      * Scrolls while the pointer of an active drag rests near its top or bottom edge. `move` then
      * runs every frame, because the content moves under a still pointer.
@@ -92,8 +91,8 @@ export function attachPointerDrag(
     const cancel = () => finish();
 
     const place = ({ drag, x, y }: Session) => {
-        drag.preview.style.left = `${x - drag.offsetX}px`;
-        drag.preview.style.top = `${y - drag.offsetY}px`;
+        drag.preview.style.left = `${x + PREVIEW_POINTER_GAP_PX}px`;
+        drag.preview.style.top = `${y + PREVIEW_POINTER_GAP_PX}px`;
     };
 
     const tick = (current: Session, container: HTMLElement, now: number) => {

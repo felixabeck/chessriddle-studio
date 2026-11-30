@@ -2,7 +2,7 @@
 id: library-and-files
 title: Dateien und die Bibliothek
 summary: Workspace-Ordner einrichten, PGN-Dateien erstellen und ordnen, Partien öffnen und speichern sowie den Papierkorb verwalten.
-source: c4c2624190fac7bb
+source: 993f0de88943de86
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) führt deine Workspace-PGN-Dateien (Partien, Repertoires, Turniere, Puzzles und sonstige Dateien) mit deinen Partiedatenbanken zusammen.
@@ -13,6 +13,7 @@ In [[page:library]]:
 - Klicke auf {{label:Files.CreateFile}}, um eine neue PGN-Datei anzulegen, oder auf {{label:Files.CreateFolder}}, um Dateien in Unterordner zu gliedern.
 - Nutze das Eingabefeld {{label:Common.Search}} und das Auswahlmenü {{label:Files.FileType}}, um nach Dateityp oder {{label:Library.GamesDatabase}} zu filtern.
 - Wähle eine Datei aus, um eine Vorschau ihrer Partien anzuzeigen (die Vorschau kann ihre Züge mit dem Auge-Button ausblenden, [[setting:hide-preview-moves]]), sie auf dem Analysebrett zu öffnen oder {{label:Files.Rename}}, {{label:Files.Move}} und {{label:Files.Trash}} zu verwenden.
+- Ziehe eine PGN-Datei oder eine einzelne Partie auf eine Datenbank, um sie dorthin zu kopieren. Lege PGN-Dateien aus dem Dateimanager auf einer Datenbank ab, um sie zu importieren, oder an einer anderen Stelle, um sie als Brett-Tabs zu öffnen.
 
 Während du eine Datei auf dem Analysebrett bearbeitest:
 - Speichere Änderungen über die Speichern-Schaltfläche in der oberen Leiste des Bretts (sichtbar, wenn automatisches Speichern ausgeschaltet, nicht verfügbar oder fehlgeschlagen ist), über {{label:Menu.File}} -> {{label:Common.Save}} oder mit dem Tastenkürzel {{label:Settings.Keybinds.Actions.SAVE_FILE}}.
