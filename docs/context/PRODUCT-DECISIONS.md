@@ -1054,4 +1054,16 @@ finding ids and date.
 - **Ruled out:** Always a new tab; refusing several games; Ctrl/Cmd+Shift+V; Ctrl/Cmd+C for copy.
 - **Felix's reason (verbatim):** the feedback row "PGN einfügen/kopieren in allen Brett Fenstern."; 2026-11-30 on the reviewed recommendations: "Build everything as you recommend. Full auto on a separate worktree."
 - **Agent decisions inside that frame (not Felix's wording):** `d-20261130-49` (native clipboard classification), `d-20261130-50` (staged replacement), `d-20261130-51` (visible-preview shortcut); the product record itself is `d-20261130-48`; plan `tasks/plans/2026-11-30-board-pgn-copy-paste.md`.
+
+## 2026-11-30 — Drag and drop of games and PGN files into databases and boards
+
+- **Question:** How should Studio answer a user's wish to drag games into databases in the Library, drop PGN files from outside the app, and drop PGNs onto the board?
+- **Choice:**
+  - In the Library a PGN file dropped on a database copies all its games, a single game from a file's game list copies that game; games are always copied and the PGN file never changes.
+  - PGN files dropped from the file manager onto a database row are imported; dropped anywhere else they open as board tabs at their first game, one tab per file, like File → Open; at most 20 files per drop.
+  - Duplicates are added the way "Add games" adds them today; "Delete duplicates" stays the cleanup.
+  - One line about drag and drop in Help → Guide, in every Guide language.
+- **Ruled out (for now):** dragging games between two databases (the database game table selects one game at a time and has no Library beside it), multi-select of games, moving instead of copying.
+- **Felix's reason (verbatim):** feedback sheet row 12 (29.11.2026, Wunsch, a user's words): "In der Bibliothek will ich gerne per Drag+Drop Partien in Datenbanken schieben können. Im Idealfall auch PGNs von außerhalb ChessRiddle Studio. Auch Drag+Drop für PGNs in Brettfenster wäre cool." Felix, 2026-11-30, after the agy-reviewed plan and its three questions (duplicates, several files on the board, Guide line): "Build everything as you recommend."
+- **Agent decisions inside that frame (not Felix's wording):** `d-20261130-52` to `d-20261130-55` and `d-20261130-60` in `tasks/decisions.md`; plan `tasks/plans/2026-11-30-library-drag-drop.md`.
 - **Date:** 2026-11-30.
