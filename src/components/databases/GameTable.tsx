@@ -273,7 +273,7 @@ function GameTable() {
                 {
                   ...numericColumn,
                   accessor: "id",
-                  title: "#",
+                  title: t("Databases.Game.Number"),
                   sortable: true,
                   render: ({ id }) =>
                     id === lastOpenedGameId ? (

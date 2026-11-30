@@ -6,6 +6,7 @@ import { lastOpenedAtom, pendingPlayerCardAtom, referenceDbAtom } from "@/state/
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
+import type { CollectionDescriptor } from "@/bindings";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 
 installResizeObserverStub();
@@ -221,6 +222,26 @@ const selectedDatabase: SuccessDatabaseInfo = {
   storage_size: "0",
   indexed: false,
 };
+
+test("a linked collection's resync under the open view resets it without landing", async () => {
+  const collection = (generation: string): CollectionDescriptor => ({
+    id: "11111111-1111-4111-8111-111111111111",
+    name: "games.pgn",
+    file: { id: { id: "games-pgn" }, kind: "fileWorkspace" },
+    database: selectedDatabase.file,
+    account: null,
+    status: "ready",
+    generation,
+    omitted: 0,
+    retiredDatabase: null,
+    fetchSinceMs: null,
+  });
+  mocks.database = { ...selectedDatabase, collection: collection("old") };
+  const resynced = { ...selectedDatabase, collection: collection("new") };
+  mocks.getDatabases.mockResolvedValue({ databases: [resynced], unread: [] });
+  await render(true, false);
+  expect(mocks.setDatabase).toHaveBeenCalledWith(resynced, { landing: false });
+});
 
 test("a displayed database table records its opaque database key once per visit", async () => {
   getDefaultStore().set(lastOpenedAtom, {});

@@ -159,7 +159,7 @@ function expectRoundHeaderSortable() {
 test("GameTable renders German column headers without an English fallback", async () => {
   await render(<GameTable />);
   expect(headers()).toEqual([
-    "#",
+    "Nr.",
     "Weiß",
     "Schwarz",
     "Datum",

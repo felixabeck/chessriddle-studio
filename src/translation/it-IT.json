@@ -1293,6 +1293,7 @@
     "Databases.Game.NoGamesFound": "Nessuna partita trovata",
     "Databases.Game.NoLongerExists": "Questa partita non esiste più nel database.",
     "Databases.Game.NoSelection": "Nessuna partita selezionata",
+    "Databases.Game.Number": "N.",
     "Databases.Game.Plies": "Semimosse",
     "Databases.Game.SavedRefreshFailed": "La partita è stata salvata, ma non è stato possibile aggiornare la vista del database.",
     "Databases.Game.Site": "Luogo",

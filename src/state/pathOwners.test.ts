@@ -533,13 +533,18 @@ describe("collectOriginalPathOwners", () => {
 
     test("retains the databases of last opened game keys under the recent-files family", () => {
         setJson(localStorage, "recent-files", []);
-        setJson(localStorage, "last-opened", {
-            version: 1,
-            items: {
-                '["database-game","puzzles",87]': 300,
-                "plain-file-key": 200,
-            },
-        });
+        // Stored the way the app writes it: compressed by the shared storage serializer.
+        localStorage.setItem(
+            "last-opened",
+            serializeStorageValue({
+                version: 1,
+                items: {
+                    '["database-game","puzzles",87]': 300,
+                    "plain-file-key": 200,
+                },
+            }),
+        );
+        expect(localStorage.getItem("last-opened")!.startsWith("{")).toBe(false);
         const owners = collectOriginalPathOwners(localStorage, sessionStorage);
         expect(owners.trustedFamilies).toContain("recentFiles");
         expect(owners.retainedIds).toContainEqual(path("puzzles"));

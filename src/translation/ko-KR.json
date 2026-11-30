@@ -1253,6 +1253,7 @@
     "Databases.Game.NoGamesFound": "경기를 찾을 수 없습니다",
     "Databases.Game.NoLongerExists": "이 대국은 더 이상 데이터베이스에 존재하지 않습니다.",
     "Databases.Game.NoSelection": "선택된 게임 없음",
+    "Databases.Game.Number": "번호",
     "Databases.Game.Plies": "반수",
     "Databases.Game.SavedRefreshFailed": "대국이 저장되었지만 데이터베이스 보기를 새로 고칠 수 없습니다.",
     "Databases.Game.Site": "장소",

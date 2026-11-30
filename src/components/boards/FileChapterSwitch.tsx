@@ -201,19 +201,19 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
     ? databaseHandleKey(currentTab.gameOrigin.database)
     : null;
 
-  const [chapterConfirmation, setChapterConfirmation] = useState<GameSwitchRequest | null>(null);
+  const [switchConfirmation, setSwitchConfirmation] = useState<GameSwitchRequest | null>(null);
 
-  const chapterAbortRef = useRef<AbortController | null>(null);
-  const chapterGenerationRef = useRef(0);
+  const switchAbortRef = useRef<AbortController | null>(null);
+  const switchGenerationRef = useRef(0);
   const currentOwnerRef = useRef({ currentTab, fileKey, store });
   currentOwnerRef.current = { currentTab, fileKey, store };
 
   useEffect(() => {
-    setChapterConfirmation(null);
+    setSwitchConfirmation(null);
     return () => {
-      chapterGenerationRef.current += 1;
-      chapterAbortRef.current?.abort();
-      chapterAbortRef.current = null;
+      switchGenerationRef.current += 1;
+      switchAbortRef.current?.abort();
+      switchAbortRef.current = null;
     };
   }, [tabId, fileKey, databaseKey, store]);
 
@@ -232,9 +232,9 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
     [jotaiStore],
   );
 
-  const isCurrentChapterRequest = useCallback(
+  const isCurrentSwitchRequest = useCallback(
     (request: GameSwitchRequest) =>
-      request.generation === chapterGenerationRef.current &&
+      request.generation === switchGenerationRef.current &&
       !request.controller.signal.aborted &&
       (request.kind === "file"
         ? isCurrentOwner(request.tab.value, request.fileKey, request.store)
@@ -244,12 +244,12 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
 
   const loadChapter = useCallback(
     async (request: ChapterSwitchRequest, discardSnapshot?: ChapterTreeSnapshot) => {
-      if (!isCurrentChapterRequest(request)) return;
+      if (!isCurrentSwitchRequest(request)) return;
       const { tab, store: ownerStore, chapter, landing, controller } = request;
-      chapterAbortRef.current = controller;
+      switchAbortRef.current = controller;
       const initialTree = discardSnapshot ?? ownerStore.getState();
       if (!discardSnapshot && initialTree.dirty) {
-        setChapterConfirmation(request);
+        setSwitchConfirmation(request);
         return;
       }
 
@@ -257,7 +257,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
       try {
         endOpen = beginFileOpen(request.fileKey);
         const loaded = await loadFileGame(tab.gameOrigin.file.handle, chapter, controller.signal);
-        if (!isCurrentChapterRequest(request)) {
+        if (!isCurrentSwitchRequest(request)) {
           return;
         }
         const currentTree = ownerStore.getState();
@@ -266,7 +266,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
           currentTree.root !== initialTree.root ||
           currentTree.headers !== initialTree.headers
         ) {
-          setChapterConfirmation(request);
+          setSwitchConfirmation(request);
           return;
         }
         let treeToInstall = loaded.tree;
@@ -291,7 +291,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
           snapshot: initialTree,
           tree: treeToInstall,
           page: chapter,
-          isCurrent: () => isCurrentChapterRequest(request),
+          isCurrent: () => isCurrentSwitchRequest(request),
         });
         if (result.kind !== "committed") return;
         // The tree was just read from disk, so the gate need not read it a second time.
@@ -301,7 +301,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
           setFileFreshness(tab.value, "verified", { verifiedRevision: loaded.revision });
         }
       } catch (error) {
-        if (!isCurrentChapterRequest(request)) {
+        if (!isCurrentSwitchRequest(request)) {
           return;
         }
         if (errorUnlessCancelled(error) === null) return;
@@ -310,7 +310,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
             const count = await tauri.countPgnGames(tab.gameOrigin.file.handle, {
               signal: controller.signal,
             });
-            if (!isCurrentChapterRequest(request)) {
+            if (!isCurrentSwitchRequest(request)) {
               return;
             }
             if (chapter >= count) {
@@ -322,7 +322,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
               return;
             }
           } catch {
-            if (!isCurrentChapterRequest(request)) {
+            if (!isCurrentSwitchRequest(request)) {
               return;
             }
           }
@@ -330,10 +330,10 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
         notifyUnlessCancelled(t("Common.Error"), error);
       } finally {
         endOpen?.();
-        if (chapterAbortRef.current === controller) chapterAbortRef.current = null;
+        if (switchAbortRef.current === controller) switchAbortRef.current = null;
       }
     },
-    [isCurrentChapterRequest, jotaiStore, t],
+    [isCurrentSwitchRequest, jotaiStore, t],
   );
 
   const switchChapter = useCallback<SwitchFileChapter>(
@@ -344,7 +344,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
         store: currentStore,
       } = currentOwnerRef.current;
       if (!isFileBackedTab(tab) || currentFileKey === null) return Promise.resolve();
-      chapterAbortRef.current?.abort();
+      switchAbortRef.current?.abort();
       const request: ChapterSwitchRequest = {
         kind: "file",
         tab,
@@ -352,10 +352,10 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
         fileKey: currentFileKey,
         chapter,
         landing,
-        generation: ++chapterGenerationRef.current,
+        generation: ++switchGenerationRef.current,
         controller: new AbortController(),
       };
-      setChapterConfirmation(null);
+      setSwitchConfirmation(null);
       return loadChapter(request);
     },
     [loadChapter],
@@ -363,13 +363,13 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
 
   const loadDatabaseStep = useCallback(
     async (request: DatabaseStepRequest, discardSnapshot?: ChapterTreeSnapshot) => {
-      if (!isCurrentChapterRequest(request)) return;
+      if (!isCurrentSwitchRequest(request)) return;
       const { tab, store: ownerStore, direction, controller } = request;
       const origin = tab.gameOrigin;
-      chapterAbortRef.current = controller;
+      switchAbortRef.current = controller;
       const initialTree = discardSnapshot ?? ownerStore.getState();
       if (!discardSnapshot && initialTree.dirty) {
-        setChapterConfirmation(request);
+        setSwitchConfirmation(request);
         return;
       }
 
@@ -385,7 +385,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
           },
           { signal: controller.signal },
         );
-        if (!isCurrentChapterRequest(request)) return;
+        if (!isCurrentSwitchRequest(request)) return;
         if (adjacent === null) {
           notifications.show({
             message:
@@ -409,7 +409,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
           game: adjacent.game,
           signal: controller.signal,
         });
-        if (!isCurrentChapterRequest(request)) return;
+        if (!isCurrentSwitchRequest(request)) return;
         if (seeded.origin.kind !== "database") {
           // A row that indexes a linked file game opens as that file's game, in its own tab.
           await openDatabaseGame({
@@ -430,7 +430,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
           currentTree.root !== initialTree.root ||
           currentTree.headers !== initialTree.headers
         ) {
-          setChapterConfirmation(request);
+          setSwitchConfirmation(request);
           return;
         }
         const list = steppedList(origin.list, adjacent);
@@ -444,7 +444,7 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
             name: seeded.name,
             gameOrigin: { ...seeded.origin, ...(list ? { list } : {}) },
           }),
-          isCurrent: () => isCurrentChapterRequest(request),
+          isCurrent: () => isCurrentSwitchRequest(request),
         });
         if (result.kind !== "committed") return;
         // The tree was just read from the database, so the gate need not read it a second time.
@@ -459,14 +459,14 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
           }),
         );
       } catch (error) {
-        if (!isCurrentChapterRequest(request)) return;
+        if (!isCurrentSwitchRequest(request)) return;
         if (errorUnlessCancelled(error) === null) return;
         notifyUnlessCancelled(t("Common.Error"), error, "database");
       } finally {
-        if (chapterAbortRef.current === controller) chapterAbortRef.current = null;
+        if (switchAbortRef.current === controller) switchAbortRef.current = null;
       }
     },
-    [isCurrentChapterRequest, jotaiStore, t, cache, setTabs, addRecentFile],
+    [isCurrentSwitchRequest, jotaiStore, t, cache, setTabs, addRecentFile],
   );
 
   const stepGame = useCallback<StepGame>(
@@ -483,16 +483,16 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
         return previousPage === gameNumber ? Promise.resolve() : switchChapter(previousPage);
       }
       if (!isDatabaseGameTab(tab)) return Promise.resolve();
-      chapterAbortRef.current?.abort();
+      switchAbortRef.current?.abort();
       const request: DatabaseStepRequest = {
         kind: "database",
         tab,
         store: currentStore,
         direction,
-        generation: ++chapterGenerationRef.current,
+        generation: ++switchGenerationRef.current,
         controller: new AbortController(),
       };
-      setChapterConfirmation(null);
+      setSwitchConfirmation(null);
       return loadDatabaseStep(request);
     },
     [loadDatabaseStep, switchChapter],
@@ -508,13 +508,13 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
     enabled: steppable,
   });
 
-  function continueChapterConfirmation(discard: boolean) {
-    if (!chapterConfirmation || !isCurrentChapterRequest(chapterConfirmation)) return;
-    const snapshot = discard ? chapterConfirmation.store.getState() : undefined;
+  function continueSwitchConfirmation(discard: boolean) {
+    if (!switchConfirmation || !isCurrentSwitchRequest(switchConfirmation)) return;
+    const snapshot = discard ? switchConfirmation.store.getState() : undefined;
     // The generation check also prevents a captured callback from dismissing a newer request.
-    setChapterConfirmation(null);
-    if (chapterConfirmation.kind === "file") void loadChapter(chapterConfirmation, snapshot);
-    else void loadDatabaseStep(chapterConfirmation, snapshot);
+    setSwitchConfirmation(null);
+    if (switchConfirmation.kind === "file") void loadChapter(switchConfirmation, snapshot);
+    else void loadDatabaseStep(switchConfirmation, snapshot);
   }
 
   return (
@@ -522,18 +522,18 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
       <StepGameContext.Provider value={stepGame}>
         <ConfirmChangesModal
           pendingClose={
-            chapterConfirmation
-              ? { tabId: chapterConfirmation.tab.value, store: chapterConfirmation.store }
+            switchConfirmation
+              ? { tabId: switchConfirmation.tab.value, store: switchConfirmation.store }
               : null
           }
-          tab={chapterConfirmation?.tab}
+          tab={switchConfirmation?.tab}
           onCancel={() => {
-            if (!chapterConfirmation || !isCurrentChapterRequest(chapterConfirmation)) return;
-            setChapterConfirmation(null);
-            chapterConfirmation.controller.abort();
+            if (!switchConfirmation || !isCurrentSwitchRequest(switchConfirmation)) return;
+            setSwitchConfirmation(null);
+            switchConfirmation.controller.abort();
           }}
-          onDiscard={() => continueChapterConfirmation(true)}
-          onSaved={() => continueChapterConfirmation(false)}
+          onDiscard={() => continueSwitchConfirmation(true)}
+          onSaved={() => continueSwitchConfirmation(false)}
         />
         {children}
       </StepGameContext.Provider>

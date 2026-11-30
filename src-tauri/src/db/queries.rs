@@ -586,8 +586,9 @@ pub struct AdjacentGame {
     pub game: NormalizedGame,
     /// 0-based position in the snapshot's list order, or `None` when it is no longer known.
     pub position: Option<u32>,
-    /// The neighbour was found in game-number order because the database changed since the
-    /// snapshot (or there was no positioned snapshot); the list order no longer applies.
+    /// The list order no longer applies and stepping continues in ascending game-number order:
+    /// the database changed under a non-id snapshot, a step left its count, or the tab has no
+    /// sorted list. An id-sorted snapshot keeps its own order and reports `false`.
     pub by_game_number: bool,
 }
 
@@ -656,9 +657,12 @@ pub(super) fn get_adjacent_game_blocking(
     cancellation: &CancellationToken,
 ) -> Result<Option<AdjacentGame>, Error> {
     cancellation_check(cancellation)?;
+    // A missing database is a failure, not the end of the list.
     let Some(mut connection) = open_existing_database(authority, repository, &file, cancellation)?
     else {
-        return Ok(None);
+        return Err(
+            Error::from(std::io::Error::from(std::io::ErrorKind::NotFound)).label_root_failure(),
+        );
     };
     let AdjacentGameRequest {
         query,
@@ -702,17 +706,27 @@ pub(super) fn get_adjacent_game_blocking(
             )
         };
     let forward = direction == AdjacentDirection::Next;
+    let id_sorted = query
+        .options
+        .as_ref()
+        .is_some_and(|options| options.sort == GameSort::Id);
+    // Whether a primary-key seek of an id-sorted snapshot runs upwards, in that snapshot's direction.
+    let id_ascending =
+        |options: &QueryOptions<GameSort>| forward == (options.direction == SortDirection::Asc);
     connection.transaction::<_, Error, _>(|db| {
         let Some(position) = position else {
-            return Ok(seek(db, forward)?.map(|game| AdjacentGame {
+            let ascending = match &query.options {
+                Some(options) if id_sorted => id_ascending(options),
+                _ => forward,
+            };
+            return Ok(seek(db, ascending)?.map(|game| AdjacentGame {
                 game,
                 position: None,
-                by_game_number: true,
+                by_game_number: !id_sorted,
             }));
         };
-        if options.sort == GameSort::Id {
-            let ascending = forward == (options.direction == SortDirection::Asc);
-            return Ok(seek(db, ascending)?.map(|game| AdjacentGame {
+        if id_sorted {
+            return Ok(seek(db, id_ascending(&options))?.map(|game| AdjacentGame {
                 game,
                 position: stepped_position(position, count, direction),
                 by_game_number: false,
@@ -732,10 +746,14 @@ pub(super) fn get_adjacent_game_blocking(
                     .checked_sub(1)
                     .and_then(|index| rows.into_iter().nth(index)),
             };
-            return Ok(neighbour.map(|game| AdjacentGame {
-                game,
-                position: stepped_position(position, count, direction),
-                by_game_number: false,
+            return Ok(neighbour.map(|game| {
+                // Past the snapshot's end its list order is no longer known: continue by number.
+                let position = stepped_position(position, count, direction);
+                AdjacentGame {
+                    game,
+                    by_game_number: position.is_none(),
+                    position,
+                }
             }));
         }
         // The list changed under the snapshot: continue in game-number order.

@@ -12,6 +12,7 @@ import {
   activeTabAtom,
   currentTabAtom,
   hidePreviewMovesAtom,
+  tabFamily,
   invisibleFamily,
   lastOpenedAtom,
   recentFilesAtom,
@@ -30,6 +31,8 @@ import { defaultTree } from "@/utils/treeReducer";
 import { GameSwitchProvider } from "./FileChapterSwitch";
 
 const mocks = vi.hoisted(() => ({
+  collectionForDatabase: vi.fn(async () => null),
+  writeDbGame: vi.fn(async () => "c".repeat(64)),
   getAdjacentGame: vi.fn(),
   getDbGame: vi.fn(),
   resolveLinkedGame: vi.fn(),
@@ -80,6 +83,8 @@ vi.mock("@/platform/tauri", async () => {
       inferGameOrientation: vi.fn(async () => null),
       lexPgn: mocks.lexPgn,
       readGame: mocks.readGame,
+      collectionForDatabase: mocks.collectionForDatabase,
+      writeDbGame: mocks.writeDbGame,
     },
   };
 });
@@ -372,6 +377,38 @@ describe("GameSwitchProvider database steps", () => {
     expect(mocks.getAdjacentGame).not.toHaveBeenCalled();
     expect(jotaiStore.get(currentTabAtom)).toEqual(tab);
     expect(treeStore.getState().dirty).toBe(true);
+  });
+
+  test("a dirty tree saved in the confirmation is written, then the step goes ahead", async () => {
+    setup(databaseTab(byDateList));
+    mocks.getAdjacentGame.mockResolvedValueOnce(adjacent(11, 2));
+    await act(async () => root.render(render()));
+    await act(async () => treeStore.getState().setComment("worth keeping"));
+
+    press("PageDown");
+    await settle();
+    await act(async () => modalButton("Tab.SaveAndClose").click());
+    await settle();
+
+    expect(mocks.writeDbGame).toHaveBeenCalledOnce();
+    expect(mocks.writeDbGame.mock.calls[0].slice(0, 2)).toEqual([database, 10]);
+    expect(mocks.getAdjacentGame).toHaveBeenCalledOnce();
+    expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ gameId: 11 });
+    expect(treeStore.getState().dirty).toBe(false);
+  });
+
+  test("a step with hidden moves moves a Database panel to Info", async () => {
+    setup(databaseTab(byDateList));
+    jotaiStore.set(hidePreviewMovesAtom, true);
+    jotaiStore.set(tabFamily(tabId), "database");
+    mocks.getAdjacentGame.mockResolvedValueOnce(adjacent(11, 2));
+    await act(async () => root.render(render()));
+
+    press("PageDown");
+    await settle();
+
+    expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ gameId: 11 });
+    expect(jotaiStore.get(tabFamily(tabId))).toBe("info");
   });
 
   test("a neighbour that indexes a linked file game opens in a new tab", async () => {

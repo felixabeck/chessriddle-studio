@@ -82,7 +82,11 @@ export function useGamesLanding(file: DatabaseHandle, store: ViewStore) {
                     if (request.signal.aborted) return;
                     stop();
                     const failure = errorUnlessCancelled(error);
-                    if (failure) warnSafely(`Game list landing failed: ${failure.category}`);
+                    if (failure) {
+                        warnSafely(
+                            `Game list landing failed for database ${fileKey}, game ${gameId}: ${failure.category}: ${failure.message}`,
+                        );
+                    }
                 });
         };
         run();

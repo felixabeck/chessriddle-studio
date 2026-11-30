@@ -1293,6 +1293,7 @@
     "Databases.Game.NoGamesFound": "Não foram encontradas partidas",
     "Databases.Game.NoLongerExists": "Esta partida já não existe na base de dados.",
     "Databases.Game.NoSelection": "Não foi selecionada nenhuma partida",
+    "Databases.Game.Number": "N.º",
     "Databases.Game.Plies": "Meias-jogadas",
     "Databases.Game.SavedRefreshFailed": "A partida foi guardada, mas não foi possível atualizar a vista da base de dados.",
     "Databases.Game.Site": "Local",

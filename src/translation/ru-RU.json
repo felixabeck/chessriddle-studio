@@ -1313,6 +1313,7 @@
     "Databases.Game.NoGamesFound": "Партии не найдены",
     "Databases.Game.NoLongerExists": "Этой партии больше нет в базе данных.",
     "Databases.Game.NoSelection": "Партия не выбрана",
+    "Databases.Game.Number": "№",
     "Databases.Game.Plies": "Полуходы",
     "Databases.Game.SavedRefreshFailed": "Партия сохранена, но не удалось обновить представление базы данных.",
     "Databases.Game.Site": "Место",

@@ -52,7 +52,10 @@ export interface DatabaseViewStore {
         activeTab: "games" | "leaderboard";
     };
 
-    /** `landing: false` keeps the game list where it is (a linked collection's resync). */
+    /**
+     * Resets the views to their defaults for `database`. An explicit open also requests landing on
+     * the last opened game's page; `landing: false` (a linked collection's resync) does not.
+     */
     setDatabase: (database: SuccessDatabaseInfo, options?: { landing?: boolean }) => boolean;
     clearDatabase: () => boolean;
     setActiveTab: (mode: DatabaseViewStore["activeTab"]) => boolean;
@@ -87,11 +90,10 @@ const defaultGamesQueryOptions: QueryOptions<GameSort> = {
  * explicit open (`setDatabase`) issues one; it is never persisted, so a remount, route return or
  * reload of the database view does not land again. Consumed by `useGamesLanding`.
  */
-export type GamesLandingIntent = { database: string; generation: number };
+export type GamesLandingIntent = { database: string };
 export const gamesLandingStore = createStore<{ intent: GamesLandingIntent | null }>(() => ({
     intent: null,
 }));
-let landingGeneration = 0;
 
 export const defaultPlayersQueryOptions: QueryOptions<PlayerSort> = {
     page: 1,
@@ -362,12 +364,9 @@ const databaseViewStore = createStore<DatabaseViewStore>()<[["zustand/persist", 
                     }),
                 );
                 if (admitted && options?.landing !== false) {
-                    landingGeneration += 1;
+                    // A fresh object per open, so a repeated open of the same database lands again.
                     gamesLandingStore.setState({
-                        intent: {
-                            database: capabilityKey(database.file),
-                            generation: landingGeneration,
-                        },
+                        intent: { database: capabilityKey(database.file) },
                     });
                 }
                 return admitted;

@@ -169,14 +169,12 @@ const games: NormalizedGame[] = [
     fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq d3 0 7",
   },
 ];
-// The list snapshot an opened game tab carries: the default query without page, the row's
-// position in the whole result and the result count.
+// The list snapshot an opened game tab carries: the default query without page (a full Elo band
+// is no filter, as in the list request), the row's position in the whole result and the count.
 function openedFromList(position: number) {
   return {
     query: {
       options: { skipCount: false, sort: "id", direction: "asc" },
-      range1: [0, ELO_FILTER_MAX],
-      range2: [0, ELO_FILTER_MAX],
       sides: "WhiteBlack",
     },
     position,
@@ -406,21 +404,24 @@ test("an explicit open lands on the page of the last opened game", async () => {
 });
 
 test.each([
-  ["a deleted game", async () => null],
-  [
-    "a failed lookup",
-    async () => {
+  { name: "a deleted game", answer: async () => null, logged: [] as RegExp[] },
+  {
+    name: "a failed lookup",
+    answer: async () => {
       throw new Error("busy");
     },
-  ],
-])("%s keeps the list on page 1", async (_name, answer) => {
+    logged: [/database captured-database, game 87: .*busy/],
+  },
+])("$name keeps the list on page 1", async ({ answer, logged }) => {
   jotai.set(lastOpenedAtom, { [databaseGameOpenedKey(file, 87)]: 100 });
   mocks.getGamePosition.mockImplementation(answer);
   await render();
   await vi.waitFor(() => expect(mocks.getGamePosition).toHaveBeenCalledOnce());
   await act(async () => {});
   expect(activeDatabaseViewStore.getState().games.query.options?.page).toBe(1);
-  expect(mocks.nativeWarn.mock.calls.length).toBe(_name === "a failed lookup" ? 1 : 0);
+  expect(mocks.nativeWarn.mock.calls.map((call: unknown[]) => call[0])).toEqual(
+    logged.map((pattern) => expect.stringMatching(pattern)),
+  );
 });
 
 test("a sort while the position is in flight cancels the landing", async () => {

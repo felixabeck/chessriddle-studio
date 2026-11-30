@@ -92,6 +92,31 @@ export function replaceLastOpenedDatabase(
     );
 }
 
+/** A deleted database keeps neither its own last-opened time nor any of its game keys. */
+export function withoutLastOpenedDatabase(record: LastOpened, database: string): LastOpened {
+    const kept = Object.entries(record).filter(
+        ([key]) => key !== database && parseDatabaseGameOpenedKey(key)?.database !== database,
+    );
+    return kept.length === Object.keys(record).length ? record : Object.fromEntries(kept);
+}
+
+/**
+ * Game keys kept per database. Stepping through a long puzzle collection writes one key per game;
+ * without this bound one database would push every other database's last game and every file's
+ * open time out of the shared record.
+ */
+export const MAX_GAME_KEYS_PER_DATABASE = 20;
+
+/** Keeps only the most recently opened `MAX_GAME_KEYS_PER_DATABASE` game keys of `database`. */
+export function boundDatabaseGameKeys(record: LastOpened, database: string): LastOpened {
+    const games = Object.entries(record)
+        .filter(([key]) => parseDatabaseGameOpenedKey(key)?.database === database)
+        .sort(([, left], [, right]) => right - left);
+    if (games.length <= MAX_GAME_KEYS_PER_DATABASE) return record;
+    const dropped = new Set(games.slice(MAX_GAME_KEYS_PER_DATABASE).map(([key]) => key));
+    return Object.fromEntries(Object.entries(record).filter(([key]) => !dropped.has(key)));
+}
+
 /** One compressed, validated storage contract for both hydration and writes. */
 export function createLastOpenedStorage(storage: SyncStringStorage): SyncStorage<LastOpened> {
     return {

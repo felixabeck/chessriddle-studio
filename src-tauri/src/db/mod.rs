@@ -3411,10 +3411,10 @@ mod tests {
             adjacent(by_date(), 3, Some(0), Some(5), Previous),
             Some(("B".into(), None, true))
         );
-        // Without a snapshot position, game-number order.
+        // An id-sorted snapshot without a position keeps its game-number direction.
         assert_eq!(
             adjacent(by_id(), 2, None, None, Next),
-            Some(("C".into(), None, true))
+            Some(("C".into(), None, false))
         );
         assert_eq!(adjacent(by_id(), 1, None, None, Previous), None);
         // Filters hold in both the window and the seek.
@@ -3426,7 +3426,7 @@ mod tests {
         );
         assert_eq!(
             adjacent(wins.clone(), 3, None, None, Next),
-            Some(("E".into(), None, true))
+            Some(("E".into(), None, false))
         );
         let mut wins_by_date = by_date();
         wins_by_date.outcome = Some("1-0".into());
@@ -3486,7 +3486,7 @@ mod tests {
                 4,
                 AdjacentDirection::Next
             ),
-            Some(("F".into(), None, false))
+            Some(("F".into(), None, true))
         );
         assert_eq!(
             adjacent(
@@ -3506,6 +3506,73 @@ mod tests {
             ),
             Some(("F".into(), None, false))
         );
+        let unpositioned = |query: GameListQuery, game_id: i32, direction| {
+            adjacent_white(
+                get_adjacent_game_blocking(
+                    &state.pgn_path_authority,
+                    &state.database_repository,
+                    handle.clone(),
+                    AdjacentGameRequest {
+                        query,
+                        game_id,
+                        position: None,
+                        count: None,
+                        direction,
+                    },
+                    &token,
+                )
+                .unwrap(),
+            )
+        };
+        // An unpositioned game-number list keeps its own direction.
+        assert_eq!(
+            unpositioned(
+                list_query(GameSort::Id, SortDirection::Desc),
+                6,
+                AdjacentDirection::Next
+            ),
+            Some(("E".into(), None, false))
+        );
+        assert_eq!(
+            unpositioned(
+                list_query(GameSort::Id, SortDirection::Desc),
+                6,
+                AdjacentDirection::Previous
+            ),
+            None
+        );
+        // Without any sort it steps in ascending game-number order, despite the default direction.
+        assert_eq!(
+            unpositioned(GameListQuery::default(), 2, AdjacentDirection::Next),
+            Some(("C".into(), None, true))
+        );
+        assert_eq!(
+            unpositioned(GameListQuery::default(), 2, AdjacentDirection::Previous),
+            Some(("A".into(), None, true))
+        );
+    }
+
+    #[test]
+    fn adjacent_game_reports_a_missing_database_as_an_error() {
+        let (_dir, app, handle, database) = blocking_database_case();
+        let state = app.state::<AppState>();
+        std::fs::remove_file(&database).unwrap();
+        let result = get_adjacent_game_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            handle,
+            AdjacentGameRequest {
+                query: GameListQuery::default(),
+                game_id: 1,
+                position: None,
+                count: None,
+                direction: AdjacentDirection::Next,
+            },
+            &CancellationToken::new(),
+        );
+        let error = result.err().expect("a missing database is an error");
+        assert!(error.unlabelled().is_missing_entry());
+        assert!(error.root_failure().is_some());
     }
 
     #[test]

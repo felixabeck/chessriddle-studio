@@ -1313,6 +1313,7 @@
     "Databases.Game.NoGamesFound": "Партій не знайдено",
     "Databases.Game.NoLongerExists": "Цієї партії більше немає в базі даних.",
     "Databases.Game.NoSelection": "Гру не вибрано",
+    "Databases.Game.Number": "№",
     "Databases.Game.Plies": "Півходи",
     "Databases.Game.SavedRefreshFailed": "Партію збережено, але не вдалося оновити подання бази даних.",
     "Databases.Game.Site": "Місце",

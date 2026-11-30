@@ -259,3 +259,14 @@ test("a replaced database handle carries the game list's last opened game", () =
     expect(lastOpenedDatabaseGame(store.get(lastOpenedAtom), "new")).toBe(87);
     expect(lastOpenedDatabaseGame(store.get(lastOpenedAtom), "old")).toBeUndefined();
 });
+
+test("a deleted database forgets its last-opened game keys", () => {
+    const store = createStore();
+    store.set(lastOpenedAtom, {
+        [databaseGameOpenedKey(handle("gone"), 87)]: 100,
+        [databaseGameOpenedKey(handle("kept"), 3)]: 200,
+    });
+    store.set(forgetExplorerDatabaseAtom, handle("gone"));
+    expect(lastOpenedDatabaseGame(store.get(lastOpenedAtom), "gone")).toBeUndefined();
+    expect(lastOpenedDatabaseGame(store.get(lastOpenedAtom), "kept")).toBe(3);
+});

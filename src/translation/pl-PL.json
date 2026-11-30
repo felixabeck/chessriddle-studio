@@ -1313,6 +1313,7 @@
     "Databases.Game.NoGamesFound": "Nie znaleziono partii",
     "Databases.Game.NoLongerExists": "Ta partia już nie istnieje w bazie danych.",
     "Databases.Game.NoSelection": "Nie wybrano partii",
+    "Databases.Game.Number": "Nr",
     "Databases.Game.Plies": "Półruchy",
     "Databases.Game.SavedRefreshFailed": "Partia została zapisana, ale nie udało się odświeżyć widoku bazy danych.",
     "Databases.Game.Site": "Miejsce",

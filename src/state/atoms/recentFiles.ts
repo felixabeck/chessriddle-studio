@@ -7,6 +7,7 @@ import { recentFileSchema, type RecentFile, type RecentEntryInput } from "../rec
 import {
     boundLastOpened,
     createLastOpenedStorage,
+    boundDatabaseGameKeys,
     databaseGameOpenedKey,
     type LastOpened,
 } from "../lastOpened";
@@ -117,4 +118,9 @@ export const addRecentFileAtom = atom(null, (get, set, file: RecentEntryInput) =
             ? [capabilityKey(file.database), databaseGameOpenedKey(file.database, file.gameId)]
             : [fileWorkspaceKey(file.handle)],
     );
+    if ("kind" in file) {
+        const record = get(lastOpenedAtom);
+        const bounded = boundDatabaseGameKeys(record, capabilityKey(file.database));
+        if (bounded !== record) set(lastOpenedAtom, bounded);
+    }
 });

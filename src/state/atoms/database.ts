@@ -18,7 +18,7 @@ import {
     withExplorerFilters,
     withoutExplorerFilters,
 } from "../explorerFilters";
-import { replaceLastOpenedDatabase } from "../lastOpened";
+import { replaceLastOpenedDatabase, withoutLastOpenedDatabase } from "../lastOpened";
 import { type OpponentLink, opponentLinksSchema } from "../opponentLinks";
 import {
     fileWorkspaceHandleSchema,
@@ -212,7 +212,7 @@ export const replaceExplorerDatabaseAtom = atom(
     },
 );
 
-/** A deleted database keeps no stored explorer choice. */
+/** A deleted database keeps no stored explorer choice, last-opened time or game keys. */
 export const forgetExplorerDatabaseAtom = atom(null, (get, set, database: DatabaseHandle) => {
     const key = capabilityKey(database);
     const entries = get(explorerDatabaseFiltersAtom);
@@ -223,6 +223,10 @@ export const forgetExplorerDatabaseAtom = atom(null, (get, set, database: Databa
     if (isDatabaseComparisonSource(comparison) && capabilityKey(comparison) === key) {
         set(comparisonDbAtom, null);
     }
+    // Its last-opened keys would otherwise keep the deleted database's path alive at startup.
+    const lastOpened = get(lastOpenedAtom);
+    const remaining = withoutLastOpenedDatabase(lastOpened, key);
+    if (remaining !== lastOpened) set(lastOpenedAtom, remaining);
 });
 
 export const selectedPuzzleDbAtom = initializeBeforeUse(

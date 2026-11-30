@@ -1273,6 +1273,7 @@
     "Databases.Game.NoGamesFound": "Keine Partien gefunden",
     "Databases.Game.NoLongerExists": "Diese Partie existiert nicht mehr in der Datenbank.",
     "Databases.Game.NoSelection": "Keine Auswahl",
+    "Databases.Game.Number": "Nr.",
     "Databases.Game.Plies": "Halbzüge",
     "Databases.Game.SavedRefreshFailed": "Die Partie wurde gespeichert, aber die Datenbankansicht konnte nicht aktualisiert werden.",
     "Databases.Game.Site": "Ort",

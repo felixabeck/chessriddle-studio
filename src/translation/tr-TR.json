@@ -1273,6 +1273,7 @@
     "Databases.Game.NoGamesFound": "Oyun bulunamadı",
     "Databases.Game.NoLongerExists": "Bu oyun artık veritabanında mevcut değil.",
     "Databases.Game.NoSelection": "Oyun seçilmedi",
+    "Databases.Game.Number": "No.",
     "Databases.Game.Plies": "Yarım hamle",
     "Databases.Game.SavedRefreshFailed": "Oyun kaydedildi ancak veritabanı görünümü yenilenemedi.",
     "Databases.Game.Site": "Yer",

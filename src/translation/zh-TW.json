@@ -1253,6 +1253,7 @@
     "Databases.Game.NoGamesFound": "找不到對局",
     "Databases.Game.NoLongerExists": "此對局已不在資料庫中。",
     "Databases.Game.NoSelection": "未选择对局",
+    "Databases.Game.Number": "編號",
     "Databases.Game.Plies": "半步",
     "Databases.Game.SavedRefreshFailed": "對局已儲存，但無法重新整理資料庫檢視。",
     "Databases.Game.Site": "地點",

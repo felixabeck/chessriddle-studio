@@ -1,7 +1,7 @@
 import { createStore } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { afterEach, expect, test, vi } from "vitest";
-import { lastOpenedAtom, recordLastOpenedAtom } from "./atoms";
+import { addRecentFileAtom, lastOpenedAtom, recordLastOpenedAtom } from "./atoms";
 import {
     createLastOpenedStorage,
     databaseGameOpenedKey,
@@ -9,6 +9,8 @@ import {
     MAX_LAST_OPENED,
     parseDatabaseGameOpenedKey,
     replaceLastOpenedDatabase,
+    MAX_GAME_KEYS_PER_DATABASE,
+    withoutLastOpenedDatabase,
     type LastOpened,
 } from "./lastOpened";
 import { deserializeStorageValue, serializeStorageValue } from "./store/debouncedStorage";
@@ -171,4 +173,41 @@ test("a replaced database handle carries its game keys and keeps other keys", ()
         [databaseGameOpenedKey(other, 5)]: 400,
     });
     expect(replaceLastOpenedDatabase(record, "absent", "new")).toBe(record);
+});
+
+test("a deleted database loses its last-opened time and every game key, and nothing else", () => {
+    const record: LastOpened = {
+        puzzles: 900,
+        [databaseGameOpenedKey(puzzles, 87)]: 300,
+        [databaseGameOpenedKey(other, 5)]: 400,
+        other: 100,
+    };
+    expect(withoutLastOpenedDatabase(record, "puzzles")).toEqual({
+        [databaseGameOpenedKey(other, 5)]: 400,
+        other: 100,
+    });
+    expect(withoutLastOpenedDatabase(record, "absent")).toBe(record);
+});
+
+test("stepping through a long collection keeps a bounded number of its game keys", () => {
+    const store = createStore();
+    store.set(lastOpenedAtom, { [databaseGameOpenedKey(other, 5)]: 1, "file-key": 2 });
+    const now = vi.spyOn(Date, "now");
+    for (let game = 1; game <= MAX_GAME_KEYS_PER_DATABASE + 5; game += 1) {
+        now.mockReturnValue(1000 + game);
+        store.set(addRecentFileAtom, {
+            kind: "database",
+            name: `Game ${game}`,
+            database: puzzles,
+            gameId: game,
+        });
+    }
+    const record = store.get(lastOpenedAtom);
+    const puzzleGames = Object.keys(record).filter((key) =>
+        key.startsWith('["database-game","puzzles",'),
+    );
+    expect(puzzleGames).toHaveLength(MAX_GAME_KEYS_PER_DATABASE);
+    expect(lastOpenedDatabaseGame(record, "puzzles")).toBe(MAX_GAME_KEYS_PER_DATABASE + 5);
+    expect(record).toHaveProperty(databaseGameOpenedKey(other, 5));
+    expect(record).toHaveProperty("file-key");
 });

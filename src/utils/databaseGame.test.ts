@@ -25,6 +25,7 @@ import {
     normalizeGameSignature,
     openDatabaseGame,
 } from "./databaseGame";
+import { ELO_FILTER_MAX } from "./db";
 import { createTab, runTabCreation, serializeStoreTree } from "./tabs";
 import type { TreeState } from "./treeReducer";
 
@@ -750,6 +751,27 @@ test.each([
             sides: "WhiteBlack",
         },
         ...expected,
+    });
+});
+
+test("databaseGameListSnapshot drops a full Elo band the list request drops too", () => {
+    expect(
+        databaseGameListSnapshot({
+            query: {
+                options: { skipCount: false, page: 1, pageSize: 25, sort: "id", direction: "asc" },
+                range1: [0, ELO_FILTER_MAX],
+                range2: [1800, 2200],
+                sides: "WhiteBlack",
+            },
+            listMode: "paged",
+            records: [{ id: 1 }],
+            count: 3,
+            gameId: 1,
+        })?.query,
+    ).toEqual({
+        options: { skipCount: false, sort: "id", direction: "asc" },
+        range2: [1800, 2200],
+        sides: "WhiteBlack",
     });
 });
 
