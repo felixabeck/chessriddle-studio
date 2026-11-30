@@ -93,7 +93,8 @@ vi.mock("@mantine/core", () => ({
   Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
 }));
 
-import PlayerCard, { databaseIsWritable } from "./PlayerCard";
+import { databaseIsWritable } from "@/utils/db";
+import PlayerCard from "./PlayerCard";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

@@ -61,14 +61,6 @@ function DatabasePlayerCard({
 }
 
 /**
- * Whether official ratings may be written into this database: only a loaded one that is not a
- * linked collection's search index (which is never written). Unknown counts as not writable.
- */
-export function databaseIsWritable(database: { collection?: unknown } | null | undefined): boolean {
-  return database != null && database.collection == null;
-}
-
-/**
  * `writableTitle` is the database's title only for a loaded database that is not a linked collection's search index,
  * which is never written; while that is unknown the card offers no rating fill.
  */

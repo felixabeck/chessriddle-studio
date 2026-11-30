@@ -7,13 +7,18 @@ import { useStore } from "zustand";
 import type { Player, PlayerSort } from "@/bindings";
 import DraftNumberInput from "@/components/common/DraftNumberInput";
 import { IconAction } from "@/components/common/IconAction";
-import { ELO_FILTER_MAX, NAME_SEARCH_DEBOUNCE_MS, query_players } from "@/utils/db";
+import {
+  ELO_FILTER_MAX,
+  NAME_SEARCH_DEBOUNCE_MS,
+  query_players,
+  databaseIsWritable,
+} from "@/utils/db";
 import { DatabaseListFooter } from "./DatabaseListFooter";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import { numericColumn } from "./databaseColumns";
 import GridLayout from "./GridLayout";
 import layoutClasses from "./GridLayout.module.css";
-import PlayerCard, { databaseIsWritable } from "./PlayerCard";
+import PlayerCard from "./PlayerCard";
 import { useDatabaseListQuery } from "./useDatabaseListQuery";
 import { useDatabaseListTable } from "./useDatabaseListTable";
 

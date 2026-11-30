@@ -623,3 +623,11 @@ export async function searchPosition(options: LocalOptions, tab: string, signal?
         { signal },
     );
 }
+
+/**
+ * Whether official ratings may be written into this database: only a loaded one that is not a
+ * linked collection's search index (which is never written). Unknown counts as not writable.
+ */
+export function databaseIsWritable(database: { collection?: unknown } | null | undefined): boolean {
+    return database != null && database.collection == null;
+}
