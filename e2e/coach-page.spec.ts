@@ -2759,15 +2759,21 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
     expect(firstTurnInput?.pageText).toContain("Last 30 games (30 reviewed games):");
     expect(firstTurnInput?.pageText).toContain("Overall accuracy:");
 
-    await emitTauriEvent("personal-turn-event", {
-        turn: turnId!,
-        update: { type: "activity", source: "lookingUp", text: "endgames" },
+    await emitTauriEvent({
+        event: "personal-turn-event",
+        payload: {
+            turn: turnId!,
+            update: { type: "activity", source: "lookingUp", text: "endgames" },
+        },
     });
-    await emitTauriEvent("personal-turn-event", {
-        turn: turnId!,
-        update: {
-            type: "text",
-            delta: "Focus on your rook endgames this week and keep daily tactics steady.",
+    await emitTauriEvent({
+        event: "personal-turn-event",
+        payload: {
+            turn: turnId!,
+            update: {
+                type: "text",
+                delta: "Focus on your rook endgames this week and keep daily tactics steady.",
+            },
         },
     });
 
@@ -2986,15 +2992,21 @@ test("Personal Coach scripted turn shows change line with Undo and Open in the d
         })
         .toBeTruthy();
 
-    await emitTauriEvent("personal-turn-event", {
-        turn: turnId!,
-        update: { type: "activity", source: "noting", text: "Goal: 1900 rapid" },
+    await emitTauriEvent({
+        event: "personal-turn-event",
+        payload: {
+            turn: turnId!,
+            update: { type: "activity", source: "noting", text: "Goal: 1900 rapid" },
+        },
     });
-    await emitTauriEvent("personal-turn-event", {
-        turn: turnId!,
-        update: {
-            type: "text",
-            delta: "I noted your 1900 rapid goal so we can tailor your endgame and tactics plan around it.",
+    await emitTauriEvent({
+        event: "personal-turn-event",
+        payload: {
+            turn: turnId!,
+            update: {
+                type: "text",
+                delta: "I noted your 1900 rapid goal so we can tailor your endgame and tactics plan around it.",
+            },
         },
     });
 
