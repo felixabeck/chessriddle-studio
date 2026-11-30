@@ -593,7 +593,7 @@
     "Coach.Error.PhotoUnreadable": "Diese Datei konnte nicht gelesen werden. Verwende ein JPEG-, PNG- oder WebP-Foto oder eine PDF unter 32 MB.",
     "Coach.Error.PositionUnreadable": "Das Modell konnte aus dem Bild keine gültige Stellung lesen.",
     "Coach.Error.ProviderFailure": "Der Dienst hat eine unerwartete Antwort gegeben.",
-    "Coach.Error.ProviderTimeout": "Der Dienst hat nicht rechtzeitig geantwortet. Versuche es gleich noch einmal oder wähle einen geringeren Aufwand, dann beginnt die Antwort früher.",
+    "Coach.Error.ProviderTimeout": "Der Dienst hat nicht rechtzeitig geantwortet. Wähle ein schnelleres Modell und versuche es noch einmal. Manche Dienste warten nur etwa 30 Sekunden, und langsame Modelle brauchen oft länger, auch bei geringem Aufwand.",
     "Coach.Error.RateLimited": "Der Dienst begrenzt die Anfragen. Versuche es später erneut.",
     "Coach.Error.ScoresheetUnreadable": "Aus diesen Fotos konnten keine legalen Züge gelesen werden. Versuche es mit einem klareren Foto eines Partieformulars.",
     "Coach.Error.SignInAgain": "Die Anmeldung für diese Verbindung besteht nicht mehr. Melde dich in den Coach-Einstellungen erneut an.",

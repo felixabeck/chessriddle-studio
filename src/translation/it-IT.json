@@ -599,7 +599,7 @@
     "Coach.Error.PhotoUnreadable": "Impossibile leggere questo file. Usa una foto JPEG, PNG o WebP o un PDF sotto i 32 MB.",
     "Coach.Error.PositionUnreadable": "Il modello non è riuscito a leggere una posizione legale dall’immagine.",
     "Coach.Error.ProviderFailure": "Il servizio ha dato una risposta inattesa.",
-    "Coach.Error.ProviderTimeout": "Il servizio non ha risposto in tempo. Riprova tra poco o scegli un livello di impegno più basso, così la risposta inizia prima.",
+    "Coach.Error.ProviderTimeout": "Il servizio non ha risposto in tempo. Scegli un modello più veloce e riprova. Alcuni servizi aspettano solo circa 30 secondi e i modelli lenti spesso impiegano di più, anche con un livello di impegno basso.",
     "Coach.Error.RateLimited": "Il servizio sta limitando le richieste. Riprova più tardi.",
     "Coach.Error.ScoresheetUnreadable": "Non è stato possibile leggere alcuna mossa legale da queste foto. Prova con una foto più nitida del formulario.",
     "Coach.Error.SignInAgain": "La sessione di questa connessione è terminata. Accedi di nuovo nelle impostazioni del Coach.",

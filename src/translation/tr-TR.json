@@ -593,7 +593,7 @@
     "Coach.Error.PhotoUnreadable": "Bu dosya okunamadı. 32 MB altında bir JPEG, PNG veya WebP fotoğrafı ya da PDF kullanın.",
     "Coach.Error.PositionUnreadable": "Model resimden geçerli bir konum okuyamadı.",
     "Coach.Error.ProviderFailure": "Hizmet beklenmeyen bir yanıt verdi.",
-    "Coach.Error.ProviderTimeout": "Hizmet zamanında yanıt vermedi. Biraz sonra yeniden deneyin ya da yanıtın daha erken başlaması için daha düşük bir çaba düzeyi seçin.",
+    "Coach.Error.ProviderTimeout": "Hizmet zamanında yanıt vermedi. Daha hızlı bir model seçip yeniden deneyin. Bazı hizmetler yalnızca 30 saniye kadar bekler ve yavaş modeller düşük çaba düzeyinde bile çoğu zaman daha uzun sürer.",
     "Coach.Error.RateLimited": "Hizmet istekleri sınırlıyor. Daha sonra yeniden deneyin.",
     "Coach.Error.ScoresheetUnreadable": "Bu fotoğraflardan geçerli bir hamle okunamadı. Notasyon kağıdının daha net bir fotoğrafını deneyin.",
     "Coach.Error.SignInAgain": "Bu bağlantının oturumu sona erdi. Coach ayarlarında yeniden oturum açın.",
