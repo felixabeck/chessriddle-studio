@@ -197,10 +197,8 @@ function useOwnResults(file: DatabaseHandle): OwnResults {
   const fallback = t("Databases.LoadError.Title");
   return useMemo<OwnResults>(() => {
     if (lookupFailure !== undefined) {
-      return {
-        kind: "failed",
-        message: inlineFailureMessage(lookupFailure, "database", fallback) ?? fallback,
-      };
+      const message = inlineFailureMessage(lookupFailure, "database", fallback) ?? fallback;
+      return { kind: "failed", message };
     }
     // Until the lookup names this database, the table stays as it is: no columns flash in and out.
     if (rows.kind === "idle") return { kind: "none" };
