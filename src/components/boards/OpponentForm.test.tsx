@@ -13,8 +13,11 @@ vi.mock("lucide-react", async (importOriginal) => ({
   User: () => null,
 }));
 vi.mock("@/components/common/GoModeInput", () => ({
-  default: ({ goMode }: { goMode: unknown }) => (
-    <div data-testid="go-mode">{JSON.stringify(goMode)}</div>
+  default: ({ goMode, help }: { goMode: unknown; help?: React.ReactNode }) => (
+    <>
+      <div data-testid="go-mode">{JSON.stringify(goMode)}</div>
+      <p data-testid="go-help">{help}</p>
+    </>
   ),
 }));
 vi.mock("@/components/common/TimeInput", () => ({ default: () => null }));
@@ -100,6 +103,18 @@ test("an unlimited engine opponent shows Infinite go as a depth limit", () => {
     go: { t: "Infinite" },
   });
   expect(host.querySelector("[data-testid='go-mode']")?.textContent).toBe('{"t":"Depth","c":24}');
+});
+
+test("the engine opponent explains its limit per move it plays", () => {
+  renderOpponent({ type: "engine", engine: null, go: { t: "Nodes", c: 5000 } });
+  expect(host.querySelector("[data-testid='go-help']")?.textContent).toBe(
+    "GoMode.Help.Opponent.Nodes",
+  );
+  // An unlimited stored limit plays as depth 24, so the help line follows the depth shown.
+  renderOpponent({ type: "engine", engine: null, go: { t: "Infinite" } });
+  expect(host.querySelector("[data-testid='go-help']")?.textContent).toBe(
+    "GoMode.Help.Opponent.Depth",
+  );
 });
 
 test("human to engine creates the exact engine branch", () => {

@@ -11,6 +11,7 @@ import { PersonIcon, EngineIcon } from "@/components/common/iconCatalog";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import GoModeInput from "@/components/common/GoModeInput";
+import { searchLimitHelp } from "@/components/common/searchLimitHelp";
 import TimeInput from "@/components/common/TimeInput";
 import EngineSettingsForm from "@/components/panels/analysis/EngineSettingsForm";
 import {
@@ -202,6 +203,9 @@ export function OpponentForm({
             <GoModeInput
               gameMode
               goMode={effectiveGameGo(opponent.go)}
+              help={searchLimitHelp(t, "opponent", effectiveGameGo(opponent.go), {
+                gameMode: true,
+              })}
               setGoMode={(go) =>
                 setOpponent((prev) => {
                   if (prev.type === "human") {

@@ -1,9 +1,11 @@
-import { Group, Select } from "@mantine/core";
+import { Group, Input, Select, Stack } from "@mantine/core";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { match } from "ts-pattern";
 import type { GoMode } from "@/bindings";
 import { MAX_GO_NODES, MAX_GO_TIME_OR_DEPTH } from "@/utils/engines";
 import DraftNumberInput from "./DraftNumberInput";
+import { displayedGoKind } from "./searchLimitHelp";
 import TimeInput from "./TimeInput";
 
 // Native GoMode::validate rejects a zero limit.
@@ -18,11 +20,14 @@ function GoModeInput({
   setGoMode,
   gameMode,
   timeDefault = 8000,
+  help,
 }: {
   goMode: GoMode | null;
   setGoMode: (v: GoMode) => void;
   gameMode?: boolean;
   timeDefault?: number;
+  /** What the shown limit means in this place, read under the row. */
+  help?: ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -31,13 +36,13 @@ function GoModeInput({
     timeTypes.push("Infinite");
   }
 
-  return (
+  const row = (
     <Group wrap="nowrap">
       <Select
         aria-label={t("GoMode.Limit")}
         allowDeselect={false}
         data={timeTypes.map((v) => ({ value: v, label: t(`GoMode.${v}`) }))}
-        value={goMode?.t || (gameMode ? "Time" : "Infinite")}
+        value={displayedGoKind(goMode, gameMode)}
         onChange={(v) => {
           const newGo = match<string | null, GoMode>(v)
             .with("Depth", () => ({ t: "Depth", c: 20 }))
@@ -90,6 +95,13 @@ function GoModeInput({
         ))
         .otherwise(() => null)}
     </Group>
+  );
+  if (help == null) return row;
+  return (
+    <Stack gap={4}>
+      {row}
+      <Input.Description>{help}</Input.Description>
+    </Stack>
   );
 }
 

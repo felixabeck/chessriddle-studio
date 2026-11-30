@@ -74,7 +74,9 @@ vi.mock("@/components/common/IconAction", () => ({
     </button>
   ),
 }));
-vi.mock("@/components/common/GoModeInput", () => ({ default: () => null }));
+vi.mock("@/components/common/GoModeInput", () => ({
+  default: ({ help }: { help?: React.ReactNode }) => <p data-testid="go-help">{help}</p>,
+}));
 vi.mock("./CoresSlider", () => ({
   default: ({ ariaLabel }: { ariaLabel?: string }) => <div role="group" aria-label={ariaLabel} />,
 }));
@@ -165,6 +167,17 @@ test("uses last-wins settings and immutable ids for sync and engine-page navigat
     ).click();
   });
   expect(mocks.navigate).toHaveBeenCalledWith({ to: "/engines", search: { selected: 1 } });
+});
+
+test("the analysis engine explains the limit for the position on the board", async () => {
+  await render();
+  expect(host.querySelector('[data-testid="go-help"]')?.textContent).toBe(
+    "GoMode.Help.Analysis.Infinite",
+  );
+  await render(vi.fn(), { ...settings, go: { t: "Depth", c: 30 } });
+  expect(host.querySelector('[data-testid="go-help"]')?.textContent).toBe(
+    "GoMode.Help.Analysis.Depth",
+  );
 });
 
 // The analysis panel passes remote={true}; the predicate is the engine type, not that flag.

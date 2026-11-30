@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import type { GoMode } from "@/bindings";
 import type { AnalysisSettings } from "@/state/analysisSettings";
 import GoModeInput from "@/components/common/GoModeInput";
+import { searchLimitHelp } from "@/components/common/searchLimitHelp";
 import { IconAction } from "@/components/common/IconAction";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { enginesAtom } from "@/state/atoms";
@@ -57,7 +58,12 @@ function EngineSettingsForm({
   return (
     <Stack>
       {!remote && !minimal && (
-        <GoModeInput gameMode={gameMode} goMode={settings.go} setGoMode={setGoMode} />
+        <GoModeInput
+          gameMode={gameMode}
+          goMode={settings.go}
+          setGoMode={setGoMode}
+          help={searchLimitHelp(t, "analysis", settings.go, { gameMode })}
+        />
       )}
 
       {!minimal && multipv && (

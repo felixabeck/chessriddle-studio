@@ -8,6 +8,7 @@ import { Link } from "@tanstack/react-router";
 import { useStore } from "zustand";
 import type { GameAnalysis } from "@/bindings";
 import GoModeInput from "@/components/common/GoModeInput";
+import { reportSearchedPositions, searchLimitHelp } from "@/components/common/searchLimitHelp";
 import { normalizeError } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -124,6 +125,10 @@ function ReportModal({
     if (currency.error)
       notifyUnlessCancelled(referenceCallbacks.current.t("Common.Error"), currency.error);
   }, [currency.error]);
+  const searchedPositions = useMemo(
+    () => reportSearchedPositions(initialFen, moves),
+    [initialFen, moves],
+  );
   const currentRootFingerprint = useRef("");
   currentRootFingerprint.current = reportRootFingerprint(initialFen, moves);
 
@@ -367,6 +372,10 @@ function ReportModal({
             gameMode
             timeDefault={defaultReportSettings.goMode.c}
             goMode={form.values.goMode}
+            help={searchLimitHelp(t, "report", form.values.goMode, {
+              gameMode: true,
+              positions: searchedPositions,
+            })}
             setGoMode={(next) => {
               if (isReportGoMode(next)) form.setFieldValue("goMode", next);
             }}

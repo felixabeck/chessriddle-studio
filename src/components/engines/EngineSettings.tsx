@@ -49,6 +49,7 @@ import { capabilityKey } from "@/utils/pathCapabilities";
 import { errorUnlessCancelled } from "@/platform/errors";
 import ConfirmModal from "../common/ConfirmModal";
 import GoModeInput from "../common/GoModeInput";
+import { searchLimitHelp } from "../common/searchLimitHelp";
 import UpgradeEngineModal from "./UpgradeEngineModal";
 import EnginePortrait from "./EnginePortrait";
 import { getEngineOptionPresentation } from "./engineOptionCatalog";
@@ -502,6 +503,7 @@ export default function EngineSettings({
           <GoModeInput
             goMode={displayed.go || null}
             setGoMode={(v) => submit({ kind: "field", field: "go", value: v })}
+            help={searchLimitHelp(t, "engineDefault", displayed.go || null)}
           />
         </div>
 

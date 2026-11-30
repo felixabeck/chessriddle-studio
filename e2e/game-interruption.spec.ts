@@ -137,3 +137,21 @@ for (const delivery of ["event", "snapshot"] as const) {
         await expect(page.getByRole("button", { name: "Start game", exact: true })).toBeVisible();
     });
 }
+
+test("play form: an engine opponent without a clock explains its search limit", async ({
+    page,
+}) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.getByText("Engine", { exact: true }).last().click();
+    await page.getByText("Unlimited", { exact: true }).last().click();
+    const help = page.getByText(
+        "How many half-moves ahead the engine looks before each move. A lower depth makes it play weaker.",
+        { exact: true },
+    );
+    await expect(help).toBeVisible();
+    // The first Stack is the search-limit control with its help line, the second the engine
+    // opponent's settings that hold it, so the shot keeps the line between its neighbours.
+    const form = help.locator("xpath=ancestor::div[contains(@class, 'mantine-Stack-root')][2]");
+    await expect(form).toHaveScreenshot("opponent-search-limit-help.png");
+});

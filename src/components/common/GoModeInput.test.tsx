@@ -8,6 +8,12 @@ const mocks = vi.hoisted(() => ({ select: vi.fn() }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@mantine/core", () => ({
   Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Input: {
+    Description: ({ children }: { children: React.ReactNode }) => (
+      <p data-testid="go-help">{children}</p>
+    ),
+  },
+  Stack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   NumberInput: ({
     value,
     rightSection,
@@ -287,4 +293,28 @@ test("a cleared Depth shows the stored limit again on blur, and switching mode d
     root.render(<GoModeInput goMode={{ t: "Nodes", c: 1_000_000 }} setGoMode={setGoMode} />);
   });
   expect(field().value).toBe("1000000");
+});
+
+test("the help line reads under the row only when the place supplies one", () => {
+  act(() => {
+    root.render(<GoModeInput goMode={{ t: "Depth", c: 20 }} setGoMode={vi.fn()} />);
+  });
+  expect(host.querySelector("[data-testid='go-help']")).toBeNull();
+  act(() => {
+    root.render(
+      <GoModeInput goMode={{ t: "Depth", c: 20 }} setGoMode={vi.fn()} help="Looks 20 ahead." />,
+    );
+  });
+  expect(host.querySelector("[data-testid='go-help']")?.textContent).toBe("Looks 20 ahead.");
+});
+
+test("a missing limit shows Time in a game and Infinite elsewhere", () => {
+  act(() => {
+    root.render(<GoModeInput gameMode goMode={null} setGoMode={vi.fn()} />);
+  });
+  expect(host.querySelector("select")?.value).toBe("Time");
+  act(() => {
+    root.render(<GoModeInput goMode={null} setGoMode={vi.fn()} />);
+  });
+  expect(host.querySelector("select")?.value).toBe("Infinite");
 });

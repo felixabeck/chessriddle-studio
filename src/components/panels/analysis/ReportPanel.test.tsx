@@ -264,6 +264,7 @@ vi.mock("@mantine/core", () => ({
     Col: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   }),
   Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Input: { Description: box("span") },
   NumberInput: () => <input type="number" />,
   Paper: box("div"),
   ScrollArea: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

@@ -176,6 +176,7 @@
         "src/components/common/ChallengeHistory.tsx",
         "src/components/common/EngineLogsView.tsx",
         "src/components/common/GoModeInput.tsx",
+        "src/components/common/searchLimitHelp.ts",
         "src/components/common/TimeInput.tsx",
         "src/components/engines/**",
         "src/components/chessriddle/**",

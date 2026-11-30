@@ -81,11 +81,11 @@
   aspect-ratio: 1;
 }
 
-.page[data-compact] .goMode > :global(.mantine-Group-root) {
+.page[data-compact] .goMode :global(.mantine-Group-root) {
   flex-wrap: wrap;
 }
 
-.page[data-compact] .goMode > :global(.mantine-Group-root) > * {
+.page[data-compact] .goMode :global(.mantine-Group-root) > * {
   min-width: 0;
   flex: 1 0 100%;
 }

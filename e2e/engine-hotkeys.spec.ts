@@ -192,3 +192,11 @@ test("move keys step an open engine-line preview board in place and leave the ga
     await page.keyboard.press("ArrowRight");
     await expect(current).toHaveText("e4");
 });
+
+test("analysis engine settings explain the search limit", async ({ page }) => {
+    const { panel } = await setup(page);
+    await panel.getByRole("button", { name: "Settings", exact: true }).click();
+    const help = panel.getByText("The engine keeps analyzing until you stop it.", { exact: true });
+    await expect(help).toBeVisible();
+    await expect(panel).toHaveScreenshot("analysis-search-limit-help.png");
+});

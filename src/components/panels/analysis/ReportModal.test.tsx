@@ -71,7 +71,15 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    // The duration estimate is checked through its interpolated parts.
+    t: (key: string, options?: { duration?: string; value?: number; minutes?: number }) =>
+      options?.duration !== undefined
+        ? `${key}(${options.duration})`
+        : options?.value !== undefined
+          ? `${key}(${options.value})`
+          : key,
+  }),
   Trans: ({
     i18nKey,
     components,
@@ -158,6 +166,9 @@ vi.mock("@mantine/core", () => ({
     </label>
   ),
   Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Input: {
+    Description: ({ children }: { children: React.ReactNode }) => <p data-go-help>{children}</p>,
+  },
   NumberInput: ({ value, rightSection }: { value: number; rightSection?: React.ReactNode }) => (
     <>
       <input type="number" value={value} readOnly />
@@ -445,6 +456,40 @@ test("switching report go mode resets Depth to 20 and Time to 500 without mutati
   expect(mocks.analyzeGame.mock.calls[2][4]).not.toBe(depthGoMode);
   expect(depthGoMode).toEqual({ t: "Depth", c: 20 });
   expect(previousGoMode).toEqual({ t: "Time", c: 500 });
+});
+
+test("the search limit explains itself and estimates the report for this game", async () => {
+  storeSettings({ goMode: { t: "Time", c: 3000 } });
+  await renderReportModal();
+  const help = () => host.querySelector("[data-go-help]")?.textContent;
+  // 1.e4: the start position and the position after e4, 3 s each.
+  expect(help()).toBe(
+    "GoMode.Help.Report.Time GoMode.Help.Report.Estimate(Common.SecondsShort(6))",
+  );
+
+  await act(async () => tree.getState().appendMove({ payload: parseUci("e7e5")! }));
+  await renderReportModal();
+  expect(help()).toBe(
+    "GoMode.Help.Report.Time GoMode.Help.Report.Estimate(Common.SecondsShort(9))",
+  );
+
+  // A new time value reaches the open dialog through the stored settings.
+  await act(async () =>
+    atomStore.set(reportSettingsAtom, (current) => ({
+      ...current,
+      goMode: { t: "Time", c: 15_000 },
+    })),
+  );
+  expect(help()).toBe(
+    "GoMode.Help.Report.Time GoMode.Help.Report.Estimate(Common.SecondsShort(45))",
+  );
+
+  const typeSelect = host.querySelectorAll("select")[1];
+  await act(async () => {
+    typeSelect.value = "Depth";
+    typeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(help()).toBe("GoMode.Help.Report.Depth");
 });
 
 function marksSelect() {

@@ -155,7 +155,8 @@ export function hasTreeClock(root: TreeNode): boolean {
     return false;
 }
 
-function formatDuration(seconds: number, t: TFunction): string {
+/** Whole seconds as "45 s", "3 min" or "3 min 20 s". */
+export function formatDuration(seconds: number, t: TFunction): string {
     if (seconds < 60) return t("Common.SecondsShort", { value: seconds });
     const minutes = Math.floor(seconds / 60);
     const remainingSeconds = seconds % 60;

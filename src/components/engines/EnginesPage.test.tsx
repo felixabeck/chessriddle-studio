@@ -261,7 +261,9 @@ vi.mock("../common/ConfirmModal", () => ({
 }));
 vi.mock("../common/AppModal", () => ({ default: () => null }));
 vi.mock("../common/GenericCard", () => ({ default: () => null }));
-vi.mock("../common/GoModeInput", () => ({ default: () => null }));
+vi.mock("../common/GoModeInput", () => ({
+  default: ({ help }: { help?: React.ReactNode }) => <p data-testid="go-help">{help}</p>,
+}));
 vi.mock("../common/OpenFolderButton", () => ({ default: () => null }));
 vi.mock("../panels/analysis/LinesSlider", () => ({
   default: ({ ariaLabel }: { ariaLabel?: string }) => <div role="group" aria-label={ariaLabel} />,
@@ -435,6 +437,19 @@ describe("EngineName binary inspection state", () => {
     expect(host.textContent).not.toContain("(file missing)");
     expect(host.querySelector('[data-color="danger"]')).not.toBeNull();
   });
+});
+
+test("the engine's default limit says it applies in the analysis panel", async () => {
+  atomEngines = [makeEngine("engine-go-help")];
+  await renderSettings();
+  expect(host.querySelector('[data-testid="go-help"]')?.textContent).toBe(
+    "GoMode.Help.EngineDefault GoMode.Help.Analysis.Infinite",
+  );
+  atomEngines = [{ ...makeEngine("engine-go-help"), go: { t: "Nodes", c: 1000 } }];
+  await act(async () => renderSettingsPage());
+  expect(host.querySelector('[data-testid="go-help"]')?.textContent).toBe(
+    "GoMode.Help.EngineDefault GoMode.Help.Analysis.Nodes",
+  );
 });
 
 test("combo settings render their catalogue label, description and raw UCI name", async () => {

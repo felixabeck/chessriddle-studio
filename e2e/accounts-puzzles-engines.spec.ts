@@ -2919,6 +2919,54 @@ test("accounts-puzzles-engines: explains known settings and reveals experts and 
     await expect(page.getByRole("textbox", { name: "Target Elo", exact: true })).toBeVisible();
 });
 
+test("accounts-puzzles-engines: the compact search limit wraps its row above the help line", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.setViewportSize({ width: 600, height: 900 });
+    await page.addInitScript(() => {
+        localStorage.setItem("font-size", "100");
+        localStorage.setItem(
+            "engines",
+            JSON.stringify([
+                {
+                    type: "local",
+                    id: "stockfish-compact",
+                    name: "Stockfish 18",
+                    version: "18",
+                    handle: { id: { id: "stockfish-compact" }, kind: "engine" },
+                    filename: "Stockfish 18",
+                    loaded: true,
+                    go: { t: "Depth", c: 20 },
+                    settings: [],
+                },
+            ]),
+        );
+    });
+    await mockScenario({
+        commands: {
+            is_bmi2_compatible: { result: false },
+            file_exists: { result: true },
+            get_progress: { result: null },
+            get_engine_config: { result: { name: "Stockfish 18", options: [] } },
+        },
+    });
+    await page.goto("/engines?selected=0");
+    const help = page.getByText(
+        "Used when this engine starts in the analysis panel. The engine stops once it has looked this many half-moves ahead.",
+        { exact: true },
+    );
+    await expect(help).toBeVisible();
+    // Compact: the limit kind and its value take one full-width row each, above the help line.
+    const kind = (await page
+        .getByRole("textbox", { name: "Search limit", exact: true })
+        .boundingBox())!;
+    const depth = (await page.getByRole("textbox", { name: "Depth", exact: true }).boundingBox())!;
+    const line = (await help.boundingBox())!;
+    expect(depth.y).toBeGreaterThanOrEqual(kind.y + kind.height);
+    expect(line.y).toBeGreaterThanOrEqual(depth.y + depth.height);
+});
+
 test("accounts-puzzles-engines: local settings and catalog upgrade modal", async ({
     page,
     mockScenario,
