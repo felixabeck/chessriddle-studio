@@ -8,6 +8,7 @@ import { focusedDialogButton, press } from "@/tests/keyboard";
 const mocks = vi.hoisted(() => ({
   fileRevision: vi.fn(),
   windowFocus: vi.fn(),
+  pgnFileDrag: vi.fn(),
   lastCallbacks: null as AppMenuCallbacks | null,
   lastInAppMenuItems: null as MenuAction[] | null,
   pathname: "/",
@@ -92,7 +93,7 @@ vi.mock("@/platform/tauri", () => ({
     openAppLog: vi.fn(),
     fileRevision: mocks.fileRevision,
   },
-  tauriSubscriptions: { windowFocus: mocks.windowFocus },
+  tauriSubscriptions: { windowFocus: mocks.windowFocus, pgnFileDrag: mocks.pgnFileDrag },
 }));
 vi.mock("@/utils/boardFocus", () => ({ installBoardFocusReturn: mocks.installBoardFocusReturn }));
 vi.mock("@/components/About", () => ({ default: () => null }));
@@ -257,6 +258,7 @@ import { photoGameDialogAtom } from "@/state/photoGame";
 beforeEach(() => {
   mocks.fileRevision.mockReset().mockResolvedValue("dev:ino:revision");
   mocks.windowFocus.mockReset().mockResolvedValue(vi.fn());
+  mocks.pgnFileDrag.mockReset().mockResolvedValue(vi.fn());
   mocks.lastCallbacks = null;
   mocks.lastInAppMenuItems = null;
   mocks.pathname = "/";
@@ -381,6 +383,17 @@ test("where the native menu fires Game from photo itself, the renderer shortcut 
     await act(async () => root.unmount());
     host.remove();
   }
+});
+
+test("the root layout owns the one listener for dropped PGN files", async () => {
+  const unlisten = vi.fn();
+  mocks.pgnFileDrag.mockResolvedValue(unlisten);
+  const root = createRoot(document.createElement("div"));
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  await act(async () => root.render(<RootLayout />));
+  expect(mocks.pgnFileDrag).toHaveBeenCalledOnce();
+  await act(async () => root.unmount());
+  expect(unlisten).toHaveBeenCalledOnce();
 });
 
 test("the root poll follows current file tabs, listens for focus, and stops its resources", async () => {

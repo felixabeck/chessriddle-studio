@@ -218,3 +218,17 @@ export function roundKeepSum(numbers: number[], targetSum = 100): number[] {
 
     return mappedNumbers.sort((a, b) => a.index - b.index).map((item) => item.flooredValue);
 }
+
+/**
+ * The skipped and failed files of one intake as separate sentences, or `null` when every file
+ * was taken. The caller writes each sentence, so its message key stays literal for extraction.
+ */
+export function formatSkippedAndFailed(
+    counts: { skipped: number; failed: number },
+    sentence: { skipped: (count: number) => string; failed: (count: number) => string },
+): string | null {
+    const parts: string[] = [];
+    if (counts.skipped > 0) parts.push(sentence.skipped(counts.skipped));
+    if (counts.failed > 0) parts.push(sentence.failed(counts.failed));
+    return parts.length > 0 ? parts.join(" ") : null;
+}

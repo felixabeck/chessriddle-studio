@@ -1449,13 +1449,19 @@ pub(super) mod tests {
         handle_pgn_drop(&window, &mixed)?;
         assert_eq!(photo_drops.lock().unwrap().len(), 2);
         assert_eq!(*cb_drops.lock().unwrap(), 1);
+        let dropping = pgn_events.recv_timeout(std::time::Duration::from_secs(10))?;
+        let PgnFileDrag::Dropping { drop: id, .. } = dropping else {
+            panic!("expected a PGN dropping event, got {dropping:?}");
+        };
         match pgn_events.recv_timeout(std::time::Duration::from_secs(10))? {
             PgnFileDrag::Drop {
+                drop,
                 files,
                 skipped,
                 failed,
                 ..
             } => {
+                assert_eq!(drop, id);
                 assert_eq!((files.len(), skipped, failed), (1, 0, 0));
                 assert_eq!(files[0].display_name, "games.pgn");
             }

@@ -9,7 +9,7 @@ import {
 } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { notifyUnlessCancelled, runUnlessCancelled } from "@/components/files/notifyError";
-import type { DatabaseConversionOperation } from "@/state/atoms";
+import { type DatabaseConversionOperation, runDatabaseConversion } from "@/state/atoms";
 import { type Cache, type ScopedMutator, unstable_serialize } from "swr";
 
 /** How a failed list reload is logged. */
@@ -198,8 +198,15 @@ export async function runPgnExport(args: {
 }
 
 export async function runAddGamesToDatabase(args: {
-    /** The PGN to add: the native picker, or a file already chosen by dragging it. */
-    pgnSource: () => Promise<{ handle: FileWorkspaceHandle; name: string } | null>;
+    /**
+     * The PGN to add: the native picker, or files already chosen by dragging them. Several files
+     * go into one conversion, which is named after the first until it reports its progress.
+     */
+    pgnSource: () => Promise<{
+        handle: FileWorkspaceHandle;
+        name: string;
+        furtherHandles?: FileWorkspaceHandle[];
+    } | null>;
     convertPgn: (
         progressId: string,
         files: FileWorkspaceHandle[],
@@ -218,7 +225,56 @@ export async function runAddGamesToDatabase(args: {
         if (!selected) return;
         await args.runConversion(selected.name, async (operation) => {
             operation.throwIfCancelled();
-            await args.convertPgn(operation.id, [selected.handle], args.dest, operation.ticket);
+            await args.convertPgn(
+                operation.id,
+                [selected.handle, ...(selected.furtherHandles ?? [])],
+                args.dest,
+                operation.ticket,
+            );
         });
+    });
+}
+
+/**
+ * Add games, as the Library and a drop from the operating system run it: the conversion has its
+ * progress entry and Cancel, the list is reloaded afterwards, and every failure is notified
+ * here, so the returned promise does not reject.
+ */
+export function addGamesToDatabase(args: {
+    database: Pick<SuccessDatabaseInfo, "file" | "title">;
+    pgnSource: Parameters<typeof runAddGamesToDatabase>[0]["pgnSource"];
+    /** Reloads the database list after the import. */
+    refresh: () => Promise<unknown>;
+    setConversionState: Parameters<typeof runDatabaseConversion>[0];
+    setRefreshFailed: (failed: boolean) => void;
+    errorTitle: string;
+}): Promise<void> {
+    const dest = args.database.file;
+    return runAddGamesToDatabase({
+        pgnSource: args.pgnSource,
+        convertPgn: async (progressId, files, destination, ticket) => {
+            await refreshAfterDatabaseWrite(
+                () => tauri.convertPgn(progressId, files, destination, "", null, ticket),
+                args.refresh,
+                args.setRefreshFailed,
+                args.errorTitle,
+            );
+        },
+        dest,
+        notifyTitle: args.errorTitle,
+        runConversion: (sourceFileName, convert) =>
+            runDatabaseConversion(
+                args.setConversionState,
+                {
+                    targetDatabase: dest,
+                    targetDatabaseTitle: args.database.title,
+                    sourceFileName,
+                },
+                convert,
+                {
+                    onCancelError: (cause) =>
+                        notifyUnlessCancelled(args.errorTitle, cause, "database"),
+                },
+            ),
     });
 }

@@ -19,22 +19,20 @@ import {
     useDatabaseList,
 } from "@/hooks/useDatabaseList";
 import type { DatabaseHandle } from "@/bindings";
-import { notifyUnlessCancelled, runUnlessCancelled } from "@/components/files/notifyError";
+import { runUnlessCancelled } from "@/components/files/notifyError";
 import {
     databaseConversionStateAtom,
     databaseConversionRefreshFailedAtom,
     referenceDbAtom,
-    runDatabaseConversion,
 } from "@/state/atoms";
 import { activeDatabaseViewStore, useActiveDatabaseViewStore } from "@/state/store/database";
 import { databaseHandleKey, sameDatabaseHandle, type SuccessDatabaseInfo } from "@/utils/db";
 import { pickPgnFile } from "@/utils/files";
 import {
+    addGamesToDatabase,
     deleteDatabaseAndInvalidate,
     invalidateDeletedDatabase,
-    runAddGamesToDatabase,
     runPgnExport,
-    refreshAfterDatabaseWrite,
 } from "./databaseMutation";
 import { databaseLoadFailureMessage } from "./databaseLoadFailure";
 import { forgetDeletedDatabase } from "./forgetDeletedDatabase";
@@ -147,37 +145,15 @@ export function useDatabaseLibrary(
 
     function addGames(
         database: Pick<SuccessDatabaseInfo, "file" | "title">,
-        pgnSource: Parameters<typeof runAddGamesToDatabase>[0]["pgnSource"] = pickPgnFile,
+        pgnSource: Parameters<typeof addGamesToDatabase>[0]["pgnSource"] = pickPgnFile,
     ) {
-        const dest = database.file;
-        void runAddGamesToDatabase({
+        void addGamesToDatabase({
+            database,
             pgnSource,
-            convertPgn: async (progressId, files, destination, ticket) => {
-                await refreshAfterDatabaseWrite(
-                    () => tauri.convertPgn(progressId, files, destination, "", null, ticket),
-                    async () => {
-                        await refreshDatabaseList(databaseOwner!, mutateCache);
-                    },
-                    setImportRefreshFailed,
-                    t("Common.Error"),
-                );
-            },
-            dest,
-            notifyTitle: t("Common.Error"),
-            runConversion: (sourceFileName, convert) =>
-                runDatabaseConversion(
-                    setConversionState,
-                    {
-                        targetDatabase: dest,
-                        targetDatabaseTitle: database.title,
-                        sourceFileName,
-                    },
-                    convert,
-                    {
-                        onCancelError: (cause) =>
-                            notifyUnlessCancelled(t("Common.Error"), cause, "database"),
-                    },
-                ),
+            refresh: () => refreshDatabaseList(databaseOwner!, mutateCache),
+            setConversionState,
+            setRefreshFailed: setImportRefreshFailed,
+            errorTitle: t("Common.Error"),
         });
     }
 

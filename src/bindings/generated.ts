@@ -3253,11 +3253,14 @@ export type PersonalTurnWork =
  * Sent to the main window only. `Over` and `Leave` are sent for every drag; the receiver
  * ignores them unless the current drag's `Enter` carried PGN. A drop with no `.pgn` path is
  * reported as `Leave`.
+ * A drop with `.pgn` paths is reported as `Dropping`, sent at once on release, and later as
+ * `Drop`; both carry the same `drop` id, which increases with every such drop of the process.
+ * `Dropping` ends the drag, so the receiver takes the drop's target from what it shows then.
  * `Drop` is emitted asynchronously, after the files are granted, so it can arrive after a later
  * drag's `Enter`, and two drops may complete out of order. The receiver must not assume that
  * `Drop` ends the current drag.
  */
-export type PgnFileDrag = { kind: "enter"; carriesPgn: boolean; position: PgnFileDragPosition } | { kind: "over"; position: PgnFileDragPosition } | { kind: "leave" } | { kind: "drop"; position: PgnFileDragPosition; files: FileWorkspaceDescriptor[]; skipped: number; failed: number }
+export type PgnFileDrag = { kind: "enter"; carriesPgn: boolean; position: PgnFileDragPosition } | { kind: "over"; position: PgnFileDragPosition } | { kind: "leave" } | { kind: "dropping"; drop: number; position: PgnFileDragPosition } | { kind: "drop"; drop: number; position: PgnFileDragPosition; files: FileWorkspaceDescriptor[]; skipped: number; failed: number }
 /**
  * A drag position in CSS pixels from the webview's top-left corner.
  */

@@ -5,6 +5,7 @@
 //! `chessbase::handle_drop` and `coach::handle_scoresheet_drop`.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use tauri::Manager;
 use tauri_specta::Event;
@@ -15,8 +16,11 @@ use crate::infra::operations::{run_accepted_blocking, OperationRegistry};
 use crate::infra::path_authority::{is_pgn_path, FileWorkspaceDescriptor, SharedPathAuthority};
 use crate::workspace_commands::issue_pgn_workspace_blocking;
 
-/// Most `.pgn` files granted from one drop; the rest are counted as skipped.
+/// Most `.pgn` files granted from one drop; the rest are counted as skipped. The renderer's
+/// `Library.DragDrop.FilesSkipped` strings state this number.
 const MAX_DROPPED_PGN_FILES: usize = 20;
+/// Pairs the `Dropping` of a drop with its `Drop`.
+static NEXT_DROP_ID: AtomicU64 = AtomicU64::new(1);
 /// WebView2 reports physical client pixels. WebKitGTK widget coordinates and Cocoa points are
 /// already logical.
 const DIVIDE_BY_SCALE_FACTOR: bool = cfg!(windows);
@@ -31,6 +35,9 @@ pub(crate) struct PgnFileDragPosition {
 /// Sent to the main window only. `Over` and `Leave` are sent for every drag; the receiver
 /// ignores them unless the current drag's `Enter` carried PGN. A drop with no `.pgn` path is
 /// reported as `Leave`.
+/// A drop with `.pgn` paths is reported as `Dropping`, sent at once on release, and later as
+/// `Drop`; both carry the same `drop` id, which increases with every such drop of the process.
+/// `Dropping` ends the drag, so the receiver takes the drop's target from what it shows then.
 /// `Drop` is emitted asynchronously, after the files are granted, so it can arrive after a later
 /// drag's `Enter`, and two drops may complete out of order. The receiver must not assume that
 /// `Drop` ends the current drag.
@@ -46,7 +53,15 @@ pub(crate) enum PgnFileDrag {
         position: PgnFileDragPosition,
     },
     Leave,
+    Dropping {
+        // A JSON number, exact far beyond any count of drops.
+        #[specta(type = u32)]
+        drop: u64,
+        position: PgnFileDragPosition,
+    },
     Drop {
+        #[specta(type = u32)]
+        drop: u64,
         position: PgnFileDragPosition,
         files: Vec<FileWorkspaceDescriptor>,
         skipped: u32,
@@ -119,8 +134,14 @@ where
             if pgn_paths.is_empty() {
                 PgnFileDrag::Leave
             } else {
-                grant_then_emit(window, css(position), pgn_paths, grant);
-                return Ok(());
+                let drop = NEXT_DROP_ID.fetch_add(1, Ordering::Relaxed);
+                let position = css(position);
+                // Sent before the grants, while the window still shows what was dropped on.
+                // The files are granted and sent even if this emit fails.
+                let dropping_emitted =
+                    PgnFileDrag::Dropping { drop, position }.emit_to(window, window.label());
+                grant_then_emit(window, drop, position, pgn_paths, grant);
+                return dropping_emitted;
             }
         }
         // `DragDropEvent` is non-exhaustive.
@@ -133,6 +154,7 @@ where
 /// by emitting `Drop`, and the grants are an accepted operation that shutdown drains.
 fn grant_then_emit<R, G>(
     window: &tauri::Window<R>,
+    drop: u64,
     position: PgnFileDragPosition,
     paths: Vec<PathBuf>,
     grant: G,
@@ -151,13 +173,14 @@ fn grant_then_emit<R, G>(
             skipped,
             failed,
         } = grant_dropped_pgn_files(grant_state, paths, grant).await;
-        let drop = PgnFileDrag::Drop {
+        let dropped = PgnFileDrag::Drop {
+            drop,
             position,
             files: granted,
             skipped,
             failed,
         };
-        if let Err(error) = drop.emit_to(&window, window.label()) {
+        if let Err(error) = dropped.emit_to(&window, window.label()) {
             log::warn!("could not emit PGN file drop: {error}");
         }
     });
@@ -277,6 +300,24 @@ mod tests {
             self.events.recv_timeout(EVENT_WAIT)
         }
 
+        /// The drop event of a PGN drop, which its `Dropping` has to precede.
+        fn next_drop(&self) -> Result<PgnFileDrag, Box<dyn std::error::Error>> {
+            let dropping = self.next()?;
+            let dropped = self.next()?;
+            match (&dropping, &dropped) {
+                (
+                    PgnFileDrag::Dropping { drop, position },
+                    PgnFileDrag::Drop {
+                        drop: dropped_id,
+                        position: dropped_position,
+                        ..
+                    },
+                ) => assert_eq!((drop, position), (dropped_id, dropped_position)),
+                _ => return Err(format!("expected a drop, got {dropping:?}, {dropped:?}").into()),
+            }
+            Ok(dropped)
+        }
+
         fn assert_no_further_event(&self) {
             assert!(self.events.try_recv().is_err());
         }
@@ -300,6 +341,7 @@ mod tests {
                 files,
                 skipped,
                 failed,
+                ..
             } => {
                 assert_eq!(position, POSITION);
                 Ok((files, skipped, failed))
@@ -382,7 +424,19 @@ mod tests {
             serde_json::json!({ "kind": "leave" })
         );
         assert_eq!(
+            serde_json::to_value(PgnFileDrag::Dropping {
+                drop: 7,
+                position: POSITION,
+            })?,
+            serde_json::json!({
+                "kind": "dropping",
+                "drop": 7,
+                "position": { "x": 30.0, "y": 40.0 },
+            })
+        );
+        assert_eq!(
             serde_json::to_value(PgnFileDrag::Drop {
+                drop: 7,
                 position: POSITION,
                 files: vec![],
                 skipped: 1,
@@ -390,6 +444,7 @@ mod tests {
             })?,
             serde_json::json!({
                 "kind": "drop",
+                "drop": 7,
                 "position": { "x": 30.0, "y": 40.0 },
                 "files": [],
                 "skipped": 1,
@@ -407,7 +462,7 @@ mod tests {
         let second = harness.pgn("second.PGN")?;
         harness.handle(drop_of(vec![first, second]))?;
 
-        let (files, skipped, failed) = dropped(harness.next()?)?;
+        let (files, skipped, failed) = dropped(harness.next_drop()?)?;
         assert_eq!(names(&files), ["first.pgn", "second.PGN"]);
         assert_eq!((skipped, failed), (0, 0));
         let state = harness.app.state::<crate::AppState>();
@@ -454,7 +509,7 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()?;
         harness.handle(drop_of(paths))?;
 
-        let (files, skipped, failed) = dropped(harness.next()?)?;
+        let (files, skipped, failed) = dropped(harness.next_drop()?)?;
         let expected: Vec<String> = (0..20)
             .map(|index| format!("game-{index:02}.pgn"))
             .collect();
@@ -473,13 +528,13 @@ mod tests {
         let valid = harness.pgn("valid.pgn")?;
 
         harness.handle(drop_of(vec![missing.clone(), folder.clone(), valid]))?;
-        let (files, skipped, failed) = dropped(harness.next()?)?;
+        let (files, skipped, failed) = dropped(harness.next_drop()?)?;
         assert_eq!(names(&files), ["valid.pgn"]);
         assert_eq!((skipped, failed), (0, 2));
 
         // A drop whose files are all refused is still reported.
         harness.handle(drop_of(vec![missing, folder]))?;
-        let (files, skipped, failed) = dropped(harness.next()?)?;
+        let (files, skipped, failed) = dropped(harness.next_drop()?)?;
         assert!(files.is_empty());
         assert_eq!((skipped, failed), (0, 2));
         harness.assert_no_further_event();
@@ -507,7 +562,7 @@ mod tests {
         crate::chessbase::handle_drop(&harness.window, &mixed)?;
         harness.handle(mixed)?;
         selected.recv_timeout(EVENT_WAIT)?;
-        let (files, skipped, failed) = dropped(harness.next()?)?;
+        let (files, skipped, failed) = dropped(harness.next_drop()?)?;
         assert_eq!(names(&files), ["games.pgn"]);
         assert_eq!((skipped, failed), (0, 0));
         harness.assert_no_further_event();
@@ -552,7 +607,7 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()?;
         harness.handle(drop_of(paths))?;
 
-        let (files, skipped, failed) = dropped(harness.next()?)?;
+        let (files, skipped, failed) = dropped(harness.next_drop()?)?;
         assert!(files.is_empty());
         assert_eq!((skipped, failed), (0, 22));
         harness.assert_no_further_event();
@@ -573,7 +628,7 @@ mod tests {
             .seal_and_request_cancellation()?;
         harness.handle(drop_of(paths))?;
 
-        let (files, skipped, failed) = dropped(harness.next()?)?;
+        let (files, skipped, failed) = dropped(harness.next_drop()?)?;
         assert!(files.is_empty());
         assert_eq!((skipped, failed), (0, 22));
         assert!(!harness.directory.path().join("registry.json").exists());
@@ -604,6 +659,15 @@ mod tests {
             },
         )?;
 
+        // `Dropping` was emitted by the handler itself, while the grant is still held back.
+        let dropping = harness.events.try_recv()?;
+        let PgnFileDrag::Dropping {
+            drop,
+            position: POSITION,
+        } = dropping
+        else {
+            return Err(format!("expected a dropping event, got {dropping:?}").into());
+        };
         let grant_thread = entered.recv_timeout(EVENT_WAIT)?;
         assert_ne!(grant_thread, std::thread::current().id());
         harness.assert_no_further_event();
@@ -613,9 +677,31 @@ mod tests {
         );
         release.send(())?;
 
-        let (files, skipped, failed) = dropped(harness.next()?)?;
+        let reported = harness.next()?;
+        assert!(
+            matches!(reported, PgnFileDrag::Drop { drop: id, .. } if id == drop),
+            "{reported:?}"
+        );
+        let (files, skipped, failed) = dropped(reported)?;
         assert_eq!(names(&files), ["games.pgn"]);
         assert_eq!((skipped, failed), (0, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn every_pgn_drop_gets_a_higher_id() -> Result<(), Box<dyn std::error::Error>> {
+        let harness = Harness::new("main", true)?;
+        let pgn = harness.pgn("games.pgn")?;
+        let mut ids = Vec::new();
+        for _ in 0..3 {
+            harness.handle(drop_of(vec![pgn.clone()]))?;
+            match harness.next_drop()? {
+                PgnFileDrag::Drop { drop, .. } => ids.push(drop),
+                other => return Err(format!("expected a drop event, got {other:?}").into()),
+            }
+        }
+        // Other tests share the counter, so the ids need not be consecutive.
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]), "{ids:?}");
         Ok(())
     }
 
@@ -644,11 +730,18 @@ mod tests {
                 || Ok(2.0),
                 issue_pgn_workspace_blocking,
             )?;
-            match harness.next()? {
+            let reported = if matches!(event, tauri::DragDropEvent::Drop { .. }) {
+                harness.next_drop()?
+            } else {
+                harness.next()?
+            };
+            match reported {
                 PgnFileDrag::Enter { position, .. }
                 | PgnFileDrag::Over { position }
                 | PgnFileDrag::Drop { position, .. } => assert_eq!(position, expected),
-                PgnFileDrag::Leave => return Err("expected a positioned event".into()),
+                PgnFileDrag::Leave | PgnFileDrag::Dropping { .. } => {
+                    return Err("expected another positioned event".into())
+                }
             }
         }
         harness.assert_no_further_event();

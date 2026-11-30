@@ -10,6 +10,7 @@ import type { FileMetadata, FileType } from "@/components/files/file";
 import { lineTitleOf } from "./lineTitle";
 import { reconcileWorkspaceListing, type WorkspaceListingCache } from "./workspaceListing";
 import type {
+    FileWorkspaceDescriptor,
     FileWorkspaceHandle,
     WorkspaceFileContent,
     WriteExpectation,
@@ -91,11 +92,23 @@ export async function pickPgnFile(
         throw error;
     }
     if (!descriptor) return null;
+    return pgnFileMetadata(descriptor);
+}
+
+/** The name a PGN file goes by in the app. */
+export function pgnFileName(descriptor: Pick<FileWorkspaceDescriptor, "displayName">): string {
+    return descriptor.displayName.replace(/\.pgn$/i, "");
+}
+
+/** A natively granted PGN file as the file a tab opens, with its games counted. */
+export async function pgnFileMetadata(
+    descriptor: Pick<FileWorkspaceDescriptor, "handle" | "displayName">,
+): Promise<FileMetadata> {
     const count = await tauri.countPgnGames(descriptor.handle);
     return {
         type: "file",
         handle: descriptor.handle,
-        name: descriptor.displayName.replace(/\.pgn$/i, ""),
+        name: pgnFileName(descriptor),
         numGames: count,
         metadata: { type: "game", tags: [] },
         lastModified: Date.now(),

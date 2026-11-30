@@ -27,6 +27,7 @@ import { WindowResizeHandles } from "@/components/WindowResizeHandles";
 import NavigationRow from "@/components/tabs/NavigationRow";
 import { TabCommandsProvider, useTabCommands } from "@/components/tabs/TabCommands";
 import { useIncomingGameLinks } from "@/components/tabs/useIncomingGameLinks";
+import { useOsPgnDrop } from "@/components/library/osPgnDrop";
 import QuitConfirmModal from "@/components/tabs/QuitConfirmModal";
 import PhotoGameDialog from "@/components/tabs/PhotoGameDialog";
 import { openPhotoGameDialogAtom } from "@/state/photoGame";
@@ -167,6 +168,7 @@ function RootShell() {
   );
   const { newTab, newAnalysis, showPageTab } = useTabCommands();
   useIncomingGameLinks();
+  useOsPgnDrop();
 
   const [, setTabs] = useAtom(tabsAtom);
   const sessionMirrorRef = useRef<WorkspaceSessionMirror | null>(null);

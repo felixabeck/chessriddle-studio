@@ -7,6 +7,7 @@ import type { CoachError } from "@/bindings";
 import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { parseTimeControl } from "@/utils/clock";
+import { formatSkippedAndFailed } from "@/utils/format";
 import { MAX_SCORESHEET_PHOTOS } from "@/utils/scoresheet";
 import { registerTabDisposer } from "./atoms/tabFamilies";
 import { createNoticeAcceptedAtom } from "./coach";
@@ -417,14 +418,10 @@ export function formatScoresheetIntakeCounts(
     counts: { skipped: number; failed: number },
     t: IntakeTranslator,
 ): string | null {
-    const parts: string[] = [];
-    if (counts.skipped > 0) {
-        parts.push(t("Scoresheet.Intake.Skipped", { count: counts.skipped }));
-    }
-    if (counts.failed > 0) {
-        parts.push(t("Scoresheet.Intake.Failed", { count: counts.failed }));
-    }
-    return parts.length > 0 ? parts.join(" ") : null;
+    return formatSkippedAndFailed(counts, {
+        skipped: (count) => t("Scoresheet.Intake.Skipped", { count }),
+        failed: (count) => t("Scoresheet.Intake.Failed", { count }),
+    });
 }
 
 /**

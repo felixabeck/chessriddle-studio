@@ -8,6 +8,7 @@ import {
     MOVE_NUMBER_NO_BREAK,
     formatNodes,
     formatRelativeTime,
+    formatSkippedAndFailed,
     formatReviewInterval,
     formatThemeLabel,
     formatTime,
@@ -239,4 +240,17 @@ describe("numberMoves", () => {
             formatNumberedMove({ moveNumber: "3.", san: "Bb5+" }, undefined, MOVE_NUMBER_NO_BREAK),
         ).toBe("3.\u00a0Bb5+");
     });
+});
+
+test("skipped and failed files are separate sentences, and none means no message", () => {
+    const sentence = {
+        skipped: (count: number) => `${count} skipped.`,
+        failed: (count: number) => `${count} failed.`,
+    };
+    expect(formatSkippedAndFailed({ skipped: 3, failed: 2 }, sentence)).toBe(
+        "3 skipped. 2 failed.",
+    );
+    expect(formatSkippedAndFailed({ skipped: 3, failed: 0 }, sentence)).toBe("3 skipped.");
+    expect(formatSkippedAndFailed({ skipped: 0, failed: 2 }, sentence)).toBe("2 failed.");
+    expect(formatSkippedAndFailed({ skipped: 0, failed: 0 }, sentence)).toBeNull();
 });

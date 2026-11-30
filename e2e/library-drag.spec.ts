@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import type { FileWorkspaceDescriptor, PgnFileDrag } from "../src/bindings/generated";
 import {
     databaseCommands,
     expect,
@@ -279,4 +280,111 @@ test("library-drag: a drag resting at the list's edge scrolls the list", async (
     await page.keyboard.press("Escape");
     await page.mouse.up();
     expect(await invocations(page, "move_workspace_entry")).toEqual([]);
+});
+
+// The operating system's drag cannot be driven; these send the events the native side sends.
+const droppedFiles: FileWorkspaceDescriptor[] = ["First dropped", "Second dropped"].map((name) => ({
+    handle: { id: { id: name }, kind: "fileWorkspace" },
+    displayName: `${name}.pgn`,
+    availability: "available",
+}));
+
+function emitPgnDrag(page: Page, payload: PgnFileDrag) {
+    return page.evaluate((event) => window.__E2E_TAURI__.emit("pgn-file-drag", event), payload);
+}
+
+/** The centre of `target` in the viewport's CSS pixels, scrolled into view first. */
+async function centreOf(target: Locator) {
+    await target.scrollIntoViewIfNeeded();
+    const box = (await target.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** As the native side reports a drop: the release at once, then the granted files. */
+async function dropPgnFiles(page: Page, target: Locator) {
+    const position = await centreOf(target);
+    await emitPgnDrag(page, { kind: "dropping", drop: 1, position });
+    await emitPgnDrag(page, {
+        kind: "drop",
+        drop: 1,
+        position,
+        files: droppedFiles,
+        skipped: 0,
+        failed: 0,
+    });
+}
+
+test("library-drag: an os drop drag highlights a database row and its drop adds the files", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    const { databaseRow, tree } = await openLibrary(page, mockScenario);
+    const position = await centreOf(databaseRow);
+    await emitPgnDrag(page, { kind: "enter", carriesPgn: true, position: { x: 0, y: 0 } });
+    await expect(databaseRow).not.toHaveAttribute("data-drop-highlight");
+    await emitPgnDrag(page, { kind: "over", position });
+    await expect(databaseRow).toHaveAttribute("data-drop-highlight", "");
+    await assertNoHorizontalOverflow();
+    await expect(tree.locator('[data-section="databases"]')).toHaveScreenshot(
+        "os-drop-database-highlight.png",
+    );
+    await dropPgnFiles(page, databaseRow);
+    await expect(databaseRow).not.toHaveAttribute("data-drop-highlight");
+    await expect
+        .poll(() => invocations(page, "convert_pgn"))
+        .toEqual([
+            expect.objectContaining({
+                files: droppedFiles.map((dropped) => dropped.handle),
+                database: { id: { id: databaseId }, kind: "database" },
+            }),
+        ]);
+    await expect(page).toHaveURL("/library");
+    expect(await invocations(page, "count_pgn_games")).toEqual([]);
+});
+
+test("library-drag: an os drop elsewhere opens the files as tabs on the board", async ({
+    page,
+    mockScenario,
+}) => {
+    const { folderRow } = await openLibrary(page, mockScenario, {
+        commands: { count_pgn_games: { result: 1 } },
+    });
+    await dropPgnFiles(page, folderRow);
+    await expect(page).toHaveURL(/\/$/);
+    const tabs = page.getByRole("tab", { name: /Weiss - Schwarz/ });
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
+    expect(await invocations(page, "read_game")).toEqual(
+        droppedFiles.map((dropped) => expect.objectContaining({ file: dropped.handle, n: 0 })),
+    );
+    expect(await invocations(page, "convert_pgn")).toEqual([]);
+});
+
+test("library-drag: an os drop on a converting database imports nothing and says so", async ({
+    page,
+    mockScenario,
+}) => {
+    const { fileName, databaseRow } = await openLibrary(page, mockScenario, {
+        commands: { convert_pgn: { hold: true, result: null } },
+    });
+    // An import started inside the app keeps the database busy.
+    await dragTo(page, fileName, databaseRow, treePreview);
+    await page.mouse.up();
+    const progress = page.locator('[data-database-drop][role="group"]');
+    await expect(progress).toBeVisible();
+
+    await emitPgnDrag(page, {
+        kind: "enter",
+        carriesPgn: true,
+        position: await centreOf(progress),
+    });
+    await expect(page.locator("[data-drop-highlight]")).toHaveCount(0);
+    await dropPgnFiles(page, progress);
+    await expect(page.getByText(`${databaseTitle} cannot take games right now.`)).toBeVisible();
+    expect(await invocations(page, "convert_pgn")).toHaveLength(1);
+    expect(await invocations(page, "count_pgn_games")).toEqual([]);
+    await expect(page).toHaveURL("/library");
+    await page.evaluate(() => window.__E2E_TAURI__.release("convert_pgn"));
+    await expect(progress).toHaveCount(0);
 });
