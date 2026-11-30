@@ -10,13 +10,6 @@ export const evalBarDisplayFamily = tabAtomFamily((_tab: string) => atom<"cp" | 
 
 export const invisibleFamily = tabAtomFamily((_tab: string) => atom(false));
 
-/** When the hide-preview-moves preference is on, the tab starts with its moves hidden. */
-export function applyPreviewMovesHidden(store: ReturnType<typeof getDefaultStore>, tabId: string) {
-    if (store.get(hidePreviewMovesAtom)) {
-        store.set(invisibleFamily(tabId), true);
-    }
-}
-
 export const showCommentsFamily = tabAtomFamily((_tab: string) => atom(true));
 
 export const showVariationsFamily = tabAtomFamily((_tab: string) => atom(true));
@@ -28,6 +21,19 @@ export const showDiagramsFamily = tabAtomFamily((_tab: string) => atom(true));
 export const tabFamily = tabAtomFamily((_tab: string) =>
     atom<string>(getDefaultStore().get(defaultPanelTabAtom)),
 );
+
+/**
+ * When the hide-preview-moves preference is on, the tab starts with its moves hidden. A board that
+ * would start on the Database panel starts on Info instead: that panel lists this very game with
+ * its continuation and would spoil it. Choosing the Database panel afterwards works as always.
+ */
+export function applyPreviewMovesHidden(store: ReturnType<typeof getDefaultStore>, tabId: string) {
+    if (!store.get(hidePreviewMovesAtom)) return;
+    store.set(invisibleFamily(tabId), true);
+    if (store.get(tabFamily(tabId)) === "database") {
+        store.set(tabFamily(tabId), "info");
+    }
+}
 
 export const reportModalOpenFamily = tabAtomFamily((_tab: string) => atom(false));
 

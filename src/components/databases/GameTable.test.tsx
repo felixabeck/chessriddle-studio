@@ -1,6 +1,6 @@
 import { MantineProvider } from "@mantine/core";
 import { INITIAL_FEN } from "chessops/fen";
-import { Provider, createStore } from "jotai";
+import { Provider, createStore, getDefaultStore } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -12,6 +12,8 @@ import {
   hidePreviewMovesAtom,
   invisibleFamily,
   lastOpenedAtom,
+  defaultPanelTabAtom,
+  tabFamily,
 } from "@/state/atoms";
 import { databaseGameOpenedKey } from "@/state/lastOpened";
 import { activeDatabaseViewStore } from "@/state/store/database";
@@ -713,6 +715,31 @@ test.each([true, false])(
     await act(async () => openButton().click());
     const id = jotai.get(tabsAtom)[0].value;
     expect(jotai.get(invisibleFamily(id))).toBe(preference);
+  },
+);
+
+test.each([
+  { preference: true, defaultPanel: "database", panel: "info" },
+  { preference: false, defaultPanel: "database", panel: "database" },
+  { preference: true, defaultPanel: "analysis", panel: "analysis" },
+] as const)(
+  "a game opened with hidden moves never starts on the Database panel ($preference, $defaultPanel)",
+  async ({ preference, defaultPanel, panel }) => {
+    // A board's panel starts from the setting in the app's default store.
+    const appStore = getDefaultStore();
+    const previous = appStore.get(defaultPanelTabAtom);
+    appStore.set(defaultPanelTabAtom, defaultPanel);
+    try {
+      jotai.set(hidePreviewMovesAtom, preference);
+      await render();
+      await act(async () => row(1).click());
+      await act(async () => openButton().click());
+      const id = jotai.get(tabsAtom)[0].value;
+      expect(jotai.get(tabFamily(id))).toBe(panel);
+      expect(appStore.get(defaultPanelTabAtom)).toBe(defaultPanel);
+    } finally {
+      appStore.set(defaultPanelTabAtom, previous);
+    }
   },
 );
 
