@@ -764,6 +764,18 @@ export function parsePgnTokens(
     return { tree, losses, moveLegalityFailures };
 }
 
+/**
+ * A playable tree from already-lexed tokens, or null when any move is illegal or unreadable or
+ * the start position is not legal. Repertoire import and pasting a game share this rule.
+ */
+export function parseValidGameTokens(tokens: Token[]): TreeState | null {
+    const { tree, moveLegalityFailures } = parsePgnTokens(tokens);
+    if (moveLegalityFailures.length > 0) return null;
+    const [pos] = positionFromFen(tree.root.fen);
+    if (!pos) return null;
+    return tree;
+}
+
 export async function parsePGN(
     pgn: string,
     initialFen?: string,

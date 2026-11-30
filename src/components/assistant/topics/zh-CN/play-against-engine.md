@@ -2,7 +2,7 @@
 id: play-against-engine
 title: 与引擎对弈
 summary: 配置与本地引擎或另一位棋手的对局、设置时限和开局库，并从任意局面开始对弈。
-source: 83458071f9a1e481
+source: fdf83213bad7625d
 ---
 
 要开始对弈，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.PlayChess.Button}}。您也可以点击分析棋盘顶部栏中的 {{label:Board.Action.PlayFromHere}}，或右键点击记谱中的某个着法，从任意局面开始对弈。
@@ -21,3 +21,5 @@ source: 83458071f9a1e481
 - 点击 {{label:Board.Opponent.Resign}}（在引擎对引擎对局中为 {{label:Board.Opponent.Abort}}）结束对局。
 - 随时点击 {{label:Board.Analysis.Analyze}} 将标签页切换为分析模式，或点击 {{label:Board.Analysis.Logs}} 查看引擎日志。
 - 对局结束后，点击 {{label:Home.NewGame}} 设置新对局。
+
+要将对局复制为 PGN，请在 {{label:Board.Action.More}} 菜单中选择 {{label:Board.Action.CopyPgn}}（`Ctrl/Cmd+K`）。在对局开始前或结束后，{{label:Board.Action.PasteGame}}（棋盘获得焦点时按 `Ctrl/Cmd+V`）会在新的分析标签页中打开剪贴板中的 PGN 或 FEN。对局进行中无法使用。

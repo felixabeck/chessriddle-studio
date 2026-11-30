@@ -101,6 +101,11 @@ const definitions = {
         name: "Copy PGN",
         keys: `${meta}+k`,
     },
+    PASTE_GAME: {
+        labelKey: i18nKey("Settings.Keybinds.Actions.PASTE_GAME"),
+        name: "Paste PGN or FEN",
+        keys: `${meta}+v`,
+    },
     SWAP_ORIENTATION: {
         labelKey: i18nKey("Settings.Keybinds.Actions.SWAP_ORIENTATION"),
         name: "Swap orientation",

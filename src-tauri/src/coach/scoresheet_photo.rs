@@ -14,6 +14,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
+use crate::infra::clipboard::ClipboardReadError;
 use base64::Engine as _;
 use image::{
     codecs::jpeg::JpegEncoder, imageops::FilterType, metadata::Orientation, DynamicImage,
@@ -679,29 +680,18 @@ fn read_picked_picture(
     process_image_bytes_within(&bytes, MAX_PICTURE_LONG_EDGE)
 }
 
-fn map_clipboard_error(error: arboard::Error) -> CoachError {
+/// The photo read's vocabulary for a failed clipboard read. A backend failure reads as "no image
+/// on the clipboard", the way it always has; the cause is logged in `infra::clipboard`.
+fn map_clipboard_error(error: ClipboardReadError) -> CoachError {
     match error {
-        arboard::Error::ContentNotAvailable => CoachError::ClipboardEmpty,
-        arboard::Error::ConversionFailure => CoachError::PhotoUnreadable,
-        other => {
-            log::warn!("scoresheet clipboard image read failed: {other}");
-            CoachError::ClipboardEmpty
-        }
+        ClipboardReadError::Empty | ClipboardReadError::Unavailable => CoachError::ClipboardEmpty,
+        ClipboardReadError::NotConvertible => CoachError::PhotoUnreadable,
     }
 }
 
 fn read_clipboard_photo(long_edge: u32) -> Result<ScoresheetPhoto, CoachError> {
-    let mut clipboard = match arboard::Clipboard::new() {
-        Ok(clipboard) => clipboard,
-        Err(error) => {
-            log::warn!("scoresheet clipboard backend unavailable: {error}");
-            return Err(CoachError::ClipboardEmpty);
-        }
-    };
-    match clipboard.get_image() {
-        Ok(image) => process_rgba_image_within(image.width, image.height, &image.bytes, long_edge),
-        Err(error) => Err(map_clipboard_error(error)),
-    }
+    let image = crate::infra::clipboard::read_image().map_err(map_clipboard_error)?;
+    process_rgba_image_within(image.width, image.height, &image.bytes, long_edge)
 }
 
 /// Consumes the calling window's pending dropped-photo grants if `drop` matches its slot.
@@ -1361,21 +1351,15 @@ pub(super) mod tests {
     #[test]
     fn clipboard_error_mapping_covers_empty_unreadable_and_backend_errors() {
         assert_eq!(
-            map_clipboard_error(arboard::Error::ContentNotAvailable),
+            map_clipboard_error(ClipboardReadError::Empty),
             CoachError::ClipboardEmpty
         );
         assert_eq!(
-            map_clipboard_error(arboard::Error::ConversionFailure),
+            map_clipboard_error(ClipboardReadError::NotConvertible),
             CoachError::PhotoUnreadable
         );
         assert_eq!(
-            map_clipboard_error(arboard::Error::ClipboardOccupied),
-            CoachError::ClipboardEmpty
-        );
-        assert_eq!(
-            map_clipboard_error(arboard::Error::Unknown {
-                description: "backend down".into()
-            }),
+            map_clipboard_error(ClipboardReadError::Unavailable),
             CoachError::ClipboardEmpty
         );
     }

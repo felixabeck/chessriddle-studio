@@ -20,3 +20,5 @@ During a game:
 - Click {{label:Board.Opponent.Resign}} (or {{label:Board.Opponent.Abort}} in an engine-vs-engine match) to end the game.
 - Click {{label:Board.Analysis.Analyze}} at any time to switch the tab to analysis mode, or {{label:Board.Analysis.Logs}} to inspect engine logs.
 - When a game finishes, click {{label:Home.NewGame}} to set up another game.
+
+To copy the game as PGN, choose {{label:Board.Action.CopyPgn}} in the {{label:Board.Action.More}} menu (`Ctrl/Cmd+K`). Before or after a game, {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V` while the board has focus) opens the PGN or FEN from the clipboard in a new analysis tab. It is not available while a game is running.

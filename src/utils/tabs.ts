@@ -457,18 +457,23 @@ type StagedAdmissionResult =
     | { kind: "committed"; id: string }
     | { kind: "refused"; stage: "tree" | "workspace" };
 
-function stageAndCommitTab({
+export type StagedTab = { kind: "staged"; id: string; seeded: boolean };
+
+/**
+ * Writes a new tab's tree under a fresh id without admitting the tab. Admit it with
+ * `commitStagedTab` or remove it with `rollbackStagedTab`; until then the stored tree belongs to
+ * the caller. A refused seed has already been rolled back and reported.
+ */
+export function stageTab({
     seed,
     existingTabIds,
-    commit,
     requestedId,
 }: {
     seed?: (id: string) => void;
     existingTabIds?: Iterable<string>;
-    commit: (freshId: string) => boolean;
     /** A known id (a restored unsaved game keeps its own); refused when already stored. */
     requestedId?: string;
-}): StagedAdmissionResult {
+}): StagedTab | { kind: "refused"; stage: "tree" | "workspace" } {
     initializeWorkspace();
     if (requestedId !== undefined && !isFreeTabId(requestedId)) {
         return { kind: "refused", stage: "workspace" };
@@ -483,18 +488,46 @@ function stageAndCommitTab({
             return { kind: "refused", stage: "tree" };
         }
     }
+    return { kind: "staged", id, seeded: seed !== undefined };
+}
 
+/**
+ * Admits a staged tab through `commit`; a returned refusal removes its staged tree.
+ * A thrown commit is an application exception, never definite admission refusal, so the
+ * staged tree is left for the caller.
+ */
+export function commitStagedTab(
+    staged: StagedTab,
+    commit: (id: string) => boolean,
+): StagedAdmissionResult {
     // Admission publishes urgently, never in a transition: a caller that navigates to the
     // board after this returns must render the new active tab on that first board render,
     // or a panel click lands on the previous tab and is lost (f-20261125-23, d-20261126-26).
-    // A thrown commit is an application exception, never definite admission refusal.
-    const result: StagedAdmissionResult = commit(id)
-        ? { kind: "committed", id }
-        : { kind: "refused", stage: "workspace" };
-    if (result.kind === "refused") {
-        if (seed) rollbackCreatedTree(id);
-    }
-    return result;
+    if (commit(staged.id)) return { kind: "committed", id: staged.id };
+    rollbackStagedTab(staged);
+    return { kind: "refused", stage: "workspace" };
+}
+
+/** Removes a staged tab's tree that will never be admitted. */
+export function rollbackStagedTab(staged: StagedTab) {
+    if (staged.seeded) rollbackCreatedTree(staged.id);
+}
+
+function stageAndCommitTab({
+    seed,
+    existingTabIds,
+    commit,
+    requestedId,
+}: {
+    seed?: (id: string) => void;
+    existingTabIds?: Iterable<string>;
+    commit: (freshId: string) => boolean;
+    /** A known id (a restored unsaved game keeps its own); refused when already stored. */
+    requestedId?: string;
+}): StagedAdmissionResult {
+    const staged = stageTab({ seed, existingTabIds, requestedId });
+    if (staged.kind === "refused") return staged;
+    return commitStagedTab(staged, commit);
 }
 
 function isFreeTabId(id: string): boolean {

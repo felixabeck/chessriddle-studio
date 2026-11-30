@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Gegen eine Engine spielen
 summary: Eine Partie gegen eine lokale Engine oder einen anderen Menschen einrichten, Bedenkzeit und Eröffnungsbuch wählen und ab jeder Stellung spielen.
-source: 83458071f9a1e481
+source: fdf83213bad7625d
 ---
 
 Um eine Partie zu starten, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.PlayChess.Button}}. Du kannst auch ab jeder beliebigen Stellung auf dem Analysebrett spielen, indem du in der oberen Leiste des Bretts auf {{label:Board.Action.PlayFromHere}} klickst oder einen Zug in der Notation rechtsklickst.
@@ -21,3 +21,5 @@ Während einer Partie:
 - Klicke auf {{label:Board.Opponent.Resign}} (oder {{label:Board.Opponent.Abort}} bei einer Engine-gegen-Engine-Partie), um das Spiel zu beenden.
 - Klicke jederzeit auf {{label:Board.Analysis.Analyze}}, um den Tab in den Analysemodus umzuschalten, oder auf {{label:Board.Analysis.Logs}}, um die Engine-Protokolle zu prüfen.
 - Wenn eine Partie beendet ist, klicke auf {{label:Home.NewGame}}, um eine neue Partie einzurichten.
+
+Um die Partie als PGN zu kopieren, wähle {{label:Board.Action.CopyPgn}} im Menü {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Vor oder nach einer Partie öffnet {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V`, während das Brett den Fokus hat) die PGN oder FEN aus der Zwischenablage in einem neuen Analyse-Tab. Während einer laufenden Partie ist das nicht möglich.

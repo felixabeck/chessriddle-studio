@@ -274,10 +274,12 @@ const gameReportOnly = process.argv.includes("--game-report");
 const coachReviewOnly = process.argv.includes("--coach-review");
 const coachNotebookOnly = process.argv.includes("--coach-notebook");
 const scoresheetPasteOnly = process.argv.includes("--scoresheet-paste");
+const boardPasteOnly = process.argv.includes("--board-paste");
 const timedRunOnly = process.argv.includes("--timed-run");
 const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
 
 export const EXCLUSIVE_FLOW_FLAGS = [
+  "--board-paste",
   "--coach-notebook",
   "--coach-review",
   "--external-link",
@@ -11430,9 +11432,10 @@ async function waitForDialogShown(session, label = "the fully shown dialog") {
   );
 }
 
-async function startWaylandClipboardPng(pngBuffer, appEnvironment) {
+/** Owns the Wayland clipboard with `content` of MIME `type` until the returned child stops. */
+async function startWaylandClipboard(content, type, appEnvironment) {
   const output = outputBuffer();
-  const clipboardOwner = launch("wl-copy", ["--foreground", "--type", "image/png"], {
+  const clipboardOwner = launch("wl-copy", ["--foreground", "--type", type], {
     env: appEnvironment,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -11440,7 +11443,7 @@ async function startWaylandClipboardPng(pngBuffer, appEnvironment) {
   clipboardOwner.stderr?.on("data", (chunk) => output.push(chunk));
   await new Promise((resolve, reject) => {
     clipboardOwner.once("error", reject);
-    clipboardOwner.stdin.end(pngBuffer, resolve);
+    clipboardOwner.stdin.end(content, resolve);
   });
   await sleep(WL_COPY_READY_SETTLE_MS);
   if (clipboardOwner.exitCode !== null || clipboardOwner.signalCode !== null) {
@@ -11451,7 +11454,7 @@ async function startWaylandClipboardPng(pngBuffer, appEnvironment) {
   return clipboardOwner;
 }
 
-async function waitForScoresheetRendererReady(session, label) {
+async function waitForRendererIpcReady(session, label) {
   await waitFor(`${label} renderer startup`, () => session.execute(closeControlProbe));
   await waitFor(`${label} Tauri IPC bridge`, () =>
     session.execute("return typeof window.__TAURI_INTERNALS__?.invoke === 'function'"),
@@ -11470,8 +11473,9 @@ const PASTED_LESSON_PICTURE_HEIGHT = 576;
 async function verifyScoresheetPaste(profileDirectory, appEnvironment, screenshotDirectory) {
   // Wider than the lesson picture's 1,024 px bound and inside the scoresheet's 2,048 px, so both
   // long-edge bounds are observable on the same clipboard picture.
-  const clipboardOwner = await startWaylandClipboardPng(
+  const clipboardOwner = await startWaylandClipboard(
     createScoresheetTestPng(SCORESHEET_PASTE_WIDTH, SCORESHEET_PASTE_HEIGHT),
+    "image/png",
     appEnvironment,
   );
   let session = null;
@@ -11479,7 +11483,7 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
     session = await Session.open(APP_BINARY);
     const startupOk = await assertion(
       "SP0 scoresheet-paste renderer starts on the isolated profile",
-      () => waitForScoresheetRendererReady(session, "scoresheet-paste"),
+      () => waitForRendererIpcReady(session, "scoresheet-paste"),
     );
 
     // SP-N: native clipboard route (always runs on startup success, independent of SP-P).
@@ -11652,7 +11656,7 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
               throw new Error(`could not release scoresheet-paste session 1: ${released.error}`);
             }
             session = await Session.open(APP_BINARY);
-            await waitForScoresheetRendererReady(session, "scoresheet-paste restarted");
+            await waitForRendererIpcReady(session, "scoresheet-paste restarted");
           },
         );
       }
@@ -11898,6 +11902,153 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
       const quit = await session.quit();
       if (!quit.released) {
         console.log(`  .. scoresheet-paste WebDriver session release returned: ${quit.error}`);
+      }
+    }
+    await stopLaunchedChild(clipboardOwner).catch((error) => {
+      console.log(`  .. wl-copy cleanup returned: ${error.message}`);
+    });
+  }
+}
+
+const BOARD_PASTE_PGN =
+  '[Event "Verify paste"]\n[White "Alice"]\n[Black "Bob"]\n\n1. e4 e5 2. Nf3 Nc6 *\n\n[Event "Second"]\n\n1. d4 *\n';
+const BOARD_PASTE_FEN = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
+
+/**
+ * Pastes from the real Wayland clipboard into an analysis board: Ctrl+V on the focused board
+ * opens a two-game PGN's first game in the same tab, the ⋯ menu entry pastes a FEN, and text
+ * that is no chess shows its message and leaves the board alone.
+ */
+async function verifyBoardPaste(appEnvironment, screenshotDirectory) {
+  let clipboardOwner = await startWaylandClipboard(
+    Buffer.from(BOARD_PASTE_PGN),
+    "text/plain;charset=utf-8",
+    appEnvironment,
+  );
+  const replaceClipboard = async (text) => {
+    await stopLaunchedChild(clipboardOwner).catch(() => undefined);
+    clipboardOwner = await startWaylandClipboard(
+      Buffer.from(text),
+      "text/plain;charset=utf-8",
+      appEnvironment,
+    );
+  };
+  const screenshot = async (name) => {
+    if (!screenshotDirectory) return;
+    await mkdir(screenshotDirectory, { recursive: true });
+    const path = join(screenshotDirectory, `${name}.png`);
+    await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
+    console.log(`  .. ${name} screenshot: ${path}`);
+  };
+  const menuPaste = async () => {
+    await clickButton(session, "More actions", true);
+    const item = await reachableStableCoordinates(
+      session,
+      "Paste PGN or FEN menu item",
+      `[...document.querySelectorAll('[role="menuitem"]')].find(node => node.textContent.startsWith('Paste PGN or FEN'))`,
+    );
+    await clickAt(session, item.x, item.y);
+  };
+  let session = null;
+  try {
+    session = await Session.open(APP_BINARY);
+    const startupOk = await assertion("BP0 board-paste renderer starts", () =>
+      waitForRendererIpcReady(session, "board-paste"),
+    );
+
+    const pasted = await assertion(
+      "BP1 Ctrl+V on a focused analysis board opens the clipboard's first game in the same tab",
+      async () => {
+        if (!startupOk) throw new Error("BP0 renderer startup failed");
+        await clickButton(session, "Analysis Board");
+        const board = await reachableStableCoordinates(
+          session,
+          "analysis board",
+          `document.querySelector('[data-board-focus-target]')`,
+        );
+        const before = await waitFor("empty analysis board", async () => {
+          const snapshot = await readActiveTabTree(session);
+          return snapshot.tab?.type === "analysis" && snapshot.tree ? snapshot : false;
+        });
+        await clickAt(session, board.x, board.y);
+        await waitFor("board focus", () =>
+          session.execute("return !!document.activeElement?.closest('[data-board-focus-target]')"),
+        );
+        await session.call("POST", "/actions", {
+          actions: [
+            {
+              type: "key",
+              id: "board-paste",
+              actions: [
+                { type: "keyDown", value: "\uE009" },
+                { type: "keyDown", value: "v" },
+                { type: "keyUp", value: "v" },
+                { type: "keyUp", value: "\uE009" },
+              ],
+            },
+          ],
+        });
+        const after = await waitFor("pasted game on the board", async () => {
+          const snapshot = await readActiveTabTree(session);
+          return snapshot.tree?.root?.children?.[0]?.san === "e4" ? snapshot : false;
+        });
+        if (after.tab.name !== "Alice - Bob") {
+          throw new Error(`expected the tab to be named after the players, got ${after.tab.name}`);
+        }
+        if (after.workspace.tabs.length !== before.workspace.tabs.length) {
+          throw new Error("the paste opened another tab instead of replacing the board");
+        }
+        await waitFor("several-games notice", () =>
+          session.execute(
+            "return document.body.innerText.includes('2 games were on the clipboard')",
+          ),
+        );
+        await screenshot("board-paste-pgn");
+        return true;
+      },
+    );
+
+    await assertion(
+      "BP2 clipboard text that is no chess shows its message and leaves the board",
+      async () => {
+        if (!pasted) throw new Error("BP1 failed");
+        await replaceClipboard("my secret password 123");
+        await menuPaste();
+        await waitFor("not-chess message", () =>
+          session.execute(
+            "return document.body.innerText.includes('The clipboard holds no PGN or FEN.')",
+          ),
+        );
+        const snapshot = await readActiveTabTree(session);
+        if (snapshot.tree?.root?.children?.[0]?.san !== "e4") {
+          throw new Error("the refused paste changed the board");
+        }
+        await screenshot("board-paste-refused");
+      },
+    );
+
+    await assertion("BP3 the ⋯ menu pastes a FEN position into the board", async () => {
+      if (!pasted) throw new Error("BP1 failed");
+      await replaceClipboard(BOARD_PASTE_FEN);
+      await menuPaste();
+      await waitFor("pasted position", async () => {
+        const snapshot = await readActiveTabTree(session);
+        return snapshot.tree?.root?.fen === BOARD_PASTE_FEN;
+      });
+      await screenshot("board-paste-fen");
+    });
+
+    await assertion("BP-Close board-paste application exits cleanly", async () => {
+      const closed = await closeApplicationThroughTitlebar(session, "board-paste");
+      if (!closed.gone || closed.survivors.length > 0) {
+        throw new Error(`board-paste processes survived close: ${closed.survivors.join(", ")}`);
+      }
+    });
+  } finally {
+    if (session) {
+      const quit = await session.quit();
+      if (!quit.released) {
+        console.log(`  .. board-paste WebDriver session release returned: ${quit.error}`);
       }
     }
     await stopLaunchedChild(clipboardOwner).catch((error) => {
@@ -12301,6 +12452,8 @@ async function main() {
       }
     } else if (scoresheetPasteOnly) {
       await verifyScoresheetPaste(profileDirectory, appEnvironment, screenshotDirectory);
+    } else if (boardPasteOnly) {
+      await verifyBoardPaste(appEnvironment, screenshotDirectory);
     } else if (timedRunOnly) {
       const timedRunScreenshotDirectory =
         screenshotDirectory ?? join(profileDirectory, "timed-run-screenshots");

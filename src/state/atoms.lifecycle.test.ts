@@ -6,6 +6,7 @@ import { errorUnlessCancelled } from "@/platform/errors";
 import enUSCatalogue from "@/translation/en-US.json";
 import {
     activeTabAtom,
+    replaceWorkspaceTabAtom,
     closeWorkspaceTabAtom,
     closingTabsAtom,
     defaultPanelTabAtom,
@@ -30,10 +31,13 @@ import {
 } from "./store/tree";
 import {
     commitNewTab,
+    commitStagedTab,
     createTab,
     getTabTreeKey,
     replaceFileGame,
     replaceNewTab,
+    rollbackStagedTab,
+    stageTab,
     type Tab,
 } from "@/utils/tabs";
 import {
@@ -1095,6 +1099,114 @@ test.each(["tree", "workspace"] as const)(
         if (retry.kind === "committed") replacementTabIds.add(retry.id);
     },
 );
+
+// A pasted game is staged before the board it replaces is torn down, then committed in its place.
+function stagePastedTree(fixture: ReplacementFixture) {
+    const pasted = defaultTree();
+    pasted.headers.event = "Pasted game";
+    const staged = stageTab({
+        seed: (id) => tabStorage.seed(id, pasted),
+        existingTabIds: fixture.store.get(tabsAtom).map((tab) => tab.value),
+    });
+    if (staged.kind !== "staged") throw new Error("Expected the paste to stage.");
+    replacementTabIds.add(staged.id);
+    return { pasted, staged };
+}
+
+function pastedSuccessor(fixture: ReplacementFixture, id: string): Tab {
+    return { ...fixture.owner, name: "Pasted game", value: id, type: "analysis" };
+}
+
+test("a staged paste is stored but not admitted, then replaces the board in its place", () => {
+    const fixture = makeReplacementFixture({ ownerType: "analysis" });
+    const { pasted, staged } = stagePastedTree(fixture);
+
+    expect(deserializeStorageValue(sessionStorage.getItem(staged.id)!)).toBeTruthy();
+    expect(tabStorage.read(staged.id)?.state).toEqual(pasted);
+    expect(fixture.store.get(tabsAtom)).toEqual([fixture.second, fixture.owner]);
+
+    const result = commitStagedTab(staged, (id) =>
+        fixture.store.set(
+            replaceWorkspaceTabAtom,
+            fixture.owner.value,
+            pastedSuccessor(fixture, id),
+        ),
+    );
+
+    expect(result).toEqual({ kind: "committed", id: staged.id });
+    expect(fixture.store.get(tabsAtom).map((tab) => tab.value)).toEqual([
+        fixture.second.value,
+        staged.id,
+    ]);
+    expect(fixture.store.get(activeTabAtom)).toBe(staged.id);
+    expect(tabStorage.read(staged.id)?.state).toEqual(pasted);
+    expect(loadWorkspace(sessionStorage, WORKSPACE_STORAGE_KEY).tabs[1]?.value).toBe(staged.id);
+});
+
+test("a refused commit of a staged paste removes its tree and keeps the old board", () => {
+    const fixture = makeReplacementFixture({ ownerType: "analysis" });
+    const { staged } = stagePastedTree(fixture);
+    const quota = new DOMException("full", "QuotaExceededError");
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+        this: Storage,
+        key: string,
+        value: string,
+    ) {
+        if (key === WORKSPACE_STORAGE_KEY) throw quota;
+        return originalSetItem.call(this, key, value);
+    });
+
+    const result = commitStagedTab(staged, (id) =>
+        fixture.store.set(
+            replaceWorkspaceTabAtom,
+            fixture.owner.value,
+            pastedSuccessor(fixture, id),
+        ),
+    );
+
+    expect(result).toEqual({ kind: "refused", stage: "workspace" });
+    expect(sessionStorage.getItem(staged.id)).toBeNull();
+    expectReplacementOwnerUnchanged(fixture);
+});
+
+test("a rolled-back staged paste leaves nothing behind", () => {
+    const fixture = makeReplacementFixture({ ownerType: "analysis" });
+    const { staged } = stagePastedTree(fixture);
+
+    rollbackStagedTab(staged);
+
+    expect(sessionStorage.getItem(staged.id)).toBeNull();
+    expectReplacementOwnerUnchanged(fixture);
+});
+
+test("a paste that does not fit storage is refused at the stage and stores nothing", () => {
+    const fixture = makeReplacementFixture({ ownerType: "analysis" });
+    persistError.reportPersistError.mockClear();
+    const quota = new DOMException("full", "QuotaExceededError");
+    const originalSetItem = Storage.prototype.setItem;
+    let stagedKey = "";
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+        this: Storage,
+        key: string,
+        value: string,
+    ) {
+        if (key === WORKSPACE_STORAGE_KEY) return originalSetItem.call(this, key, value);
+        stagedKey = key;
+        throw quota;
+    });
+
+    const staged = stageTab({
+        seed: (id) => tabStorage.seed(id, defaultTree()),
+        existingTabIds: fixture.store.get(tabsAtom).map((tab) => tab.value),
+    });
+
+    expect(staged).toEqual({ kind: "refused", stage: "tree" });
+    replacementTabIds.add(stagedKey);
+    expect(sessionStorage.getItem(stagedKey)).toBeNull();
+    expect(persistError.reportPersistError).toHaveBeenCalledOnce();
+    expectReplacementOwnerUnchanged(fixture);
+});
 
 /** Runs replaceNewTab against a commit that throws, and checks what both outcomes share. */
 function replaceWithThrowingCommit(writeBeforeThrow: boolean) {

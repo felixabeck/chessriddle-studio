@@ -6,6 +6,8 @@ import {
   BookmarkPlus,
   Camera,
   Check,
+  ClipboardPaste,
+  Copy,
   Save,
   Database,
   Ellipsis,
@@ -39,6 +41,8 @@ import { formatKeymap } from "@/utils/formatKeymap";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { useTabCommands } from "@/components/tabs/TabCommands";
 import { usePlayFromHere } from "./usePlayFromHere";
+import { useBoardClipboardShortcuts } from "./useBoardClipboardShortcuts";
+import { useGameInProgress } from "./pasteGame";
 
 /** The autosave status box: the size of the sm IconAction buttons beside it (Mantine --ai-size-sm). */
 const SAVE_STATUS_SIZE = "calc(1.375rem * var(--mantine-scale))";
@@ -93,6 +97,7 @@ function BoardControls({
   const root = useStore(store, (s) => s.root);
   const position = useStore(store, (s) => s.position);
   const setHeaders = useStore(store, (s) => s.setHeaders);
+  const copyPgn = useStore(store, (s) => s.copyPgn);
 
   const keyMap = useAtomValue(keyMapAtom);
   const layoutList = useAtomValue(boardLayoutListAtom);
@@ -110,8 +115,10 @@ function BoardControls({
     keyMap.APPLY_LAYOUT_3.keys,
   ];
   const playFromHere = usePlayFromHere();
-  const { newAnalysis } = useTabCommands();
+  const { newAnalysis, pasteGame } = useTabCommands();
   const isAnalysis = currentTab?.type === "analysis";
+  // Leaving a play board unmounts it and aborts its game, so a paste waits for the game to end.
+  const pasteBlocked = useGameInProgress(currentTab);
   const snapshotInFlightRef = useRef(false);
 
   const orientation = headers.orientation || "white";
@@ -177,6 +184,14 @@ function BoardControls({
     ...backgroundHotkeyOptions,
     enabled: Boolean(saveTo),
     preventDefault: true,
+  });
+
+  useBoardClipboardShortcuts({
+    copyKeys: keyMap.COPY_PGN.keys,
+    pasteKeys: keyMap.PASTE_GAME.keys,
+    onCopy: () => void copyPgn(),
+    onPaste: pasteGame,
+    pasteEnabled: !pasteBlocked,
   });
 
   const saveStatusLabel = t(dirty ? "Board.SaveStatus.Saving" : "Board.SaveStatus.Saved");
@@ -266,9 +281,32 @@ function BoardControls({
               >
                 {t("Board.Action.NewAnalysis")}
               </Menu.Item>
-              <Menu.Divider />
             </>
           )}
+          <Menu.Item
+            leftSection={<Copy size="0.875rem" />}
+            rightSection={
+              <Text size="xs" c="dimmed">
+                {formatKeymap(keyMap.COPY_PGN.keys)}
+              </Text>
+            }
+            onClick={() => void copyPgn()}
+          >
+            {t("Board.Action.CopyPgn")}
+          </Menu.Item>
+          <Menu.Item
+            leftSection={<ClipboardPaste size="0.875rem" />}
+            rightSection={
+              <Text size="xs" c="dimmed">
+                {formatKeymap(keyMap.PASTE_GAME.keys)}
+              </Text>
+            }
+            disabled={pasteBlocked}
+            onClick={pasteGame}
+          >
+            {t("Board.Action.PasteGame")}
+          </Menu.Item>
+          <Menu.Divider />
           {saveTo && (
             <Menu.Item
               leftSection={<Database size="0.875rem" />}

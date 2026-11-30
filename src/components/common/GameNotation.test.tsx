@@ -3,7 +3,8 @@ import { parseUci } from "chessops";
 import { createInstance } from "i18next";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { useHotkeys } from "react-hotkeys-hook";
+import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { TreeStateContext } from "./TreeStateContext";
 import { createNode, defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
@@ -473,6 +474,23 @@ test("without an end it retains the bottom result and emits no gameEnd row", asy
   );
   expect(host.querySelector("[data-notation-game-end]")).toBeNull();
   expect(host.textContent).toContain("1-0Board.Analysis.Tablebase.WhiteWins");
+});
+
+test("the notation binds no Copy PGN key: boards and previews own it, puzzle surfaces copy nothing", async () => {
+  const bindHotkeys = useHotkeys as unknown as Mock;
+  bindHotkeys.mockClear();
+  await act(async () =>
+    root.render(
+      <TreeStateContext.Provider value={store}>
+        <WorkspaceTabScope tabId="notation-test">
+          <GameNotation />
+        </WorkspaceTabScope>
+      </TreeStateContext.Provider>,
+    ),
+  );
+  const boundKeys = bindHotkeys.mock.calls.map(([keys]) => keys);
+  expect(boundKeys).toContain("ctrl+b");
+  expect(boundKeys).not.toContain("ctrl+k");
 });
 
 afterEach(async () => {

@@ -375,7 +375,6 @@ function GameNotation({
   );
   const currentNode = useStore(store, (s) => s.currentNode());
   const position = useStore(store, (s) => s.position);
-  const copyPgn = useStore(store, (s) => s.copyPgn);
   const hasScoresheetReview = useStore(store, (s) => s.scoresheetReview !== undefined);
   const showComments = useAtomValue(useTabAtom(showCommentsFamily));
   const showVariations = useAtomValue(useTabAtom(showVariationsFamily));
@@ -640,7 +639,6 @@ function GameNotation({
   }, [currentNode, model, rowVirtualizer]);
 
   useHotkeys(keyMap.TOGGLE_BLUR.keys, () => setInvisible((value) => !value));
-  useHotkeys(keyMap.COPY_PGN.keys, () => copyPgn());
 
   const preparationHeader: PreparationHeaderState | null =
     preparationInChapter && activePreparation && preparationView

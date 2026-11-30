@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Motora karşı oynama
 summary: Yerel bir motora veya başka bir insana karşı oyun yapılandırma, zaman kontrollerini ve açılış kitaplarını ayarlama ve herhangi bir konumdan oynama.
-source: 83458071f9a1e481
+source: fdf83213bad7625d
 ---
 
 Bir oyun başlatmak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.PlayChess.Button}} düğmesine tıklayın. Ayrıca tahtanın üst çubuğundaki {{label:Board.Action.PlayFromHere}} düğmesine tıklayarak veya notasyondaki bir hamleye sağ tıklayarak analiz tahtasındaki herhangi bir konumdan oynayabilirsiniz.
@@ -21,3 +21,5 @@ Oyun sırasında:
 - Oyunu sonlandırmak için {{label:Board.Opponent.Resign}} (veya motor-motora maçta {{label:Board.Opponent.Abort}}) düğmesine tıklayın.
 - Sekmeyi analiz moduna geçirmek için istediğiniz zaman {{label:Board.Analysis.Analyze}} düğmesine veya motor kayıtlarını incelemek için {{label:Board.Analysis.Logs}} düğmesine tıklayın.
 - Oyun bittiğinde yeni bir oyun kurmak için {{label:Home.NewGame}} düğmesine tıklayın.
+
+Oyunu PGN olarak kopyalamak için {{label:Board.Action.More}} menüsünde {{label:Board.Action.CopyPgn}} seçeneğini seçin (`Ctrl/Cmd+K`). Oyundan önce veya sonra {{label:Board.Action.PasteGame}} (tahta odaktayken `Ctrl/Cmd+V`) panodaki PGN veya FEN'i yeni bir analiz sekmesinde açar. Oyun sürerken kullanılamaz.

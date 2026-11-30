@@ -32,6 +32,7 @@ export const KEYBIND_GROUPS = [
             "SAVE_TO_DATABASE",
             "EDIT_GAME_DATA",
             "COPY_PGN",
+            "PASTE_GAME",
             "PREVIOUS_GAME",
             "NEXT_GAME",
             "TOGGLE_FOCUS_MODE",

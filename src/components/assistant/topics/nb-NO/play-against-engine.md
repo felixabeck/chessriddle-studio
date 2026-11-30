@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Spille mot en computer
 summary: Sett opp et parti mot en lokal computer eller et annet menneske, velg tidskontroll og åpningsbøker og spill fra hvilken som helst stilling.
-source: 83458071f9a1e481
+source: fdf83213bad7625d
 ---
 
 For å starte et parti åpner du [[page:new-tab]] og klikker {{label:Home.Card.PlayChess.Button}}. Du kan også spille fra hvilken som helst stilling på et analysebrett ved å klikke {{label:Board.Action.PlayFromHere}} i brettets topplinje eller høyreklikke et trekk i notasjonen.
@@ -21,3 +21,5 @@ Under et parti:
 - Klikk {{label:Board.Opponent.Resign}} (eller {{label:Board.Opponent.Abort}} i et computer-mot-computer-parti) for å avslutte partiet.
 - Klikk {{label:Board.Analysis.Analyze}} når som helst for å bytte fanen til analysemodus, eller {{label:Board.Analysis.Logs}} for å se motorlogger.
 - Når partiet er ferdig, klikker du {{label:Home.NewGame}} for å sette opp et nytt parti.
+
+For å kopiere partiet som PGN, velg {{label:Board.Action.CopyPgn}} i menyen {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Før eller etter et parti åpner {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V` mens brettet har fokus) PGN-en eller FEN-en fra utklippstavlen i en ny analysefane. Det er ikke tilgjengelig mens et parti pågår.

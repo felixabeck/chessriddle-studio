@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Gra przeciwko silnikowi
 summary: Skonfiguruj partię przeciwko lokalnemu silnikowi lub innemu graczowi, ustaw kontrolę czasu oraz księgę debiutów i graj od dowolnej pozycji.
-source: 83458071f9a1e481
+source: fdf83213bad7625d
 ---
 
 Aby rozpocząć partię, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.PlayChess.Button}}. Możesz też zagrać od dowolnej pozycji na tablicy analizy, klikając {{label:Board.Action.PlayFromHere}} na górnym pasku szachownicy lub klikając prawym przyciskiem ruch w notacji.
@@ -21,3 +21,5 @@ W trakcie partii:
 - Kliknij {{label:Board.Opponent.Resign}} (lub {{label:Board.Opponent.Abort}} w meczu silnik kontra silnik), aby zakończyć partię.
 - Kliknij {{label:Board.Analysis.Analyze}} w dowolnym momencie, aby przełączyć kartę w tryb analizy, lub {{label:Board.Analysis.Logs}}, aby obejrzeć dzienniki silnika.
 - Po zakończeniu partii kliknij {{label:Home.NewGame}}, aby ustawić kolejną partię.
+
+Aby skopiować partię jako PGN, wybierz {{label:Board.Action.CopyPgn}} w menu {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Przed partią lub po niej {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V`, gdy szachownica ma fokus) otwiera PGN lub FEN ze schowka w nowej karcie analizy. Podczas trwającej partii ta opcja jest niedostępna.

@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Jouer contre un moteur
 summary: Configurez une partie contre un moteur local ou un autre joueur humain, réglez les cadences et livres d’ouvertures et jouez depuis n’importe quelle position.
-source: 83458071f9a1e481
+source: fdf83213bad7625d
 ---
 
 Pour démarrer une partie, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.PlayChess.Button}}. Vous pouvez aussi jouer à partir de n’importe quelle position sur un échiquier d’analyse en cliquant sur {{label:Board.Action.PlayFromHere}} dans la barre supérieure de l’échiquier ou en faisant un clic droit sur un coup dans la notation.
@@ -21,3 +21,5 @@ Pendant une partie :
 - Cliquez sur {{label:Board.Opponent.Resign}} (ou {{label:Board.Opponent.Abort}} dans un match moteur contre moteur) pour mettre fin à la partie.
 - Cliquez sur {{label:Board.Analysis.Analyze}} à tout moment pour passer l’onglet en mode analyse, ou sur {{label:Board.Analysis.Logs}} pour consulter les journaux du moteur.
 - Une fois la partie terminée, cliquez sur {{label:Home.NewGame}} pour configurer une nouvelle partie.
+
+Pour copier la partie au format PGN, choisissez {{label:Board.Action.CopyPgn}} dans le menu {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Avant ou après une partie, {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V` lorsque l’échiquier a le focus) ouvre le PGN ou le FEN du presse-papiers dans un nouvel onglet d’analyse. Cette action n’est pas disponible pendant une partie en cours.

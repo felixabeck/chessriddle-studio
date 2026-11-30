@@ -11,7 +11,7 @@ import { MAX_TREE_DEPTH, MAX_TREE_NODES, PGN_TEXT_MAX } from "@/state/store/tabS
 import {
     getPGN,
     MAX_PGN_SCANNER_LINE_BYTES,
-    parsePgnTokens,
+    parseValidGameTokens,
     PgnPageError,
     readPgnGamePages,
     utf8ByteLength,
@@ -92,15 +92,7 @@ export type RepertoireMerger = {
     finish: () => RepertoireMergeResult;
 };
 
-type LexedTokens = Parameters<typeof parsePgnTokens>[0];
-
-function parseRepertoireGameTokens(tokens: LexedTokens): TreeState | null {
-    const { tree, moveLegalityFailures } = parsePgnTokens(tokens);
-    if (moveLegalityFailures.length > 0) return null;
-    const [pos] = positionFromFen(tree.root.fen);
-    if (!pos) return null;
-    return tree;
-}
+type LexedTokens = Parameters<typeof parseValidGameTokens>[0];
 
 function tooLargeError(reason: RepertoireMergeRefusalReason = "max-nodes"): RepertoireImportError {
     return new RepertoireImportError("too-large", refusalMessage(reason), undefined, reason);
@@ -170,7 +162,7 @@ export async function readRepertoireSource(
         for (const entry of outcome.games) {
             if (signal?.aborted) throw cancellationError();
             const parsed = match(entry)
-                .with({ status: "ok" }, ({ tokens }) => parseRepertoireGameTokens(tokens))
+                .with({ status: "ok" }, ({ tokens }) => parseValidGameTokens(tokens))
                 .with({ status: "failed" }, () => null)
                 .exhaustive();
             if (!parsed) {
@@ -234,7 +226,7 @@ export async function readRepertoireSource(
                         throw new RepertoireImportError("io", normalizeError(error).message, error);
                     }
                     if (signal?.aborted) throw cancellationError();
-                    const parsed = parseRepertoireGameTokens(tokens);
+                    const parsed = parseValidGameTokens(tokens);
                     if (!parsed) {
                         skipped++;
                         continue;

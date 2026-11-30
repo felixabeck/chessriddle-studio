@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tablica analizy, warianty, komentarze i strzałki
 summary: Wprowadzaj ruchy, edytuj pozycje, zarządzaj wariantami, pisz komentarze, dodawaj adnotacje i rysuj strzałki na szachownicy.
-source: 730ee4da58c433a6
+source: 392828476cd80253
 ---
 
 Otwórz tablicę analizy z [[page:new-tab]], klikając {{label:Home.Card.AnalysisBoard.Title}}, albo otwierając zapisaną partię lub repertuar z [[page:library]].
@@ -15,6 +15,8 @@ Górny pasek nad szachownicą udostępnia akcje szachownicy:
 - Zapisz: pojawia się, gdy partia ma niezapisane zmiany, a automatyczny zapis jest wyłączony, niedostępny (np. w wersji roboczej) lub nie powiódł się.
 - {{label:Board.Action.More}}: otwiera menu z opcjami {{label:Board.Action.NewAnalysis}} (zastąp szachownicę pustą w tej samej karcie; jeśli partia ma niezapisane zmiany, najpierw pojawi się pytanie), {{label:Board.Database.Save}} (zapisz partię w pliku biblioteki lub w bazie danych), {{label:Board.Action.TakeSnapshot}} (zapisz obraz bieżącej szachownicy) i {{label:Board.Action.EditPosition}} (ustaw własną pozycję przez rozstawienie bierek lub edycję FEN).
 - Cofanie, ponawianie oraz czyszczenie narysowanych strzałek i podświetleń (gdy [[setting:erase-drawables]] jest wyłączone) działają przez skróty klawiszowe w [[settings-category:keybinds]].
+
+Aby skopiować partię jako PGN, wybierz {{label:Board.Action.CopyPgn}} w {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Podglądy partii w bazach danych, Bibliotece i u przeciwników także oferują {{label:Board.Action.CopyPgn}} w menu prawego przycisku. Aby otworzyć partię lub pozycję ze schowka, wybierz {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V`, gdy szachownica ma fokus; pola tekstowe wklejają jak zwykle). FEN otwiera tę pozycję, a PGN otwiera partię zamiast bieżącej w tej samej karcie, jak przy {{label:Board.Action.NewAnalysis}}: jeśli partia ma niezapisane zmiany, najpierw pojawi się pytanie, a silniki i układ pozostają. Jeśli schowek zawiera kilka partii, otwiera się pierwsza; {{label:Home.Card.ImportGame.Button}} dodaje wszystkie.
 
 Zagranie innego ruchu z wcześniejszej pozycji tworzy wariant. Kliknij prawym przyciskiem myszy dowolny ruch w notacji, aby wybrać {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} lub {{label:Notation.MarkGameEndHere}}. Użyj przycisku oka w nagłówku notacji dla {{label:Notation.HideMoves}}, a menu {{label:Notation.ViewOptions}}, aby przełączać {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowDiagrams}} i {{label:Notation.ShowVariations}}. Gdy {{label:Notation.ShowClockTimes}} jest włączone, każdy ruch z zapisanym czasem zegara pokazuje ten czas po ruchu.
 

@@ -2,7 +2,7 @@
 id: analysis-board
 title: Scacchiera di analisi, varianti, commenti e frecce
 summary: Inserisci mosse, modifica posizioni, gestisci varianti, scrivi commenti, aggiungi annotazioni e disegna frecce sulla scacchiera.
-source: 730ee4da58c433a6
+source: 392828476cd80253
 ---
 
 Apri una scacchiera di analisi da [[page:new-tab]] facendo clic su {{label:Home.Card.AnalysisBoard.Title}}, oppure aprendo una partita o un repertorio salvato da [[page:library]].
@@ -15,6 +15,8 @@ La barra superiore sopra la scacchiera offre le azioni sulla scacchiera:
 - Salva: appare quando la partita ha modifiche non salvate e il salvataggio automatico è disattivato, non disponibile (come in una bozza) o non è riuscito.
 - {{label:Board.Action.More}}: apre il menu per {{label:Board.Action.NewAnalysis}} (sostituisce la scacchiera con una vuota nella stessa scheda; se la partita ha modifiche non salvate, ti viene chiesto prima), {{label:Board.Database.Save}} (salva la partita in un file della libreria o in un database), {{label:Board.Action.TakeSnapshot}} (salva un’immagine della scacchiera corrente) e {{label:Board.Action.EditPosition}} (imposta una posizione personalizzata posizionando i pezzi o modificando la FEN).
 - Annullare, ripetere e cancellare frecce o caselle evidenziate (quando [[setting:erase-drawables]] è disattivato) usano le rispettive scorciatoie da tastiera in [[settings-category:keybinds]].
+
+Per copiare la partita come PGN, scegli {{label:Board.Action.CopyPgn}} in {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Anche le anteprime delle partite nei database, nella Biblioteca e negli avversari offrono {{label:Board.Action.CopyPgn}} nel menu del clic destro. Per aprire una partita o una posizione dagli appunti, scegli {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V` mentre la scacchiera ha il focus; i campi di testo incollano normalmente). Un FEN apre quella posizione, un PGN apre la partita al posto di quella attuale nella stessa scheda, come con {{label:Board.Action.NewAnalysis}}: se la partita ha modifiche non salvate, ti viene chiesto prima, e motori e disposizione restano invariati. Se gli appunti contengono più partite, si apre la prima; {{label:Home.Card.ImportGame.Button}} le aggiunge tutte.
 
 Giocare una mossa diversa da una posizione precedente crea una variante. Fai clic con il tasto destro su qualsiasi mossa nella notazione per {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} o {{label:Notation.MarkGameEndHere}}. Usa il pulsante occhio nell’intestazione della notazione per {{label:Notation.HideMoves}}, e il menu {{label:Notation.ViewOptions}} per attivare o disattivare {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowDiagrams}} e {{label:Notation.ShowVariations}}. Finché {{label:Notation.ShowClockTimes}} è attivo, ogni mossa con un tempo dell'orologio registrato mostra quel tempo dopo la mossa.
 

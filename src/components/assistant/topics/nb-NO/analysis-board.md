@@ -2,7 +2,7 @@
 id: analysis-board
 title: Analysebrett, varianter, kommentarer og piler
 summary: Legg inn trekk, rediger stillinger, håndter varianter, skriv kommentarer, legg til annotasjoner og tegn piler på brettet.
-source: 730ee4da58c433a6
+source: 392828476cd80253
 ---
 
 Åpne et analysebrett fra [[page:new-tab]] ved å klikke {{label:Home.Card.AnalysisBoard.Title}}, eller ved å åpne et lagret parti eller repertoar fra [[page:library]].
@@ -15,6 +15,8 @@ Topplinjen over brettet gir tilgang til bretthandlinger:
 - Lagre: vises når et parti har ulagrede endringer og automatisk lagring er slått av, utilgjengelig (som et utkast) eller mislyktes.
 - {{label:Board.Action.More}}: åpner menyen for {{label:Board.Action.NewAnalysis}} (erstatt brettet med et tomt i samme fane; har partiet ulagrede endringer, blir du spurt først), {{label:Board.Database.Save}} (lagre partiet i en biblioteksfil eller database), {{label:Board.Action.TakeSnapshot}} (lagre et bilde av det gjeldende brettet) og {{label:Board.Action.EditPosition}} (sett opp en egendefinert stilling ved å plassere brikker eller redigere FEN).
 - Angre, gjøre om og fjerning av tegnede piler eller feltmarkeringer (når [[setting:erase-drawables]] er av) bruker sine hurtigtaster i [[settings-category:keybinds]].
+
+For å kopiere partiet som PGN, velg {{label:Board.Action.CopyPgn}} i {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Forhåndsvisninger av partier i databaser, Biblioteket og motstandere tilbyr også {{label:Board.Action.CopyPgn}} i høyreklikkmenyen. For å åpne et parti eller en stilling fra utklippstavlen, velg {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V` mens brettet har fokus; tekstfelt limer inn som vanlig). En FEN åpner den stillingen, og en PGN åpner partiet i stedet for det nåværende i samme fane, som med {{label:Board.Action.NewAnalysis}}: du blir spurt først hvis partiet har ulagrede endringer, og motorer og oppsett beholdes. Hvis utklippstavlen inneholder flere partier, åpnes det første; {{label:Home.Card.ImportGame.Button}} legger til alle.
 
 Å spille et annet trekk fra en tidligere stilling oppretter en variant. Høyreklikk på et hvilket som helst trekk i notasjonen for å velge {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} eller {{label:Notation.MarkGameEndHere}}. Bruk øyeknappen i notasjonens overskrift for {{label:Notation.HideMoves}}, og menyen {{label:Notation.ViewOptions}} for å slå av/på {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowDiagrams}} og {{label:Notation.ShowVariations}}. Så lenge {{label:Notation.ShowClockTimes}} er slått på, viser hvert trekk med registrert klokketid denne tiden etter trekket.
 

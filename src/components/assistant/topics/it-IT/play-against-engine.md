@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Giocare contro un motore
 summary: Configura una partita contro un motore locale o un altro giocatore umano, imposta cadenze e libri delle aperture e gioca da qualsiasi posizione.
-source: 83458071f9a1e481
+source: fdf83213bad7625d
 ---
 
 Per iniziare una partita, apri [[page:new-tab]] e fai clic su {{label:Home.Card.PlayChess.Button}}. Puoi anche giocare da qualsiasi posizione su una scacchiera di analisi facendo clic su {{label:Board.Action.PlayFromHere}} nella barra superiore della scacchiera o facendo clic con il tasto destro su una mossa nella notazione.
@@ -21,3 +21,5 @@ Durante una partita:
 - Fai clic su {{label:Board.Opponent.Resign}} (o {{label:Board.Opponent.Abort}} in una partita motore contro motore) per terminare la partita.
 - Fai clic su {{label:Board.Analysis.Analyze}} in qualsiasi momento per passare la scheda alla modalità di analisi, oppure su {{label:Board.Analysis.Logs}} per consultare i log del motore.
 - Quando la partita termina, fai clic su {{label:Home.NewGame}} per impostare una nuova partita.
+
+Per copiare la partita come PGN, scegli {{label:Board.Action.CopyPgn}} nel menu {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Prima o dopo una partita, {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V` mentre la scacchiera ha il focus) apre il PGN o il FEN dagli appunti in una nuova scheda di analisi. Non è disponibile mentre una partita è in corso.

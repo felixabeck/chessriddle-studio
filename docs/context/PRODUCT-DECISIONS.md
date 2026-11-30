@@ -1042,3 +1042,16 @@ finding ids and date.
 - **Also binding (2026-11-28, MANDATE items 1 to 9, verbatim where quoted):** his routine for a long game, "I first will go to my database, my games, and then I will upload the game there. And then I will enter some ideas myself without the engine and without an AI coach. … And then in the next run, still without AI, I will turn on the engine and analyze some of my thoughts to find out where I was correct and where I was wrong in my estimation.", and "where would AI come in here?"; on the debrief's frequency and the current focus checked in every debrief: "As you recommend."; "the coach should really know my playing style. He should know my last games, he should know my mistakes, he should know my training plan"; "I just want to offer the platform to do this"; "decide everything that comes up on your own". Recorded in the session's memory, not his words: his three passes stay and the debrief is the new third pass that compares his thoughts with the engine; fast games get the automatic report and a pattern review; the player's mistake categories become the Coach's; training actions are read-only first and memory writes are automatic, visible and can be undone.
 - **Agent decisions inside that frame (not Felix's wording):** D1–D16 of the plan as `d-20261130-31` to `d-20261130-46` in `tasks/decisions.md` (the wording of the three new buttons is D13, `d-20261130-43`, the agent's and Felix's to change); the bundle ceilings as `d-20261130-29`, `d-20261130-30` and `d-20261130-47` (the final measurement after the rebase onto Coach P1); plan `tasks/plans/2026-11-28-coach-4-debrief.md`.
 - **Date:** 2026-11-30.
+
+## 2026-11-30 — Copy and paste PGN in every board window (feedback sheet row 11)
+
+- **Question:** How does a player copy a game from any board window and paste a PGN or FEN into one, without going through New tab → Import?
+- **Choice:**
+  - Analysis and play boards: "Copy PGN" (Ctrl/Cmd+K, confirmed with "PGN copied") and "Paste PGN or FEN" (Ctrl/Cmd+V while the board has focus) in the board's ⋯ menu. Text fields keep their own copy and paste.
+  - A paste into the shown analysis board replaces its game in the same tab like New analysis, asking first about unsaved changes; from a play board it opens a new analysis tab; while a game runs or starts it is refused.
+  - Of several games on the clipboard the first opens and a notice names the count and points to Import. Text that is no chess, an illegal move or position, too much text or an unreadable clipboard each show their own message.
+  - Game previews (database, Library, opponents) get "Copy PGN" in their right-click menu; puzzles get nothing.
+- **Ruled out:** Always a new tab; refusing several games; Ctrl/Cmd+Shift+V; Ctrl/Cmd+C for copy.
+- **Felix's reason (verbatim):** the feedback row "PGN einfügen/kopieren in allen Brett Fenstern."; 2026-11-30 on the reviewed recommendations: "Build everything as you recommend. Full auto on a separate worktree."
+- **Agent decisions inside that frame (not Felix's wording):** `d-20261130-49` (native clipboard classification), `d-20261130-50` (staged replacement), `d-20261130-51` (visible-preview shortcut); the product record itself is `d-20261130-48`; plan `tasks/plans/2026-11-30-board-pgn-copy-paste.md`.
+- **Date:** 2026-11-30.

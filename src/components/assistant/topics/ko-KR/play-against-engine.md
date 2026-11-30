@@ -2,7 +2,7 @@
 id: play-against-engine
 title: 엔진과 대국하기
 summary: 로컬 엔진 또는 다른 사람과의 대국 설정, 시간 제어 및 오프닝 북 지정, 임의의 포지션에서 대국 시작하기.
-source: 83458071f9a1e481
+source: fdf83213bad7625d
 ---
 
 대국을 시작하려면 [[page:new-tab]]을 열고 {{label:Home.Card.PlayChess.Button}}을(를) 클릭하세요. 분석 보드 상단 표시줄의 {{label:Board.Action.PlayFromHere}}을(를) 클릭하거나 기보의 수를 마우스 오른쪽 버튼으로 클릭해 원하는 포지션에서 바로 대국할 수도 있습니다.
@@ -21,3 +21,5 @@ source: 83458071f9a1e481
 - 대국을 끝내려면 {{label:Board.Opponent.Resign}}(또는 엔진 대 엔진 대국에서는 {{label:Board.Opponent.Abort}})을(를) 클릭하세요.
 - 언제든지 {{label:Board.Analysis.Analyze}}을(를) 클릭해 탭을 분석 모드로 전환하거나, {{label:Board.Analysis.Logs}}을(를) 클릭해 엔진 로그를 확인할 수 있습니다.
 - 대국이 끝나면 {{label:Home.NewGame}}을(를) 클릭해 새 대국을 설정하세요.
+
+대국을 PGN으로 복사하려면 {{label:Board.Action.More}} 메뉴에서 {{label:Board.Action.CopyPgn}}을(를) 선택하세요(`Ctrl/Cmd+K`). 대국 전이나 후에 {{label:Board.Action.PasteGame}}(보드에 포커스가 있을 때 `Ctrl/Cmd+V`)을(를) 사용하면 클립보드의 PGN 또는 FEN이 새 분석 탭에서 열립니다. 대국이 진행 중일 때는 사용할 수 없습니다.

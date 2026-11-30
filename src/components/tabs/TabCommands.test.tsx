@@ -28,6 +28,10 @@ const fixtures = vi.hoisted(() => ({
   cloneDurable: vi.fn(),
   readForClone: vi.fn(),
   seed: vi.fn(),
+  removeTreeSafely: vi.fn(() => true),
+  recordFailedAdmission: vi.fn(),
+  readPastedGame: vi.fn(),
+  showNotification: vi.fn(),
   getStatus: vi.fn((key: string) => fixtures.treeStatuses.get(key) ?? fixtures.treeStatus),
   treeStatus: { kind: "available" } as TabTreeStorageStatus,
   treeStatuses: new Map<string, TabTreeStorageStatus>(),
@@ -157,6 +161,8 @@ vi.mock("@/state/store/tabStorage", async (importOriginal) => {
       cloneDurable: fixtures.cloneDurable,
       readForClone: fixtures.readForClone,
       seed: fixtures.seed,
+      removeTreeSafely: fixtures.removeTreeSafely,
+      recordFailedAdmission: fixtures.recordFailedAdmission,
       getStatus: fixtures.getStatus,
     },
   };
@@ -166,6 +172,13 @@ vi.mock("@/utils/tabs", async (importOriginal) => ({
   createTab: fixtures.createTab,
 }));
 vi.mock("../files/notifyError", () => ({ notifyUnlessCancelled: fixtures.notifyUnlessCancelled }));
+vi.mock("../boards/pasteGame", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../boards/pasteGame")>()),
+  readPastedGame: fixtures.readPastedGame,
+}));
+vi.mock("@mantine/notifications", () => ({
+  notifications: { show: fixtures.showNotification },
+}));
 vi.mock("@tanstack/react-router", async () => {
   const { useSyncExternalStore } = await vi.importActual<typeof import("react")>("react");
   const subscribeRoute = (listener: () => void) => {
@@ -224,6 +237,7 @@ import {
   closingTabsAtom,
   gameIdFamily,
   gameSessionFamily,
+  gameStateFamily,
   pendingGameStartFamily,
   tabsAtom,
 } from "@/state/atoms";
@@ -277,6 +291,10 @@ beforeEach(() => {
     store.set(gameSessionFamily(tabId), null);
     store.set(pendingGameStartFamily(tabId), null);
   }
+  for (const tabId of ["current", "next"]) store.set(gameStateFamily(tabId), "settingUp");
+  fixtures.removeTreeSafely.mockReturnValue(true);
+  fixtures.seed.mockImplementation(() => undefined);
+  fixtures.readPastedGame.mockResolvedValue({ kind: "game", game: pastedGame() });
   fixtures.dirty = false;
   fixtures.closeReceipt = true;
   fixtures.replaceReceipt = true;
@@ -891,4 +909,347 @@ test("closing a page tab opened from /coach returns to /coach", async () => {
   });
 
   expect(fixtures.navigate).toHaveBeenLastCalledWith({ to: "/coach" });
+});
+
+// --- Paste PGN or FEN -------------------------------------------------------------------------
+
+function pastedGame(gameCount = 1) {
+  return {
+    tree: { root: { fen: "pasted" } } as never,
+    name: "Carlsen - Nakamura",
+    gameCount,
+  };
+}
+
+function seedPlayTab(state: "settingUp" | "playing" | "gameOver", pendingStart = false) {
+  fixtures.tabs = [
+    { value: "current", name: "Game", type: "play", gameOrigin: { kind: "none" } },
+    { value: "next", name: "Next", type: "new", gameOrigin: { kind: "none" } },
+  ];
+  store.set(tabsAtom, fixtures.tabs);
+  store.set(gameStateFamily("current"), state);
+  store.set(pendingGameStartFamily("current"), pendingStart ? new Promise<void>(() => {}) : null);
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+test("Paste replaces the shown analysis board with the pasted game, stored before teardown", async () => {
+  seedAnalysisTabs();
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+
+  await vi.waitFor(() => expect(fixtures.replaceWorkspaceTab).toHaveBeenCalledOnce());
+  const [replaced, successor] = fixtures.replaceWorkspaceTab.mock.calls[0] as [string, TabFixture];
+  expect(replaced).toBe("current");
+  expect(successor).toEqual({
+    name: "Carlsen - Nakamura",
+    value: expect.any(String),
+    type: "analysis",
+    gameOrigin: { kind: "none" },
+    explorer: { firstSource: "lch_master" },
+  });
+  expect(fixtures.seed).toHaveBeenCalledExactlyOnceWith(successor.value, {
+    root: { fen: "pasted" },
+  });
+  expect(fixtures.seed.mock.invocationCallOrder[0]).toBeLessThan(
+    fixtures.killEngines.mock.invocationCallOrder[0]!,
+  );
+  expect(fixtures.copyTabEngineSettings).toHaveBeenCalledWith({
+    from: "current",
+    to: successor.value,
+  });
+  expect(store.get(activeTabAtom)).toBe(successor.value);
+  expect(fixtures.createTab).not.toHaveBeenCalled();
+  expect(fixtures.showNotification).not.toHaveBeenCalled();
+});
+
+test("Paste of several games names the count only after the game is on the board", async () => {
+  seedAnalysisTabs();
+  fixtures.readPastedGame.mockResolvedValue({ kind: "game", game: pastedGame(4) });
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+
+  await vi.waitFor(() =>
+    expect(fixtures.showNotification).toHaveBeenCalledExactlyOnceWith({
+      message: "Board.Paste.FirstOfMany",
+    }),
+  );
+  expect(fixtures.showNotification.mock.invocationCallOrder[0]).toBeGreaterThan(
+    fixtures.replaceWorkspaceTab.mock.invocationCallOrder[0]!,
+  );
+});
+
+test("Paste asks first on unsaved work; Discard and Save both deliver the pasted game", async () => {
+  for (const choice of ["onDiscard", "onSaved"] as const) {
+    vi.clearAllMocks();
+    fixtures.readPastedGame.mockResolvedValue({ kind: "game", game: pastedGame(2) });
+    seedAnalysisTabs();
+    store.set(activeTabAtom, "current");
+    fixtures.dirty = true;
+    await renderOwner();
+
+    await act(async () => latest!.pasteGame());
+    await vi.waitFor(() =>
+      expect(fixtures.modalProps?.pendingClose).toEqual(
+        expect.objectContaining({ tabId: "current", intent: "paste", pasted: pastedGame(2) }),
+      ),
+    );
+    expect(fixtures.seed).not.toHaveBeenCalled();
+    expect(fixtures.killEngines).not.toHaveBeenCalled();
+    expect(fixtures.showNotification).not.toHaveBeenCalled();
+
+    await act(async () => fixtures.modalProps![choice]());
+
+    await vi.waitFor(() => expect(fixtures.replaceWorkspaceTab).toHaveBeenCalledOnce());
+    const successor = fixtures.replaceWorkspaceTab.mock.calls[0]?.[1] as TabFixture;
+    expect(successor.name).toBe("Carlsen - Nakamura");
+    expect(fixtures.seed).toHaveBeenCalledWith(successor.value, { root: { fen: "pasted" } });
+    expect(fixtures.showNotification).toHaveBeenCalledOnce();
+  }
+});
+
+test("Cancel in the unsaved-changes dialog ends the paste with nothing stored or torn down", async () => {
+  seedAnalysisTabs();
+  fixtures.dirty = true;
+  fixtures.readPastedGame.mockResolvedValue({ kind: "game", game: pastedGame(3) });
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+  await vi.waitFor(() => expect(fixtures.modalProps?.pendingClose).not.toBeNull());
+  await act(async () => fixtures.modalProps!.onCancel());
+
+  expect(fixtures.seed).not.toHaveBeenCalled();
+  expect(fixtures.killEngines).not.toHaveBeenCalled();
+  expect(fixtures.replaceWorkspaceTab).not.toHaveBeenCalled();
+  expect(fixtures.showNotification).not.toHaveBeenCalled();
+});
+
+test("a refused stage tears nothing down and keeps the old board", async () => {
+  seedAnalysisTabs();
+  fixtures.seed.mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+
+  await vi.waitFor(() => expect(fixtures.restoreReportOwner).toHaveBeenCalledOnce());
+  expect(fixtures.killEngines).not.toHaveBeenCalled();
+  expect(fixtures.abortGame).not.toHaveBeenCalled();
+  expect(fixtures.replaceWorkspaceTab).not.toHaveBeenCalled();
+  expect(store.get(tabsAtom).map((tab) => tab.value)).toEqual(["current", "next"]);
+  expect(store.get(closingTabsAtom).size).toBe(0);
+});
+
+test("a failed teardown removes the staged game and keeps the old board", async () => {
+  seedAnalysisTabs();
+  fixtures.killEngines.mockRejectedValue(new Error("engine refused"));
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+
+  await vi.waitFor(() => expect(fixtures.notifyUnlessCancelled).toHaveBeenCalled());
+  const stagedId = fixtures.seed.mock.calls[0]?.[0];
+  expect(fixtures.removeTreeSafely).toHaveBeenCalledExactlyOnceWith(stagedId);
+  expect(fixtures.replaceWorkspaceTab).not.toHaveBeenCalled();
+  expect(store.get(tabsAtom).map((tab) => tab.value)).toEqual(["current", "next"]);
+});
+
+test("a refused replacement removes the staged game and keeps the old board", async () => {
+  seedAnalysisTabs();
+  fixtures.replaceReceipt = false;
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+
+  await vi.waitFor(() => expect(fixtures.restoreReportOwner).toHaveBeenCalledOnce());
+  const stagedId = fixtures.seed.mock.calls[0]?.[0];
+  expect(fixtures.removeTreeSafely).toHaveBeenCalledExactlyOnceWith(stagedId);
+  expect(store.get(tabsAtom).map((tab) => tab.value)).toEqual(["current", "next"]);
+  expect(fixtures.showNotification).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["running", "playing", false],
+  ["starting", "settingUp", true],
+] as const)(
+  "Paste from a play board with a %s game is refused before the clipboard is read",
+  async (_label, state, pendingStart) => {
+    seedPlayTab(state, pendingStart);
+    await renderOwner();
+
+    await act(async () => latest!.pasteGame());
+
+    expect(fixtures.readPastedGame).not.toHaveBeenCalled();
+    expect(fixtures.showNotification).toHaveBeenCalledExactlyOnceWith({
+      message: "Board.Paste.GameInProgress",
+      color: "danger",
+    });
+    expect(fixtures.createTab).not.toHaveBeenCalled();
+    expect(store.get(activeTabAtom)).toBe("current");
+  },
+);
+
+test.each(["settingUp", "gameOver"] as const)(
+  "Paste from a play board with no game in progress (%s) opens a new analysis board",
+  async (state) => {
+    seedPlayTab(state);
+    await renderOwner();
+
+    await act(async () => latest!.pasteGame());
+
+    await vi.waitFor(() =>
+      expect(fixtures.createTab).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tab: { name: "Carlsen - Nakamura", type: "analysis" },
+          initialTree: { root: { fen: "pasted" } },
+        }),
+      ),
+    );
+    await vi.waitFor(() => expect(fixtures.navigate).toHaveBeenCalledWith({ to: "/" }));
+    expect(fixtures.replaceWorkspaceTab).not.toHaveBeenCalled();
+    expect(fixtures.killEngines).not.toHaveBeenCalled();
+  },
+);
+
+test("Paste of several games into a new board names the count only after the board opened", async () => {
+  seedPlayTab("gameOver");
+  fixtures.readPastedGame.mockResolvedValue({ kind: "game", game: pastedGame(3) });
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+
+  await vi.waitFor(() =>
+    expect(fixtures.showNotification).toHaveBeenCalledExactlyOnceWith({
+      message: "Board.Paste.FirstOfMany",
+    }),
+  );
+  expect(fixtures.showNotification.mock.invocationCallOrder[0]).toBeGreaterThan(
+    fixtures.createTab.mock.invocationCallOrder[0]!,
+  );
+});
+
+test("a refused new board names no count", async () => {
+  seedPlayTab("gameOver");
+  fixtures.createTab.mockResolvedValue(null);
+  fixtures.readPastedGame.mockResolvedValue({ kind: "game", game: pastedGame(3) });
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+
+  await vi.waitFor(() => expect(fixtures.createTab).toHaveBeenCalledOnce());
+  expect(fixtures.showNotification).not.toHaveBeenCalled();
+});
+
+test("a board that got a game in progress during the read drops the paste without switching", async () => {
+  seedPlayTab("settingUp");
+  const read = deferred<unknown>();
+  fixtures.readPastedGame.mockReturnValue(read.promise);
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+  store.set(gameStateFamily("current"), "playing");
+  await act(async () => read.resolve({ kind: "game", game: pastedGame() }));
+
+  await vi.waitFor(() =>
+    expect(fixtures.showNotification).toHaveBeenCalledWith({
+      message: "Board.Paste.GameInProgress",
+      color: "danger",
+    }),
+  );
+  expect(fixtures.createTab).not.toHaveBeenCalled();
+  expect(store.get(activeTabAtom)).toBe("current");
+});
+
+test.each([
+  [
+    "the route left the boards",
+    () => {
+      fixtures.pathname = "/library";
+      for (const listener of fixtures.routeListeners) listener();
+    },
+  ],
+  ["another tab was shown", () => store.set(activeTabAtom, "next")],
+  [
+    "the board switched to another chapter",
+    () =>
+      store.set(
+        tabsAtom,
+        store
+          .get(tabsAtom)
+          .map((tab) => (tab.value === "current" ? { ...tab, treeKey: "chapter-2" } : tab)),
+      ),
+  ],
+  ["the board is closing", () => store.set(closingTabsAtom, new Set(["current"]))],
+] as const)(
+  "when %s during the read, the paste opens a new board instead of replacing",
+  async (_label, change) => {
+    seedAnalysisTabs();
+    const read = deferred<unknown>();
+    fixtures.readPastedGame.mockReturnValue(read.promise);
+    await renderOwner();
+
+    await act(async () => latest!.pasteGame());
+    await act(async () => change());
+    await act(async () => read.resolve({ kind: "game", game: pastedGame() }));
+
+    await vi.waitFor(() => expect(fixtures.createTab).toHaveBeenCalledOnce());
+    expect(fixtures.replaceWorkspaceTab).not.toHaveBeenCalled();
+    expect(fixtures.killEngines).not.toHaveBeenCalled();
+  },
+);
+
+test("Paste into an analysis board whose stored tree is unreadable opens a new board", async () => {
+  seedAnalysisTabs();
+  fixtures.treeStatuses.set("current", { kind: "unreadable", rawValue: "broken" });
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+
+  await vi.waitFor(() => expect(fixtures.createTab).toHaveBeenCalledOnce());
+  expect(fixtures.replaceWorkspaceTab).not.toHaveBeenCalled();
+});
+
+test("a clipboard without a usable game shows its message and changes nothing", async () => {
+  seedAnalysisTabs();
+  fixtures.readPastedGame.mockResolvedValue({ kind: "refused", message: "Board.Paste.NotChess" });
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+
+  await vi.waitFor(() =>
+    expect(fixtures.showNotification).toHaveBeenCalledExactlyOnceWith({
+      message: "Board.Paste.NotChess",
+      color: "danger",
+    }),
+  );
+  expect(fixtures.replaceWorkspaceTab).not.toHaveBeenCalled();
+  expect(fixtures.createTab).not.toHaveBeenCalled();
+});
+
+test("one paste runs at a time, and a failed one releases the next", async () => {
+  seedAnalysisTabs();
+  const read = deferred<unknown>();
+  fixtures.readPastedGame.mockReturnValueOnce(read.promise);
+  await renderOwner();
+
+  await act(async () => latest!.pasteGame());
+  await act(async () => latest!.pasteGame());
+  expect(fixtures.readPastedGame).toHaveBeenCalledOnce();
+
+  fixtures.readPastedGame.mockRejectedValueOnce(new Error("boundary"));
+  await act(async () => read.resolve({ kind: "refused", message: "Board.Paste.Empty" }));
+  await act(async () => latest!.pasteGame());
+  await vi.waitFor(() => expect(fixtures.notifyUnlessCancelled).toHaveBeenCalled());
+
+  await act(async () => latest!.pasteGame());
+  expect(fixtures.readPastedGame).toHaveBeenCalledTimes(3);
 });

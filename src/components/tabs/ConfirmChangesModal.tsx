@@ -37,7 +37,10 @@ function ConfirmChangesModal({
   closeTab,
   preserveChanges = false,
 }: {
-  /** `intent` "newAnalysis": the tab is replaced by an empty analysis board instead of closing. */
+  /**
+   * `intent` "newAnalysis": the tab is replaced by an empty analysis board instead of closing;
+   * "paste": by an analysis board holding a pasted game.
+   */
   pendingClose?: { tabId: string; store: TreeStore; intent?: RetireIntent } | null;
   tab?: Tab;
   updateTab?: UpdateTab;
@@ -65,7 +68,9 @@ function ConfirmChangesModal({
   // The dialog keeps its wording while it fades out after pendingClose has been cleared.
   const [shownIntent, setShownIntent] = useState<RetireIntent | undefined>(undefined);
   if (pendingClose && pendingClose.intent !== shownIntent) setShownIntent(pendingClose.intent);
-  const startsNewAnalysis = (pendingClose ? pendingClose.intent : shownIntent) === "newAnalysis";
+  const intent = pendingClose ? pendingClose.intent : shownIntent;
+  const startsNewAnalysis = intent === "newAnalysis";
+  const replacesWithPaste = intent === "paste";
   const freshness = useFileFreshness(targetTab?.value ?? "");
   // A new game is named before its first save here too, with the fields of the Save dialog.
   const naming = !!targetTab && isDraftGameOrigin(targetTab.gameOrigin) && !!targetStore;
@@ -192,9 +197,11 @@ function ConfirmChangesModal({
       <Stack>
         <div>
           <Text>
-            {startsNewAnalysis
-              ? t("Tab.UnsavedChangesConfirmNewAnalysis")
-              : t("Tab.UnsavedChangesConfirm")}
+            {replacesWithPaste
+              ? t("Tab.UnsavedChangesConfirmPaste")
+              : startsNewAnalysis
+                ? t("Tab.UnsavedChangesConfirmNewAnalysis")
+                : t("Tab.UnsavedChangesConfirm")}
           </Text>
           {saveMessage && <Text c="danger">{saveMessage}</Text>}
         </div>
@@ -210,16 +217,20 @@ function ConfirmChangesModal({
           <Button variant="default" onClick={discard} disabled={savePending}>
             {preserveChanges
               ? t("Common.Cancel")
-              : startsNewAnalysis
-                ? t("Tab.StartNewWithoutSaving")
-                : t("Tab.CloseWithoutSaving")}
+              : replacesWithPaste
+                ? t("Tab.ReplaceWithoutSaving")
+                : startsNewAnalysis
+                  ? t("Tab.StartNewWithoutSaving")
+                  : t("Tab.CloseWithoutSaving")}
           </Button>
           <Button onClick={() => void save()} disabled={savePending}>
             {preserveChanges
               ? t("Tab.SaveAndAddGame")
-              : startsNewAnalysis
-                ? t("Tab.SaveAndStartNew")
-                : t("Tab.SaveAndClose")}
+              : replacesWithPaste
+                ? t("Tab.SaveAndReplace")
+                : startsNewAnalysis
+                  ? t("Tab.SaveAndStartNew")
+                  : t("Tab.SaveAndClose")}
           </Button>
         </Group>
       </Stack>

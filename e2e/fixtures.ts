@@ -1982,6 +1982,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         personal_turn: { result: { type: "completed", text: "" } },
         scoresheet_pick_photos: { result: { photos: [], skipped: 0, failed: 0 } },
         scoresheet_paste_photo: { error: "clipboardEmpty" },
+        read_clipboard_game: { result: { kind: "empty" } },
         scoresheet_take_dropped_photos: { error: "notFound" },
         scoresheet_read: { error: "scoresheetUnreadable" },
         get_engine_config: { result: { name: "E2E Stockfish", options: [] } },

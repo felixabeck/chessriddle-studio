@@ -453,6 +453,16 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
         },
         {
+            name: "board-pgn-copy-paste",
+            testMatch: /board-pgn-copy-paste\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+        },
+        {
+            name: "board-pgn-copy-paste-narrow",
+            testMatch: /board-pgn-copy-paste\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 320, height: 720 }, colorScheme: "light" },
+        },
+        {
             name: "coach-page",
             testMatch: /coach-page\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },

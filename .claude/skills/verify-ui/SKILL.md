@@ -77,7 +77,11 @@ now does (proof 2 below).
    startup credential reconciliation keeps the connection (`coach_connection_handles` is non-empty), and
    proves the "Photo" pane route (`SP-P1`–`SP-P3`, clicking "Paste from clipboard" and
    rendering the thumbnail). It exits `0` only when all checks pass and `1` on any failure or
-   missing prerequisite.
+   missing prerequisite. `pnpm verify:app --board-paste` puts text on the private compositor's
+   clipboard (`wl-copy`) and drives the board paste: Ctrl+V on a focused analysis board opens a
+   two-game PGN's first game in the same tab with the several-games notice (`BP1`), text that is
+   no chess shows its message and leaves the board (`BP2`), and the ⋯ menu pastes a FEN (`BP3`).
+   It needs no keyring.
 
    **What it cannot reach, permanently:** native GTK chrome. The menu bar, the
    window decorations and every file dialog are drawn by GTK, not by the page,

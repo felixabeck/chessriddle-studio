@@ -9,6 +9,7 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import {
   activeTabAtom,
   currentTabAtom,
+  pendingGameStartFamily,
   enginesAtom,
   gameInputColorAtom,
   playFromHereColorFamily,
@@ -39,10 +40,12 @@ const mocks = vi.hoisted(() => ({
   saveBoardSnapshot: vi.fn(),
   notifyUnlessCancelled: vi.fn(),
   newAnalysis: vi.fn(),
+  pasteGame: vi.fn(),
+  writeText: vi.fn(),
 }));
 
 vi.mock("@/components/tabs/TabCommands", () => ({
-  useTabCommands: () => ({ newAnalysis: mocks.newAnalysis }),
+  useTabCommands: () => ({ newAnalysis: mocks.newAnalysis, pasteGame: mocks.pasteGame }),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -148,6 +151,12 @@ describe("BoardControls", () => {
     mocks.saveBoardSnapshot.mockReset();
     mocks.notifyUnlessCancelled.mockReset();
     mocks.newAnalysis.mockReset();
+    mocks.pasteGame.mockReset();
+    mocks.writeText.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: mocks.writeText },
+    });
     vi.mocked(domtoimage.toBlob).mockReset();
 
     jotaiStore = createJotaiStore();
@@ -239,6 +248,8 @@ describe("BoardControls", () => {
     await openMoreMenu();
     expect(menuItems().map((el) => el.textContent)).toEqual([
       expect.stringContaining("Board.Action.NewAnalysis"),
+      expect.stringContaining("Board.Action.CopyPgn"),
+      expect.stringContaining("Board.Action.PasteGame"),
       expect.stringContaining("Board.Database.Save"),
       expect.stringContaining("Board.Action.TakeSnapshot"),
       expect.stringContaining("Board.Action.EditPosition"),
@@ -253,6 +264,100 @@ describe("BoardControls", () => {
     await act(async () => item.click());
 
     expect(mocks.newAnalysis).toHaveBeenCalledOnce();
+  });
+
+  test("Copy PGN in the More menu shows its shortcut and copies the game", async () => {
+    await openMoreMenu();
+    const item = menuItem("Board.Action.CopyPgn")!;
+    expect(item.textContent?.toLowerCase()).toContain("ctrl+k");
+
+    await act(async () => item.click());
+
+    await vi.waitFor(() => expect(mocks.writeText).toHaveBeenCalledOnce());
+    expect(mocks.writeText.mock.calls[0]?.[0]).toContain("[Event");
+  });
+
+  test("Paste PGN or FEN in the More menu shows its shortcut and pastes", async () => {
+    await openMoreMenu();
+    const item = menuItem("Board.Action.PasteGame")!;
+    expect(item.textContent?.toLowerCase()).toContain("ctrl+v");
+
+    await act(async () => item.click());
+
+    expect(mocks.pasteGame).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ["running", "playing", false, true],
+    ["starting", "settingUp", true, true],
+    ["not started", "settingUp", false, false],
+    ["over", "gameOver", false, false],
+  ] as const)(
+    "on a play board whose game is %s, Copy PGN stays and Paste is disabled only during a game",
+    async (_label, state, pendingStart, blocked) => {
+      await act(async () => {
+        jotaiStore.set(tabsAtom, [{ ...tab, type: "play" }], tabId);
+        jotaiStore.set(gameStateFamily(tabId), state);
+        jotaiStore.set(
+          pendingGameStartFamily(tabId),
+          pendingStart ? new Promise<void>(() => {}) : null,
+        );
+      });
+      await renderControls({ disableVariations: true, allowEditing: false });
+
+      await openMoreMenu();
+      expect(menuItem("Board.Action.CopyPgn")).not.toBeNull();
+      const paste = menuItem("Board.Action.PasteGame")!;
+      expect(paste.hasAttribute("data-disabled") || paste.hasAttribute("disabled")).toBe(blocked);
+
+      press("v", { ctrlKey: true });
+      expect(mocks.pasteGame).toHaveBeenCalledTimes(blocked ? 0 : 1);
+    },
+  );
+
+  test("Copy and Paste shortcuts fire once per press, never when held, and never in a text field", async () => {
+    press("k", { ctrlKey: true });
+    await vi.waitFor(() => expect(mocks.writeText).toHaveBeenCalledOnce());
+    press("v", { ctrlKey: true });
+    expect(mocks.pasteGame).toHaveBeenCalledOnce();
+
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "v",
+          code: "KeyV",
+          ctrlKey: true,
+          repeat: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(mocks.pasteGame).toHaveBeenCalledOnce();
+
+    for (const field of [
+      document.createElement("input"),
+      document.createElement("textarea"),
+      Object.assign(document.createElement("div"), { contentEditable: "true" }),
+      Object.assign(document.createElement("div"), { role: "combobox" }),
+    ]) {
+      if (field.getAttribute("role") === null && field instanceof HTMLDivElement) {
+        field.setAttribute("role", "textbox");
+      }
+      field.tabIndex = 0;
+      container.append(field);
+      act(() => field.focus());
+      press("k", { ctrlKey: true, target: field });
+      press("v", { ctrlKey: true, target: field });
+      field.remove();
+    }
+    expect(mocks.writeText).toHaveBeenCalledOnce();
+    expect(mocks.pasteGame).toHaveBeenCalledOnce();
+
+    const { dialog, button } = focusedDialogButton(container);
+    press("v", { ctrlKey: true, target: button });
+    expect(mocks.pasteGame).toHaveBeenCalledOnce();
+    dialog.remove();
   });
 
   test("game screen shows Take back (when allowed), Analyze game, Flip board, and More menu", async () => {

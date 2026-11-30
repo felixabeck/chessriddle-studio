@@ -10,6 +10,7 @@ mod chessbase;
 mod chesscom;
 mod chessriddle;
 mod chessriddle_training;
+mod clipboard_game;
 mod coach;
 mod credentials;
 mod db;
@@ -1826,6 +1827,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             read_games,
             lex_pgn,
             lex_pgn_games,
+            clipboard_game::read_clipboard_game,
             is_bmi2_compatible,
             delete_game,
             move_games,
@@ -6866,6 +6868,11 @@ mod blocking_offload_scans {
             // lexer.rs
             ("lex_pgn", "pure in-memory PGN lexer"),
             ("lex_pgn_games", "pure in-memory multi-game PGN lexer"),
+            // clipboard_game.rs
+            (
+                "read_clipboard_game",
+                "reads and classifies clipboard text in memory; touches no file root",
+            ),
             // lichess.rs
             (
                 "get_public_lichess_json",

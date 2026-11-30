@@ -1,9 +1,9 @@
 import { EphemeralTabScope } from "@/state/tabScope";
-import { Box, Group, Menu, Stack } from "@mantine/core";
+import { Box, Group, Menu, Stack, Text } from "@mantine/core";
 import { useElementSize } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { ArrowUpDown, Copy, Eye, EyeOff } from "lucide-react";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import { useContext, useMemo, useRef, useState } from "react";
 import useSWRImmutable from "swr/immutable";
 import { useStore } from "zustand";
@@ -21,6 +21,9 @@ import {
   fitPreviewSquare,
 } from "@/state/databaseLayout";
 import { hidePreviewMovesAtom } from "@/state/atoms";
+import { keyMapAtom } from "@/state/keybinds";
+import { formatKeymap } from "@/utils/formatKeymap";
+import { useCopyPgnShortcut } from "@/components/boards/useBoardClipboardShortcuts";
 import { parsePGN, parseStartHeader } from "@/utils/chess";
 import { writeClipboardText } from "@/utils/clipboard";
 import {
@@ -293,6 +296,16 @@ function PreviewBoard({
   const [menuPoint, setMenuPoint] = useState<PointerMenuPoint | null>(null);
   const orientation = flippedTo || headers.orientation || "white";
 
+  const copyPgn = useStore(store, (s) => s.copyPgn);
+  const keyMap = useAtomValue(keyMapAtom);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  // A preview in an inactive panel stays mounted but has no layout box; only a shown one copies.
+  useCopyPgnShortcut({
+    keys: keyMap.COPY_PGN.keys,
+    onCopy: () => void copyPgn(),
+    isShown: () => (surfaceRef.current?.getClientRects().length ?? 0) > 0,
+  });
+
   const copyFen = async () => {
     try {
       await writeClipboardText(fen);
@@ -305,6 +318,7 @@ function PreviewBoard({
     <>
       <BoardFrame>
         <Box
+          ref={surfaceRef}
           w="100%"
           onContextMenu={(e) => {
             e.preventDefault();
@@ -341,6 +355,17 @@ function PreviewBoard({
             onClick={() => onFlip(orientation === "black" ? "white" : "black")}
           >
             {t("Board.Preview.FlipBoard")}
+          </Menu.Item>
+          <Menu.Item
+            leftSection={<Copy size="0.875rem" />}
+            rightSection={
+              <Text size="xs" c="dimmed">
+                {formatKeymap(keyMap.COPY_PGN.keys)}
+              </Text>
+            }
+            onClick={() => void copyPgn()}
+          >
+            {t("Board.Action.CopyPgn")}
           </Menu.Item>
           <Menu.Item leftSection={<Copy size="0.875rem" />} onClick={() => void copyFen()}>
             {t("Board.Preview.CopyFen")}

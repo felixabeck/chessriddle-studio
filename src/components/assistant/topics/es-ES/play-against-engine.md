@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Jugar contra un motor
 summary: Configura una partida contra un motor local o contra otra persona, elige controles de tiempo y libros de aperturas, y juega desde cualquier posición.
-source: 83458071f9a1e481
+source: fdf83213bad7625d
 ---
 
 Para empezar una partida, abre [[page:new-tab]] y haz clic en {{label:Home.Card.PlayChess.Button}}. También puedes jugar desde cualquier posición en un tablero de análisis haciendo clic en {{label:Board.Action.PlayFromHere}} en la barra superior del tablero o haciendo clic derecho sobre una jugada en la notación.
@@ -21,3 +21,5 @@ Durante una partida:
 - Haz clic en {{label:Board.Opponent.Resign}} (o {{label:Board.Opponent.Abort}} en un enfrentamiento entre motores) para terminar la partida.
 - Haz clic en {{label:Board.Analysis.Analyze}} en cualquier momento para pasar la pestaña al modo de análisis, o en {{label:Board.Analysis.Logs}} para consultar los registros del motor.
 - Cuando termine una partida, haz clic en {{label:Home.NewGame}} para configurar otra partida.
+
+Para copiar la partida como PGN, elige {{label:Board.Action.CopyPgn}} en el menú {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Antes o después de una partida, {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V` mientras el tablero tiene el foco) abre el PGN o FEN del portapapeles en una nueva pestaña de análisis. No está disponible mientras se juega una partida.

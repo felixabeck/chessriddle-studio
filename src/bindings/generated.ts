@@ -1431,6 +1431,12 @@ async lexPgnGames(pgn: string, maxGames: number, ticket: string | null) : Promis
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Reads the clipboard and classifies its text. Never fails: every outcome is a variant.
+ */
+async readClipboardGame() : Promise<ClipboardGame> {
+    return await TAURI_INVOKE("read_clipboard_game");
+},
 async isBmi2Compatible() : Promise<boolean> {
     return await TAURI_INVOKE("is_bmi2_compatible");
 },
@@ -2555,6 +2561,34 @@ export type ChessComGameType = "live" | "daily"
  * This handle has no conversion into a Lichess handle at the provider boundary.
  */
 export type ChessRiddleAccountHandle = string
+/**
+ * What the clipboard held, as far as pasting a game is concerned.
+ */
+export type ClipboardGame = 
+/**
+ * No text, only whitespace, or content that is not text.
+ */
+{ kind: "empty" } | 
+/**
+ * More text than the 10 MiB PGN bound.
+ */
+{ kind: "tooLarge" } | 
+/**
+ * The clipboard could not be read.
+ */
+{ kind: "unavailable" } | 
+/**
+ * Text that is neither a legal FEN nor a chess game.
+ */
+{ kind: "notChess" } | 
+/**
+ * A legal position.
+ */
+{ kind: "fen"; fen: string } | 
+/**
+ * The first game's tokens and how many games the text holds.
+ */
+{ kind: "pgn"; tokens: Token[]; gameCount: number }
 export type ClockUpdateEvent = { gameId: string; session: bigint; revision: bigint; whiteTime: bigint | null; blackTime: bigint | null }
 /**
  * Kind of store change recorded in `CoachChanges` (C2).

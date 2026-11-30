@@ -265,6 +265,7 @@ test.each([
     "Tab.StartNewWithoutSaving",
     "Tab.SaveAndStartNew",
   ],
+  ["paste", "Tab.UnsavedChangesConfirmPaste", "Tab.ReplaceWithoutSaving", "Tab.SaveAndReplace"],
 ] as const)(
   "a pending %s speaks of what follows the choice",
   async (intent, question, discardLabel, saveLabel) => {

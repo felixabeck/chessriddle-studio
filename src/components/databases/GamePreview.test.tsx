@@ -829,7 +829,7 @@ describe("GamePreview board sizing", () => {
 
     function menuItem(label: string) {
       const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
-        (candidate) => candidate.textContent === label,
+        (candidate) => candidate.textContent?.startsWith(label),
       );
       if (!item) throw new Error(`Missing menu item: ${label}`);
       return item;
@@ -849,12 +849,53 @@ describe("GamePreview board sizing", () => {
       await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
     }
 
-    test("offers exactly flip and copy", async () => {
+    test("offers exactly flip, copy PGN with its shortcut, and copy FEN", async () => {
       await renderRecord(recordA);
       await openMenu();
       expect(
         [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
-      ).toEqual(["Board.Preview.FlipBoard", "Board.Preview.CopyFen"]);
+      ).toEqual([
+        "Board.Preview.FlipBoard",
+        expect.stringMatching(/^Board\.Action\.CopyPgnCtrl\+K$/i),
+        "Board.Preview.CopyFen",
+      ]);
+    });
+
+    test("copies the whole game as PGN", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      await renderRecord(recordA);
+      await openMenu();
+      await choose("Board.Action.CopyPgn");
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+      expect(writeText.mock.calls[0]?.[0]).toMatch(/\[White "[^"]*"\][\s\S]*1\. e4/);
+    });
+
+    test("Ctrl+K copies the PGN only while the preview is shown", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      await renderRecord(recordA);
+      const surface = selectedBoard().parentElement!;
+      const pressCopy = () =>
+        act(() => {
+          document.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "k",
+              code: "KeyK",
+              ctrlKey: true,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        });
+
+      // jsdom lays nothing out: a hidden panel's preview has no client rects either.
+      pressCopy();
+      expect(writeText).not.toHaveBeenCalled();
+
+      vi.spyOn(surface, "getClientRects").mockReturnValue([new DOMRect()] as never);
+      pressCopy();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledOnce());
     });
 
     test("flips from the saved side and back without changing the game's headers", async () => {

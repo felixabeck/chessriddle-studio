@@ -2,7 +2,7 @@
 id: analysis-board
 title: Дошка аналізу, варіанти, коментарі та стрілки
 summary: Введення ходів, редагування позицій, керування варіантами, написання коментарів, додавання анотацій і малювання стрілок на дошці.
-source: 730ee4da58c433a6
+source: 392828476cd80253
 ---
 
 Відкрийте дошку аналізу зі сторінки [[page:new-tab]], натиснувши {{label:Home.Card.AnalysisBoard.Title}}, або відкривши збережену партію чи репертуар із [[page:library]].
@@ -15,6 +15,8 @@ source: 730ee4da58c433a6
 - Зберегти: з’являється, коли в партії є незбережені зміни й автозбереження вимкнено, недоступне (наприклад, для чернетки) або завершилося помилкою.
 - {{label:Board.Action.More}}: відкриває меню з пунктами {{label:Board.Action.NewAnalysis}} (замінити дошку порожньою в тій самій вкладці; якщо в партії є незбережені зміни, спершу з’явиться запитання), {{label:Board.Database.Save}} (зберегти партію у файл бібліотеки або базу даних), {{label:Board.Action.TakeSnapshot}} (зберегти зображення поточної дошки) і {{label:Board.Action.EditPosition}} (налаштувати довільну позицію, розставивши фігури або відредагувавши FEN).
 - Скасування, повтор та очищення намальованих стрілок і підсвічування клітинок (якщо вимкнено [[setting:erase-drawables]]) виконуються за допомогою сполучень клавіш у [[settings-category:keybinds]].
+
+Щоб скопіювати партію у форматі PGN, виберіть {{label:Board.Action.CopyPgn}} у {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Попередній перегляд партій у базах даних, бібліотеці та в суперників теж пропонує {{label:Board.Action.CopyPgn}} у контекстному меню. Щоб відкрити партію або позицію з буфера обміну, виберіть {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V`, коли дошка у фокусі; текстові поля вставляють як зазвичай). FEN відкриває цю позицію, а PGN відкриває партію замість поточної в тій самій вкладці, як {{label:Board.Action.NewAnalysis}}: якщо в партії є незбережені зміни, спершу з’явиться запитання, а рушії та розташування залишаються. Якщо в буфері обміну кілька партій, відкривається перша; {{label:Home.Card.ImportGame.Button}} додає всі.
 
 Якщо зробити інший хід із попередньої позиції, створюється варіант. Клацніть правою кнопкою миші по будь-якому ходу в нотації, щоб вибрати {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} або {{label:Notation.MarkGameEndHere}}. Використовуйте кнопку-око в заголовку нотації для {{label:Notation.HideMoves}}, а меню {{label:Notation.ViewOptions}} — для перемикання {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowDiagrams}} і {{label:Notation.ShowVariations}}. Поки ввімкнено {{label:Notation.ShowClockTimes}}, кожен хід із записаним часом на годиннику показує цей час після ходу.
 

@@ -97,6 +97,7 @@ const newDocumentId = () => ++nextDocumentId;
 async function copyPgnToClipboard(serialize: () => string): Promise<boolean> {
     try {
         await writeClipboardText(serialize());
+        notifications.show({ message: i18n.t("Board.PgnCopied") });
         return true;
     } catch {
         notifications.show({ message: i18n.t("Board.CopyFailed"), color: "danger" });

@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tabuleiro de análise, variantes, comentários e setas
 summary: Introduza lances, edite posições, gira variantes, escreva comentários, adicione anotações e desenhe setas no tabuleiro.
-source: 730ee4da58c433a6
+source: 392828476cd80253
 ---
 
 Abra um tabuleiro de análise a partir de [[page:new-tab]] clicando em {{label:Home.Card.AnalysisBoard.Title}}, ou abrindo uma partida ou repertório guardado a partir de [[page:library]].
@@ -15,6 +15,8 @@ A barra superior acima do tabuleiro disponibiliza ações para o tabuleiro:
 - Guardar: surge quando uma partida tem alterações por guardar e a gravação automática está desativada, indisponível (como num rascunho) ou falhou.
 - {{label:Board.Action.More}}: abre o menu para {{label:Board.Action.NewAnalysis}} (substituir o tabuleiro por um vazio no mesmo separador; se a partida tiver alterações não guardadas, é-lhe perguntado primeiro), {{label:Board.Database.Save}} (guardar a partida num ficheiro da biblioteca ou numa base de dados), {{label:Board.Action.TakeSnapshot}} (guardar uma imagem do tabuleiro atual) e {{label:Board.Action.EditPosition}} (configurar uma posição personalizada colocando peças ou editando a FEN).
 - Anular, refazer e limpar setas ou casas destacadas (quando [[setting:erase-drawables]] está desativado) utilizam os respetivos atalhos de teclado em [[settings-category:keybinds]].
+
+Para copiar a partida como PGN, escolha {{label:Board.Action.CopyPgn}} em {{label:Board.Action.More}} (`Ctrl/Cmd+K`). As pré-visualizações de partidas nas bases de dados, na Biblioteca e nos adversários também oferecem {{label:Board.Action.CopyPgn}} no menu do botão direito. Para abrir uma partida ou posição a partir da área de transferência, escolha {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V` enquanto o tabuleiro tem o foco; os campos de texto colam normalmente). Um FEN abre essa posição e um PGN abre a partida em vez da atual no mesmo separador, como em {{label:Board.Action.NewAnalysis}}: se a partida tiver alterações não guardadas, é-lhe perguntado primeiro, e os motores e a disposição mantêm-se. Se a área de transferência contiver várias partidas, abre-se a primeira; {{label:Home.Card.ImportGame.Button}} adiciona-as todas.
 
 Jogar um lance diferente a partir de uma posição anterior cria uma variante. Clique com o botão direito do rato sobre qualquer lance na notação para {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} ou {{label:Notation.MarkGameEndHere}}. Utilize o botão do olho no cabeçalho da notação para {{label:Notation.HideMoves}}, e o menu {{label:Notation.ViewOptions}} para alternar {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowDiagrams}} e {{label:Notation.ShowVariations}}. Enquanto {{label:Notation.ShowClockTimes}} estiver ativado, cada lance com um tempo de relógio registado mostra esse tempo após o lance.
 

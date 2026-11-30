@@ -54,13 +54,20 @@ import {
 import {
   asksBeforeDiscardingChanges,
   commitNewTab,
+  commitStagedTab,
   createTab,
   genID,
   getTabTreeKey,
+  rollbackStagedTab,
   runTabCreation,
+  sameTabOwner,
+  stageTab,
+  type StagedTab,
   type Tab,
 } from "@/utils/tabs";
 import { defaultTree } from "@/utils/treeReducer";
+import { notifications } from "@mantine/notifications";
+import { isGameInProgress, readPastedGame, type PastedGame } from "../boards/pasteGame";
 import { abortExactTabGame } from "../boards/gameSession";
 import AppModal from "../common/AppModal";
 import { notifyUnlessCancelled } from "../files/notifyError";
@@ -79,6 +86,12 @@ export type TabCommands = {
    * unsaved work would be lost; anywhere else it opens a new analysis board tab.
    */
   newAnalysis: () => void;
+  /**
+   * Pastes a PGN or FEN from the clipboard: into the shown analysis board in its place (asking
+   * first when unsaved work would be lost), otherwise into a new analysis board tab. Refused while
+   * the shown play board has a game in progress.
+   */
+  pasteGame: () => void;
   duplicateTab: (tabId: string) => void;
   renameTab: (tabId: string) => void;
   reorderTabs: (fromIndex: number, toIndex: number) => void;
@@ -88,9 +101,21 @@ export type TabCommands = {
   closePageTab: (page: PageTab) => void;
 };
 
-/** What ends a tab's owner: closing it, or replacing it with an empty analysis board. */
-export type RetireIntent = "close" | "newAnalysis";
-type PendingRetire = { tabId: string; store: TreeStore; intent: RetireIntent };
+/**
+ * What ends a tab's owner: closing it, replacing it with an empty analysis board, or replacing it
+ * with an analysis board holding a pasted game.
+ */
+export type RetireIntent = "close" | "newAnalysis" | "paste";
+type PendingRetire = {
+  tabId: string;
+  store: TreeStore;
+  intent: RetireIntent;
+  /** The pasted game that replaces the tab (intent "paste"). */
+  pasted?: PastedGame;
+};
+
+/** Tree storage states in which a tab's tree cannot be replaced without losing unread bytes. */
+const UNREPLACEABLE_STORAGE = ["not-read", "unreadable", "unavailable"];
 
 const TabCommandsContext = createContext<TabCommands | null>(null);
 
@@ -241,27 +266,43 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
 
   // A fresh identity, so no result still on its way to the old board can land on the new one. The
   // tab keeps its place and its database-panel sources; its engines keep their analysis settings.
-  const replaceWithNewAnalysis = useCallback(
-    (replaced: Tab) => {
+  // A pasted game arrives already staged under the successor's id; a refused commit removes it.
+  const replaceWithAnalysisBoard = useCallback(
+    (replaced: Tab, pasted?: { staged: StagedTab; name: string }) => {
       const current = workspaceStore.get(tabsAtom);
       const successor: Tab = {
-        name: t("Home.Card.AnalysisBoard.Title"),
-        value: genID(current.flatMap((tab) => [tab.value, getTabTreeKey(tab)])),
+        name: pasted?.name ?? t("Home.Card.AnalysisBoard.Title"),
+        value:
+          pasted?.staged.id ?? genID(current.flatMap((tab) => [tab.value, getTabTreeKey(tab)])),
         type: "analysis",
         gameOrigin: { kind: "none" },
         ...(replaced.explorer ? { explorer: replaced.explorer } : {}),
       };
-      return replaceWorkspaceTab(replaced.value, successor, () =>
-        copyTabEngineSettings({ from: replaced.value, to: successor.value }),
-      );
+      const commit = () =>
+        replaceWorkspaceTab(replaced.value, successor, () =>
+          copyTabEngineSettings({ from: replaced.value, to: successor.value }),
+        );
+      if (!pasted) return commit();
+      return commitStagedTab(pasted.staged, commit).kind === "committed";
     },
     [copyTabEngineSettings, replaceWorkspaceTab, t, workspaceStore],
   );
 
-  // Closing a tab and replacing it with a new analysis board end its owner the same way: engines
+  // Names the games left on the clipboard, once the pasted (first) game is on a board.
+  const announceOtherGames = useCallback(
+    (game: PastedGame) => {
+      if (game.gameCount > 1) {
+        notifications.show({ message: t("Board.Paste.FirstOfMany", { count: game.gameCount }) });
+      }
+    },
+    [t],
+  );
+
+  // Closing a tab and replacing it with an analysis board (empty or holding a pasted game) end its
+  // owner the same way: engines
   // killed, a running game aborted, the report owner invalidated, then the workspace commit.
   const retireTab = useCallback(
-    async (value: string | null, discard: boolean, intent: RetireIntent) => {
+    async (value: string | null, discard: boolean, intent: RetireIntent, pasted?: PastedGame) => {
       if (value !== null) {
         const retiredTab = tabs.find((tab) => tab.value === value);
         if (!retiredTab) return;
@@ -272,16 +313,14 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
           (retiredTab.type === "play" ||
             retiredTab.type === "analysis" ||
             retiredTab.type === "puzzles") &&
-          ["not-read", "unreadable", "unavailable"].includes(
-            tabStorage.getStatus(getTabTreeKey(retiredTab)).kind,
-          )
+          UNREPLACEABLE_STORAGE.includes(tabStorage.getStatus(getTabTreeKey(retiredTab)).kind)
         ) {
           showTab(value);
           return;
         }
         // An origin-less analysis tree is the user's unsaved work (the modal's Save routes origin "none" to append-to-picked-file); play and puzzle trees mark themselves dirty on every move and keep closing directly.
         if (asksBeforeDiscardingChanges(retiredTab) && store.getState().dirty && !discard) {
-          setPendingClose({ tabId: value, store, intent });
+          setPendingClose({ tabId: value, store, intent, pasted });
           return;
         }
         jotaiStore.set(closingTabsAtom, (previous: Set<string>) => new Set(previous).add(value));
@@ -290,7 +329,22 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
         const ownerSessionAtom = gameSessionFamily(value);
         const ownerStateAtom = gameStateFamily(value);
         const ownerPendingStartAtom = pendingGameStartFamily(value);
+        let staged: StagedTab | null = null;
         try {
+          // A pasted game is stored before anything is torn down: a refusal costs nothing.
+          if (intent === "paste" && pasted) {
+            const stage = stageTab({
+              seed: (id) => tabStorage.seed(id, pasted.tree),
+              existingTabIds: jotaiStore
+                .get(tabsAtom)
+                .flatMap((tab) => [tab.value, getTabTreeKey(tab)]),
+            });
+            if (stage.kind === "refused") {
+              restoreReportOwner(value, reportInvalidation);
+              return;
+            }
+            staged = stage;
+          }
           await jotaiStore.get(ownerPendingStartAtom);
           await tauri.killEngines(value);
           await abortExactTabGame(
@@ -310,18 +364,24 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
             },
           );
           let retired = false;
+          const pastedTab = staged && pasted ? { staged, name: pasted.name } : undefined;
+          // From here the staged tree belongs to the commit: a refusal removes it, and a thrown
+          // commit may already have admitted the tab, so it is never rolled back below.
+          staged = null;
           startTransition(() => {
             retired =
-              intent === "newAnalysis"
-                ? replaceWithNewAnalysis(retiredTab)
-                : closeWorkspaceTab(value);
+              intent === "close"
+                ? closeWorkspaceTab(value)
+                : replaceWithAnalysisBoard(retiredTab, pastedTab);
             if (retired) closeTreeStore(value);
           });
           if (!retired) {
             restoreReportOwner(value, reportInvalidation);
             return;
           }
+          if (pasted) announceOtherGames(pasted);
         } catch (error) {
+          if (staged) rollbackStagedTab(staged);
           restoreReportOwner(value, reportInvalidation);
           notifyUnlessCancelled(t("Common.Error"), error);
           return;
@@ -334,7 +394,7 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [closeWorkspaceTab, replaceWithNewAnalysis, showTab, t, tabs],
+    [announceOtherGames, closeWorkspaceTab, replaceWithAnalysisBoard, showTab, t, tabs],
   );
 
   const closeTab = useCallback(
@@ -350,6 +410,80 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
     }
     openFreshTab({ name: t("Home.Card.AnalysisBoard.Title"), type: "analysis" });
   }, [activeTab, openFreshTab, pathname, retireTab, t, tabs]);
+
+  // One paste at a time, app-wide. The board, route and tab are read again after the clipboard
+  // read: the paste replaces the board it was started from only if that board is still shown.
+  const pasteInFlightRef = useRef(false);
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+  const shownBoardTab = useCallback((): Tab | undefined => {
+    if (!isBoardsPath(pathnameRef.current)) return undefined;
+    const shownId = workspaceStore.get(activeTabAtom);
+    return workspaceStore.get(tabsAtom).find((tab) => tab.value === shownId);
+  }, [workspaceStore]);
+  const refuseGameInProgress = useCallback(() => {
+    notifications.show({ message: t("Board.Paste.GameInProgress"), color: "danger" });
+  }, [t]);
+
+  const deliverPastedGame = useCallback(
+    async (started: Tab | undefined, game: PastedGame) => {
+      const shown = shownBoardTab();
+      if (shown && isGameInProgress(shown)) {
+        refuseGameInProgress();
+        return;
+      }
+      const jotaiStore = getDefaultStore();
+      const replaceable =
+        started?.type === "analysis" &&
+        sameTabOwner(shown, started) &&
+        !jotaiStore.get(closingTabsAtom).has(started.value) &&
+        !UNREPLACEABLE_STORAGE.includes(tabStorage.getStatus(getTabTreeKey(started)).kind);
+      if (replaceable) {
+        await retireTab(started.value, false, "paste", game);
+        return;
+      }
+      await runTabCreation({
+        create: () =>
+          createTab({
+            tab: { name: game.name, type: "analysis" },
+            setTabs,
+            initialTree: game.tree,
+          }),
+        onSuccess: async () => {
+          announceOtherGames(game);
+          await navigate({ to: "/" });
+        },
+        onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
+      });
+    },
+    [announceOtherGames, navigate, refuseGameInProgress, retireTab, setTabs, shownBoardTab, t],
+  );
+
+  const pasteGame = useCallback(() => {
+    if (pasteInFlightRef.current) return;
+    const started = shownBoardTab();
+    if (started && isGameInProgress(started)) {
+      refuseGameInProgress();
+      return;
+    }
+    pasteInFlightRef.current = true;
+    void (async () => {
+      try {
+        const read = await readPastedGame(t);
+        if (read.kind === "refused") {
+          notifications.show({ message: read.message, color: "danger" });
+          return;
+        }
+        await deliverPastedGame(started, read.game);
+      } catch (error) {
+        notifyUnlessCancelled(t("Common.Error"), error);
+      } finally {
+        pasteInFlightRef.current = false;
+      }
+    })();
+  }, [deliverPastedGame, refuseGameInProgress, shownBoardTab, t]);
 
   const selectTab = useCallback(
     (tabId: string) => {
@@ -533,6 +667,7 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
       showTab,
       closeTab,
       newAnalysis,
+      pasteGame,
       duplicateTab,
       renameTab,
       reorderTabs,
@@ -548,6 +683,7 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
       duplicateTab,
       newAnalysis,
       newTab,
+      pasteGame,
       showPageTab,
       pageTabs,
       renameTab,
@@ -590,11 +726,13 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
         }}
         onDiscard={() => {
           setPendingClose(null);
-          if (pendingClose) void retireTab(pendingClose.tabId, true, pendingClose.intent);
+          if (pendingClose)
+            void retireTab(pendingClose.tabId, true, pendingClose.intent, pendingClose.pasted);
         }}
         onSaved={() => {
           setPendingClose(null);
-          if (pendingClose) void retireTab(pendingClose.tabId, true, pendingClose.intent);
+          if (pendingClose)
+            void retireTab(pendingClose.tabId, true, pendingClose.intent, pendingClose.pasted);
         }}
       />
     </TabCommandsContext.Provider>

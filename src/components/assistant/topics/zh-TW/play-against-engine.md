@@ -2,7 +2,7 @@
 id: play-against-engine
 title: 與引擎對弈
 summary: 設定與本機引擎或另一位棋手的對局、調整計時規則與開局庫，並從任意局面開始對弈。
-source: 83458071f9a1e481
+source: fdf83213bad7625d
 ---
 
 若要開始對弈，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.PlayChess.Button}}。您也可以點擊分析棋盤頂部列中的 {{label:Board.Action.PlayFromHere}}，或在記譜中的著法上按右鍵，從任意局面開始對弈。
@@ -21,3 +21,5 @@ source: 83458071f9a1e481
 - 點擊 {{label:Board.Opponent.Resign}}（或在引擎對戰引擎時點擊 {{label:Board.Opponent.Abort}}）結束對局。
 - 隨時點擊 {{label:Board.Analysis.Analyze}} 將分頁切換至分析模式，或點擊 {{label:Board.Analysis.Logs}} 檢視引擎日誌。
 - 對局結束後，點擊 {{label:Home.NewGame}} 設定新對局。
+
+要將對局複製為 PGN，請在 {{label:Board.Action.More}} 選單中選擇 {{label:Board.Action.CopyPgn}}（`Ctrl/Cmd+K`）。在對局開始前或結束後，{{label:Board.Action.PasteGame}}（棋盤取得焦點時按 `Ctrl/Cmd+V`）會在新的分析分頁中開啟剪貼簿中的 PGN 或 FEN。對局進行中無法使用。

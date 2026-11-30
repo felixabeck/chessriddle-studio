@@ -108,7 +108,7 @@ test.each(["copyPgn", "copyVariationPgn"] as const)(
         const replaced = store.getState();
         accept();
         await expect(pending).resolves.toBe(true);
-        expect(notifications.show).not.toHaveBeenCalled();
+        expect(notifications.show).toHaveBeenCalledExactlyOnceWith({ message: "PGN copied" });
         expect(store.getState()).toBe(replaced);
     },
 );
