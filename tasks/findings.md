@@ -31308,7 +31308,7 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 
 ### rust-platform macOS x86_64: clippy stalled past the 45-minute job limit
 
-* **ID:** f-20261201-03 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261201-03 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 9356bb4b-37a3-41d2-8817-6e5bbe732803
 * **Impact class:** tooling
 * **CI run:** 46554674192
@@ -31318,7 +31318,13 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 * **Spotted outside diff:** next-finding drain session for f-20261130-01, 2026-12-01, waiting on CI for c34525971.
 * **Proof:** `gh run rerun 46554674192 --failed` (started 2026-12-01) passes, which marks the stall as runner infrastructure. If it does not, the log of the stalled step shows where clippy hung.
 * **Closed (no code change, runner infrastructure):** the finding's own proof passed. `gh run rerun 46554674192 --failed` (attempt 2) ran `rust-platform (macos-26-intel, x86_64-apple-darwin)` from 02:32:48 to 02:38:42 UTC and succeeded, on the same commit c34525971 with no Rust change. The same job then took 5 to 11 minutes in the four following Test runs (46593788877, 46601138664, 46608741405, 46615783813 — all green, the last on 51290745b). A single stall that does not recur on the same source fails rule 4d's bar for a code change. No step timeout was added, because one unrepeated stall is not an observed recurring cost (rule 6d). Reopen with the stalled step's log if a macOS clippy step runs past 45 minutes again.
-<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f381ed26671adb8e4c27143b3e35e7a3c265e5a87f863f626570c6c4dc1b6aaa","header_sha256":"b4e54119d176ee990c099f9e7873a29d03fa7d96988e2dc93b932a4479a8da8b","header_status":"handled","input_sha256":"b451ecc648d19536829d58b5d1ad17facfb60da658becaa73db3e05e55214ec8","kind":"mutation-receipt","operation":"68b49c36021a41487de6f8bfdcad887101ef07d93a7ed26b28f62af152d58806","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-03"],"target":"f-20261201-03","v":1} -->
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f381ed26671adb8e4c27143b3e35e7a3c265e5a87f863f626570c6c4dc1b6aaa","header_sha256":"2f3052bf7c210deacb41ba07097b77b2a5169f58755ad72e04adfb881ae92f47","header_status":"open","input_sha256":"b451ecc648d19536829d58b5d1ad17facfb60da658becaa73db3e05e55214ec8","kind":"mutation-receipt","operation":"68b49c36021a41487de6f8bfdcad887101ef07d93a7ed26b28f62af152d58806","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-03"],"target":"f-20261201-03","v":1} -->
+
+* **CI run:** 46639704931
+* **Repair owner:** c1897b23-3099-4e2d-a69f-97d26457d6d6 on tuxedo-atlas, 2026-12-01T12:48:16Z
+
+**Reopened 2026-12-01 (build session c1897b23, Coach step 5c):** the stall recurred on the other macOS leg. In Test run 46639704931 on 90e33273b (master; the pushed range 66e21f208..90e33273b ends with a records-only ledger commit), `rust-platform (macos-26-intel, aarch64-apple-darwin)` job 142615338238 ran from 11:51:48 to 12:46:48 UTC and was cancelled with "The job has exceeded the maximum execution time of 45m0s" during "Clippy all Rust targets". The job log returns 404 BlobNotFound, as before. The same job passed in 6 minutes on the parent 5885ef5a1 (run 46639575069, identical Rust sources) and on 66e21f208 (run 46631457418). Remedy as before: `gh run rerun 46639704931 --failed` once.
+<!-- ledger-meta {"command":"set-header","effect_lines":4,"effect_sha256":"dd5366e02df0e0c7357e51b63ca24ed731cf2ad1fe8fddc9be10f4c9508aa5ba","header_sha256":"2f3052bf7c210deacb41ba07097b77b2a5169f58755ad72e04adfb881ae92f47","header_status":"open","input_sha256":"f21137749b342f66835b04e0fb2aeb9997f4fae8fa81b8506b6745496ae3cb25","kind":"mutation-receipt","operation":"c5fb954dbda40110d4aa2c0bb34ec3a6d1fbe565469b5186f7aff20586a43d66","options":{"headers":{"Status":"open"},"section":null},"request_id_sha256":null,"results":["f-20261201-03"],"target":"f-20261201-03","v":1} -->
 
 ### tabs.test.ts: one timed-out test under load fails ten later tests in the file
 
