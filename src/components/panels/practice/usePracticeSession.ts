@@ -232,9 +232,12 @@ export function usePracticeSession({
         [setDeck],
     );
 
-    const currentCard = deck.positions.find(
-        (position) => getBoardState(position.fen) === practiceState.positionKey,
-    );
+    // Without a session there is no card to look up.
+    const currentCard = practiceState.positionKey
+        ? deck.positions.find(
+              (position) => getBoardState(position.fen) === practiceState.positionKey,
+          )
+        : undefined;
     const liveCard = resolvePracticeCard(
         root,
         practiceState.positionKey ?? "",

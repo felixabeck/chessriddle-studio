@@ -25,6 +25,9 @@ import {
   assertExclusiveFlowModes,
   assertPrivateSecretServiceIsolation,
   assertStoredReviewWithoutNewAnalysis,
+  countPgnMoves,
+  scaleRepertoireMovetext,
+  scaleRepertoireTree,
   buildCoachReviewSeedGames,
   assertCoachReviewGameFacts,
   assertEveryReviewedGameHasASheet,
@@ -224,12 +227,14 @@ test("verify-app single-flow modes including --coach-notebook, --coach-review, -
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--scoresheet-paste"));
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--external-link"));
   assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--library-drag"));
+  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--repertoire-scale"));
   for (const targetFlag of [
     "--coach-notebook",
     "--coach-review",
     "--scoresheet-paste",
     "--external-link",
     "--library-drag",
+    "--repertoire-scale",
   ]) {
     const escaped = targetFlag.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const pattern = new RegExp(`${escaped}.*mutually exclusive`, "u");
@@ -244,6 +249,35 @@ test("verify-app single-flow modes including --coach-notebook, --coach-review, -
       );
     }
   }
+});
+
+test("countPgnMoves counts SAN moves and skips headers, numbers, comments, variations' brackets and results", () => {
+  const pgn = `[Event "x"]
+[Result "*"]
+
+1. e4 {[%crname Open%20game] a comment} e5 (1... c5 2. Nf3) 2. Nf3 Nc6 (2... d6) 3. Bb5 1-0`;
+  assert.equal(countPgnMoves(pgn), 8);
+  assert.equal(countPgnMoves("1. d4 1/2-1/2"), 1);
+  assert.equal(countPgnMoves("1. e4 e5 2... Nc6 *"), 3);
+});
+
+test("the --repertoire-scale tree has at least 6,000 moves and its movetext holds every one of them", () => {
+  const { root, count } = scaleRepertoireTree();
+  assert.ok(count >= 6_000, `only ${count} moves`);
+  let nodes = 0;
+  const walk = (node) => {
+    for (const child of node.children) {
+      nodes += 1;
+      walk(child);
+    }
+  };
+  walk(root);
+  assert.equal(nodes, count);
+  const movetext = scaleRepertoireMovetext(root);
+  assert.equal(countPgnMoves(`${movetext} *`), count);
+  assert.match(movetext, /\{\[%crname Line%20\d+\]\}/u);
+  // Deterministic: a second run writes the same repertoire.
+  assert.equal(scaleRepertoireMovetext(scaleRepertoireTree().root), movetext);
 });
 
 test("createScoresheetTestPng produces a valid 64x64 RGBA PNG with valid chunk CRCs and inflated scanlines", () => {

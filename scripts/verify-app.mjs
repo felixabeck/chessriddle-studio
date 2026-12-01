@@ -280,6 +280,9 @@ const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
 // Real pointer drags in the Library: a game row onto a database, a file row onto a folder, a
 // database into a new database folder.
 const libraryDragOnly = process.argv.includes("--library-drag");
+// A generated repertoire of at least 6,000 moves: open, coverage request, edits, save and reload,
+// with their timings printed.
+const repertoireScaleOnly = process.argv.includes("--repertoire-scale");
 
 export const EXCLUSIVE_FLOW_FLAGS = [
   "--board-paste",
@@ -290,6 +293,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--game-report",
   "--library-drag",
   "--progress-contract",
+  "--repertoire-scale",
   "--scoresheet-paste",
   "--timed-run",
   "--workspace-restore",
@@ -10899,6 +10903,14 @@ ${moves}
 `;
 }
 
+/** The named screenshot directory, or a new one outside the profile so the screenshots outlive the run. */
+async function flowScreenshotDirectory(flow, named) {
+  const directory = named ?? (await mkdtemp(join(tmpdir(), `chessriddle-${flow}-`)));
+  await mkdir(directory, { recursive: true });
+  console.log(`  .. ${flow} screenshots: ${directory}`);
+  return directory;
+}
+
 async function writeFlowScreenshot(flow, directory, name, session) {
   const path = join(directory, name);
   await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
@@ -11542,6 +11554,408 @@ async function waitForLibraryDragHover(session, name) {
     },
     { timeoutMs: 5_000 },
   );
+}
+
+// --repertoire-scale: the single-tree repertoire plan's scale check. A generated White repertoire
+// of at least REPERTOIRE_SCALE_MIN_NODES moves opens in the real app with a reference database; the
+// flow measures the open, the Build view's coverage request and one edit (Delete at the end of the
+// main line, five times), then saves and reloads. It asserts that each step completes and prints
+// the timings; it sets no time limit, because the plan records them rather than gating on them.
+const REPERTOIRE_SCALE_MIN_NODES = 6_000;
+const REPERTOIRE_SCALE_NAME = "verify-repertoire-scale";
+const REPERTOIRE_SCALE_REFERENCE_NAME = "verify-repertoire-scale-reference";
+const REPERTOIRE_SCALE_ROOT_ID = "verify-repertoire-scale-db-root";
+const REPERTOIRE_SCALE_EDITS = 5;
+const REPERTOIRE_SCALE_REFERENCE_GAMES = 200;
+const REPERTOIRE_SCALE_TIMEOUT_MS = 120_000;
+// Up to three Black moves at every Black turn and one White reply at every White turn, to this
+// depth: about 6,500 moves.
+const REPERTOIRE_SCALE_MAX_PLY = 15;
+// Names at this ply, so that named branches fold as they do in a tree above 400 moves.
+const REPERTOIRE_SCALE_NAMED_PLY = 3;
+
+/** A deterministic White repertoire: `{ san, name?, children }` nodes under a root. */
+export function scaleRepertoireTree() {
+  let count = 0;
+  let named = 0;
+  const grow = (position, ply) => {
+    if (ply >= REPERTOIRE_SCALE_MAX_PLY) return [];
+    const moves = [];
+    for (const [from, targets] of position.allDests()) {
+      for (const to of targets) moves.push({ from, to });
+    }
+    const candidates = moves
+      .map((move) => ({ move, san: makeSan(position, move) }))
+      .sort((a, b) => (a.san < b.san ? -1 : a.san > b.san ? 1 : 0));
+    if (candidates.length === 0) return [];
+    const width = ply % 2 === 0 ? 1 : 3;
+    const picked = [];
+    for (let index = 0; index < Math.min(width, candidates.length); index++) {
+      picked.push(candidates[(index * 7 + ply * 3) % candidates.length]);
+    }
+    const unique = [...new Map(picked.map((candidate) => [candidate.san, candidate])).values()];
+    return unique.map(({ move, san }) => {
+      count++;
+      const next = position.clone();
+      next.play(move);
+      const node = { san, children: grow(next, ply + 1) };
+      if (ply === REPERTOIRE_SCALE_NAMED_PLY) node.name = `Line ${++named}`;
+      return node;
+    });
+  };
+  const children = grow(Chess.default(), 0);
+  return { root: { children }, count };
+}
+
+/** Movetext with variations; a name is a `[%crname]` command after its move. */
+export function scaleRepertoireMovetext(root) {
+  const moveText = (node, ply, number) => {
+    const moveNumber = Math.floor(ply / 2) + 1;
+    const prefix = ply % 2 === 0 ? `${moveNumber}. ` : number ? `${moveNumber}... ` : "";
+    const name = node.name ? ` {[%crname ${node.name.replace(/ /g, "%20")}]}` : "";
+    return `${prefix}${node.san}${name}`;
+  };
+  const line = (children, ply, number) => {
+    if (children.length === 0) return "";
+    const [main, ...alternatives] = children;
+    let text = moveText(main, ply, number);
+    for (const alternative of alternatives) {
+      const rest = line(alternative.children, ply + 1, false);
+      text += ` (${moveText(alternative, ply, true)}${rest ? ` ${rest}` : ""})`;
+    }
+    const rest = line(main.children, ply + 1, alternatives.length > 0);
+    return rest ? `${text} ${rest}` : text;
+  };
+  return line(root.children, 0, false);
+}
+
+/** The root-to-leaf lines of the tree, as SAN lists. */
+function scaleRepertoireLines(root) {
+  const lines = [];
+  const walk = (node, prefix) => {
+    if (node.children.length === 0) lines.push(prefix);
+    for (const child of node.children) walk(child, [...prefix, child.san]);
+  };
+  walk(root, []);
+  return lines;
+}
+
+/** SAN moves of a PGN's movetext: comments, numbers, parentheses and the result dropped. */
+export function countPgnMoves(pgn) {
+  const movetext = pgn
+    .replace(/^\[.*\]$/gm, "")
+    .replace(/\{[^}]*\}/g, " ")
+    .replace(/[()]/g, " ");
+  return movetext
+    .split(/\s+/)
+    .filter(
+      (token) => token && !/^\d+\.(\.\.)?$/.test(token) && !/^(\*|1-0|0-1|1\/2-1\/2)$/.test(token),
+    ).length;
+}
+
+const scaleTotalMovesScript = `
+  const label = [...document.querySelectorAll('p')].find((p) => p.textContent.startsWith('Total moves:'));
+  return label ? Number(label.textContent.replace('Total moves:', '').trim()) : null;
+`;
+
+/** WebDriver key codes (W3C WebDriver, "Keyboard actions"). */
+const WEBDRIVER_KEY = {
+  shift: "\uE008",
+  control: "\uE009",
+  arrowDown: "\uE015",
+  delete: "\uE017",
+};
+
+async function scaleKeys(session, keys) {
+  await session.call("POST", "/actions", {
+    actions: [{ type: "key", id: "keyboard", actions: keys }],
+  });
+}
+
+async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
+  const fixtureDirectory = join(profileDirectory, "path-owner-fixture");
+  const filesWorkspace = join(fixtureDirectory, "files-workspace");
+  const repertoirePath = join(filesWorkspace, `${REPERTOIRE_SCALE_NAME}.pgn`);
+  const { root, count } = scaleRepertoireTree();
+  if (count < REPERTOIRE_SCALE_MIN_NODES) {
+    throw new Error(
+      `the generated repertoire has ${count} moves, fewer than ${REPERTOIRE_SCALE_MIN_NODES}`,
+    );
+  }
+  const repertoirePgn = fixtureGamePgn(
+    "Scale repertoire",
+    "Scale repertoire",
+    "?",
+    `${scaleRepertoireMovetext(root)} *`,
+  );
+  if (countPgnMoves(repertoirePgn) !== count) {
+    throw new Error(
+      `the written repertoire holds ${countPgnMoves(repertoirePgn)} moves, not ${count}`,
+    );
+  }
+  const results = ["1-0", "0-1", "1/2-1/2"];
+  const referencePgn = scaleRepertoireLines(root)
+    .slice(0, REPERTOIRE_SCALE_REFERENCE_GAMES)
+    .map((sans, index) => {
+      const numbered = sans
+        .map((san, ply) => (ply % 2 === 0 ? `${ply / 2 + 1}. ${san}` : san))
+        .join(" ");
+      const result = results[index % results.length];
+      return fixtureGamePgn(
+        `Scale reference ${index + 1}`,
+        "Ref White",
+        "Ref Black",
+        `${numbered} ${result}`,
+      );
+    })
+    .join("\n");
+  await mkdir(filesWorkspace, { recursive: true });
+  await writeFile(repertoirePath, repertoirePgn);
+  await writeFile(
+    join(filesWorkspace, `${REPERTOIRE_SCALE_NAME}.info`),
+    JSON.stringify({ type: "repertoire", tags: [] }),
+  );
+  await writeFile(join(filesWorkspace, `${REPERTOIRE_SCALE_REFERENCE_NAME}.pgn`), referencePgn);
+  console.log(`  .. repertoire-scale: ${count} moves, ${repertoirePgn.length} bytes`);
+  await seedDatabaseProfile(profileDirectory, {
+    flow: "repertoire-scale",
+    filesWorkspace,
+    rootId: REPERTOIRE_SCALE_ROOT_ID,
+    databaseFilename: "verify-repertoire-scale-reference.db3",
+    databaseTitle: "verify repertoire-scale reference",
+    seedPgnName: REPERTOIRE_SCALE_REFERENCE_NAME,
+    extraStorage: (reference) => ({ "reference-database": JSON.stringify(reference) }),
+  });
+
+  const { session } = await openAssertionSession({
+    label: "repertoire-scale",
+    createLogReader: () => createSinceOpenLogReader(appLogFile(profileDirectory)),
+  });
+  const timings = { moves: count, editsMs: [] };
+  const rs = async (label, action) => {
+    const passed = await assertion(label, action);
+    if (!passed) {
+      await writeFlowScreenshot(
+        "repertoire-scale",
+        screenshotDirectory,
+        `${label.split(" ")[0]}-fail.png`,
+        session,
+      ).catch((error) => console.log(`  .. screenshot unavailable: ${error.message}`));
+    }
+    return passed;
+  };
+  const totalMoves = () => session.execute(scaleTotalMovesScript);
+  try {
+    const opened = await rs(`RS1 a repertoire of ${count} moves opens in a board tab`, async () => {
+      await waitFor("repertoire-scale renderer startup", () => session.execute(closeControlProbe));
+      await session.call("POST", "/window/rect", { width: 1400, height: 900 });
+      const file = await filesRowCoordinates(session, REPERTOIRE_SCALE_NAME);
+      await clickAt(session, file.x, file.y);
+      const open = await reachableStableCoordinates(
+        session,
+        "the repertoire's Open game button",
+        `[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Open game')`,
+        [],
+        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS },
+      );
+      // Watches for the Build view's loading line from before the open: the coverage request may
+      // start, and end, before the flow reaches the Build view. A mutation observer catches a
+      // loading line shorter than the poll interval; success is a coverage bar, failure the
+      // Build view's Retry alert.
+      await session.execute(`
+          window.__scaleCoverage = null;
+          const openedAt = performance.now();
+          let seenAt = null;
+          const loading = () => [...document.querySelectorAll('.mantine-Loader-root')]
+            .some((loader) => loader.parentElement?.textContent.includes('Loading position data...'));
+          const failed = () => [...document.querySelectorAll('[role="alert"]')]
+            .some((alert) => [...alert.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Retry'));
+          const ready = () => !!document.querySelector('[role="progressbar"][aria-label="Your coverage"]');
+          const observer = new MutationObserver(() => {
+            if (seenAt === null && loading()) seenAt = performance.now();
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+          const finish = (result) => {
+            observer.disconnect();
+            window.__scaleCoverage = result;
+          };
+          const poll = () => {
+            const now = performance.now();
+            if (document.body.innerText.includes('Select a reference database')) {
+              finish({ error: 'the Build view has no reference database' });
+              return;
+            }
+            if (loading()) seenAt ??= now;
+            else if (seenAt !== null && failed()) {
+              finish({ error: 'the coverage request failed' });
+              return;
+            } else if (seenAt !== null && ready()) {
+              requestAnimationFrame(() => {
+                const end = performance.now();
+                finish({ ms: end - seenAt, fromOpenMs: end - openedAt });
+              });
+              return;
+            }
+            if (now - openedAt > ${REPERTOIRE_SCALE_TIMEOUT_MS}) {
+              finish({ error: 'the coverage request did not finish', seen: seenAt !== null, ready: ready() });
+              return;
+            }
+            setTimeout(poll, 10);
+          };
+          poll();
+          return true;
+        `);
+      const started = Date.now();
+      await clickAt(session, open.x, open.y);
+      await waitFor(
+        "the board tab with its notation",
+        () =>
+          session.execute(
+            `return location.pathname === '/' && !!document.querySelector('cg-board') &&
+              !!document.querySelector('[data-notation-current], [data-index]');`,
+          ),
+        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+      );
+      timings.openMs = Date.now() - started;
+    });
+    const covered = await rs("RS2 the Build view's coverage request completes", async () => {
+      if (!opened) throw new Error("RS1 the repertoire did not open");
+      // The watcher started before the file opened; Practice and Build are opened if needed.
+      await session.execute(`
+          const tab = (name) => [...document.querySelectorAll('[role="tab"]')]
+            .find((element) => element.textContent.trim() === name);
+          if (tab('Practice')?.getAttribute('aria-selected') !== 'true') tab('Practice')?.click();
+          return true;
+        `);
+      await waitFor("the Build tab", () =>
+        session.execute(`
+          const build = [...document.querySelectorAll('[role="tab"]')]
+            .find((element) => element.textContent.trim() === 'Build');
+          if (!build) return false;
+          if (build.getAttribute('aria-selected') !== 'true') build.click();
+          return true;
+        `),
+      );
+      const coverage = await waitFor(
+        "the coverage request to finish",
+        () => session.execute("return window.__scaleCoverage"),
+        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS + 5_000, everyMs: 50 },
+      );
+      if (coverage.error) throw new Error(JSON.stringify(coverage));
+      timings.coverageMs = Math.round(coverage.ms);
+      timings.coverageFromOpenMs = Math.round(coverage.fromOpenMs);
+      const shown = await totalMoves();
+      if (shown !== count)
+        throw new Error(`the stats line shows ${shown} moves, expected ${count}`);
+      await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "build-view.png", session);
+    });
+    const edited = await rs(
+      `RS3 ${REPERTOIRE_SCALE_EDITS} edits each remove one move from the tree`,
+      async () => {
+        if (!covered) throw new Error("RS2 the Build view did not settle");
+        await session.execute("document.activeElement?.blur(); return true;");
+        for (let edit = 1; edit <= REPERTOIRE_SCALE_EDITS; edit++) {
+          const expected = count - edit;
+          // The end of the main line is a leaf, so Delete removes exactly one move.
+          await scaleKeys(session, [
+            { type: "keyDown", value: WEBDRIVER_KEY.shift },
+            { type: "keyDown", value: WEBDRIVER_KEY.arrowDown },
+            { type: "keyUp", value: WEBDRIVER_KEY.arrowDown },
+            { type: "keyUp", value: WEBDRIVER_KEY.shift },
+          ]);
+          // Armed in the page before the key arrives: keydown to the first frame showing the count.
+          await session.execute(
+            `window.__scaleEdit = null;
+             document.addEventListener('keydown', (event) => {
+               if (event.key !== 'Delete') return;
+               const startedAt = performance.now();
+               const poll = () => {
+                 const label = [...document.querySelectorAll('p')]
+                   .find((p) => p.textContent.startsWith('Total moves:'));
+                 if (label && label.textContent.trim() === 'Total moves: ' + arguments[0]) {
+                   requestAnimationFrame(() => { window.__scaleEdit = performance.now() - startedAt; });
+                   return;
+                 }
+                 if (performance.now() - startedAt < ${REPERTOIRE_SCALE_TIMEOUT_MS}) requestAnimationFrame(poll);
+               };
+               requestAnimationFrame(poll);
+             }, { capture: true, once: true });
+             return true;`,
+            [expected],
+          );
+          await scaleKeys(session, [
+            { type: "keyDown", value: WEBDRIVER_KEY.delete },
+            { type: "keyUp", value: WEBDRIVER_KEY.delete },
+          ]);
+          const ms = await waitFor(
+            `edit ${edit} to show ${expected} moves`,
+            () => session.execute("return window.__scaleEdit"),
+            { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 20 },
+          );
+          timings.editsMs.push(Math.round(ms));
+        }
+      },
+    );
+    const saved = await rs("RS4 saving writes the edited tree to the file", async () => {
+      if (!edited) throw new Error("RS3 the edits did not complete");
+      const before = await readFile(repertoirePath, "utf8");
+      await session.execute("document.activeElement?.blur(); return true;");
+      await scaleKeys(session, [
+        { type: "keyDown", value: WEBDRIVER_KEY.control },
+        { type: "keyDown", value: "s" },
+        { type: "keyUp", value: "s" },
+        { type: "keyUp", value: WEBDRIVER_KEY.control },
+      ]);
+      const started = Date.now();
+      const written = await waitFor(
+        "the saved repertoire file",
+        async () => {
+          const text = await readFile(repertoirePath, "utf8");
+          return text !== before ? text : false;
+        },
+        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+      );
+      timings.saveMs = Date.now() - started;
+      const moves = countPgnMoves(written);
+      if (moves !== count - REPERTOIRE_SCALE_EDITS) {
+        throw new Error(
+          `the saved file holds ${moves} moves, expected ${count - REPERTOIRE_SCALE_EDITS}`,
+        );
+      }
+    });
+    await rs("RS5 after a reload the tab shows the edited tree", async () => {
+      if (!saved) throw new Error("RS4 the file was not saved");
+      // The sentinel is gone only in the reloaded document, so the old one cannot pass the check.
+      await session.execute("window.__scaleBeforeReload = true; location.reload(); return true;");
+      const started = Date.now();
+      await waitFor(
+        "the restored tab's stats line",
+        async () => {
+          const reloaded = await session
+            .execute("return window.__scaleBeforeReload !== true")
+            .catch(() => false);
+          return (
+            reloaded && (await totalMoves().catch(() => null)) === count - REPERTOIRE_SCALE_EDITS
+          );
+        },
+        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+      );
+      timings.reloadMs = Date.now() - started;
+      await writeFlowScreenshot(
+        "repertoire-scale",
+        screenshotDirectory,
+        "after-reload.png",
+        session,
+      );
+    });
+  } finally {
+    const sorted = [...timings.editsMs].sort((a, b) => a - b);
+    timings.editMedianMs = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
+    console.log(`  .. repertoire-scale timings: ${JSON.stringify(timings)}`);
+    const quit = await session.quit();
+    if (!quit.released)
+      console.log(`  .. repertoire-scale WebDriver release returned: ${quit.error}`);
+  }
 }
 
 async function verifyLibraryDrag(profileDirectory, screenshotDirectory) {
@@ -13338,13 +13752,16 @@ async function main() {
       await verifyTimedRun(profileDirectory, timedRunScreenshotDirectory);
     } else if (workspaceRestoreOnly) {
       await verifyWorkspaceRestore(profileDirectory);
+    } else if (repertoireScaleOnly) {
+      await verifyRepertoireScale(
+        profileDirectory,
+        await flowScreenshotDirectory("repertoire-scale", screenshotDirectory),
+      );
     } else if (libraryDragOnly) {
-      // Outside the profile unless named, so the screenshots outlive the run.
-      const libraryDragScreenshotDirectory =
-        screenshotDirectory ?? (await mkdtemp(join(tmpdir(), "chessriddle-library-drag-")));
-      await mkdir(libraryDragScreenshotDirectory, { recursive: true });
-      console.log(`  .. library-drag screenshots: ${libraryDragScreenshotDirectory}`);
-      await verifyLibraryDrag(profileDirectory, libraryDragScreenshotDirectory);
+      await verifyLibraryDrag(
+        profileDirectory,
+        await flowScreenshotDirectory("library-drag", screenshotDirectory),
+      );
     } else {
       await verifyFullApplication(profileDirectory, appEnvironment);
     }

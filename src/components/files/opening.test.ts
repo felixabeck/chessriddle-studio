@@ -103,6 +103,17 @@ test.each([
     }
 });
 
+test("the live resolver answers an empty key without walking the tree", () => {
+    // A session without a card passes an empty key on every render; no position has one.
+    const root = openingLine(["e4", "e5"]);
+    Object.defineProperty(root, "children", {
+        get() {
+            throw new Error("the tree was walked");
+        },
+    });
+    expect(resolvePracticeCard(root, "", "white", [])).toBeUndefined();
+});
+
 test("deck synchronization creates and retains the White-to-move Start card", () => {
     const root = openingLine(["e4", "e5", "Nf3"]);
     const created = syncDeck([], root, "white", [0, 0]);

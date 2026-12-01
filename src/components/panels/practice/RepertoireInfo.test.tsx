@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   collection: vi.fn<typeof import("@/platform/tauri").tauri.collectionForDatabase>(
     async () => null,
   ),
+  placePracticeCards: { spy: null as null | ReturnType<typeof vi.fn> },
 }));
 
 vi.mock("react-i18next", () => ({
@@ -65,6 +66,15 @@ vi.mock("@/platform/tauri", async (original) => {
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationShow },
 }));
+vi.mock("@/utils/repertoireCounts", async () => {
+  const actual = await vi.importActual<typeof import("@/utils/repertoireCounts")>(
+    "@/utils/repertoireCounts",
+  );
+  // A spy whose own implementation is the real function, so resetting mocks keeps it working.
+  const spy = vi.fn(actual.placePracticeCards);
+  mocks.placePracticeCards.spy = spy;
+  return { ...actual, placePracticeCards: spy };
+});
 vi.mock("@/utils/repertoire", async () => {
   const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
   return {
@@ -1862,6 +1872,54 @@ test.each([true, false])(
     mocks.repertoireFileColor.mockReset().mockResolvedValue(null);
   },
 );
+
+test("a new deck re-sums the part counts without placing the cards again; a new tree places them", async () => {
+  // 1. e4 e5 2. Nf3 with "Open game" on 1... e5: its part owns the card after 1... e5.
+  const builder = createTreeStore();
+  expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
+  builder.getState().goToStart();
+  builder.getState().setPositionName([0, 0], "Open game");
+  builder.getState().save();
+  const initial = builder.getState();
+  const e5 = initial.root.children[0].children[0];
+  const deck = buildFromTree(initial.root, "white", []);
+  const dueDeck = deck.map((position) =>
+    getBoardState(position.fen) === getBoardState(e5.fen)
+      ? { ...position, card: { ...createEmptyCard(), reps: 1, due: new Date(Date.now() - 60_000) } }
+      : position,
+  );
+  const openGameDue = () =>
+    host.querySelector('[data-named-position="Open game"]')?.getAttribute("data-due") ?? null;
+  let tree!: TreeStore;
+  const render = (positions: typeof deck) =>
+    renderRepertoireInfo(
+      initial,
+      "repertoire-info-placed-once",
+      (value) => {
+        tree = value;
+      },
+      undefined,
+      { kind: "none" },
+      positions,
+    );
+
+  await render(deck);
+  expect(openGameDue()).toBe("0");
+  const placements = mocks.placePracticeCards.spy!.mock.calls.length;
+  expect(placements).toBeGreaterThan(0);
+
+  // The deck changes (a rating, the deck sync): the counts follow, the placement is reused.
+  await render(dueDeck);
+  expect(openGameDue()).toBe("1");
+  expect(mocks.placePracticeCards.spy!.mock.calls.length).toBe(placements);
+
+  // The tree changes: the cards are placed again.
+  await act(async () => {
+    tree.getState().goToMove([0, 0, 0]);
+    tree.getState().makeMove({ payload: "Nc6" });
+  });
+  expect(mocks.placePracticeCards.spy!.mock.calls.length).toBeGreaterThan(placements);
+});
 
 test("Build shows lines and due cards per repertoire move and lists the named positions", async () => {
   // 1. e4 e5 2. Nf3 (named "Open game" on e5, "King's knight" on Nf3) and 1. d4 d5.

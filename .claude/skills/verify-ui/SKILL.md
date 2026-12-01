@@ -96,6 +96,10 @@ now does (proof 2 below).
    proves a real WebKitGTK pointer drag of a game onto a database and of a file onto a folder,
    then makes a database folder, drags the database into it, opens it, and moves it back
    through the Move dialog.
+   `pnpm verify:app --repertoire-scale` opens a generated White repertoire of about 6,500 moves
+   with a reference database, deletes the main line's last move five times, saves and reloads,
+   and prints the open, coverage-request, per-edit, save and reload timings (`RS1`–`RS5`); it
+   asserts completion, not a time limit. Run it against a release build of the change.
 
    Prerequisites, both one-off and named in the failure message if missing:
    `sudo apt install webkit2gtk-driver` (must match the installed

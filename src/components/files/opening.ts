@@ -81,6 +81,8 @@ export function resolvePracticeCard(
     color: "white" | "black",
     start: number[],
 ) {
+    // No position matches an empty key; callers without a session pass one on every render.
+    if (!positionKey) return undefined;
     for (const card of practiceCardsFromTree(tree, color, start)) {
         if (getBoardState(card.fen) === positionKey) return card;
     }

@@ -71,34 +71,46 @@ export type PartCount = {
 };
 
 export type PartCountInput = {
-    color: "white" | "black";
-    /** The tree's Start path; cards outside it are no cards. */
-    start: number[];
     /** The deck; a card's status comes from its in-scope position here. */
     positions: readonly Position[];
     now?: Date;
 };
 
 /**
+ * Where the cards of `root` belong: each card's owning node (`firstPracticeCards`, the way deck
+ * construction places them) with the card's board state. It depends on the tree, the colour and
+ * Start only, so it is computed once per tree while the deck changes around it.
+ */
+export function placePracticeCards(
+    root: TreeNode,
+    color: "white" | "black",
+    start: number[],
+): Map<TreeNode, string> {
+    const placed = new Map<TreeNode, string>();
+    for (const card of firstPracticeCards(root, color, start)) {
+        placed.set(card.frame.node, card.boardState);
+    }
+    return placed;
+}
+
+/**
  * Lines, cards and card states for every node of `root`, each card counted once at its owning
- * node: one pass to place the cards the way deck construction does, one post-order pass to sum.
+ * node (`placed`, from `placePracticeCards` for the same tree): one post-order pass to sum.
  */
 export function countRepertoireParts(
     root: TreeNode,
-    { color, start, positions, now = new Date() }: PartCountInput,
+    placed: ReadonlyMap<TreeNode, string>,
+    { positions, now = new Date() }: PartCountInput,
 ): Map<TreeNode, PartCount> {
     const statusByBoardState = new Map<string, CardStatus>();
     for (const position of inScopeCards(positions)) {
         statusByBoardState.set(getBoardState(position.fen), getCardStatus(position.card, now));
     }
-    const owned = new Map<TreeNode, CardStatus>();
-    for (const card of firstPracticeCards(root, color, start)) {
-        owned.set(card.frame.node, statusByBoardState.get(card.boardState) ?? "unseen");
-    }
-
     const counts = new Map<TreeNode, PartCount>();
     forEachPostOrder(root, (node) => {
-        const status = owned.get(node);
+        const boardState = placed.get(node);
+        const status =
+            boardState === undefined ? undefined : (statusByBoardState.get(boardState) ?? "unseen");
         const count: PartCount = {
             lines: node.children.length === 0 ? 1 : 0,
             cards: status ? 1 : 0,

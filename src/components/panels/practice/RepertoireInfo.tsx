@@ -34,6 +34,7 @@ import { findBiggestGap, findNextGap, type PositionMove } from "@/utils/repertoi
 import {
   collectNamedPositions,
   countRepertoireParts,
+  placePracticeCards,
   type PartCount,
 } from "@/utils/repertoireCounts";
 import type { Position } from "@/utils/practicePosition";
@@ -158,18 +159,21 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
     hasStart && position.length < startPath.length && isPrefix(position, startPath);
   const isEmptyTree = root.children.length === 0;
 
+  // Where the cards belong changes with the tree only; the deck's states are summed over it.
+  const placedCards = useMemo(
+    () => (isTreeViewDeferred(store) ? null : placePracticeCards(root, orientation, startPath)),
+    [orientation, root, startPath, store],
+  );
   // Lines, cards and due cards below every node, recomputed when the tree or the deck changes and
   // when a card falls due. No card falls due before the deck's next due time, so counting just
   // before it gives the states of now; when it passes, the panel above reports the next one.
   const partCounts = useMemo(() => {
-    if (isTreeViewDeferred(store)) return null;
-    return countRepertoireParts(root, {
-      color: orientation,
-      start: startPath,
+    if (!placedCards) return null;
+    return countRepertoireParts(root, placedCards, {
       positions: deckPositions ?? [],
       now: nextDue != null ? new Date(nextDue - 1) : new Date(),
     });
-  }, [deckPositions, nextDue, orientation, root, startPath, store]);
+  }, [deckPositions, nextDue, placedCards, root]);
   const partCountAt = useCallback(
     (path: number[]) => {
       if (!partCounts || path.length === 0) return undefined;

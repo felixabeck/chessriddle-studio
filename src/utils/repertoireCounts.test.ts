@@ -8,6 +8,7 @@ import { parseSanOrUci, positionFromFen } from "./chessops";
 import {
     collectNamedPositions,
     countRepertoireParts,
+    placePracticeCards,
     countSubtrees,
     partCardKeys,
 } from "./repertoireCounts";
@@ -68,6 +69,20 @@ function line(moves: string[]): TreeState {
 }
 
 describe("countRepertoireParts", () => {
+    test("sums each deck over one placement of the tree's cards", () => {
+        const tree = transposingTree();
+        const placed = placePracticeCards(tree.root, "white", []);
+        const fresh = countRepertoireParts(tree.root, placed, { positions: [] });
+        expect(fresh.get(tree.root)).toMatchObject({ cards: 3, unseen: 3, due: 0 });
+        const now = new Date("2026-12-01T12:00:00Z");
+        const deck = buildFromTree(tree.root, "white", []).map((position) => ({
+            ...position,
+            card: { ...position.card, reps: 1, due: new Date(now.getTime() - 1_000) },
+        }));
+        const due = countRepertoireParts(tree.root, placed, { positions: deck, now });
+        expect(due.get(tree.root)).toMatchObject({ cards: 3, unseen: 0, due: 3 });
+    });
+
     // 1. e4 e5 2. Nf3 Nc6 3. Bc4 and 1. Nf3 Nc6 2. e4 e5 3. Bb5 reach the same position after
     // four half-moves; its card belongs to the first occurrence in tree order (under 1. e4).
     function transposingTree() {
@@ -91,9 +106,7 @@ describe("countRepertoireParts", () => {
 
     test("a transposed position is one card, counted at its first occurrence", () => {
         const tree = transposingTree();
-        const counts = countRepertoireParts(tree.root, {
-            color: "white",
-            start: [],
+        const counts = countRepertoireParts(tree.root, placePracticeCards(tree.root, "white", []), {
             positions: [],
         });
         expect(counts.get(tree.root)).toMatchObject({ lines: 2, cards: 3, unseen: 3 });
@@ -127,9 +140,7 @@ describe("countRepertoireParts", () => {
         const afterNc6 = getBoardState(tree.nf3.children[0].fen);
         const index = positions.findIndex((position) => getBoardState(position.fen) === afterNc6);
         positions[index] = { ...positions[index], card: due, outOfScope: true };
-        const counts = countRepertoireParts(tree.root, {
-            color: "white",
-            start: [],
+        const counts = countRepertoireParts(tree.root, placePracticeCards(tree.root, "white", []), {
             positions,
             now,
         });
@@ -158,9 +169,7 @@ describe("countRepertoireParts", () => {
 
     test("a part's cards are the cards counted at its node, a transposed card in its first part only", () => {
         const tree = transposingTree();
-        const counts = countRepertoireParts(tree.root, {
-            color: "white",
-            start: [],
+        const counts = countRepertoireParts(tree.root, placePracticeCards(tree.root, "white", []), {
             positions: [],
         });
         const underE4 = partCardKeys(tree.root, "white", [], [0]);
@@ -178,11 +187,13 @@ describe("countRepertoireParts", () => {
 
     test("cards before the Start mark belong to no part", () => {
         const tree = transposingTree();
-        const counts = countRepertoireParts(tree.root, {
-            color: "white",
-            start: [0, 0],
-            positions: [],
-        });
+        const counts = countRepertoireParts(
+            tree.root,
+            placePracticeCards(tree.root, "white", [0, 0]),
+            {
+                positions: [],
+            },
+        );
         expect(counts.get(tree.root)?.cards).toBe(2);
         expect(counts.get(tree.nf3)?.cards).toBe(0);
     });
