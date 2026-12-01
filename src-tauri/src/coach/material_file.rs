@@ -155,6 +155,96 @@ pub(crate) struct MaterialPart {
     pub(crate) text: String,
 }
 
+/// One part's line in a file's contents: its number from 1, label, level, pages and length.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MaterialPartEntry {
+    pub(crate) number: u32,
+    pub(crate) label: String,
+    pub(crate) level: u8,
+    pub(crate) page_from: Option<u32>,
+    pub(crate) page_to: Option<u32>,
+    /// Characters of the part's text.
+    pub(crate) chars: u32,
+}
+
+/// A part that contains a search's query, with the text around the first match.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MaterialHit {
+    pub(crate) material_id: String,
+    pub(crate) number: u32,
+    pub(crate) label: String,
+    pub(crate) snippet: String,
+}
+
+/// The hits of one search, and whether more parts matched than were kept.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MaterialHits {
+    pub(crate) hits: Vec<MaterialHit>,
+    pub(crate) more: bool,
+}
+
+/// `text` lowercased character by character with Unicode rules, with the final sigma `ς` folded
+/// to `σ` (the one lowercase form that depends on its context): the one case fold of the file
+/// search, for the query and the parts alike.
+pub(crate) fn fold_case(text: &str) -> String {
+    text.chars().flat_map(folded_char).collect()
+}
+
+fn folded_char(ch: char) -> impl Iterator<Item = char> {
+    ch.to_lowercase()
+        .map(|low| if low == 'ς' { 'σ' } else { low })
+}
+
+/// The text around the first match of `query_lower` (folded by [`fold_case`]) in `text`, matched
+/// without regard to case: `context_chars` characters on each side, white space joined, `…`
+/// where the text goes on. `None` without a match.
+pub(crate) fn match_snippet(text: &str, query_lower: &str, context_chars: usize) -> Option<String> {
+    if query_lower.is_empty() || !fold_case(text).contains(query_lower) {
+        return None;
+    }
+    // The lowercase text with, for each of its bytes, the byte offset of the original character
+    // it came from (a character's lowercase form may differ in length).
+    let mut lower = String::with_capacity(text.len());
+    let mut origin = Vec::with_capacity(text.len());
+    for (at, ch) in text.char_indices() {
+        for low in folded_char(ch) {
+            let before = lower.len();
+            lower.push(low);
+            origin.extend(std::iter::repeat_n(at, lower.len() - before));
+        }
+    }
+    let found = lower.find(query_lower)?;
+    let start = origin[found];
+    let last = origin[found + query_lower.len() - 1];
+    let end = last + text[last..].chars().next().map_or(0, char::len_utf8);
+    let before: String = {
+        let mut chars: Vec<char> = text[..start].chars().rev().take(context_chars).collect();
+        chars.reverse();
+        chars.into_iter().collect()
+    };
+    let after: String = text[end..].chars().take(context_chars).collect();
+    let joined = |piece: &str| piece.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut snippet = String::new();
+    if before.len() < start {
+        snippet.push('…');
+    }
+    let head = joined(&before);
+    snippet.push_str(&head);
+    if before.ends_with(char::is_whitespace) && !head.is_empty() {
+        snippet.push(' ');
+    }
+    snippet.push_str(&joined(&text[start..end]));
+    let tail = joined(&after);
+    if after.starts_with(char::is_whitespace) && !tail.is_empty() {
+        snippet.push(' ');
+    }
+    snippet.push_str(&tail);
+    if end + after.len() < text.len() {
+        snippet.push('…');
+    }
+    Some(snippet)
+}
+
 /// A file read into parts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MaterialText {
@@ -183,7 +273,7 @@ pub(crate) enum MaterialStoreError {
 }
 
 impl MaterialStoreError {
-    fn category(self) -> &'static str {
+    pub(crate) fn category(self) -> &'static str {
         match self {
             Self::Unavailable => "unavailable",
             Self::Storage => "storage",
@@ -763,17 +853,175 @@ impl MaterialFileStore {
             + Send
             + 'static,
     {
-        match self.store.run(operation, open_or_recreate, work).await {
-            Ok(value) => Ok(value),
-            Err(StoreRunError::Unavailable | StoreRunError::Damaged | StoreRunError::TooNew) => {
-                Err(MaterialStoreError::Unavailable)
-            }
-            Err(StoreRunError::Storage) => Err(MaterialStoreError::Storage),
-            Err(StoreRunError::Cancelled) => Err(MaterialStoreError::Cancelled),
-            Err(StoreRunError::Domain(error)) => Err(error),
-        }
+        map_run(self.store.run(operation, open_or_recreate, work).await)
     }
 
+    /// [`Self::run`] that also stops on the Coach turn's cancellation.
+    async fn run_for_turn<R, F>(
+        &self,
+        operation: &'static str,
+        turn: &CancellationToken,
+        work: F,
+    ) -> Result<R, MaterialStoreError>
+    where
+        R: Send + 'static,
+        F: FnOnce(
+                &mut OpenFiles,
+                &CancellationToken,
+            ) -> Result<R, StoreOpError<MaterialStoreError>>
+            + Send
+            + 'static,
+    {
+        map_run(
+            self.store
+                .run_with_caller(operation, turn, open_or_recreate, work)
+                .await,
+        )
+    }
+
+    /// One stored file's summary, or `None`; stops on the turn's cancellation.
+    pub(crate) async fn summary(
+        &self,
+        material_id: String,
+        turn: &CancellationToken,
+    ) -> Result<Option<MaterialFileInfo>, MaterialStoreError> {
+        self.run_for_turn("summary", turn, move |open, _cancel| {
+            read_summary(open, &material_id)
+        })
+        .await
+    }
+
+    /// The file of `material_id` and the entries of its parts `offset + 1` to `offset + limit`, or
+    /// `None` when the material has no file.
+    pub(crate) async fn contents(
+        &self,
+        material_id: String,
+        offset: u32,
+        limit: u32,
+        turn: &CancellationToken,
+    ) -> Result<Option<(MaterialFileInfo, Vec<MaterialPartEntry>)>, MaterialStoreError> {
+        self.run_for_turn("contents", turn, move |open, cancel| {
+            let Some(info) = read_summary(open, &material_id)? else {
+                return Ok(None);
+            };
+            let mut select = open.prepare(
+                "SELECT Ord, Label, Level, PageFrom, PageTo, LENGTH(Text) FROM MaterialParts \
+                 WHERE MaterialId = ?1 ORDER BY Ord LIMIT ?2 OFFSET ?3",
+            )?;
+            let rows = select.query_map(params![material_id, limit, offset], |row| {
+                Ok(MaterialPartEntry {
+                    number: row.get(0)?,
+                    label: row.get(1)?,
+                    level: row.get(2)?,
+                    page_from: row.get(3)?,
+                    page_to: row.get(4)?,
+                    chars: row.get(5)?,
+                })
+            })?;
+            let mut entries = Vec::new();
+            for row in rows {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                entries.push(row?);
+            }
+            Ok(Some((info, entries)))
+        })
+        .await
+    }
+
+    /// The file of `material_id` and its part `number` (from 1; `None` outside the file's parts),
+    /// or `None` when the material has no file.
+    pub(crate) async fn read_part(
+        &self,
+        material_id: String,
+        number: u32,
+        turn: &CancellationToken,
+    ) -> Result<Option<(MaterialFileInfo, Option<MaterialPart>)>, MaterialStoreError> {
+        use rusqlite::OptionalExtension as _;
+        self.run_for_turn("read_part", turn, move |open, _cancel| {
+            let Some(info) = read_summary(open, &material_id)? else {
+                return Ok(None);
+            };
+            let part = open
+                .query_row(
+                    "SELECT Label, Level, PageFrom, PageTo, Text FROM MaterialParts \
+                     WHERE MaterialId = ?1 AND Ord = ?2",
+                    params![material_id, number],
+                    row_to_part,
+                )
+                .optional()?;
+            Ok(Some((info, part)))
+        })
+        .await
+    }
+
+    /// The parts that contain `query_lower` (folded by [`fold_case`]), in one material or in all,
+    /// at most `max_hits`, each with [`match_snippet`]'s text. Only rows of the materials in `live`
+    /// are read, so the rows of a deleted material that wait for the sweep never take a hit's place.
+    /// The parts are read row by row; the turn's cancellation or the store's shutdown stops the
+    /// scan between two rows.
+    pub(crate) async fn search(
+        &self,
+        query_lower: String,
+        material_id: Option<String>,
+        live: HashSet<String>,
+        max_hits: usize,
+        context_chars: usize,
+        turn: &CancellationToken,
+    ) -> Result<MaterialHits, MaterialStoreError> {
+        self.run_for_turn("search", turn, move |open, cancel| {
+            let mut select = open.prepare(
+                "SELECT MaterialId, Ord, Label, Text FROM MaterialParts \
+                 WHERE (?1 IS NULL OR MaterialId = ?1) ORDER BY MaterialId, Ord",
+            )?;
+            let mut rows = select.query([&material_id])?;
+            let mut found = MaterialHits::default();
+            while let Some(row) = rows.next()? {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                let id = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+                if !live.contains(id) {
+                    continue;
+                }
+                let text = row.get_ref(3)?.as_str().map_err(rusqlite::Error::from)?;
+                let Some(snippet) = match_snippet(text, &query_lower, context_chars) else {
+                    continue;
+                };
+                if found.hits.len() == max_hits {
+                    found.more = true;
+                    break;
+                }
+                found.hits.push(MaterialHit {
+                    material_id: row.get(0)?,
+                    number: row.get(1)?,
+                    label: row.get(2)?,
+                    snippet,
+                });
+            }
+            Ok(found)
+        })
+        .await
+    }
+}
+
+/// The run's outcome in the store's own errors.
+fn map_run<R>(
+    outcome: Result<R, StoreRunError<MaterialStoreError>>,
+) -> Result<R, MaterialStoreError> {
+    match outcome {
+        Ok(value) => Ok(value),
+        Err(StoreRunError::Unavailable | StoreRunError::Damaged | StoreRunError::TooNew) => {
+            Err(MaterialStoreError::Unavailable)
+        }
+        Err(StoreRunError::Storage) => Err(MaterialStoreError::Storage),
+        Err(StoreRunError::Cancelled) => Err(MaterialStoreError::Cancelled),
+        Err(StoreRunError::Domain(error)) => Err(error),
+    }
+}
+
+impl MaterialFileStore {
     /// Stores `text` as the file of `material_id`, replacing an earlier one, in one transaction.
     pub(crate) async fn store_file(
         &self,
@@ -852,8 +1100,8 @@ impl MaterialFileStore {
         &self,
         notebook: &Arc<NotebookStore>,
     ) -> Result<Option<HashSet<String>>, MaterialStoreError> {
-        let ids = match notebook.material_ids().await {
-            Ok(ids) => ids.into_iter().collect::<HashSet<_>>(),
+        let ids = match notebook.material_titles().await {
+            Ok(titles) => titles.into_keys().collect::<HashSet<_>>(),
             Err(NotebookError::Cancelled) => return Err(MaterialStoreError::Cancelled),
             Err(error) => {
                 log::warn!("material files: sweep skipped, notebook not readable: {error:?}");
@@ -919,27 +1167,6 @@ impl MaterialFileStore {
         .await
     }
 
-    /// One stored file's summary, or `None`.
-    #[cfg(test)]
-    pub(crate) async fn summary(
-        &self,
-        material_id: String,
-    ) -> Result<Option<MaterialFileInfo>, MaterialStoreError> {
-        use rusqlite::OptionalExtension as _;
-        self.run("summary", move |open, _cancel| {
-            Ok(open
-                .query_row(
-                    "SELECT MaterialId, Name, Kind, Parts, TextBytes, Cut, UnreadablePages \
-                     FROM MaterialFiles WHERE MaterialId = ?1",
-                    [&material_id],
-                    row_to_info,
-                )
-                .optional()?
-                .flatten())
-        })
-        .await
-    }
-
     /// The parts of one stored file, in order.
     #[cfg(test)]
     pub(crate) async fn parts(
@@ -951,15 +1178,7 @@ impl MaterialFileStore {
                 "SELECT Label, Level, PageFrom, PageTo, Text FROM MaterialParts \
                  WHERE MaterialId = ?1 ORDER BY Ord",
             )?;
-            let rows = select.query_map([&material_id], |row| {
-                Ok(MaterialPart {
-                    label: row.get(0)?,
-                    level: row.get(1)?,
-                    page_from: row.get(2)?,
-                    page_to: row.get(3)?,
-                    text: row.get(4)?,
-                })
-            })?;
+            let rows = select.query_map([&material_id], row_to_part)?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)
         })
         .await
@@ -1045,6 +1264,33 @@ fn write_file(
         cut: text.cut,
         unreadable_pages: text.unreadable_pages,
     })
+}
+
+fn row_to_part(row: &rusqlite::Row<'_>) -> rusqlite::Result<MaterialPart> {
+    Ok(MaterialPart {
+        label: row.get(0)?,
+        level: row.get(1)?,
+        page_from: row.get(2)?,
+        page_to: row.get(3)?,
+        text: row.get(4)?,
+    })
+}
+
+/// One stored file's summary, or `None`.
+fn read_summary(
+    open: &Connection,
+    material_id: &str,
+) -> Result<Option<MaterialFileInfo>, StoreOpError<MaterialStoreError>> {
+    use rusqlite::OptionalExtension as _;
+    Ok(open
+        .query_row(
+            "SELECT MaterialId, Name, Kind, Parts, TextBytes, Cut, UnreadablePages \
+             FROM MaterialFiles WHERE MaterialId = ?1",
+            [material_id],
+            row_to_info,
+        )
+        .optional()?
+        .flatten())
 }
 
 /// A summary row; `None` for a row of an unknown kind (written by a newer build of the same
@@ -1360,6 +1606,305 @@ mod tests {
             cut: false,
             unreadable_pages: 0,
         }
+    }
+
+    // --- The Coach's reads (F8) ---
+
+    #[test]
+    fn a_snippet_maps_a_case_free_match_back_to_the_original_text() {
+        assert_eq!(
+            match_snippet("Der TURM steht", "turm", 4),
+            Some("Der TURM ste…".into())
+        );
+        assert_eq!(match_snippet("turm", "turm", 120), Some("turm".into()));
+        assert_eq!(match_snippet("no match here", "turm", 120), None);
+        // A character whose lowercase form is longer (İ → i̇) keeps the offsets right.
+        let query = "İstanbul".to_lowercase();
+        assert_eq!(
+            match_snippet("Café İSTANBUL\nopen", &query, 3),
+            Some("…fé İSTANBUL op…".into())
+        );
+        // White space joined; the context is counted in characters.
+        assert_eq!(
+            match_snippet("ää\n\n  rook   lift ööö", "rook lift", 2),
+            None,
+            "the query is matched as written, after the caller joined its own white space"
+        );
+        assert_eq!(
+            match_snippet("ää\n\nrook lift ööö", "rook lift", 2),
+            Some("…rook lift ö…".into())
+        );
+        // A final sigma folds like any other sigma, in the query and in the text.
+        assert_eq!(
+            match_snippet("ΟΔΥΣΣΕΥΣ", &fold_case("Οδυσσευς"), 5),
+            Some("ΟΔΥΣΣΕΥΣ".into())
+        );
+        assert_eq!(
+            match_snippet("ο Οδυσσευς", &fold_case("ΟΔΥΣΣΕΥΣ"), 5),
+            Some("ο Οδυσσευς".into())
+        );
+        // No trailing space when only white space follows the match.
+        assert_eq!(match_snippet("turm\n", "turm", 10), Some("turm".into()));
+    }
+
+    #[tokio::test]
+    async fn contents_reads_and_search_answer_from_the_store_for_a_turn() {
+        let f = fixture();
+        let id = material(&f.notebook, "Book").await;
+        f.files
+            .store_file(id.clone(), "b.txt".into(), 10, sample(3))
+            .await
+            .unwrap();
+        let turn = CancellationToken::new();
+        let (info, entries) = f
+            .files
+            .contents(id.clone(), 1, 1, &turn)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(info.parts, 3);
+        assert_eq!(
+            entries,
+            vec![MaterialPartEntry {
+                number: 2,
+                label: "Chapter 2".into(),
+                level: 1,
+                page_from: None,
+                page_to: None,
+                chars: 18,
+            }]
+        );
+        let (_, part) = f
+            .files
+            .read_part(id.clone(), 3, &turn)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(part.unwrap().text, "# Chapter 3\nText 3");
+        let (_, beyond) = f
+            .files
+            .read_part(id.clone(), 4, &turn)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(beyond, None);
+        assert_eq!(
+            f.files.contents("other".into(), 0, 5, &turn).await,
+            Ok(None)
+        );
+        assert_eq!(f.files.read_part("other".into(), 1, &turn).await, Ok(None));
+        let found = f
+            .files
+            .search(
+                "text 2".into(),
+                None,
+                HashSet::from([id.clone()]),
+                20,
+                10,
+                &turn,
+            )
+            .await
+            .unwrap();
+        assert_eq!(found.hits.len(), 1);
+        assert_eq!(found.hits[0].number, 2);
+        assert_eq!(found.hits[0].snippet, "…Chapter 2 Text 2");
+        assert!(!found.more);
+        let found = f
+            .files
+            .search(
+                "chapter".into(),
+                Some(id.clone()),
+                HashSet::from([id.clone()]),
+                2,
+                10,
+                &turn,
+            )
+            .await
+            .unwrap();
+        assert_eq!(found.hits.len(), 2);
+        assert!(found.more);
+    }
+
+    #[tokio::test]
+    async fn a_turn_cancelled_before_the_read_runs_nothing() {
+        let f = fixture();
+        let turn = CancellationToken::new();
+        turn.cancel();
+        let ran = Arc::new(AtomicBool::new(false));
+        let ran_in_work = Arc::clone(&ran);
+        let outcome = f
+            .files
+            .run_for_turn("test_read", &turn, move |_open, _cancel| {
+                ran_in_work.store(true, Ordering::SeqCst);
+                Ok(())
+            })
+            .await;
+        assert_eq!(outcome, Err(MaterialStoreError::Cancelled));
+        assert!(!ran.load(Ordering::SeqCst), "the work never ran");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_turn_stops_a_running_read_and_frees_the_store() {
+        let f = fixture();
+        let turn = CancellationToken::new();
+        let trigger = turn.clone();
+        let canceller = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            trigger.cancel();
+        });
+        let started = std::time::Instant::now();
+        // A scan that runs until its token is cancelled (bounded at 20 s).
+        let outcome = f
+            .files
+            .run_for_turn("test_scan", &turn, |_open, cancel| {
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                while std::time::Instant::now() < until {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Ok(())
+            })
+            .await;
+        assert_eq!(outcome, Err(MaterialStoreError::Cancelled));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+        canceller.await.unwrap();
+        // The lock is free: the next read runs.
+        assert_eq!(
+            f.files.summary("x".into(), &CancellationToken::new()).await,
+            Ok(None)
+        );
+        // The store's shutdown still stops a read for a turn that is not cancelled.
+        let files = Arc::clone(&f.files);
+        let shutdown = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            files.shutdown().await;
+        });
+        let outcome = f
+            .files
+            .run_for_turn("test_scan", &CancellationToken::new(), |_open, cancel| {
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                while std::time::Instant::now() < until {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Ok(())
+            })
+            .await;
+        assert_eq!(outcome, Err(MaterialStoreError::Cancelled));
+        shutdown.await.unwrap();
+    }
+
+    /// The search measurement of F8 (run on demand: `cargo test --release -- --ignored
+    /// measure_a_search_over_a_full_store --nocapture`): a store filled to the 512 MiB bound with
+    /// book-like text, searched for a text it does not hold (a full scan) and for one it holds in
+    /// one part. The numbers are recorded with D8 (no index) in `tasks/decisions.md`.
+    #[tokio::test]
+    #[ignore = "measurement: fills 512 MiB"]
+    async fn measure_a_search_over_a_full_store() {
+        let f = fixture();
+        let words = [
+            "the",
+            "rook",
+            "belongs",
+            "behind",
+            "passed",
+            "pawn",
+            "king",
+            "walks",
+            "centre",
+            "knight",
+            "blockades",
+            "square",
+            "defender",
+            "counterplay",
+            "queenside",
+            "majority",
+            "endgame",
+            "Lucena",
+            "Philidor",
+            "bridge",
+            "zugzwang",
+            "opposition",
+            "Läufer",
+            "Springer",
+        ];
+        let mut seed = 7u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) as usize
+        };
+        let files = (MAX_MATERIAL_STORE_TEXT_BYTES / MAX_MATERIAL_TEXT_BYTES as u64) as usize;
+        let parts_per_file = MAX_MATERIAL_TEXT_BYTES / MAX_MATERIAL_PART_BYTES;
+        let started = std::time::Instant::now();
+        let mut stored = 0usize;
+        for file in 0..files {
+            let parts: Vec<MaterialPart> = (0..parts_per_file)
+                .map(|n| {
+                    let mut text = String::with_capacity(MAX_MATERIAL_PART_BYTES);
+                    while text.len() < MAX_MATERIAL_PART_BYTES - 200 {
+                        for _ in 0..12 {
+                            text.push_str(words[next() % words.len()]);
+                            text.push(' ');
+                        }
+                        text.push_str("1.e4 e5 2.Nf3\n");
+                    }
+                    if file == files - 1 && n == parts_per_file - 1 {
+                        text.push_str("a unique needle sentence");
+                    }
+                    MaterialPart {
+                        label: format!("Part {n}"),
+                        level: 1,
+                        page_from: None,
+                        page_to: None,
+                        text,
+                    }
+                })
+                .collect();
+            stored += parts.iter().map(|part| part.text.len()).sum::<usize>();
+            f.files
+                .store_file(
+                    format!("m{file:03}"),
+                    "book.txt".into(),
+                    1,
+                    MaterialText {
+                        kind: MaterialFileKind::Text,
+                        parts,
+                        cut: false,
+                        unreadable_pages: 0,
+                    },
+                )
+                .await
+                .expect("fits the bound");
+        }
+        let filled = started.elapsed();
+        let live: HashSet<String> = (0..files).map(|file| format!("m{file:03}")).collect();
+        let turn = CancellationToken::new();
+        for query in ["not in any part", "unique needle", "rook belongs"] {
+            let started = std::time::Instant::now();
+            let found = f
+                .files
+                .search(query.into(), None, live.clone(), 20, 120, &turn)
+                .await
+                .unwrap();
+            println!(
+                "search {query:?}: {:?}, {} hits, more {}",
+                started.elapsed(),
+                found.hits.len(),
+                found.more
+            );
+        }
+        println!(
+            "store: {files} files, {} parts, {stored} text bytes, filled in {filled:?}",
+            files * parts_per_file
+        );
     }
 
     // --- Parts rule (F5) ---
@@ -1961,11 +2506,22 @@ mod tests {
         let parts = f.files.parts(id.clone()).await.unwrap();
         assert_eq!(parts.len(), 1);
         assert_eq!(
-            f.files.summary(id.clone()).await.unwrap().unwrap().name,
+            f.files
+                .summary(id.clone(), &CancellationToken::new())
+                .await
+                .unwrap()
+                .unwrap()
+                .name,
             "other.md"
         );
         f.files.remove_file(id.clone()).await.unwrap();
-        assert_eq!(f.files.summary(id.clone()).await.unwrap(), None);
+        assert_eq!(
+            f.files
+                .summary(id.clone(), &CancellationToken::new())
+                .await
+                .unwrap(),
+            None
+        );
         assert!(f.files.parts(id.clone()).await.unwrap().is_empty());
         f.files
             .remove_file(id)
@@ -2106,7 +2662,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(files.sweep(&closed).await, Ok(None));
-        assert!(files.summary("orphan".into()).await.unwrap().is_some());
+        assert!(files
+            .summary("orphan".into(), &CancellationToken::new())
+            .await
+            .unwrap()
+            .is_some());
     }
 
     #[tokio::test]
@@ -2145,7 +2705,7 @@ mod tests {
         let before = std::fs::read(&path).unwrap();
         let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
         assert_eq!(
-            files.summary("x".into()).await,
+            files.summary("x".into(), &CancellationToken::new()).await,
             Err(MaterialStoreError::Unavailable)
         );
         assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -2162,7 +2722,10 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, b"this is not a database at all, only some bytes").unwrap();
         let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
-        assert_eq!(files.summary("x".into()).await, Ok(None));
+        assert_eq!(
+            files.summary("x".into(), &CancellationToken::new()).await,
+            Ok(None)
+        );
         files
             .store_file("x".into(), "x".into(), 1, sample(1))
             .await
@@ -2171,7 +2734,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_db(&store_path(&dir), 0);
         let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
-        assert_eq!(files.summary("x".into()).await, Ok(None));
+        assert_eq!(
+            files.summary("x".into(), &CancellationToken::new()).await,
+            Ok(None)
+        );
         files
             .store_file("x".into(), "x".into(), 1, sample(1))
             .await
@@ -2364,7 +2930,13 @@ mod tests {
         })
         .await;
         assert_eq!(answer, Err(CoachError::Cancelled));
-        assert_eq!(f.files.summary(id.clone()).await.unwrap(), None);
+        assert_eq!(
+            f.files
+                .summary(id.clone(), &CancellationToken::new())
+                .await
+                .unwrap(),
+            None
+        );
         assert!(
             f.files.begin_attach(&id).is_ok(),
             "the busy guard was released"
@@ -2384,7 +2956,13 @@ mod tests {
             remove_material_file(&state, id.clone())
                 .await
                 .expect("no Coach needed");
-            assert_eq!(f.files.summary(id.clone()).await.unwrap(), None);
+            assert_eq!(
+                f.files
+                    .summary(id.clone(), &CancellationToken::new())
+                    .await
+                    .unwrap(),
+                None
+            );
             remove_material_file(&state, id.clone())
                 .await
                 .expect("no file is no error");
@@ -2512,7 +3090,13 @@ mod tests {
         delete_material_with_file(&f.notebook, &f.files, id.clone())
             .await
             .unwrap();
-        assert_eq!(f.files.summary(id).await.unwrap(), None);
+        assert_eq!(
+            f.files
+                .summary(id, &CancellationToken::new())
+                .await
+                .unwrap(),
+            None
+        );
 
         let id = material(&f.notebook, "Second").await;
         f.files
@@ -2523,9 +3107,20 @@ mod tests {
             .await
             .expect("the material is gone, so the delete succeeds");
         // The rows stay until the sweep.
-        assert!(f.files.summary(id.clone()).await.unwrap().is_some());
+        assert!(f
+            .files
+            .summary(id.clone(), &CancellationToken::new())
+            .await
+            .unwrap()
+            .is_some());
         f.files.swept.store(false, Ordering::SeqCst);
         f.files.file_summaries(&f.notebook, None).await.unwrap();
-        assert_eq!(f.files.summary(id).await.unwrap(), None);
+        assert_eq!(
+            f.files
+                .summary(id, &CancellationToken::new())
+                .await
+                .unwrap(),
+            None
+        );
     }
 }

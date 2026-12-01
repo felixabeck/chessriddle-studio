@@ -10,7 +10,8 @@ const V3_KEY = "personal-coach-notice-accepted-v3";
 const V4_KEY = "personal-coach-notice-accepted-v4";
 const V5_KEY = "personal-coach-notice-accepted-v5";
 const V6_KEY = "personal-coach-notice-accepted-v6";
-const NEW_KEY = "personal-coach-notice-accepted-v7";
+const V7_KEY = "personal-coach-notice-accepted-v7";
+const NEW_KEY = "personal-coach-notice-accepted-v8";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -22,15 +23,16 @@ beforeEach(() => {
     localStorage.clear();
 });
 
-describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b and 5c)", () => {
+describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c and 6)", () => {
     test("an acceptance stored under an earlier key is not read", async () => {
         localStorage.setItem(OLD_KEY, JSON.stringify(["conn-1"]));
         localStorage.setItem(V2_KEY, JSON.stringify(["conn-1"]));
         localStorage.setItem(V3_KEY, JSON.stringify(["conn-1"]));
         localStorage.setItem(V4_KEY, JSON.stringify(["conn-1"]));
         localStorage.setItem(V5_KEY, JSON.stringify(["conn-1"]));
-        // Accepted under step 5b's text: asked once more for the pictures of a document (5c).
         localStorage.setItem(V6_KEY, JSON.stringify(["conn-1"]));
+        // Accepted under step 5c's text: asked once more for the files of materials (step 6).
+        localStorage.setItem(V7_KEY, JSON.stringify(["conn-1"]));
         const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
             await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(NEW_KEY);
@@ -54,6 +56,14 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b and 5c)", ()
         expect(localStorage.getItem(V4_KEY)).toBeNull();
         expect(localStorage.getItem(V5_KEY)).toBeNull();
         expect(localStorage.getItem(V6_KEY)).toBeNull();
+        expect(localStorage.getItem(V7_KEY)).toBeNull();
+    });
+
+    test("the notice names the parts of an attached file a question sends, with its name", () => {
+        const notice = enUS.translation["PersonalCoach.Notice.Body"];
+        expect(notice).toContain(
+            "When a question needs a file you attached to a training material, the Coach reads parts of it, and those parts are sent to {{provider}} together with the file's name.",
+        );
     });
 
     test("the notice names the pictures of an imported document a reading sends", () => {

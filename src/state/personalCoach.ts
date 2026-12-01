@@ -21,13 +21,14 @@ import { type CoachAnswerMessage, MAX_COACH_SEGMENTS } from "./coachSession";
 import { createNoticeAcceptedAtom, withNoticeAccepted } from "./utils";
 
 /**
- * Storage key of the personal coach's notice acceptances. Step 5c's notice names that a picture of
- * an imported document is sent when the player asks for its position to be read, so it has a new
- * key and a connection that accepted the earlier text (`personal-coach-notice-accepted-v6`, step
- * 5b) is asked once more; the earlier keys (`-v5` of step 5a, `-v4` of step 4b, `-v3` of step 4,
- * `-v2` of step 3c, the unversioned one of step 3) are left unread.
+ * Storage key of the personal coach's notice acceptances. Step 6's notice names that parts of a
+ * file attached to a training material are sent with the file's name when a question needs them,
+ * so it has a new key and a connection that accepted the earlier text
+ * (`personal-coach-notice-accepted-v7`, step 5c) is asked once more; the earlier keys (`-v6` of
+ * step 5b, `-v5` of step 5a, `-v4` of step 4b, `-v3` of step 4, `-v2` of step 3c, the unversioned
+ * one of step 3) are left unread.
  */
-export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY = "personal-coach-notice-accepted-v7";
+export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY = "personal-coach-notice-accepted-v8";
 
 /**
  * The connections for which the user has turned on the personal coach (accepted its C1 notice).

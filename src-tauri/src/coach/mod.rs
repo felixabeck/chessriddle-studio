@@ -33,6 +33,7 @@ pub(crate) mod pdf_text;
 pub(crate) mod personal;
 pub(crate) mod personal_briefing;
 pub(crate) mod personal_games;
+pub(crate) mod personal_materials;
 pub(crate) mod personal_tools;
 pub(crate) mod picture_position;
 pub(crate) mod prompt;
@@ -1449,6 +1450,7 @@ async fn start_personal_turn<R: tauri::Runtime>(
     let backend = coach.backend(connection).await?;
     let notebook = Arc::clone(&state.notebook);
     let review_cache = Arc::clone(&state.review_cache);
+    let material_files = Arc::clone(&state.material_files);
     let cancellation = operation.token();
     let state = state.clone();
     let workflow = async move {
@@ -1503,6 +1505,7 @@ async fn start_personal_turn<R: tauri::Runtime>(
             backend.as_ref(),
             &notebook,
             &review_cache,
+            &material_files,
             &request,
             board_tools,
             &cancellation,

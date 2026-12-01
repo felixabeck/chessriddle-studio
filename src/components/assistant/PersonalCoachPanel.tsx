@@ -236,6 +236,15 @@ function formatRunningActivity(
       return activity.text
         ? t("PersonalCoach.ReadingGameDetail", { players: activity.text })
         : t("PersonalCoach.ReadingGame");
+    case "searchingMaterials":
+      // A material's title comes from the notebook; rendered as text, never as markup.
+      return activity.text
+        ? t("PersonalCoach.SearchingMaterialDetail", { title: activity.text })
+        : t("PersonalCoach.SearchingMaterials");
+    case "readingMaterial":
+      return activity.text
+        ? t("PersonalCoach.ReadingMaterialDetail", { title: activity.text })
+        : t("PersonalCoach.ReadingMaterial");
   }
 }
 

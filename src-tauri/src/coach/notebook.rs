@@ -3330,22 +3330,27 @@ impl NotebookStore {
         .await
     }
 
-    /// Every material's identifier (at most `MAX_TRAINING_MATERIALS`), for the sweep of the
-    /// attached files (Coach step 6).
-    pub(crate) async fn material_ids(self: &Arc<Self>) -> Result<Vec<String>, NotebookError> {
-        self.run_db("material_ids", move |open, _max_entries, cancel| {
+    /// Every training material's identifier and title (at most [`MAX_TRAINING_MATERIALS`]): for
+    /// the material files' sweep and the Coach's file tools.
+    pub(crate) async fn material_titles(
+        self: &Arc<Self>,
+    ) -> Result<HashMap<String, String>, NotebookError> {
+        self.run_db("material_titles", move |open, _max_entries, cancel| {
             let mut stmt = open
                 .connection
-                .prepare("SELECT Id FROM TrainingMaterials")?;
-            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-            let mut ids = Vec::new();
+                .prepare("SELECT Id, Title FROM TrainingMaterials")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut titles = HashMap::new();
             for row in rows {
                 if cancel.is_cancelled() {
                     return Err(StoreOpError::Cancelled);
                 }
-                ids.push(row?);
+                let (id, title) = row?;
+                titles.insert(id, title);
             }
-            Ok(ids)
+            Ok(titles)
         })
         .await
     }

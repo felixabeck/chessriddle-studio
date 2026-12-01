@@ -12,12 +12,14 @@ use chrono::{Datelike, Days, NaiveDate, Weekday};
 
 use super::{
     error::CoachError,
+    material_file::{MaterialFileInfo, MaterialFileStore},
     notebook::{
-        truncate_chars, MaterialTime, MaterialTotals, NotebookEntry, NotebookError,
-        NotebookKindCounts, NotebookStore, TrainingMaterial, TrainingMaterialListQuery,
-        TrainingMaterialListResult, TrainingMinutesSummary, TrainingMinutesSummaryQuery,
-        TrainingPlan, TrainingPlanState, TrainingReview, TrainingReviewPeriodKind,
-        TrainingSessionNote, TrainingSessionNoteListQuery, MAX_PAGE_LIMIT, MAX_TRAINING_PAGE_LIMIT,
+        list_materials_with_files, truncate_chars, MaterialTime, MaterialTotals, NotebookEntry,
+        NotebookError, NotebookKindCounts, NotebookStore, TrainingMaterial,
+        TrainingMaterialListQuery, TrainingMaterialListResult, TrainingMinutesSummary,
+        TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState, TrainingReview,
+        TrainingReviewPeriodKind, TrainingSessionNote, TrainingSessionNoteListQuery,
+        MAX_PAGE_LIMIT, MAX_TRAINING_PAGE_LIMIT,
     },
     personal::PersonalGamesDigest,
     prompt,
@@ -66,6 +68,9 @@ pub(crate) const MORE_MATERIALS_LINE: &str =
     "(More materials exist; look them up with the materials tool.)";
 const MATERIALS_TAG: &str = "training_materials";
 pub(crate) const STORE_UNREADABLE_LINE: &str = "This part of the notebook could not be read.";
+/// Ends the materials part and the `materials` tool's result when the files attached to materials
+/// cannot be read, so a missing `file` mark is not taken as "no file attached" (F8).
+pub(crate) const ATTACHED_FILES_UNREADABLE_LINE: &str = "Attached files cannot be read right now.";
 
 fn weekday_from_number(first_weekday: u8) -> Weekday {
     match first_weekday {
@@ -411,12 +416,14 @@ pub(crate) fn format_session_note_line(
 
 /// Formats one training material line, shared by the briefing's materials part and the
 /// `materials` tool: identifier, title, kind and area when set, finished or not, the time logged
-/// with it and the note's first `note_chars` characters. A material's location is never part of
-/// the line (it may hold local paths or addresses with tokens).
+/// with it, `file: <n> parts` when a file is attached, and the note's first `note_chars`
+/// characters. A material's location and its file's name are never part of the line (the location
+/// may hold local paths or addresses with tokens).
 pub(crate) fn format_material_line(
     material: &TrainingMaterial,
     area_name: Option<&str>,
     time: Option<&MaterialTime>,
+    file: Option<&MaterialFileInfo>,
     note_chars: usize,
 ) -> String {
     let mut details: Vec<String> = Vec::new();
@@ -449,6 +456,13 @@ pub(crate) fn format_material_line(
         ),
         None => "no time logged".to_owned(),
     });
+    if let Some(file) = file {
+        details.push(format!(
+            "file: {} part{}",
+            file.parts,
+            if file.parts == 1 { "" } else { "s" }
+        ));
+    }
     let head = format!(
         "- [{}] {} ({})",
         material.id,
@@ -481,6 +495,11 @@ pub(crate) fn format_material_lines(
         .iter()
         .map(|time| (time.material_id.as_str(), time))
         .collect();
+    let files: HashMap<&str, &MaterialFileInfo> = list
+        .files
+        .iter()
+        .map(|file| (file.material_id.as_str(), file))
+        .collect();
     list.materials
         .iter()
         .map(|material| {
@@ -491,6 +510,7 @@ pub(crate) fn format_material_lines(
                     .as_deref()
                     .and_then(|id| area_names.get(id).copied()),
                 times.get(material.id.as_str()).copied(),
+                files.get(material.id.as_str()).copied(),
                 note_chars,
             )
         })
@@ -516,8 +536,14 @@ pub(crate) fn format_materials_part(
     );
     let lines = format_material_lines(list, totals, MAX_BRIEFING_MATERIAL_NOTE_CHARS);
     let newline_len = 1;
-    let budget =
-        MAX_MATERIALS_BYTES.saturating_sub(defused_len(MATERIALS_TAG, &counts_line) + newline_len);
+    // The line about unreadable files is kept within the part's bound.
+    let files_line = if list.files_unavailable && !list.materials.is_empty() {
+        defused_len(MATERIALS_TAG, ATTACHED_FILES_UNREADABLE_LINE) + newline_len
+    } else {
+        0
+    };
+    let budget = MAX_MATERIALS_BYTES
+        .saturating_sub(defused_len(MATERIALS_TAG, &counts_line) + newline_len + files_line);
     let more_than_listed = totals.all as usize > lines.len();
     let packed = pack_whole_items(
         MATERIALS_TAG,
@@ -528,7 +554,11 @@ pub(crate) fn format_materials_part(
     );
     // Not empty: the list holds materials, or `all` exceeds the (empty) list and the look-up line
     // stands alone; an empty list with `all == 0` returned above.
-    let body = format!("{counts_line}\n{packed}");
+    let mut body = format!("{counts_line}\n{packed}");
+    if files_line > 0 {
+        body.push('\n');
+        body.push_str(ATTACHED_FILES_UNREADABLE_LINE);
+    }
     format!(
         "Training materials:\n{}",
         prompt::fenced(MATERIALS_TAG, &body)
@@ -617,6 +647,7 @@ fn format_review_section(heading: &str, tag: &str, reviews: Option<Vec<TrainingR
 /// part 5 (<= 3 KiB).
 pub(crate) async fn build_briefing(
     notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
     today: NaiveDate,
     language: &str,
     digest: &PersonalGamesDigest,
@@ -698,13 +729,16 @@ pub(crate) async fn build_briefing(
 
     let materials = handle_store_read(
         "materials",
-        notebook
-            .list_materials(TrainingMaterialListQuery {
+        list_materials_with_files(
+            notebook,
+            files,
+            TrainingMaterialListQuery {
                 include_finished: true,
                 limit: MAX_TRAINING_PAGE_LIMIT,
                 offset: 0,
-            })
-            .await,
+            },
+        )
+        .await,
     )?;
     let material_totals = handle_store_read("material_totals", notebook.material_totals().await)?;
 

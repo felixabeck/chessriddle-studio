@@ -3721,7 +3721,17 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
 /**
  * The Coach reads one of the player's games (`read_game`); the text names its players.
  */
-"readingGame"
+"readingGame" | 
+/**
+ * The Coach looks through the files attached to materials (`search_materials`, step 6); the
+ * text is the material's title when the search is limited to one.
+ */
+"searchingMaterials" | 
+/**
+ * The Coach reads a material's file (`material_contents`, `read_material`); the text is the
+ * material's title, when known.
+ */
+"readingMaterial"
 /**
  * The checked answer of a turn with a board part: its prose and legal lines, and how many
  * bracketed lines were not legal (K1).

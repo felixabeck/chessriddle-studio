@@ -201,9 +201,27 @@ impl<T: Send + 'static> CoachSqliteStore<T> {
             + Send
             + 'static,
     {
+        self.run_locked_with(self.shutdown.child_token(), operation_name, work)
+            .await
+    }
+
+    /// [`Self::run_locked`] under `token`, a child of the store's shutdown token.
+    async fn run_locked_with<R, D, F>(
+        self: &Arc<Self>,
+        token: CancellationToken,
+        operation_name: &'static str,
+        work: F,
+    ) -> Result<R, StoreRunError<D>>
+    where
+        R: Send + 'static,
+        D: Send + 'static,
+        F: FnOnce(&mut StoreInner<T>, &CancellationToken) -> Result<R, StoreRunError<D>>
+            + Send
+            + 'static,
+    {
         let this = Arc::clone(self);
         let outcome = BLOCKING_GATEWAY
-            .spawn_cancellable(self.shutdown.child_token(), move |cancel| {
+            .spawn_cancellable(token, move |cancel| {
                 if cancel.is_cancelled() {
                     return Ok(Err(StoreRunError::Cancelled));
                 }
@@ -244,6 +262,48 @@ impl<T: Send + 'static> CoachSqliteStore<T> {
             run_sync_locked(log_label, inner, cancel, operation_name, open, work)
         })
         .await
+    }
+
+    /// [`Self::run`] that also stops on `caller` (a Coach turn's cancellation): either the store's
+    /// shutdown or the caller cancels the operation's token, so a cancelled caller stops a long
+    /// scan between rows and frees the store's lock. The link between the two tokens is a future of
+    /// this call, dropped when the call returns; nothing is spawned.
+    pub(crate) async fn run_with_caller<R, D, OpenFn, WorkFn>(
+        self: &Arc<Self>,
+        operation_name: &'static str,
+        caller: &CancellationToken,
+        open: OpenFn,
+        work: WorkFn,
+    ) -> Result<R, StoreRunError<D>>
+    where
+        R: Send + 'static,
+        D: Send + 'static,
+        OpenFn: FnOnce(&AppDataDir, &CancellationToken) -> OpenOutcome<T> + Send + 'static,
+        WorkFn: FnOnce(&mut T, &CancellationToken) -> Result<R, StoreOpError<D>> + Send + 'static,
+    {
+        if caller.is_cancelled() {
+            return Err(StoreRunError::Cancelled);
+        }
+        let combined = self.shutdown.child_token();
+        let link = {
+            let combined = combined.clone();
+            async move {
+                tokio::select! {
+                    () = caller.cancelled() => combined.cancel(),
+                    () = combined.cancelled() => {}
+                }
+            }
+        };
+        let log_label = self.log_label;
+        let run = self.run_locked_with(combined, operation_name, move |inner, cancel| {
+            run_sync_locked(log_label, inner, cancel, operation_name, open, work)
+        });
+        tokio::pin!(run);
+        tokio::select! {
+            biased;
+            outcome = &mut run => outcome,
+            () = link => run.await,
+        }
     }
 }
 

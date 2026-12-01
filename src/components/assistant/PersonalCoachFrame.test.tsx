@@ -292,29 +292,43 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
       { source: "readingGame" as const, text: "Me – <b>Müller</b>" },
       "Reading your game Me – <b>Müller</b>…",
     ],
-  ])("the activity line of the games look-ups (step 4b): %o", async (activity, line) => {
-    const store = createStore();
-    await store.set(coachConnectionsAtom);
-    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
-    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
-    store.set(personalRunningTurnAtom, {
-      question: "How were my last three games?",
-      text: "",
-      activity,
-      stopping: false,
-      orphaned: false,
-    });
+    [{ source: "searchingMaterials" as const, text: null }, "Looking through your materials…"],
+    [
+      { source: "searchingMaterials" as const, text: "Endgame <i>Manual</i>" },
+      "Looking through “Endgame <i>Manual</i>”…",
+    ],
+    [{ source: "readingMaterial" as const, text: null }, "Reading a material…"],
+    [
+      { source: "readingMaterial" as const, text: "Endgame <i>Manual</i>" },
+      "Reading “Endgame <i>Manual</i>”…",
+    ],
+  ])(
+    "the activity line of the games look-ups (step 4b) and the file tools (step 6): %o",
+    async (activity, line) => {
+      const store = createStore();
+      await store.set(coachConnectionsAtom);
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+      store.set(personalRunningTurnAtom, {
+        question: "How were my last three games?",
+        text: "",
+        activity,
+        stopping: false,
+        orphaned: false,
+      });
 
-    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
 
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-running"]')).not.toBeNull(),
-    );
-    const running = el.querySelector('[data-testid="personal-coach-running"]')!;
-    expect(running.textContent).toContain(line);
-    // The players' names are text, never markup.
-    expect(running.querySelector("b")).toBeNull();
-  });
+      await vi.waitFor(() =>
+        expect(el.querySelector('[data-testid="personal-coach-running"]')).not.toBeNull(),
+      );
+      const running = el.querySelector('[data-testid="personal-coach-running"]')!;
+      expect(running.textContent).toContain(line);
+      // The players' names and a material's title are text, never markup.
+      expect(running.querySelector("b")).toBeNull();
+      expect(running.querySelector("i")).toBeNull();
+    },
+  );
 
   test("a connection accepted under step 4b's notice is asked once more", async () => {
     localStorage.setItem("personal-coach-notice-accepted-v4", JSON.stringify(["conn-1"]));

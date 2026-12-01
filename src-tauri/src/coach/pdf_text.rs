@@ -38,7 +38,7 @@ use super::{
     error::CoachError,
     material_file::cut_at_line_end,
     scoresheet_pdf::{
-        apply_child_limits, read_bounded_bytes, run_helper_process, serve_helper_request,
+        apply_child_limits, read_pdf_request, run_helper_process, serve_helper_request,
         validate_page_contents, HelperCommandSpec, HelperFailure, HELPER_MEMORY_CAP_BYTES,
     },
 };
@@ -151,33 +151,38 @@ pub(crate) struct PdfText {
 // The child
 // ---------------------------------------------------------------------------------------------
 
-/// The child's entry: limits first, then the request (the file's length and bytes, bounded by
-/// [`MAX_PDF_FILE_BYTES`]), the read and the answer.
+/// The child's entry: limits first, then the request, the read and the answer.
 pub(crate) fn run_text_helper_stdio() -> i32 {
     serve_helper_request(
         || apply_child_limits(HELPER_MEMORY_CAP_BYTES, PDF_TEXT_DEADLINE),
         &mut std::io::stdin().lock(),
         &mut std::io::stdout().lock(),
-        |reader| read_bounded_bytes(reader, MAX_PDF_FILE_BYTES),
-        extract_pdf_text,
+        read_text_request,
+        |(max_pages, bytes)| extract_pdf_text(bytes, max_pages),
         write_text_response,
     )
 }
 
-/// Reads the text of every page (up to the bounds) and the outline. `bytes` moves into the
-/// parser. A file that does not parse, or that needs a password, fails.
-pub(crate) fn extract_pdf_text(bytes: Vec<u8>) -> Result<PdfText, ()> {
+/// The request, the scoresheet's frame: the pages to read (1 to [`MAX_PDF_PAGES`]), then the
+/// file's length and bytes (at most [`MAX_PDF_FILE_BYTES`]).
+fn read_text_request<R: std::io::Read>(reader: &mut R) -> Result<(usize, Vec<u8>), ()> {
+    read_pdf_request(reader, MAX_PDF_PAGES, MAX_PDF_FILE_BYTES)
+}
+
+/// Reads the text of the first `max_pages` pages (up to the text bound) and the outline. `bytes`
+/// moves into the parser. A file that does not parse, or that needs a password, fails.
+pub(crate) fn extract_pdf_text(bytes: Vec<u8>, max_pages: usize) -> Result<PdfText, ()> {
     let pdf = Pdf::new(Arc::new(bytes)).map_err(|_| ())?;
     let pages = pdf.pages();
     let mut out = PdfText {
         pages: Vec::new(),
         outline: Vec::new(),
-        cut: pages.len() > MAX_PDF_PAGES,
+        cut: pages.len() > max_pages,
     };
     let cache = InterpreterCache::new();
     let mut used = 0usize;
     let mut damaged = 0usize;
-    for page in pages.iter().take(MAX_PDF_PAGES) {
+    for page in pages.iter().take(max_pages) {
         let read = if validate_page_contents(page).is_err() {
             // hayro skips a content stream it cannot decode; the page is not blank but unreadable.
             damaged += 1;
@@ -648,11 +653,12 @@ impl<'a> FrameReader<'a> {
     }
 }
 
-/// The parent's reading of the child's answer, checked against every bound.
-fn parse_text_response(buf: &[u8]) -> Option<PdfText> {
+/// The parent's reading of the child's answer for a request of `max_pages`, checked against every
+/// bound.
+fn parse_text_response(buf: &[u8], max_pages: usize) -> Option<PdfText> {
     let mut reader = FrameReader { buf, at: 0 };
     let read = reader.u32()? as usize;
-    if read > MAX_PDF_PAGES {
+    if read > max_pages.min(MAX_PDF_PAGES) {
         return None;
     }
     let cut = match reader.u8()? {
@@ -715,12 +721,15 @@ pub(crate) fn read_pdf_text_in_helper(
         args: vec![TEXT_HELPER_ARG.to_owned()],
         extra_env: Vec::new(),
     };
-    read_pdf_text_with(&spec, bytes, PDF_TEXT_DEADLINE, cancellation)
+    read_pdf_text_with(&spec, bytes, MAX_PDF_PAGES, PDF_TEXT_DEADLINE, cancellation)
 }
 
+/// [`read_pdf_text_in_helper`] with the helper, the pages to read (at most [`MAX_PDF_PAGES`]) and
+/// the deadline given.
 pub(crate) fn read_pdf_text_with(
     spec: &HelperCommandSpec,
     bytes: Vec<u8>,
+    max_pages: usize,
     deadline: Duration,
     cancellation: &CancellationToken,
 ) -> Result<PdfText, CoachError> {
@@ -730,10 +739,16 @@ pub(crate) fn read_pdf_text_with(
     if bytes.len() > MAX_PDF_FILE_BYTES {
         return Err(CoachError::DocumentTooLarge);
     }
-    let header = u32::try_from(bytes.len())
-        .map_err(|_| CoachError::DocumentTooLarge)?
+    let max_pages = max_pages.clamp(1, MAX_PDF_PAGES);
+    let mut header = u32::try_from(max_pages)
+        .map_err(|_| CoachError::DocumentUnreadable)?
         .to_le_bytes()
         .to_vec();
+    header.extend_from_slice(
+        &u32::try_from(bytes.len())
+            .map_err(|_| CoachError::DocumentTooLarge)?
+            .to_le_bytes(),
+    );
     let stdout = run_helper_process(
         spec,
         header,
@@ -749,7 +764,7 @@ pub(crate) fn read_pdf_text_with(
         }
         error
     })?;
-    parse_text_response(&stdout).ok_or_else(|| {
+    parse_text_response(&stdout, max_pages).ok_or_else(|| {
         log::warn!("material pdf helper failed: malformed_output");
         CoachError::DocumentUnreadable
     })
@@ -996,9 +1011,14 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn read_in_child(pdf: Vec<u8>) -> Result<PdfText, CoachError> {
+        read_pages_in_child(pdf, MAX_PDF_PAGES)
+    }
+
+    fn read_pages_in_child(pdf: Vec<u8>, max_pages: usize) -> Result<PdfText, CoachError> {
         read_pdf_text_with(
             &test_helper_spec("text"),
             pdf,
+            max_pages,
             PDF_TEXT_DEADLINE,
             &CancellationToken::new(),
         )
@@ -1147,17 +1167,69 @@ pub(crate) mod tests {
 
     #[test]
     fn the_page_bound_cuts_in_the_child_and_drops_entries_beyond_the_read_pages() {
-        let mut pages = vec![TestPage::Lines(&["First page"])];
-        pages.extend((1..MAX_PDF_PAGES + 2).map(|_| TestPage::Blank));
+        // The bound the request names (MAX_PDF_PAGES in the product; 3 here, since an unoptimised
+        // test build reads 3,000 pages in about the deadline): pages 4 and 5 are cut, and the
+        // entry on page 4 is left out, not refused.
         let pdf = test_pdf(
-            &pages,
-            &[at("Beyond", MAX_PDF_PAGES + 1), at("Start", 0)],
+            &[
+                TestPage::Lines(&["First page"]),
+                TestPage::Blank,
+                TestPage::Lines(&["Third page"]),
+                TestPage::Lines(&["Fourth page"]),
+                TestPage::Blank,
+            ],
+            &[at("Beyond", 3), at("Start", 0), at("Third", 2)],
             false,
         );
-        let text = read_in_child(pdf).expect("read in the child");
-        assert_eq!(text.pages.len(), MAX_PDF_PAGES);
+        let text = read_pages_in_child(pdf.clone(), 3).expect("read in the child");
+        assert_eq!(text.pages.len(), 3);
         assert!(text.cut);
-        assert_eq!(text.outline, vec![outline_entry(1, 0, "Start")]);
+        assert_eq!(
+            text.outline,
+            vec![outline_entry(1, 0, "Start"), outline_entry(1, 2, "Third")]
+        );
+        let whole = read_pages_in_child(pdf, 5).expect("read in the child");
+        assert_eq!(whole.pages.len(), 5);
+        assert!(!whole.cut);
+        // A bound above MAX_PDF_PAGES is held to it; the child refuses a request of none.
+        let mut request = Vec::new();
+        request.extend_from_slice(&0u32.to_le_bytes());
+        request.extend_from_slice(&1u32.to_le_bytes());
+        request.push(b'x');
+        assert!(read_text_request(&mut request.as_slice()).is_err());
+        let mut request = Vec::new();
+        request.extend_from_slice(&(MAX_PDF_PAGES as u32 + 1).to_le_bytes());
+        request.extend_from_slice(&1u32.to_le_bytes());
+        request.push(b'x');
+        assert!(read_text_request(&mut request.as_slice()).is_err());
+    }
+
+    #[test]
+    fn an_answer_at_the_full_page_and_entry_bounds_fits_the_output_bound_and_parses() {
+        let text = PdfText {
+            pages: (0..MAX_PDF_PAGES)
+                .map(|_| PdfPage {
+                    status: PageStatus::Blank,
+                    text: String::new(),
+                })
+                .collect(),
+            outline: (0..MAX_OUTLINE_ENTRIES)
+                .map(|i| {
+                    outline_entry(
+                        1,
+                        (i % MAX_PDF_PAGES) as u32,
+                        &"t".repeat(MAX_OUTLINE_TITLE_BYTES),
+                    )
+                })
+                .collect(),
+            cut: true,
+        };
+        let mut buf = Vec::new();
+        write_text_response(&mut buf, &text).unwrap();
+        assert!(buf.len() <= MAX_TEXT_STDOUT_BYTES);
+        assert_eq!(parse_text_response(&buf, MAX_PDF_PAGES), Some(text.clone()));
+        // More pages than the request named are refused.
+        assert_eq!(parse_text_response(&buf, MAX_PDF_PAGES - 1), None);
     }
 
     #[test]
@@ -1309,6 +1381,7 @@ pub(crate) mod tests {
             read_pdf_text_with(
                 &test_helper_spec("hang"),
                 pdf.clone(),
+                MAX_PDF_PAGES,
                 Duration::from_millis(300),
                 &CancellationToken::new()
             ),
@@ -1327,6 +1400,7 @@ pub(crate) mod tests {
             read_pdf_text_with(
                 &test_helper_spec("hang"),
                 pdf.clone(),
+                MAX_PDF_PAGES,
                 PDF_TEXT_DEADLINE,
                 &cancellation
             ),
@@ -1347,11 +1421,23 @@ pub(crate) mod tests {
             extra_env: Vec::new(),
         };
         assert_eq!(
-            read_pdf_text_with(&missing, pdf.clone(), PDF_TEXT_DEADLINE, &cancellation),
+            read_pdf_text_with(
+                &missing,
+                pdf.clone(),
+                MAX_PDF_PAGES,
+                PDF_TEXT_DEADLINE,
+                &cancellation
+            ),
             Err(CoachError::Cancelled)
         );
         assert_eq!(
-            read_pdf_text_with(&missing, pdf, PDF_TEXT_DEADLINE, &CancellationToken::new()),
+            read_pdf_text_with(
+                &missing,
+                pdf,
+                MAX_PDF_PAGES,
+                PDF_TEXT_DEADLINE,
+                &CancellationToken::new()
+            ),
             Err(CoachError::DocumentUnreadable)
         );
     }
@@ -1412,11 +1498,14 @@ pub(crate) mod tests {
         };
         let mut buf = Vec::new();
         write_text_response(&mut buf, &text).unwrap();
-        assert_eq!(parse_text_response(&buf), Some(text));
-        assert_eq!(parse_text_response(&buf[..buf.len() - 1]), None);
+        assert_eq!(parse_text_response(&buf, MAX_PDF_PAGES), Some(text));
+        assert_eq!(
+            parse_text_response(&buf[..buf.len() - 1], MAX_PDF_PAGES),
+            None
+        );
         let mut longer = buf.clone();
         longer.push(0);
-        assert_eq!(parse_text_response(&longer), None);
+        assert_eq!(parse_text_response(&longer, MAX_PDF_PAGES), None);
         let mut bad = PdfText {
             pages: vec![PdfPage {
                 status: PageStatus::Text,
@@ -1428,7 +1517,7 @@ pub(crate) mod tests {
         buf.clear();
         write_text_response(&mut buf, &bad).unwrap();
         assert_eq!(
-            parse_text_response(&buf),
+            parse_text_response(&buf, MAX_PDF_PAGES),
             None,
             "an entry on a page not read"
         );
@@ -1436,7 +1525,7 @@ pub(crate) mod tests {
         buf.clear();
         write_text_response(&mut buf, &bad).unwrap();
         assert_eq!(
-            parse_text_response(&buf),
+            parse_text_response(&buf, MAX_PDF_PAGES),
             None,
             "an entry below the depth bound"
         );

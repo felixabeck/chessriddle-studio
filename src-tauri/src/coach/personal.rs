@@ -27,12 +27,14 @@ use super::{
     error::CoachError,
     game_note_proposal::{self, PersonalGameNoteProposal, PROPOSE_GAME_NOTE},
     lines::TurnPosition,
+    material_file::MaterialFileStore,
     model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor},
     notebook::{NotebookError, NotebookStore, PersonalReadItem},
     personal_briefing::{
         self, MAX_GAMES_DIGEST_BYTES, MAX_GAMES_PACKET_BYTES, STORE_UNREADABLE_LINE,
     },
     personal_games::{self, GameTools},
+    personal_materials::{self, MaterialTools},
     personal_tools::{self, PersonalTools},
     prompt,
     review_cache::ReviewCache,
@@ -61,8 +63,8 @@ pub(crate) const MAX_ACTIVITY_TEXT_CHARS: usize = 120;
 /// ChatGPT Responses API tool namespace for personal Coach turns (C4, step 4b L5).
 pub(crate) const PERSONAL_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     name: "coach_notebook",
-    description: "Read the player's notebook, training records and reviewed games, and write or \
-update the Coach's own notes.",
+    description: "Read the player's notebook, training records, reviewed games and the files \
+attached to training materials, and write or update the Coach's own notes.",
 };
 
 /// The namespace of a personal Coach turn with a board part, which also offers the board's
@@ -70,8 +72,8 @@ update the Coach's own notes.",
 pub(crate) const PERSONAL_BOARD_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
     name: "coach_notebook",
     description:
-        "Read the player's notebook, training records and reviewed games, write or update \
-the Coach's own notes, and ask the chess engine and the player's reference database about the \
+        "Read the player's notebook, training records, reviewed games and the files attached \
+to training materials, write or update the Coach's own notes, and ask the chess engine and the player's reference database about the \
 position on the board.",
 };
 
@@ -251,6 +253,12 @@ pub(crate) enum PersonalActivitySource {
     FindingGames,
     /// The Coach reads one of the player's games (`read_game`); the text names its players.
     ReadingGame,
+    /// The Coach looks through the files attached to materials (`search_materials`, step 6); the
+    /// text is the material's title when the search is limited to one.
+    SearchingMaterials,
+    /// The Coach reads a material's file (`material_contents`, `read_material`); the text is the
+    /// material's title, when known.
+    ReadingMaterial,
 }
 
 /// Progress activity carried from tools to the emitter.
@@ -291,6 +299,16 @@ impl PersonalActivity {
     /// The Coach reads one game (`read_game`); the text is the game's players, when known.
     pub(crate) fn reading_game(players: Option<&str>) -> Self {
         Self::with_text(PersonalActivitySource::ReadingGame, players)
+    }
+
+    /// The Coach looks through attached files; the text is the one material's title, if any.
+    pub(crate) fn searching_materials(title: Option<&str>) -> Self {
+        Self::with_text(PersonalActivitySource::SearchingMaterials, title)
+    }
+
+    /// The Coach reads a material's file; the text is the material's title, when known.
+    pub(crate) fn reading_material(title: Option<&str>) -> Self {
+        Self::with_text(PersonalActivitySource::ReadingMaterial, title)
     }
 
     /// The activity of one of the board's two tools, as the board's own turn reports it.
@@ -776,12 +794,15 @@ pub(crate) struct PersonalBoardTools<'a, 'b> {
 }
 
 /// The personal turn's executor: the notebook's tools of step 3, the games look-ups `find_games`
-/// and `read_game` of step 4b and, with a board part, the board's `analyse` and `opening_stats`,
-/// which go to the board's own tool execution (K1).
+/// and `read_game` of step 4b, the attached files' `material_contents`, `read_material` and
+/// `search_materials` of step 6 and, with a board part, the board's `analyse` and
+/// `opening_stats`, which go to the board's own tool execution (K1).
 struct PersonalExecutor<'a, 'b> {
     notes: PersonalTools,
     /// `find_games` and `read_game`, in every personal turn (step 4b L5).
     games: GameTools,
+    /// The three file tools, in every personal turn (step 6 F8).
+    materials: MaterialTools,
     board: Option<(&'a TurnPosition, PersonalBoardTools<'a, 'b>)>,
     /// `propose_game_note` is offered: the turn is a debrief (K4).
     debrief: bool,
@@ -814,6 +835,9 @@ impl ToolExecutor<PersonalActivity> for PersonalExecutor<'_, '_> {
         if let Some(result) = self.games.execute(call, on_activity).await {
             return result;
         }
+        if let Some(result) = self.materials.execute(call, on_activity).await {
+            return result;
+        }
         if let Some((position, board)) = self.board.as_mut() {
             if call.name == tools::ANALYSE || call.name == tools::OPENING_STATS {
                 return tools::execute(
@@ -838,7 +862,8 @@ fn cancelled_outcome() -> TurnOutcome<PersonalAnswer> {
 }
 
 /// Runs one personal Coach turn without a board part, with an injectable local date `today` for
-/// deterministic tests, over an unconfigured review cache (every games read answers unavailable).
+/// deterministic tests, over an unconfigured review cache (every games read answers unavailable)
+/// and an unconfigured material files' store (every file read answers unavailable).
 #[cfg(test)]
 pub(crate) async fn run_turn(
     turn_id: &str,
@@ -851,11 +876,13 @@ pub(crate) async fn run_turn(
 ) -> TurnOutcome<PersonalAnswer> {
     // An unconfigured cache answers every read as unavailable.
     let review_cache = Arc::new(ReviewCache::new());
+    let material_files = Arc::new(MaterialFileStore::new());
     run_turn_with_board_tools(
         turn_id,
         backend,
         notebook,
         &review_cache,
+        &material_files,
         request,
         None,
         today,
@@ -873,6 +900,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     backend: &dyn ModelBackend,
     notebook: &Arc<NotebookStore>,
     review_cache: &Arc<ReviewCache>,
+    material_files: &Arc<MaterialFileStore>,
     request: &'a PersonalTurnRequest,
     board_tools: Option<PersonalBoardTools<'a, '_>>,
     today: NaiveDate,
@@ -885,6 +913,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
 
     let briefing = match personal_briefing::build_briefing(
         notebook,
+        material_files,
         today,
         &request.language,
         &request.digest,
@@ -974,6 +1003,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let debrief = request.board.as_ref().is_some_and(|board| board.debrief);
     let mut tool_list = personal_tools::tool_specs();
     tool_list.extend(personal_games::tool_specs());
+    tool_list.extend(personal_materials::tool_specs());
     if board.is_some() {
         tool_list.extend(tools::specs(with_statistics));
     }
@@ -1005,12 +1035,22 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     };
     let position = request.board.as_ref().map(|board| &board.position);
     let mut executor = PersonalExecutor {
-        notes: PersonalTools::new(Arc::clone(notebook), turn_id.to_owned()),
+        notes: PersonalTools::new(
+            Arc::clone(notebook),
+            Arc::clone(material_files),
+            turn_id.to_owned(),
+        ),
         games: GameTools::new(
             Arc::clone(review_cache),
             Arc::clone(notebook),
             request.rules_version,
             turn_id.to_owned(),
+        ),
+        materials: MaterialTools::new(
+            Arc::clone(material_files),
+            Arc::clone(notebook),
+            turn_id.to_owned(),
+            cancellation.clone(),
         ),
         board: board.map(|(board, tools)| (&board.position, tools)),
         debrief,
@@ -1092,7 +1132,9 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 | PersonalActivitySource::Noting
                 | PersonalActivitySource::GameNote
                 | PersonalActivitySource::FindingGames
-                | PersonalActivitySource::ReadingGame => None,
+                | PersonalActivitySource::ReadingGame
+                | PersonalActivitySource::SearchingMaterials
+                | PersonalActivitySource::ReadingMaterial => None,
             },
         }
     }
@@ -1130,6 +1172,7 @@ struct PersonalTurn<'a, 'b> {
     backend: &'a dyn ModelBackend,
     notebook: &'a Arc<NotebookStore>,
     review_cache: &'a Arc<ReviewCache>,
+    material_files: &'a Arc<MaterialFileStore>,
     request: &'a PersonalTurnRequest,
     board_tools: Option<PersonalBoardTools<'a, 'b>>,
     today: NaiveDate,
@@ -1147,6 +1190,7 @@ impl DrivenTurn<PersonalActivity, PersonalAnswer> for PersonalTurn<'_, '_> {
             self.backend,
             self.notebook,
             self.review_cache,
+            self.material_files,
             self.request,
             self.board_tools,
             self.today,
@@ -1174,6 +1218,7 @@ pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
     backend: &'a dyn ModelBackend,
     notebook: &'a Arc<NotebookStore>,
     review_cache: &'a Arc<ReviewCache>,
+    material_files: &'a Arc<MaterialFileStore>,
     request: &'a PersonalTurnRequest,
     board_tools: Option<PersonalBoardTools<'a, '_>>,
     cancellation: &'a CancellationToken,
@@ -1185,6 +1230,7 @@ pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
         backend,
         notebook,
         review_cache,
+        material_files,
         request,
         board_tools,
         today: Local::now().date_naive(),
@@ -1207,9 +1253,9 @@ mod tests {
             TrainingReviewRatingLine, MAX_ENTRIES,
         },
         personal_briefing::{
-            build_briefing, current_and_previous_week_bounds, MAX_BRIEFING_TOTAL_BYTES,
-            MAX_BRIEFING_WITH_PACKET_BYTES, MAX_MATERIALS_BYTES, MORE_MATERIALS_LINE,
-            MORE_TO_LOOK_UP_LINE,
+            build_briefing, current_and_previous_week_bounds, ATTACHED_FILES_UNREADABLE_LINE,
+            MAX_BRIEFING_TOTAL_BYTES, MAX_BRIEFING_WITH_PACKET_BYTES, MAX_MATERIALS_BYTES,
+            MORE_MATERIALS_LINE, MORE_TO_LOOK_UP_LINE,
         },
         personal_tools::{
             MAX_TOOL_RESULT_BYTES, READ_NOTEBOOK, REVIEWS, SEARCH_NOTEBOOK, TRAINING_LOG,
@@ -1307,6 +1353,11 @@ mod tests {
     /// An unconfigured review cache: every read answers unavailable.
     fn unavailable_review_cache() -> Arc<ReviewCache> {
         Arc::new(ReviewCache::new())
+    }
+
+    /// An unconfigured store: every read of attached files answers unavailable.
+    fn unavailable_material_files() -> Arc<MaterialFileStore> {
+        Arc::new(MaterialFileStore::new())
     }
 
     fn test_notebook() -> (Arc<NotebookStore>, tempfile::TempDir) {
@@ -1792,6 +1843,7 @@ mod tests {
         let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
         let briefing = build_briefing(
             &store,
+            &unavailable_material_files(),
             today,
             "en-US",
             &PersonalGamesDigest::Text {
@@ -1817,13 +1869,25 @@ mod tests {
         assert!(briefing.contains("Last 30 games: 81.2% accuracy"));
 
         // Digest variants: None vs Unavailable are distinct.
-        let b_none = build_briefing(&store, today, "en-US", &PersonalGamesDigest::None)
-            .await
-            .unwrap();
+        let b_none = build_briefing(
+            &store,
+            &unavailable_material_files(),
+            today,
+            "en-US",
+            &PersonalGamesDigest::None,
+        )
+        .await
+        .unwrap();
         assert!(b_none.contains("No reviewed games yet."));
-        let b_unavail = build_briefing(&store, today, "en-US", &PersonalGamesDigest::Unavailable)
-            .await
-            .unwrap();
+        let b_unavail = build_briefing(
+            &store,
+            &unavailable_material_files(),
+            today,
+            "en-US",
+            &PersonalGamesDigest::Unavailable,
+        )
+        .await
+        .unwrap();
         assert!(b_unavail.contains("Game data could not be read."));
 
         // Max-sized briefing with every part at its bound stays within 35 KiB.
@@ -1841,6 +1905,7 @@ mod tests {
         }
         let max_briefing = build_briefing(
             &store,
+            &unavailable_material_files(),
             today,
             "en-US",
             &PersonalGamesDigest::Text {
@@ -1868,6 +1933,7 @@ mod tests {
         let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
         let briefing = build_briefing(
             &unavailable_store,
+            &unavailable_material_files(),
             today,
             "en-US",
             &PersonalGamesDigest::None,
@@ -1879,9 +1945,15 @@ mod tests {
         // Cancelled store (after shutdown) ends the turn as Cancelled.
         let (shutdown_store, _dir2) = test_notebook();
         shutdown_store.shutdown().await;
-        let err = build_briefing(&shutdown_store, today, "en-US", &PersonalGamesDigest::None)
-            .await
-            .unwrap_err();
+        let err = build_briefing(
+            &shutdown_store,
+            &unavailable_material_files(),
+            today,
+            "en-US",
+            &PersonalGamesDigest::None,
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err, CoachError::Cancelled);
     }
 
@@ -1936,7 +2008,11 @@ mod tests {
             .await
             .unwrap();
 
-        let mut tools = PersonalTools::new(Arc::clone(&store), "turn-tools-1".into());
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "turn-tools-1".into(),
+        );
         let mut activities = Vec::new();
 
         // 1. search_notebook valid + invalid.
@@ -2150,6 +2226,7 @@ mod tests {
             &backend,
             &store,
             &cache,
+            &unavailable_material_files(),
             &base_request("What went wrong against Elena?"),
             None,
             NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
@@ -2174,6 +2251,116 @@ mod tests {
                 (
                     PersonalActivitySource::ReadingGame,
                     Some("Me – Elena".into())
+                ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_turn_reads_an_attached_file_through_the_executor_fenced_as_data() {
+        use crate::coach::material_file::{MaterialFileKind, MaterialPart, MaterialText};
+        use crate::coach::notebook::CreateTrainingMaterialInput;
+        let (store, dir) = test_notebook();
+        let material = store
+            .create_material(CreateTrainingMaterialInput {
+                title: "Endgame Manual".into(),
+                kind: Some("Book".into()),
+                area_id: None,
+                location: Some("/home/player/books/endgames.pdf".into()),
+                note: String::new(),
+            })
+            .await
+            .unwrap();
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        files
+            .store_file(
+                material.id.clone(),
+                "endgames.pdf".into(),
+                10,
+                MaterialText {
+                    kind: MaterialFileKind::Pdf,
+                    parts: vec![MaterialPart {
+                        label: "Lucena".into(),
+                        level: 1,
+                        page_from: Some(41),
+                        page_to: Some(44),
+                        text: "[page 41]\nBuild a bridge with the rook on the fourth rank.".into(),
+                    }],
+                    cut: false,
+                    unreadable_pages: 0,
+                },
+            )
+            .await
+            .unwrap();
+        let call = |call_id: &str, name: &str, arguments: serde_json::Value| ToolCall {
+            id: call_id.into(),
+            name: name.into(),
+            arguments: arguments.to_string(),
+            extra_content: None,
+        };
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![call(
+                    "call_contents",
+                    personal_materials::MATERIAL_CONTENTS,
+                    json!({ "material": material.id }),
+                )],
+                ..Default::default()
+            }),
+            Ok(Round {
+                tool_calls: vec![call(
+                    "call_read",
+                    personal_materials::READ_MATERIAL,
+                    json!({ "material": material.id, "part": 1 }),
+                )],
+                ..Default::default()
+            }),
+            Ok(Round {
+                text: "Your Endgame Manual (part 1, pages 41–44) builds the bridge.".into(),
+                ..Default::default()
+            }),
+        ]);
+        let mut sink = RecordedSink::default();
+        let outcome = run_turn_with_board_tools(
+            "turn-files",
+            &backend,
+            &store,
+            &unavailable_review_cache(),
+            &files,
+            &base_request("What does my endgame book say about the Lucena position?"),
+            None,
+            NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &mut sink,
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        let seen = backend.seen_messages.lock().unwrap();
+        // The briefing marks the file; its name and text are not in the first message.
+        let first = format!("{:?}", seen[0]);
+        assert!(first.contains("file: 1 part"));
+        assert!(!first.contains("Build a bridge") && !first.contains("endgames.pdf"));
+        assert!(!first.contains("/home/player"));
+        // The tool results reached the model through the executor, the part fenced as data.
+        let all_text = format!("{:?}", seen[2]);
+        assert!(all_text.contains("<material_contents_result>"));
+        assert!(all_text.contains("1. Lucena (pages 41–44"));
+        assert!(all_text.contains("<attached_file_text>"));
+        assert!(all_text.contains("Build a bridge with the rook on the fourth rank."));
+        assert!(!all_text.contains("/home/player"));
+        assert_eq!(
+            sink.activities
+                .iter()
+                .map(|a| (a.source, a.text.clone()))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    PersonalActivitySource::ReadingMaterial,
+                    Some("Endgame Manual".into())
+                ),
+                (
+                    PersonalActivitySource::ReadingMaterial,
+                    Some("Endgame Manual".into())
                 ),
             ]
         );
@@ -2395,8 +2582,10 @@ mod tests {
             .unwrap();
 
         let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(_dir.path()));
         let briefing = build_briefing(
             &store,
+            &files,
             today,
             "en-US",
             &PersonalGamesDigest::Text {
@@ -2443,11 +2632,27 @@ mod tests {
         assert!(materials_body.ends_with(MORE_MATERIALS_LINE));
         assert!(materials_body.len() <= MAX_MATERIALS_BYTES);
         assert!(!briefing.contains("secret-path"));
+        // The file store cannot be read: the line saying so stays within the part's bound.
+        let unreadable_files = build_briefing(
+            &store,
+            &unavailable_material_files(),
+            today,
+            "en-US",
+            &PersonalGamesDigest::None,
+        )
+        .await
+        .unwrap();
+        let materials_body = fence_body(&unreadable_files, "training_materials");
+        assert!(materials_body.ends_with(&format!(
+            "{MORE_MATERIALS_LINE}\n{ATTACHED_FILES_UNREADABLE_LINE}"
+        )));
+        assert!(materials_body.len() <= MAX_MATERIALS_BYTES);
 
         // With the games packet of a pattern review in place of the digest, the briefing stays
         // within 41 KiB, and the packet is fenced as its own part (step 4, K5).
         let with_packet = build_briefing(
             &store,
+            &unavailable_material_files(),
             today,
             "en-US",
             &PersonalGamesDigest::Packet {
@@ -2548,7 +2753,11 @@ mod tests {
             .await
             .unwrap();
 
-        let mut tools = PersonalTools::new(Arc::clone(&store), "turn-tools-1".into());
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "turn-tools-1".into(),
+        );
 
         // 1. read_notebook triggers 8 KiB item cut AND 24 KiB total tool result cut.
         let big_read = tools
@@ -2650,7 +2859,8 @@ mod tests {
             MAX_ENTRIES,
             Arc::new(|| 1_700_000_000_000),
         );
-        let mut unavail_tools = PersonalTools::new(unavail, "turn-unavail".into());
+        let mut unavail_tools =
+            PersonalTools::new(unavail, unavailable_material_files(), "turn-unavail".into());
         for (name, args) in [
             (SEARCH_NOTEBOOK, json!({ "query": "rook" })),
             (READ_NOTEBOOK, json!({ "ids": ["some-id"] })),
@@ -2775,7 +2985,11 @@ mod tests {
             .await
             .unwrap();
 
-        let mut tools = PersonalTools::new(Arc::clone(&store), "turn-write-1".into());
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "turn-write-1".into(),
+        );
         let mut activities = Vec::new();
 
         // 1. write_note for every allowed kind (coachNote, principle, note) + optional group.
@@ -3031,7 +3245,11 @@ mod tests {
             MAX_ENTRIES,
             Arc::new(|| 1_700_000_000_000),
         );
-        let mut unavail_tools = PersonalTools::new(unavail, "turn-unavail-w".into());
+        let mut unavail_tools = PersonalTools::new(
+            unavail,
+            unavailable_material_files(),
+            "turn-unavail-w".into(),
+        );
         for (name, args) in [
             (
                 WRITE_NOTE,
@@ -3326,6 +3544,7 @@ mod tests {
                 async move {
                     let turn = PersonalTurn {
                         review_cache: &unavailable_review_cache(),
+                        material_files: &unavailable_material_files(),
                         board_tools: None,
                         turn_id: "turn-deadline-wait",
                         backend: &backend,
@@ -3414,6 +3633,7 @@ mod tests {
                 async move {
                     let turn = PersonalTurn {
                         review_cache: &unavailable_review_cache(),
+                        material_files: &unavailable_material_files(),
                         board_tools: None,
                         turn_id: "turn-cancel-wait",
                         backend: &backend,
@@ -3474,6 +3694,7 @@ mod tests {
 
             let turn = PersonalTurn {
                 review_cache: &unavailable_review_cache(),
+                material_files: &unavailable_material_files(),
                 board_tools: None,
                 turn_id: "turn-wait-fault",
                 backend: &backend,
@@ -3582,7 +3803,11 @@ mod tests {
         use crate::coach::personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE, WRITE_NOTE};
 
         let (store, _dir) = test_notebook();
-        let mut tools = PersonalTools::new(Arc::clone(&store), "turn-val".into());
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "turn-val".into(),
+        );
 
         // Seed a valid Coach-owned entry so any bad field reaches validation, not ownership refusal.
         let created = tools
@@ -3791,7 +4016,11 @@ mod tests {
         use crate::coach::personal_tools::PROPOSE_PLAN;
 
         let (store, _dir) = test_notebook();
-        let mut tools = PersonalTools::new(Arc::clone(&store), "turn-propose-bad".into());
+        let mut tools = PersonalTools::new(
+            Arc::clone(&store),
+            unavailable_material_files(),
+            "turn-propose-bad".into(),
+        );
 
         let too_many_areas: Vec<_> = (0..=MAX_TRAINING_AREAS)
             .map(|i| json!({ "name": format!("Area {i}") }))
@@ -3895,6 +4124,7 @@ mod tests {
             &backend,
             &store,
             &unavailable_review_cache(),
+            &unavailable_material_files(),
             &request,
             None,
             &cancellation,
@@ -4335,6 +4565,7 @@ mod tests {
             &backend,
             &store,
             &unavailable_review_cache(),
+            &unavailable_material_files(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4386,6 +4617,9 @@ mod tests {
             REVIEWS,
             personal_games::FIND_GAMES,
             personal_games::READ_GAME,
+            personal_materials::MATERIAL_CONTENTS,
+            personal_materials::READ_MATERIAL,
+            personal_materials::SEARCH_MATERIALS,
             tools::ANALYSE,
             tools::OPENING_STATS,
         ] {
@@ -4448,6 +4682,7 @@ mod tests {
             &backend,
             &store,
             &unavailable_review_cache(),
+            &unavailable_material_files(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4494,8 +4729,15 @@ mod tests {
             TurnOutcome::Completed(PersonalAnswer { board: None, .. })
         ));
         assert!(!backend.seen_tools.lock().unwrap()[0].contains(&tools::ANALYSE));
-        // The games look-ups are offered without a board part too (step 4b L5).
-        for name in [personal_games::FIND_GAMES, personal_games::READ_GAME] {
+        // The games look-ups and the file tools are offered without a board part too (step 4b
+        // L5, step 6 F8).
+        for name in [
+            personal_games::FIND_GAMES,
+            personal_games::READ_GAME,
+            personal_materials::MATERIAL_CONTENTS,
+            personal_materials::READ_MATERIAL,
+            personal_materials::SEARCH_MATERIALS,
+        ] {
             assert!(
                 backend.seen_tools.lock().unwrap()[0].contains(&name),
                 "{name}"
@@ -4542,6 +4784,7 @@ mod tests {
             &backend,
             &store,
             &unavailable_review_cache(),
+            &unavailable_material_files(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4565,6 +4808,7 @@ mod tests {
             &backend,
             &store,
             &unavailable_review_cache(),
+            &unavailable_material_files(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4619,6 +4863,34 @@ mod tests {
             serde_json::to_value(&noting).unwrap(),
             json!({"type": "activity", "source": "noting", "text": "a note"})
         );
+        // The two activities of the file tools (step 6 F8) carry a title and no line.
+        for (activity, source, text) in [
+            (
+                PersonalActivity::searching_materials(None),
+                "searchingMaterials",
+                json!(null),
+            ),
+            (
+                PersonalActivity::searching_materials(Some("Endgame Manual")),
+                "searchingMaterials",
+                json!("Endgame Manual"),
+            ),
+            (
+                PersonalActivity::reading_material(Some("Endgame Manual")),
+                "readingMaterial",
+                json!("Endgame Manual"),
+            ),
+            (
+                PersonalActivity::reading_material(None),
+                "readingMaterial",
+                json!(null),
+            ),
+        ] {
+            assert_eq!(
+                serde_json::to_value(emitter.tool(activity)).unwrap(),
+                json!({"type": "activity", "source": source, "text": text})
+            );
+        }
         let completed = emitter.completed(PersonalAnswer {
             text: "Play [[e4]].".into(),
             plan_proposal: None,
@@ -4709,6 +4981,7 @@ mod tests {
             &backend,
             &store,
             &unavailable_review_cache(),
+            &unavailable_material_files(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4863,6 +5136,7 @@ mod tests {
             &backend,
             &store,
             &unavailable_review_cache(),
+            &unavailable_material_files(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4898,6 +5172,7 @@ mod tests {
             &backend,
             &store,
             &unavailable_review_cache(),
+            &unavailable_material_files(),
             &request,
             Some(PersonalBoardTools {
                 analyst: &mut analyst,
@@ -4928,6 +5203,7 @@ mod tests {
 
     mod materials_3c {
         use super::*;
+        use crate::coach::material_file::{MaterialFileKind, MaterialPart, MaterialText};
         use crate::coach::notebook::{
             CreateTrainingMaterialInput, MaterialTime, MaterialTotals, TrainingArea,
             TrainingMaterial, TrainingMaterialListResult, TrainingSessionNote,
@@ -5105,9 +5381,15 @@ mod tests {
         async fn briefing_reads_materials_and_either_failing_read_makes_the_part_unreadable() {
             let (store, dir) = test_notebook();
             let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
-            let empty = build_briefing(&store, today, "en-US", &PersonalGamesDigest::None)
-                .await
-                .unwrap();
+            let empty = build_briefing(
+                &store,
+                &unavailable_material_files(),
+                today,
+                "en-US",
+                &PersonalGamesDigest::None,
+            )
+            .await
+            .unwrap();
             assert!(empty.contains("Training materials:\nNo materials listed."));
             let recent = empty.find("Recent training:").unwrap();
             assert!(empty.find("Training materials:").unwrap() > recent);
@@ -5146,19 +5428,60 @@ mod tests {
                 .set_material_finished(finished.id.clone(), true)
                 .await
                 .unwrap();
-            let briefing = build_briefing(&store, today, "en-US", &PersonalGamesDigest::None)
+            // A file attached to the Woodpecker material: its line carries the parts, never the
+            // file's name or text (step 6 F8).
+            let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+            files
+                .store_file(
+                    woodpecker.id.clone(),
+                    "woodpecker-notes.pdf".into(),
+                    10,
+                    MaterialText {
+                        kind: MaterialFileKind::Pdf,
+                        parts: (1..=3)
+                            .map(|n| MaterialPart {
+                                label: format!("Cycle {n}"),
+                                level: 1,
+                                page_from: Some(n),
+                                page_to: Some(n),
+                                text: format!("[page {n}]\nSecret file text {n}"),
+                            })
+                            .collect(),
+                        cut: false,
+                        unreadable_pages: 0,
+                    },
+                )
                 .await
                 .unwrap();
+            let briefing =
+                build_briefing(&store, &files, today, "en-US", &PersonalGamesDigest::None)
+                    .await
+                    .unwrap();
             let body = fence_body(&briefing, "training_materials");
             // Finished materials are part of the briefing too, after the unfinished ones.
             assert_eq!(
                 body,
                 format!(
-                    "2 materials (1 unfinished, 1 finished).\n- [{}] Woodpecker Method (Book; unfinished; 45 min in 1 session, last 2026-11-28): Cycle two.\n- [{}] Endgame course (finished; no time logged)",
+                    "2 materials (1 unfinished, 1 finished).\n- [{}] Woodpecker Method (Book; unfinished; 45 min in 1 session, last 2026-11-28; file: 3 parts): Cycle two.\n- [{}] Endgame course (finished; no time logged)",
                     woodpecker.id, finished.id
                 )
             );
             assert!(!briefing.contains("woodpecker.pdf"));
+            assert!(!briefing.contains("woodpecker-notes.pdf"));
+            assert!(!briefing.contains("Secret file text"));
+            // The file store cannot be read: no `file` mark, and the part says so.
+            let unreadable_files = build_briefing(
+                &store,
+                &unavailable_material_files(),
+                today,
+                "en-US",
+                &PersonalGamesDigest::None,
+            )
+            .await
+            .unwrap();
+            let body = fence_body(&unreadable_files, "training_materials");
+            assert!(!body.contains("file:"));
+            assert!(body.ends_with(&format!("\n{ATTACHED_FILES_UNREADABLE_LINE}")));
             // The session line in "Recent training" names its material.
             assert!(briefing.contains("- 2026-11-28 (45 min, no area, Woodpecker Method): Set A"));
 
@@ -5168,9 +5491,15 @@ mod tests {
                 conn.execute_batch("ALTER TABLE TrainingMaterials RENAME COLUMN Note TO Gone;")
                     .unwrap();
             }
-            let unreadable = build_briefing(&store, today, "en-US", &PersonalGamesDigest::None)
-                .await
-                .unwrap();
+            let unreadable = build_briefing(
+                &store,
+                &unavailable_material_files(),
+                today,
+                "en-US",
+                &PersonalGamesDigest::None,
+            )
+            .await
+            .unwrap();
             assert!(unreadable
                 .contains("Training materials:\nThis part of the notebook could not be read."));
             {
@@ -5191,9 +5520,15 @@ mod tests {
                 .await
                 .is_ok());
             assert!(store.material_totals().await.is_err());
-            let unreadable = build_briefing(&store, today, "en-US", &PersonalGamesDigest::None)
-                .await
-                .unwrap();
+            let unreadable = build_briefing(
+                &store,
+                &unavailable_material_files(),
+                today,
+                "en-US",
+                &PersonalGamesDigest::None,
+            )
+            .await
+            .unwrap();
             assert!(unreadable
                 .contains("Training materials:\nThis part of the notebook could not be read."));
         }
@@ -5201,7 +5536,11 @@ mod tests {
         #[tokio::test]
         async fn materials_tool_pages_filters_cuts_and_reports_errors() {
             let (store, dir) = test_notebook();
-            let mut tools = PersonalTools::new(Arc::clone(&store), "turn-materials".into());
+            let mut tools = PersonalTools::new(
+                Arc::clone(&store),
+                unavailable_material_files(),
+                "turn-materials".into(),
+            );
 
             // Empty store.
             let empty = call_materials(&mut tools, json!({})).await.unwrap();
@@ -5329,6 +5668,106 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn materials_tool_marks_an_attached_file_and_says_when_files_cannot_be_read() {
+            let (store, dir) = test_notebook();
+            let with_file = store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "Endgame Manual".into(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                })
+                .await
+                .unwrap();
+            store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "Woodpecker".into(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                })
+                .await
+                .unwrap();
+            let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+            files
+                .store_file(
+                    with_file.id.clone(),
+                    "manual.txt".into(),
+                    10,
+                    MaterialText {
+                        kind: MaterialFileKind::Text,
+                        parts: vec![
+                            MaterialPart {
+                                label: "One".into(),
+                                level: 1,
+                                page_from: None,
+                                page_to: None,
+                                text: "Secret text one".into(),
+                            },
+                            MaterialPart {
+                                label: "Two".into(),
+                                level: 1,
+                                page_from: None,
+                                page_to: None,
+                                text: "Secret text two".into(),
+                            },
+                        ],
+                        cut: false,
+                        unreadable_pages: 0,
+                    },
+                )
+                .await
+                .unwrap();
+            let mut tools = PersonalTools::new(Arc::clone(&store), files, "turn-materials".into());
+            let result = call_materials(&mut tools, json!({})).await.unwrap();
+            assert!(result.contains("Endgame Manual (unfinished; no time logged; file: 2 parts)"));
+            assert!(result.contains("Woodpecker (unfinished; no time logged)\n"));
+            assert!(!result.contains("manual.txt") && !result.contains("Secret text"));
+            assert!(!result.contains(ATTACHED_FILES_UNREADABLE_LINE));
+
+            let mut unreadable = PersonalTools::new(
+                Arc::clone(&store),
+                unavailable_material_files(),
+                "turn-materials".into(),
+            );
+            let result = call_materials(&mut unreadable, json!({})).await.unwrap();
+            assert!(!result.contains("file:"));
+            assert!(result.contains(&format!(
+                "Showing 1–2 of 2.\n{ATTACHED_FILES_UNREADABLE_LINE}"
+            )));
+        }
+
+        #[tokio::test]
+        async fn materials_tool_keeps_the_unreadable_line_when_a_full_page_is_cut() {
+            let (store, _dir) = test_notebook();
+            for i in 0..MAX_MATERIALS_PER_CALL {
+                store
+                    .create_material(CreateTrainingMaterialInput {
+                        title: format!("Material {i:02}"),
+                        kind: None,
+                        area_id: None,
+                        location: None,
+                        note: "n".repeat(MAX_TOOL_MATERIAL_NOTE_CHARS + 10),
+                    })
+                    .await
+                    .unwrap();
+            }
+            let mut tools = PersonalTools::new(
+                Arc::clone(&store),
+                unavailable_material_files(),
+                "turn-materials".into(),
+            );
+            let result = call_materials(&mut tools, json!({})).await.unwrap();
+            assert!(result.len() <= crate::coach::personal_tools::MAX_TOOL_RESULT_BYTES);
+            assert!(result.contains("(Result was cut to fit the size limit.)"));
+            assert!(result.ends_with(&format!(
+                "\n{ATTACHED_FILES_UNREADABLE_LINE}\n</materials_result>"
+            )));
+        }
+
+        #[tokio::test]
         async fn training_log_session_lines_name_their_material() {
             let (store, _dir) = test_notebook();
             let long_title = "T".repeat(150);
@@ -5354,7 +5793,11 @@ mod tests {
                     .await
                     .unwrap();
             }
-            let mut tools = PersonalTools::new(Arc::clone(&store), "turn-log".into());
+            let mut tools = PersonalTools::new(
+                Arc::clone(&store),
+                unavailable_material_files(),
+                "turn-log".into(),
+            );
             let out = tools
                 .execute(
                     &ToolCall {
@@ -5418,7 +5861,7 @@ mod tests {
                 "A rating \"over the board or another site\" is usually a federation rating."
             ));
             assert!(p.contains("prefer what the player already has and has not finished."));
-            assert!(p.contains("You cannot change the list."));
+            assert!(p.contains("You cannot change a material, its file or the list."));
             assert!(p.contains("A dated rating is as old as its date."));
             assert!(p.contains(
                 "When the briefing holds a rating, do not ask the player how strong they are"
@@ -5429,7 +5872,7 @@ mod tests {
             );
             assert!(p.contains("The training materials are what the player owns or uses."));
             assert!(p.contains("Never claim the player owns something that is not listed."));
-            assert!(p.contains("You cannot read a material's content"));
+            assert!(!p.contains("You cannot read a material's content"));
             assert!(p.contains("`materials` for the player's full list of training materials"));
             let lower = p.to_lowercase();
             for forbidden in [

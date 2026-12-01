@@ -448,15 +448,25 @@ fn read_u32_le<R: Read>(reader: &mut R) -> std::io::Result<u32> {
 }
 
 fn read_request<R: Read>(reader: &mut R) -> Result<(usize, Vec<u8>), ()> {
-    let max_pages = read_u32_le(reader).map_err(|_| ())? as usize;
-    if max_pages == 0 || max_pages > MAX_PDF_PAGES_PER_CALL {
+    read_pdf_request(reader, MAX_PDF_PAGES_PER_CALL, MAX_INPUT_FILE_BYTES)
+}
+
+/// A helper child's PDF request, shared by the scoresheet and the material text helper: the pages
+/// to read (1 to `max_pages`), then the file's length and bytes (1 to `max_bytes`).
+pub(crate) fn read_pdf_request<R: Read>(
+    reader: &mut R,
+    max_pages: usize,
+    max_bytes: usize,
+) -> Result<(usize, Vec<u8>), ()> {
+    let pages = read_u32_le(reader).map_err(|_| ())? as usize;
+    if pages == 0 || pages > max_pages {
         return Err(());
     }
-    Ok((max_pages, read_bounded_bytes(reader, MAX_INPUT_FILE_BYTES)?))
+    Ok((pages, read_bounded_bytes(reader, max_bytes)?))
 }
 
 /// A length-prefixed byte frame of 1 to `max_bytes` bytes, reserved before it is read.
-pub(crate) fn read_bounded_bytes<R: Read>(reader: &mut R, max_bytes: usize) -> Result<Vec<u8>, ()> {
+fn read_bounded_bytes<R: Read>(reader: &mut R, max_bytes: usize) -> Result<Vec<u8>, ()> {
     let len = read_u32_le(reader).map_err(|_| ())? as usize;
     if len == 0 || len > max_bytes {
         return Err(());

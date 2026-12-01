@@ -17,20 +17,22 @@ use serde_json::json;
 use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
+    material_file::MaterialFileStore,
     model_loop::ToolExecutor,
     notebook::{
-        parse_calendar_date, CoachChangeEntryInput, CoachWriteEntryInput, GameNote, NotebookEntry,
-        NotebookEntryKind, NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind,
-        TrainingMaterialListQuery, TrainingMinutesSummaryQuery, TrainingReviewPeriodKind,
-        TrainingSessionNoteListQuery, MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS,
-        MAX_ID_CHARS, MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD,
-        MAX_REVIEW_QUESTION_CHARS, MAX_SEARCH_CHARS, MAX_TITLE_CHARS, MAX_TRAINING_AREAS,
-        MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
+        list_materials_with_files, parse_calendar_date, CoachChangeEntryInput,
+        CoachWriteEntryInput, GameNote, NotebookEntry, NotebookEntryKind, NotebookError,
+        NotebookStore, PersonalReadItem, PersonalSearchKind, TrainingMaterialListQuery,
+        TrainingMinutesSummaryQuery, TrainingReviewPeriodKind, TrainingSessionNoteListQuery,
+        MAX_BODY_BYTES, MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_PLAN_GOAL_BYTES,
+        MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_QUESTION_CHARS,
+        MAX_SEARCH_CHARS, MAX_TITLE_CHARS, MAX_TRAINING_AREAS, MAX_TRAINING_AREA_NAME_CHARS,
+        MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
     },
     personal::{PersonalActivity, PersonalPlanProposal, ProposedTrainingArea},
     personal_briefing::{
-        format_material_lines, format_session_note_line, format_training_review,
-        truncate_for_fence, ReviewFormat,
+        defused_len, format_material_lines, format_session_note_line, format_training_review,
+        truncate_for_fence, ReviewFormat, ATTACHED_FILES_UNREADABLE_LINE,
     },
     prompt,
 };
@@ -158,8 +160,9 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             name: MATERIALS,
             description: "Read the player's training materials, up to 50 per call: identifier, \
                           title, kind, training area, finished or not, the time logged with each \
-                          (minutes, sessions, newest session date) and the note. Unfinished \
-                          materials come first, newest change first.",
+                          (minutes, sessions, newest session date), `file: <n> parts` when a \
+                          file is attached, and the note. Unfinished materials come first, newest \
+                          change first.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -405,9 +408,19 @@ pub(crate) fn error_result(message: &str) -> String {
 
 /// A tool result fenced as data under `tag` and cut to [`MAX_TOOL_RESULT_BYTES`] with a line.
 pub(crate) fn bound_tool_result(tag: &str, body: &str) -> String {
+    bound_tool_result_with_tail(tag, body, None)
+}
+
+/// [`bound_tool_result`] whose last line `tail` is kept whole: the body is cut first.
+pub(crate) fn bound_tool_result_with_tail(tag: &str, body: &str, tail: Option<&str>) -> String {
     let overhead = format!("<{tag}>\n\n</{tag}>").len();
-    let inner_budget = MAX_TOOL_RESULT_BYTES.saturating_sub(overhead);
-    let bounded = truncate_for_fence(Some(tag), body, inner_budget, RESULT_CUT_LINE);
+    let tail_len = tail.map_or(0, |tail| defused_len(tag, tail) + 1);
+    let inner_budget = MAX_TOOL_RESULT_BYTES.saturating_sub(overhead + tail_len);
+    let mut bounded = truncate_for_fence(Some(tag), body, inner_budget, RESULT_CUT_LINE);
+    if let Some(tail) = tail {
+        bounded.push('\n');
+        bounded.push_str(tail);
+    }
     prompt::fenced(tag, &bounded)
 }
 
@@ -500,7 +513,11 @@ pub(crate) fn format_game_note_full(
     truncate_for_fence(None, &lines.join("\n"), MAX_READ_ITEM_BYTES, ITEM_CUT_LINE)
 }
 
-fn map_store_error(err: NotebookError, turn_id: &str, tool: &str) -> Result<String, CoachError> {
+pub(crate) fn map_store_error(
+    err: NotebookError,
+    turn_id: &str,
+    tool: &str,
+) -> Result<String, CoachError> {
     match err {
         NotebookError::Cancelled => Err(CoachError::Cancelled),
         NotebookError::InvalidInput => Ok(error_result("Invalid arguments for notebook query.")),
@@ -696,14 +713,21 @@ fn validate_plan_proposal(args: ProposePlanArgs) -> Result<PersonalPlanProposal,
 
 pub(crate) struct PersonalTools {
     notebook: Arc<NotebookStore>,
+    /// The files attached to materials, for the `materials` tool's `file` mark (F8).
+    files: Arc<MaterialFileStore>,
     turn_id: String,
     plan_proposal: Option<PersonalPlanProposal>,
 }
 
 impl PersonalTools {
-    pub(crate) fn new(notebook: Arc<NotebookStore>, turn_id: String) -> Self {
+    pub(crate) fn new(
+        notebook: Arc<NotebookStore>,
+        files: Arc<MaterialFileStore>,
+        turn_id: String,
+    ) -> Self {
         Self {
             notebook,
+            files,
             turn_id,
             plan_proposal: None,
         }
@@ -972,14 +996,16 @@ impl PersonalTools {
             }
         };
         on_activity(PersonalActivity::looking_up(None));
-        let list = match self
-            .notebook
-            .list_materials(TrainingMaterialListQuery {
+        let list = match list_materials_with_files(
+            &self.notebook,
+            &self.files,
+            TrainingMaterialListQuery {
                 include_finished: args.include_finished,
                 limit: MAX_MATERIALS_PER_CALL,
                 offset: args.offset,
-            })
-            .await
+            },
+        )
+        .await
         {
             Ok(list) => list,
             Err(err) => return map_store_error(err, &self.turn_id, MATERIALS),
@@ -998,7 +1024,12 @@ impl PersonalTools {
         let first = args.offset as usize + 1;
         let last = args.offset as usize + list.materials.len();
         lines.push(format!("Showing {first}–{last} of {}.", list.total));
-        Ok(bound_tool_result("materials_result", &lines.join("\n")))
+        Ok(bound_tool_result_with_tail(
+            "materials_result",
+            &lines.join("\n"),
+            list.files_unavailable
+                .then_some(ATTACHED_FILES_UNREADABLE_LINE),
+        ))
     }
 
     async fn run_reviews(
