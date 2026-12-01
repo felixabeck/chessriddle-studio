@@ -2,10 +2,10 @@
 id: coach
 title: Trener: dine partier og innsikt
 summary: Analyser egne partier automatisk i bakgrunnen med din lokale motor, følg mønstre på tvers av partier, og vis lagrede analyser uten å kjøre motoren på nytt.
-source: 7b1842702f5b11cb
+source: 164ac0a9f0baa9d5
 ---
 
-Åpne [[page:coach]] ({{label:SideBar.Coach}}) fra den festede lenken i toppfeltet eller fra programmenyen for å gå gjennom dine egne partier og følge mønstre på tvers av dem. Gjennomgangen kjører lokalt med din egen sjakkmotor, og partiene og gjennomgangene dine blir på denne datamaskinen. Fra Coach-siden går noe til en KI-leverandør bare når du bruker det med en KI-tilkobling: spørsmål til din personlige Coach, og et brettbilde du leser stillingen til en leksjon fra i notatboken. Notater du importerer til notatboken, sendes også, del for del, når du starter lesingen. Partier du leser inn som partinotater, sendes også, hver med kommentarene dine, ett parti om gangen. Et bilde fra et importert dokument sendes når du ber om å få lest stillingen i det.
+Åpne [[page:coach]] ({{label:SideBar.Coach}}) fra den festede lenken i toppfeltet eller fra programmenyen for å gå gjennom dine egne partier og følge mønstre på tvers av dem. Gjennomgangen kjører lokalt med din egen sjakkmotor, og partiene og gjennomgangene dine blir på denne datamaskinen. Fra Coach-siden går noe til en KI-leverandør bare når du bruker det med en KI-tilkobling: spørsmål til din personlige Coach, og et brettbilde du leser stillingen til en leksjon fra i notatboken. Notater du importerer til notatboken, sendes også, del for del, når du starter lesingen. Partier du leser inn som partinotater, sendes også, hver med kommentarene dine, ett parti om gangen. Et bilde fra et importert dokument sendes når du ber om å få lest stillingen i det. Når et spørsmål trenger en fil du har lagt ved et treningsmateriell, leser den personlige Coachen deler av den, og de delene går til leverandøren med filnavnet.
 
 Under {{label:Coach.YourGames.Title}} kombinerer Studio dine tilkoblede Lichess-, Chess.com- eller alias-kontoer fra [[page:accounts]] med spillernavn du legger inn med {{label:Coach.YourGames.AddName}}. Kontosamlinger og kontodatabaser tas med automatisk; andre samlinger eller databaser i biblioteket kan slås av og på som partikilder. Et parti regnes som ditt når nøyaktig én spiller samsvarer med et av navnene dine, og partier uten treff gir et varsel om å legge til et navn.
 

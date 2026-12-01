@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: o seu treino
 summary: Mantenha o seu próprio plano de treino, materiais de estudo, notas de sessão em minutos e revisões semanais ou mensais no Studio — tudo local e segundo as suas regras.
-source: 09e000469197f4d2
+source: 5ede6672bea14a80
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-training]] ({{label:Coach.Section.Training}}) para manter o plano de treino, materiais, notas de sessão e revisões num só lugar. Tudo aqui funciona sem ligação de IA, nada é obrigatório e nada sai deste computador, a menos que planeie com o Coach.
@@ -20,6 +20,8 @@ A secção tem quatro vistas, além de {{label:Coach.Training.Action.LogSession}
 - {{label:Coach.Training.Tab.Plan}}: mostra o seu objetivo, uma nota livre (onde escreve as suas próprias regras, como dias de descanso — o Studio não tem calendário por dias da semana), o primeiro dia da semana, áreas de treino com objetivos semanais opcionais e perguntas de revisão semanais e mensais. Clique em {{label:Coach.Notebook.Action.Edit}} para alterar qualquer dado; renomear uma área mantém as sessões associadas e removê-la deixa essas sessões sem área.
 - {{label:Coach.Training.Tab.Materials}}: lista livros, cursos, coleções de exercícios ou outros recursos com tipo, área, localização e nota opcionais. Os endereços web abrem no navegador ao clicar; referências de estante ou outras localizações ficam em texto simples. Use {{label:Coach.Training.Materials.Finish}} para marcar um recurso como concluído, ative {{label:Coach.Training.Materials.ShowFinished}} para ver concluídos e clique em {{label:Coach.Training.Materials.Reopen}} para reabrir um.
 - {{label:Coach.Training.Tab.Reviews}}: mostra revisões sugeridas e as suas revisões semanais e mensais guardadas, da mais recente para a mais antiga.
+
+Um material pode ter um ficheiro. Com o Coach pessoal ligado, {{label:Coach.Training.Materials.File.Attach}} num material permite-te escolher um documento Word (.docx), um ficheiro de texto ou Markdown (.txt, .md), um PDF ou um ficheiro PGN. O Studio lê o ficheiro uma vez e guarda o seu texto em partes neste computador; o ficheiro fica onde está, e o Studio guarda só o seu nome, nunca a sua localização. Um PDF precisa de texto real: as páginas digitalizadas e as imagens não podem ser lidas, e os diagramas ficam de fora. Nada é enviado quando anexas um ficheiro. Quando uma pergunta precisa dele, o Coach pessoal olha para as partes do ficheiro, procura nelas e lê as que precisa; só essas partes vão para o teu fornecedor de IA, com o nome do ficheiro. {{label:Coach.Training.Materials.File.Replace}} lê outro ficheiro no seu lugar, e {{label:Coach.Training.Materials.File.Remove}} apaga o texto guardado. O texto guardado não faz parte da exportação nem das cópias de segurança do caderno; a exportação indica o nome do ficheiro.
 
 Clique em {{label:Coach.Training.Action.LogSession}} a partir de qualquer vista em {{label:Coach.Section.Training}} para registar manualmente uma sessão em minutos — quer tenha ocorrido no Studio, num livro ou no tabuleiro. Escolha a data (hoje por predefinição), os minutos, uma área opcional, um material não concluído opcional e uma nota; pode editar e eliminar notas mais tarde.
 

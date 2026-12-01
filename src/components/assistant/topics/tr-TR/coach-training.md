@@ -2,7 +2,7 @@
 id: coach-training
 title: Koç: antrenmanınız
 summary: Kendi antrenman planınızı, çalışma kaynaklarınızı, dakika cinsinden oturum notlarınızı ve haftalık ya da aylık değerlendirmelerinizi Studio içinde, tamamen yerel ve kendi kurallarınızla tutun.
-source: 09e000469197f4d2
+source: 5ede6672bea14a80
 ---
 
 Antrenman planınızı, kaynaklarınızı, oturum notlarınızı ve değerlendirmelerinizi tek bir yerde tutmak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-training]] ({{label:Coach.Section.Training}}) bölümüne geçin. Buradaki her şey yapay zeka bağlantısı olmadan çalışır, hiçbir şey zorunlu değildir ve antrenörle plan yapmadığınız sürece hiçbir veri bu bilgisayardan dışarı çıkmaz.
@@ -20,6 +20,8 @@ Bölümde dört görünüm ve üst kısımda {{label:Coach.Training.Action.LogSe
 - {{label:Coach.Training.Tab.Plan}}: hedefinizi, serbest notu (dinlenme günleri gibi kendi kurallarınızı yazdığınız alan — Studio'da günlere göre takvim yoktur), haftanın ilk gününü, isteğe bağlı haftalık hedefleri olan antrenman alanlarınızı ve haftalık/aylık değerlendirme sorularınızı gösterir. Herhangi bir şeyi değiştirmek için {{label:Coach.Notebook.Action.Edit}} üzerine tıklayın; bir alanı yeniden adlandırmak oturumlarını korur, kaldırmak ise o oturumları alansız bırakır.
 - {{label:Coach.Training.Tab.Materials}}: kitapları, kursları, bulmaca setlerini veya diğer kaynakları isteğe bağlı tür, alan, konum ve notla listeler. Web adresleri tıklandığında tarayıcıda açılır; raf notu gibi konumlar düz metin kalır. Bir kaynağı tamamlandı işaretlemek için {{label:Coach.Training.Materials.Finish}} kullanın, bitenleri görmek için {{label:Coach.Training.Materials.ShowFinished}} anahtarını açın ve geri açmak için {{label:Coach.Training.Materials.Reopen}} üzerine tıklayın.
 - {{label:Coach.Training.Tab.Reviews}}: sunulan değerlendirmeleri ve kayıtlı haftalık ile aylık değerlendirmelerinizi en yeniden eskiye gösterir.
+
+Bir materyale bir dosya eklenebilir. Kişisel Coach açıkken bir materyaldeki {{label:Coach.Training.Materials.File.Attach}} ile bir Word belgesi (.docx), bir metin veya Markdown dosyası (.txt, .md), bir PDF ya da bir PGN dosyası seçersiniz. Studio dosyayı bir kez okur ve metnini bölümler halinde bu bilgisayarda saklar; dosyanın kendisi olduğu yerde kalır ve Studio yalnızca adını saklar, konumunu asla saklamaz. Bir PDF’de gerçek metin bulunmalıdır: taranmış sayfalar ve resimler okunamaz, diyagramlar atlanır. Bir dosya eklediğinizde hiçbir şey gönderilmez. Bir soru gerektirdiğinde kişisel Coach dosyanın bölümlerine bakar, onlarda arar ve gerekenleri okur; yalnızca bu bölümler dosyanın adıyla birlikte yapay zekâ sağlayıcınıza gider. {{label:Coach.Training.Materials.File.Replace}} onun yerine başka bir dosya okur, {{label:Coach.Training.Materials.File.Remove}} ise saklanan metni siler. Saklanan metin dışa aktarmaya ve not defterinin yedeklerine dahil değildir; dışa aktarma dosyanın adını belirtir.
 
 İster Studio'da, ister kitapla, ister gerçek tahtada yapılmış olsun bir oturumu dakika cinsinden elle kaydetmek için {{label:Coach.Section.Training}} içindeki herhangi bir yerden {{label:Coach.Training.Action.LogSession}} üzerine tıklayın. Tarih (varsayılan bugün), dakika, isteğe bağlı alan, isteğe bağlı bitmemiş kaynak ve not seçin; notları daha sonra düzenleyip silebilirsiniz.
 

@@ -208,7 +208,7 @@
 // Staging covers these two changed predicates only, with no fresh staging claim for inherited
 // assertions or error exits. Root owns ordinary restored native verification after review.
 import { execFile as execFileCallback } from "node:child_process";
-import { chmodSync, existsSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, statSync } from "node:fs";
 import {
   appendFile,
   mkdir,
@@ -9987,6 +9987,158 @@ async function openCoachNotebookSection(session) {
   });
 }
 
+/** CN22/CN23: the material whose file the application finds after the restart. */
+const COACH_FILE_MATERIAL = {
+  title: "Verify endgame manual",
+  fileName: "verify-endgame-manual.pdf",
+  parts: [
+    {
+      label: "Rook endgames",
+      level: 1,
+      pageFrom: 1,
+      pageTo: 4,
+      text: "[page 1]\nThe rook belongs behind the passed pawn.",
+    },
+    {
+      label: "Lucena",
+      level: 2,
+      pageFrom: 5,
+      pageTo: 6,
+      text: "[page 5]\nBuild a bridge with the rook on the fourth rank.",
+    },
+  ],
+};
+
+/**
+ * Writes one stored file for `materialId` into the material files' store of the profile, in the
+ * schema of `src-tauri/src/coach/material_file.rs` (version 1). Only while the application is closed.
+ */
+function seedMaterialFileStore(profileDirectory, materialId) {
+  const coachDirectory = join(profileDirectory, ".local/share/com.chessriddle.studio/coach");
+  mkdirSync(coachDirectory, { recursive: true });
+  const database = new DatabaseSync(join(coachDirectory, "material-files.db3"));
+  try {
+    const version = database.prepare("PRAGMA user_version").get().user_version;
+    if (version === 0) {
+      database.exec(`
+        PRAGMA journal_mode=DELETE;
+        BEGIN IMMEDIATE;
+        CREATE TABLE MaterialFiles (
+          MaterialId TEXT PRIMARY KEY NOT NULL, Name TEXT NOT NULL, Kind TEXT NOT NULL,
+          SourceBytes INTEGER NOT NULL, TextBytes INTEGER NOT NULL, Parts INTEGER NOT NULL,
+          Cut INTEGER NOT NULL, UnreadablePages INTEGER NOT NULL, AddedAt INTEGER NOT NULL
+        );
+        CREATE TABLE MaterialParts (
+          MaterialId TEXT NOT NULL, Ord INTEGER NOT NULL, Label TEXT NOT NULL, Level INTEGER NOT NULL,
+          PageFrom INTEGER, PageTo INTEGER, Text TEXT NOT NULL, PRIMARY KEY (MaterialId, Ord)
+        );
+        PRAGMA user_version = 1;
+        COMMIT;
+      `);
+    } else if (version !== 1) {
+      throw new Error(`material-files.db3 has schema version ${version}, not 1`);
+    }
+    const textBytes = COACH_FILE_MATERIAL.parts.reduce(
+      (sum, part) => sum + Buffer.byteLength(part.text, "utf8"),
+      0,
+    );
+    database.exec("BEGIN IMMEDIATE");
+    database
+      .prepare(
+        "INSERT INTO MaterialFiles (MaterialId, Name, Kind, SourceBytes, TextBytes, Parts, Cut, UnreadablePages, AddedAt) VALUES (?, ?, 'pdf', ?, ?, ?, 0, 1, ?)",
+      )
+      .run(
+        materialId,
+        COACH_FILE_MATERIAL.fileName,
+        4096,
+        textBytes,
+        COACH_FILE_MATERIAL.parts.length,
+        Date.now(),
+      );
+    const insertPart = database.prepare(
+      "INSERT INTO MaterialParts (MaterialId, Ord, Label, Level, PageFrom, PageTo, Text) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    COACH_FILE_MATERIAL.parts.forEach((part, index) => {
+      insertPart.run(
+        materialId,
+        index + 1,
+        part.label,
+        part.level,
+        part.pageFrom,
+        part.pageTo,
+        part.text,
+      );
+    });
+    database.exec("COMMIT");
+  } finally {
+    database.close();
+  }
+}
+
+/**
+ * CN23: the Materials view shows the stored file's name and parts and its unreadable-pages note;
+ * "Remove file" with its confirmation removes the line, and the list command answers no file.
+ */
+async function verifyMaterialFileLineAndRemove(session, invoke, materialId, writeScreenshot) {
+  await openCoachTrainingSection(session);
+  const materialsTab = await reachableStableCoordinates(
+    session,
+    "Training Materials tab",
+    "document.querySelector('[data-testid=\"training-tab-materials\"]')",
+  );
+  await clickAt(session, materialsTab.x, materialsTab.y);
+  const summary = await waitFor("stored file line on the material card", () =>
+    session.execute(`
+      const line = document.querySelector('[data-testid="training-material-file-summary"]');
+      return line ? {
+        summary: line.innerText,
+        unreadable: document.querySelector('[data-testid="training-material-file-unreadable"]')?.innerText ?? "",
+        unavailable: !!document.querySelector('[data-testid="training-materials-files-unavailable"]'),
+      } : false;
+    `),
+  );
+  if (
+    !summary.summary.includes(COACH_FILE_MATERIAL.fileName) ||
+    !summary.summary.includes("2 parts")
+  ) {
+    throw new Error(`file line reads ${JSON.stringify(summary)}`);
+  }
+  if (!summary.unreadable.includes("1 page had no readable text")) {
+    throw new Error(`unreadable-pages note reads ${JSON.stringify(summary.unreadable)}`);
+  }
+  if (summary.unavailable) throw new Error("the Materials view says attached files cannot be read");
+  await writeScreenshot("materials-file", "training materials with a stored file");
+  const remove = await reachableStableCoordinates(
+    session,
+    "Remove file button",
+    "document.querySelector('[data-testid=\"training-material-file-remove\"]')",
+  );
+  await clickAt(session, remove.x, remove.y);
+  const confirm = await reachableStableCoordinates(
+    session,
+    "Remove file confirmation button",
+    "document.querySelector('[data-testid=\"training-material-file-confirm-remove\"]')",
+  );
+  await clickAt(session, confirm.x, confirm.y);
+  await waitFor("file line gone after Remove file", () =>
+    session.execute(`
+      return !document.querySelector('[data-testid="training-material-file"]') &&
+        !document.querySelector('[data-testid="training-material-file-remove-dialog"]');
+    `),
+  );
+  const listed = await invoke("notebook_list_materials", {
+    query: { includeFinished: true, limit: 100, offset: 0 },
+  });
+  if (!listed.materials?.some((material) => material.id === materialId)) {
+    throw new Error("the material itself is gone after Remove file");
+  }
+  if ((listed.files ?? []).length !== 0 || listed.filesUnavailable) {
+    throw new Error(
+      `after Remove file the list answers ${JSON.stringify({ files: listed.files, filesUnavailable: listed.filesUnavailable })}`,
+    );
+  }
+}
+
 async function openCoachTrainingSection(session) {
   await openCoachSection(session, {
     label: "Training",
@@ -10034,8 +10186,9 @@ async function verifyTrainingThisWeekView(session) {
   evaluateCoachTrainingThisWeekView(weekObservation);
 }
 
-async function verifyCoachNotebook() {
+async function verifyCoachNotebook({ profileDirectory } = {}) {
   let session = null;
+  const invoke = (command, args) => invokeIpc(session, "__verifyCoachNotebookIPC", command, args);
   const writeCoachFlowScreenshot = async (name, label = "coach training") => {
     if (!screenshotPath) return;
     const path = `${screenshotPath}.${name}.png`;
@@ -10560,6 +10713,28 @@ async function verifyCoachNotebook() {
       },
     );
 
+    // `assertion` answers whether its check passed; the material's id is kept here.
+    let fileMaterial = null;
+    await assertion(
+      "CN22 a training material is created for the attached-file check (step 6)",
+      async () => {
+        if (!profileDirectory) throw new Error("the coach-notebook flow got no profile directory");
+        const material = await invoke("notebook_create_material", {
+          input: {
+            title: COACH_FILE_MATERIAL.title,
+            kind: "Book",
+            areaId: null,
+            location: null,
+            note: "",
+          },
+        });
+        if (typeof material?.id !== "string") {
+          throw new Error(`notebook_create_material answered ${JSON.stringify(material)}`);
+        }
+        fileMaterial = material.id;
+      },
+    );
+
     const restarted = await assertion(
       "CN4 application closes cleanly through its close control and restarts on the same profile",
       async () => {
@@ -10575,6 +10750,11 @@ async function verifyCoachNotebook() {
         const released = await firstSession.quit();
         if (!released.released) {
           throw new Error(`could not release coach-notebook session 1: ${released.error}`);
+        }
+        // CN22: a file stored for the material while the application is closed (the native
+        // picker cannot be driven; the readers are proven by the native tests).
+        if (fileMaterial && profileDirectory) {
+          seedMaterialFileStore(profileDirectory, fileMaterial);
         }
         session = await Session.open(APP_BINARY);
         await waitFor("coach-notebook restarted renderer startup", () =>
@@ -10699,6 +10879,20 @@ async function verifyCoachNotebook() {
           `),
         );
         evaluateCoachTrainingPlanView(await readTrainingPlanViewObservation(session));
+      },
+    );
+
+    await assertion(
+      "CN23 after restart, Training Materials shows the file stored while the application was closed, and Remove file removes it",
+      async () => {
+        if (!restarted) throw new Error("CN4 restart did not succeed");
+        if (!fileMaterial) throw new Error("CN22 material was not created");
+        await verifyMaterialFileLineAndRemove(
+          session,
+          invoke,
+          fileMaterial,
+          writeCoachFlowScreenshot,
+        );
       },
     );
 
@@ -13721,7 +13915,7 @@ async function main() {
         await progressSession.quit();
       }
     } else if (coachNotebookOnly) {
-      await verifyCoachNotebook();
+      await verifyCoachNotebook({ profileDirectory });
     } else if (fallbackEngineInstallOnly || gameReportOnly || coachReviewOnly) {
       let fallbackSession = await Session.open(APP_BINARY);
       try {

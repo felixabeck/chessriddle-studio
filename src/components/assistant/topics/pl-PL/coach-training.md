@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: twój trening
 summary: Prowadź własny plan treningowy, materiały do nauki, notatki z sesji w minutach oraz cotygodniowe i comiesięczne podsumowania w Studio — lokalnie i według własnych zasad.
-source: 09e000469197f4d2
+source: 5ede6672bea14a80
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-training]] ({{label:Coach.Section.Training}}), aby trzymać w jednym miejscu plan treningowy, materiały, notatki z sesji i podsumowania. Wszystko działa tu bez połączenia AI, nic nie jest obowiązkowe i nic nie opuszcza tego komputera, chyba że planujesz z Trenerem.
@@ -20,6 +20,8 @@ Sekcja ma cztery widoki oraz przycisk {{label:Coach.Training.Action.LogSession}}
 - {{label:Coach.Training.Tab.Plan}}: pokazuje twój cel, dowolną notatkę (miejsce na własne zasady, np. dni odpoczynku — Studio nie prowadzi grafiku dni tygodnia), pierwszy dzień tygodnia, obszary z opcjonalnymi celami tygodniowymi oraz pytania do podsumowań tygodniowych i miesięcznych. Kliknij {{label:Coach.Notebook.Action.Edit}}, aby cokolwiek zmienić; zmiana nazwy obszaru zachowuje jego sesje, a usunięcie pozostawia je bez obszaru.
 - {{label:Coach.Training.Tab.Materials}}: zawiera listę książek, kursów, zbiorów zadań lub innych materiałów z opcjonalnym rodzajem, obszarem, miejscem i notatką. Adresy internetowe otwierają się w przeglądarce po kliknięciu; opisy półek czy inne miejsca pozostają zwykłym tekstem. Użyj {{label:Coach.Training.Materials.Finish}}, aby oznaczyć materiał jako ukończony, włącz {{label:Coach.Training.Materials.ShowFinished}}, by zobaczyć ukończone, i kliknij {{label:Coach.Training.Materials.Reopen}}, aby go przywrócić.
 - {{label:Coach.Training.Tab.Reviews}}: pokazuje proponowane podsumowania oraz zapisane podsumowania tygodniowe i miesięczne, od najnowszych.
+
+Materiał może mieć jeden plik. Gdy osobisty Coach jest włączony, {{label:Coach.Training.Materials.File.Attach}} przy materiale pozwala wybrać dokument Word (.docx), plik tekstowy lub Markdown (.txt, .md), PDF albo plik PGN. Studio czyta plik raz i zachowuje jego tekst w częściach na tym komputerze; sam plik zostaje tam, gdzie jest, a Studio zachowuje tylko jego nazwę, nigdy jego lokalizację. PDF musi zawierać prawdziwy tekst: zeskanowanych stron i obrazów nie da się odczytać, a diagramy są pomijane. Przy załączaniu pliku nic nie jest wysyłane. Gdy pytanie tego wymaga, osobisty Coach przegląda części pliku, przeszukuje je i czyta te, których potrzebuje; tylko te części trafiają do twojego dostawcy AI, razem z nazwą pliku. {{label:Coach.Training.Materials.File.Replace}} wczytuje inny plik w jego miejsce, a {{label:Coach.Training.Materials.File.Remove}} usuwa zachowany tekst. Zachowany tekst nie jest częścią eksportu ani kopii zapasowych notatnika; eksport podaje nazwę pliku.
 
 Kliknij {{label:Coach.Training.Action.LogSession}} z dowolnego miejsca w {{label:Coach.Section.Training}}, aby ręcznie zapisać sesję w minutach — niezależnie od tego, czy odbyła się w Studio, z książką czy przy szachownicy. Wybierz datę (domyślnie dzisiaj), minuty, opcjonalny obszar, opcjonalny nieukończony materiał oraz notatkę; później możesz je edytować i usuwać.
 

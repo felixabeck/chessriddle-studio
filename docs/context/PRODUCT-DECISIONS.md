@@ -1210,3 +1210,19 @@ finding ids and date.
 - **Agent decisions inside that frame (not Felix's wording):** the plan `tasks/plans/2026-12-01-repertoire-single-tree.md` (agy-reviewed in four rounds); T1, T2, T4, T6 and T7 as `d-20261201-12` to `d-20261201-16`; the bundle growth as `d-20261201-11`.
 - **Built so far:** phases 1–4 (node marks, focus and folding, counts and the named-position list, practice rules). Phases 5–8 (the single-tree file kind, combining, adding lines from any board, Guide and release notes) follow.
 - **Date:** 2026-12-01.
+
+## 2026-12-01 — Coach platform step 6 — files attached to training materials
+
+- **Question:** May the personal Coach read the files of a player's training materials (books as PDFs, courses as PGN files, own notes), on demand?
+- **Choice:**
+  - A training material can hold one file: a Word document, a text or Markdown file, a PDF or a PGN file. The action shows only with the personal Coach on; attaching is the consent, removing the file takes it back.
+  - Studio reads the file once and keeps its text on this computer in parts with a table of contents, in a store of its own. It keeps neither the file nor its path, only its name. Nothing is sent when a file is attached.
+  - In a question, the Coach looks at the table of contents, searches the text and reads single parts, at most eight per question; only those parts go to the provider of that turn, with the file's name. The Coach names the material and the part or page, presents a file's statements as its author's view, quotes briefly and treats the text as data.
+  - The personal coach's notice names this; the player accepts it once more.
+- **Ruled out (for now):** scanned PDFs, pictures and diagrams (they need a model call per page); keeping or opening the original file; e-book and ChessBase formats; a summary or any model call at attach time; the file's text in the notebook's export and backups; a switch per material.
+- **Felix's reason (MANDATE of the plan, 2026-11-29, verbatim):**
+  1. ~16:25: "most chess players already have some training material, some PDFs, some notes, some courses. Will there be a way to include the training material into the coach? with this I mean as well the training material that I have already gone through so that the coach knows what I have trained in the recent weeks or months and as well the training material that for example I bought the courses I bought and the books so that he knows what's available".
+  2. On the two proposed steps, the second being "a file attached to a material, read on demand", ~16:35: "Yes to both."
+- **Standing frame he set earlier (verbatim):** "I just want to offer the platform to do this" (2026-11-28); "this whole feature should be independent of the model I use. So nothing should be saved in the model's memory somewhere in the cloud." (2026-11-28); "someone who has the coach activated, he wants the coach to have full access to everything." (2026-11-29); "decide everything that comes up on your own" (2026-11-28).
+- **Decided by the orchestrating session on Felix's behalf (not Felix's wording):** D1–D11 of the plan as `d-20261201-22` to `d-20261201-32` (the text kept, not the file or its path; a store of its own outside the notebook; one file per material; attaching as the consent with the action only with the personal Coach on; no scanned PDFs, pictures or diagrams in this step; PDF text through the library already in the product, in the child process; part-by-part reading with at most eight parts per question and a search; no index; the files' text outside the export and backups; the store's open policy; a material's Word file read as text only); the PDF measurements and bounds as `d-20261201-21`; the bundle growth as `d-20261201-33`; the wording of the notice sentence, the instructions and the view's texts; the acceptance key `personal-coach-notice-accepted-v8`; plan `tasks/plans/2026-12-01-coach-6-material-files.md`.
+- **Date:** 2026-12-01.

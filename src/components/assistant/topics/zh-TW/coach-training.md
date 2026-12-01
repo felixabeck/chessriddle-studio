@@ -2,7 +2,7 @@
 id: coach-training
 title: 教練：你的訓練
 summary: 在 Studio 中依自己的規則管理本機訓練計畫、學習教材、以分鐘記錄的訓練筆記以及每週或每月回顧，所有內容皆留在本機電腦。
-source: 09e000469197f4d2
+source: 5ede6672bea14a80
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-training]] ({{label:Coach.Section.Training}})，即可在同一個地方管理你的訓練計畫、教材、訓練筆記與回顧。這裡的所有功能都無需 AI 連線，沒有任何強制項目，除非你與教練一起制定計畫，否則不會有任何資料離開這台電腦。
@@ -20,6 +20,8 @@ source: 09e000469197f4d2
 - {{label:Coach.Training.Tab.Plan}}：顯示你的目標、自由備註（用來寫休息日等個人規則——Studio 沒有依星期幾排定的行事曆）、每週起始日、附帶選填每週目標的訓練領域，以及每週與每月回顧問題。點擊 {{label:Coach.Notebook.Action.Edit}} 可修改任何內容；重新命名領域會保留已記錄的訓練，移除領域則會保留這些訓練紀錄並清除其領域歸屬。
 - {{label:Coach.Training.Tab.Materials}}：列出書籍、課程、題庫或其他教材，可選填類型、領域、位置與備註。網址點擊後會在瀏覽器中開啟；書架位置等其他地點則以純文字顯示。使用 {{label:Coach.Training.Materials.Finish}} 將教材標記為已完成，開啟 {{label:Coach.Training.Materials.ShowFinished}} 查看已完成項目，點擊 {{label:Coach.Training.Materials.Reopen}} 可重新開啟。
 - {{label:Coach.Training.Tab.Reviews}}：顯示目前提供的回顧以及由新到舊排列的已儲存每週與每月回顧。
+
+每份資料可以附加一個檔案。開啟個人 Coach 後，在資料上點選 {{label:Coach.Training.Materials.File.Attach}} 即可選擇 Word 文件（.docx）、文字或 Markdown 檔案（.txt、.md）、PDF 或 PGN 檔案。Studio 只讀取一次檔案，並把其中的文字分成若干部分保存在這台電腦上；檔案本身留在原處，Studio 只保存檔名，從不保存它的位置。PDF 需要包含真正的文字：掃描頁面和圖片無法讀取，棋圖會被略過。附加檔案時不會傳送任何內容。當某個問題需要時，個人 Coach 會查看檔案的各部分、在其中搜尋並讀取所需部分；只有這些部分會連同檔名一起傳送給你的 AI 供應商。{{label:Coach.Training.Materials.File.Replace}} 會讀取另一個檔案來取代它，{{label:Coach.Training.Materials.File.Remove}} 會刪除保存的文字。保存的文字不包含在匯出和筆記本備份中；匯出中會寫明檔名。
 
 在 {{label:Coach.Section.Training}} 的任何地方點擊 {{label:Coach.Training.Action.LogSession}}，即可手動以分鐘記錄一次訓練——無論是在 Studio 內、讀書還是在實體棋盤上完成。選擇日期（預設為今天）、分鐘數、選填領域、選填未完成教材與筆記，之後也能隨時編輯或刪除。
 

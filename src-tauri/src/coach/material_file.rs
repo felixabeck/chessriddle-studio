@@ -1805,7 +1805,7 @@ mod tests {
     /// The search measurement of F8 (run on demand: `cargo test --release -- --ignored
     /// measure_a_search_over_a_full_store --nocapture`): a store filled to the 512 MiB bound with
     /// book-like text, searched for a text it does not hold (a full scan) and for one it holds in
-    /// one part. The numbers are recorded with D8 (no index) in `tasks/decisions.md`.
+    /// one part. The numbers are recorded with D8 (no index) as `d-20261201-29`.
     #[tokio::test]
     #[ignore = "measurement: fills 512 MiB"]
     async fn measure_a_search_over_a_full_store() {

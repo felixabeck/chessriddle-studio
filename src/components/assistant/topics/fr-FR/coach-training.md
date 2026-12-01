@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach : votre entraînement
 summary: Tenez votre propre plan d'entraînement, vos supports, vos notes de séance en minutes et vos bilans hebdomadaires ou mensuels dans Studio, en local et selon vos règles.
-source: 09e000469197f4d2
+source: 5ede6672bea14a80
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-training]] ({{label:Coach.Section.Training}}) pour rassembler au même endroit votre plan d'entraînement, vos supports, vos notes de séance et vos bilans. Tout fonctionne ici sans connexion IA, rien n'est obligatoire et rien ne quitte cet ordinateur, sauf si vous planifiez avec le Coach.
@@ -20,6 +20,8 @@ La section comporte quatre vues, plus {{label:Coach.Training.Action.LogSession}}
 - {{label:Coach.Training.Tab.Plan}} : affiche votre objectif, une note libre (où écrire vos règles personnelles comme les jours de repos — Studio n'a pas de planning par jour), le premier jour de la semaine, vos domaines avec objectifs hebdomadaires facultatifs et vos questions hebdomadaires et mensuelles. Cliquez sur {{label:Coach.Notebook.Action.Edit}} pour tout modifier ; renommer un domaine conserve ses séances, et le supprimer laisse ces séances sans domaine.
 - {{label:Coach.Training.Tab.Materials}} : liste livres, cours, recueils de problèmes ou autres supports avec type, domaine, emplacement et note facultatifs. Les adresses web s'ouvrent dans votre navigateur au clic ; les emplacements physiques ou autres restent en texte brut. Utilisez {{label:Coach.Training.Materials.Finish}} pour marquer un support terminé, activez {{label:Coach.Training.Materials.ShowFinished}} pour voir les supports terminés et cliquez sur {{label:Coach.Training.Materials.Reopen}} pour en rouvrir un.
 - {{label:Coach.Training.Tab.Reviews}} : affiche tout bilan proposé ainsi que vos bilans hebdomadaires et mensuels enregistrés, du plus récent au plus ancien.
+
+Un support peut contenir un fichier. Lorsque le Coach personnel est activé, {{label:Coach.Training.Materials.File.Attach}} sur un support vous permet de choisir un document Word (.docx), un fichier texte ou Markdown (.txt, .md), un PDF ou un fichier PGN. Studio lit le fichier une fois et en garde le texte en parties sur cet ordinateur ; le fichier lui-même reste où il est, et Studio ne garde que son nom, jamais son emplacement. Un PDF doit contenir du vrai texte : les pages numérisées et les images ne peuvent pas être lues, et les diagrammes sont ignorés. Rien n’est envoyé quand vous joignez un fichier. Quand une question en a besoin, le Coach personnel consulte les parties du fichier, les parcourt et lit celles qu’il lui faut ; seules ces parties vont à votre fournisseur d’IA, avec le nom du fichier. {{label:Coach.Training.Materials.File.Replace}} lit un autre fichier à sa place, et {{label:Coach.Training.Materials.File.Remove}} supprime le texte gardé. Le texte gardé ne fait pas partie de l’export ni des sauvegardes du carnet ; l’export nomme le fichier.
 
 Cliquez sur {{label:Coach.Training.Action.LogSession}} depuis n'importe quel onglet de {{label:Coach.Section.Training}} pour consigner à la main une séance en minutes, qu'elle ait eu lieu dans Studio, avec un livre ou sur échiquier. Choisissez une date (aujourd'hui par défaut), les minutes, un domaine facultatif, un support non terminé facultatif et une note, puis modifiez ou supprimez vos notes à tout moment.
 

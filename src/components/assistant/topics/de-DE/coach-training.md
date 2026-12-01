@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: dein Training
 summary: Führe deinen eigenen Trainingsplan, Lernmaterialien, Einheitsnotizen in Minuten sowie Wochen- und Monatsrückblicke in Studio – lokal und nach deinen Regeln.
-source: 09e000469197f4d2
+source: 5ede6672bea14a80
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-training]] ({{label:Coach.Section.Training}}), um Trainingsplan, Materialien, Einheitsnotizen und Rückblicke an einem Ort zu führen. Alles hier funktioniert ohne KI-Verbindung, nichts ist Pflicht und nichts verlässt diesen Computer, außer du planst mit dem Coach.
@@ -20,6 +20,8 @@ Der Bereich bietet vier Ansichten sowie {{label:Coach.Training.Action.LogSession
 - {{label:Coach.Training.Tab.Plan}}: Zeigt dein Ziel, eine freie Notiz (für deine eigenen Regeln wie Ruhetage – Studio führt keinen Wochenplan nach Wochentagen), den Wochenbeginn, deine Trainingsbereiche mit optionalen Wochenzielen sowie deine Wochen- und Monatsfragen. Mit {{label:Coach.Notebook.Action.Edit}} änderst du alles; das Umbenennen eines Bereichs behält seine Einheiten, das Entfernen löst nur die Zuordnung.
 - {{label:Coach.Training.Tab.Materials}}: Listet Bücher, Kurse, Aufgabensammlungen oder andere Hilfsmittel mit optionaler Art, Bereich, Ort und Notiz. Webadressen öffnen sich per Klick im Browser, Regalhinweise oder andere Orte bleiben einfacher Text. Mit {{label:Coach.Training.Materials.Finish}} markierst du ein Material als abgeschlossen, mit {{label:Coach.Training.Materials.ShowFinished}} blendest du abgeschlossene ein und mit {{label:Coach.Training.Materials.Reopen}} öffnest du sie wieder.
 - {{label:Coach.Training.Tab.Reviews}}: Zeigt angebotene Rückblicke und deine gespeicherten Wochen- und Monatsrückblicke, neueste zuerst.
+
+Ein Material kann eine Datei haben. Bei eingeschaltetem persönlichem Coach wählst du mit {{label:Coach.Training.Materials.File.Attach}} an einem Material ein Word-Dokument (.docx), eine Text- oder Markdown-Datei (.txt, .md), ein PDF oder eine PGN-Datei. Studio liest die Datei einmal und behält ihren Text in Teilen auf diesem Computer; die Datei selbst bleibt, wo sie ist, und Studio behält nur ihren Namen, nie ihren Speicherort. Ein PDF braucht echten Text: Gescannte Seiten und Bilder kann Studio nicht lesen, und Diagramme lässt es aus. Beim Anhängen sendet Studio nichts. Wenn eine Frage die Datei braucht, sieht der persönliche Coach ihre Teile an, durchsucht sie und liest die nötigen; nur diese Teile gehen mit dem Dateinamen an deinen KI-Anbieter. {{label:Coach.Training.Materials.File.Replace}} liest eine andere Datei an ihrer Stelle ein, und {{label:Coach.Training.Materials.File.Remove}} löscht den behaltenen Text. Der behaltene Text gehört nicht zum Export und nicht zu den Sicherungen des Notizbuchs; der Export nennt die Datei.
 
 Klicke von überall in {{label:Coach.Section.Training}} auf {{label:Coach.Training.Action.LogSession}}, um eine Einheit von Hand in Minuten festzuhalten – ob in Studio, mit einem Buch oder am Brett. Wähle Datum (standardmäßig heute), Minuten, optional einen Bereich, optional ein laufendes Material sowie eine Notiz; Einträge lassen sich später bearbeiten oder löschen.
 

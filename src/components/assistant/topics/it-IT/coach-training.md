@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: il tuo allenamento
 summary: Tieni il tuo piano di allenamento, i materiali di studio, le note di sessione in minuti e i resoconti settimanali o mensili in Studio, tutto in locale e secondo le tue regole.
-source: 09e000469197f4d2
+source: 5ede6672bea14a80
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-training]] ({{label:Coach.Section.Training}}) per tenere in un solo posto piano di allenamento, materiali, note di sessione e resoconti. Tutto funziona senza connessione AI, nulla è obbligatorio e nulla lascia questo computer, a meno che tu non pianifichi con il Coach.
@@ -20,6 +20,8 @@ La sezione offre quattro viste, più {{label:Coach.Training.Action.LogSession}} 
 - {{label:Coach.Training.Tab.Plan}}: mostra il tuo obiettivo, una nota libera (dove scrivere le tue regole, come i giorni di riposo: Studio non usa un calendario per giorni della settimana), il primo giorno della settimana, le aree di allenamento con obiettivi settimanali facoltativi e le domande di resoconto settimanali e mensili. Fai clic su {{label:Coach.Notebook.Action.Edit}} per modificare qualsiasi elemento; rinominare un'area mantiene le sue sessioni, mentre rimuoverla lascia quelle sessioni senza area.
 - {{label:Coach.Training.Tab.Materials}}: elenca libri, corsi, raccolte di esercizi o altre risorse con tipo, area, posizione e nota facoltativi. Gli indirizzi web si aprono nel browser al clic; indicazioni di scaffale o altre posizioni restano testo semplice. Usa {{label:Coach.Training.Materials.Finish}} per segnare una risorsa come completata, attiva {{label:Coach.Training.Materials.ShowFinished}} per vedere quelle completate e fai clic su {{label:Coach.Training.Materials.Reopen}} per riaprirne una.
 - {{label:Coach.Training.Tab.Reviews}}: mostra eventuali resoconti proposti e i tuoi resoconti settimanali e mensili salvati, dal più recente al più vecchio.
+
+Un materiale può avere un file. Con il Coach personale attivo, {{label:Coach.Training.Materials.File.Attach}} su un materiale ti permette di scegliere un documento Word (.docx), un file di testo o Markdown (.txt, .md), un PDF o un file PGN. Studio legge il file una volta e ne conserva il testo in parti su questo computer; il file resta dov’è, e Studio conserva solo il suo nome, mai la sua posizione. Un PDF deve contenere testo vero: le pagine scansionate e le immagini non si possono leggere, e i diagrammi vengono tralasciati. Quando alleghi un file non viene inviato nulla. Quando una domanda ne ha bisogno, il Coach personale guarda le parti del file, le cerca e legge quelle che servono; solo quelle parti vanno al tuo fornitore di IA, con il nome del file. {{label:Coach.Training.Materials.File.Replace}} legge un altro file al suo posto, e {{label:Coach.Training.Materials.File.Remove}} elimina il testo conservato. Il testo conservato non fa parte dell’esportazione né dei backup del quaderno; l’esportazione nomina il file.
 
 Fai clic su {{label:Coach.Training.Action.LogSession}} da qualsiasi punto di {{label:Coach.Section.Training}} per annotare a mano una sessione in minuti, che si sia svolta in Studio, su un libro o sulla scacchiera. Scegli una data (oggi per impostazione predefinita), i minuti, un'area facoltativa, un materiale non completato facoltativo e una nota; in seguito puoi modificare o eliminare le note.
 
