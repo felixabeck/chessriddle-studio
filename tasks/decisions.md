@@ -18036,3 +18036,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The format and every reader stay unchanged, and the flush leaves the main thread; Info-tab edits fell from 173–196 ms to 84–120 ms longest gap. Reversal path: `flushInBackground` without `ensureStarted` falls back to the old main-thread path.
 * **Decided by:** Claude Code (Opus 5.5), build session for f-20261201-06, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"cf0f55dfe190250c15a64954e74a3417431d5b1b66d5e317d2c5133c4ba07076","input_sha256":"ee291e8843b7f23c1b2c59e6a37c612256a7504448aa320db67c30f771b5ecc6","kind":"mutation-receipt","operation":"d96739f99b1a587651e1a6b80f3da7d0829f2d98435411ae676e9944c7697fa5","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-35"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-36 — Which per-edit bounds does `verify:app --repertoire-scale` enforce?
+
+* **Question:** f-20261201-06's order asks the scale check to fail when one edit takes longer than a bound derived from the measured result, with enough margin that a loaded machine does not make it flaky.
+* **Governs:** scripts/verify-app.mjs, scripts/app-driver-tests.mjs, f-20261201-06
+* **Chosen:** `REPERTOIRE_SCALE_EDIT_BOUNDS = { maxGapMs: 300, notationMs: 300, countMs: 1_000 }` per edit, for 5 Build-view and 5 Info-tab edits. Measured on the candidate (release build): longest gap and notation frame 80–122 ms quiet, 174 ms under load 5–6; move count 122–323 ms quiet, 385 ms under load. Base `f99a7a9e7` measured 377–652 ms per Build-view edit, so every base Build edit fails the 300 ms bound; a test in `app-driver-tests.mjs` keeps the bounds below the base's fastest measured edit (377 ms).
+* **Rejected:** 100 ms or 150 ms (the target; quiet-machine runs already reach 122 ms, so a loaded machine would flake); a median-only bound (one slow edit would pass).
+* **Reason:** About 2.5x the quiet worst case and 1.7x the loaded worst case for the gap, still below the base's best edit. Reversal path: tighten the constants after a future speed-up.
+* **Decided by:** Claude Code (Opus 5.5), build session for f-20261201-06, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c94559e544dde8c4f199570b4ad212c5eed15f9e23d7c02cbfd65e0ddc45f6b5","input_sha256":"4fccfabada54a3c53845d2e5d0885a380c5534780b98c727217b30b35ae02830","kind":"mutation-receipt","operation":"2379775d8827002157ed15f4a24294730275c787f8e4730b816d6d03a24159e6","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-36"],"target":"decisions-ledger","v":1} -->
