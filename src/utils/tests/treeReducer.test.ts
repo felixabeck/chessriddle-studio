@@ -1005,8 +1005,7 @@ describe("double replies", () => {
         root.children.push(...openingLine(["d4", "d5"]).children);
         const matching = (...paths: number[][]) => {
             const keys = new Set(paths.map((path) => path.join(",")));
-            return (_parent: TreeNode, _index: number, path: number[]) =>
-                keys.has(path.join(","));
+            return (_parent: TreeNode, _index: number, path: number[]) => keys.has(path.join(","));
         };
         // From a matching continuation move, the next match below it is found, not the move again.
         expect(nextInNotationOrder(root, [0], matching([0], [0, 0]))).toEqual([0, 0]);
