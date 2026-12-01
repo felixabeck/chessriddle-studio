@@ -17896,3 +17896,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** 30 s is the bound the same child already has for the scoresheet (`HELPER_DEADLINE`), about 28 times the slowest measurement, a quarter of the plan's ceiling. Reversal path: change `PDF_TEXT_DEADLINE` or `MAX_PDF_FILE_BYTES` after a new measurement, in particular on Windows and macOS (where `rust-windows-test`, `rust-macos-test` and `rust-platform` are the only runtime proof of the child's limits).
 * **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-12-01-coach-6-material-files, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"f921a964c07f5881a2affeec5a3122d6a96d7a16cc4891362277c36b3d85f62f","input_sha256":"97b38c4638cbf0208f28e301ee16889d9e26ca326c5d8e9ced7b416759b175a4","kind":"mutation-receipt","operation":"8cb1642b4dae27024e0a6ea1bb096fac05588031aa4538a098bfc3d904bc2dbb","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-21"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-22 — What does Studio keep of a file attached to a training material (Coach step 6)?
+
+* **Question:** D1 of the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md` (Coach platform step 6, files attached to training materials). What does Studio keep of a file attached to a training material (Coach step 6)?
+* **Governs:** src-tauri/src/coach/material_file.rs
+* **Chosen:** Studio keeps the file's text, read once into parts, and the file's display name; it keeps neither the file nor its path.
+* **Rejected:** Keeping the path: it needs a new persistent read purpose in the path authority and breaks when the file moves. Keeping a copy of the file: it doubles large books and still needs parsing at every read.
+* **Reason:** The text is what the Coach needs, and no path is stored or sent. Reversal path: add a persistent read purpose in the path authority and read from the file at each question.
+* **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"156ee2366f981f7298d59f19d009194485f3613d249ba9483d95116cd550570d","input_sha256":"1b3e9ae4ee0ebafc208fe62b537884cd4f91fdc173ffbefa71378ca0be7c6e90","kind":"mutation-receipt","operation":"9a9047e492391e8b6b21a96e83904e18d00bd97666fd546cbee4f62e7ab2ba51","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-22"],"target":"decisions-ledger","v":1} -->
