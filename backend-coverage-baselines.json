@@ -27,6 +27,7 @@
           "src-tauri/src/main.rs",
           "src-tauri/src/pgn_drop.rs",
           "src-tauri/src/system_appearance.rs",
+          "src-tauri/src/version_history/**",
           "src-tauri/src/workspace_commands.rs",
           "src-tauri/src/workspace_session.rs"
         ]

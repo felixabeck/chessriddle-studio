@@ -2848,6 +2848,29 @@ const BACKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 const BACKUP_PAGE_STEP: i32 = 128;
 const BACKUP_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
 
+/// Opens a descriptor-bound `rusqlite` connection to `target`. The connection carries the
+/// binding's connection lifetime, so sidecar descriptors are tracked and released when it
+/// drops. `subject` names the database in the log line and the error ("database backup
+/// source" → "database backup source could not be opened").
+pub(crate) fn open_bound_rusqlite(
+    target: &DatabaseFileTarget,
+    mode: SqliteMode,
+    subject: &str,
+) -> Result<BoundConnection<rusqlite::Connection>, Error> {
+    let binding = BoundDatabase::acquire(target)?;
+    let lifetime = binding.connection_lifetime()?;
+    let flags = match mode {
+        SqliteMode::ReadWrite => rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        SqliteMode::ReadOnly => rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    } | rusqlite::OpenFlags::SQLITE_OPEN_URI;
+    let connection =
+        rusqlite::Connection::open_with_flags(binding.uri(mode)?, flags).map_err(|error| {
+            log::warn!("{subject} open failed: {error}");
+            Error::Conflict(format!("{subject} could not be opened"))
+        })?;
+    Ok(lifetime.wrap(connection))
+}
+
 /// Copies an already-open SQLite connection into `destination` via SQLite's online backup API
 /// with cancellation and durability sync.
 pub(crate) fn backup_connection_to_target(
@@ -2855,18 +2878,11 @@ pub(crate) fn backup_connection_to_target(
     destination: &DatabaseFileTarget,
     cancellation: &tokio_util::sync::CancellationToken,
 ) -> Result<(), Error> {
-    let destination_binding = BoundDatabase::acquire(destination)?;
-    let destination_lifetime = destination_binding.connection_lifetime()?;
-    let destination_db = destination_lifetime.wrap(
-        rusqlite::Connection::open_with_flags(
-            destination_binding.uri(SqliteMode::ReadWrite)?,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|error| {
-            log::warn!("database backup destination open failed: {error}");
-            Error::Conflict("database backup destination could not be opened".into())
-        })?,
-    );
+    let destination_db = open_bound_rusqlite(
+        destination,
+        SqliteMode::ReadWrite,
+        "database backup destination",
+    )?;
     destination_db
         .execute_batch("PRAGMA synchronous=FULL")
         .map_err(|_| {
@@ -2918,7 +2934,6 @@ pub(crate) fn backup_connection_to_target(
         .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
         .map_err(|_| Error::Conflict("database backup could not be flushed".into()))?;
     drop(destination_db);
-    drop(destination_binding);
     destination.parent().sync_all()?;
     Ok(())
 }
@@ -2930,22 +2945,8 @@ pub(crate) fn backup_bound_database(
     destination: &DatabaseFileTarget,
     cancellation: &tokio_util::sync::CancellationToken,
 ) -> Result<(), Error> {
-    let source_binding = BoundDatabase::acquire(source)?;
-    let source_lifetime = source_binding.connection_lifetime()?;
-    let source_db = source_lifetime.wrap(
-        rusqlite::Connection::open_with_flags(
-            source_binding.uri(SqliteMode::ReadOnly)?,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|error| {
-            log::warn!("database backup source open failed: {error}");
-            Error::Conflict("database backup source could not be opened".into())
-        })?,
-    );
-    let result = backup_connection_to_target(&source_db, destination, cancellation);
-    drop(source_db);
-    drop(source_binding);
-    result
+    let source_db = open_bound_rusqlite(source, SqliteMode::ReadOnly, "database backup source")?;
+    backup_connection_to_target(&source_db, destination, cancellation)
 }
 
 #[cfg(test)]

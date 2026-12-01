@@ -37,6 +37,7 @@ mod puzzle;
 mod sound;
 mod system_appearance;
 mod unsaved_games;
+mod version_history;
 mod workspace_commands;
 mod workspace_session;
 
@@ -1773,6 +1774,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             library_sync::commands::library_sync_turn_off,
             library_sync::commands::library_sync_set_file_selected,
             library_sync::commands::library_sync_now,
+            version_history::commands::list_versions,
+            version_history::commands::set_database_version_history,
+            version_history::commands::restore_file_version,
+            version_history::commands::restore_database_version,
+            version_history::commands::restore_version_as_copy,
+            version_history::commands::delete_removed_versions,
+            version_history::commands::version_history_overview,
+            version_history::commands::delete_all_versions,
             coach::coach_available,
             coach::coach_connection_handles,
             coach::coach_connections,
@@ -2240,6 +2249,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     crate::infra::path_authority::AppOwnedDefaultRoot::Practice,
                 )?,
             )?;
+            // Version history is optional: without its directory Studio runs without versions.
+            let version_directory = crate::infra::path_authority::ensure_app_owned_default_dir(
+                &app_data,
+                crate::infra::path_authority::AppOwnedDefaultRoot::VersionHistory,
+            );
+            if let Err(error) = &version_directory {
+                log::warn!("version history is unavailable: {error}");
+            }
+            if let Ok(directory) = version_directory {
+                let store = Arc::new(crate::version_history::store::VersionStore::open(directory));
+                app.state::<AppState>()
+                    .pgn_repository
+                    .initialize_version_history(Arc::clone(&store))?;
+                app.state::<AppState>()
+                    .database_repository
+                    .initialize_version_history(store);
+            }
             #[cfg(target_os = "macos")]
             let mut authority = {
                 let launch_root =
@@ -7221,6 +7247,20 @@ mod blocking_offload_scans {
             (
                 "set_game_orientation",
                 "writes non-migrating PGN FileWorkspaceHandle",
+            ),
+            // version_history/commands.rs
+            ("restore_file_version", "writes non-migrating PGN FileWorkspaceHandle"),
+            (
+                "version_history_overview",
+                "reads only the app-owned version-history store and the authority registry",
+            ),
+            (
+                "delete_all_versions",
+                "deletes only inside the app-owned version-history store",
+            ),
+            (
+                "delete_removed_versions",
+                "deletes only inside the app-owned version-history store by bucket id",
             ),
             // practice.rs (non-migrating app-data `practice/` store)
             (

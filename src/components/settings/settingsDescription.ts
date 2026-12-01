@@ -638,6 +638,14 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             keywords: ["puzzles", "directory", "folder", "path"],
             shown: true,
         },
+        {
+            id: "version-history",
+            category: "directories",
+            title: t("Settings.VersionHistory"),
+            description: t("Settings.VersionHistory.Desc"),
+            keywords: ["version", "history", "backup", "restore", "undo", "recover"],
+            shown: true,
+        },
         // Coach
         {
             id: "coach-model",

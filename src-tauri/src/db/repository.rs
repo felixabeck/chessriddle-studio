@@ -1005,6 +1005,8 @@ pub struct DatabaseRepository {
     retire_wait: Duration,
     pool_connection_timeout: Duration,
     operations: crate::infra::operations::OperationRegistry,
+    /// Set once at startup; absent in tests and when the app-data store could not be opened.
+    version_store: std::sync::OnceLock<Arc<crate::version_history::store::VersionStore>>,
     #[cfg(test)]
     upgrade_test_hook: ParkingMutex<Option<UpgradeTestHook>>,
     #[cfg(test)]
@@ -1026,6 +1028,7 @@ impl Default for DatabaseRepository {
             retire_wait: RETIRE_WAIT_TIMEOUT,
             pool_connection_timeout: POOL_CONNECTION_TIMEOUT,
             operations: Default::default(),
+            version_store: std::sync::OnceLock::new(),
             #[cfg(test)]
             upgrade_test_hook: Default::default(),
             #[cfg(test)]
@@ -1041,6 +1044,21 @@ impl Default for DatabaseRepository {
 }
 
 impl DatabaseRepository {
+    pub(crate) fn initialize_version_history(
+        &self,
+        store: Arc<crate::version_history::store::VersionStore>,
+    ) {
+        if self.version_store.set(store).is_err() {
+            log::warn!("database version history was already initialized");
+        }
+    }
+
+    pub(crate) fn version_store(
+        &self,
+    ) -> Option<&Arc<crate::version_history::store::VersionStore>> {
+        self.version_store.get()
+    }
+
     pub(crate) fn with_operations(operations: crate::infra::operations::OperationRegistry) -> Self {
         Self {
             operations,

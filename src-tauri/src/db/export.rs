@@ -147,12 +147,41 @@ pub async fn export_to_pgn(
     let cancellation = operation.token();
     let authority = state.pgn_path_authority.clone();
     let repository = Arc::clone(&state.database_repository);
-    crate::infra::operations::run_native_operation(operation, "export_to_pgn", async move {
+    // Exporting over a Library PGN file replaces it whole, so the file's current content is saved
+    // as a version first (d-20261201-07). Any other destination (a Save dialog grant) is written
+    // exactly as before; resolving it here would consume a one-shot grant.
+    let versioned =
+        authority.with_mut(|authority| authority.is_versionable_pgn(destination.path_ref()))?;
+    let overwrite = if versioned {
+        Some((
+            crate::pgn::resolve_pgn(&state, &destination, PathOperation::WritePgn)?,
+            state.pgn_repository.clone(),
+            crate::pgn::PgnCapabilityRebind::new(authority.clone(), &destination),
+        ))
+    } else {
+        None
+    };
+    let export = move |cancellation: CancellationToken| async move {
         BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
                 export_to_pgn_blocking(&authority, &repository, file, destination, token)
             })
             .await
+    };
+    crate::infra::operations::run_native_operation(operation, "export_to_pgn", async move {
+        match overwrite {
+            Some((resolved, pgn_repository, rebind)) => {
+                crate::pgn::with_pgn_overwrite(
+                    resolved,
+                    pgn_repository,
+                    rebind,
+                    cancellation,
+                    export,
+                )
+                .await
+            }
+            None => export(cancellation).await,
+        }
     })
     .await
 }

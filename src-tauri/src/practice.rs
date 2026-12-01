@@ -1876,6 +1876,159 @@ fn remove_leaf_if_present(directory: &AuthorizedDir, leaf: &str) -> Result<(), E
         .map_err(|error| operation_error("remove practice leaf", leaf, error))
 }
 
+/// Largest practice leaf a version copies (a positions document plus a legacy migration).
+const VERSION_COPY_MAX_BYTES: usize = PRACTICE_POSITIONS_MAX_BYTES + PRACTICE_LEGACY_MAX_BYTES;
+
+/// The deck hashes a file's practice state consists of: the mapped decks, or the legacy
+/// identity decks (deck number = game ordinal) when no map exists yet.
+fn version_deck_hashes(
+    file_id: &str,
+    map: Option<&FileDeckMap>,
+    game_count: usize,
+) -> std::collections::HashSet<String> {
+    match map {
+        Some(map) => map
+            .ordinals
+            .iter()
+            .flatten()
+            .map(|number| hash_deck(file_id, *number))
+            .collect(),
+        None => (0..game_count.min(MAP_MAX_ORDINALS))
+            .filter_map(|n| i32::try_from(n).ok())
+            .map(|number| hash_deck(file_id, number))
+            .collect(),
+    }
+}
+
+/// Copies every positions, state and review-shard leaf of the decks in `hashes` from `from` to
+/// `to`. `locked` is the live practice directory: each leaf is read or written there under its
+/// deck lock, so a concurrent rating never sees half of a deck.
+fn copy_deck_leaves(
+    from: &AuthorizedDir,
+    to: &AuthorizedDir,
+    locked: &AuthorizedDir,
+    hashes: &std::collections::HashSet<String>,
+    operation: &str,
+) -> Result<bool, Error> {
+    let mut copied = false;
+    for entry in from.entries(&mut |_| true)? {
+        if entry.kind != DirectoryEntryKind::RegularFile {
+            continue;
+        }
+        let leaf = entry.name.to_string_lossy().into_owned();
+        let hash = match parse_owned_leaf(&leaf) {
+            Some(
+                OwnedLeaf::Positions(hash) | OwnedLeaf::State(hash) | OwnedLeaf::Shard { hash, .. },
+            ) => hash,
+            _ => continue,
+        };
+        if !hashes.contains(&hash) {
+            continue;
+        }
+        let copied_leaf = with_deck_lock(locked, &hash, || {
+            let Some(bytes) = read_leaf_bytes(from, &leaf, VERSION_COPY_MAX_BYTES, operation)?
+            else {
+                return Ok(false);
+            };
+            write_json_bytes(to, &leaf, &bytes, DurabilityStage::PracticeState, operation)?;
+            Ok(true)
+        })?;
+        copied |= copied_leaf;
+    }
+    Ok(copied)
+}
+
+/// Copies one file's practice state (deck map plus every positions, state and review shard leaf
+/// of its decks) into the empty `destination`. Runs under the practice map lock, so it must be
+/// called with no structural mutation pending — version capture runs after
+/// `resolve_practice_before_mutation`. Returns whether anything was copied.
+pub(crate) fn export_file_state(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    game_count: usize,
+    destination: &AuthorizedDir,
+) -> Result<bool, Error> {
+    with_map_lock(directory, file_id, || {
+        let map = read_map(directory, file_id)?;
+        if map.as_ref().is_some_and(FileDeckMap::has_pending) {
+            return Err(Error::Conflict(
+                "practice state has a pending structural change".into(),
+            ));
+        }
+        let mut copied = false;
+        if map.is_some() {
+            let leaf = map_leaf(file_id);
+            if let Some(bytes) = read_leaf_bytes(directory, &leaf, MAP_MAX_BYTES, "copy deck map")?
+            {
+                write_json_bytes(
+                    destination,
+                    &leaf,
+                    &bytes,
+                    DurabilityStage::PracticeState,
+                    "copy deck map",
+                )?;
+                copied = true;
+            }
+        }
+        let hashes = version_deck_hashes(file_id, map.as_ref(), game_count);
+        copied |= copy_deck_leaves(
+            directory,
+            destination,
+            directory,
+            &hashes,
+            "copy practice leaf",
+        )?;
+        Ok(copied)
+    })
+}
+
+/// Replaces one file's practice state with a version's copy (`source`, absent when the version
+/// had no practice progress). The current decks are removed and the copied leaves installed.
+/// A map is always written with a fresh epoch and `legacy_superseded`, so every open practice
+/// session reloads instead of writing its stale state over the restored decks, legacy browser
+/// data never migrates over them, and deck numbers never go backwards. A version without a map
+/// gets the identity map its legacy decks were addressed by.
+pub(crate) fn import_file_state(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    current_game_count: usize,
+    restored_game_count: usize,
+    source: Option<&AuthorizedDir>,
+) -> Result<(), Error> {
+    with_map_lock(directory, file_id, || {
+        let current = read_map(directory, file_id)?;
+        for hash in version_deck_hashes(file_id, current.as_ref(), current_game_count) {
+            remove_deck_by_hash(directory, &hash)?;
+        }
+        let restored = match source {
+            Some(source) => read_map(source, file_id)?,
+            None => None,
+        };
+        if let Some(source) = source {
+            let hashes = version_deck_hashes(file_id, restored.as_ref(), restored_game_count);
+            copy_deck_leaves(
+                source,
+                directory,
+                directory,
+                &hashes,
+                "restore practice leaf",
+            )?;
+        }
+        let mut map = match restored {
+            Some(map) => map,
+            None => fresh_map(directory, file_id, restored_game_count, true)?,
+        };
+        map.epoch = uuid::Uuid::new_v4().to_string();
+        map.legacy_superseded = true;
+        map.pending = None;
+        map.pending_reorder = None;
+        if let Some(current) = &current {
+            map.next_deck = map.next_deck.max(current.next_deck);
+        }
+        write_map(directory, &map)
+    })
+}
+
 pub(crate) fn reset_practice_deck_in(
     directory: &AuthorizedDir,
     file_id: &str,

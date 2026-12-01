@@ -1,4 +1,5 @@
 import { tauri } from "@/platform/tauri";
+import VersionHistorySetting from "./VersionHistorySetting";
 import {
   Button,
   Card,
@@ -537,6 +538,7 @@ export default function Page() {
       ),
       volume: () => <VolumeSlider />,
       "sound-collection": () => <SoundSelect />,
+      "version-history": () => <VersionHistorySetting />,
       "files-directory": () => (
         <WorkspaceDirectorySetting
           load={() => loadPgnDirectoryStatus(fileWorkspace)}

@@ -384,6 +384,11 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1920, height: 760 }, colorScheme: "light" },
         },
         {
+            name: "version-history",
+            testMatch: /version-history\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+        },
+        {
             name: "library-drag",
             testMatch: /library-drag\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },

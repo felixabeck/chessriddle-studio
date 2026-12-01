@@ -1,0 +1,1451 @@
+//! The app-owned version store: one bucket directory per stable file key, an index per bucket,
+//! version payloads beside it, and a settings file naming the databases whose history is on.
+//!
+//! Locking: every index or settings write and every eviction runs under the store-wide `global`
+//! mutex. The long phases — copying a payload in, or reading one back during a restore — hold
+//! only that bucket's lock, so a multi-GB database copy never blocks another file's capture.
+//! Eviction try-locks every other bucket it touches and skips a busy one, so a payload being
+//! read or written is never removed underneath its reader or writer. Lock order is always bucket
+//! before global.
+
+use crate::{
+    error::Error,
+    infra::{
+        fs::{create_regular_at, entry_identity_at, AtomicFileOutcome, DirectoryEntryKind},
+        inode_ownership::OwnedFile,
+        path_authority::{AuthorizedDir, DatabaseFileTarget},
+    },
+};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeSet, HashMap},
+    ffi::{OsStr, OsString},
+    io::{Read, Write},
+    path::Path,
+    sync::{Arc, Weak},
+};
+use tokio_util::sync::CancellationToken;
+
+const INDEX_FILE_NAME: &str = "index.json";
+const SETTINGS_FILE_NAME: &str = "settings.json";
+const STORE_VERSION: u32 = 1;
+const MAX_INDEX_BYTES: u64 = 1024 * 1024;
+const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
+/// Bounds the bucket count the same way the path-authority registry bounds capability ids.
+pub(crate) const MAX_BUCKETS: usize = 4096;
+/// At most one automatic version per file per hour (d-20261201-07).
+pub(crate) const CAPTURE_INTERVAL_SECONDS: i64 = 60 * 60;
+pub(crate) const MAX_PGN_VERSIONS: usize = 30;
+pub(crate) const MAX_DATABASE_VERSIONS: usize = 5;
+/// Separate budgets so one large database cannot evict repertoire history (d-20261201-07).
+pub(crate) const PGN_BUDGET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub(crate) const DATABASE_BUDGET_BYTES: u64 = 20 * 1024 * 1024 * 1024;
+const PRACTICE_DIR_SUFFIX: &str = "-practice";
+const TEMP_PREFIX: &str = ".tmp-";
+const STAGING_PREFIX: &str = ".restore-";
+const STAGED_PAYLOAD: &str = "payload";
+const STAGED_PRACTICE: &str = "practice";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum VersionKind {
+    Pgn,
+    Database,
+}
+
+impl VersionKind {
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Pgn => "pgn",
+            Self::Database => "db3",
+        }
+    }
+
+    fn max_versions(self) -> usize {
+        match self {
+            Self::Pgn => MAX_PGN_VERSIONS,
+            Self::Database => MAX_DATABASE_VERSIONS,
+        }
+    }
+
+    fn budget(self) -> u64 {
+        match self {
+            Self::Pgn => PGN_BUDGET_BYTES,
+            Self::Database => DATABASE_BUDGET_BYTES,
+        }
+    }
+}
+
+/// Why a version was taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum VersionReason {
+    /// Taken automatically before Studio changed the file.
+    Edit,
+    /// Taken before a restore replaced the file, so the restore can be undone.
+    BeforeRestore,
+}
+
+/// Whether a capture honours the hourly interval.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CaptureMode {
+    Throttled,
+    Forced,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StoredVersion {
+    pub id: String,
+    /// Unix seconds.
+    pub created_at: i64,
+    pub game_count: u64,
+    pub size: u64,
+    pub has_practice: bool,
+    pub reason: VersionReason,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BucketIndex {
+    version: u32,
+    key: String,
+    kind: VersionKind,
+    display_name: String,
+    versions: Vec<StoredVersion>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoreSettings {
+    version: u32,
+    enabled_databases: BTreeSet<String>,
+}
+
+/// One bucket as Settings lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BucketSummary {
+    pub key: String,
+    pub kind: VersionKind,
+    pub display_name: String,
+    pub version_count: usize,
+    pub bytes: u64,
+}
+
+/// What a payload writer produced.
+pub(crate) struct CapturedPayload {
+    pub game_count: u64,
+    pub has_practice: bool,
+    /// A better label read from the payload itself (a database's title), if any.
+    pub display_name: Option<String>,
+}
+
+/// Writes one version's payload. `content` is the bucket directory and the temporary payload
+/// leaf to fill; `practice` is an empty directory for the practice copy (PGN only).
+pub(crate) type PayloadWriter<'a> = Box<
+    dyn FnOnce(&AuthorizedDir, &OsStr, Option<&AuthorizedDir>) -> Result<CapturedPayload, Error>
+        + 'a,
+>;
+
+pub(crate) struct VersionStore {
+    root: AuthorizedDir,
+    global: Mutex<()>,
+    buckets: Mutex<HashMap<String, Weak<Mutex<()>>>>,
+    clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+}
+
+fn system_clock() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+pub(crate) fn bucket_leaf(key: &str) -> String {
+    format!("{:x}", Sha256::digest(key.as_bytes()))
+}
+
+fn is_bucket_leaf(name: &OsStr) -> bool {
+    name.to_str()
+        .is_some_and(|name| name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Version ids are generated here and validated on every renderer-supplied use, so an id can
+/// never name anything but a payload leaf of this store.
+pub(crate) fn is_valid_version_id(id: &str) -> bool {
+    let Some((time, suffix)) = id.split_once('-') else {
+        return false;
+    };
+    time.len() == 16
+        && suffix.len() == 8
+        && time.bytes().all(|b| b.is_ascii_hexdigit())
+        && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn new_version_id(now: i64) -> String {
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    format!("{:016x}-{}", now.max(0) as u64, &suffix[..8])
+}
+
+fn payload_leaf(id: &str, kind: VersionKind) -> OsString {
+    OsString::from(format!("{id}.{}", kind.extension()))
+}
+
+fn practice_leaf(id: &str) -> OsString {
+    OsString::from(format!("{id}{PRACTICE_DIR_SUFFIX}"))
+}
+
+fn read_json<T: for<'de> Deserialize<'de>>(
+    directory: &AuthorizedDir,
+    leaf: &str,
+    limit: u64,
+) -> Result<Option<T>, Error> {
+    let mut file = match directory.open_regular_relative(Path::new(leaf)) {
+        Ok(file) => file,
+        Err(error) if error.is_missing_entry() => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let mut bytes = Vec::new();
+    (&mut file).take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(Error::ResourceLimit(
+            "version history index is too large".into(),
+        ));
+    }
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|_| Error::Conflict("version history index is unreadable".into()))
+}
+
+fn write_json<T: Serialize>(directory: &AuthorizedDir, leaf: &str, value: &T) -> Result<(), Error> {
+    let bytes = serde_json::to_vec(value)
+        .map_err(|_| Error::InvalidInput("version history serialization failed".into()))?;
+    let (outcome, _) = directory.atomic_replace_leaf_identified(OsStr::new(leaf), |file| {
+        file.write_all(&bytes)?;
+        Ok(())
+    })?;
+    if let AtomicFileOutcome::CommittedDurabilityUncertain(error) = outcome {
+        log::warn!("version history index durability uncertain: {error}");
+    }
+    Ok(())
+}
+
+fn remove_entry_if_present(
+    directory: &AuthorizedDir,
+    leaf: &OsStr,
+    is_dir: bool,
+) -> Result<(), Error> {
+    match entry_identity_at(directory.descriptor(), leaf, is_dir) {
+        Ok(identity) => {
+            if is_dir {
+                directory.remove_dir_identified_pair(leaf, identity)
+            } else {
+                directory.remove_leaf_identified_pair(leaf, identity)
+            }
+        }
+        Err(error) if error.is_missing_entry() => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Removes the directory `leaf` and everything in it. The removal is descriptor-relative,
+/// identity-checked and never follows a link (`infra::fs::remove_entry_at`), and every
+/// directory it is used on lives inside the app-owned store.
+fn remove_dir_if_present(parent: &AuthorizedDir, leaf: &OsStr) -> Result<(), Error> {
+    remove_entry_if_present(parent, leaf, true)
+}
+
+/// The child directory `leaf` of `parent`, or `None` when it does not exist.
+fn existing_child(parent: &AuthorizedDir, leaf: &OsStr) -> Result<Option<AuthorizedDir>, Error> {
+    match entry_identity_at(parent.descriptor(), leaf, true) {
+        Ok(_) => Ok(Some(parent.ensure_child(leaf)?)),
+        Err(error) if error.is_missing_entry() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn log_uncertain(outcome: AtomicFileOutcome) {
+    if let AtomicFileOutcome::CommittedDurabilityUncertain(error) = outcome {
+        log::warn!("version history rename durability uncertain: {error}");
+    }
+}
+
+fn payload_size(directory: &AuthorizedDir, leaf: &OsStr) -> Result<u64, Error> {
+    let file = directory.open_regular_relative(Path::new(leaf))?;
+    Ok(file.metadata()?.len())
+}
+
+impl VersionStore {
+    pub(crate) fn open(root: AuthorizedDir) -> Self {
+        let store = Self::with_clock(root, Arc::new(system_clock));
+        store.sweep_staging();
+        store
+    }
+
+    /// Removes restore staging directories a crash left behind. Runs once at startup, before
+    /// any restore can stage.
+    fn sweep_staging(&self) {
+        let entries = match self.root.entries(&mut |name| {
+            name.to_str()
+                .is_some_and(|name| name.starts_with(STAGING_PREFIX))
+        }) {
+            Ok(entries) => entries,
+            Err(error) => {
+                log::warn!("version history staging could not be listed: {error}");
+                return;
+            }
+        };
+        for entry in entries {
+            if entry.kind == DirectoryEntryKind::Directory {
+                if let Err(error) = remove_dir_if_present(&self.root, &entry.name) {
+                    log::warn!("version history staging could not be removed: {error}");
+                }
+            }
+        }
+    }
+
+    pub(crate) fn with_clock(
+        root: AuthorizedDir,
+        clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+    ) -> Self {
+        Self {
+            root,
+            global: Mutex::new(()),
+            buckets: Mutex::new(HashMap::new()),
+            clock,
+        }
+    }
+
+    fn now(&self) -> i64 {
+        (self.clock)()
+    }
+
+    /// Returns the bucket's lock, creating it on first use. Dead entries are dropped on every
+    /// call, so the registry holds at most the buckets with an outstanding lock holder.
+    fn bucket_lock(&self, leaf: &str) -> Arc<Mutex<()>> {
+        let mut buckets = self.buckets.lock();
+        buckets.retain(|_, weak| weak.strong_count() > 0);
+        if let Some(lock) = buckets.get(leaf).and_then(Weak::upgrade) {
+            return lock;
+        }
+        let lock = Arc::new(Mutex::new(()));
+        buckets.insert(leaf.to_owned(), Arc::downgrade(&lock));
+        lock
+    }
+
+    fn existing_bucket(&self, key: &str) -> Result<Option<AuthorizedDir>, Error> {
+        existing_child(&self.root, OsStr::new(&bucket_leaf(key)))
+    }
+
+    fn read_index(bucket: &AuthorizedDir, key: &str) -> Result<Option<BucketIndex>, Error> {
+        let index: Option<BucketIndex> = read_json(bucket, INDEX_FILE_NAME, MAX_INDEX_BYTES)?;
+        Ok(index.filter(|index| {
+            index.version == STORE_VERSION
+                && index.key == key
+                && index
+                    .versions
+                    .iter()
+                    .all(|version| is_valid_version_id(&version.id))
+        }))
+    }
+
+    fn bucket_leaves(&self) -> Result<Vec<OsString>, Error> {
+        Ok(self
+            .root
+            .entries(&mut |name| is_bucket_leaf(name))?
+            .into_iter()
+            .filter(|entry| entry.kind == DirectoryEntryKind::Directory)
+            .map(|entry| entry.name)
+            .collect())
+    }
+
+    fn read_index_at(&self, leaf: &OsStr) -> Result<Option<(AuthorizedDir, BucketIndex)>, Error> {
+        let bucket = self.root.ensure_child(leaf)?;
+        let index: Option<BucketIndex> = read_json(&bucket, INDEX_FILE_NAME, MAX_INDEX_BYTES)?;
+        Ok(index
+            .filter(|index| {
+                index.version == STORE_VERSION
+                    && bucket_leaf(&index.key).as_str() == leaf.to_str().unwrap_or_default()
+                    && index
+                        .versions
+                        .iter()
+                        .all(|version| is_valid_version_id(&version.id))
+            })
+            .map(|index| (bucket, index)))
+    }
+
+    /// Whether a throttled capture for `key` would take a version now.
+    pub(crate) fn capture_due(&self, key: &str) -> Result<bool, Error> {
+        let Some(bucket) = self.existing_bucket(key)? else {
+            return Ok(true);
+        };
+        let _global = self.global.lock();
+        let Some(index) = Self::read_index(&bucket, key)? else {
+            return Ok(true);
+        };
+        let now = self.now();
+        Ok(!index.versions.iter().any(|version| {
+            version.reason == VersionReason::Edit
+                && now.saturating_sub(version.created_at) < CAPTURE_INTERVAL_SECONDS
+                && version.created_at <= now
+        }))
+    }
+
+    /// Takes one version. Returns `None` when a throttled capture was not due. Retention and
+    /// eviction keep version `protect` of this bucket even when it would otherwise be the one
+    /// dropped: a restore saves the current state first and must not evict the version it is
+    /// about to restore.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn capture(
+        &self,
+        key: &str,
+        kind: VersionKind,
+        display_name: &str,
+        mode: CaptureMode,
+        reason: VersionReason,
+        protect: Option<&str>,
+        write: PayloadWriter<'_>,
+    ) -> Result<Option<StoredVersion>, Error> {
+        if mode == CaptureMode::Throttled && !self.capture_due(key)? {
+            return Ok(None);
+        }
+        let leaf = bucket_leaf(key);
+        let bucket_lock = self.bucket_lock(&leaf);
+        let _bucket_guard = bucket_lock.lock();
+        if self.existing_bucket(key)?.is_none() && self.bucket_leaves()?.len() >= MAX_BUCKETS {
+            return Err(Error::ResourceLimit(
+                "version history holds too many files".into(),
+            ));
+        }
+        let bucket = self.root.ensure_child(OsStr::new(&leaf))?;
+        let now = self.now();
+        let id = new_version_id(now);
+        let temp = OsString::from(format!("{TEMP_PREFIX}{id}.{}", kind.extension()));
+        let temp_practice = OsString::from(format!("{TEMP_PREFIX}{id}{PRACTICE_DIR_SUFFIX}"));
+        let practice_dir = match kind {
+            VersionKind::Pgn => Some(bucket.ensure_child(&temp_practice)?),
+            VersionKind::Database => None,
+        };
+        let written = write(&bucket, &temp, practice_dir.as_ref());
+        let payload = match written {
+            Ok(payload) => payload,
+            Err(error) => {
+                let _ = remove_entry_if_present(&bucket, &temp, false);
+                let _ = remove_dir_if_present(&bucket, &temp_practice);
+                return Err(error);
+            }
+        };
+        // Windows refuses to rename a directory with an open handle, so the practice copy's
+        // descriptor closes before the rename below.
+        let practice_present = practice_dir.is_some();
+        drop(practice_dir);
+        let final_leaf = payload_leaf(&id, kind);
+        let finalize = || -> Result<u64, Error> {
+            let size = payload_size(&bucket, &temp)?;
+            let temp_identity = entry_identity_at(bucket.descriptor(), &temp, false)?;
+            log_uncertain(bucket.rename_entry_into_child(
+                &temp,
+                temp_identity,
+                false,
+                &bucket,
+                &final_leaf,
+            )?);
+            if practice_present {
+                if payload.has_practice {
+                    let identity = entry_identity_at(bucket.descriptor(), &temp_practice, true)?;
+                    log_uncertain(bucket.rename_entry_into_child(
+                        &temp_practice,
+                        identity,
+                        true,
+                        &bucket,
+                        &practice_leaf(&id),
+                    )?);
+                } else {
+                    remove_dir_if_present(&bucket, &temp_practice)?;
+                }
+            }
+            Ok(size)
+        };
+        let size = match finalize() {
+            Ok(size) => size,
+            Err(error) => {
+                let _ = remove_entry_if_present(&bucket, &temp, false);
+                let _ = remove_dir_if_present(&bucket, &temp_practice);
+                Self::remove_payload(&bucket, &id, kind);
+                return Err(error);
+            }
+        };
+        let display_name = payload
+            .display_name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(display_name);
+        let version = StoredVersion {
+            id: id.clone(),
+            created_at: now,
+            game_count: payload.game_count,
+            size,
+            has_practice: payload.has_practice,
+            reason,
+        };
+        let _global = self.global.lock();
+        let indexed = self.publish_version(&bucket, key, kind, display_name, &version, protect);
+        let dropped = match indexed {
+            Ok(dropped) => dropped,
+            Err(error) => {
+                // The payload is renamed into place but not indexed: nothing would ever list,
+                // evict or delete it, so it goes now.
+                Self::remove_payload(&bucket, &id, kind);
+                return Err(error);
+            }
+        };
+        for old in dropped {
+            Self::remove_payload(&bucket, &old.id, kind);
+        }
+        self.evict_over_budget(kind, &leaf, protect);
+        Ok(Some(version))
+    }
+
+    /// Adds `version` to the bucket's index and applies the per-file retention, returning the
+    /// versions retention dropped. Runs under the global lock.
+    fn publish_version(
+        &self,
+        bucket: &AuthorizedDir,
+        key: &str,
+        kind: VersionKind,
+        display_name: &str,
+        version: &StoredVersion,
+        protect: Option<&str>,
+    ) -> Result<Vec<StoredVersion>, Error> {
+        let mut index = Self::read_index(bucket, key)?.unwrap_or_else(|| BucketIndex {
+            version: STORE_VERSION,
+            key: key.to_owned(),
+            kind,
+            display_name: display_name.to_owned(),
+            versions: Vec::new(),
+        });
+        index.kind = kind;
+        index.display_name = display_name.to_owned();
+        index.versions.push(version.clone());
+        index.versions.sort_by(|left, right| {
+            right
+                .created_at
+                .cmp(&left.created_at)
+                .then(right.id.cmp(&left.id))
+        });
+        let mut dropped = Vec::new();
+        let mut kept = Vec::with_capacity(index.versions.len());
+        for version in std::mem::take(&mut index.versions) {
+            if kept.len() < kind.max_versions() || protect == Some(version.id.as_str()) {
+                kept.push(version);
+            } else {
+                dropped.push(version);
+            }
+        }
+        index.versions = kept;
+        write_json(bucket, INDEX_FILE_NAME, &index)?;
+        Ok(dropped)
+    }
+
+    fn remove_payload(bucket: &AuthorizedDir, id: &str, kind: VersionKind) {
+        let payload = payload_leaf(id, kind);
+        if let Err(error) = remove_entry_if_present(bucket, &payload, false) {
+            log::warn!("version payload could not be removed: {error}");
+        }
+        if kind == VersionKind::Database {
+            for suffix in ["-wal", "-shm", "-journal"] {
+                let mut sidecar = payload.clone();
+                sidecar.push(suffix);
+                let _ = remove_entry_if_present(bucket, &sidecar, false);
+            }
+        }
+        if let Err(error) = remove_dir_if_present(bucket, &practice_leaf(id)) {
+            log::warn!("version practice copy could not be removed: {error}");
+        }
+    }
+
+    /// Evicts the oldest versions of `kind` across buckets until the kind's budget holds.
+    /// A bucket's newest version is never evicted; busy buckets other than `held` are skipped.
+    /// Runs under the global lock.
+    fn evict_over_budget(&self, kind: VersionKind, held: &str, protect: Option<&str>) {
+        let leaves = match self.bucket_leaves() {
+            Ok(leaves) => leaves,
+            Err(error) => {
+                log::warn!("version history eviction could not list buckets: {error}");
+                return;
+            }
+        };
+        let mut total = 0u64;
+        let mut candidates: Vec<(i64, String, OsString)> = Vec::new();
+        for leaf in &leaves {
+            let index = match self.read_index_at(leaf) {
+                Ok(Some((_, index))) => index,
+                Ok(None) => continue,
+                Err(error) => {
+                    log::warn!("version history eviction skipped an unreadable index: {error}");
+                    continue;
+                }
+            };
+            if index.kind != kind {
+                continue;
+            }
+            for (position, version) in index.versions.iter().enumerate() {
+                total = total.saturating_add(version.size);
+                let protected = leaf.to_str() == Some(held) && protect == Some(version.id.as_str());
+                if position > 0 && !protected {
+                    candidates.push((version.created_at, version.id.clone(), leaf.clone()));
+                }
+            }
+        }
+        if total <= kind.budget() {
+            return;
+        }
+        candidates.sort();
+        for (_, id, leaf) in candidates {
+            if total <= kind.budget() {
+                break;
+            }
+            let leaf_str = leaf.to_string_lossy().into_owned();
+            let lock = (leaf_str != held).then(|| self.bucket_lock(&leaf_str));
+            let _guard = match &lock {
+                Some(lock) => match lock.try_lock() {
+                    Some(guard) => Some(guard),
+                    None => continue,
+                },
+                None => None,
+            };
+            let (bucket, mut index) = match self.read_index_at(&leaf) {
+                Ok(Some(found)) => found,
+                Ok(None) => continue,
+                Err(error) => {
+                    log::warn!("version history eviction skipped an unreadable index: {error}");
+                    continue;
+                }
+            };
+            let Some(position) = index.versions.iter().position(|version| version.id == id) else {
+                continue;
+            };
+            let removed = index.versions.remove(position);
+            if let Err(error) = write_json(&bucket, INDEX_FILE_NAME, &index) {
+                log::warn!("version history eviction could not update an index: {error}");
+                continue;
+            }
+            Self::remove_payload(&bucket, &removed.id, kind);
+            total = total.saturating_sub(removed.size);
+        }
+    }
+
+    pub(crate) fn list(&self, key: &str) -> Result<Vec<StoredVersion>, Error> {
+        let Some(bucket) = self.existing_bucket(key)? else {
+            return Ok(Vec::new());
+        };
+        let _global = self.global.lock();
+        Ok(Self::read_index(&bucket, key)?
+            .map(|index| index.versions)
+            .unwrap_or_default())
+    }
+
+    /// Runs `operation` with the version's payload while the bucket lock keeps eviction away.
+    pub(crate) fn with_version<T>(
+        &self,
+        key: &str,
+        id: &str,
+        operation: impl FnOnce(&VersionAccess<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if !is_valid_version_id(id) {
+            return Err(Error::InvalidInput("unknown version".into()));
+        }
+        let leaf = bucket_leaf(key);
+        let bucket_lock = self.bucket_lock(&leaf);
+        let _bucket_guard = bucket_lock.lock();
+        let bucket = self
+            .existing_bucket(key)?
+            .ok_or_else(|| Error::InvalidInput("unknown version".into()))?;
+        let (kind, version) = {
+            let _global = self.global.lock();
+            let index = Self::read_index(&bucket, key)?
+                .ok_or_else(|| Error::InvalidInput("unknown version".into()))?;
+            let version = index
+                .versions
+                .iter()
+                .find(|version| version.id == id)
+                .cloned()
+                .ok_or_else(|| Error::InvalidInput("unknown version".into()))?;
+            (index.kind, version)
+        };
+        operation(&VersionAccess {
+            bucket: &bucket,
+            kind,
+            version,
+        })
+    }
+
+    /// Copies a version's payload (and practice copy) out of its bucket into a private staging
+    /// directory, so a restore can use it across awaits without holding the bucket lock. The
+    /// staging directory is removed when the returned value drops.
+    pub(crate) fn stage(
+        self: &Arc<Self>,
+        key: &str,
+        id: &str,
+        cancellation: &CancellationToken,
+    ) -> Result<StagedVersion, Error> {
+        self.with_version(key, id, |access| {
+            let leaf = OsString::from(format!("{STAGING_PREFIX}{}", uuid::Uuid::new_v4().simple()));
+            let dir = self.root.ensure_child(&leaf)?;
+            let staged = StagedVersion {
+                store: Arc::clone(self),
+                leaf,
+                dir,
+                kind: access.kind,
+                version: access.version.clone(),
+            };
+            let mut source = access.open_payload()?;
+            write_stream_payload(
+                &staged.dir,
+                OsStr::new(STAGED_PAYLOAD),
+                &mut source,
+                access.version.size,
+                cancellation,
+            )?;
+            if let Some(practice) = access.practice_dir()? {
+                let destination = staged.dir.ensure_child(OsStr::new(STAGED_PRACTICE))?;
+                copy_flat_dir(&practice, &destination, cancellation)?;
+            }
+            Ok(staged)
+        })
+    }
+
+    /// The stable key a bucket id (as listed in Settings) belongs to.
+    pub(crate) fn key_for_bucket(&self, bucket_id: &str) -> Result<Option<String>, Error> {
+        if !is_bucket_leaf(OsStr::new(bucket_id)) {
+            return Err(Error::InvalidInput("unknown version history entry".into()));
+        }
+        let _global = self.global.lock();
+        if existing_child(&self.root, OsStr::new(bucket_id))?.is_none() {
+            return Ok(None);
+        }
+        Ok(self
+            .read_index_at(OsStr::new(bucket_id))?
+            .map(|(_, index)| index.key))
+    }
+
+    /// Removes a whole bucket: its index, payloads, practice copies and leftovers.
+    pub(crate) fn delete_bucket(&self, key: &str) -> Result<(), Error> {
+        self.delete_bucket_leaf(&bucket_leaf(key))
+    }
+
+    /// Removes every bucket, including ones whose index cannot be read.
+    pub(crate) fn delete_all(&self) -> Result<(), Error> {
+        for leaf in self.bucket_leaves()? {
+            self.delete_bucket_leaf(&leaf.to_string_lossy())?;
+        }
+        Ok(())
+    }
+
+    fn delete_bucket_leaf(&self, leaf: &str) -> Result<(), Error> {
+        let bucket_lock = self.bucket_lock(leaf);
+        let _bucket_guard = bucket_lock.lock();
+        let _global = self.global.lock();
+        remove_dir_if_present(&self.root, OsStr::new(leaf))
+    }
+
+    pub(crate) fn summaries(&self) -> Result<Vec<BucketSummary>, Error> {
+        let _global = self.global.lock();
+        let mut summaries = Vec::new();
+        for leaf in self.bucket_leaves()? {
+            let index = match self.read_index_at(&leaf) {
+                Ok(Some((_, index))) => index,
+                Ok(None) => continue,
+                Err(error) => {
+                    log::warn!("version history skipped an unreadable index: {error}");
+                    continue;
+                }
+            };
+            summaries.push(BucketSummary {
+                bytes: index.versions.iter().map(|version| version.size).sum(),
+                version_count: index.versions.len(),
+                key: index.key,
+                kind: index.kind,
+                display_name: index.display_name,
+            });
+        }
+        Ok(summaries)
+    }
+
+    /// The persisted settings. A missing file is the default (no database has history on); an
+    /// unreadable one is an error, so a toggle never overwrites settings it could not read.
+    fn settings(&self) -> Result<StoreSettings, Error> {
+        match read_json::<StoreSettings>(&self.root, SETTINGS_FILE_NAME, MAX_SETTINGS_BYTES)? {
+            Some(settings) if settings.version == STORE_VERSION => Ok(settings),
+            Some(_) => Err(Error::Conflict(
+                "version history settings were written by a newer Studio".into(),
+            )),
+            None => Ok(StoreSettings {
+                version: STORE_VERSION,
+                enabled_databases: BTreeSet::new(),
+            }),
+        }
+    }
+
+    pub(crate) fn database_enabled(&self, key: &str) -> Result<bool, Error> {
+        let _global = self.global.lock();
+        Ok(self.settings()?.enabled_databases.contains(key))
+    }
+
+    pub(crate) fn set_database_enabled(&self, key: &str, enabled: bool) -> Result<(), Error> {
+        let _global = self.global.lock();
+        let mut settings = self.settings()?;
+        if settings.enabled_databases.contains(key) == enabled {
+            return Ok(());
+        }
+        if enabled {
+            if settings.enabled_databases.len() >= MAX_BUCKETS {
+                return Err(Error::ResourceLimit(
+                    "version history holds too many databases".into(),
+                ));
+            }
+            settings.enabled_databases.insert(key.to_owned());
+        } else {
+            settings.enabled_databases.remove(key);
+        }
+        write_json(&self.root, SETTINGS_FILE_NAME, &settings)
+    }
+}
+
+/// A version copied out for a restore; see [`VersionStore::stage`].
+pub(crate) struct StagedVersion {
+    store: Arc<VersionStore>,
+    leaf: OsString,
+    dir: AuthorizedDir,
+    pub kind: VersionKind,
+    pub version: StoredVersion,
+}
+
+impl StagedVersion {
+    pub(crate) fn payload(&self) -> Result<OwnedFile, Error> {
+        self.dir.open_regular_relative(Path::new(STAGED_PAYLOAD))
+    }
+
+    pub(crate) fn practice(&self) -> Result<Option<AuthorizedDir>, Error> {
+        existing_child(&self.dir, OsStr::new(STAGED_PRACTICE))
+    }
+}
+
+impl Drop for StagedVersion {
+    fn drop(&mut self) {
+        if let Err(error) = remove_dir_if_present(&self.store.root, &self.leaf) {
+            log::warn!("version history staging could not be removed: {error}");
+        }
+    }
+}
+
+/// Copies every regular file of `source` (one level) into `destination`.
+fn copy_flat_dir(
+    source: &AuthorizedDir,
+    destination: &AuthorizedDir,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    for entry in source.entries(&mut |_| true)? {
+        if entry.kind != DirectoryEntryKind::RegularFile {
+            continue;
+        }
+        let mut input = source.open_regular_relative(Path::new(&entry.name))?;
+        let size = input.metadata()?.len();
+        write_stream_payload(destination, &entry.name, &mut input, size, cancellation)?;
+    }
+    Ok(())
+}
+
+/// A version's payload, valid while [`VersionStore::with_version`] runs.
+pub(crate) struct VersionAccess<'a> {
+    bucket: &'a AuthorizedDir,
+    pub kind: VersionKind,
+    pub version: StoredVersion,
+}
+
+impl VersionAccess<'_> {
+    pub(crate) fn open_payload(&self) -> Result<OwnedFile, Error> {
+        self.bucket
+            .open_regular_relative(Path::new(&payload_leaf(&self.version.id, self.kind)))
+    }
+
+    pub(crate) fn database_target(&self) -> Result<DatabaseFileTarget, Error> {
+        self.bucket
+            .database_target(&payload_leaf(&self.version.id, self.kind))
+    }
+
+    pub(crate) fn practice_dir(&self) -> Result<Option<AuthorizedDir>, Error> {
+        if !self.version.has_practice {
+            return Ok(None);
+        }
+        existing_child(self.bucket, &practice_leaf(&self.version.id))
+    }
+}
+
+/// Copies `source` (from its start, `size` bytes) into a new temporary payload leaf.
+pub(crate) fn write_stream_payload(
+    bucket: &AuthorizedDir,
+    leaf: &OsStr,
+    source: &mut OwnedFile,
+    size: u64,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    let (mut file, _) = create_regular_at(bucket.descriptor(), leaf)?;
+    crate::pgn::copy_range(source, &mut file, 0, size, cancellation)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// Creates an empty temporary payload leaf and fills it through SQLite's online backup.
+pub(crate) fn write_database_payload(
+    bucket: &AuthorizedDir,
+    leaf: &OsStr,
+    source: &DatabaseFileTarget,
+    cancellation: &CancellationToken,
+) -> Result<(u64, Option<String>), Error> {
+    let (file, _) = create_regular_at(bucket.descriptor(), leaf)?;
+    file.sync_all()?;
+    drop(file);
+    let destination = bucket.database_target(leaf)?;
+    crate::db::bound_sqlite::backup_bound_database(source, &destination, cancellation)?;
+    crate::version_history::detach_from_wal(&destination)?;
+    crate::version_history::database_version_info(&destination)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infra::path_authority::{
+        ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot,
+    };
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    struct Clock(Arc<AtomicI64>);
+
+    impl Clock {
+        fn store(&self, value: i64, _: Ordering) {
+            self.0.store(value, Ordering::SeqCst);
+        }
+    }
+
+    fn store_with_clock() -> (tempfile::TempDir, VersionStore, Clock) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = ensure_app_owned_default_dir(
+            &AppDataDir::for_test(temp.path()),
+            AppOwnedDefaultRoot::VersionHistory,
+        )
+        .unwrap();
+        let now = Arc::new(AtomicI64::new(1_000_000));
+        let reader = now.clone();
+        (
+            temp,
+            VersionStore::with_clock(root, Arc::new(move || reader.load(Ordering::SeqCst))),
+            Clock(now),
+        )
+    }
+
+    fn bytes_writer(bytes: &'static [u8], games: u64) -> PayloadWriter<'static> {
+        Box::new(move |bucket, leaf, _| {
+            let (mut file, _) = create_regular_at(bucket.descriptor(), leaf)?;
+            file.write_all(bytes)?;
+            Ok(CapturedPayload {
+                game_count: games,
+                has_practice: false,
+                display_name: None,
+            })
+        })
+    }
+
+    fn read_payload(store: &VersionStore, key: &str, id: &str) -> Vec<u8> {
+        store
+            .with_version(key, id, |access| {
+                let mut bytes = Vec::new();
+                access.open_payload()?.read_to_end(&mut bytes)?;
+                Ok(bytes)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn practice_copy_is_kept_and_staging_is_removed_on_drop() {
+        let (_temp, store, _clock) = store_with_clock();
+        let store = Arc::new(store);
+        let version = store
+            .capture(
+                "k1",
+                VersionKind::Pgn,
+                "a.pgn",
+                CaptureMode::Forced,
+                VersionReason::Edit,
+                None,
+                Box::new(|bucket, leaf, practice| {
+                    let (mut file, _) = create_regular_at(bucket.descriptor(), leaf)?;
+                    file.write_all(b"[Event \"x\"]")?;
+                    let practice = practice.expect("a PGN version has a practice directory");
+                    let (mut deck, _) =
+                        create_regular_at(practice.descriptor(), OsStr::new("deck.json"))?;
+                    deck.write_all(b"{}")?;
+                    Ok(CapturedPayload {
+                        game_count: 1,
+                        has_practice: true,
+                        display_name: None,
+                    })
+                }),
+            )
+            .unwrap()
+            .unwrap();
+        assert!(version.has_practice);
+        let staging_leaves = |store: &VersionStore| {
+            store
+                .root
+                .entries(&mut |_| true)
+                .unwrap()
+                .into_iter()
+                .filter(|entry| entry.name.to_string_lossy().starts_with(STAGING_PREFIX))
+                .count()
+        };
+        let staged = store
+            .stage("k1", &version.id, &CancellationToken::new())
+            .unwrap();
+        assert_eq!(staging_leaves(&store), 1);
+        let mut bytes = Vec::new();
+        staged.payload().unwrap().read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"[Event \"x\"]");
+        let practice = staged
+            .practice()
+            .unwrap()
+            .expect("the practice copy is staged");
+        let mut deck = Vec::new();
+        practice
+            .open_regular_relative(Path::new("deck.json"))
+            .unwrap()
+            .read_to_end(&mut deck)
+            .unwrap();
+        assert_eq!(deck, b"{}");
+        drop(practice);
+        drop(staged);
+        assert_eq!(staging_leaves(&store), 0);
+        assert_eq!(store.list("k1").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn throttled_capture_takes_one_version_per_hour_and_forced_bypasses() {
+        let (_temp, store, clock) = store_with_clock();
+        clock.store(10_000_000, Ordering::SeqCst);
+        let first = store
+            .capture(
+                "k1",
+                VersionKind::Pgn,
+                "a.pgn",
+                CaptureMode::Throttled,
+                VersionReason::Edit,
+                None,
+                bytes_writer(b"one", 1),
+            )
+            .unwrap()
+            .unwrap();
+        assert!(store
+            .capture(
+                "k1",
+                VersionKind::Pgn,
+                "a.pgn",
+                CaptureMode::Throttled,
+                VersionReason::Edit,
+                None,
+                bytes_writer(b"two", 2)
+            )
+            .unwrap()
+            .is_none());
+        let forced = store
+            .capture(
+                "k1",
+                VersionKind::Pgn,
+                "a.pgn",
+                CaptureMode::Forced,
+                VersionReason::BeforeRestore,
+                None,
+                bytes_writer(b"three", 3),
+            )
+            .unwrap()
+            .unwrap();
+        clock.store(10_000_000 + CAPTURE_INTERVAL_SECONDS, Ordering::SeqCst);
+        let later = store
+            .capture(
+                "k1",
+                VersionKind::Pgn,
+                "a.pgn",
+                CaptureMode::Throttled,
+                VersionReason::Edit,
+                None,
+                bytes_writer(b"four", 4),
+            )
+            .unwrap()
+            .unwrap();
+        let listed: Vec<String> = store
+            .list("k1")
+            .unwrap()
+            .into_iter()
+            .map(|v| v.id)
+            .collect();
+        assert_eq!(listed[0], later.id);
+        assert!(listed.contains(&forced.id) && listed.contains(&first.id));
+        assert_eq!(read_payload(&store, "k1", &first.id), b"one");
+        assert_eq!(store.list("k1").unwrap()[0].game_count, 4);
+        assert_eq!(store.list("k1").unwrap()[0].size, 4);
+    }
+
+    #[test]
+    fn retention_keeps_newest_per_kind_and_removes_payloads() {
+        let (_temp, store, clock) = store_with_clock();
+        let mut ids = Vec::new();
+        for step in 0..(MAX_DATABASE_VERSIONS as i64 + 2) {
+            clock.store(
+                20_000_000 + step * CAPTURE_INTERVAL_SECONDS,
+                Ordering::SeqCst,
+            );
+            ids.push(
+                store
+                    .capture(
+                        "db",
+                        VersionKind::Database,
+                        "x.db3",
+                        CaptureMode::Throttled,
+                        VersionReason::Edit,
+                        None,
+                        bytes_writer(b"d", 1),
+                    )
+                    .unwrap()
+                    .unwrap()
+                    .id,
+            );
+        }
+        let listed: Vec<String> = store
+            .list("db")
+            .unwrap()
+            .into_iter()
+            .map(|v| v.id)
+            .collect();
+        assert_eq!(listed.len(), MAX_DATABASE_VERSIONS);
+        assert!(!listed.contains(&ids[0]) && !listed.contains(&ids[1]));
+        let error = store.with_version("db", &ids[0], |_| Ok(())).unwrap_err();
+        assert!(matches!(error, Error::InvalidInput(_)));
+        let bucket = store.existing_bucket("db").unwrap().unwrap();
+        assert!(bucket
+            .open_regular_relative(Path::new(&payload_leaf(&ids[0], VersionKind::Database)))
+            .is_err());
+    }
+
+    #[test]
+    fn restore_safety_capture_keeps_the_version_being_restored() {
+        let (_temp, store, clock) = store_with_clock();
+        let mut ids = Vec::new();
+        for step in 0..MAX_DATABASE_VERSIONS as i64 {
+            clock.store(
+                50_000_000 + step * CAPTURE_INTERVAL_SECONDS,
+                Ordering::SeqCst,
+            );
+            ids.push(
+                store
+                    .capture(
+                        "db",
+                        VersionKind::Database,
+                        "x.db3",
+                        CaptureMode::Throttled,
+                        VersionReason::Edit,
+                        None,
+                        bytes_writer(b"d", 1),
+                    )
+                    .unwrap()
+                    .unwrap()
+                    .id,
+            );
+        }
+        let oldest = ids[0].clone();
+        store
+            .capture(
+                "db",
+                VersionKind::Database,
+                "x.db3",
+                CaptureMode::Forced,
+                VersionReason::BeforeRestore,
+                Some(&oldest),
+                bytes_writer(b"s", 1),
+            )
+            .unwrap()
+            .unwrap();
+        let listed: Vec<String> = store
+            .list("db")
+            .unwrap()
+            .into_iter()
+            .map(|v| v.id)
+            .collect();
+        assert!(listed.contains(&oldest), "{listed:?}");
+        assert_eq!(read_payload(&store, "db", &oldest), b"d");
+    }
+
+    /// Sets every recorded size in `key`'s index, to put a kind over its budget cheaply.
+    fn inflate_sizes(store: &VersionStore, key: &str, size: u64) {
+        let bucket = store.existing_bucket(key).unwrap().unwrap();
+        let mut index = VersionStore::read_index(&bucket, key).unwrap().unwrap();
+        for version in &mut index.versions {
+            version.size = size;
+        }
+        write_json(&bucket, INDEX_FILE_NAME, &index).unwrap();
+    }
+
+    #[test]
+    fn database_budget_pressure_never_evicts_pgn_history() {
+        let (_temp, store, clock) = store_with_clock();
+        for step in 0..3 {
+            clock.store(
+                60_000_000 + step * CAPTURE_INTERVAL_SECONDS,
+                Ordering::SeqCst,
+            );
+            store
+                .capture(
+                    "rep",
+                    VersionKind::Pgn,
+                    "rep.pgn",
+                    CaptureMode::Forced,
+                    VersionReason::Edit,
+                    None,
+                    bytes_writer(b"p", 1),
+                )
+                .unwrap();
+            store
+                .capture(
+                    "db",
+                    VersionKind::Database,
+                    "db.db3",
+                    CaptureMode::Forced,
+                    VersionReason::Edit,
+                    None,
+                    bytes_writer(b"d", 1),
+                )
+                .unwrap();
+        }
+        inflate_sizes(&store, "db", DATABASE_BUDGET_BYTES);
+        {
+            let _global = store.global.lock();
+            store.evict_over_budget(VersionKind::Database, "", None);
+        }
+        assert_eq!(
+            store.list("db").unwrap().len(),
+            1,
+            "database versions over budget go"
+        );
+        assert_eq!(
+            store.list("rep").unwrap().len(),
+            3,
+            "PGN versions are another budget"
+        );
+    }
+
+    #[test]
+    fn budget_eviction_keeps_the_version_being_restored() {
+        let (_temp, store, clock) = store_with_clock();
+        let mut ids = Vec::new();
+        for step in 0..3 {
+            clock.store(
+                70_000_000 + step * CAPTURE_INTERVAL_SECONDS,
+                Ordering::SeqCst,
+            );
+            ids.push(
+                store
+                    .capture(
+                        "db",
+                        VersionKind::Database,
+                        "db.db3",
+                        CaptureMode::Forced,
+                        VersionReason::Edit,
+                        None,
+                        bytes_writer(b"d", 1),
+                    )
+                    .unwrap()
+                    .unwrap()
+                    .id,
+            );
+        }
+        inflate_sizes(&store, "db", DATABASE_BUDGET_BYTES);
+        {
+            let _global = store.global.lock();
+            store.evict_over_budget(VersionKind::Database, &bucket_leaf("db"), Some(&ids[0]));
+        }
+        let listed: Vec<String> = store
+            .list("db")
+            .unwrap()
+            .into_iter()
+            .map(|v| v.id)
+            .collect();
+        assert!(listed.contains(&ids[0]), "{listed:?}");
+        assert!(listed.contains(&ids[2]), "the newest version always stays");
+        assert!(!listed.contains(&ids[1]));
+    }
+
+    #[test]
+    fn unreadable_settings_refuse_a_toggle_instead_of_resetting_it() {
+        let (_temp, store, _clock) = store_with_clock();
+        store.set_database_enabled("keep", true).unwrap();
+        std::fs::write(store.root.path().join(SETTINGS_FILE_NAME), b"{broken").unwrap();
+        assert!(store.database_enabled("keep").is_err());
+        assert!(store.set_database_enabled("other", true).is_err());
+        assert_eq!(
+            std::fs::read(store.root.path().join(SETTINGS_FILE_NAME)).unwrap(),
+            b"{broken"
+        );
+    }
+
+    #[test]
+    fn delete_all_removes_buckets_with_unreadable_indexes() {
+        let (_temp, store, _clock) = store_with_clock();
+        store
+            .capture(
+                "a",
+                VersionKind::Pgn,
+                "a.pgn",
+                CaptureMode::Forced,
+                VersionReason::Edit,
+                None,
+                bytes_writer(b"a", 1),
+            )
+            .unwrap();
+        let broken = store.root.path().join(bucket_leaf("b"));
+        std::fs::create_dir(&broken).unwrap();
+        std::fs::write(broken.join(INDEX_FILE_NAME), b"not json").unwrap();
+        store.delete_all().unwrap();
+        assert!(store.bucket_leaves().unwrap().is_empty());
+    }
+
+    #[test]
+    fn renderer_supplied_ids_are_validated() {
+        let (_temp, store, _clock) = store_with_clock();
+        for id in [
+            "../index",
+            "index.json",
+            "",
+            "0000000000000000-zzzzzzzz",
+            "a-b",
+        ] {
+            assert!(matches!(
+                store.with_version("k", id, |_| Ok(())).unwrap_err(),
+                Error::InvalidInput(_)
+            ));
+        }
+    }
+
+    #[test]
+    fn delete_version_bucket_and_summaries() {
+        let (_temp, store, clock) = store_with_clock();
+        clock.store(30_000_000, Ordering::SeqCst);
+        let first = store
+            .capture(
+                "p",
+                VersionKind::Pgn,
+                "p.pgn",
+                CaptureMode::Forced,
+                VersionReason::Edit,
+                None,
+                bytes_writer(b"12345", 2),
+            )
+            .unwrap()
+            .unwrap();
+        store
+            .capture(
+                "q",
+                VersionKind::Pgn,
+                "q.pgn",
+                CaptureMode::Forced,
+                VersionReason::Edit,
+                None,
+                bytes_writer(b"1", 1),
+            )
+            .unwrap()
+            .unwrap();
+        let summaries = store.summaries().unwrap();
+        assert_eq!(summaries.len(), 2);
+        let p = summaries.iter().find(|s| s.key == "p").unwrap();
+        assert_eq!(
+            (p.bytes, p.version_count, p.display_name.as_str()),
+            (5, 1, "p.pgn")
+        );
+        assert_eq!(store.list("p").unwrap()[0].id, first.id);
+        store.delete_bucket("p").unwrap();
+        assert!(store.list("p").unwrap().is_empty());
+        store.delete_bucket("q").unwrap();
+        assert!(store.existing_bucket("q").unwrap().is_none());
+    }
+
+    #[test]
+    fn failed_payload_writer_leaves_no_version_or_temp_file() {
+        let (_temp, store, _clock) = store_with_clock();
+        let error = store
+            .capture(
+                "f",
+                VersionKind::Pgn,
+                "f.pgn",
+                CaptureMode::Forced,
+                VersionReason::Edit,
+                None,
+                Box::new(|bucket, leaf, _| {
+                    let (mut file, _) = create_regular_at(bucket.descriptor(), leaf)?;
+                    file.write_all(b"partial")?;
+                    Err(Error::Cancellation)
+                }),
+            )
+            .unwrap_err();
+        assert!(matches!(error, Error::Cancellation));
+        assert!(store.list("f").unwrap().is_empty());
+        let bucket = store.existing_bucket("f").unwrap().unwrap();
+        assert!(bucket.entries(&mut |_| true).unwrap().is_empty());
+    }
+
+    #[test]
+    fn database_settings_round_trip() {
+        let (_temp, store, _clock) = store_with_clock();
+        assert!(!store.database_enabled("d1").unwrap());
+        store.set_database_enabled("d1", true).unwrap();
+        store.set_database_enabled("d2", true).unwrap();
+        assert!(store.database_enabled("d1").unwrap());
+        store.set_database_enabled("d1", false).unwrap();
+        assert!(!store.database_enabled("d1").unwrap() && store.database_enabled("d2").unwrap());
+        store.set_database_enabled("d2", false).unwrap();
+        assert!(!store.database_enabled("d2").unwrap());
+    }
+
+    #[test]
+    fn eviction_spares_each_bucket_newest_version() {
+        let (_temp, store, clock) = store_with_clock();
+        // Two buckets whose sizes are recorded far above the budget: only older versions go.
+        for (step, key) in [(0, "a"), (1, "a"), (2, "b"), (3, "b")] {
+            clock.store(
+                40_000_000 + step * CAPTURE_INTERVAL_SECONDS,
+                Ordering::SeqCst,
+            );
+            store
+                .capture(
+                    key,
+                    VersionKind::Pgn,
+                    key,
+                    CaptureMode::Forced,
+                    VersionReason::Edit,
+                    None,
+                    bytes_writer(b"x", 1),
+                )
+                .unwrap();
+        }
+        // Inflate recorded sizes so the budget is exceeded.
+        for key in ["a", "b"] {
+            let bucket = store.existing_bucket(key).unwrap().unwrap();
+            let mut index = VersionStore::read_index(&bucket, key).unwrap().unwrap();
+            for version in &mut index.versions {
+                version.size = PGN_BUDGET_BYTES / 2;
+            }
+            write_json(&bucket, INDEX_FILE_NAME, &index).unwrap();
+        }
+        {
+            let _global = store.global.lock();
+            store.evict_over_budget(VersionKind::Pgn, "", None);
+        }
+        assert_eq!(store.list("a").unwrap().len(), 1);
+        assert_eq!(store.list("b").unwrap().len(), 1);
+    }
+}

@@ -54,6 +54,7 @@ mod search;
 pub(crate) use search::open_valid_preferred;
 pub(crate) use search::{is_position_in_db_cancellable, ExcludedGame};
 mod search_index;
+pub(crate) mod version_restore;
 pub(crate) use search_index::{
     integrity_stamp_leaf, legacy_sidecar_leaf, preferred_sidecar_leaf, rebind_index_source_at,
     SidecarFileStamp,
@@ -397,6 +398,13 @@ fn with_validated_mutation(
         guard_database_mutation(authority, file, PathOperation::DatabaseMutate)?;
         #[cfg(test)]
         database_command_checkpoint("mutation_owned", file);
+        crate::version_history::capture_database_before_mutation(
+            repository.version_store(),
+            authority,
+            file,
+            target,
+            cancellation,
+        );
         repository.ensure_schema_current(target, Some(cancellation))?;
         let mut connection = repository.initialization_connection(target, Some(cancellation))?;
         connection.transaction::<_, Error, _>(|db| {
@@ -1392,6 +1400,8 @@ mod player_game_count_tests;
 mod query_sort_tests;
 #[cfg(test)]
 mod scoresheet_photos_tests;
+#[cfg(test)]
+mod version_restore_tests;
 
 #[cfg(test)]
 static CONVERSION_BEFORE_REVISION: crate::infra::test_hooks::KeyedTestHooks<String> =

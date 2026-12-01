@@ -22,7 +22,7 @@ use crate::{
     AppState,
 };
 
-fn resolve_pgn(
+pub(crate) fn resolve_pgn(
     state: &AppState,
     file: &crate::infra::path_authority::FileWorkspaceHandle,
     operation: crate::infra::path_authority::PathOperation,
@@ -397,6 +397,7 @@ pub(crate) enum EditOwner {
 #[derive(Default)]
 struct PgnRepositoryInner {
     practice_directory: Option<Arc<crate::infra::path_authority::AuthorizedDir>>,
+    version_store: Option<Arc<crate::version_history::store::VersionStore>>,
     cache: HashMap<CacheKey, CachedScan>,
     clock: u64,
     retained_bytes: usize,
@@ -452,6 +453,20 @@ impl PgnRepository {
     ) -> Result<(), Error> {
         self.inner()?.practice_directory = Some(Arc::new(directory));
         Ok(())
+    }
+
+    pub(crate) fn initialize_version_history(
+        &self,
+        store: Arc<crate::version_history::store::VersionStore>,
+    ) -> Result<(), Error> {
+        self.inner()?.version_store = Some(store);
+        Ok(())
+    }
+
+    pub(crate) fn version_store(
+        &self,
+    ) -> Result<Option<Arc<crate::version_history::store::VersionStore>>, Error> {
+        Ok(self.inner()?.version_store.clone())
     }
 
     fn practice_file(
@@ -2041,6 +2056,96 @@ async fn read_game_core(
     })
 }
 
+/// Takes a version of a PGN file right before Studio changes it (d-20261201-07). Callers hold
+/// the practice and edit locks and have resolved any pending practice journal, so the copy and
+/// its practice progress form one consistent pair. Best effort: a failure is logged and never
+/// fails the edit.
+async fn capture_pgn_version(
+    repository: &PgnRepository,
+    rebind: Option<&PgnCapabilityRebind>,
+    resolved: &crate::infra::path_authority::ResolvedPath,
+    game_count: usize,
+    cancellation: &CancellationToken,
+) {
+    match capture_pgn_version_with(
+        repository,
+        rebind,
+        resolved,
+        game_count,
+        crate::version_history::store::CaptureMode::Throttled,
+        crate::version_history::store::VersionReason::Edit,
+        cancellation,
+    )
+    .await
+    {
+        Ok(_) | Err(Error::Cancellation) => {}
+        Err(error) => log::warn!("PGN version could not be taken: {}", error.diagnostic()),
+    }
+}
+
+async fn capture_pgn_version_with(
+    repository: &PgnRepository,
+    rebind: Option<&PgnCapabilityRebind>,
+    resolved: &crate::infra::path_authority::ResolvedPath,
+    game_count: usize,
+    mode: crate::version_history::store::CaptureMode,
+    reason: crate::version_history::store::VersionReason,
+    cancellation: &CancellationToken,
+) -> Result<Option<crate::version_history::store::StoredVersion>, Error> {
+    let Some(store) = repository.version_store()? else {
+        return Ok(None);
+    };
+    let Some(rebind) = rebind else {
+        return Ok(None);
+    };
+    let key = rebind.practice_storage_key()?;
+    let practice = repository.practice_file(Some(rebind))?;
+    let display_name = resolved
+        .target()
+        .and_then(std::path::Path::file_name)
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut source = resolved.pgn_snapshot()?.file;
+    BLOCKING_GATEWAY
+        .spawn_cancellable(cancellation.clone(), move |token| {
+            let size = source.metadata()?.len();
+            store.capture(
+                &key,
+                crate::version_history::store::VersionKind::Pgn,
+                &display_name,
+                mode,
+                reason,
+                None,
+                Box::new(|bucket, leaf, practice_dir| {
+                    crate::version_history::store::write_stream_payload(
+                        bucket,
+                        leaf,
+                        &mut source,
+                        size,
+                        token,
+                    )?;
+                    let has_practice = match (&practice, practice_dir) {
+                        (Some((directory, file_id)), Some(destination)) => {
+                            crate::practice::export_file_state(
+                                directory,
+                                file_id,
+                                game_count,
+                                destination,
+                            )?
+                        }
+                        _ => false,
+                    };
+                    Ok(crate::version_history::store::CapturedPayload {
+                        game_count: game_count as u64,
+                        has_practice,
+                        display_name: None,
+                    })
+                }),
+            )
+        })
+        .await
+}
+
 async fn resolve_practice_before_mutation(
     repository: &PgnRepository,
     rebind: Option<&PgnCapabilityRebind>,
@@ -2215,9 +2320,52 @@ impl PgnReplacement {
     }
 }
 
+/// Runs after a whole-file replacement (or a replacement that turned out byte-identical) while
+/// the practice and edit locks are still held. It receives the file's game count before the
+/// replacement.
+type AfterWholeFileReplace = Box<dyn FnOnce(usize) -> Result<(), Error> + Send>;
+
+/// How a whole-file replacement treats version history.
+struct WholeFileVersioning {
+    /// A restore must save the current state first and stops when that fails; an ordinary
+    /// bulk edit takes a throttled, best-effort version.
+    before_restore: bool,
+    after: Option<AfterWholeFileReplace>,
+}
+
 /// One streamed bulk edit uses the same lock, snapshot check, replacement and committed-error
 /// boundary as a single-game edit. Preparation never materializes the collection's PGN text.
 pub(crate) async fn transform_file_core<T: Send + 'static>(
+    resolved: crate::infra::path_authority::ResolvedPath,
+    expected_revision: String,
+    repository: PgnRepository,
+    rebind: PgnCapabilityRebind,
+    cancellation: CancellationToken,
+    transform: impl FnOnce(
+            &mut crate::infra::inode_ownership::OwnedFile,
+            &[GameRange],
+            &mut std::fs::File,
+            &CancellationToken,
+        ) -> Result<T, Error>
+        + Send
+        + 'static,
+) -> Result<T, Error> {
+    transform_file_core_with(
+        resolved,
+        expected_revision,
+        repository,
+        rebind,
+        cancellation,
+        transform,
+        WholeFileVersioning {
+            before_restore: false,
+            after: None,
+        },
+    )
+    .await
+}
+
+async fn transform_file_core_with<T: Send + 'static>(
     resolved: crate::infra::path_authority::ResolvedPath,
     expected_revision: String,
     repository: PgnRepository,
@@ -2231,6 +2379,7 @@ pub(crate) async fn transform_file_core<T: Send + 'static>(
         ) -> Result<T, Error>
         + Send
         + 'static,
+    versioning: WholeFileVersioning,
 ) -> Result<T, Error> {
     rebind.capture_binding()?;
     let practice_lock = repository.practice_mutation_lock(Some(&rebind))?;
@@ -2251,6 +2400,34 @@ pub(crate) async fn transform_file_core<T: Send + 'static>(
     };
     rebind.validate_binding()?;
     resolve_practice_before_mutation(&repository, Some(&rebind), &cancellation).await?;
+    let (scanned_key, scanned_games) =
+        scan_current(resolved.pgn_snapshot()?, &repository, &cancellation).await?;
+    if revision_string_for_key(&scanned_key) != expected_revision {
+        return Err(Error::StaleGame);
+    }
+    let current_count = scanned_games.len();
+    if versioning.before_restore {
+        capture_pgn_version_with(
+            &repository,
+            Some(&rebind),
+            &resolved,
+            current_count,
+            crate::version_history::store::CaptureMode::Forced,
+            crate::version_history::store::VersionReason::BeforeRestore,
+            &cancellation,
+        )
+        .await?;
+    } else {
+        capture_pgn_version(
+            &repository,
+            Some(&rebind),
+            &resolved,
+            current_count,
+            &cancellation,
+        )
+        .await;
+    }
+    let after = versioning.after;
     let scan_repository = repository.clone();
     let (key, replacement, value, unchanged) = BLOCKING_GATEWAY
         .spawn_cancellable(cancellation.clone(), move |token| {
@@ -2290,6 +2467,7 @@ pub(crate) async fn transform_file_core<T: Send + 'static>(
         if snapshot_key(&resolved.pgn_snapshot()?) != key {
             return Err(Error::StaleGame);
         }
+        run_after_whole_file_replace(after, current_count).await?;
         return Ok(value);
     }
     let size = key.revision.size;
@@ -2311,7 +2489,156 @@ pub(crate) async fn transform_file_core<T: Send + 'static>(
         &cancellation,
     )
     .await?;
+    run_after_whole_file_replace(after, current_count).await?;
     Ok(value)
+}
+
+async fn run_after_whole_file_replace(
+    after: Option<AfterWholeFileReplace>,
+    current_count: usize,
+) -> Result<(), Error> {
+    let Some(after) = after else {
+        return Ok(());
+    };
+    BLOCKING_GATEWAY.spawn(move || after(current_count)).await
+}
+
+/// Runs a whole-file overwrite owned by another subsystem (a database export into an existing
+/// PGN file) under the PGN practice and edit locks, after taking a version of the file's current
+/// content. The byte-offset cache is invalidated afterwards, whatever the overwrite returned.
+pub(crate) async fn with_pgn_overwrite<T, F>(
+    resolved: crate::infra::path_authority::ResolvedPath,
+    repository: PgnRepository,
+    mut rebind: PgnCapabilityRebind,
+    cancellation: CancellationToken,
+    overwrite: impl FnOnce(CancellationToken) -> F,
+) -> Result<T, Error>
+where
+    F: std::future::Future<Output = Result<T, Error>>,
+{
+    rebind.capture_binding()?;
+    let practice_lock = repository.practice_mutation_lock(Some(&rebind))?;
+    let _practice_guard = match &practice_lock {
+        Some(lock) => Some(tokio::select! {
+            guard = lock.lock() => guard,
+            _ = cancellation.cancelled() => return Err(Error::Cancellation),
+        }),
+        None => None,
+    };
+    let identity = resolved.pgn_snapshot()?.identity;
+    // The overwrite opens the file itself; an open handle here would block its replacement on
+    // Windows volumes without POSIX rename semantics.
+    drop(resolved);
+    let lock = rebind.edit_lock(&repository, identity.clone())?;
+    let _guard = tokio::select! {
+        guard = lock.lock() => guard,
+        _ = cancellation.cancelled() => return Err(Error::Cancellation),
+    };
+    // A writer that held the lock first may have replaced the file: version the content the
+    // overwrite will actually replace, or refuse when the file is no longer the one locked.
+    rebind.validate_binding()?;
+    {
+        // Every handle opened here closes before the overwrite (see `drop(resolved)` above).
+        let current = rebind.resolve_read()?;
+        let snapshot = current.pgn_snapshot()?;
+        if snapshot.identity != identity {
+            return Err(Error::StaleGame);
+        }
+        resolve_practice_before_mutation(&repository, Some(&rebind), &cancellation).await?;
+        if snapshot.revision.size > 0 {
+            match scan_current(snapshot, &repository, &cancellation).await {
+                Ok((_, games)) => {
+                    capture_pgn_version(
+                        &repository,
+                        Some(&rebind),
+                        &current,
+                        games.len(),
+                        &cancellation,
+                    )
+                    .await
+                }
+                Err(Error::Cancellation) => return Err(Error::Cancellation),
+                Err(error) => log::warn!(
+                    "PGN version before an overwrite could not be taken: {}",
+                    error.diagnostic()
+                ),
+            }
+        }
+    }
+    let result = overwrite(cancellation).await;
+    if let Err(error) = repository.invalidate(&identity) {
+        log::warn!("PGN cache invalidation after an overwrite failed: {error}");
+    }
+    result
+}
+
+/// Restores version `id` of the PGN file in place: the current state is saved as a version
+/// first, the file is replaced through the ordinary whole-file edit path (locks, revision check,
+/// atomic replacement, capability rebind, cache invalidation, collection refresh), and the
+/// version's practice progress replaces the file's current progress under the same locks.
+pub(crate) async fn restore_pgn_version_core(
+    resolved: crate::infra::path_authority::ResolvedPath,
+    repository: PgnRepository,
+    rebind: PgnCapabilityRebind,
+    id: String,
+    cancellation: CancellationToken,
+) -> Result<(), Error> {
+    let store = repository
+        .version_store()?
+        .ok_or_else(|| Error::Conflict("version history is unavailable".into()))?;
+    let key = rebind.practice_storage_key()?;
+    let practice = repository.practice_file(Some(&rebind))?;
+    let staged = BLOCKING_GATEWAY
+        .spawn_cancellable(cancellation.clone(), move |token| {
+            store.stage(&key, &id, token)
+        })
+        .await?;
+    if staged.kind != crate::version_history::store::VersionKind::Pgn {
+        return Err(Error::InvalidInput("unknown version".into()));
+    }
+    let mut payload = staged.payload()?;
+    let size = staged.version.size;
+    let restored_count = usize::try_from(staged.version.game_count).unwrap_or(usize::MAX);
+    let expected_revision = revision_string(&resolved.pgn_snapshot()?);
+    transform_file_core_with(
+        resolved,
+        expected_revision,
+        repository,
+        rebind,
+        cancellation,
+        move |_, _, replacement, token| copy_range(&mut payload, replacement, 0, size, token),
+        WholeFileVersioning {
+            before_restore: true,
+            after: Some(Box::new(move |current_count| {
+                let Some((directory, file_id)) = practice else {
+                    return Ok(());
+                };
+                // The PGN file is already replaced here, so any failure is reported as a
+                // committed write whose practice part is uncertain, never as "not restored".
+                staged
+                    .practice()
+                    .and_then(|source| {
+                        crate::practice::import_file_state(
+                            &directory,
+                            &file_id,
+                            current_count,
+                            restored_count,
+                            source.as_ref(),
+                        )
+                    })
+                    .map_err(|error| {
+                        log::warn!(
+                            "practice progress could not be restored: {}",
+                            error.diagnostic()
+                        );
+                        Error::CommittedDurabilityUncertain(
+                            crate::error::DurabilityStage::PracticeState,
+                        )
+                    })
+            })),
+        },
+    )
+    .await
 }
 
 async fn commit_pgn_mutation(
@@ -2789,6 +3116,7 @@ async fn move_games_core(
         let (key, games) = scan_current(snapshot, &repository, &cancellation).await?;
         if revision_string_for_key(&key) != revision { return Err(Error::StaleGame); }
         let count = games.len();
+        capture_pgn_version(&repository, Some(&rebind), &resolved, count, &cancellation).await;
         let mut source = resolved.pgn_snapshot()?.file;
         let prepared = BLOCKING_GATEWAY.spawn_cancellable(cancellation.clone(), move |token| prepare_move(&mut source, &games, &movement, token)).await?;
         if !prepared.result.changed {
@@ -2894,6 +3222,14 @@ pub async fn delete_game_core(
             return Err(Error::StaleGame);
         }
         let range = games.get(n).cloned().ok_or(Error::StaleGame)?;
+        capture_pgn_version(
+            &repository,
+            rebind.as_ref(),
+            &resolved,
+            games.len(),
+            &cancellation,
+        )
+        .await;
         let practice = repository.practice_file(rebind.as_ref())?;
         let pending_id = if let Some((directory, file_id)) = &practice {
             let directory = directory.clone();
@@ -3202,6 +3538,14 @@ async fn mutate_game_core(
         } else {
             return Err(Error::InvalidInput("game index is out of bounds".into()));
         };
+        capture_pgn_version(
+            &repository,
+            rebind.as_ref(),
+            &resolved,
+            games.len(),
+            &cancellation,
+        )
+        .await;
         let pgn = match edit {
             GameEdit::Replace(pgn) => pgn,
             GameEdit::Tag(tag) => {
@@ -4591,6 +4935,134 @@ mod tests {
                 vec![crate::practice::PracticeDeckIdentity { file_id, game: 0 }]
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn version_restore_brings_back_content_and_practice_and_is_undoable() {
+        use crate::infra::path_authority::{
+            ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, PathAuthority,
+            PathOperation,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("repertoire.pgn");
+        let original = "[Event \"White\"]\n\n1. e4 *\n\n[Event \"Black\"]\n\n1. d4 *\n";
+        std::fs::write(&path, original).unwrap();
+        let mut authority =
+            PathAuthority::open(directory.path().join("registry.json"), vec![]).unwrap();
+        let handle = promote_pgn_file(&mut authority, &path);
+        let app = mock_app();
+        let state = app.state::<AppState>();
+        state.pgn_path_authority.install(authority).unwrap();
+        let app_data = AppDataDir::for_test(directory.path());
+        let practice =
+            ensure_app_owned_default_dir(&app_data, AppOwnedDefaultRoot::Practice).unwrap();
+        let file_id = handle.path_ref().id.clone();
+        for number in [0, 1] {
+            crate::practice::sync_practice_positions_in(
+                &practice,
+                &file_id,
+                number,
+                0,
+                0,
+                r#"{"positions":[{"fen":"start"}]}"#,
+            )
+            .unwrap();
+        }
+        let first_deck = crate::practice::load_practice_deck_in(&practice, &file_id, 0)
+            .unwrap()
+            .unwrap();
+        state.pgn_repository.initialize_practice(practice).unwrap();
+        let practice = state
+            .pgn_repository
+            .inner()
+            .unwrap()
+            .practice_directory
+            .clone()
+            .unwrap();
+        let store = Arc::new(crate::version_history::store::VersionStore::open(
+            ensure_app_owned_default_dir(&app_data, AppOwnedDefaultRoot::VersionHistory).unwrap(),
+        ));
+        state
+            .pgn_repository
+            .initialize_version_history(Arc::clone(&store))
+            .unwrap();
+
+        let selected = read_game_core(
+            resolve_pgn(&state, &handle, PathOperation::ReadPgn).unwrap(),
+            0,
+            &CancellationToken::new(),
+            &state.pgn_repository,
+        )
+        .await
+        .unwrap();
+        delete_through_capability(&app, &handle, 0, selected.stamp, selected.revision)
+            .await
+            .unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("1. e4"));
+        assert!(
+            crate::practice::load_practice_deck_in(&practice, &file_id, 0)
+                .unwrap()
+                .is_none()
+        );
+
+        let epoch_before_restore = crate::practice::practice_epoch_in(&practice, &file_id, 0)
+            .unwrap()
+            .epoch;
+        let versions = store.list(&file_id).unwrap();
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].game_count, 2);
+        assert!(versions[0].has_practice);
+        let restored_id = versions[0].id.clone();
+
+        restore_pgn_version_core(
+            resolve_pgn(&state, &handle, PathOperation::WritePgn).unwrap(),
+            state.pgn_repository.clone(),
+            PgnCapabilityRebind::new(state.pgn_path_authority.clone(), &handle),
+            restored_id.clone(),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        assert_eq!(
+            crate::practice::load_practice_deck_in(&practice, &file_id, 0)
+                .unwrap()
+                .unwrap(),
+            first_deck
+        );
+        // Open practice sessions hold the epoch from before the restore; a fresh one makes their
+        // next write fail and reload, and legacy browser data can no longer migrate over it.
+        let epoch_after_delete = epoch_before_restore.clone();
+        let restored_epoch = crate::practice::practice_epoch_in(&practice, &file_id, 0).unwrap();
+        assert_ne!(restored_epoch.epoch, "no-map");
+        assert_ne!(restored_epoch.epoch, epoch_after_delete);
+        assert!(restored_epoch.legacy_superseded);
+        // The restore saved the state it replaced, so it can be undone.
+        let versions = store.list(&file_id).unwrap();
+        assert_eq!(versions.len(), 2);
+        let safety = versions
+            .iter()
+            .find(|version| {
+                version.reason == crate::version_history::store::VersionReason::BeforeRestore
+            })
+            .unwrap();
+        assert_eq!(safety.game_count, 1);
+        restore_pgn_version_core(
+            resolve_pgn(&state, &handle, PathOperation::WritePgn).unwrap(),
+            state.pgn_repository.clone(),
+            PgnCapabilityRebind::new(state.pgn_path_authority.clone(), &handle),
+            safety.id.clone(),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("1. e4"));
+        assert!(
+            crate::practice::load_practice_deck_in(&practice, &file_id, 0)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[cfg(unix)]
@@ -9496,6 +9968,65 @@ mod tests {
         let body = std::fs::read_to_string(&path).expect("read appended PGN");
         assert!(body.contains("[Event \"A\"]"));
         assert!(body.contains("[Event \"B\"]"));
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn a_game_edit_saves_the_file_before_it_once_per_hour() {
+        use crate::infra::path_authority::{
+            ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, PathAuthority,
+        };
+
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("edit.pgn");
+        let original = "[Event \"A\"]\n\n1. e4 *\n";
+        std::fs::write(&path, original).expect("write one-game PGN");
+        let mut authority =
+            PathAuthority::open(directory.path().join("registry.json"), vec![]).unwrap();
+        let handle = promote_pgn_file(&mut authority, &path);
+        let app = mock_app();
+        let state = app.state::<AppState>();
+        state.pgn_path_authority.install(authority).unwrap();
+        let store = Arc::new(crate::version_history::store::VersionStore::open(
+            ensure_app_owned_default_dir(
+                &AppDataDir::for_test(directory.path()),
+                AppOwnedDefaultRoot::VersionHistory,
+            )
+            .unwrap(),
+        ));
+        state
+            .pgn_repository
+            .initialize_version_history(Arc::clone(&store))
+            .unwrap();
+        let key = handle.path_ref().id.clone();
+
+        write_through_capability(&app, &handle, 0, "[Event \"B\"]\n\n1. d4 *\n".into())
+            .await
+            .unwrap();
+        write_through_capability(&app, &handle, 0, "[Event \"C\"]\n\n1. c4 *\n".into())
+            .await
+            .unwrap();
+        let versions = store.list(&key).unwrap();
+        assert_eq!(
+            versions.len(),
+            1,
+            "the second edit within the hour adds no version"
+        );
+        assert_eq!(versions[0].game_count, 1);
+        let saved = store
+            .with_version(&key, &versions[0].id, |access| {
+                let mut text = String::new();
+                std::io::Read::read_to_string(&mut access.open_payload()?, &mut text)?;
+                Ok(text)
+            })
+            .unwrap();
+        assert_eq!(
+            saved, original,
+            "the version holds the file before the first edit"
+        );
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("[Event \"C\"]"));
     }
 
     #[test]

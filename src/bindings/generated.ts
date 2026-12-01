@@ -141,6 +141,74 @@ async librarySyncNow(workspace: FileWorkspaceHandle) : Promise<Result<LibrarySyn
     else return { status: "error", error: e  as any };
 }
 },
+async listVersions(source: VersionSource) : Promise<Result<VersionList, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_versions", { source }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async setDatabaseVersionHistory(file: DatabaseHandle, enabled: boolean) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_database_version_history", { file, enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async restoreFileVersion(file: FileWorkspaceHandle, id: string) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("restore_file_version", { file, id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async restoreDatabaseVersion(file: DatabaseHandle, id: string, skipSafetyVersion: boolean) : Promise<Result<RestoreOutcome, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("restore_database_version", { file, id, skipSafetyVersion }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async restoreVersionAsCopy(source: VersionSource, id: string, destination: CopyDestination) : Promise<Result<RestoredCopy, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("restore_version_as_copy", { source, id, destination }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Removes every version of a file that no longer exists (Settings "Versions of removed
+ * files"). A bucket id names no live capability, so no folder migration can change it.
+ */
+async deleteRemovedVersions(bucket: string) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_removed_versions", { bucket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async versionHistoryOverview() : Promise<Result<VersionHistoryOverview, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("version_history_overview") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async deleteAllVersions() : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_all_versions") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async coachAvailable() : Promise<Result<boolean, CoachError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("coach_available") };
@@ -2954,6 +3022,10 @@ account: string | null; status: ConnectionStatus }
  * rather than a percentage.
  */
 export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: number; source_file_name: string | null }
+/**
+ * Where "Restore as copy" creates the new file.
+ */
+export type CopyDestination = { kind: "file"; workspace: FileWorkspaceHandle; parent: FileWorkspaceHandle; name: string; metadata: WorkspaceMetadata } | { kind: "database"; root: DatabaseRootHandle; target: DatabaseCreateTarget; filename: string; title: string }
 export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[] }
 export type CreateTrainingMaterialInput = { title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
 export type CreateTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null }
@@ -3104,6 +3176,18 @@ export type Event = { id: number; name: string | null; start_date: string | null
 year: number }
 export type FeedbackOutcome = "sent" | "inProgress" | "keyMismatch" | "invalidInput" | "invalidImage" | "rateLimited" | "deliveryFailed" | "serviceUnavailable"
 export type FeedbackType = "bug" | "suggestion" | "praise" | "other"
+/**
+ * One version as the renderer lists it.
+ */
+export type FileVersion = { id: string; 
+/**
+ * RFC 3339 UTC.
+ */
+createdAt: string; gameCount: number; 
+/**
+ * Bytes; a JSON number (exact below 2^53).
+ */
+size: number; hasPractice: boolean; reason: VersionReason }
 export type FileWorkspaceDescriptor = { handle: FileWorkspaceHandle; displayName: string; availability: PathAvailability }
 /**
  * Renderer-safe handle for one authority-managed file workspace. It cannot contain a native
@@ -3865,6 +3949,7 @@ export type QueryResponse<T> = { data: T; count: number | null }
 export type RecentGame = { date: string; game_id: number }
 export type ReconcileSourceResult = { pending: PendingGame[]; counts: ReviewCacheCounts }
 export type RemoteHttpRejection = { status: number; authorizationSent: boolean }
+export type RemovedFileVersions = { bucket: string; kind: VersionKind; displayName: string; bytes: number; versions: FileVersion[] }
 /**
  * One mainline position of a report: entry `i` of [`GameAnalysis::positions`] is the position
  * after `i` mainline moves. `best` is White-relative; a terminal position is never searched and
@@ -3876,6 +3961,13 @@ export type ReportPosition = { best: BestMoves[]; terminal: ReportTerminal | nul
  * library. Stalemate and insufficient material are both draws.
  */
 export type ReportTerminal = "checkmate" | "draw"
+export type RestoreOutcome = "restored" | 
+/**
+ * The current state could not be saved as a version first; nothing changed. The renderer
+ * asks the user and may retry with `skipSafetyVersion`.
+ */
+"safetyVersionFailed"
+export type RestoredCopy = { kind: "file"; entry: WorkspaceEntry } | { kind: "database"; file: DatabaseHandle }
 export type ReviewCacheCounts = { reviewed: number; failed: number }
 /**
  * Closed, path-free error vocabulary for review cache commands (O2).
@@ -4193,6 +4285,33 @@ export type UpdateNotebookEntryInput = { id: string; title: string; body: string
 export type UpdateTrainingMaterialInput = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
 export type UpdateTrainingReviewInput = { id: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[] }
 export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
+export type VersionHistoryOverview = { pgnBytes: number; databaseBytes: number; removed: RemovedFileVersions[] }
+export type VersionKind = "pgn" | "database"
+export type VersionList = { 
+/**
+ * Whether new versions are taken: always for PGN files, the per-database switch otherwise.
+ */
+enabled: boolean; versions: FileVersion[] }
+/**
+ * Why a version was taken.
+ */
+export type VersionReason = 
+/**
+ * Taken automatically before Studio changed the file.
+ */
+"edit" | 
+/**
+ * Taken before a restore replaced the file, so the restore can be undone.
+ */
+"beforeRestore"
+/**
+ * Whose versions a command means.
+ */
+export type VersionSource = { kind: "file"; file: FileWorkspaceHandle } | { kind: "database"; file: DatabaseHandle } | 
+/**
+ * A file that no longer exists, named by the bucket id Settings listed.
+ */
+{ kind: "removed"; bucket: string }
 export type WorkspaceChoice<D> = { status: "activated"; descriptor: D } | { status: "pending"; grant: FolderSwitchGrant; displayName: string; itemCount: number }
 export type WorkspaceEntry = { handle: FileWorkspaceHandle; kind: WorkspaceEntryKind; name: string; children: WorkspaceEntry[]; metadata: WorkspaceMetadata | null; readError: ErrorCategory | null; gameCount: number | null; lastModified: bigint }
 export type WorkspaceEntryKind = "file" | "directory"

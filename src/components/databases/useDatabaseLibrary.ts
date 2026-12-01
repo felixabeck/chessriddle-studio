@@ -184,6 +184,7 @@ export function useDatabaseLibrary(
     }
 
     return {
+        root: data?.root ?? null,
         databases,
         visibleDatabases,
         folders: data?.folders ?? [],

@@ -497,6 +497,14 @@ pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
     let mut content_validated = false;
     let result = repository.with_write_lock_cancellable(&target, cancellation, || {
         guard_database_mutation(authority, &database, PathOperation::DatabaseCreate)?;
+        // A brand-new empty database has no games table and is skipped by the capture.
+        crate::version_history::capture_database_before_mutation(
+            repository.version_store(),
+            authority,
+            &database,
+            &target,
+            cancellation,
+        );
         repository.ensure_schema_if_initialized(&target, cancellation)?;
         if let Some(collections) = authority.collections()? {
             for source in &files {

@@ -28,6 +28,9 @@ import { databaseHandleKey, type SuccessDatabaseInfo } from "@/utils/db";
 import { formatNumber } from "@/utils/format";
 import { PlayerSearchInput } from "./PlayerSearchInput";
 import { InstalledDatabaseCredit } from "./DatabaseCredit";
+import VersionHistoryModal from "@/components/library/VersionHistoryModal";
+import { databaseCopyDestination, hasVersionHistory } from "./databaseVersionHistory";
+
 import { databaseRouteTarget, type DatabaseRouteTarget } from "./databaseRoute";
 import type { DatabaseLibrary } from "./useDatabaseLibrary";
 
@@ -43,7 +46,12 @@ export function DatabaseLibraryDetail({
   const { selectedDatabase } = library;
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const openPhotoGameDialog = useSetAtom(openPhotoGameDialogAtom);
+  const [historyOpen, setHistoryOpen] = useState(false);
   if (!selectedDatabase) return null;
+  const root = library.root;
+  const versioned = hasVersionHistory(root, selectedDatabase);
+  const displayName =
+    selectedDatabase.type === "success" ? selectedDatabase.title : selectedDatabase.filename;
 
   return (
     <Stack>
@@ -215,6 +223,15 @@ export function DatabaseLibraryDetail({
                 </Button>
               </Group>
             )}
+            {versioned && (
+              <Button
+                {...libraryButtonProps}
+                variant="default"
+                onClick={() => setHistoryOpen(true)}
+              >
+                {t("VersionHistory.Open", { defaultValue: "Version history" })}
+              </Button>
+            )}
             {onRequestMove && (
               <Button {...libraryButtonProps} variant="default" onClick={onRequestMove}>
                 {t("Files.Move", { defaultValue: "Move" })}
@@ -224,6 +241,21 @@ export function DatabaseLibraryDetail({
               {t("Common.Delete")}
             </Button>
           </Group>
+          {versioned && historyOpen && (
+            <VersionHistoryModal
+              key={`history:${databaseHandleKey(selectedDatabase.file)}`}
+              opened={historyOpen}
+              onClose={() => setHistoryOpen(false)}
+              source={{ kind: "database", file: selectedDatabase.file }}
+              name={displayName}
+              copyDestination={(version) =>
+                databaseCopyDestination(root, selectedDatabase, displayName, version, t)
+              }
+              onChanged={async () => {
+                await library.revalidateDatabases();
+              }}
+            />
+          )}
         </>
       )}
     </Stack>

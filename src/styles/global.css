@@ -145,14 +145,13 @@ cg-board square.oc.move-dest:hover {
   background: var(--cf-primary-row-hover);
 }
 
+/* The root stops the window's rubber-band bounce. Scroll areas keep the default, so a wheel over a
+   list that is at its end, or too short to scroll, moves the page (a narrow window, or a drag
+   that must reach a target outside the screen). */
 html,
 body {
   overscroll-behavior: none;
   overflow: auto;
-}
-
-.mantine-ScrollArea-viewport {
-  overscroll-behavior: none;
 }
 
 /* The visually hidden switch input owns pointer interaction and semantics. */

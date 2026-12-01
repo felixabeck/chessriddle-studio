@@ -1168,3 +1168,17 @@ finding ids and date.
 - **Recorded as his decision (the plan's MANDATE line marked "as recorded", not his words):** the recommendation he accepted with quote 1: lessons with positions are included; old pictures become positions only on confirmation.
 - **Agent decisions inside that frame (not Felix's wording):** D1–D5 of the plan as `d-20261201-10` (only on confirmation, the pictures in memory within 1,024 px, 200 pictures and 24 MiB, the position replaces the picture, a picture read only on request, no modelled uncertainty); the bundle growth as `d-20261201-06`; the wording of the notice sentence and the review's texts; the reader's instructions reused unchanged from step P1; the acceptance key `personal-coach-notice-accepted-v7`; plan `tasks/plans/2026-11-28-coach-5c-pictures.md`.
 - **Date:** 2026-12-01.
+
+## 2026-12-01 — Version history and restore for important files
+
+- **Question:** A user asked for a backup function with history and restore for important databases (their White and Black repertoires and their tournament games). Should Studio keep earlier versions of files and let the user restore them?
+- **Choice:**
+  - Before Studio changes a file, it saves the previous state as a version, at most once per file per hour. It keeps the newest 30 versions of a PGN file and the newest 5 of a database, with separate disk budgets for PGN files and databases (oldest go first).
+  - On automatically for every Library PGN file. Databases: a per-database switch "Keep version history", off by default; on a large database the first change in each hour waits for the copy. Linked collections are never versioned (their PGN carries the history).
+  - A repertoire version includes its practice progress, and Restore puts both back.
+  - "Version history" sits beside Rename/Move/Trash in the PGN file panel and in the database sidebar's Actions. The list shows date and time, games and size. Restore first saves the current state as a version, so a restore is undoable; when the current database cannot be saved (damaged), Studio asks before restoring anyway. Restore as copy makes a new file next to the original; a repertoire copy keeps its type and colour but no practice progress.
+  - History follows a file through renames and moves in Studio and a same-folder rename outside Studio. Versions of a file deleted or moved away outside Studio stay under Settings → Folders → Version history ("Versions of removed files") with Restore as copy and Delete; Settings also shows the space used and "Delete all versions".
+- **Ruled out (for now):** a backup folder on a cloud drive; history of the website copy (Library sync); a read-only preview tab.
+- **Felix's reason (verbatim):** feedback sheet row 20 (29.11.2026, Wunsch, a user's words): "Eine Backup-Funktion für wichtige Datenbanken (Für mich wären das Repertoire Schwarz und Weiß und meine Turnierpartien-Datenbank) mit History und Wiederherstellung." Felix, 2026-12-01, after the agy-reviewed recommendation: "Alright, I want to follow exactly your recommendations."
+- **Agent decisions inside that frame (not Felix's wording):** the store, limits, capture points and restore mechanisms as `d-20261201-07`; database files keeping their stable key across an outside rename as `d-20261201-08`; tabs of a restored PGN file reconcile through the existing file-freshness poll (clean tabs reload, tabs with unsaved changes get the existing conflict choice).
+- **Date:** 2026-12-01.

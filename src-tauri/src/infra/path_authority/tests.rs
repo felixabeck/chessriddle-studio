@@ -6403,7 +6403,8 @@ fn ensure_app_owned_default_dir_applies_only_declared_private_mode() {
             | AppOwnedDefaultRoot::WorkspaceSession
             | AppOwnedDefaultRoot::LibrarySync
             | AppOwnedDefaultRoot::ScoresheetPhotos
-            | AppOwnedDefaultRoot::Coach => 0o700,
+            | AppOwnedDefaultRoot::Coach
+            | AppOwnedDefaultRoot::VersionHistory => 0o700,
             #[cfg(target_os = "macos")]
             AppOwnedDefaultRoot::EngineLaunch => 0o700,
             _ => 0o755,

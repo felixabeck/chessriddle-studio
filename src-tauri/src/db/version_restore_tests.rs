@@ -1,0 +1,618 @@
+use super::version_restore::restore_database_version_blocking;
+use super::*;
+use crate::infra::path_authority::{ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot};
+use crate::version_history::store::{VersionReason, VersionStore};
+use tauri::Manager;
+
+fn insert_game(state: &AppState, handle: &DatabaseHandle, white: &str) {
+    let pgn = format!("[White \"{white}\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 *\n");
+    insert_db_game_from_reader(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle.clone(),
+        pgn.as_bytes(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+}
+
+fn game_count(state: &AppState, database: &std::path::Path) -> i64 {
+    let mut db = state
+        .database_repository
+        .connection(&test_target(database), None)
+        .unwrap();
+    games::table.count().get_result::<i64>(&mut *db).unwrap()
+}
+
+fn data_revision(state: &AppState, database: &std::path::Path) -> u64 {
+    let mut db = state
+        .database_repository
+        .connection(&test_target(database), None)
+        .unwrap();
+    repository::read_data_revision(&mut db).unwrap()
+}
+
+#[test]
+fn database_history_is_opt_in_and_restore_is_undoable() {
+    let (dir, app, handle, database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let store = Arc::new(VersionStore::open(
+        ensure_app_owned_default_dir(
+            &AppDataDir::for_test(dir.path()),
+            AppOwnedDefaultRoot::VersionHistory,
+        )
+        .unwrap(),
+    ));
+    state
+        .database_repository
+        .initialize_version_history(Arc::clone(&store));
+    let key = state
+        .pgn_path_authority
+        .with_mut(|authority| authority.practice_storage_key(handle.path_ref()))
+        .unwrap()
+        .unwrap();
+
+    insert_game(&state, &handle, "First");
+    assert!(
+        store.list(&key).unwrap().is_empty(),
+        "history is off by default"
+    );
+
+    store.set_database_enabled(&key, true).unwrap();
+    insert_game(&state, &handle, "Second");
+    let versions = store.list(&key).unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].game_count, 1);
+    assert_eq!(game_count(&state, &database), 2);
+    let revision_before = data_revision(&state, &database);
+    // A validation failure and a cached search result describe the content being replaced.
+    // Keyed by the canonical path the restore sees (macOS /private/var, Windows \\?\).
+    let canonical = state
+        .pgn_path_authority
+        .with_mut(|authority| authority.database_file_target(&handle, PathOperation::DatabaseRead))
+        .unwrap()
+        .unwrap()
+        .path()
+        .to_path_buf();
+    content_validation::seed_failure_for_test(
+        &state.database_repository,
+        canonical,
+        (0, 0),
+        repository::DatabaseIdentity {
+            data_revision: revision_before,
+            object: (0, 0),
+            length: 0,
+            modified: std::time::UNIX_EPOCH,
+        },
+    );
+    std::fs::write(get_index_path(&database), b"cached index identity").unwrap();
+    let cache_key = crate::SearchResultKey::new(
+        GameQuery::new(),
+        crate::SearchIndexIdentity::for_test_database(
+            &database,
+            crate::db::search_index::IndexSource::from_database(&database, 0).unwrap(),
+        )
+        .unwrap(),
+    );
+    state
+        .search_cache
+        .insert_result(cache_key.clone(), (vec![], vec![]));
+
+    restore_database_version_blocking(
+        &store,
+        &state.database_repository,
+        &state.search_cache,
+        &state.pgn_path_authority,
+        &handle,
+        &key,
+        &versions[0].id,
+        false,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(game_count(&state, &database), 1);
+    assert!(data_revision(&state, &database) > revision_before);
+    assert_eq!(
+        content_validation::failure_count_for_test(&state.database_repository),
+        0,
+        "the replaced content's validation failure is forgotten"
+    );
+    assert!(
+        state.search_cache.get_result(&cache_key).is_none(),
+        "cached search results of the replaced content are dropped"
+    );
+
+    let versions = store.list(&key).unwrap();
+    let safety = versions
+        .iter()
+        .find(|version| version.reason == VersionReason::BeforeRestore)
+        .expect("the restore saved the state it replaced");
+    assert_eq!(safety.game_count, 2);
+    restore_database_version_blocking(
+        &store,
+        &state.database_repository,
+        &state.search_cache,
+        &state.pgn_path_authority,
+        &handle,
+        &key,
+        &safety.id,
+        true,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(game_count(&state, &database), 2);
+    // Edits keep working on the restored file.
+    insert_game(&state, &handle, "Third");
+    assert_eq!(game_count(&state, &database), 3);
+}
+
+fn store_for(dir: &std::path::Path, state: &AppState) -> Arc<VersionStore> {
+    let store = Arc::new(VersionStore::open(
+        ensure_app_owned_default_dir(
+            &AppDataDir::for_test(dir),
+            AppOwnedDefaultRoot::VersionHistory,
+        )
+        .unwrap(),
+    ));
+    state
+        .database_repository
+        .initialize_version_history(Arc::clone(&store));
+    store
+}
+
+fn key_of(state: &AppState, handle: &DatabaseHandle) -> String {
+    state
+        .pgn_path_authority
+        .with_mut(|authority| authority.practice_storage_key(handle.path_ref()))
+        .unwrap()
+        .unwrap()
+}
+
+fn copy_context(state: &AppState) -> crate::version_history::commands::CopyContext {
+    crate::version_history::commands::CopyContext {
+        authority: state.pgn_path_authority.clone(),
+        workspace_mutation: Arc::clone(&state.workspace_mutation),
+        pgn_repository: state.pgn_repository.clone(),
+        database_repository: Arc::clone(&state.database_repository),
+        search_cache: Arc::clone(&state.search_cache),
+    }
+}
+
+fn database_root(
+    state: &AppState,
+    dir: &std::path::Path,
+) -> (
+    std::path::PathBuf,
+    crate::infra::path_authority::DatabaseRootHandle,
+) {
+    let root_path = dir.join("databases");
+    std::fs::create_dir(&root_path).unwrap();
+    let root = state
+        .pgn_path_authority
+        .with_mut(|authority| authority.get_or_create_database_root(&root_path, "Databases", None))
+        .unwrap()
+        .unwrap();
+    (root_path, root)
+}
+
+fn database_copy(
+    root: &crate::infra::path_authority::DatabaseRootHandle,
+    filename: &str,
+) -> crate::version_history::commands::CopyDestination {
+    crate::version_history::commands::CopyDestination::Database {
+        root: root.clone(),
+        target: crate::infra::path_authority::DatabaseCreateTarget::Root,
+        filename: filename.into(),
+        title: "Tournament games (version)".into(),
+    }
+}
+
+#[test]
+fn a_damaged_database_is_restored_only_with_consent() {
+    let (dir, app, handle, database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let store = store_for(dir.path(), &state);
+    let key = key_of(&state, &handle);
+    insert_game(&state, &handle, "First");
+    store.set_database_enabled(&key, true).unwrap();
+    insert_game(&state, &handle, "Second");
+    let version = store.list(&key).unwrap().remove(0);
+
+    // Every pool connection closes before the bytes are overwritten.
+    state
+        .database_repository
+        .move_exclusive_cancellable(&test_target(&database), &CancellationToken::new(), || {
+            let mut bytes = std::fs::read(&database).unwrap();
+            bytes[..100].fill(0xA5);
+            std::fs::write(&database, &bytes).unwrap();
+            Ok(())
+        })
+        .unwrap();
+    let damaged = std::fs::read(&database).unwrap();
+
+    let refused = restore_database_version_blocking(
+        &store,
+        &state.database_repository,
+        &state.search_cache,
+        &state.pgn_path_authority,
+        &handle,
+        &key,
+        &version.id,
+        false,
+        &CancellationToken::new(),
+    );
+    assert!(matches!(
+        refused,
+        Err(super::version_restore::DatabaseRestoreError::SafetyVersionFailed)
+    ));
+    assert_eq!(
+        std::fs::read(&database).unwrap(),
+        damaged,
+        "nothing changed"
+    );
+
+    restore_database_version_blocking(
+        &store,
+        &state.database_repository,
+        &state.search_cache,
+        &state.pgn_path_authority,
+        &handle,
+        &key,
+        &version.id,
+        true,
+        &CancellationToken::new(),
+    )
+    .unwrap_or_else(|error| panic!("restore anyway replaces the damaged file: {error:?}"));
+    assert_eq!(game_count(&state, &database), 1);
+    insert_game(&state, &handle, "After");
+    assert_eq!(game_count(&state, &database), 2);
+}
+
+#[test]
+fn a_database_version_is_copied_with_its_title_and_a_failed_copy_is_removed() {
+    let (dir, app, handle, _database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let store = store_for(dir.path(), &state);
+    let key = key_of(&state, &handle);
+    insert_game(&state, &handle, "First");
+    store.set_database_enabled(&key, true).unwrap();
+    insert_game(&state, &handle, "Second");
+    let version = store.list(&key).unwrap().remove(0);
+    assert_eq!(version.game_count, 1);
+    let (root_path, root) = database_root(&state, dir.path());
+    let context = copy_context(&state);
+    let source = crate::version_history::commands::VersionSource::Database {
+        file: handle.clone(),
+    };
+
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    assert!(
+        crate::version_history::commands::restore_version_as_copy_blocking(
+            &store,
+            &context,
+            &source,
+            &version.id,
+            database_copy(&root, "cancelled.db3"),
+            &cancelled,
+        )
+        .is_err()
+    );
+    assert!(
+        !root_path.join("cancelled.db3").exists(),
+        "an incomplete copy is deleted again"
+    );
+
+    let copy = crate::version_history::commands::restore_version_as_copy_blocking(
+        &store,
+        &context,
+        &source,
+        &version.id,
+        database_copy(&root, "copy.db3"),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let crate::version_history::commands::RestoredCopy::Database { file } = copy else {
+        panic!("a database version is copied into a database");
+    };
+    assert_eq!(game_count(&state, &root_path.join("copy.db3")), 1);
+    let info =
+        get_db_info_blocking(&state.pgn_path_authority, &state.database_repository, file).unwrap();
+    assert_eq!(info.title, "Tournament games (version)");
+
+    // Settings copies a removed database's version by its bucket id.
+    let removed_copy = crate::version_history::commands::restore_version_as_copy_blocking(
+        &store,
+        &context,
+        &crate::version_history::commands::VersionSource::Removed {
+            bucket: crate::version_history::store::bucket_leaf(&key),
+        },
+        &version.id,
+        database_copy(&root, "removed.db3"),
+        &CancellationToken::new(),
+    );
+    assert!(removed_copy.is_ok());
+    assert_eq!(game_count(&state, &root_path.join("removed.db3")), 1);
+}
+
+#[test]
+fn the_overview_lists_only_versions_whose_file_is_gone() {
+    let (dir, app, handle, _database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let store = store_for(dir.path(), &state);
+    let key = key_of(&state, &handle);
+    store.set_database_enabled(&key, true).unwrap();
+    insert_game(&state, &handle, "First");
+    insert_game(&state, &handle, "Second");
+    store
+        .capture(
+            "no-entry-carries-this-key",
+            crate::version_history::store::VersionKind::Pgn,
+            "Old Sicilian.pgn",
+            crate::version_history::store::CaptureMode::Forced,
+            VersionReason::Edit,
+            None,
+            Box::new(|bucket, leaf, _| {
+                std::io::Write::write_all(
+                    &mut crate::infra::fs::create_regular_at(bucket.descriptor(), leaf)?.0,
+                    b"[Event \"x\"]",
+                )?;
+                Ok(crate::version_history::store::CapturedPayload {
+                    game_count: 1,
+                    has_practice: false,
+                    display_name: None,
+                })
+            }),
+        )
+        .unwrap();
+
+    let overview =
+        crate::version_history::commands::overview_blocking(&store, &state.pgn_path_authority)
+            .unwrap();
+    assert!(overview.database_bytes > 0.0);
+    assert!(overview.pgn_bytes > 0.0);
+    assert_eq!(
+        overview.removed.len(),
+        1,
+        "the live database is not listed as removed"
+    );
+    assert_eq!(overview.removed[0].display_name, "Old Sicilian.pgn");
+    assert_eq!(overview.removed[0].versions.len(), 1);
+}
+
+#[test]
+fn an_import_saves_the_database_before_it() {
+    let (dir, app, handle, database) = blocking_database_case();
+    tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+        .events(tauri_specta::collect_events!(ConvertProgress))
+        .mount_events(&app);
+    let state = app.state::<AppState>();
+    let store = store_for(dir.path(), &state);
+    let key = key_of(&state, &handle);
+    insert_game(&state, &handle, "Existing");
+    store.set_database_enabled(&key, true).unwrap();
+
+    let pgn_path = dir.path().join("import.pgn");
+    std::fs::write(
+        &pgn_path,
+        "[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. d4 *\n\n[White \"C\"]\n[Black \"D\"]\n[Result \"*\"]\n\n1. c4 *\n",
+    )
+    .unwrap();
+    let pgn = state
+        .pgn_path_authority
+        .with_mut(|authority| {
+            FileWorkspaceHandle::new(
+                authority
+                    .grant_persistent_file_for_test(
+                        &pgn_path,
+                        "import.pgn",
+                        vec![PathOperation::ReadPgn],
+                    )
+                    .id,
+            )
+        })
+        .unwrap();
+    convert_pgn_blocking(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        vec![pgn],
+        handle.clone(),
+        None,
+        app.clone(),
+        "games".into(),
+        None,
+        "import-versioned".into(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(game_count(&state, &database), 3);
+    let versions = store.list(&key).unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(
+        versions[0].game_count, 1,
+        "the version holds the database before the import"
+    );
+}
+
+#[tokio::test]
+async fn exporting_over_a_library_file_saves_it_and_a_dialog_destination_still_exports() {
+    let (dir, app, handle, _database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let store = store_for(dir.path(), &state);
+    state
+        .pgn_repository
+        .initialize_version_history(Arc::clone(&store))
+        .unwrap();
+    insert_game(&state, &handle, "Exported");
+
+    let library_path = dir.path().join("library.pgn");
+    let previous = "[Event \"Before\"]\n\n1. e4 *\n";
+    std::fs::write(&library_path, previous).unwrap();
+    let library = grant_pgn_file(
+        &app,
+        &library_path,
+        "library.pgn",
+        vec![PathOperation::ReadPgn, PathOperation::WritePgn],
+    );
+    assert!(state
+        .pgn_path_authority
+        .with_mut(|authority| authority.is_versionable_pgn(library.path_ref()))
+        .unwrap());
+    export_to_pgn(handle.clone(), library.clone(), app.state::<AppState>())
+        .await
+        .unwrap();
+    assert!(std::fs::read_to_string(&library_path)
+        .unwrap()
+        .contains("Exported"));
+    let key = state
+        .pgn_path_authority
+        .with_mut(|authority| authority.practice_storage_key(library.path_ref()))
+        .unwrap()
+        .unwrap();
+    let versions = store.list(&key).unwrap();
+    assert_eq!(versions.len(), 1, "the replaced content is saved first");
+    let saved = store
+        .with_version(&key, &versions[0].id, |access| {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut access.open_payload()?, &mut text)?;
+            Ok(text)
+        })
+        .unwrap();
+    assert_eq!(saved, previous);
+
+    // A write-only destination (a Save dialog grant) is exported exactly as before.
+    let dialog_path = dir.path().join("dialog.pgn");
+    std::fs::write(&dialog_path, b"old").unwrap();
+    let dialog = grant_pgn_file(
+        &app,
+        &dialog_path,
+        "dialog.pgn",
+        vec![PathOperation::WritePgn],
+    );
+    export_to_pgn(handle.clone(), dialog, app.state::<AppState>())
+        .await
+        .unwrap();
+    assert!(std::fs::read_to_string(&dialog_path)
+        .unwrap()
+        .contains("Exported"));
+}
+
+#[test]
+fn a_pgn_version_is_copied_into_the_library_and_kinds_do_not_mix() {
+    use crate::file_workspace::{
+        create_workspace_file_blocking, WorkspaceFileContent, WorkspaceFileType, WorkspaceMetadata,
+    };
+    let (dir, app, _handle, _database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let store = store_for(dir.path(), &state);
+    let root_path = dir.path().join("library");
+    std::fs::create_dir(&root_path).unwrap();
+    let workspace = state
+        .pgn_path_authority
+        .with_mut(|authority| {
+            authority.migrate_legacy_os_path(
+                root_path.clone().into_os_string(),
+                "library",
+                crate::infra::path_authority::PathClass::PersistentCustomRoot,
+                vec![PathOperation::ReadPgn, PathOperation::WritePgn],
+            )
+        })
+        .unwrap()
+        .map(|commit| FileWorkspaceHandle::new(commit.id))
+        .unwrap();
+    let metadata = WorkspaceMetadata {
+        file_type: WorkspaceFileType::Repertoire,
+        tags: vec![],
+    };
+    let source = create_workspace_file_blocking(
+        workspace.clone(),
+        workspace.clone(),
+        "Repertoire".into(),
+        metadata.clone(),
+        WorkspaceFileContent::Text {
+            pgn: "[Event \"Now\"]\n\n1. d4 *\n".into(),
+        },
+        &state.pgn_path_authority,
+        &state.workspace_mutation,
+        &state.pgn_repository,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let key = state
+        .pgn_path_authority
+        .with_mut(|authority| authority.practice_storage_key(source.handle.path_ref()))
+        .unwrap()
+        .unwrap();
+    let saved = "[Event \"Then\"]\n\n1. e4 *\n";
+    let version = store
+        .capture(
+            &key,
+            crate::version_history::store::VersionKind::Pgn,
+            "Repertoire.pgn",
+            crate::version_history::store::CaptureMode::Forced,
+            VersionReason::Edit,
+            None,
+            Box::new(move |bucket, leaf, _| {
+                std::io::Write::write_all(
+                    &mut crate::infra::fs::create_regular_at(bucket.descriptor(), leaf)?.0,
+                    saved.as_bytes(),
+                )?;
+                Ok(crate::version_history::store::CapturedPayload {
+                    game_count: 1,
+                    has_practice: false,
+                    display_name: None,
+                })
+            }),
+        )
+        .unwrap()
+        .unwrap();
+    let context = copy_context(&state);
+    let from = crate::version_history::commands::VersionSource::File {
+        file: source.handle.clone(),
+    };
+
+    let copy = crate::version_history::commands::restore_version_as_copy_blocking(
+        &store,
+        &context,
+        &from,
+        &version.id,
+        crate::version_history::commands::CopyDestination::File {
+            workspace: workspace.clone(),
+            parent: workspace.clone(),
+            name: "Repertoire (version)".into(),
+            metadata,
+        },
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let crate::version_history::commands::RestoredCopy::File { entry } = copy else {
+        panic!("a PGN version is copied into a PGN file");
+    };
+    assert_eq!(entry.name, "Repertoire (version)");
+    assert_eq!(
+        entry.metadata.map(|metadata| metadata.file_type),
+        Some(WorkspaceFileType::Repertoire),
+        "the copy keeps the file type"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root_path.join("Repertoire (version).pgn")).unwrap(),
+        saved
+    );
+    assert!(std::fs::read_to_string(root_path.join("Repertoire.pgn"))
+        .unwrap()
+        .contains("Now"));
+
+    let (_databases, database_root) = database_root(&state, dir.path());
+    let refused = crate::version_history::commands::restore_version_as_copy_blocking(
+        &store,
+        &context,
+        &from,
+        &version.id,
+        database_copy(&database_root, "pgn.db3"),
+        &CancellationToken::new(),
+    );
+    assert!(matches!(refused, Err(Error::InvalidInput(_))));
+    assert!(!dir.path().join("databases").join("pgn.db3").exists());
+}

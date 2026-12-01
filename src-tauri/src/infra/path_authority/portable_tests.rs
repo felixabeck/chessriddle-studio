@@ -1491,7 +1491,8 @@ pub(super) fn get_or_create_app_owned_test_root(
         | AppOwnedDefaultRoot::WorkspaceSession
         | AppOwnedDefaultRoot::LibrarySync
         | AppOwnedDefaultRoot::ScoresheetPhotos
-        | AppOwnedDefaultRoot::Coach => {
+        | AppOwnedDefaultRoot::Coach
+        | AppOwnedDefaultRoot::VersionHistory => {
             panic!("only database, engine and puzzle roots have a persistent root entry")
         }
         #[cfg(target_os = "macos")]
@@ -1524,7 +1525,8 @@ pub(super) fn set_active_app_owned_test_root(
         | AppOwnedDefaultRoot::WorkspaceSession
         | AppOwnedDefaultRoot::LibrarySync
         | AppOwnedDefaultRoot::ScoresheetPhotos
-        | AppOwnedDefaultRoot::Coach => {
+        | AppOwnedDefaultRoot::Coach
+        | AppOwnedDefaultRoot::VersionHistory => {
             panic!("only database, engine and puzzle roots have a persistent root entry")
         }
         #[cfg(target_os = "macos")]
@@ -1556,7 +1558,8 @@ pub(super) fn active_app_owned_test_root(
         | AppOwnedDefaultRoot::WorkspaceSession
         | AppOwnedDefaultRoot::LibrarySync
         | AppOwnedDefaultRoot::ScoresheetPhotos
-        | AppOwnedDefaultRoot::Coach => {
+        | AppOwnedDefaultRoot::Coach
+        | AppOwnedDefaultRoot::VersionHistory => {
             panic!("only database, engine and puzzle roots have a persistent root entry")
         }
         #[cfg(target_os = "macos")]
@@ -2911,6 +2914,34 @@ fn listing_inherits_practice_key_on_same_path_replacement() -> Result<(), Error>
     assert_ne!(fresh.id, donor.id);
     assert!(!authority.persistent.contains_key(&donor.id));
     assert_eq!(practice_key_of(&authority, &fresh), Some(donor.id));
+    Ok(())
+}
+
+// Version history follows a database renamed outside Studio (d-20261201-08).
+#[test]
+fn database_listing_inherits_stable_key_on_outside_rename() -> Result<(), Error> {
+    let directory = tempfile::tempdir()?;
+    let root = directory.path().join("databases");
+    fs::create_dir(&root)?;
+    fs::write(root.join("games.db3"), b"")?;
+    let mut authority = PathAuthority::open_with_clock(
+        directory.path().join("registry.json"),
+        vec![],
+        Arc::new(SystemClock),
+        2,
+    )?;
+    let database_root = authority.get_or_create_database_root(&root, "Databases", None)?;
+    let listed =
+        authority.list_database_children_cancellable(&database_root, &CancellationToken::new())?;
+    let donor = listed.entries[0].handle.path_ref().clone();
+    let key = authority.practice_storage_key(&donor)?;
+    fs::rename(root.join("games.db3"), root.join("tournament.db3"))?;
+    let relisted =
+        authority.list_database_children_cancellable(&database_root, &CancellationToken::new())?;
+    assert_eq!(relisted.entries.len(), 1);
+    let fresh = relisted.entries[0].handle.path_ref().clone();
+    assert_ne!(fresh.id, donor.id);
+    assert_eq!(authority.practice_storage_key(&fresh)?, key);
     Ok(())
 }
 

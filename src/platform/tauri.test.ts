@@ -137,6 +137,7 @@ const mocks = vi.hoisted(() => ({
     editDbInfo: vi.fn(),
     restoreCollectionArchive: vi.fn(),
     migrateLinkedCollection: vi.fn(),
+    restoreDatabaseVersion: vi.fn(),
     releaseDownload: vi.fn(),
     prepareAnalysis: vi.fn(),
     cancelAnalysis: vi.fn(),
@@ -1016,6 +1017,7 @@ vi.mock("@/bindings/generated", () => ({
         editDbInfo: mocks.editDbInfo,
         restoreCollectionArchive: mocks.restoreCollectionArchive,
         migrateLinkedCollection: mocks.migrateLinkedCollection,
+        restoreDatabaseVersion: mocks.restoreDatabaseVersion,
         releaseDownload: mocks.releaseDownload,
         prepareAnalysis: mocks.prepareAnalysis,
         cancelAnalysis: mocks.cancelAnalysis,
@@ -1083,6 +1085,7 @@ const DATABASE_WRITE_COMMANDS = [
     { name: "convertPgn", index: 2, arity: 6 },
     { name: "restoreCollectionArchive", index: 1, arity: 2 },
     { name: "migrateLinkedCollection", index: 2, arity: 7 },
+    { name: "restoreDatabaseVersion", index: 0, arity: 3 },
 ] as const;
 
 const wireState = {

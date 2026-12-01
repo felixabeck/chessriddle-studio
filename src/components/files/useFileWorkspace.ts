@@ -686,5 +686,6 @@ export function useFileWorkspace(
         pickerPending: picker.pending,
         chooseWorkspace,
         omitNewGame,
+        refresh: mutate,
     };
 }

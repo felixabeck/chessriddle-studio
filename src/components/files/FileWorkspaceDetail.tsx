@@ -1,8 +1,13 @@
 import { libraryButtonProps, libraryDangerButtonProps } from "@/components/library/presentation";
+import { versionNameStamp } from "@/components/library/versionTime";
+import VersionHistoryModal from "@/components/library/VersionHistoryModal";
+
 import { formatNumber } from "@/utils/format";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { Box, Button, Center, Group, Stack, Text } from "@mantine/core";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { parentFolderOf } from "./file";
 import FileCard from "./FileCard";
 import type { FileWorkspace } from "./useFileWorkspace";
 
@@ -12,6 +17,8 @@ const EMPTY_PANE_MIN_HEIGHT = "12rem";
 export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
   const { t } = useTranslation();
   const { selected } = files;
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const workspace = files.workspace;
   return (
     <>
       {selected?.type === "file" ? (
@@ -35,6 +42,9 @@ export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
             >
               {t("Files.Move", { defaultValue: "Move" })}
             </Button>
+            <Button size="xs" {...libraryButtonProps} onClick={() => setHistoryOpen(true)}>
+              {t("VersionHistory.Open", { defaultValue: "Version history" })}
+            </Button>
             <Button
               size="xs"
               {...libraryDangerButtonProps}
@@ -43,6 +53,33 @@ export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
               {t("Files.Trash", { defaultValue: "Trash" })}
             </Button>
           </Group>
+          {workspace && historyOpen && (
+            <VersionHistoryModal
+              key={`history:${fileWorkspaceKey(selected.handle)}`}
+              opened={historyOpen}
+              onClose={() => setHistoryOpen(false)}
+              source={{ kind: "file", file: selected.handle }}
+              name={selected.name}
+              copyDestination={(version) => ({
+                kind: "file",
+                workspace,
+                parent: parentFolderOf(
+                  files.data ?? [],
+                  fileWorkspaceKey(selected.handle),
+                  workspace,
+                ),
+                name: t("VersionHistory.CopyName", {
+                  defaultValue: "{{name}} (version {{date}})",
+                  name: selected.name,
+                  date: versionNameStamp(version.createdAt),
+                }),
+                metadata: selected.metadata,
+              })}
+              onChanged={async () => {
+                await files.refresh();
+              }}
+            />
+          )}
           {/* The card fills the column down to the window's bottom edge and splits that height
                   between its game list and preview. A fixed height left a wide, short window's list
                   two rows high; the floor keeps a 200% font scale usable, where the page scrolls. */}

@@ -82,6 +82,29 @@ export function findEntry(entries: Entry[], key: string, kind: Entry["type"]): U
     return null;
 }
 
+/** The folder holding the file with `key`: its directory, or the workspace root at the top. */
+export function parentFolderOf(
+    entries: readonly Entry[],
+    key: string,
+    root: FileWorkspaceHandle,
+): FileWorkspaceHandle {
+    const search = (
+        children: readonly Entry[],
+        parent: FileWorkspaceHandle,
+    ): FileWorkspaceHandle | null => {
+        for (const entry of children) {
+            if (entry.type === "unreadable") continue;
+            if (fileWorkspaceKey(entry.handle) === key) return parent;
+            if (entry.type === "directory") {
+                const found = search(entry.children, entry.handle);
+                if (found) return found;
+            }
+        }
+        return null;
+    };
+    return search(entries, root) ?? root;
+}
+
 export function workspaceEntryToEntry(entry: WorkspaceEntry, unreadKey = ""): Entry {
     if (entry.kind === "directory") {
         return {

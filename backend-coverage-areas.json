@@ -42,7 +42,8 @@
         "src-tauri/src/pgn_drop.rs",
         "src-tauri/src/error.rs",
         "src-tauri/src/infra/**",
-        "src-tauri/src/system_appearance.rs"
+        "src-tauri/src/system_appearance.rs",
+        "src-tauri/src/version_history/**"
       ]
     },
     {

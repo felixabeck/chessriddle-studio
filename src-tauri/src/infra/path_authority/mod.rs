@@ -2451,6 +2451,7 @@ pub(crate) enum AppOwnedDefaultRoot {
     LibrarySync,
     ScoresheetPhotos,
     Coach,
+    VersionHistory,
     #[cfg(target_os = "macos")]
     EngineLaunch,
 }
@@ -2470,6 +2471,7 @@ impl AppOwnedDefaultRoot {
         Self::LibrarySync,
         Self::ScoresheetPhotos,
         Self::Coach,
+        Self::VersionHistory,
         #[cfg(target_os = "macos")]
         Self::EngineLaunch,
     ];
@@ -2488,6 +2490,7 @@ impl AppOwnedDefaultRoot {
             Self::LibrarySync => "library-sync",
             Self::ScoresheetPhotos => "scoresheet-photos",
             Self::Coach => "coach",
+            Self::VersionHistory => "version-history",
             #[cfg(target_os = "macos")]
             Self::EngineLaunch => "engine-launch",
         }
@@ -2503,6 +2506,7 @@ impl AppOwnedDefaultRoot {
             Self::LibrarySync => Some(0o700),
             Self::ScoresheetPhotos => Some(0o700),
             Self::Coach => Some(0o700),
+            Self::VersionHistory => Some(0o700),
             #[cfg(target_os = "macos")]
             Self::EngineLaunch => Some(0o700),
             Self::Databases
@@ -4142,22 +4146,36 @@ fn assign_unique_practice_key_matches(
     }
 }
 
-/// Inherit a removed PgnFile's practice storage key onto a fresh PgnFile in the same
-/// listing commit. Ambiguous or undecidable matches inherit nothing; this stays infallible.
+/// Inherit a removed entry's stable storage key onto a fresh entry of the same purpose in the
+/// same listing commit: PGN files carry their practice decks and version history across an
+/// outside rename or same-path replacement, database files their version history
+/// (d-20261201-08). Ambiguous or undecidable matches inherit nothing; this stays infallible.
 fn inherit_listing_practice_keys(
     removed: &[StoredEntry],
     prepared: &[PreparedEntry],
 ) -> BTreeMap<String, String> {
+    let mut inherited = BTreeMap::new();
+    for purpose in [EntryPurpose::PgnFile, EntryPurpose::DatabaseFile] {
+        inherit_listing_keys_for_purpose(removed, prepared, purpose, &mut inherited);
+    }
+    inherited
+}
+
+fn inherit_listing_keys_for_purpose(
+    removed: &[StoredEntry],
+    prepared: &[PreparedEntry],
+    purpose: EntryPurpose,
+    inherited: &mut BTreeMap<String, String>,
+) {
     let donors: Vec<&StoredEntry> = removed
         .iter()
-        .filter(|entry| entry.purpose == Some(EntryPurpose::PgnFile))
+        .filter(|entry| entry.purpose == Some(purpose))
         .collect();
     let fresh: Vec<&StoredEntry> = prepared
         .iter()
-        .filter(|entry| !entry.reused && entry.stored.purpose == Some(EntryPurpose::PgnFile))
+        .filter(|entry| !entry.reused && entry.stored.purpose == Some(purpose))
         .map(|entry| &entry.stored)
         .collect();
-    let mut inherited = BTreeMap::new();
     let mut claimed = BTreeSet::new();
     // Same-identity donors inherit when both stored paths convert. Path inequality is
     // not required: a removed same-identity donor is the same file object, including
@@ -4169,7 +4187,7 @@ fn inherit_listing_practice_keys(
             donor.identity == fresh.identity && listing_practice_paths_match(donor, fresh).is_some()
         },
         &mut claimed,
-        &mut inherited,
+        inherited,
     );
     let remaining_fresh: Vec<&StoredEntry> = fresh
         .iter()
@@ -4189,9 +4207,8 @@ fn inherit_listing_practice_keys(
                 && listing_practice_paths_match(donor, fresh) == Some(true)
         },
         &mut claimed,
-        &mut inherited,
+        inherited,
     );
-    inherited
 }
 
 fn is_engine_root_use(stored: &StoredEntry, operation: PathOperation) -> bool {
@@ -6529,6 +6546,7 @@ const APP_OWNED_DEFAULT_ROOT_LEAVES: &[(AppOwnedDefaultRoot, &str)] = &[
     (AppOwnedDefaultRoot::LibrarySync, "library-sync"),
     (AppOwnedDefaultRoot::ScoresheetPhotos, "scoresheet-photos"),
     (AppOwnedDefaultRoot::Coach, "coach"),
+    (AppOwnedDefaultRoot::VersionHistory, "version-history"),
     #[cfg(target_os = "macos")]
     (AppOwnedDefaultRoot::EngineLaunch, "engine-launch"),
 ];

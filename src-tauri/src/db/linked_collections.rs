@@ -1617,10 +1617,12 @@ impl CollectionService {
                         file_type: WorkspaceFileType::Game,
                         tags: vec![],
                     },
-                    crate::file_workspace::WorkspaceFileContent::Copy {
-                        source: handle,
-                        revision,
-                    },
+                    crate::file_workspace::CreatedFileContent::Request(
+                        crate::file_workspace::WorkspaceFileContent::Copy {
+                            source: handle,
+                            revision,
+                        },
+                    ),
                     authority,
                     workspace_mutation,
                     &self.pgn_repository,
@@ -2911,9 +2913,11 @@ pub(crate) async fn prepare_account_collection(
                                     file_type: WorkspaceFileType::Game,
                                     tags: vec![],
                                 },
-                                crate::file_workspace::WorkspaceFileContent::Text {
-                                    pgn: String::new(),
-                                },
+                                crate::file_workspace::CreatedFileContent::Request(
+                                    crate::file_workspace::WorkspaceFileContent::Text {
+                                        pgn: String::new(),
+                                    },
+                                ),
                                 &authority,
                                 &mutation,
                                 &service.pgn_repository,

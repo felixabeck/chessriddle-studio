@@ -91,6 +91,17 @@ impl PathAuthority {
         Ok(practice_storage_key(self.live_practice_stored(id)?).to_owned())
     }
 
+    /// Whether `id` is a persistent PGN entry (a Library file) that may be read and rewritten,
+    /// so overwriting it can save its current content as a version first. A one-shot dialog grant
+    /// answers `false` without being consumed.
+    pub(crate) fn is_versionable_pgn(&self, id: &PathRef) -> bool {
+        self.persistent.get(&id.id).is_some_and(|entry| {
+            entry.stored.purpose == Some(EntryPurpose::PgnFile)
+                && entry.stored.operations.contains(&PathOperation::ReadPgn)
+                && entry.stored.operations.contains(&PathOperation::WritePgn)
+        })
+    }
+
     pub(crate) fn live_handle_for_practice_storage_key(
         &self,
         key: &str,

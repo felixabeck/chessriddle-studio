@@ -595,6 +595,17 @@ pub enum WorkspaceFileContent {
     },
 }
 
+/// What a newly created workspace file is filled with.
+pub(crate) enum CreatedFileContent {
+    /// Content the renderer asked for.
+    Request(WorkspaceFileContent),
+    /// A stream the backend owns, such as a version copied back by "Restore as copy".
+    Stream {
+        source: crate::infra::inode_ownership::OwnedFile,
+        size: u64,
+    },
+}
+
 impl Default for WorkspaceMetadata {
     fn default() -> Self {
         Self {
@@ -919,7 +930,7 @@ pub async fn write_workspace_file_metadata(
     .await
 }
 
-fn reconcile_workspace_collections(
+pub(crate) fn reconcile_workspace_collections(
     authority: &SharedPathAuthority,
     workspace: &FileWorkspaceHandle,
 ) -> Result<(), Error> {
@@ -2713,7 +2724,7 @@ pub(crate) fn create_workspace_file_blocking(
         parent,
         name,
         metadata,
-        content,
+        CreatedFileContent::Request(content),
         pgn_path_authority,
         workspace_mutation,
         pgn_repository,
@@ -2730,13 +2741,17 @@ pub(crate) fn create_owned_workspace_file_blocking(
     parent: FileWorkspaceHandle,
     name: String,
     metadata: WorkspaceMetadata,
-    content: WorkspaceFileContent,
+    content: CreatedFileContent,
     pgn_path_authority: &SharedPathAuthority,
     workspace_mutation: &Mutex<()>,
     pgn_repository: &pgn::PgnRepository,
     cancellation: &CancellationToken,
     mut owner: Option<&mut WorkspaceFileOwner<'_>>,
 ) -> Result<WorkspaceEntry, Error> {
+    let (content, mut stream) = match content {
+        CreatedFileContent::Request(content) => (Some(content), None),
+        CreatedFileContent::Stream { source, size } => (None, Some((source, size))),
+    };
     let metadata_bytes = serialize_metadata(&metadata)?;
     let _guard = lock_std_cancellable(
         workspace_mutation,
@@ -2765,8 +2780,8 @@ pub(crate) fn create_owned_workspace_file_blocking(
         ));
     }
     let source_snapshot = match &content {
-        WorkspaceFileContent::Text { .. } => None,
-        WorkspaceFileContent::Copy { source, revision } => {
+        None | Some(WorkspaceFileContent::Text { .. }) => None,
+        Some(WorkspaceFileContent::Copy { source, revision }) => {
             let resolved = {
                 pgn_path_authority.with_mut(|authority| {
                     authority.resolve(source.path_ref(), PathOperation::ReadPgn, &[])
@@ -2813,10 +2828,10 @@ pub(crate) fn create_owned_workspace_file_blocking(
         |file| {
             use std::io::Write;
             match &content {
-                WorkspaceFileContent::Text { pgn } => {
+                Some(WorkspaceFileContent::Text { pgn }) => {
                     file.write_all(pgn.as_bytes()).map_err(Error::from)
                 }
-                WorkspaceFileContent::Copy { .. } => {
+                Some(WorkspaceFileContent::Copy { .. }) => {
                     let source = source_file.as_mut().ok_or_else(|| {
                         Error::Conflict("source PGN snapshot is unavailable".into())
                     })?;
@@ -2824,6 +2839,12 @@ pub(crate) fn create_owned_workspace_file_blocking(
                         Error::Conflict("source PGN snapshot size is unavailable".into())
                     })?;
                     pgn::copy_range(source, file, 0, end, cancellation)
+                }
+                None => {
+                    let (source, size) = stream.as_mut().ok_or_else(|| {
+                        Error::Conflict("restored PGN stream is unavailable".into())
+                    })?;
+                    pgn::copy_range(source, file, 0, *size, cancellation)
                 }
             }?;
             if let Some(owner) = owner.as_mut() {

@@ -71,6 +71,8 @@ vi.mock("./PercentagePreferenceSlider", () => ({ default: () => null }));
 vi.mock("./PiecesSelect", () => ({ default: () => null }));
 vi.mock("./RepertoireMinGamesSetting", () => ({ default: () => null }));
 vi.mock("./DirectorySetting", () => ({ DirectorySetting: () => null }));
+// The version history row talks to the native store; its own test covers it.
+vi.mock("./VersionHistorySetting", () => ({ default: () => null }));
 const directoryRows = vi.hoisted(() => ({
   current: [] as Array<{
     load: () => Promise<{ displayName: string }>;
