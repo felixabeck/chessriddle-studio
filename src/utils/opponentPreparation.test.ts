@@ -992,3 +992,50 @@ describe("move numbering anchor", () => {
         ).toEqual([{ moves: [], move: "c4", start: 0 }]);
     });
 });
+
+describe("single-tree repertoire titles", () => {
+    /** White tree: 1. e4 [King pawn] e5 [Open] 2. Nf3, 1. e4 c5, 1. d4 d5. */
+    function treeFile(layout: string | undefined) {
+        const { chapter } = buildChapter({
+            headers: { white: "Chapter header", orientation: "white" },
+            moves: [
+                { san: "e4", children: [{ san: "e5", children: [{ san: "Nf3" }] }, { san: "c5" }] },
+                { san: "d4", children: [{ san: "d5" }] },
+            ],
+        });
+        const names: Record<string, string> = { e4: "King pawn", e5: "Open" };
+        const nodes = chapter.nodes.map((node) =>
+            node.san && names[node.san] && node.path.length <= 2
+                ? { ...node, name: names[node.san] }
+                : node,
+        );
+        return makeFile("Tree.pgn", [
+            { ...chapter, nodes, ...(layout !== undefined ? { layout } : {}) },
+        ]);
+    }
+    const stats = new Map<string, PositionStats[]>([
+        [boardAfter(["e4"]), [statRow("e5", { white: 2 }), statRow("e6", { white: 2 })]],
+        [boardAfter(["e4", "e5"]), [statRow("Nf3", { white: 2 })]],
+        [boardAfter(["e4", "e5", "Nf3"]), [statRow("*", { white: 2 }, "2026.01.01")]],
+        [boardAfter(["d4", "d5"]), [statRow("*", { white: 1 }, "2025.01.01")]],
+    ]);
+
+    test("a line or gap is titled by the nearest named position, else by the file name", () => {
+        const view = computePreparationView([treeFile("tree")], "black", stats, 1);
+        expect(view.lines.map((line) => [line.moves.join(" "), line.chapterTitle])).toEqual([
+            ["e4 e5 Nf3", { name: "Open" }],
+            ["d4 d5", { name: "Tree" }],
+        ]);
+        expect(view.gaps.map((gap) => [gap.move, gap.chapterTitle])).toEqual([
+            ["e6", { name: "King pawn" }],
+        ]);
+    });
+
+    test("without the tag the chapter headers title the lines as before", () => {
+        const view = computePreparationView([treeFile(undefined)], "black", stats, 1);
+        expect(view.lines.map((line) => line.chapterTitle.name)).toEqual([
+            "Chapter header",
+            "Chapter header",
+        ]);
+    });
+});

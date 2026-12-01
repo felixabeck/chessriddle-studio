@@ -31,7 +31,11 @@ import { readFileGame, setFileGameOrientation } from "@/utils/files";
 import { copyGameToDatabase } from "../databases/copyGameToDatabase";
 import GamePreview from "../databases/GamePreview";
 import GameSelector, { type GameSelectorRow } from "../panels/info/GameSelector";
+import { NamedPositionList, type NamedPositionEntry } from "../panels/practice/NamedPositionList";
+import type { FocusLanding } from "@/state/atoms";
+import { indexedNamedPositions, type IndexedNamedPosition } from "@/utils/repertoireLayout";
 import type { FileMetadata } from "./file";
+import { singleTreeChapterOf } from "./repertoireColor";
 import { reorderFileLines, type MoveLines } from "./reorderLines";
 import classes from "./FileCard.module.css";
 
@@ -81,6 +85,8 @@ function FileCard({
   const handleRef = useRef(selected.handle);
   handleRef.current = selected.handle;
   const handleKey = fileWorkspaceKey(selected.handle);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const page =
     position?.key === handleKey ? Math.min(position.index, Math.max(0, selected.numGames - 1)) : 0;
   const setPage = (index: number) => setPosition({ key: handleKey, index });
@@ -124,6 +130,26 @@ function FileCard({
       controller.abort();
     };
   }, [handleKey, page, t, reloadGeneration]);
+
+  // A single-tree repertoire lists its named positions instead of a one-entry chapter list; the
+  // repertoire index answers which kind the file is and holds the names (O6).
+  const [tree, setTree] = useState<{ key: string; named: IndexedNamedPosition[] } | null>(null);
+  const maybeSingleTree = selected.metadata.type === "repertoire" && selected.numGames === 1;
+  useEffect(() => {
+    if (!maybeSingleTree) {
+      setTree(null);
+      return;
+    }
+    let current = true;
+    void singleTreeChapterOf(selectedRef.current).then((chapter) => {
+      if (!current) return;
+      setTree(chapter ? { key: handleKey, named: indexedNamedPositions(chapter.nodes) } : null);
+    });
+    return () => {
+      current = false;
+    };
+  }, [handleKey, maybeSingleTree, selected.lastModified, reloadGeneration]);
+  const singleTree = tree !== null && tree.key === handleKey ? tree : null;
 
   const reloadGames = useCallback((reset: boolean) => {
     if (!mounted.current) return;
@@ -257,13 +283,16 @@ function FileCard({
       file,
       index,
       expected,
+      landing,
     }: {
       file: FileMetadata;
       index: number;
       expected?: GameSelectorRow["identity"];
+      landing?: FocusLanding;
     }) =>
       runTabCreation({
-        create: () => openFile(file, setTabs, { gameNumber: index, expected, fromPreview: true }),
+        create: () =>
+          openFile(file, setTabs, { gameNumber: index, expected, fromPreview: true, landing }),
         onSuccess: () => navigate({ to: "/" }),
         onError: reportOpenError,
       }),
@@ -273,6 +302,23 @@ function FileCard({
     if (index < 0 || index >= selected.numGames) return;
     setPage(index);
     return gameOpen.activate({ file: selected, index, expected: games.get(index)?.identity });
+  };
+
+  const namedEntries: NamedPositionEntry[] =
+    singleTree?.named.map((named) => ({
+      key: named.path.join("."),
+      name: named.name,
+      depth: named.depth,
+      lines: named.lines,
+    })) ?? [];
+  const openNamedPosition = (entry: NamedPositionEntry) => {
+    const target = singleTree?.named.find((named) => named.path.join(".") === entry.key);
+    if (!target) return;
+    return gameOpen.activate({
+      file: selected,
+      index: 0,
+      landing: { path: target.path, boardState: target.boardState },
+    });
   };
 
   const openGame = (
@@ -346,7 +392,17 @@ function FileCard({
 
       {/* When both parts render, they share what the header leaves, by ratio, from a zero basis:
           a fixed preview share once left the list two rows in a short window. The floor keeps ~4 rows. */}
-      {selected.numGames > 0 && (
+      {singleTree && (
+        <Box flex="2 1 0" mih={GAME_LIST_MIN_HEIGHT} className={classes.namedPositions}>
+          <Divider />
+          <Text fz="xs" fw={600} c="dimmed" px="xs" pt={6}>
+            {t("Board.Practice.Build.NamedPositions")}
+          </Text>
+          <NamedPositionList entries={namedEntries} onActivate={openNamedPosition} />
+          <Divider />
+        </Box>
+      )}
+      {selected.numGames > 0 && !singleTree && (
         <Box flex="2 1 0" mih={GAME_LIST_MIN_HEIGHT}>
           <Divider />
           <GameSelector

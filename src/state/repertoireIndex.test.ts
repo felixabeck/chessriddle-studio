@@ -601,3 +601,21 @@ test("countPgnGames rejection makes the file partial, and its count overrides li
     expect(counted.files[0].file.numGames).toBe(2);
     expect(counted.files[0].chapters.map((chapter) => chapter.chapter)).toEqual([0, 1]);
 });
+
+test("the index keeps each chapter's layout tag and its node names", async () => {
+    games = {
+        Tree: [
+            '[RepertoireLayout "tree"]\n\n1. e4 {[%crname King%20pawn]} e5 {[%crname Open]} 2. Nf3 (2. Nc3) *',
+        ],
+        Chapters: ["1. d4 d5 *"],
+    };
+    serve([file("Tree", "repertoire", 1), file("Chapters", "repertoire", 1)]);
+    await refreshRepertoireIndex(workspace);
+    const [tree, chapters] = readRepertoireIndex(workspace)!.files;
+    expect(tree.chapters[0].layout).toBe("tree");
+    expect(
+        tree.chapters[0].nodes.filter((node) => node.name !== undefined).map((node) => node.name),
+    ).toEqual(["King pawn", "Open"]);
+    expect(chapters.chapters[0].layout).toBeUndefined();
+    expect(chapters.chapters[0].nodes.some((node) => "name" in node)).toBe(false);
+});

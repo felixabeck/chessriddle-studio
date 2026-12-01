@@ -452,6 +452,16 @@ export default defineConfig({
             },
         },
         {
+            // WebKitGTK like the desktop app: a single-tree repertoire's Library card and open.
+            name: "repertoire-single-tree",
+            testMatch: /repertoire-single-tree\.spec\.ts/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1280, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             // WebKitGTK like the desktop app: double replies, Keep both moves and part training.
             name: "repertoire-practice",
             testMatch: /repertoire-practice\.spec\.ts/,

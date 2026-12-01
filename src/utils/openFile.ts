@@ -1,12 +1,20 @@
 import { getDefaultStore } from "jotai";
 import type { FileMetadata } from "@/components/files/file";
-import { addRecentFileAtom, applyPreviewMovesHidden } from "@/state/atoms";
+import {
+    activeTabAtom,
+    addRecentFileAtom,
+    applyPreviewMovesHidden,
+    type FocusLanding,
+    focusLandingFamily,
+    tabsAtom,
+} from "@/state/atoms";
 import { selectStripTab } from "@/state/stripTab";
 import { setFileFreshness } from "@/state/fileFreshness";
 import { beginFileOpen, StaleFileGameError } from "@/state/fileStructureChange";
 import { getFileGameName, loadFileGame } from "./files";
 import { fileWorkspaceKey } from "./pathCapabilities";
-import { createTab, type SetTabs } from "./tabs";
+import { isSingleTreeRepertoire, repertoireLayoutOf } from "./repertoireLayout";
+import { createTab, findChapterTab, type SetTabs } from "./tabs";
 
 export async function openFile(
     file: FileMetadata,
@@ -21,6 +29,8 @@ export async function openFile(
         expected?: { stamp: string; revision: string };
         /** Opened from a game preview: the tab starts with its moves hidden when the hide-preview-moves preference is on. */
         fromPreview?: boolean;
+        /** Open the board at this position with the notation focused there (a one-shot target). */
+        landing?: FocusLanding;
     },
 ) {
     const store = options?.store ?? getDefaultStore();
@@ -35,6 +45,28 @@ export async function openFile(
         ) {
             throw new StaleFileGameError();
         }
+        // A single-tree repertoire has one tab: opening it again activates that tab, and the tab
+        // the request came from stays as it is. The game just loaded decides the kind.
+        const singleTree = isSingleTreeRepertoire({
+            type: file.metadata.type,
+            games: file.numGames,
+            layout: repertoireLayoutOf(loaded.tree.headers),
+        });
+        const existing = singleTree
+            ? findChapterTab(store.get(tabsAtom), fileWorkspaceKey(file.handle), gameNumber)
+            : undefined;
+        if (existing) {
+            if (!store.set(activeTabAtom, existing.value)) return null;
+            if (options?.landing) store.set(focusLandingFamily(existing.value), options.landing);
+            if (options?.panel === "practice") selectStripTab(store, existing.value, "practice");
+            store.set(addRecentFileAtom, {
+                name: file.name,
+                handle: file.handle,
+                type: file.metadata.type,
+            });
+            return existing.value;
+        }
+
         const tabName = options?.tabName ?? getFileGameName(loaded.tree.headers, file);
 
         const id = await createTab({
@@ -61,6 +93,8 @@ export async function openFile(
         } else {
             setFileFreshness(id, "verified", { verifiedRevision: loaded.revision });
         }
+
+        if (options?.landing) store.set(focusLandingFamily(id), options.landing);
 
         if (options?.panel === "practice") {
             selectStripTab(store, id, "practice");

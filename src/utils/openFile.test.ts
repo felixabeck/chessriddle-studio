@@ -37,7 +37,9 @@ vi.mock("./tabs", async (importOriginal) => ({
 import type { StampedGame } from "@/bindings";
 import i18n, { initializeI18n } from "@/i18n";
 import {
+    activeTabAtom,
     addRecentFileAtom,
+    focusLandingFamily,
     hidePreviewMovesAtom,
     invisibleFamily,
     tabFamily,
@@ -415,4 +417,103 @@ describe("openFile tab admission", () => {
             ).toBe(hidden);
         },
     );
+
+    describe("a single-tree repertoire", () => {
+        const landing = { path: [0, 0], boardState: "landing-board" };
+        const existing = {
+            value: "existing-tree",
+            name: "Tree",
+            type: "analysis" as const,
+            gameOrigin: { kind: "file" as const, file, gameNumber: 0 },
+        };
+
+        function loadTree(layout: string | undefined) {
+            mocks.parsePGN.mockImplementationOnce(async () => {
+                const tree = (await import("@/utils/treeReducer")).defaultTree();
+                if (layout !== undefined) tree.headers.other = { RepertoireLayout: layout };
+                return tree;
+            });
+        }
+
+        test("activates its open tab, lands there and leaves the requesting tab alone", async () => {
+            loadTree("tree");
+            // Every other read is a board layout, asked by the Practice strip selection.
+            mocks.storeGet.mockImplementation((atom) =>
+                atom === tabsAtom
+                    ? [existing]
+                    : { arrangement: defaultBoardArrangement(), tabsHidden: false },
+            );
+            mocks.storeSet.mockImplementation((atom) => atom === activeTabAtom || undefined);
+
+            await expect(
+                openFile(file, setTabs, { ownerId: "home", landing, panel: "practice" }),
+            ).resolves.toBe("existing-tree");
+
+            expect(mocks.createTab).not.toHaveBeenCalled();
+            expect(mocks.storeSet).toHaveBeenCalledWith(activeTabAtom, "existing-tree");
+            expect(mocks.storeSet).toHaveBeenCalledWith(
+                focusLandingFamily("existing-tree"),
+                landing,
+            );
+            expect(mocks.storeSet).toHaveBeenCalledWith(tabFamily("existing-tree"), "practice");
+            expect(mocks.storeSet).toHaveBeenCalledWith(
+                addRecentFileAtom,
+                expect.objectContaining({ handle: file.handle }),
+            );
+        });
+
+        test("an activation the workspace refuses opens nothing", async () => {
+            loadTree("tree");
+            mocks.storeGet.mockImplementation((atom) =>
+                atom === tabsAtom ? [existing] : undefined,
+            );
+            mocks.storeSet.mockImplementation(() => false);
+            await expect(openFile(file, setTabs, { landing })).resolves.toBeNull();
+            expect(mocks.createTab).not.toHaveBeenCalled();
+            expect(mocks.storeSet).not.toHaveBeenCalledWith(
+                focusLandingFamily("existing-tree"),
+                landing,
+            );
+        });
+
+        test("a cancelled open does not activate the open tab", async () => {
+            mocks.storeGet.mockImplementation((atom) =>
+                atom === tabsAtom ? [existing] : undefined,
+            );
+            const controller = new AbortController();
+            mocks.parsePGN.mockImplementationOnce(async () => {
+                controller.abort();
+                const tree = (await import("@/utils/treeReducer")).defaultTree();
+                tree.headers.other = { RepertoireLayout: "tree" };
+                return tree;
+            });
+            await expect(
+                openFile(file, setTabs, { landing, signal: controller.signal }),
+            ).rejects.toThrow("Cancellation");
+            expect(mocks.storeSet).not.toHaveBeenCalledWith(activeTabAtom, "existing-tree");
+            expect(mocks.createTab).not.toHaveBeenCalled();
+        });
+
+        test("without an open tab it creates one and lands there", async () => {
+            loadTree("tree");
+            mocks.storeGet.mockImplementation((atom) => (atom === tabsAtom ? [] : undefined));
+            mocks.createTab.mockResolvedValueOnce("new-tree");
+            await expect(openFile(file, setTabs, { landing })).resolves.toBe("new-tree");
+            expect(mocks.storeSet).toHaveBeenCalledWith(focusLandingFamily("new-tree"), landing);
+        });
+
+        test.each([
+            { kind: "an untagged one-game repertoire", layout: undefined, numGames: 1 },
+            { kind: "a wrong tag value", layout: "chapters", numGames: 1 },
+            { kind: "two games with the tag", layout: "tree", numGames: 2 },
+        ])("$kind opens a second tab as before", async ({ layout, numGames }) => {
+            loadTree(layout);
+            mocks.storeGet.mockImplementation((atom) =>
+                atom === tabsAtom ? [existing] : undefined,
+            );
+            mocks.createTab.mockResolvedValueOnce("second");
+            await expect(openFile({ ...file, numGames }, setTabs)).resolves.toBe("second");
+            expect(mocks.storeSet).not.toHaveBeenCalledWith(activeTabAtom, "existing-tree");
+        });
+    });
 });

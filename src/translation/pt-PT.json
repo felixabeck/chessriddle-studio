@@ -2028,6 +2028,7 @@
     "Files.Restore": "Restaurar",
     "Files.RestoreConfirm": "Restaurar {{name}}?",
     "Files.RestoreFile": "Restaurar ficheiro",
+    "Files.SingleTree.NoSecondGame": "Este repertório é guardado como uma única árvore, por isso não aceita uma segunda partida. Abra-o e adicione os lances no seu tabuleiro, ou use «Adicionar variantes a um repertório…» a partir de outro tabuleiro.",
     "Files.Title": "Ficheiros",
     "Files.Trash": "Lixo",
     "GameInfo.BlackElo": "Elo Pretas",

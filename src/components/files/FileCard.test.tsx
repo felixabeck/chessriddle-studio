@@ -33,6 +33,12 @@ const mocks = vi.hoisted(() => ({
       >
     | undefined,
   flipResult: undefined as Promise<void> | undefined,
+  singleTreeChapterOf: vi.fn(),
+}));
+
+vi.mock("./repertoireColor", async (original) => ({
+  ...(await original<typeof import("./repertoireColor")>()),
+  singleTreeChapterOf: mocks.singleTreeChapterOf,
 }));
 
 vi.mock("@/platform/tauri", async () => {
@@ -225,6 +231,7 @@ describe("FileCard", () => {
     mocks.moveGames.mockReset().mockResolvedValue({ changed: true, start: 0, order: [1, 0, 2] });
     mocks.fileGameHasBlockingOpenTab.mockReturnValue(false);
     mocks.setGameOrientation.mockResolvedValue({ stamp: "s2", revision: "r2" });
+    mocks.singleTreeChapterOf.mockReset().mockResolvedValue(null);
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -1247,5 +1254,119 @@ describe("FileCard", () => {
       root,
     );
     expect(newGameButton()).toBeUndefined();
+  });
+
+  describe("a single-tree repertoire", () => {
+    const treeFile: FileMetadata = {
+      ...sampleFileA,
+      numGames: 1,
+      metadata: { type: "repertoire", tags: [] },
+    };
+    const node = (parent: number, path: number[], name?: string) => ({
+      boardState: `board-${path.join(".")}`,
+      parent,
+      san: parent < 0 ? null : "e4",
+      path,
+      halfMoves: path.length,
+      hasContinuation: false,
+      ...(name !== undefined ? { name } : {}),
+    });
+
+    test("lists its named positions with line counts and opens the file at one", async () => {
+      mocks.readGames.mockResolvedValue([stampedGame('[Event "Preview"]\n\n*')]);
+      mocks.singleTreeChapterOf.mockResolvedValue({
+        chapter: 0,
+        layout: "tree",
+        headers: {},
+        nodes: [
+          node(-1, []),
+          node(0, [0], "King pawn"),
+          node(1, [0, 0], "Open"),
+          node(2, [0, 0, 0]),
+          node(2, [0, 0, 1]),
+          node(1, [0, 1]),
+        ],
+      });
+      const openFile = vi.spyOn(openFileModule, "openFile").mockResolvedValue("tree-tab");
+      await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={treeFile} />, root);
+      await vi.waitFor(() =>
+        expect(container.querySelectorAll("[data-named-position]")).toHaveLength(2),
+      );
+      expect(container.querySelector("[data-testid='game-selector']")).toBeNull();
+      const entries = Array.from(container.querySelectorAll<HTMLElement>("[data-named-position]"));
+      expect(entries.map((entry) => [entry.dataset.namedPosition, entry.dataset.lines])).toEqual([
+        ["King pawn", "3"],
+        ["Open", "2"],
+      ]);
+      expect(entries[1].style.paddingInlineStart).toContain("1 *");
+
+      await act(async () => entries[1].querySelector("button")!.click());
+      expect(openFile).toHaveBeenCalledExactlyOnceWith(
+        treeFile,
+        expect.any(Function),
+        expect.objectContaining({
+          gameNumber: 0,
+          landing: { path: [0, 0], boardState: "board-0.0" },
+        }),
+      );
+      expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
+    });
+
+    test("a one-game repertoire the index does not call a tree keeps its chapter list", async () => {
+      mocks.readGames.mockResolvedValue([stampedGame('[Event "Preview"]\n\n*')]);
+      await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={treeFile} />, root);
+      await vi.waitFor(() => expect(mocks.singleTreeChapterOf).toHaveBeenCalled());
+      expect(container.querySelector("[data-testid='game-selector']")).not.toBeNull();
+      expect(container.querySelector("[data-named-positions]")).toBeNull();
+    });
+
+    test("switching files never shows another file's named positions", async () => {
+      mocks.readGames.mockResolvedValue([stampedGame('[Event "Preview"]\n\n*')]);
+      const treeChapter = {
+        chapter: 0,
+        layout: "tree",
+        headers: {},
+        nodes: [node(-1, []), node(0, [0], "King pawn")],
+      };
+      // A tree that is shown, then a game file: the list goes away.
+      mocks.singleTreeChapterOf.mockResolvedValueOnce(treeChapter);
+      await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={treeFile} />, root);
+      await vi.waitFor(() =>
+        expect(container.querySelectorAll("[data-named-position]")).toHaveLength(1),
+      );
+      await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileB} />, root);
+      expect(container.querySelector("[data-named-positions]")).toBeNull();
+
+      // A slow answer for the first file lands after the second file is shown: ignored.
+      let answer!: (chapter: typeof treeChapter) => void;
+      mocks.singleTreeChapterOf.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={treeFile} />, root);
+      const otherRepertoire: FileMetadata = {
+        ...treeFile,
+        handle: { id: { id: "token-c" }, kind: "fileWorkspace" },
+        name: "chapters",
+      };
+      mocks.singleTreeChapterOf.mockResolvedValueOnce(null);
+      await renderWithMantine(
+        <FileCard onEditMetadata={vi.fn()} selected={otherRepertoire} />,
+        root,
+      );
+      await act(async () => answer(treeChapter));
+      expect(container.querySelector("[data-named-positions]")).toBeNull();
+      expect(container.querySelector("[data-testid='game-selector']")).not.toBeNull();
+    });
+
+    test("a game file is never asked", async () => {
+      mocks.readGames.mockResolvedValue([stampedGame('[Event "Preview"]\n\n*')]);
+      await renderWithMantine(
+        <FileCard onEditMetadata={vi.fn()} selected={{ ...sampleFileA, numGames: 1 }} />,
+        root,
+      );
+      expect(mocks.singleTreeChapterOf).not.toHaveBeenCalled();
+    });
   });
 });

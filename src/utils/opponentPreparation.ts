@@ -10,6 +10,7 @@ import { type LineTitle, lineTitleOf } from "@/utils/lineTitle";
 import { dateOrderKey } from "@/utils/pgnDate";
 import { isUserToMove } from "@/utils/practiceScope";
 import { mergePositionStats } from "@/utils/repertoire";
+import { isSingleTreeRepertoire, nearestPositionName } from "@/utils/repertoireLayout";
 import { getBoardState, type TreeNode } from "@/utils/treeReducer";
 
 export type PreparationColor = "white" | "black";
@@ -187,11 +188,22 @@ type NodeOccurrence = {
     file: FileMetadata;
     chapter: number;
     chapterTitle: LineTitle;
+    /**
+     * The file's name when it is a single-tree repertoire, whose lines are titled by the nearest
+     * named position at or above them instead of the chapter headers; `null` otherwise.
+     */
+    singleTreeFallback: string | null;
     nodes: readonly RepertoireChapterNode[];
     nodeIndex: number;
     fileOrder: number;
     chapterOrder: number;
 };
+
+/** The title of a line or gap at `occ`: its chapter's, or in a single tree its nearest name. */
+function occurrenceTitle(occ: NodeOccurrence): LineTitle {
+    if (occ.singleTreeFallback === null) return occ.chapterTitle;
+    return { name: nearestPositionName(occ.nodes, occ.nodeIndex) ?? occ.singleTreeFallback };
+}
 
 type MovesFromRoot = { moves: string[]; startHalfMoves: number };
 
@@ -268,6 +280,13 @@ export function computePreparationView(
             const chapter = indexedFile.chapters[chapterOrder];
             if (chapterOrientation(chapter.headers.orientation) !== userColor) continue;
             const chapterTitle = lineTitleOf(chapter.headers);
+            const singleTreeFallback = isSingleTreeRepertoire({
+                type: indexedFile.file.metadata.type,
+                games: indexedFile.file.numGames,
+                layout: chapter.layout,
+            })
+                ? indexedFile.file.name.replace(/\.pgn$/i, "")
+                : null;
             const { nodes } = chapter;
             for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex++) {
                 const node = nodes[nodeIndex];
@@ -277,6 +296,7 @@ export function computePreparationView(
                         file: indexedFile.file,
                         chapter: chapter.chapter,
                         chapterTitle,
+                        singleTreeFallback,
                         nodes,
                         nodeIndex,
                         fileOrder,
@@ -316,13 +336,14 @@ export function computePreparationView(
         const node = occ.nodes[occ.nodeIndex];
         let cachedMoves: MovesFromRoot | null = null;
         const getMoves = () => (cachedMoves ??= movesToNode(occ.nodes, occ.nodeIndex));
+        const chapterTitle = occurrenceTitle(occ);
 
         if (!positionsWithPlayedChild.has(boardState)) {
             rawLines.push({
                 workspaceKey: occ.workspaceKey,
                 file: occ.file,
                 chapter: occ.chapter,
-                chapterTitle: occ.chapterTitle,
+                chapterTitle,
                 path: node.path,
                 boardState,
                 ...getMoves(),
@@ -345,7 +366,7 @@ export function computePreparationView(
                     workspaceKey: occ.workspaceKey,
                     file: occ.file,
                     chapter: occ.chapter,
-                    chapterTitle: occ.chapterTitle,
+                    chapterTitle,
                     path: node.path,
                     boardState,
                     ...getMoves(),

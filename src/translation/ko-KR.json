@@ -1894,6 +1894,7 @@
     "Files.Restore": "복원",
     "Files.RestoreConfirm": "{{name}}을(를) 복원하시겠습니까?",
     "Files.RestoreFile": "파일 복원",
+    "Files.SingleTree.NoSecondGame": "이 레퍼토리는 하나의 트리로 저장되므로 두 번째 게임을 받지 않습니다. 레퍼토리를 열어 보드에서 수를 추가하거나, 다른 보드에서 “레퍼토리에 변화 추가…”를 사용하세요.",
     "Files.Title": "파일",
     "Files.Trash": "휴지통",
     "GameInfo.BlackElo": "흑 Elo",

@@ -1,10 +1,17 @@
+import i18n from "i18next";
 import { getDefaultStore } from "jotai";
 import type { StoreApi } from "zustand";
 import type { FileMetadata } from "@/components/files/file";
 import { fileWorkspaceAtom } from "@/state/atoms";
-import { readRepertoireIndex, refreshRepertoireIndex } from "@/state/repertoireIndex";
+import {
+    type IndexedRepertoireChapter,
+    type IndexedRepertoireFile,
+    readRepertoireIndex,
+    refreshRepertoireIndex,
+} from "@/state/repertoireIndex";
 import type { TreeStoreState } from "@/state/store/tree";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { isSingleTreeRepertoire } from "@/utils/repertoireLayout";
 
 export type RepertoireColor = "white" | "black";
 
@@ -36,12 +43,51 @@ export function isRepertoireFile(file: FileMetadata): boolean {
  * unreadable), or its chapters have no common color.
  */
 export async function repertoireFileColor(file: FileMetadata): Promise<RepertoireColor | null> {
+    const indexed = await indexedRepertoireFile(file);
+    return indexed ? sharedChapterColor(indexed.chapters) : null;
+}
+
+/** Repertoire `file` as the brought-up-to-date index holds it, or `null` (see above). */
+async function indexedRepertoireFile(file: FileMetadata): Promise<IndexedRepertoireFile | null> {
     if (!isRepertoireFile(file)) return null;
     const workspace = getDefaultStore().get(fileWorkspaceAtom);
     await refreshRepertoireIndex(workspace);
     const key = fileWorkspaceKey(file.handle);
-    const indexed = readRepertoireIndex(workspace)?.files.find((f) => f.workspaceKey === key);
-    return indexed ? sharedChapterColor(indexed.chapters) : null;
+    return readRepertoireIndex(workspace)?.files.find((f) => f.workspaceKey === key) ?? null;
+}
+
+/**
+ * The refusal of a second game for a single-tree repertoire: a validation error that names the way
+ * lines get into the tree instead. Nothing has been written when it is raised.
+ */
+export function singleTreeSecondGameRefusal(): { category: "validation"; message: string } {
+    return {
+        category: "validation",
+        message: i18n.t("Files.SingleTree.NoSecondGame", {
+            defaultValue:
+                "This repertoire is kept as one tree, so it takes no second game. Open it and add the moves on its board, or use “Add lines to a repertoire…” from another board.",
+        }),
+    };
+}
+
+/**
+ * The one game of `file` when the index says it is a single-tree repertoire (`isSingleTreeRepertoire`
+ * over the game count the index read and the game's tag), else `null`. A file outside the index
+ * bounds or not fully read is answered as a chapter repertoire.
+ */
+export async function singleTreeChapterOf(
+    file: FileMetadata,
+): Promise<IndexedRepertoireChapter | null> {
+    const indexed = await indexedRepertoireFile(file);
+    const chapter = indexed?.chapters[0];
+    if (!indexed || indexed.partial || indexed.chapters.length !== 1 || !chapter) return null;
+    return isSingleTreeRepertoire({
+        type: indexed.file.metadata.type,
+        games: indexed.file.numGames,
+        layout: chapter.layout,
+    })
+        ? chapter
+        : null;
 }
 
 /**

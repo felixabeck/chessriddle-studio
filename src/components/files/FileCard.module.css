@@ -10,3 +10,8 @@
   max-width: 100%;
   min-width: 0;
 }
+
+/* A single-tree repertoire's named positions take the chapter list's share and scroll inside it. */
+.namedPositions {
+  overflow-y: auto;
+}

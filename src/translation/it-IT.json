@@ -2028,6 +2028,7 @@
     "Files.Restore": "Ripristina",
     "Files.RestoreConfirm": "Ripristinare {{name}}?",
     "Files.RestoreFile": "Ripristina file",
+    "Files.SingleTree.NoSecondGame": "Questo repertorio è conservato come un unico albero, quindi non accetta una seconda partita. Aprilo e aggiungi le mosse sulla sua scacchiera, oppure usa «Aggiungi varianti a un repertorio…» da un’altra scacchiera.",
     "Files.Title": "Files",
     "Files.Trash": "Cestino",
     "GameInfo.BlackElo": "Elo Nero",

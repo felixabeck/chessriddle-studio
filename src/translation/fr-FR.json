@@ -2028,6 +2028,7 @@
     "Files.Restore": "Restaurer",
     "Files.RestoreConfirm": "Restaurer {{name}} ?",
     "Files.RestoreFile": "Restaurer le fichier",
+    "Files.SingleTree.NoSecondGame": "Ce répertoire est conservé comme un seul arbre et n’accepte pas de seconde partie. Ouvrez-le et ajoutez les coups sur son échiquier, ou utilisez « Ajouter des variantes à un répertoire… » depuis un autre échiquier.",
     "Files.Title": "Fichiers",
     "Files.Trash": "Corbeille",
     "GameInfo.BlackElo": "Elo Noirs",

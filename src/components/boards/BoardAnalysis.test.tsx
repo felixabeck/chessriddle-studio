@@ -1755,6 +1755,31 @@ describe("BoardAnalysis", () => {
     },
   );
 
+  test("a single-tree repertoire's board offers no Add game; any other file keeps it", async () => {
+    expect(mocks.addGameActivation).toBeTypeOf("function");
+    if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
+    const treeTab: Tab = {
+      ...tab,
+      gameOrigin: {
+        ...tab.gameOrigin,
+        gameNumber: 0,
+        file: { ...tab.gameOrigin.file, numGames: 1, metadata: { type: "repertoire", tags: [] } },
+      },
+    };
+    await act(async () => jotaiStore.set(tabsAtom, [treeTab], tabId));
+    await act(async () => {
+      const { headers, setHeaders } = treeStore.getState();
+      setHeaders({ ...headers, other: { RepertoireLayout: "tree" } });
+    });
+    expect(mocks.addGameActivation).toBeUndefined();
+    // Another tag value is a chapter repertoire again.
+    await act(async () => {
+      const { headers, setHeaders } = treeStore.getState();
+      setHeaders({ ...headers, other: { RepertoireLayout: "chapters" } });
+    });
+    expect(mocks.addGameActivation).toBeTypeOf("function");
+  });
+
   test("dirty Add Game asks first and Cancel keeps the edited tree without writing", async () => {
     const treeBefore = structuredClone(treeStore.getState().root);
 

@@ -1961,6 +1961,7 @@
     "Files.Restore": "Restore",
     "Files.RestoreConfirm": "Restore {{name}}?",
     "Files.RestoreFile": "Restore file",
+    "Files.SingleTree.NoSecondGame": "This repertoire is kept as one tree, so it takes no second game. Open it and add the moves on its board, or use “Add lines to a repertoire…” from another board.",
     "Files.Title": "Files",
     "Files.Trash": "Trash",
     "GameInfo.BlackElo": "Black Elo",

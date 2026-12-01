@@ -62,6 +62,7 @@ import { applyBoardLayoutToKind, boardLayoutListAtom } from "@/state/layoutStora
 import { getVariationLine } from "@/utils/chess";
 import { hasScoresheetPhotoPanel } from "@/utils/scoresheet";
 import { positionFromFen } from "@/utils/chessops";
+import { isSingleTreeRepertoire, repertoireLayoutOf } from "@/utils/repertoireLayout";
 import { withKeyboardOwnership } from "@/utils/keyboardOwnership";
 import { readEngineLines } from "../panels/analysis/engineLines";
 import { coachEnabledAtom } from "@/state/coach";
@@ -383,6 +384,15 @@ function BoardAnalysis() {
     }
     void appendGame();
   }, [tabFile, currentTab, store, appendGame]);
+  // A single-tree repertoire takes no second game, so its board offers no Add game (O6).
+  const repertoireLayout = useStore(store, (s) => repertoireLayoutOf(s.headers));
+  const singleTree =
+    !!tabFile &&
+    isSingleTreeRepertoire({
+      type: tabFile.metadata.type,
+      games: tabFile.numGames,
+      layout: repertoireLayout,
+    });
 
   const [, enable] = useAtom(enableAllFamily(useOwnerTabId()));
   const allEnabled = useAtomValue(allEnabledFamily(useOwnerTabId()));
@@ -620,7 +630,7 @@ function BoardAnalysis() {
         retryLabel={t("Common.Retry")}
       />
     ),
-    info: () => <InfoPanel addGame={addGame} />,
+    info: () => <InfoPanel addGame={singleTree ? undefined : addGame} />,
   };
 
   const takeOutPanels = PANEL_AREA_IDS.filter(

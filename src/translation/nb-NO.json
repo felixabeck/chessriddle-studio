@@ -1961,6 +1961,7 @@
     "Files.Restore": "Gjenopprett",
     "Files.RestoreConfirm": "Gjenopprette {{name}}?",
     "Files.RestoreFile": "Gjenopprett fil",
+    "Files.SingleTree.NoSecondGame": "Dette repertoaret lagres som ett tre og tar ikke imot et andre parti. Åpne det og legg til trekkene på brettet, eller bruk «Legg til varianter i et repertoar…» fra et annet brett.",
     "Files.Title": "Filer",
     "Files.Trash": "Papirkurv",
     "GameInfo.BlackElo": "Elo svart",

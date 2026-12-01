@@ -1961,6 +1961,7 @@
     "Files.Restore": "Geri yükle",
     "Files.RestoreConfirm": "{{name}} geri yüklensin mi?",
     "Files.RestoreFile": "Dosyayı geri yükle",
+    "Files.SingleTree.NoSecondGame": "Bu repertuvar tek bir ağaç olarak tutulur, bu yüzden ikinci bir oyun almaz. Açın ve hamleleri tahtasında ekleyin ya da başka bir tahtadan “Repertuvara varyant ekle…” seçeneğini kullanın.",
     "Files.Title": "Dosyalar",
     "Files.Trash": "Çöp kutusu",
     "GameInfo.BlackElo": "Siyah Elo",

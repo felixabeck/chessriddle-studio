@@ -1894,6 +1894,7 @@
     "Files.Restore": "還原",
     "Files.RestoreConfirm": "要還原 {{name}} 嗎？",
     "Files.RestoreFile": "還原檔案",
+    "Files.SingleTree.NoSecondGame": "此開局庫以一棵樹保存，因此不接受第二盤對局。請開啟它並在其棋盤上加入著法，或在其他棋盤上使用「將變著加入開局庫…」。",
     "Files.Title": "檔案",
     "Files.Trash": "垃圾桶",
     "GameInfo.BlackElo": "黑方 Elo",

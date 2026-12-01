@@ -1961,6 +1961,7 @@
     "Files.Restore": "Wiederherstellen",
     "Files.RestoreConfirm": "{{name}} wiederherstellen?",
     "Files.RestoreFile": "Datei wiederherstellen",
+    "Files.SingleTree.NoSecondGame": "Dieses Repertoire ist ein einziger Baum und nimmt keine zweite Partie auf. Öffne es und füge die Züge auf seinem Brett hinzu, oder nutze „Varianten zu einem Repertoire hinzufügen…“ auf einem anderen Brett.",
     "Files.Title": "Dateien",
     "Files.Trash": "Papierkorb",
     "GameInfo.BlackElo": "Elo Schwarz",

@@ -38,6 +38,8 @@ import {
     isRepertoireFile,
     needsRepertoireColor,
     repertoireFileColor,
+    singleTreeChapterOf,
+    singleTreeSecondGameRefusal,
 } from "@/components/files/repertoireColor";
 import { fileWorkspaceKey } from "./pathCapabilities";
 import type {
@@ -1369,6 +1371,10 @@ async function storeIntoPgnFile({
     return runStoreAttempt(
         { tab, store, getTab, updateTab, destination: fileStoreKey(file.handle) },
         async ({ owns, pgn, clearAttempt, setCompletionOwner, markAttempted }) => {
+            // A single-tree repertoire takes no second game. Thrown before the write is marked
+            // attempted, so the failure path clears the store attempt: nothing was written.
+            if (await singleTreeChapterOf(file)) throw singleTreeSecondGameRefusal();
+            if (!owns()) return "superseded";
             const numGames = await tauri.countPgnGames(file.handle);
             if (!owns()) return "superseded";
             markAttempted();

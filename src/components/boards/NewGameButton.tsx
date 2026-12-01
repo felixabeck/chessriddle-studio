@@ -5,7 +5,12 @@ import { useSetAtom } from "jotai";
 import { useTranslation } from "react-i18next";
 import { tabsAtom } from "@/state/atoms";
 import type { GameOrigin } from "@/state/workspaceTypes";
-import { isRepertoireFile, repertoireFileColor } from "@/components/files/repertoireColor";
+import {
+  isRepertoireFile,
+  repertoireFileColor,
+  singleTreeChapterOf,
+  singleTreeSecondGameRefusal,
+} from "@/components/files/repertoireColor";
 import { createTab, runTabCreation } from "@/utils/tabs";
 import { defaultTree, type TreeState } from "@/utils/treeReducer";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -13,11 +18,14 @@ import { libraryButtonProps } from "@/components/library/presentation";
 import ExplainedAction from "@/components/library/ExplainedAction";
 
 /**
- * A new chapter of a repertoire starts from the repertoire's side, so it is saved — and trained —
- * as that color. Other drafts start from an empty tree.
+ * The draft tree of a new game, or a refusal. A single-tree repertoire takes no second game, so
+ * its draft is refused before any tab exists (`singleTreeSecondGameRefusal`). A new chapter of a
+ * chapter repertoire starts from the repertoire's side, so it is saved — and trained — as that
+ * color. Other drafts start from an empty tree.
  */
 async function draftTreeFor(origin: NewGameDraftOrigin): Promise<TreeState | undefined> {
   if (origin.kind !== "fileDraft" || !isRepertoireFile(origin.file)) return undefined;
+  if (await singleTreeChapterOf(origin.file)) throw singleTreeSecondGameRefusal();
   const color = await repertoireFileColor(origin.file);
   if (!color) return undefined;
   const tree = defaultTree();

@@ -2095,6 +2095,7 @@
     "Files.Restore": "Przywróć",
     "Files.RestoreConfirm": "Przywrócić {{name}}?",
     "Files.RestoreFile": "Przywróć plik",
+    "Files.SingleTree.NoSecondGame": "Ten repertuar jest przechowywany jako jedno drzewo, więc nie przyjmuje drugiej partii. Otwórz go i dodaj ruchy na jego szachownicy albo użyj „Dodaj warianty do repertuaru…” na innej szachownicy.",
     "Files.Title": "Pliki",
     "Files.Trash": "Kosz",
     "GameInfo.BlackElo": "Elo Czarne",
