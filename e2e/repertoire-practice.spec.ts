@@ -81,6 +81,10 @@ test("repertoire-practice: double replies, Keep both moves and a focused part in
     page,
     mockScenario,
 }) => {
+    // One long scenario: 11.2 s in a local container run, 35.6 to 40.5 s on hosted runners, and
+    // red at the global 45 s on a slower one (Test run 46721286198, f-20261201-10). About twice
+    // the slowest green hosted run.
+    test.setTimeout(90_000);
     await mockScenario({ commands: buildCommands() });
     await openBuildView(page);
     const notation = page.locator("#bottomRight");
