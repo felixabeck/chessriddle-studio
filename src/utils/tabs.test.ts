@@ -36,6 +36,21 @@ async function importFreshAdmission() {
     return { atoms, repository, tabs: await import("./tabs") };
 }
 
+/**
+ * Binds a test body's awaits to its Vitest `signal`. Vitest cannot cancel a timed-out async body:
+ * it moves on to the next test while the old body keeps running and would queue or consume the
+ * shared `mocks` that later tests read. Every guarded await throws once the signal is aborted, so a
+ * timed-out body stops at its next await instead.
+ */
+function guardAwaits(signal: AbortSignal) {
+    return async <T>(work: Promise<T>): Promise<T> => {
+        signal.throwIfAborted();
+        const value = await work;
+        signal.throwIfAborted();
+        return value;
+    };
+}
+
 function deferred<T>() {
     let resolve!: (value: T) => void;
     let reject!: (reason?: unknown) => void;
@@ -300,7 +315,9 @@ afterEach(() => {
     removeFileFreshness("save-as-test");
     sessionStorage.clear();
     vi.clearAllMocks();
+    mocks.parsePGN.mockReset();
     mocks.writeGame.mockReset();
+    mocks.writeDbGame.mockReset();
     mocks.pickPgnFile.mockReset();
     mocks.readFileGame.mockReset();
     mocks.readGame.mockReset();
@@ -977,20 +994,22 @@ test.each([true, false])(
     },
 );
 
-test.each(
+test.for(
     (["Add Game", "page replacement"] as const).flatMap((producer) =>
         [false, true].map((providedLocator) => ({ producer, providedLocator })),
     ),
 )(
     "$producer replaces old linked provenance with provided-locator=$providedLocator through reload, Save and close-save",
-    async ({ producer, providedLocator }) => {
+    async ({ producer, providedLocator }, { signal }) => {
+        const guard = guardAwaits(signal);
         Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-        const { atoms, repository, tabs } = await importFreshAdmission();
-        const trees = await import("@/state/store/tree");
-        const { loadFileGame } = await import("./files");
-        const { default: ConfirmChangesModal } =
-            await import("@/components/tabs/ConfirmChangesModal");
-        const { TabCommandsProvider } = await import("@/components/tabs/TabCommands");
+        const { atoms, repository, tabs } = await guard(importFreshAdmission());
+        const trees = await guard(import("@/state/store/tree"));
+        const { loadFileGame } = await guard(import("./files"));
+        const { default: ConfirmChangesModal } = await guard(
+            import("@/components/tabs/ConfirmChangesModal"),
+        );
+        const { TabCommandsProvider } = await guard(import("@/components/tabs/TabCommands"));
         const workspace = createStore();
         const id = crypto.randomUUID();
         const previousLocator = {
@@ -1071,16 +1090,18 @@ test.each(
                     revision: "replacement-revision",
                     ...(providedLocator ? { linked: locator } : {}),
                 });
-                await tabs.appendBlankGame({
-                    captured,
-                    store,
-                    workspace,
-                    getTab,
-                    updateTab,
-                    onError,
-                    uncertainMessage: "Append uncertain",
-                    changedMessage: "Append changed",
-                });
+                await guard(
+                    tabs.appendBlankGame({
+                        captured,
+                        store,
+                        workspace,
+                        getTab,
+                        updateTab,
+                        onError,
+                        uncertainMessage: "Append uncertain",
+                        changedMessage: "Append changed",
+                    }),
+                );
             } else {
                 mocks.readGame.mockResolvedValueOnce({
                     pgn: '[Event "Native replacement"]\n\n*',
@@ -1089,7 +1110,7 @@ test.each(
                     present: true,
                     ...(providedLocator ? { linked: locator } : {}),
                 });
-                const loaded = await loadFileGame(fileHandle, page);
+                const loaded = await guard(loadFileGame(fileHandle, page));
                 pageReplacement = tabs.replaceFileGame({
                     store: workspace,
                     owner: captured,
@@ -1136,7 +1157,7 @@ test.each(
             cold.getState().setComment("Edit after replacement restart");
             expect(repository.flush()).toEqual([]);
             mocks.writeGame.mockResolvedValueOnce({ stamp: stampC, revision: "saved-revision" });
-            await expect(
+            const saved = await guard(
                 tabs.saveToFile({
                     tab: getTab(id),
                     store: cold,
@@ -1144,7 +1165,8 @@ test.each(
                     updateTab,
                     isUserSave: true,
                 }),
-            ).resolves.toBe("saved");
+            );
+            expect(saved).toBe("saved");
             expect(mocks.writeGame).toHaveBeenLastCalledWith(
                 fileHandle,
                 page,
@@ -1163,27 +1185,29 @@ test.each(
                 expect(cold.getState().dirty).toBe(false);
                 expect(workspace.set(atoms.closeWorkspaceTabAtom, id)).toBe(true);
             });
-            await act(async () =>
-                root.render(
-                    createElement(
-                        Provider,
-                        { store: workspace },
+            await guard(
+                act(async () =>
+                    root.render(
                         createElement(
-                            TabCommandsProvider,
-                            null,
-                            createElement(ConfirmChangesModal, {
-                                pendingClose: { tabId: id, store: cold },
-                                tab: getTab(id),
-                                updateTab,
-                                onSaved,
-                            }),
+                            Provider,
+                            { store: workspace },
+                            createElement(
+                                TabCommandsProvider,
+                                null,
+                                createElement(ConfirmChangesModal, {
+                                    pendingClose: { tabId: id, store: cold },
+                                    tab: getTab(id),
+                                    updateTab,
+                                    onSaved,
+                                }),
+                            ),
                         ),
                     ),
                 ),
             );
             const saveButton = host.querySelector<HTMLButtonElement>("button:last-of-type");
             expect(saveButton).not.toBeNull();
-            await act(async () => saveButton!.click());
+            await guard(act(async () => saveButton!.click()));
             expect(onSaved).toHaveBeenCalledOnce();
             expect(mocks.writeGame).toHaveBeenLastCalledWith(
                 fileHandle,
@@ -1196,7 +1220,9 @@ test.each(
             expect(cold.getState().sourceStamp).toBe(finalStamp);
             expect(getTab(id)).toBeUndefined();
         } finally {
-            await act(async () => root.unmount());
+            // A timed-out body must not open an act() scope inside the test that now runs.
+            if (signal.aborted) root.unmount();
+            else await act(async () => root.unmount());
             trees.closeTreeStore(id);
             repository.remove(id);
             if (physical) repository.remove(physical);
