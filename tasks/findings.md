@@ -31549,3 +31549,19 @@ Floor that remains (about 80-120 ms): React rendering of the board, the notation
 
 Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/repertoire-practice.spec.ts:80`) gets `test.setTimeout(90_000)`, about twice its slowest green hosted run (40.5 s), with the measurements beside it; every other test keeps the global 45 s. Proof: the container run of the spec on this tree passed (11.0 s); review-root-cause and review-tests approved (the scenario waits on states, not fixed times; the red was its budget, not a hang). The hosted proof is the next Test run's e2e shard holding this test.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f6d3b39ca234295cb278549414a5695f8d87bc643bceb1218a9274603bcd4035","header_sha256":"f67b4d4fdd7c64bcd503440da5e022ca9a4af56673bc8de5a7bf6c9019e13d05","header_status":"handled","input_sha256":"b85d75e1be1ead792fa17464105f08932ec89f559ecc802445e1a96b1cbb9a37","kind":"mutation-receipt","operation":"dcea9f318ac4196c72f389ee0d381c9a22a143a25acaebfdc29087d0f5fa8456","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-10"],"target":"f-20261201-10","v":1} -->
+
+---
+
+## 2026-12-01 — filed through the inbox spool
+
+### Scheduled frontend mutation sweep red on master: six survivors in the single-tree plan's node-mark hydration and double-reply navigation
+
+* **ID:** f-20261201-11 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **CI run:** 46727216832
+* **First red:** scheduled Mutation run 46727216832 on `b24f3bbce` (2026-12-01), jobs `frontend-mutation (tree-path)` and `frontend-mutation (workspace-storage)`; the previous Mutation run 46412847958 on `137fbe166` was green.
+* **Failure scenario:** `frontend-mutation (tree-path)`: "Final mutation score 99.04 under breaking threshold 100", 5 survivors in `src/utils/treeReducer.ts` from `1869e8ded` (keep both / double replies): `nextInNotationOrder` `if (index !== 0) visit(...)` → `true` and `if (found === null) queueChildren(...)` → `true`; `doubleReplyPaths` `if (!answer) continue` → `false` and `if (child.san)` → `true`; `nextDoubleReply` `if (targets.size === 0) return null` → `false`. `frontend-mutation (workspace-storage)`: "Final mutation score 99.94", 1 survivor in `src/state/store/tabStorage.ts:509` from `3f7e0e01a` (node marks): `split.positionName !== undefined` → `false` in the stored-`commands` hydration branch. Either the tests miss behaviour these lines own or the conditions are redundant. `pnpm ci:remote:check` refuses every code push while the jobs stay red.
+* **Spotted outside diff:** yes, by `pnpm ci:remote:check` while pushing phases 5 and 6 of the single-tree repertoire plan (2026-12-01).
+* **Fix:** pin each condition with a test that fails under its mutant, or remove the condition where it is provably redundant.
+* **Proof:** Stryker on both groups restricted to the touched lines scores 100; the next scheduled Mutation run is green.
+* **Found by:** Claude Code (Opus 5.5), single-tree repertoire phases 5-6 build, 2026-12-01
