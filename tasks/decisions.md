@@ -18075,3 +18075,112 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the approved feature (Felix, 2026-12-01: "All right, let's build everything as you recommend."), almost all of it text in 16 catalogues; the combine code itself loads only with the Library route. No library was added. Reversal path: tighten both ceilings against a future smaller production measurement.
 * **Decided by:** Claude Code (Opus 5.5), build session for phases 5 and 6 of plan 2026-12-01-repertoire-single-tree, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"4c2fb2228f5fa9df8936503d8d2e3c143534f3988399827f424581395eb693e2","input_sha256":"098d1d125ba6507280b73ba6debc7c25bbd6a87ebb1fd5bbd8e18c94498080e2","kind":"mutation-receipt","operation":"48fcdb906e336fc151bb4cf6bdf0011f81b62d2445f2f48cf29559ac4ab6f6d6","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-39"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-40 — Does the personal Coach store a conversation at the provider to save tokens? (step 7, D1)
+
+* **Question:** Felix allows storing everything within one conversation (2026-12-01). Should a conversation live at the provider (`previous_response_id`, `store: true`) instead of being resent?
+* **Governs:** src-tauri/src/coach/responses.rs, src-tauri/src/coach/conversation.rs, tasks/plans/2026-12-01-coach-7-conversation-economy.md
+* **Chosen:** No. Every request stays stateless (`store: false`, no `previous_response_id`); the transcript lives in Studio's memory and is resent.
+* **Rejected:** A provider-side conversation: it ties a conversation to one provider's feature, the ChatGPT sign-in route refuses `previous_response_id`, and it does not lower what the provider counts (it still reads the whole context for every answer).
+* **Reason:** The saving comes from fewer model calls and a cacheable beginning, both stateless. Reversal path: add a provider-side conversation per route behind the same store.
+* **Decided by:** Claude Code (Opus 5.5), orchestrating session's plan 2026-12-01-coach-7-conversation-economy (agy-reviewed, three rounds), recorded by the build session · **Superseded-by:** -
+
+### d-20261201-41 — How do earlier look-ups travel into the next question? (step 7, D2)
+
+* **Question:** A follow-up should not look the same things up again. Do the earlier tool calls go back as tool-call messages or as text?
+* **Governs:** src-tauri/src/coach/lookup_record.rs, src-tauri/src/coach/personal.rs
+* **Chosen:** As text: a record at the head of the next question's message, under a heading saying it is data; the transcript holds only plain user and assistant messages.
+* **Rejected:** Tool-call messages in the history (they need the same tool list in every later request, carry provider fields that must not go to another provider, and are checked differently by each route).
+* **Reason:** Text works the same on every route and model (Felix, 2026-11-28: "this whole feature should be independent of the model I use"). Cost: the model reads earlier results as quoted data. Reversal path: keep the loop's messages for the same connection and model.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-coach-7-conversation-economy, recorded by the build session · **Superseded-by:** -
+
+### d-20261201-42 — Where is the transcript kept, and when is it used? (step 7, D3)
+
+* **Question:** The transcript holds the briefing and look-up results, which never reach the renderer. Who keeps it, and how is it known to belong to the conversation the renderer shows?
+* **Governs:** src-tauri/src/coach/conversation.rs, src-tauri/src/coach/personal.rs
+* **Chosen:** The native side keeps it in memory (`ConversationStore`, owned by `Coach`) and uses it only when the renderer's history matches its newest exchanges; otherwise the turn starts a new epoch, which is today's request.
+* **Rejected:** Sending look-up results or the briefing to the renderer (step 6's rule for file text; the briefing never reaches it either).
+* **Reason:** Validation instead of assumption; the fallback is today's behaviour. Reversal path: none needed; turning the store off is today's behaviour.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-coach-7-conversation-economy, recorded by the build session · **Superseded-by:** -
+
+### d-20261201-43 — Which bounds does the conversation store keep? (step 7, D4)
+
+* **Question:** How large may a kept conversation, a kept result and a look-up record be, and how many conversations are kept?
+* **Governs:** src-tauri/src/coach/conversation.rs, src-tauri/src/coach/lookup_record.rs
+* **Chosen:** `MAX_TRANSCRIPT_BYTES = 128 KiB` per conversation, `MAX_KEPT_RESULT_BYTES = 12 KiB` per kept result, `MAX_LOOKUP_RECORD_BYTES = 24 KiB` per record, `MAX_CONVERSATIONS = 8`.
+* **Rejected:** 64 KiB per conversation (plan review A10: a board turn's first message can be 87 KiB, so such a conversation would never use a transcript).
+* **Reason:** 128 KiB holds the largest first message and follow-ups; a typical first message is about 12 KiB, a median game read about 5.6 KiB, a search about 3 KiB. The store holds at most about 1 MiB of text. Reversal path: the constants.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-coach-7-conversation-economy, recorded by the build session · **Superseded-by:** -
+
+### d-20261201-44 — Which route gets a prompt cache key? (step 7, D5)
+
+* **Question:** Providers may cache request beginnings per key. Which connections send one?
+* **Governs:** src-tauri/src/coach/responses.rs, src-tauri/src/coach/mod.rs, src-tauri/src/coach/personal.rs
+* **Chosen:** Only the ChatGPT sign-in route: `prompt_cache_key`, a SHA-256 hash of the conversation's identifier; a refusal naming the field turns it off for the rest of the run.
+* **Rejected:** The Grok sign-in (no credits to measure against) and API-key runners (may refuse unknown fields).
+* **Reason:** A cache key only where it can be measured. Reversal path: send it on a route once that route is measured.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-coach-7-conversation-economy, recorded by the build session · **Superseded-by:** -
+
+### d-20261201-45 — What happens when a conversation outgrows its bound? (step 7, D6)
+
+* **Question:** A long conversation reaches the 128 KiB bound. Summarise it, slide a window, or start again?
+* **Governs:** src-tauri/src/coach/conversation.rs
+* **Chosen:** The commit that would pass the bound drops the entry; the next question is a new epoch (today's request with today's bounded history).
+* **Rejected:** A summary by a model call (costs a call and loses detail the player cannot see); a sliding window.
+* **Reason:** A new epoch is exactly today's behaviour. Reversal path: a sliding window over the transcript.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-coach-7-conversation-economy, recorded by the build session · **Superseded-by:** -
+
+### d-20261201-46 — Is the same board position searched again on a follow-up? (step 7, D7)
+
+* **Question:** Every board question ran a two-second engine search and the database statistics. When may a follow-up reuse what the conversation holds?
+* **Governs:** src-tauri/src/coach/personal.rs, src-tauri/src/coach/conversation.rs
+* **Chosen:** Not searched again when the evidence key equals the one last sent in the conversation: start FEN, exact move list, engine identifier, its executable handle and options, and the reference database. The database is withdrawn as the last search withdrew it; `analyse` stays available.
+* **Rejected:** A key of the reached FEN alone (repetition history, engine and database changes would serve stale evidence; plan review A6, B1).
+* **Reason:** A follow-up about the same position needs no new baseline. Reversal path: a constant or a time limit after which the baseline runs again.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-coach-7-conversation-economy, recorded by the build session · **Superseded-by:** -
+
+### d-20261201-47 — Are token counts shown to the player? (step 7, D8)
+
+* **Question:** Studio now reads the token counts a provider reports. Where do they go?
+* **Governs:** src-tauri/src/coach/turn_usage.rs, src-tauri/src/coach/personal.rs
+* **Chosen:** One info line per personal turn in the native log (numbers only); nothing in the interface or the renderer.
+* **Rejected:** A line under each answer or a figure in the settings.
+* **Reason:** The numbers are for measuring this step, not a product surface. Reversal path: show them under an answer or in the settings.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-coach-7-conversation-economy, recorded by the build session · **Superseded-by:** -
+
+### d-20261201-48 — Which turns keep a transcript? (step 7, D9)
+
+* **Question:** Should the classic board Coach and the Assistant keep transcripts too?
+* **Governs:** src-tauri/src/coach/conversation.rs, src-tauri/src/coach/personal.rs
+* **Chosen:** The personal Coach only; the store and the composer are written for the personal turn's types.
+* **Rejected:** A shared abstraction for callers that do not exist (plan review A12); the board Coach's and the Assistant's conversations are small and have no look-ups worth keeping.
+* **Reason:** No second caller. Reversal path: route the board turn through the same store and extract then.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-coach-7-conversation-economy, recorded by the build session · **Superseded-by:** -
+
+### d-20261201-49 — Does the first message of a conversation change? (step 7, D10)
+
+* **Question:** Should the first question's message be rebuilt from the new blocks in a new layout?
+* **Governs:** src-tauri/src/coach/personal.rs, src-tauri/src/coach/personal_briefing.rs, src-tauri/src/coach/prompt.rs
+* **Chosen:** It stays byte-identical to today's (`compose_user_message` is kept as the test oracle; the briefing and the board context are split without changing their text or order).
+* **Rejected:** A new layout for every message.
+* **Reason:** Keeps every existing test of the composed message valid and makes the change invisible for one-question conversations. Reversal path: change the composer and its oracle together.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-coach-7-conversation-economy, recorded by the build session · **Superseded-by:** -
+
+### d-20261201-50 — Is the transcript dropped when the personal Coach is turned off? (step 7, D11)
+
+* **Question:** Turning the personal Coach off for a connection is renderer state. Should it drop the native transcripts of that connection?
+* **Governs:** src-tauri/src/coach/conversation.rs, src/components/settings/coach/PersonalCoachSettingsRow.tsx
+* **Chosen:** No drop on turning it off. An entry holds only what that provider already received and lives in memory until it is the least recently used of more than eight, its turn fails, its connection is removed (also a sign-in's "Sign out"), or Studio exits.
+* **Rejected:** A native drop command called by the settings row (a command, a binding and a renderer call for no visible effect; plan review A1).
+* **Reason:** The switch is never seen natively; turned on again in the same window, the renderer's conversation and the entry are still the same conversation. Reversal path: a native drop command called by `PersonalCoachSettingsRow`.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-coach-7-conversation-economy, recorded by the build session · **Superseded-by:** -
+
+### d-20261201-51 — What happens when a turn that used a transcript fails? (step 7, D12)
+
+* **Question:** A provider might refuse a transcript, but an unknown 400 is `ProviderFailure` like a 5xx or a cut stream. Repeat the turn as a new epoch, or not?
+* **Governs:** src-tauri/src/coach/conversation.rs, src-tauri/src/coach/personal.rs
+* **Chosen:** No automatic repeat. A turn that used the transcript and fails (any error but a cancel, the deadline included) is reported exactly as today and drops the entry; the next question is a new epoch.
+* **Rejected:** Repeating a "malformed" refusal once as a new epoch (no such error class exists, and a repeat at the board would need the evidence the turn skipped; plan review A4).
+* **Reason:** One failed question at worst, no new error signal. Reversal path: an internal refused-request flag on `RoundFailure` and a repeat that gathers the evidence.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-coach-7-conversation-economy, recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":107,"effect_sha256":"ce0eeff51de3d3bae5b5a123ae6253d9417c0616ec9688c126abc4fac80072d9","input_sha256":"fa489dd2d89e33532a6a368005ba5bd798185d465a1491605af0be1d9739b887","kind":"mutation-receipt","operation":"58e35ad5cce42fa54ea52034b7c6604968648d41f081c84195689e59972170cc","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-40","d-20261201-41","d-20261201-42","d-20261201-43","d-20261201-44","d-20261201-45","d-20261201-46","d-20261201-47","d-20261201-48","d-20261201-49","d-20261201-50","d-20261201-51"],"target":"decisions-ledger","v":1} -->
