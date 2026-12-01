@@ -31270,3 +31270,53 @@ Duplicate of f-20261130-09, filed for the same CI run 46471558060 by the databas
 * **Failure scenario:** open the analysis panel's Tablebase accordion on a position with tablebase moves (for example a king-and-pawn ending) and Tab through the panel: focus never lands on a move card, and Enter or Space cannot play it. Only a mouse click does.
 * **Fix:** make each move card a button, or give it `tabIndex={0}`, a move-describing `aria-label`, and an Enter/Space handler (the same contract as `gameRowActivation` in `src/components/common/gameOpen.tsx`). Add a keyboard-activation test next to the existing click test.
 * **Found by:** full-scope review of the player-facing frontend (board and analysis, game and database browsing, practice), Felix t96u, 2026-11-30. Verified by reading `TablebaseInfo.tsx` and `TablebaseInfo.test.tsx` on `ae6536b44`. Related handled findings (not the same surface): f-20261112-59, f-20261112-57. Other tablebase findings (ranking, DTZ sign, schema) are already handled and are not this defect.
+
+---
+
+## 2026-12-01 — filed through the inbox spool
+
+### e2e flake: opponent-account confirm snapshot at 320px differed once in CI
+
+* **ID:** f-20261201-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 9356bb4b-37a3-41d2-8817-6e5bbe732803
+* **Impact class:** tooling
+* **CI run:** 46542833789
+* **Defect:** `e2e (2/3)` of Test run 46542833789 on 78a909e1a failed `e2e/database-files.spec.ts:4556` "database-files: an opponent's online account is looked up, confirmed and linked at 320px": `toHaveScreenshot` on `opponent-account-confirm-320-database-files.png` found 984 pixels different (ratio 0.01). The pushed range 9e0c80f2a..78a909e1a changes only the Coach panel CSS, the coach-board spec and a ledger closure, none of which this flow renders. The same test passed locally in the e2e container on 78a909e1a (`node scripts/run-e2e-container.mjs --project database-files --grep "…at 320px" e2e/database-files.spec.ts`).
+* **Failure scenario:** a push whose code does not touch the opponent-account flow meets a red `e2e (2/3)` shard on this snapshot, and the push route treats it as an own red and refuses the install.
+* **Spotted outside diff:** next-finding drain session for f-20261130-01, 2026-12-01, while reading CI for the push of 78a909e1a.
+* **Proof:** the failed CI image (artifact `frontend-browser-audit-2` of run 46542833789, 1.2 GB) shows which region changed; the test waits for that state before the screenshot; the next runs stay green.
+
+### rust-windows-test: pinned cargo-nextest install refuses a binary rust-cache already restored
+
+* **ID:** f-20261201-02 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 9356bb4b-37a3-41d2-8817-6e5bbe732803
+* **Impact class:** tooling
+* **CI run:** 46547339019
+* **Repair owner:** 9356bb4b-37a3-41d2-8817-6e5bbe732803 on tuxedo-atlas, 2026-12-01T01:25:00Z
+* **Defect:** the `rust-windows-test` step "Install pinned cargo-nextest" failed in Test run 46547339019, attempt 1 and its rerun, with `error: binary cargo-nextest.exe already exists in destination`. The dedicated `actions/cache` for `~/.cargo/bin/cargo-nextest.exe` is keyed on `hashFiles('.github/workflows/test.yml')`, so it missed after 5259655e8 edited the workflow. Swatinem/rust-cache had already restored `~/.cargo/bin` with the binary, and a plain `cargo install` refuses an existing binary.
+* **Failure scenario:** any workflow edit makes every later push red on `rust-windows-test` until the rust-cache entry changes.
+* **Spotted outside diff:** next-finding drain session for f-20261130-01, 2026-12-01, on the records-only push b791c6792.
+* **Proof:** the next `rust-windows-test` run after the fix passes the install step (skipped as already installed, or installed with `--force`).
+* **Fix (pending CI confirmation):** c34525971 (pushed with f-20261130-01's repair) skips the install when `cargo nextest --version` reports 0.9.152 and otherwise runs `cargo install cargo-nextest --version 0.9.152 --locked --force`. The parity checker's fixtures share one copy of the step. Close once the next Test run's `rust-windows-test` is green.
+
+### rust-platform macOS x86_64: clippy stalled past the 45-minute job limit
+
+* **ID:** f-20261201-03 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 9356bb4b-37a3-41d2-8817-6e5bbe732803
+* **Impact class:** tooling
+* **CI run:** 46554674192
+* **Repair owner:** 9356bb4b-37a3-41d2-8817-6e5bbe732803 on tuxedo-atlas, 2026-12-01T02:35:00Z
+* **Defect:** in Test run 46554674192 on c34525971, `rust-platform (macos-26-intel, x86_64-apple-darwin)` ran from 01:36:31 to 02:31:31 UTC. GitHub cancelled it at "The job has exceeded the maximum execution time of 45m0s" during "Clippy all Rust targets". The seven runs before it took 5 to 8 minutes for the same job. The pushed range b791c6792..c34525971 changes no Rust: an e2e snapshot, the ledger, and the `rust-windows-test` nextest install step, a job this one does not run.
+* **Failure scenario:** a push meets a cancelled macOS x86_64 platform job, which `ci:remote:check --owner` classifies as an own red, and the install is withheld.
+* **Spotted outside diff:** next-finding drain session for f-20261130-01, 2026-12-01, waiting on CI for c34525971.
+* **Proof:** `gh run rerun 46554674192 --failed` (started 2026-12-01) passes, which marks the stall as runner infrastructure. If it does not, the log of the stalled step shows where clippy hung.
+
+### tabs.test.ts: one timed-out test under load fails ten later tests in the file
+
+* **ID:** f-20261201-04 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 9356bb4b-37a3-41d2-8817-6e5bbe732803
+* **Impact class:** tooling
+* **Defect:** in the push gate's `related-tests` lane (log `artifacts/gates/20261201T024451722Z-2979015/related-tests.log`, 2026-12-01, host load average 45 on 20 CPUs), `src/utils/tabs.test.ts` failed 11 of 113 tests. The first was "'Add Game' replaces old linked provenance with provided-locator=false through reload, Save and close-save" (`tabs.test.ts:984`), timed out at 5000 ms. The other ten followed with `TypeError: args.getTab is not a function`, `Cannot read properties of undefined (reading 'getTab')`, a null result and a call-list mismatch. A timed-out test therefore leaves shared fixture or module state that later tests in the file read. Run alone the same file passes 113/113, and CI's frontend job passed on the same SHA (c34525971).
+* **Failure scenario:** on a loaded machine one slow test turns a push gate red with eleven failures that look like contract errors, which costs a diagnosis and a gate rerun.
+* **Spotted outside diff:** next-finding drain session for f-20261130-01, 2026-12-01, during the published-range push-gate proof.
+* **Proof:** each test in `tabs.test.ts` owns its fixture, or after-each cleanup resets it, so a forced timeout in the `:984` test (for example a temporary never-resolving await) fails only that test.
