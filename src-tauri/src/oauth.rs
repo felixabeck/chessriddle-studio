@@ -373,7 +373,9 @@ pub async fn authenticate(
             {
                 Ok(status) => status,
                 Err(source) => {
-                    error!("OAuth native credential persistence failed: {source}");
+                    // `Debug`, not `Display`: the display text of a credential failure leaves
+                    // its cause out.
+                    error!("OAuth native credential persistence failed: {source:?}");
                     AuthenticationStatus::Failed
                 }
             },

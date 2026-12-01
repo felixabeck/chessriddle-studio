@@ -26,7 +26,10 @@ use std::{
     ffi::OsStr,
     io::{Read, Write},
     path::Path,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
 };
 use tokio_util::sync::CancellationToken;
 
@@ -613,6 +616,10 @@ pub struct CredentialManager {
     persistence: Arc<dyn RegistryPersistence>,
     registry: Mutex<RegistryFile>,
     registry_dir: Mutex<Option<CredentialRegistryDir>>,
+    /// Set when `initialize` failed. The store then refuses every operation for the rest of the
+    /// process, so a sign-in can neither write an unrecorded keyring secret nor overwrite the
+    /// registry file, whose journal and tombstones the next successful start reconciles.
+    unavailable: AtomicBool,
 }
 
 // Keep the credential manager's locks fail-closed after an unwind.
@@ -646,10 +653,32 @@ impl CredentialManager {
             persistence,
             registry: Mutex::new(RegistryFile::default()),
             registry_dir: Mutex::new(None),
+            unavailable: AtomicBool::new(false),
         }
     }
 
+    /// Opens the registry and reconciles it with the OS keyring. On failure the store stays
+    /// unavailable for this process (see `unavailable`) and the error is returned for logging;
+    /// the caller starts the application without this provider's accounts.
     pub(crate) fn initialize(&self, app_data_dir: &AppDataDir) -> Result<(), Error> {
+        let result = self.open_and_reconcile(app_data_dir);
+        if result.is_err() {
+            self.unavailable.store(true, Ordering::SeqCst);
+        }
+        result
+    }
+
+    /// The registry lock for an operation after startup, refused once `initialize` failed.
+    fn available_registry(&self) -> Result<MutexGuard<'_, RegistryFile>, Error> {
+        if self.unavailable.load(Ordering::SeqCst) {
+            return Err(Error::CredentialFailure(
+                "credential storage could not be initialized at startup".into(),
+            ));
+        }
+        credential_lock(&self.registry)
+    }
+
+    fn open_and_reconcile(&self, app_data_dir: &AppDataDir) -> Result<(), Error> {
         let location = app_data_dir.startup_location(AppOwnedDefaultRoot::Credentials);
         let directory = Arc::new(
             ensure_app_owned_default_dir(app_data_dir, AppOwnedDefaultRoot::Credentials)
@@ -684,7 +713,8 @@ impl CredentialManager {
     }
 
     pub fn list(&self) -> Result<Vec<LichessAccountMetadata>, Error> {
-        Ok(credential_lock(&self.registry)?
+        Ok(self
+            .available_registry()?
             .accounts
             .values()
             .filter_map(|record| match record {
@@ -698,7 +728,7 @@ impl CredentialManager {
         if !handle.valid() {
             return Ok(None);
         }
-        let registry = credential_lock(&self.registry)?;
+        let registry = self.available_registry()?;
         if !matches!(
             registry.accounts.get(&handle.0),
             Some(AccountRecord::Active(_))
@@ -751,7 +781,7 @@ impl CredentialManager {
         username: String,
         token: String,
     ) -> Result<LichessAccountStoreResult, Error> {
-        let mut registry = credential_lock(&self.registry)?;
+        let mut registry = self.available_registry()?;
         // Re-authentication must retain the public opaque handle.  Otherwise a successful
         // refresh would orphan the old keyring entry and every persisted renderer session.
         let existing = if self.provider.reauthenticates_by_name() {
@@ -808,7 +838,7 @@ impl CredentialManager {
         username: Option<String>,
         token: &str,
     ) -> Result<bool, Error> {
-        let mut registry = credential_lock(&self.registry)?;
+        let mut registry = self.available_registry()?;
         let Some(AccountRecord::Active(metadata)) = registry.accounts.get(&handle.0).cloned()
         else {
             return Err(Error::CredentialRecoveryRequired);
@@ -1027,7 +1057,7 @@ impl CredentialManager {
         if !handle.valid() {
             return Ok(None);
         }
-        let mut registry = credential_lock(&self.registry)?;
+        let mut registry = self.available_registry()?;
         let Some(record) = registry.accounts.get(&handle.0).cloned() else {
             return Ok(None);
         };
@@ -1098,7 +1128,7 @@ impl CredentialManager {
     }
 
     fn reconcile(&self) -> Result<(), Error> {
-        let mut registry = credential_lock(&self.registry)?;
+        let mut registry = self.available_registry()?;
         let records: Vec<(String, AccountRecord)> = registry
             .accounts
             .iter()
@@ -1219,6 +1249,7 @@ impl CredentialManager {
     /// read from the credentials directory under the registry's owner-only rule. `None` when it
     /// does not exist.
     fn read_note(&self, filename: &str) -> Result<Option<Vec<u8>>, Error> {
+        drop(self.available_registry()?);
         let binding = credential_lock(&self.registry_dir)?.clone();
         let Some(binding) = binding else {
             return Ok(None);
@@ -1237,6 +1268,7 @@ impl CredentialManager {
 
     /// Writes such a document through the registry's atomic replacement.
     fn write_note(&self, filename: &str, bytes: &[u8]) -> Result<(), Error> {
+        drop(self.available_registry()?);
         let binding = credential_lock(&self.registry_dir)?.clone();
         let Some(binding) = binding else {
             return Err(Error::CredentialFailure(
@@ -2523,6 +2555,152 @@ mod tests {
         );
     }
 
+    /// Every operation a failed store must refuse, with the number of keyring calls it made.
+    async fn assert_unavailable(manager: &Arc<CredentialManager>, store: &CountingStore) {
+        let calls = store.calls.load(std::sync::atomic::Ordering::Relaxed);
+        let handle = LichessAccountHandle::new();
+        assert!(matches!(manager.list(), Err(Error::CredentialFailure(_))));
+        assert!(matches!(
+            manager.token_async(handle.clone()).await,
+            Err(Error::CredentialFailure(_))
+        ));
+        assert!(matches!(
+            manager.store_lichess_token("user".into(), "secret".into()),
+            Err(Error::CredentialFailure(_))
+        ));
+        assert!(matches!(
+            manager.update(&handle, None, "secret"),
+            Err(Error::CredentialFailure(_))
+        ));
+        assert!(matches!(
+            manager.remove(&handle),
+            Err(Error::CredentialFailure(_))
+        ));
+        assert!(matches!(
+            manager.reconcile(),
+            Err(Error::CredentialFailure(_))
+        ));
+        assert!(matches!(
+            manager.read_note("note"),
+            Err(Error::CredentialFailure(_))
+        ));
+        assert!(matches!(
+            manager.write_note("note", b"x"),
+            Err(Error::CredentialFailure(_))
+        ));
+        assert_eq!(
+            store.calls.load(std::sync::atomic::Ordering::Relaxed),
+            calls
+        );
+    }
+
+    #[tokio::test]
+    async fn a_credential_directory_that_cannot_be_created_leaves_the_store_unavailable() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("credentials"), b"not a directory").unwrap();
+        let store = Arc::new(CountingStore::default());
+        let manager = Arc::new(CredentialManager::new(store.clone()));
+
+        assert!(manager
+            .initialize(&AppDataDir::for_test(temp.path()))
+            .is_err());
+        assert_unavailable(&manager, &store).await;
+        assert_eq!(store.calls.load(std::sync::atomic::Ordering::Relaxed), 0);
+
+        let chessriddle = Arc::new(ChessRiddleCredentials::with_store(store.clone()));
+        assert!(chessriddle
+            .initialize(&AppDataDir::for_test(temp.path()))
+            .is_err());
+        assert!(chessriddle.list().await.is_err());
+        assert!(chessriddle
+            .store("user".into(), "secret".into())
+            .await
+            .is_err());
+        assert!(chessriddle.installation_id("installation").await.is_err());
+        assert_eq!(store.calls.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(
+            fs::read(temp.path().join("credentials")).unwrap(),
+            b"not a directory"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_registry_leaves_the_store_unavailable_and_the_file_untouched() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = AppDataDir::for_test(temp.path());
+        let directory =
+            ensure_app_owned_default_dir(&root, AppOwnedDefaultRoot::Credentials).unwrap();
+        let registry_path = directory.path().join(REGISTRY_FILE);
+        fs::write(&registry_path, b"{ not json").unwrap();
+        let store = Arc::new(CountingStore::default());
+        let manager = Arc::new(CredentialManager::new(store.clone()));
+
+        assert!(manager.initialize(&root).is_err());
+        assert_unavailable(&manager, &store).await;
+        assert_eq!(store.calls.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(fs::read(&registry_path).unwrap(), b"{ not json");
+    }
+
+    #[tokio::test]
+    async fn a_keyring_failure_keeps_the_tombstone_for_the_next_start() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = AppDataDir::for_test(temp.path());
+        let directory =
+            ensure_app_owned_default_dir(&root, AppOwnedDefaultRoot::Credentials).unwrap();
+        let registry_path = directory.path().join(REGISTRY_FILE);
+        let removed = LichessAccountMetadata {
+            handle: LichessAccountHandle::new(),
+            username: "removed".into(),
+        };
+        let tombstone = RegistryFile {
+            version: REGISTRY_VERSION,
+            accounts: BTreeMap::from([(
+                removed.handle.0.clone(),
+                AccountRecord::PendingDelete(removed.clone()),
+            )]),
+        };
+        fs::write(&registry_path, serde_json::to_vec(&tombstone).unwrap()).unwrap();
+        let keyring = Arc::new(MemoryCredentialStore::default());
+        let key = CredentialProvider::Lichess.key(&removed.handle);
+        keyring.set(&key, "orphaned-secret").unwrap();
+        let failing = CredentialManager::new(Arc::new(FailStore {
+            inner: MemoryCredentialStore::default(),
+            fail_set: true,
+            fail_delete: true,
+        }));
+
+        assert!(failing.initialize(&root).is_err());
+        assert!(matches!(failing.list(), Err(Error::CredentialFailure(_))));
+        // The registry directory was bound before the keyring failed; the notes stay refused.
+        assert!(matches!(
+            failing.write_note("note", b"x"),
+            Err(Error::CredentialFailure(_))
+        ));
+        assert!(matches!(
+            failing.read_note("note"),
+            Err(Error::CredentialFailure(_))
+        ));
+        assert!(!directory.path().join("note").exists());
+        assert!(matches!(
+            failing.store_lichess_token("user".into(), "secret".into()),
+            Err(Error::CredentialFailure(_))
+        ));
+        let kept: serde_json::Value =
+            serde_json::from_slice(&fs::read(&registry_path).unwrap()).unwrap();
+        assert_eq!(
+            kept["accounts"][&removed.handle.0]["state"],
+            serde_json::json!("pending_delete")
+        );
+
+        let next_start = CredentialManager::new(keyring.clone());
+        next_start.initialize(&root).unwrap();
+        assert!(next_start.list().unwrap().is_empty());
+        assert_eq!(keyring.get(&key).unwrap(), None);
+        let reconciled: serde_json::Value =
+            serde_json::from_slice(&fs::read(&registry_path).unwrap()).unwrap();
+        assert_eq!(reconciled["accounts"], serde_json::json!({}));
+    }
+
     #[cfg(unix)]
     #[test]
     fn initialize_rejects_a_registry_deleted_during_enforcement() {
@@ -3146,6 +3324,7 @@ mod tests {
                 )]),
             }),
             registry_dir: Mutex::new(None),
+            unavailable: AtomicBool::new(false),
         };
         let absent = LichessAccountHandle("56d05779-a8d4-426b-97a6-a237a4b4d31d".into());
 

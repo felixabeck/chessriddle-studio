@@ -284,13 +284,13 @@ impl TokenAuthority for Keeper<'_> {
                 .credentials
                 .replace(account.handle.clone(), refresh.to_owned())
                 .await
-                .map_err(|_| AccountError::Storage)?,
+                .map_err(storage_failure("replacing the stored session"))?,
             None => {
                 let (account, uncertain) = self
                     .credentials
                     .store("ChessRiddle".into(), refresh.to_owned())
                     .await
-                    .map_err(|_| AccountError::Storage)?;
+                    .map_err(storage_failure("storing the session"))?;
                 *self.account = Some(account);
                 *self.durability_uncertain = uncertain;
             }
@@ -303,7 +303,7 @@ impl TokenAuthority for Keeper<'_> {
             self.credentials
                 .remove(account.handle.clone())
                 .await
-                .map_err(|_| AccountError::Storage)?;
+                .map_err(storage_failure("removing the stored session"))?;
         }
         Ok(())
     }
@@ -601,7 +601,7 @@ impl Worker {
             .credentials
             .list()
             .await
-            .map_err(|_| AccountError::Storage)?
+            .map_err(storage_failure("listing the stored account"))?
             .into_iter()
             .next()
         {
@@ -609,7 +609,7 @@ impl Worker {
                 .credentials
                 .token(account.handle.clone())
                 .await
-                .map_err(|_| AccountError::Storage)?;
+                .map_err(storage_failure("reading the stored session"))?;
             if let Some(refresh) = refresh {
                 self.session = Some(Session {
                     account: Some(account),
@@ -1063,7 +1063,7 @@ impl Worker {
                 .credentials
                 .remove(account.handle.clone())
                 .await
-                .map_err(|_| AccountError::Storage)?
+                .map_err(storage_failure("removing the stored session"))?
                 .is_some_and(|result| result.durability_uncertain),
             None => {
                 // Complete an interrupted initial keyring write before journalling its deletion.
@@ -1076,7 +1076,7 @@ impl Worker {
                 self.credentials
                     .remove(account.handle.clone())
                     .await
-                    .map_err(|_| AccountError::Storage)?
+                    .map_err(storage_failure("removing the stored session"))?
                     .is_some_and(|result| result.durability_uncertain)
             }
         };
@@ -1161,6 +1161,15 @@ impl Worker {
     }
 }
 
+/// Maps a credential-store failure to `AccountError::Storage` and logs its cause.
+fn storage_failure(action: &'static str) -> impl FnOnce(crate::error::Error) -> AccountError {
+    move |error| {
+        // `Debug`, not `Display`: the display text of a credential failure leaves its cause out.
+        log::warn!("chessriddle: {action} failed: {error:?}");
+        AccountError::Storage
+    }
+}
+
 pub(crate) fn initialize(app: &tauri::AppHandle) -> Result<AccountOwner, AccountError> {
     let endpoints = Endpoints::new(&app.config().identifier, DEV_API_ORIGIN, DEV_WEB_ORIGIN)?;
     let credentials = Arc::new(ChessRiddleCredentials::new(&app.config().identifier));
@@ -1173,7 +1182,7 @@ pub(crate) fn initialize(app: &tauri::AppHandle) -> Result<AccountOwner, Account
             worker_credentials.initialize(&data)
         },
     ))
-    .map_err(|_| AccountError::Storage)?;
+    .map_err(storage_failure("opening the account registry"))?;
     Ok(AccountOwner::start(credentials, endpoints, http_client()?))
 }
 
@@ -1361,6 +1370,23 @@ pub(crate) async fn disconnect_chessriddle(
 mod tests {
     use super::*;
     use crate::credentials::{CredentialStore, MemoryCredentialStore};
+
+    #[test]
+    fn credential_store_failures_log_their_cause() {
+        let source = include_str!("chessriddle.rs");
+        let silent = [".map_err(|_| ", "AccountError::Storage)"].concat();
+        assert!(!source.contains(&silent));
+        let helper = source
+            .split_once("fn storage_failure(")
+            .expect("storage failure helper")
+            .1
+            .split_once("\n}\n")
+            .expect("helper body")
+            .0;
+        assert!(helper.contains("{error:?}"), "{helper}");
+        let oauth = include_str!("oauth.rs");
+        assert!(oauth.contains("OAuth native credential persistence failed: {source:?}"));
+    }
     use axum::{
         extract::{Form, OriginalUri, State},
         http::{HeaderMap, StatusCode},

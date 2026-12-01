@@ -2215,26 +2215,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 app_data_locked,
             ));
             infra::appimage_handler::reconcile_in_background();
-            app.state::<AppState>()
+            // Each credential store backs one optional feature. A store that cannot be opened
+            // leaves that feature unavailable for this run instead of keeping the application
+            // from starting (f-20261201-05); its registry stays on disk for the next start.
+            if let Err(error) = app
+                .state::<AppState>()
                 .credentials
                 .initialize(&app_data)
-                .map_err(|error| {
-                    log::error!("native credential storage could not be initialized: {error}");
-                    "native credential storage could not be initialized"
-                })?;
+            {
+                // `Debug`, not `Display`: the display text of a credential failure leaves its
+                // cause out.
+                log::error!(
+                    "Lichess credential storage could not be initialized, Lichess sign-in is unavailable: {error:?}"
+                );
+            }
             let authority_registry = app.path().app_config_dir()?.join("path-authority.json");
-            let chessriddle = crate::chessriddle::initialize(app.handle())
-                .map_err(|_| "ChessRiddle credential storage could not be initialized")?;
-            app.state::<AppState>()
-                .chessriddle
-                .set(chessriddle)
-                .map_err(|_| "ChessRiddle token owner was already initialized")?;
-            let coach = crate::coach::initialize(app.handle())
-                .map_err(|_| "Coach connection storage could not be initialized")?;
-            app.state::<AppState>()
-                .coach
-                .set(coach)
-                .map_err(|_| "Coach was already initialized")?;
+            match crate::chessriddle::initialize(app.handle()) {
+                Ok(chessriddle) => app
+                    .state::<AppState>()
+                    .chessriddle
+                    .set(chessriddle)
+                    .map_err(|_| "ChessRiddle token owner was already initialized")?,
+                Err(error) => log::error!(
+                    "ChessRiddle account storage could not be initialized, the ChessRiddle connection is unavailable: {error:?}"
+                ),
+            }
+            match crate::coach::initialize(app.handle()) {
+                Ok(coach) => app
+                    .state::<AppState>()
+                    .coach
+                    .set(coach)
+                    .map_err(|_| "Coach was already initialized")?,
+                Err(error) => log::error!(
+                    "Coach connection storage could not be initialized, Coach is unavailable: {error:?}"
+                ),
+            }
             app.state::<AppState>()
                 .review_cache
                 .configure_for_app(app.handle(), app_data_locked)
@@ -4880,13 +4895,34 @@ mod blocking_offload_scans {
             .find("let app_data = crate::infra::path_authority::AppDataDir::for_app(app.handle())")
             .expect("application data directory local");
         let credential = setup
-            .find(".credentials\n                .initialize(")
+            .find(".credentials\n                .initialize(&app_data)")
             .expect("credential initialization call");
         let authority = setup
             .find("PathAuthority::open")
             .expect("path authority initialization call");
         assert!(app_data < credential, "{setup}");
         assert!(credential < authority, "{setup}");
+        // A credential store that cannot be opened disables its feature, never the start
+        // (f-20261201-05): none of the three initializations may end in `?`.
+        let stores = &setup[credential..authority];
+        let head = &setup[..credential];
+        let opener = head
+            .rfind("if let Err(error) = app")
+            .expect("Lichess failure arm");
+        assert_eq!(
+            head[opener..].split_whitespace().collect::<String>(),
+            "ifletErr(error)=app.state::<AppState>()"
+        );
+        // Each failure arm logs the cause in `Debug` form and lets setup continue.
+        assert_eq!(stores.matches("{error:?}\"").count(), 3, "{stores}");
+        assert!(!stores.contains("return"), "{stores}");
+        for start in [
+            "match crate::chessriddle::initialize(app.handle()) {",
+            "match crate::coach::initialize(app.handle()) {",
+        ] {
+            assert_eq!(stores.matches(start).count(), 1, "{stores}");
+        }
+        assert!(!stores.contains("initialize(app.handle())?"), "{stores}");
         assert_eq!(
             setup.matches("PathAuthority::open_for_app(").count(),
             2,
