@@ -48,7 +48,11 @@ import {
     type ReviewJudgementEntry,
 } from "@/utils/gameReview";
 import { playSound } from "@/utils/sound";
-import { replacePgnCommentText } from "@/utils/pgnComment";
+import {
+    isValidPositionName,
+    normalizePositionName,
+    replacePgnCommentText,
+} from "@/utils/pgnComment";
 import {
     isPlainScoresheetLine,
     planScoresheetContinuation,
@@ -223,6 +227,16 @@ export interface TreeStoreState extends TreeState {
     clearScoresheetLayout: () => void;
     /** Clears the repertoire import review mark on the node at `path`. One undo step. */
     clearReviewMark: (path: number[]) => void;
+    /**
+     * Names the position at `path` (never the root). The name is normalised; an empty result
+     * removes the name, an over-long one is refused. One undo step.
+     */
+    setPositionName: (path: number[], name: string) => void;
+    /**
+     * Sets or removes the keep-both mark of the move at `path` (never the root). Setting it also
+     * clears the move's review mark, in the same undo step.
+     */
+    setKeepBoth: (path: number[], keep: boolean) => void;
     /**
      * Applies a finished repertoire merge as one undoable edit if the store's `documentId`,
      * `root`, and `headers` still match the snapshot the merge was built on. Returns `false` when
@@ -616,6 +630,8 @@ type TreeMarkupActions = Pick<
     | "clearUnsureMark"
     | "clearScoresheetLayout"
     | "clearReviewMark"
+    | "setPositionName"
+    | "setKeepBoth"
 >;
 
 /**
@@ -1337,6 +1353,52 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     state.dirty = true;
                 }),
             ),
+
+        setPositionName: (path, name) =>
+            set(
+                produce((state) => {
+                    if (
+                        !Array.isArray(path) ||
+                        path.length === 0 ||
+                        typeof name !== "string" ||
+                        getResolvedPathLength(state.root, path) !== path.length
+                    ) {
+                        return;
+                    }
+                    const node = getNodeAtPath(state.root, path);
+                    const normalized = normalizePositionName(name);
+                    // Empty removes the name; an over-long one is refused and changes nothing.
+                    if (normalized !== "" && !isValidPositionName(normalized)) return;
+                    const next = normalized === "" ? undefined : normalized;
+                    if (node.positionName === next) return;
+                    if (next === undefined) delete node.positionName;
+                    else node.positionName = next;
+                    state.dirty = true;
+                }),
+            ),
+
+        setKeepBoth: (path, keep) =>
+            set(
+                produce((state) => {
+                    if (
+                        !Array.isArray(path) ||
+                        path.length === 0 ||
+                        getResolvedPathLength(state.root, path) !== path.length
+                    ) {
+                        return;
+                    }
+                    const node = getNodeAtPath(state.root, path);
+                    if (keep) {
+                        if (node.keepBoth && !node.reviewMark) return;
+                        node.keepBoth = true;
+                        delete node.reviewMark;
+                    } else {
+                        if (!node.keepBoth) return;
+                        delete node.keepBoth;
+                    }
+                    state.dirty = true;
+                }),
+            ),
     };
 }
 
@@ -1372,6 +1434,8 @@ const UNDOABLE_EDITS = [
     "applyStoredReview",
     "clearShapes",
     "clearReviewMark",
+    "setPositionName",
+    "setKeepBoth",
 ] as const;
 
 /** Clipboard export, the engine's view-only score, report bookkeeping and scoresheet review controls are not edits. */

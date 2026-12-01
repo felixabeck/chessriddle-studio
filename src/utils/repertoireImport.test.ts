@@ -757,6 +757,55 @@ describe("mergeIntoRepertoire (O2)", () => {
         expect(result.tree.root.children[0].children[1].reviewMark).toBeUndefined();
     });
 
+    test("names and keep marks merge: new nodes take the source's, existing names win, keep from either side", () => {
+        const target = buildGame(["e4", "e5", "Nf3"]);
+        target.root.children[0].positionName = "King's pawn";
+        target.root.children[0].children[0].reviewMark = true;
+        const imported = buildGame(["e4", "e5", "Nf3", "Nc6"]);
+        imported.root.children[0].positionName = "Other name";
+        imported.root.children[0].children[0].positionName = "Open game";
+        imported.root.children[0].children[0].keepBoth = true;
+        imported.root.children[0].children[0].children[0].children[0].positionName = "Two knights";
+        const kept = buildGame(["d4"]);
+        kept.root.children[0].keepBoth = true;
+        kept.root.children[0].positionName = "Queen's pawn";
+        const conflicting = buildGame(["c4"]);
+
+        const result = mergeIntoRepertoire(target, [imported, kept, conflicting], "white");
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        const [e4, d4, c4] = result.tree.root.children;
+        expect(e4.positionName).toBe("King's pawn");
+        expect(e4.children[0].positionName).toBe("Open game");
+        expect(e4.children[0].keepBoth).toBe(true);
+        expect(e4.children[0].reviewMark).toBeUndefined();
+        expect(e4.children[0].children[0].children[0].positionName).toBe("Two knights");
+        // A reply that arrives kept is neither marked for review nor counted as a conflict.
+        expect(d4.san).toBe("d4");
+        expect(d4.keepBoth).toBe(true);
+        expect(d4.positionName).toBe("Queen's pawn");
+        expect(d4.reviewMark).toBeUndefined();
+        expect(c4.reviewMark).toBe(true);
+        expect(result.report.conflicts).toBe(1);
+
+        // A merge that only adds the keep mark still counts as a change and clears the review mark.
+        const keepTarget = buildGame(["e4", "e5"]);
+        keepTarget.root.children[0].children[0].reviewMark = true;
+        const keepOnly = buildGame(["e4", "e5"]);
+        keepOnly.root.children[0].children[0].keepBoth = true;
+        const keptMerge = mergeIntoRepertoire(keepTarget, [keepOnly], "black");
+        expect(keptMerge.ok && keptMerge.changed).toBe(true);
+        if (!keptMerge.ok) return;
+        expect(keptMerge.tree.root.children[0].children[0].keepBoth).toBe(true);
+        expect(keptMerge.tree.root.children[0].children[0].reviewMark).toBeUndefined();
+
+        // A merge that only adds a name still counts as a change.
+        const nameOnly = buildGame(["e4", "e5"]);
+        nameOnly.root.children[0].children[0].positionName = "Open";
+        const renamed = mergeIntoRepertoire(buildGame(["e4", "e5"]), [nameOnly], "white");
+        expect(renamed.ok && renamed.changed).toBe(true);
+    });
+
     test("side to move comes from the node's FEN (Black-to-move start FEN, never ply parity)", () => {
         const blackToMoveFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
         const target = buildGame(["e5"], blackToMoveFen);

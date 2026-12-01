@@ -2386,6 +2386,49 @@ test("reviewMark round-trips through [%crreview] once, never in commands, and di
     expect(reparsedCleared.root.children[1].reviewMark).toBeUndefined();
 });
 
+test("position names and keep marks round-trip through a save; root and undecodable commands stay verbatim", async () => {
+    mockCommentLexer();
+    const parsed = await parsePGN(
+        "{[%crname Root%20name] [%crkeep] Start} 1. e4 {[%crname Open%20%7Bgame%7D%20%5D%25] [%crkeep] [%evp 0,34] Main} (1. d4 {[%crname a%41] [%crreview] Queen}) e5 {[%crname A] [%crname B]} Nf3 {[%crname C]} {[%evp 0,1] [%crname D]} *",
+    );
+    const root = parsed.root;
+    const [e4, d4] = root.children;
+    expect(root.positionName).toBeUndefined();
+    expect(root.keepBoth).toBeUndefined();
+    expect(root.commands).toBe("[%crname Root%20name] [%crkeep]");
+    expect(e4.positionName).toBe("Open {game} ]%");
+    expect(e4.keepBoth).toBe(true);
+    expect(e4.commands).toBe("[%evp 0,34]");
+    expect(e4.comment).toBe("Main");
+    expect(d4.positionName).toBeUndefined();
+    expect(d4.reviewMark).toBe(true);
+    expect(d4.commands).toBe("[%crname a%41]");
+    const e5 = e4.children[0];
+    expect(e5.positionName).toBe("A");
+    expect(e5.commands).toBe("[%crname B]");
+    // A second name in a later comment of the same move stays verbatim, in source order.
+    const nf3 = e5.children[0];
+    expect(nf3.positionName).toBe("C");
+    expect(nf3.commands).toBe("[%evp 0,1] [%crname D]");
+
+    const saved = getPGN(root, { ...ALL_MARKUPS, headers: parsed.headers });
+    const reparsed = await parsePGN(saved);
+    expect(reparsed.root).toEqual(root);
+    expect(getPGN(reparsed.root, { ...ALL_MARKUPS, headers: reparsed.headers })).toBe(saved);
+
+    // A name set in the app is written and read back the same way.
+    e5.positionName = "} ] [ { % \\ end";
+    delete e5.commands;
+    d4.keepBoth = true;
+    const edited = getPGN(root, { ...ALL_MARKUPS, headers: parsed.headers });
+    expect((await parsePGN(edited)).root).toEqual(root);
+
+    // Without comments nothing of the marks is written.
+    expect(getPGN(root, { ...ALL_MARKUPS, comments: false, headers: parsed.headers })).not.toMatch(
+        /crname|crkeep/,
+    );
+});
+
 test("parsePgnTokens separates move-legality failures from preservation-only losses", () => {
     const tokens: Token[] = [
         { type: "San", value: "e4" },

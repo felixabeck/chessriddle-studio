@@ -1,5 +1,14 @@
 import { expect, test } from "vitest";
-import { extractDiagramMarker, replacePgnCommentText, splitPgnComment } from "./pgnComment";
+import {
+    decodePositionName,
+    encodePositionName,
+    extractDiagramMarker,
+    isValidPositionName,
+    nodeMarkCommands,
+    normalizePositionName,
+    replacePgnCommentText,
+    splitPgnComment,
+} from "./pgnComment";
 
 test.each([
     ["[#]", ""],
@@ -41,6 +50,7 @@ test("splitPgnComment extracts [%crreview] into reviewMark and never keeps it in
         gameEnds: [],
         diagram: false,
         reviewMark: true,
+        keepBoth: false,
     });
     expect(
         splitPgnComment("[%cal Ge2e4] [%crreview] [#] Check this [%evp 0,34] [%crreview]"),
@@ -68,4 +78,99 @@ test.each([
     const replaced = replacePgnCommentText(comment, text);
     expect(replaced).toBe(expected);
     expect(splitPgnComment(replaced).text).toBe(text.trim());
+});
+
+const MOVE = { modelGameEnd: true, modelNodeMarks: true };
+
+const HOSTILE_NAMES = [
+    "Najdorf",
+    "Sicilian, Najdorf: 6. Bg5",
+    "close ] bracket",
+    "close } brace",
+    "open { brace [ bracket",
+    "100% sure",
+    "%25 already encoded",
+    "Königsindisch – Mar del Plata",
+    "♞ 🐉 dragon",
+    "a\\b \"quoted\" 'single'",
+    "[%crname nested]",
+    "bell\u0007 nel\u0085 nul\u0000",
+    "x".repeat(80),
+    "🐉".repeat(80),
+];
+
+test.each(HOSTILE_NAMES)("a position name survives encode and decode: %j", (name) => {
+    expect(isValidPositionName(name)).toBe(true);
+    const body = encodePositionName(name);
+    expect(body).not.toMatch(/[\s[\]{}]/);
+    expect(decodePositionName(body)).toBe(name);
+    // Through the comment grammar and the parser's split, as a saved comment would be read.
+    const split = splitPgnComment(`Plan [%crname ${body}] [%evp 0,1]`, MOVE);
+    expect(split.positionName).toBe(name);
+    expect(split.text).toBe("Plan");
+    expect(split.commands).toBe("[%evp 0,1]");
+});
+
+test("normalizePositionName joins whitespace and line breaks and trims", () => {
+    expect(normalizePositionName("  Caro\n\tKann  \r\n Advance ")).toBe("Caro Kann Advance");
+    expect(normalizePositionName(" \n\t ")).toBe("");
+    expect(normalizePositionName("a\uD800b")).toBe("ab");
+    expect(isValidPositionName("")).toBe(false);
+    expect(isValidPositionName(" padded")).toBe(false);
+    expect(isValidPositionName("x".repeat(81))).toBe(false);
+    expect(isValidPositionName("🐉".repeat(81))).toBe(false);
+    expect(isValidPositionName(42)).toBe(false);
+});
+
+test.each([
+    ["", "empty"],
+    ["%2", "truncated escape"],
+    ["%ZZ", "bad hex"],
+    ["%e2%80%a8", "lowercase escape"],
+    ["a%41", "escaped ordinary character"],
+    ["%20padded", "leading space"],
+    ["%FF", "invalid UTF-8"],
+    ["x".repeat(81), "over-long"],
+])("decodePositionName refuses %j (%s)", (body) => {
+    expect(decodePositionName(body)).toBeUndefined();
+});
+
+test("node marks are lifted only when modeled; anything undecodable stays verbatim", () => {
+    const comment = "[%crname Najdorf] [%crkeep] Main";
+    const modeled = splitPgnComment(comment, MOVE);
+    expect(modeled).toMatchObject({
+        text: "Main",
+        commands: "",
+        positionName: "Najdorf",
+        keepBoth: true,
+    });
+    const unmodeled = splitPgnComment(comment);
+    expect(unmodeled.positionName).toBeUndefined();
+    expect(unmodeled.keepBoth).toBe(false);
+    expect(unmodeled.commands).toBe("[%crname Najdorf] [%crkeep]");
+    expect(unmodeled.text).toBe("Main");
+
+    const odd = splitPgnComment("[%crname a%41] [%crname] [%crkeep yes] [%crname B]", MOVE);
+    expect(odd.positionName).toBe("B");
+    expect(odd.keepBoth).toBe(false);
+    expect(odd.commands).toBe("[%crname a%41] [%crname] [%crkeep yes]");
+
+    const twice = splitPgnComment("[%crname A] [%evp 0,1] [%crname B]", MOVE);
+    expect(twice.positionName).toBe("A");
+    expect(twice.commands).toBe("[%evp 0,1] [%crname B]");
+
+    // A node that already holds a name lifts none; every crname stays in source order.
+    const named = splitPgnComment("[%evp 0,1] [%crname B] [%crkeep]", { ...MOVE, named: true });
+    expect(named.positionName).toBeUndefined();
+    expect(named.keepBoth).toBe(true);
+    expect(named.commands).toBe("[%evp 0,1] [%crname B]");
+});
+
+test("nodeMarkCommands writes name then keep and skips an invalid name", () => {
+    expect(nodeMarkCommands({ positionName: "A B", keepBoth: true })).toEqual([
+        "[%crname A%20B]",
+        "[%crkeep]",
+    ]);
+    expect(nodeMarkCommands({ positionName: " bad " })).toEqual([]);
+    expect(nodeMarkCommands({})).toEqual([]);
 });

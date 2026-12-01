@@ -288,7 +288,13 @@ function copyAnnotationsToNewNode(target: TreeNode, source: TreeNode): void {
     if (source.diagram) {
         target.diagram = true;
     }
-    if (source.reviewMark) {
+    if (source.positionName !== undefined) {
+        target.positionName = source.positionName;
+    }
+    if (source.keepBoth) {
+        target.keepBoth = true;
+    } else if (source.reviewMark) {
+        // A kept reply is never also up for review.
         target.reviewMark = true;
     }
 }
@@ -301,7 +307,9 @@ function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): b
         source.startingComment === undefined &&
         source.commands === undefined &&
         source.score === null &&
-        !source.diagram
+        !source.diagram &&
+        source.positionName === undefined &&
+        !source.keepBoth
     ) {
         return false;
     }
@@ -357,6 +365,18 @@ function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): b
 
     if (!target.diagram && source.diagram) {
         target.diagram = true;
+        changed = true;
+    }
+
+    // An existing name wins; the source names only an unnamed node.
+    if (target.positionName === undefined && source.positionName !== undefined) {
+        target.positionName = source.positionName;
+        changed = true;
+    }
+
+    if (!target.keepBoth && source.keepBoth) {
+        target.keepBoth = true;
+        delete target.reviewMark;
         changed = true;
     }
 
@@ -616,7 +636,8 @@ export function createRepertoireMerger(
                 posCache.set(newNode, nextPos);
                 copyAnnotationsToNewNode(newNode, sourceChild);
 
-                if (turn === orientation && targetParent.children.length > 0) {
+                // A reply the source keeps beside the others is no conflict.
+                if (turn === orientation && targetParent.children.length > 0 && !newNode.keepBoth) {
                     newNode.reviewMark = true;
                     conflicts++;
                 }

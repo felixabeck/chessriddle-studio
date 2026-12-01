@@ -4,7 +4,7 @@ import { MAX_CLOCK_SECONDS } from "@/utils/clock";
 import { reportPersistError } from "@/state/persistError";
 import { coachSessionSchema, readStoredCoachSession } from "@/state/coachSession";
 import { puzzleSessionSchema } from "@/state/puzzleSession";
-import { extractDiagramMarker, splitPgnComment } from "@/utils/pgnComment";
+import { extractDiagramMarker, isValidPositionName, splitPgnComment } from "@/utils/pgnComment";
 import { extractPgnDrawings, toDrawShape, type PgnDrawing } from "@/utils/drawings";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import {
@@ -342,6 +342,10 @@ function createPersistedTreeSchema() {
         reportMarkOverridden: z.literal(true).optional().catch(undefined),
         unsure: z.literal(true).optional().catch(undefined),
         reviewMark: z.literal(true).optional().catch(undefined),
+        // A missing, malformed or over-long name, or a malformed keep mark, reads as absent; on
+        // the root both are dropped in `validatePersistedTree`.
+        positionName: z.string().refine(isValidPositionName).optional().catch(undefined),
+        keepBoth: z.literal(true).optional().catch(undefined),
     });
 
     return {
@@ -461,6 +465,21 @@ function migrateLegacyNode(
         return migrated;
     };
 
+    // Node marks are modeled on moves only; a node that holds a valid name keeps it, and any
+    // further `crname` stays in its commands.
+    const nodeMarkOptions = (migrated: Record<string, unknown>, isRoot: boolean) => ({
+        modelNodeMarks: !isRoot,
+        named: isValidPositionName(migrated.positionName),
+    });
+
+    const liftNodeMarks = (
+        migrated: Record<string, unknown>,
+        split: ReturnType<typeof splitPgnComment>,
+    ): void => {
+        if (split.keepBoth) migrated.keepBoth = true;
+        if (split.positionName !== undefined) migrated.positionName = split.positionName;
+    };
+
     const finishNode = (
         node: Record<string, unknown>,
         migrated: Record<string, unknown>,
@@ -470,8 +489,10 @@ function migrateLegacyNode(
             !Object.prototype.hasOwnProperty.call(node, "commands") &&
             typeof node.comment === "string"
         ) {
-            const { text, commands, shapes, diagram, reviewMark } = splitPgnComment(node.comment);
+            const split = splitPgnComment(node.comment, nodeMarkOptions(migrated, isRoot));
+            const { text, commands, shapes, diagram, reviewMark } = split;
             migrated.comment = text;
+            liftNodeMarks(migrated, split);
             if (commands.length > 0) migrated.commands = commands;
             if (diagram) migrated.diagram = true;
             if (!isRoot && reviewMark) migrated.reviewMark = true;
@@ -484,9 +505,10 @@ function migrateLegacyNode(
                 migrated.commands = nextCommands;
                 retainHydratedDrawings(migrated, shapes);
             }
-            const split = splitPgnComment(nextCommands);
-            if (split.reviewMark) {
-                if (!isRoot) migrated.reviewMark = true;
+            const split = splitPgnComment(nextCommands, nodeMarkOptions(migrated, isRoot));
+            if (split.reviewMark || split.keepBoth || split.positionName !== undefined) {
+                if (!isRoot && split.reviewMark) migrated.reviewMark = true;
+                liftNodeMarks(migrated, split);
                 migrated.commands = split.commands;
             }
         }
@@ -626,7 +648,12 @@ function validatePersistedTree(
         };
         if (stripUnsure || node.unsure !== true) delete node.unsure;
         if (frame.parent) frame.parent.children.push(node);
-        else validatedRoot = node;
+        else {
+            // Node marks never belong to the root: a stored one reads as absent.
+            delete node.positionName;
+            delete node.keepBoth;
+            validatedRoot = node;
+        }
         for (let index = parsed.data.children.length - 1; index >= 0; index--) {
             stack.push({ input: parsed.data.children[index], parent: node });
         }

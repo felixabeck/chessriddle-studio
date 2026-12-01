@@ -57,6 +57,12 @@ const nodeBoardStateCache = new WeakMap<TreeNode, { fen: string; boardState: str
 export const GAME_END_COMMAND = "gameend";
 export const GAME_END_PROSE = "Game ended here";
 export const REVIEW_MARK_COMMAND = "crreview";
+/** Studio comment command naming a position: `[%crname <encoded text>]`. */
+export const POSITION_NAME_COMMAND = "crname";
+/** Studio comment command keeping an own reply beside the main one in training: `[%crkeep]`. */
+export const KEEP_BOTH_COMMAND = "crkeep";
+/** Longest position name, in characters (code points). */
+export const MAX_POSITION_NAME_LENGTH = 80;
 // Match the lexer's text bound so every parsed termination can survive tab hydration.
 export const MAX_GAME_END_TERMINATION_LENGTH = 10 * 1024 * 1024;
 
@@ -115,6 +121,16 @@ export interface TreeNode {
      * Persisted as `[%crreview]` in PGN and in tab storage until cleared.
      */
     reviewMark?: true;
+    /**
+     * Name of this position (never on the root): normalised plain text, at most
+     * `MAX_POSITION_NAME_LENGTH` characters. Persisted as `[%crname …]` in PGN and in tab storage.
+     */
+    positionName?: string;
+    /**
+     * This own reply is kept beside the other replies at its position (never on the root): it
+     * counts as correct in training and leaves the double-reply count. Persisted as `[%crkeep]`.
+     */
+    keepBoth?: true;
 }
 
 export type ListNode = {

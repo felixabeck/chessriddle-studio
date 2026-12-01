@@ -19,7 +19,7 @@ import { parseSanOrUci, positionFromFen } from "./chessops";
 import { makePgnDrawings, PGN_COMMENT_COMMAND, toDrawShape } from "./drawings";
 import { harmonicMean, mean } from "./misc";
 import { type GamePhases, getGamePhases } from "./phase";
-import { DIAGRAM_MARKER, splitPgnComment } from "./pgnComment";
+import { DIAGRAM_MARKER, nodeMarkCommands, splitPgnComment } from "./pgnComment";
 import {
     formatScore,
     getAccuracy,
@@ -34,11 +34,11 @@ import {
     defaultTree,
     GAME_END_COMMAND,
     GAME_END_PROSE,
-    REVIEW_MARK_COMMAND,
     getEffectiveGameEnd,
     getEffectiveTermination,
     getResolvedPathLength,
     normalizeFen,
+    REVIEW_MARK_COMMAND,
     sanitizeGameEndTermination,
     type GameHeaders,
     type TreeNode,
@@ -130,6 +130,13 @@ export function getMoveText(
 
         if (opt.extraMarkups && tree.shapes.length > 0) {
             content += makePgnDrawings(tree.shapes);
+        }
+
+        // The node's name and keep mark lead its verbatim commands, so a further `crname` kept
+        // there is read back as the further one again.
+        const nodeMarks = opt.comments ? nodeMarkCommands(tree) : [];
+        if (nodeMarks.length > 0) {
+            content += `${nodeMarks.join(" ")} `;
         }
 
         // They were part of the comment text before the tree modeled them, so they travel with the
@@ -615,7 +622,12 @@ function innerParsePGN(
             if (isVariation && node === tree.root) {
                 losses.push("Comment on discarded variation root");
             }
-            const comment = splitPgnComment(token.value, node !== tree.root);
+            const isMove = node !== tree.root;
+            const comment = splitPgnComment(token.value, {
+                modelGameEnd: isMove,
+                modelNodeMarks: isMove,
+                named: node.positionName !== undefined,
+            });
             for (const gameEnd of comment.gameEnds) {
                 if (node.gameEnd) losses.push("Multiple game ends on one node");
                 else node.gameEnd = gameEnd;
@@ -653,6 +665,8 @@ function innerParsePGN(
 
             if (comment.diagram) node.diagram = true;
             if (comment.reviewMark && node !== tree.root) node.reviewMark = true;
+            if (comment.keepBoth) node.keepBoth = true;
+            if (comment.positionName !== undefined) node.positionName = comment.positionName;
 
             if (comment.text) {
                 // Match starting comments: a space replaces the boundary between comment tokens.

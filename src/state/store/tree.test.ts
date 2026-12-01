@@ -3413,3 +3413,65 @@ test("setClock refuses the root and invalid values, sets/clears valid clocks, an
     store.getState().undo();
     expect(store.getState().currentNode().clock).toBeUndefined();
 });
+
+test("setPositionName names, renames and removes as undoable edits and never names the root", () => {
+    const initial = defaultTree();
+    addMove(initial.root, "e2e4");
+    const store = createTreeStore(undefined, initial);
+
+    store.getState().setPositionName([], "Root");
+    expect(store.getState().root.positionName).toBeUndefined();
+    expect(store.getState().history.past).toHaveLength(0);
+
+    store.getState().setPositionName([0], "  King's\npawn  ");
+    expect(store.getState().root.children[0].positionName).toBe("King's pawn");
+    expect(store.getState().dirty).toBe(true);
+    expect(store.getState().history.past).toHaveLength(1);
+
+    store.getState().setPositionName([0], "King's pawn");
+    expect(store.getState().history.past).toHaveLength(1);
+
+    // An over-long name is refused and keeps the existing one.
+    store.getState().setPositionName([0], "x".repeat(81));
+    expect(store.getState().root.children[0].positionName).toBe("King's pawn");
+    expect(store.getState().history.past).toHaveLength(1);
+
+    store.getState().setPositionName([0], " ");
+    expect(store.getState().root.children[0].positionName).toBeUndefined();
+    expect(store.getState().history.past).toHaveLength(2);
+    store.getState().undo();
+    expect(store.getState().root.children[0].positionName).toBe("King's pawn");
+    store.getState().setPositionName([5], "Missing");
+    expect(store.getState().history.past).toHaveLength(1);
+});
+
+test("setKeepBoth sets the mark and clears the review mark in one undo step", () => {
+    const initial = defaultTree();
+    addMove(initial.root, "e2e4");
+    const d4 = addMove(initial.root, "d2d4");
+    d4.reviewMark = true;
+    const store = createTreeStore(undefined, initial);
+
+    store.getState().setKeepBoth([], true);
+    expect(store.getState().root.keepBoth).toBeUndefined();
+
+    expect(store.getState().dirty).toBe(false);
+    store.getState().setKeepBoth([1], true);
+    expect(store.getState().root.children[1].keepBoth).toBe(true);
+    expect(store.getState().root.children[1].reviewMark).toBeUndefined();
+    expect(store.getState().dirty).toBe(true);
+    expect(store.getState().history.past).toHaveLength(1);
+
+    store.getState().undo();
+    expect(store.getState().root.children[1].keepBoth).toBeUndefined();
+    expect(store.getState().root.children[1].reviewMark).toBe(true);
+    store.getState().redo();
+
+    store.getState().setKeepBoth([1], true);
+    expect(store.getState().history.past).toHaveLength(1);
+    store.getState().setKeepBoth([1], false);
+    expect(store.getState().root.children[1].keepBoth).toBeUndefined();
+    expect(store.getState().history.past).toHaveLength(2);
+    store.getState().setKeepBoth([1], false);
+    expect(store.getState().history.past).toHaveLength(2);
+});
