@@ -17946,3 +17946,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Text is cheap and local; pictures need the model. Reversal path: render pages in the same child process and read them as pictures with the reader of step 5c, in a later step.
 * **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"0d960b0a5938f4e06a7a30a08fd2c474935a5ed3d815c40125c1074d25ad1821","input_sha256":"57c1d831cdd56ab334f4b20f407c44979ffb0a0f071424b3aaa7bbbcaf272827","kind":"mutation-receipt","operation":"557a27f0f8f3e2da25170515e94ffad6b37b54a683ca6a92e0488580031b40f6","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-26"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-27 — Which library reads a PDF's text, and where (Coach step 6)?
+
+* **Question:** D6 of the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md` (Coach platform step 6, files attached to training materials). Which library reads a PDF's text, and where (Coach step 6)?
+* **Governs:** src-tauri/src/coach/pdf_text.rs
+* **Chosen:** The PDF library already in the product (hayro), in the helper child process that the scoresheet's PDF rendering uses, with its memory cap and a deadline.
+* **Rejected:** A second PDF library: native ones were ruled out (d-20261127-01), and the present one exposes the glyphs' text. Parsing in Studio's own process: a parser fault or memory blow-up would end Studio.
+* **Reason:** Its text mapping is marked experimental by its authors; the unreadable-page rule and the "no text" error are the product's answer where it fails. Reversal path: another pure-Rust reader behind `extract_pdf_text`.
+* **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"472d2f1a3b4c117e45964ed66a18093d0b076d9db282492bd3ca82ead5f5b46d","input_sha256":"c4f29ac053ba434e8b156911fae095cd4f96cde15d62c45ec3e62ba66619b04e","kind":"mutation-receipt","operation":"cec4f376c237f3aaefc6dd72c2498773dce8183bbc59fb1f6a75e8ae24060e75","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-27"],"target":"decisions-ledger","v":1} -->
