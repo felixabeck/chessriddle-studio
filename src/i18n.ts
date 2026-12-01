@@ -46,17 +46,50 @@ const localeLoaders: Record<SupportedLocale, () => Promise<{ default: unknown }>
 };
 const loadedLocales = new Set<SupportedLocale>();
 
+/**
+ * Catalogue for a script or region subtag that has no catalogue of its own, keyed
+ * `<language>-<subtag>` in lower case. An explicit script wins over the region, so
+ * `zh-Hans-HK` stays Simplified.
+ */
+const variantDefaults: Readonly<Partial<Record<string, SupportedLocale>>> = {
+    "zh-hans": "zh-CN",
+    "zh-hant": "zh-TW",
+    "zh-hk": "zh-TW",
+    "zh-mo": "zh-TW",
+};
+
+/** Catalogue for any other tag of a language that ships more than one catalogue. */
+const languageDefaults: Readonly<Partial<Record<string, SupportedLocale>>> = {
+    en: fallbackLocale,
+    zh: "zh-CN",
+};
+
+const SCRIPT_SUBTAG = /^[a-z]{4}$/i;
+const REGION_SUBTAG = /^(?:[a-z]{2}|\d{3})$/i;
+
 /** Resolve browser and persisted language aliases to a catalogue shipped by this release. */
 export function resolveSupportedLocale(language?: string | null): SupportedLocale {
     if (!language) return fallbackLocale;
 
-    const normalized = language.replace("_", "-");
-    if ((supportedLocales as readonly string[]).includes(normalized))
-        return normalized as SupportedLocale;
+    const [first, ...subtags] = language.replace(/_/g, "-").split("-");
+    const languageCode = first.toLowerCase();
+    const script = subtags.find((subtag) => SCRIPT_SUBTAG.test(subtag))?.toLowerCase();
+    const region = subtags.find((subtag) => REGION_SUBTAG.test(subtag))?.toUpperCase();
 
-    const languageCode = normalized.split("-")[0];
+    const scriptDefault = script ? variantDefaults[`${languageCode}-${script}`] : undefined;
+    if (scriptDefault) return scriptDefault;
+
+    if (region) {
+        const exact = supportedLocales.find((locale) => locale === `${languageCode}-${region}`);
+        if (exact) return exact;
+        const regionDefault = variantDefaults[`${languageCode}-${region.toLowerCase()}`];
+        if (regionDefault) return regionDefault;
+    }
+
     return (
-        supportedLocales.find((locale) => locale.split("-")[0] === languageCode) ?? fallbackLocale
+        languageDefaults[languageCode] ??
+        supportedLocales.find((locale) => locale.split("-")[0] === languageCode) ??
+        fallbackLocale
     );
 }
 
@@ -89,10 +122,15 @@ export async function changeLocale(language?: string | null): Promise<SupportedL
 
 export async function initializeI18n(): Promise<void> {
     loadedLocales.add(fallbackLocale);
+    // Passing `lng` keeps the detector from matching the raw tag itself: i18next would take
+    // the first `supportedLngs` entry with the same language (en-AU -> en-GB) and cache it,
+    // so `resolveSupportedLocale` would never see the tag. The detector still caches picks.
+    const locale = detectedLocale();
     await i18n
         .use(LanguageDetector)
         .use(initReactI18next)
         .init({
+            lng: locale,
             resources: { [fallbackLocale]: { translation: enUSCatalogue.translation } },
             fallbackLng: fallbackLocale,
             ns: ["translation"],
@@ -107,7 +145,7 @@ export async function initializeI18n(): Promise<void> {
             interpolation: { escapeValue: false },
         });
 
-    await changeLocale(detectedLocale());
+    await changeLocale(locale);
 }
 
 export default i18n;

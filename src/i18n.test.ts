@@ -50,6 +50,27 @@ describe("i18n catalogue loading", () => {
         expect(resolveSupportedLocale("unsupported")).toBe("en-US");
     });
 
+    test.each([
+        ["en", "en-US"],
+        ["en-AU", "en-US"],
+        ["en_IN", "en-US"],
+        ["en-GB", "en-GB"],
+        ["en-gb", "en-GB"],
+        ["zh", "zh-CN"],
+        ["zh-SG", "zh-CN"],
+        ["zh-HK", "zh-TW"],
+        ["zh_MO", "zh-TW"],
+        ["zh-Hant", "zh-TW"],
+        ["zh-Hant-HK", "zh-TW"],
+        ["zh-Hans-HK", "zh-CN"],
+        ["zh-Hant-CN", "zh-TW"],
+        ["zh-Hans-TW", "zh-CN"],
+        ["zh-TW", "zh-TW"],
+        ["pt-BR", "pt-PT"],
+    ])("resolves %s to the language's chosen catalogue %s", (tag, expected) => {
+        expect(resolveSupportedLocale(tag)).toBe(expected);
+    });
+
     test("initialization honors the persisted language", async () => {
         window.localStorage.setItem("i18nextLng", "zh-TW");
         const { initializeI18n } = await import("./i18n");
@@ -59,4 +80,24 @@ describe("i18n catalogue loading", () => {
         expect(init).toHaveBeenCalledTimes(1);
         expect(changeLanguage).toHaveBeenCalledWith("zh-TW");
     });
+
+    test.each([
+        ["en-AU", "en-US"],
+        ["zh-HK", "zh-TW"],
+    ])(
+        "first launch on an OS language of %s initializes i18next with %s",
+        async (osLanguage, expected) => {
+            const languageSpy = vi.spyOn(navigator, "language", "get").mockReturnValue(osLanguage);
+            try {
+                const { initializeI18n } = await import("./i18n");
+
+                await initializeI18n();
+
+                expect(init).toHaveBeenCalledWith(expect.objectContaining({ lng: expected }));
+                expect(changeLanguage).toHaveBeenCalledWith(expected);
+            } finally {
+                languageSpy.mockRestore();
+            }
+        },
+    );
 });
