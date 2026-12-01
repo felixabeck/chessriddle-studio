@@ -79,6 +79,8 @@ pub(crate) enum DocumentKind {
     Docx,
     /// `.pgn`.
     Pgn,
+    /// `.pdf`, read only in the helper child ([`super::pdf_text`]).
+    Pdf,
 }
 
 impl DocumentKind {
@@ -94,6 +96,8 @@ impl DocumentKind {
             Ok(Self::Text)
         } else if extension.eq_ignore_ascii_case("pgn") {
             Ok(Self::Pgn)
+        } else if extension.eq_ignore_ascii_case("pdf") {
+            Ok(Self::Pdf)
         } else {
             Err(CoachError::DocumentUnsupported)
         }
@@ -104,6 +108,7 @@ impl DocumentKind {
             Self::Text => MAX_TEXT_FILE_BYTES,
             Self::Docx => MAX_DOCX_FILE_BYTES,
             Self::Pgn => MAX_PGN_FILE_BYTES,
+            Self::Pdf => super::pdf_text::MAX_PDF_FILE_BYTES,
         }
     }
 }

@@ -38,6 +38,7 @@ use super::{
     },
     error::CoachError,
     notebook::{NotebookError, NotebookStore, MAX_ID_CHARS, MAX_TRAINING_MATERIALS},
+    pdf_text::{read_pdf_text_in_helper, PageStatus, PdfText},
     plain,
     sqlite_store::{
         create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
@@ -71,11 +72,21 @@ const MAX_PART_HEADING_LEVEL: u8 = 3;
 /// The reservation label of the attach command.
 const ATTACH_COMMAND: &str = "coach_attach_material_file";
 /// GTK file filters are case-sensitive, so every ending is listed in lower and upper case.
-const MATERIAL_PICKER_EXTENSIONS: [&str; 8] =
-    ["docx", "DOCX", "txt", "TXT", "md", "MD", "pgn", "PGN"];
+const MATERIAL_PICKER_EXTENSIONS: [&str; 10] = [
+    "docx", "DOCX", "txt", "TXT", "md", "MD", "pdf", "PDF", "pgn", "PGN",
+];
 /// The kinds a material accepts.
-const MATERIAL_KINDS: [DocumentKind; 3] =
-    [DocumentKind::Text, DocumentKind::Docx, DocumentKind::Pgn];
+const MATERIAL_KINDS: [DocumentKind; 4] = [
+    DocumentKind::Text,
+    DocumentKind::Docx,
+    DocumentKind::Pdf,
+    DocumentKind::Pgn,
+];
+/// A PDF yields "no text" when fewer characters than this were read in all (F4).
+const MIN_PDF_TEXT_CHARS: usize = 200;
+/// A PDF yields "no text" when more than this share of its pages that are not blank are not
+/// readable (80 %, F4).
+const MAX_UNREADABLE_PAGE_PERCENT: usize = 80;
 
 const STORE_FILE_NAME: &str = "material-files.db3";
 const STORE_SIDE_FILES: &[&str] = &[
@@ -93,6 +104,7 @@ const REQUIRED_TABLES: &[&str] = &["MaterialFiles", "MaterialParts"];
 pub(crate) enum MaterialFileKind {
     Text,
     Word,
+    Pdf,
     Pgn,
 }
 
@@ -101,6 +113,7 @@ impl MaterialFileKind {
         match self {
             Self::Text => "text",
             Self::Word => "word",
+            Self::Pdf => "pdf",
             Self::Pgn => "pgn",
         }
     }
@@ -109,6 +122,7 @@ impl MaterialFileKind {
         match raw {
             "text" => Some(Self::Text),
             "word" => Some(Self::Word),
+            "pdf" => Some(Self::Pdf),
             "pgn" => Some(Self::Pgn),
             _ => None,
         }
@@ -197,10 +211,12 @@ impl From<MaterialStoreError> for CoachError {
 /// Turns a picked file into parts. Blocking: run it on the blocking gateway. A Word document's
 /// drawings stay as their markers; no picture is decoded (D11).
 pub(crate) fn read_material_text(
-    file: &PickedFile,
+    file: PickedFile,
     cancellation: &CancellationToken,
 ) -> Result<MaterialText, CoachError> {
     let text = match file.kind {
+        // The file's bytes move into the helper child's writer; nothing of the PDF is parsed here.
+        DocumentKind::Pdf => parts_from_pdf(&read_pdf_text_in_helper(file.bytes, cancellation)?)?,
         DocumentKind::Text => {
             parts_from_text(&text_from_plain(&file.bytes)?, MaterialFileKind::Text)
         }
@@ -221,7 +237,7 @@ pub(crate) fn read_material_text(
 
 /// `text` cut to at most `max_bytes` at the last line end within the bound (between two characters
 /// when the first line alone is longer), and whether it was cut.
-fn cut_at_line_end(text: &str, max_bytes: usize) -> (&str, bool) {
+pub(crate) fn cut_at_line_end(text: &str, max_bytes: usize) -> (&str, bool) {
     if text.len() <= max_bytes {
         return (text, false);
     }
@@ -307,6 +323,16 @@ fn first_line_label(text: &str) -> Option<String> {
         .and_then(part_label)
 }
 
+/// A label with its running number: " (n)" always stays, the base gives up characters for it.
+fn numbered_label(base: &str, number: usize) -> String {
+    let suffix = format!(" ({number})");
+    let room = MAX_PART_LABEL_CHARS - suffix.chars().count();
+    format!(
+        "{}{suffix}",
+        base.chars().take(room).collect::<String>().trim_end()
+    )
+}
+
 /// One section's parts: the section's label on the first, then with a running number.
 fn section_parts(label: Option<&str>, level: u8, lines: &[&str], parts: &mut Vec<MaterialPart>) {
     let chunks = pack_lines(lines.iter().copied());
@@ -320,13 +346,7 @@ fn section_parts(label: Option<&str>, level: u8, lines: &[&str], parts: &mut Vec
         let label = if index == 0 {
             base
         } else {
-            // The running number always stays: the base gives up characters for it.
-            let suffix = format!(" ({})", index + 1);
-            let room = MAX_PART_LABEL_CHARS - suffix.chars().count();
-            format!(
-                "{}{suffix}",
-                base.chars().take(room).collect::<String>().trim_end()
-            )
+            numbered_label(&base, index + 1)
         };
         parts.push(MaterialPart {
             label,
@@ -490,6 +510,172 @@ pub(crate) fn parts_from_pgn(
         parts,
         cut,
         unreadable_pages: 0,
+    })
+}
+
+/// The label of a page range: "Page a" or "Pages a–b".
+fn pages_label(from: u32, to: u32) -> String {
+    if from == to {
+        format!("Page {from}")
+    } else {
+        format!("Pages {from}–{to}")
+    }
+}
+
+/// Whole lines of one page range packed into parts of at most [`MAX_MATERIAL_PART_BYTES`], each
+/// with the pages its `[page n]` lines name (a part that starts inside a page carries that page).
+fn page_range_parts(
+    pages: &[(u32, String)],
+    label: Option<&str>,
+    level: u8,
+    parts: &mut Vec<MaterialPart>,
+) {
+    let mut lines: Vec<(u32, &str)> = Vec::new();
+    for (number, block) in pages {
+        lines.extend(block.lines().map(|line| (*number, line)));
+    }
+    let mut start = 0usize;
+    let mut chunk_index = 0usize;
+    while start < lines.len() {
+        let mut used = 0usize;
+        let mut end = start;
+        while end < lines.len() {
+            let extra = lines[end].1.len() + usize::from(end > start);
+            if end > start && used + extra > MAX_MATERIAL_PART_BYTES {
+                break;
+            }
+            used += extra;
+            end += 1;
+        }
+        let chunk = &lines[start..end];
+        let text: String = chunk
+            .iter()
+            .map(|(_, line)| *line)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let from = chunk.first().map_or(1, |(page, _)| *page);
+        let to = chunk.last().map_or(from, |(page, _)| *page);
+        // A single line longer than a part is split between two characters.
+        let pieces = if text.len() > MAX_MATERIAL_PART_BYTES {
+            pack_lines([text.as_str()])
+        } else {
+            vec![text]
+        };
+        for piece in pieces {
+            let base = label.map_or_else(|| pages_label(from, to), str::to_owned);
+            let name = if label.is_some() && chunk_index > 0 {
+                numbered_label(&base, chunk_index + 1)
+            } else {
+                base
+            };
+            parts.push(MaterialPart {
+                label: part_label(&name).unwrap_or(name),
+                level,
+                page_from: Some(from),
+                page_to: Some(to),
+                text: piece,
+            });
+            chunk_index += 1;
+        }
+        start = end;
+    }
+}
+
+/// A PDF's parts (F4, F5): refused as `MaterialNoText` when it holds almost no text or mostly
+/// unreadable pages; otherwise a part starts at the page of every kept outline entry (entries
+/// beyond the read pages dropped, ordered by page, the first entry of a page labelling it), pages
+/// before the first entry forming "Pages 1–n"; without an outline whole pages are packed. Every
+/// page's text starts with a line `[page n]`.
+pub(crate) fn parts_from_pdf(pdf: &PdfText) -> Result<MaterialText, CoachError> {
+    let unreadable = pdf
+        .pages
+        .iter()
+        .filter(|page| page.status == PageStatus::Unreadable)
+        .count();
+    let not_blank = pdf
+        .pages
+        .iter()
+        .filter(|page| page.status != PageStatus::Blank)
+        .count();
+    let chars: usize = pdf.pages.iter().map(|page| page.text.chars().count()).sum();
+    if chars < MIN_PDF_TEXT_CHARS || unreadable * 100 > not_blank * MAX_UNREADABLE_PAGE_PERCENT {
+        return Err(CoachError::MaterialNoText);
+    }
+    let blocks: Vec<(u32, String)> = pdf
+        .pages
+        .iter()
+        .enumerate()
+        .filter(|(_, page)| page.status == PageStatus::Text)
+        .map(|(index, page)| {
+            let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+            (number, format!("[page {number}]\n{}", page.text))
+        })
+        .collect();
+    let read = u32::try_from(pdf.pages.len()).unwrap_or(u32::MAX);
+    let mut entries: Vec<_> = pdf
+        .outline
+        .iter()
+        .filter(|entry| entry.page < read)
+        .collect();
+    entries.sort_by_key(|entry| entry.page);
+    entries.dedup_by_key(|entry| entry.page);
+    let mut parts = Vec::new();
+    if entries.is_empty() {
+        // Whole pages packed: a page that does not fit with the others starts a new part.
+        let mut group: Vec<(u32, String)> = Vec::new();
+        let mut used = 0usize;
+        for (number, block) in blocks {
+            if !group.is_empty() && used + 1 + block.len() > MAX_MATERIAL_PART_BYTES {
+                page_range_parts(&group, None, 0, &mut parts);
+                group.clear();
+                used = 0;
+            }
+            used += block.len() + usize::from(!group.is_empty());
+            group.push((number, block));
+        }
+        if !group.is_empty() {
+            page_range_parts(&group, None, 0, &mut parts);
+        }
+    } else {
+        let first_page = entries[0].page + 1;
+        if first_page > 1 {
+            let before: Vec<_> = blocks
+                .iter()
+                .filter(|(number, _)| *number < first_page)
+                .cloned()
+                .collect();
+            if !before.is_empty() {
+                let label = pages_label(1, first_page - 1);
+                page_range_parts(&before, Some(&label), 0, &mut parts);
+            }
+        }
+        for (index, entry) in entries.iter().enumerate() {
+            let from = entry.page + 1;
+            let to = entries
+                .get(index + 1)
+                .map_or(u32::MAX, |next| next.page + 1);
+            let section: Vec<_> = blocks
+                .iter()
+                .filter(|(number, _)| *number >= from && *number < to)
+                .cloned()
+                .collect();
+            if section.is_empty() {
+                continue;
+            }
+            let label = part_label(&entry.title).unwrap_or_else(|| pages_label(from, from));
+            page_range_parts(&section, Some(&label), entry.level, &mut parts);
+        }
+    }
+    let mut cut = pdf.cut;
+    if parts.len() > MAX_MATERIAL_PARTS {
+        parts.truncate(MAX_MATERIAL_PARTS);
+        cut = true;
+    }
+    Ok(MaterialText {
+        kind: MaterialFileKind::Pdf,
+        parts,
+        cut,
+        unreadable_pages: u32::try_from(unreadable).unwrap_or(u32::MAX),
     })
 }
 
@@ -976,8 +1162,10 @@ async fn attach_picked(
             Ok((|| {
                 let file =
                     read_picked_file(&authority, &path, &MATERIAL_KINDS, &read_cancellation)?;
-                let text = read_material_text(&file, &read_cancellation)?;
-                Ok::<_, CoachError>((file.name, file.bytes.len() as u64, text))
+                let name = file.name.clone();
+                let source_bytes = file.bytes.len() as u64;
+                let text = read_material_text(file, &read_cancellation)?;
+                Ok::<_, CoachError>((name, source_bytes, text))
             })())
         })
         .await
@@ -1033,7 +1221,7 @@ where
     .await
 }
 
-/// Attaches one file to a training material: a picker for `.docx`, `.txt`, `.md` and `.pgn`, the
+/// Attaches one file to a training material: a picker for `.docx`, `.txt`, `.md`, `.pdf` and `.pgn`, the
 /// file read once and kept as text in parts on this computer. Needs the Coach switched on. A
 /// dismissed picker is `cancelled`. The answer is the file's summary, never its text.
 #[tauri::command]
@@ -1354,11 +1542,8 @@ mod tests {
              </w:drawing></w:r></w:p>\
              <w:p><w:r><w:t>After the board</w:t></w:r></w:p>",
         );
-        let read = read_material_text(
-            &picked(DocumentKind::Docx, bytes),
-            &CancellationToken::new(),
-        )
-        .expect("read");
+        let read = read_material_text(picked(DocumentKind::Docx, bytes), &CancellationToken::new())
+            .expect("read");
         assert_eq!(read.kind, MaterialFileKind::Word);
         assert_eq!(read.parts.len(), 1);
         assert_eq!(read.parts[0].label, "Opening");
@@ -1384,18 +1569,19 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                read_material_text(&file, &none),
+                read_material_text(file, &none),
                 Err(CoachError::MaterialEmpty)
             );
         }
     }
 
     #[test]
-    fn the_material_kinds_are_the_four_endings_in_any_case() {
+    fn the_material_kinds_are_the_five_endings_in_any_case() {
         for (name, kind) in [
             ("a.txt", DocumentKind::Text),
             ("a.MD", DocumentKind::Text),
             ("a.Docx", DocumentKind::Docx),
+            ("a.pdf", DocumentKind::Pdf),
             ("a.PGN", DocumentKind::Pgn),
         ] {
             assert_eq!(DocumentKind::of(Path::new(name)), Ok(kind));
@@ -1411,6 +1597,209 @@ mod tests {
             assert!(MATERIAL_PICKER_EXTENSIONS.contains(&ending.to_ascii_uppercase().as_str()));
             assert!(MATERIAL_PICKER_EXTENSIONS.contains(&ending.to_ascii_lowercase().as_str()));
         }
+        for ending in ["docx", "txt", "md", "pdf", "pgn"] {
+            assert!(MATERIAL_PICKER_EXTENSIONS.contains(&ending), "{ending}");
+            let kind = DocumentKind::of(Path::new(&format!("a.{ending}"))).expect("kind");
+            assert!(MATERIAL_KINDS.contains(&kind), "{ending}");
+        }
+    }
+
+    #[test]
+    fn every_file_kind_round_trips_through_the_store() {
+        for kind in [
+            MaterialFileKind::Text,
+            MaterialFileKind::Word,
+            MaterialFileKind::Pdf,
+            MaterialFileKind::Pgn,
+        ] {
+            assert_eq!(MaterialFileKind::parse(kind.as_str()), Some(kind));
+        }
+        assert_eq!(MaterialFileKind::parse("epub"), None);
+    }
+
+    // --- PDF (F4, F5) ---
+
+    use crate::coach::pdf_text::{
+        tests::{at, read_in_child, test_pdf, TestPage},
+        PdfOutlineEntry, PdfPage,
+    };
+
+    const LONG: &str = "In a rook endgame the rook belongs behind the passed pawn, whether it is your pawn or the opponent's.";
+
+    fn page(status: PageStatus, text: &str) -> PdfPage {
+        PdfPage {
+            status,
+            text: text.to_owned(),
+        }
+    }
+
+    fn entry(level: u8, page: u32, title: &str) -> PdfOutlineEntry {
+        PdfOutlineEntry {
+            level,
+            page,
+            title: title.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_pdf_read_in_the_child_becomes_parts_along_its_outline_with_page_lines() {
+        let pdf = test_pdf(
+            &[
+                TestPage::Lines(&["Preface", LONG]),
+                TestPage::Lines(&["Chapter one", LONG]),
+                TestPage::Lines(&[LONG]),
+                TestPage::Lines(&["Chapter two", LONG]),
+                TestPage::Glyphs(20),
+            ],
+            &[at("Rook endgames", 1), at("Pawn endgames", 3)],
+            false,
+        );
+        let read = parts_from_pdf(&read_in_child(pdf).expect("child")).expect("parts");
+        assert_eq!(read.kind, MaterialFileKind::Pdf);
+        assert_eq!(
+            read.unreadable_pages, 1,
+            "the page whose font carries no text"
+        );
+        let summary: Vec<_> = read
+            .parts
+            .iter()
+            .map(|part| (part.label.as_str(), part.page_from, part.page_to))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("Page 1", Some(1), Some(1)),
+                ("Rook endgames", Some(2), Some(3)),
+                ("Pawn endgames", Some(4), Some(4)),
+            ]
+        );
+        assert!(read.parts[1].text.starts_with("[page 2]\nChapter one\n"));
+        assert!(read.parts[1].text.contains("\n[page 3]\n"));
+    }
+
+    #[test]
+    fn a_pdf_without_an_outline_packs_whole_pages_with_their_ranges() {
+        let pages: Vec<_> = (0..40)
+            .map(|_| TestPage::Lines(&[LONG, LONG, LONG, LONG]))
+            .collect();
+        let read = parts_from_pdf(&read_in_child(test_pdf(&pages, &[], false)).expect("child"))
+            .expect("parts");
+        assert!(read.parts.len() >= 2);
+        assert_eq!(read.parts[0].page_from, Some(1));
+        let last = read.parts.last().unwrap();
+        assert_eq!(last.page_to, Some(40));
+        for pair in read.parts.windows(2) {
+            assert_eq!(
+                pair[1].page_from,
+                pair[0].page_to.map(|page| page + 1),
+                "whole pages"
+            );
+        }
+        for part in &read.parts {
+            let label = pages_label(part.page_from.unwrap(), part.page_to.unwrap());
+            assert_eq!(part.label, label);
+            assert!(part.text.len() <= MAX_MATERIAL_PART_BYTES);
+        }
+    }
+
+    #[test]
+    fn outline_entries_are_limited_to_read_pages_ordered_and_one_per_page() {
+        let pdf = PdfText {
+            pages: (0..4).map(|_| page(PageStatus::Text, LONG)).collect(),
+            outline: vec![
+                entry(1, 3, "Late chapter"),
+                entry(1, 1, "First chapter"),
+                entry(2, 1, "Its first section"),
+                entry(1, 7, "Beyond the read pages"),
+            ],
+            cut: true,
+        };
+        let read = parts_from_pdf(&pdf).expect("parts");
+        let labels: Vec<_> = read.parts.iter().map(|part| part.label.as_str()).collect();
+        assert_eq!(labels, ["Page 1", "First chapter", "Late chapter"]);
+        assert_eq!(
+            read.parts
+                .iter()
+                .map(|part| (part.page_from, part.page_to))
+                .collect::<Vec<_>>(),
+            [(Some(1), Some(1)), (Some(2), Some(3)), (Some(4), Some(4))]
+        );
+        assert!(read.cut, "the cut of the read carries over");
+    }
+
+    #[test]
+    fn an_outlined_section_longer_than_a_part_is_split_with_running_numbers() {
+        let long_page = std::iter::repeat_n(LONG, 300)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let pdf = PdfText {
+            pages: vec![
+                page(PageStatus::Text, &long_page),
+                page(PageStatus::Text, LONG),
+            ],
+            outline: vec![entry(1, 0, "Rook endgames")],
+            cut: false,
+        };
+        let read = parts_from_pdf(&pdf).expect("parts");
+        let labels: Vec<_> = read.parts.iter().map(|part| part.label.as_str()).collect();
+        assert!(labels.len() >= 2, "{labels:?}");
+        assert_eq!(labels[0], "Rook endgames");
+        assert_eq!(labels[1], "Rook endgames (2)");
+        assert_eq!(read.parts[0].page_from, Some(1));
+        assert_eq!(read.parts.last().unwrap().page_to, Some(2));
+        assert!(read
+            .parts
+            .iter()
+            .all(|part| part.text.len() <= MAX_MATERIAL_PART_BYTES));
+    }
+
+    #[test]
+    fn a_pdf_with_almost_no_text_or_mostly_unreadable_pages_has_no_text() {
+        let scanned = PdfText {
+            pages: vec![page(PageStatus::Unreadable, ""); 3],
+            outline: Vec::new(),
+            cut: false,
+        };
+        assert_eq!(parts_from_pdf(&scanned), Err(CoachError::MaterialNoText));
+        // A text cover and nine scanned pages: 90 % of the pages that are not blank are unreadable.
+        let mut pages = vec![page(PageStatus::Text, &LONG.repeat(5))];
+        pages.extend(vec![page(PageStatus::Unreadable, ""); 9]);
+        let cover = PdfText {
+            pages,
+            outline: Vec::new(),
+            cut: false,
+        };
+        assert_eq!(parts_from_pdf(&cover), Err(CoachError::MaterialNoText));
+        // Fewer than 200 characters in all.
+        let short = PdfText {
+            pages: vec![page(PageStatus::Text, "Index")],
+            outline: Vec::new(),
+            cut: false,
+        };
+        assert_eq!(parts_from_pdf(&short), Err(CoachError::MaterialNoText));
+        // Blank pages count as neither: one text page among blank ones is read.
+        let mut pages = vec![page(PageStatus::Text, &LONG.repeat(3))];
+        pages.extend(vec![page(PageStatus::Blank, ""); 9]);
+        let read = parts_from_pdf(&PdfText {
+            pages,
+            outline: Vec::new(),
+            cut: false,
+        })
+        .expect("one readable page is enough");
+        assert_eq!(read.unreadable_pages, 0);
+        assert_eq!(read.parts.len(), 1);
+        // Through the real child: a picture-only PDF and a text cover before scanned pages.
+        let picture_only = test_pdf(&[TestPage::Picture, TestPage::Picture], &[], false);
+        assert_eq!(
+            parts_from_pdf(&read_in_child(picture_only).expect("child")),
+            Err(CoachError::MaterialNoText)
+        );
+        let mut pages = vec![TestPage::Lines(&[LONG, LONG, LONG])];
+        pages.extend((0..6).map(|_| TestPage::Picture));
+        assert_eq!(
+            parts_from_pdf(&read_in_child(test_pdf(&pages, &[], false)).expect("child")),
+            Err(CoachError::MaterialNoText)
+        );
     }
 
     // --- PGN (F3) ---
@@ -1893,11 +2282,7 @@ mod tests {
         assert_eq!(attach(&state, &id, None).await, Err(CoachError::Cancelled));
         // Kinds, sizes, content.
         let cases: Vec<(&str, Vec<u8>, CoachError)> = vec![
-            (
-                "a.pdf",
-                b"%PDF-1.4".to_vec(),
-                CoachError::DocumentUnsupported,
-            ),
+            ("a.doc", b"x".to_vec(), CoachError::DocumentUnsupported),
             ("a.epub", b"x".to_vec(), CoachError::DocumentUnsupported),
             (
                 "big.txt",

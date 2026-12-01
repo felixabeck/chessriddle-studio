@@ -1,4 +1,5 @@
-//! Isolated PDF page rendering helper for scoresheet intake.
+//! Isolated PDF page rendering helper for scoresheet intake, and the child launcher it shares with
+//! the material PDF text helper ([`super::pdf_text`], hidden argument `TEXT_HELPER_ARG`).
 //!
 //! Untrusted PDFs are rendered inside a short-lived child process — the app's own executable
 //! started with the hidden [`HELPER_ARG`] flag — before any Tauri, logging, instance-lock or
@@ -33,6 +34,7 @@ use hayro::{
     PixmapSettings, RenderCache, RenderSettings,
 };
 use image::{Rgb, RgbImage};
+use tokio_util::sync::CancellationToken;
 
 use super::{
     error::CoachError,
@@ -93,7 +95,7 @@ const EXIT_DEADLINE: i32 = 124;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct LimitError;
+pub(crate) struct LimitError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PdfRenderError {
@@ -118,7 +120,7 @@ pub(crate) struct RenderedPdf {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HelperFailure {
+pub(crate) enum HelperFailure {
     SpawnFailed {
         stage: &'static str,
         kind: Option<std::io::ErrorKind>,
@@ -134,6 +136,8 @@ enum HelperFailure {
     },
     DecodeFailure,
     MalformedOutput,
+    /// The caller's cancellation token fired; the child was killed and reaped.
+    Cancelled,
 }
 
 impl std::fmt::Display for HelperFailure {
@@ -159,6 +163,7 @@ impl std::fmt::Display for HelperFailure {
             Self::WaitFailed { kind } => write!(f, "wait_failed (io={kind:?})"),
             Self::DecodeFailure => f.write_str("decode_failure"),
             Self::MalformedOutput => f.write_str("malformed_output"),
+            Self::Cancelled => f.write_str("cancelled"),
         }
     }
 }
@@ -205,8 +210,9 @@ impl Drop for ChildGuard {
     }
 }
 
-/// Checks whether the process was launched with the hidden helper argument and, if so, executes
-/// helper mode and returns its exit status.
+/// Checks whether the process was launched with one of the hidden helper arguments (the
+/// scoresheet's [`HELPER_ARG`] or the material text helper's `TEXT_HELPER_ARG`) and, if so, runs
+/// that helper and returns its exit status.
 ///
 /// Must be the very first statement of `fn main()`, before any Tauri, logging, instance-lock,
 /// or Specta initialisation.
@@ -214,8 +220,13 @@ pub(crate) fn maybe_run_from_args() -> Option<i32> {
     let mut args = std::env::args_os();
     let _exe = args.next()?;
     let arg = args.next()?;
-    if arg == OsStr::new(HELPER_ARG) && args.next().is_none() {
+    if args.next().is_some() {
+        return None;
+    }
+    if arg == OsStr::new(HELPER_ARG) {
         Some(run_helper_stdio())
+    } else if arg == OsStr::new(super::pdf_text::TEXT_HELPER_ARG) {
+        Some(super::pdf_text::run_text_helper_stdio())
     } else {
         None
     }
@@ -237,22 +248,45 @@ where
     R: Read,
     W: Write,
 {
+    serve_helper_request(
+        apply_limits,
+        reader,
+        writer,
+        read_request,
+        |(max_pages, pdf_bytes)| render_pdf_pages(&pdf_bytes, max_pages).map_err(drop),
+        write_response,
+    )
+}
+
+/// Every helper child's fixed order, each failure with its own exit code: the limits before a
+/// byte of the request is read, then the request, the work and the answer.
+pub(crate) fn serve_helper_request<R: Read, W: Write, Q, A>(
+    apply_limits: impl FnOnce() -> Result<(), LimitError>,
+    reader: &mut R,
+    writer: &mut W,
+    read: impl FnOnce(&mut R) -> Result<Q, ()>,
+    work: impl FnOnce(Q) -> Result<A, ()>,
+    write: impl FnOnce(&mut W, &A) -> std::io::Result<()>,
+) -> i32 {
     if apply_limits().is_err() {
         return EXIT_LIMIT_SETUP_FAILED;
     }
-    let Ok((max_pages, pdf_bytes)) = read_request(reader) else {
+    let Ok(request) = read(reader) else {
         return EXIT_PROTOCOL_ERROR;
     };
-    let Ok(rendered) = render_pdf_pages(&pdf_bytes, max_pages) else {
+    let Ok(answer) = work(request) else {
         return EXIT_DECODE_FAILURE;
     };
-    if write_response(writer, &rendered).is_err() {
+    if write(writer, &answer).is_err() {
         return EXIT_PROTOCOL_ERROR;
     }
     EXIT_OK
 }
 
-fn apply_child_limits(memory_cap_bytes: usize, deadline: Duration) -> Result<(), LimitError> {
+pub(crate) fn apply_child_limits(
+    memory_cap_bytes: usize,
+    deadline: Duration,
+) -> Result<(), LimitError> {
     #[cfg(unix)]
     disable_core_dumps()?;
     #[cfg(windows)]
@@ -418,30 +452,20 @@ fn read_request<R: Read>(reader: &mut R) -> Result<(usize, Vec<u8>), ()> {
     if max_pages == 0 || max_pages > MAX_PDF_PAGES_PER_CALL {
         return Err(());
     }
-    let pdf_len = read_u32_le(reader).map_err(|_| ())? as usize;
-    if pdf_len == 0 || pdf_len > MAX_INPUT_FILE_BYTES {
-        return Err(());
-    }
-    let mut pdf_bytes = Vec::new();
-    pdf_bytes.try_reserve_exact(pdf_len).map_err(|_| ())?;
-    pdf_bytes.resize(pdf_len, 0);
-    reader.read_exact(&mut pdf_bytes).map_err(|_| ())?;
-    Ok((max_pages, pdf_bytes))
+    Ok((max_pages, read_bounded_bytes(reader, MAX_INPUT_FILE_BYTES)?))
 }
 
-fn write_request<W: Write>(
-    writer: &mut W,
-    max_pages: usize,
-    pdf_bytes: &[u8],
-) -> std::io::Result<()> {
-    let max_pages = u32::try_from(max_pages)
-        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "max_pages overflow"))?;
-    let pdf_len = u32::try_from(pdf_bytes.len())
-        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "pdf_len overflow"))?;
-    writer.write_all(&max_pages.to_le_bytes())?;
-    writer.write_all(&pdf_len.to_le_bytes())?;
-    writer.write_all(pdf_bytes)?;
-    writer.flush()
+/// A length-prefixed byte frame of 1 to `max_bytes` bytes, reserved before it is read.
+pub(crate) fn read_bounded_bytes<R: Read>(reader: &mut R, max_bytes: usize) -> Result<Vec<u8>, ()> {
+    let len = read_u32_le(reader).map_err(|_| ())? as usize;
+    if len == 0 || len > max_bytes {
+        return Err(());
+    }
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(len).map_err(|_| ())?;
+    bytes.resize(len, 0);
+    reader.read_exact(&mut bytes).map_err(|_| ())?;
+    Ok(bytes)
 }
 
 fn write_response<W: Write>(writer: &mut W, rendered: &RenderedPdfBytes) -> std::io::Result<()> {
@@ -496,7 +520,7 @@ fn parse_response(buf: &[u8], max_pages: usize) -> Result<RenderedPdfBytes, Help
     Ok(RenderedPdfBytes { total_pages, pages })
 }
 
-fn validate_page_contents(page: &Page<'_>) -> Result<(), PdfRenderError> {
+pub(crate) fn validate_page_contents(page: &Page<'_>) -> Result<(), PdfRenderError> {
     if !page.raw().contains_key(b"Contents") {
         return Ok(());
     }
@@ -655,10 +679,10 @@ fn configure_helper_env(command: &mut Command) {
     }
 }
 
-struct HelperCommandSpec {
-    exe: PathBuf,
-    args: Vec<String>,
-    extra_env: Vec<(String, String)>,
+pub(crate) struct HelperCommandSpec {
+    pub(crate) exe: PathBuf,
+    pub(crate) args: Vec<String>,
+    pub(crate) extra_env: Vec<(String, String)>,
 }
 
 /// Renders up to `max_pages` of a PDF in an isolated child process and validates every returned
@@ -714,6 +738,55 @@ fn render_pdf_with_command(
         return Err(HelperFailure::DecodeFailure);
     }
 
+    let header = [
+        u32::try_from(max_pages).map_err(|_| HelperFailure::DecodeFailure)?,
+        u32::try_from(pdf_bytes.len()).map_err(|_| HelperFailure::DecodeFailure)?,
+    ]
+    .iter()
+    .flat_map(|value| value.to_le_bytes())
+    .collect();
+    let stdout_bytes = run_helper_process(
+        spec,
+        header,
+        pdf_bytes.to_vec(),
+        deadline,
+        max_stdout_bytes,
+        &CancellationToken::new(),
+    )?;
+
+    let rendered = parse_response(&stdout_bytes, max_pages)?;
+    let mut photos = Vec::with_capacity(rendered.pages.len());
+    for page_jpeg in &rendered.pages {
+        let photo = process_image_bytes(page_jpeg).map_err(|_| HelperFailure::MalformedOutput)?;
+        photos.push(photo);
+    }
+
+    Ok(RenderedPdf {
+        total_pages: rendered.total_pages,
+        photos,
+    })
+}
+
+/// The shared launcher of the helper child (scoresheet rendering and material PDF text): spawns
+/// `spec` with a cleared environment, writes `header` and then `body` (moved, never copied) to its
+/// standard input from a thread, reads at most `max_stdout_bytes` of its standard output from
+/// another, and waits until it exits, `deadline` passes, its output overflows or `cancellation`
+/// fires. On every exit path but a normal exit the child is killed and reaped and both threads are
+/// joined, so no child outlives the call. A helper exit code maps to its failure; the output of a
+/// successful exit is answered.
+///
+/// Must be called from inside a blocking worker (e.g. `BLOCKING_GATEWAY`).
+pub(crate) fn run_helper_process(
+    spec: &HelperCommandSpec,
+    header: Vec<u8>,
+    body: Vec<u8>,
+    deadline: Duration,
+    max_stdout_bytes: usize,
+    cancellation: &CancellationToken,
+) -> Result<Vec<u8>, HelperFailure> {
+    if cancellation.is_cancelled() {
+        return Err(HelperFailure::Cancelled);
+    }
     let mut command = Command::new(&spec.exe);
     configure_helper_env(&mut command);
     for (key, value) in &spec.extra_env {
@@ -741,12 +814,15 @@ fn render_pdf_with_command(
     })?;
     let mut guard = ChildGuard::new(child);
 
-    let payload = pdf_bytes.to_vec();
+    // The request's body is moved into the writer thread, never copied.
     let writer_handle = std::thread::Builder::new()
         .name("pdf-helper-stdin".into())
         .spawn(move || {
             let mut stdin = stdin;
-            let _ = write_request(&mut stdin, max_pages, &payload);
+            let _ = stdin
+                .write_all(&header)
+                .and_then(|()| stdin.write_all(&body))
+                .and_then(|()| stdin.flush());
         })
         .map_err(|error| HelperFailure::SpawnFailed {
             stage: "stdin_thread",
@@ -789,6 +865,12 @@ fn render_pdf_with_command(
                 });
             }
         };
+        if cancellation.is_cancelled() {
+            guard.kill_and_reap();
+            let _ = writer_handle.join();
+            let _ = reader_handle.join();
+            return Err(HelperFailure::Cancelled);
+        }
         match waited {
             Ok(Some(status)) => {
                 guard.mark_reaped();
@@ -835,17 +917,7 @@ fn render_pdf_with_command(
         });
     }
 
-    let rendered = parse_response(&stdout_bytes, max_pages)?;
-    let mut photos = Vec::with_capacity(rendered.pages.len());
-    for page_jpeg in &rendered.pages {
-        let photo = process_image_bytes(page_jpeg).map_err(|_| HelperFailure::MalformedOutput)?;
-        photos.push(photo);
-    }
-
-    Ok(RenderedPdf {
-        total_pages: rendered.total_pages,
-        photos,
-    })
+    Ok(stdout_bytes)
 }
 
 #[cfg(test)]
@@ -1002,6 +1074,12 @@ pub(crate) mod test_pdf {
             format!("<< /Type /Pages /Kids [{p1_id} 0 R {p2_id} 0 R] /Count 2 >>").into_bytes();
         builder.finish(catalog_id, None)
     }
+}
+
+/// The real-child test helper's command for `mode` (the test binary re-entered before `main`).
+#[cfg(test)]
+pub(crate) fn test_helper_spec(mode: &str) -> HelperCommandSpec {
+    tests::helper_spec(mode)
 }
 
 #[cfg(test)]
@@ -1381,6 +1459,7 @@ mod tests {
             };
             let code = match mode.as_str() {
                 "normal" => run_helper_stdio(),
+                "text" => crate::coach::pdf_text::run_text_helper_stdio(),
                 "abort" => {
                     // Suppress core dumps / crash dialogs before simulating a parser abort.
                     #[cfg(unix)]

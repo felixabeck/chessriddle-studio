@@ -1,0 +1,1454 @@
+//! The text of a PDF attached to a training material (Coach step 6, F4), read only in the helper
+//! child process, never in Studio's own process.
+//!
+//! The child is the application's own executable started with [`TEXT_HELPER_ARG`] through the
+//! scoresheet's shared launcher ([`run_helper_process`]): a cleared environment, the memory cap
+//! (`RLIMIT_DATA` on Linux, a job object on Windows; none on macOS, where only the deadline bounds
+//! it), the deadline [`PDF_TEXT_DEADLINE`] armed in the child's watchdog and in the parent alike, a
+//! bounded standard output, and the caller's cancellation, which kills and reaps the child at once.
+//!
+//! In the child, the request's buffer is moved into the parser (never copied), every page is
+//! interpreted by a device that keeps nothing but glyph runs (each glyph's text and position) and a
+//! count of images, and the page's lines are built from the glyphs' baselines. A glyph without text
+//! becomes U+FFFD; a page on which more than 30 % of the glyphs have no text, a page without text
+//! that draws an image (a scanned page), or a page whose content streams do not decode is not
+//! readable and its text is dropped; a page with none of these and no text is blank. A file whose
+//! every read page fails to decode is unreadable as a whole. The catalogue's outline is read to
+//! depth 3 and at most 2,000 entries.
+
+use std::{collections::HashMap, io::Write, sync::Arc, time::Duration};
+
+use hayro::{
+    hayro_interpret::{
+        font::{Glyph, GlyphRun},
+        interpret_page,
+        kurbo::{Affine, BezPath, Point, Rect},
+        BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
+        InterpreterCache, InterpreterSettings, SoftMask, TransformExt as _,
+    },
+    hayro_syntax::{
+        object::{Array, Dict, MaybeRef, Name, Object, ObjectIdentifier, String as PdfString},
+        page::Page,
+        Pdf,
+    },
+};
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    error::CoachError,
+    material_file::cut_at_line_end,
+    scoresheet_pdf::{
+        apply_child_limits, read_bounded_bytes, run_helper_process, serve_helper_request,
+        validate_page_contents, HelperCommandSpec, HelperFailure, HELPER_MEMORY_CAP_BYTES,
+    },
+};
+
+/// Hidden exact-match argument that switches the executable into the PDF text helper.
+pub(crate) const TEXT_HELPER_ARG: &str = "--internal-material-pdf-text";
+/// A `.pdf` file attached to a material: at most 128 MiB.
+pub(crate) const MAX_PDF_FILE_BYTES: usize = 128 * 1024 * 1024;
+/// Pages read of one PDF; the rest is cut.
+pub(crate) const MAX_PDF_PAGES: usize = 3_000;
+/// The whole read's deadline, in the child's watchdog and in the parent (F4: at most 120 s; on macOS
+/// it is the only bound on the child). Measured on Linux, release build, 2026-12-01: a 303-page text
+/// PDF 0.12 s (54 MiB peak), a 132 MB PDF of 339 pages 0.19 s (177 MiB), 3,030 pages 1.05 s
+/// (112 MiB), a real 79-page book 0.04 s (51 MiB). Four times the slowest is 4.2 s, too tight for
+/// slower machines and heavier real books, so the scoresheet helper's 30 s apply: about 28 times
+/// the slowest measurement (`d-20261201-21`).
+pub(crate) const PDF_TEXT_DEADLINE: Duration = Duration::from_secs(30);
+/// Text kept of one PDF, as for every material.
+const MAX_PDF_TEXT_BYTES: usize = super::material_file::MAX_MATERIAL_TEXT_BYTES;
+/// Outline entries read (kept or not); this also stops a cycle.
+pub(crate) const MAX_OUTLINE_ENTRIES: usize = 2_000;
+/// The deepest outline level read.
+pub(crate) const MAX_OUTLINE_DEPTH: u8 = 3;
+/// Bytes of one outline title kept.
+const MAX_OUTLINE_TITLE_BYTES: usize = 1_024;
+/// Nodes visited in the catalogue's name tree while resolving one named destination.
+const MAX_NAME_TREE_NODES: usize = 4_096;
+/// Glyphs kept of one page; a page that draws more is read up to here.
+const MAX_PAGE_GLYPHS: usize = 200_000;
+/// A gap between two glyphs wider than this share of the font size becomes a space. Measured on a
+/// justified line of a real book (CC BY, `d-20261201-21`): 0.2 lost the narrowest word gaps, 0.1 keeps
+/// them without splitting words.
+const WORD_GAP_SHARE: f64 = 0.1;
+/// Share of glyphs without text above which a page is not readable (30 %).
+const UNREADABLE_GLYPH_PERCENT: usize = 30;
+/// A glyph whose baseline climbs more than this share of its advance is rotated and left out.
+const MAX_BASELINE_SLOPE: f64 = 0.2;
+/// Two glyphs whose baselines differ by at most this share of the font size share a line.
+const SAME_LINE_SHARE: f64 = 0.4;
+/// More than this many font sizes between two baselines becomes an empty line.
+const PARAGRAPH_GAP_SIZES: f64 = 2.0;
+/// The answer's framing: the header (pages read `u32`, cut `u8`), per page its status `u8` and
+/// length `u32`, the outline's count `u32`, and per entry its level `u8`, page `u32` and length
+/// `u32`.
+const ANSWER_HEADER_BYTES: usize = 4 + 1;
+const PAGE_FRAME_BYTES: usize = 1 + 4;
+const OUTLINE_COUNT_BYTES: usize = 4;
+const OUTLINE_FRAME_BYTES: usize = 1 + 4 + 4;
+/// Standard output bound: the largest answer the frames allow.
+const MAX_TEXT_STDOUT_BYTES: usize = ANSWER_HEADER_BYTES
+    + MAX_PDF_PAGES * PAGE_FRAME_BYTES
+    + MAX_PDF_TEXT_BYTES
+    + OUTLINE_COUNT_BYTES
+    + MAX_OUTLINE_ENTRIES * (OUTLINE_FRAME_BYTES + MAX_OUTLINE_TITLE_BYTES);
+
+/// What one page holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PageStatus {
+    Text,
+    Unreadable,
+    Blank,
+}
+
+impl PageStatus {
+    fn code(self) -> u8 {
+        match self {
+            Self::Text => 0,
+            Self::Unreadable => 1,
+            Self::Blank => 2,
+        }
+    }
+
+    fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::Text),
+            1 => Some(Self::Unreadable),
+            2 => Some(Self::Blank),
+            _ => None,
+        }
+    }
+}
+
+/// One page read: its status and, for a readable page, its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PdfPage {
+    pub(crate) status: PageStatus,
+    pub(crate) text: String,
+}
+
+/// One kept outline entry: its level from 1, its page (0-based) and its title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PdfOutlineEntry {
+    pub(crate) level: u8,
+    pub(crate) page: u32,
+    pub(crate) title: String,
+}
+
+/// The text of a PDF as the child answers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PdfText {
+    /// The pages read, in order (at most [`MAX_PDF_PAGES`]).
+    pub(crate) pages: Vec<PdfPage>,
+    /// The outline in document order (unsorted, possibly several entries per page).
+    pub(crate) outline: Vec<PdfOutlineEntry>,
+    /// Whether pages or text were left out by a bound.
+    pub(crate) cut: bool,
+}
+
+// ---------------------------------------------------------------------------------------------
+// The child
+// ---------------------------------------------------------------------------------------------
+
+/// The child's entry: limits first, then the request (the file's length and bytes, bounded by
+/// [`MAX_PDF_FILE_BYTES`]), the read and the answer.
+pub(crate) fn run_text_helper_stdio() -> i32 {
+    serve_helper_request(
+        || apply_child_limits(HELPER_MEMORY_CAP_BYTES, PDF_TEXT_DEADLINE),
+        &mut std::io::stdin().lock(),
+        &mut std::io::stdout().lock(),
+        |reader| read_bounded_bytes(reader, MAX_PDF_FILE_BYTES),
+        extract_pdf_text,
+        write_text_response,
+    )
+}
+
+/// Reads the text of every page (up to the bounds) and the outline. `bytes` moves into the
+/// parser. A file that does not parse, or that needs a password, fails.
+pub(crate) fn extract_pdf_text(bytes: Vec<u8>) -> Result<PdfText, ()> {
+    let pdf = Pdf::new(Arc::new(bytes)).map_err(|_| ())?;
+    let pages = pdf.pages();
+    let mut out = PdfText {
+        pages: Vec::new(),
+        outline: Vec::new(),
+        cut: pages.len() > MAX_PDF_PAGES,
+    };
+    let cache = InterpreterCache::new();
+    let mut used = 0usize;
+    let mut damaged = 0usize;
+    for page in pages.iter().take(MAX_PDF_PAGES) {
+        let read = if validate_page_contents(page).is_err() {
+            // hayro skips a content stream it cannot decode; the page is not blank but unreadable.
+            damaged += 1;
+            PdfPage {
+                status: PageStatus::Unreadable,
+                text: String::new(),
+            }
+        } else {
+            read_page(page, &cache)
+        };
+        if !keep_page(&mut out, &mut used, read, MAX_PDF_TEXT_BYTES) {
+            break;
+        }
+    }
+    if damaged > 0 && damaged == out.pages.len() {
+        return Err(());
+    }
+    let page_ids: HashMap<ObjectIdentifier, u32> = pages
+        .iter()
+        .take(out.pages.len())
+        .enumerate()
+        .filter_map(|(index, page)| Some((page.raw().obj_id()?, u32::try_from(index).ok()?)))
+        .collect();
+    out.outline = read_outline(&pdf, &page_ids);
+    Ok(out)
+}
+
+/// One page's status and text through [`TextDevice`].
+fn read_page<'a>(page: &Page<'a>, cache: &InterpreterCache<'a>) -> PdfPage {
+    let (width, height) = page.render_dimensions();
+    let (width, height) = (f64::from(width), f64::from(height));
+    let mut device = TextDevice::default();
+    if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
+        let mut context = Context::new(
+            page.initial_transform(true).to_kurbo(),
+            Rect::new(0.0, 0.0, width, height),
+            cache,
+            page.xref(),
+            InterpreterSettings::default(),
+        );
+        device.page = Rect::new(0.0, 0.0, width, height);
+        interpret_page(page, &mut context, &mut device);
+    }
+    device.finish()
+}
+
+/// Adds a read page within the text bound `max_bytes`; `false` once the bound is reached (the
+/// read is cut there). The page that crosses the bound keeps its text up to a line end; a page of
+/// which nothing is left is not added.
+fn keep_page(out: &mut PdfText, used: &mut usize, mut page: PdfPage, max_bytes: usize) -> bool {
+    if *used + page.text.len() <= max_bytes {
+        *used += page.text.len();
+        out.pages.push(page);
+        return true;
+    }
+    out.cut = true;
+    let (kept, _) = cut_at_line_end(&page.text, max_bytes - *used);
+    if !kept.trim().is_empty() {
+        page.text = kept.to_owned();
+        *used += page.text.len();
+        out.pages.push(page);
+    }
+    false
+}
+
+/// One glyph placed on the page: its origin, its size, where it ends, and its text.
+struct PlacedGlyph {
+    x: f64,
+    y: f64,
+    size: f64,
+    end_x: f64,
+    text: Option<String>,
+}
+
+/// Keeps nothing but glyph runs and a count of images.
+#[derive(Default)]
+struct TextDevice {
+    page: Rect,
+    glyphs: Vec<PlacedGlyph>,
+    images: usize,
+}
+
+impl Device<'_> for TextDevice {
+    fn draw_path(&mut self, _: &BezPath, _: DrawProps<'_>, _: &DrawMode) {}
+    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'_>>, _: BlendMode) {}
+    fn draw_glyph_run(&mut self, run: &GlyphRun<'_, '_>, props: DrawProps<'_>, _: &DrawMode) {
+        for glyph in run.glyphs() {
+            if self.glyphs.len() >= MAX_PAGE_GLYPHS {
+                return;
+            }
+            let transform = props.transform * glyph.transform();
+            if let Some(placed) = place(transform, glyph, self.page) {
+                self.glyphs.push(placed);
+            }
+        }
+    }
+    fn draw_image(&mut self, _: Image<'_, '_>, _: ImageDrawProps<'_>) {
+        self.images = self.images.saturating_add(1);
+    }
+    fn pop_clip(&mut self) {}
+    fn pop_transparency_group(&mut self) {}
+}
+
+/// Units of a glyph's own space per em.
+const GLYPH_UNITS_PER_EM: f64 = 1_000.0;
+
+/// A glyph in page space (y grows downwards), or `None` for a rotated glyph or one outside the
+/// page's box.
+fn place(transform: Affine, glyph: &Glyph<'_>, page: Rect) -> Option<PlacedGlyph> {
+    let origin = transform * Point::ZERO;
+    let up = transform * Point::new(0.0, GLYPH_UNITS_PER_EM) - origin;
+    let right = transform * Point::new(GLYPH_UNITS_PER_EM, 0.0) - origin;
+    let size = up.hypot();
+    if !size.is_finite() || size <= 0.0 || !origin.x.is_finite() || !origin.y.is_finite() {
+        return None;
+    }
+    // Rotated (or mirrored) text is left out.
+    if right.x <= 0.0 || right.y.abs() > MAX_BASELINE_SLOPE * right.x {
+        return None;
+    }
+    let slack = size;
+    if origin.x < page.x0 - slack
+        || origin.x > page.x1 + slack
+        || origin.y < page.y0 - slack
+        || origin.y > page.y1 + slack
+    {
+        return None;
+    }
+    let advance = match glyph {
+        Glyph::Outline(outline) => outline.advance_width().map(f64::from),
+        Glyph::Type3(_) => None,
+    }
+    .filter(|advance| advance.is_finite() && *advance > 0.0)
+    .unwrap_or(GLYPH_UNITS_PER_EM / 2.0);
+    let end_x = (transform * Point::new(advance, 0.0)).x;
+    let text = glyph.as_unicode().map(|text| match text {
+        hayro::hayro_interpret::hayro_cmap::BfString::Char(ch) => ch.to_string(),
+        hayro::hayro_interpret::hayro_cmap::BfString::String(text) => text,
+    });
+    Some(PlacedGlyph {
+        x: origin.x,
+        y: origin.y,
+        size,
+        end_x,
+        text: text.filter(|text| !text.chars().all(char::is_control)),
+    })
+}
+
+impl TextDevice {
+    /// The page's status and lines (F4).
+    fn finish(self) -> PdfPage {
+        if self.glyphs.is_empty() {
+            let status = if self.images > 0 {
+                PageStatus::Unreadable
+            } else {
+                PageStatus::Blank
+            };
+            return PdfPage {
+                status,
+                text: String::new(),
+            };
+        }
+        let missing = self
+            .glyphs
+            .iter()
+            .filter(|glyph| glyph.text.is_none())
+            .count();
+        if missing * 100 > self.glyphs.len() * UNREADABLE_GLYPH_PERCENT {
+            return PdfPage {
+                status: PageStatus::Unreadable,
+                text: String::new(),
+            };
+        }
+        let images = self.images;
+        let text = page_lines(self.glyphs);
+        if text.trim().is_empty() {
+            // Only white space: a scanned page when it draws an image, otherwise blank.
+            let status = if images > 0 {
+                PageStatus::Unreadable
+            } else {
+                PageStatus::Blank
+            };
+            return PdfPage {
+                status,
+                text: String::new(),
+            };
+        }
+        PdfPage {
+            status: PageStatus::Text,
+            text,
+        }
+    }
+}
+
+/// Lines from glyphs: the same baseline within a share of the font size makes a line; lines top to
+/// bottom, glyphs left to right; a gap wider than a share of the font size becomes a space; more
+/// than a line's height between two lines becomes an empty line.
+fn page_lines(mut glyphs: Vec<PlacedGlyph>) -> String {
+    glyphs.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+    let mut lines: Vec<(f64, f64, Vec<PlacedGlyph>)> = Vec::new();
+    for glyph in glyphs {
+        match lines.last_mut() {
+            Some((y, size, line))
+                if (glyph.y - *y).abs() <= SAME_LINE_SHARE * size.max(glyph.size) =>
+            {
+                *size = size.max(glyph.size);
+                line.push(glyph);
+            }
+            _ => lines.push((glyph.y, glyph.size, vec![glyph])),
+        }
+    }
+    let mut out = String::new();
+    let mut previous: Option<(f64, f64)> = None;
+    for (y, size, mut line) in lines {
+        line.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let mut text = String::new();
+        let mut last_end: Option<f64> = None;
+        for glyph in &line {
+            let piece = glyph.text.as_deref().unwrap_or("\u{FFFD}");
+            if let Some(end) = last_end {
+                let gap = glyph.x - end;
+                if gap > WORD_GAP_SHARE * glyph.size
+                    && !text.ends_with(char::is_whitespace)
+                    && !piece.starts_with(char::is_whitespace)
+                {
+                    text.push(' ');
+                }
+            }
+            text.push_str(piece);
+            last_end = Some(last_end.map_or(glyph.end_x, |end: f64| end.max(glyph.end_x)));
+        }
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() {
+            continue;
+        }
+        if let Some((previous_y, previous_size)) = previous {
+            out.push('\n');
+            if y - previous_y > PARAGRAPH_GAP_SIZES * previous_size.max(size) {
+                out.push('\n');
+            }
+        }
+        out.push_str(&text);
+        previous = Some((y, size));
+    }
+    out
+}
+
+/// The catalogue's outline: entries to [`MAX_OUTLINE_DEPTH`], at most [`MAX_OUTLINE_ENTRIES`] read
+/// (which also stops a cycle), kept when their destination resolves to a read page: a `Dest`
+/// array, a `GoTo` action with a `D` array, or a named destination found in the catalogue's
+/// `Dests` dictionary or, within a bounded walk, its `Names` tree.
+fn read_outline(pdf: &Pdf, page_ids: &HashMap<ObjectIdentifier, u32>) -> Vec<PdfOutlineEntry> {
+    let xref = pdf.xref();
+    let Some(catalog) = xref.get::<Dict<'_>>(xref.root_id()) else {
+        return Vec::new();
+    };
+    let Some(first) = catalog
+        .get::<Dict<'_>>(b"Outlines")
+        .and_then(|outlines| outlines.get::<Dict<'_>>(b"First"))
+    else {
+        return Vec::new();
+    };
+    let mut kept = Vec::new();
+    let mut visited = 0usize;
+    // Depth-first in document order: a stack of the next sibling to read at each level.
+    let mut stack: Vec<(Dict<'_>, u8)> = vec![(first, 1)];
+    while let Some((item, level)) = stack.pop() {
+        visited += 1;
+        if visited > MAX_OUTLINE_ENTRIES {
+            break;
+        }
+        if let Some(next) = item.get::<Dict<'_>>(b"Next") {
+            stack.push((next, level));
+        }
+        if level < MAX_OUTLINE_DEPTH {
+            if let Some(child) = item.get::<Dict<'_>>(b"First") {
+                stack.push((child, level + 1));
+            }
+        }
+        let title = item
+            .get::<PdfString<'_>>(b"Title")
+            .map(|title| pdf_text_string(title.as_bytes()))
+            .unwrap_or_default();
+        let page = destination_page(&item, &catalog, page_ids);
+        if let (Some(page), false) = (page, title.trim().is_empty()) {
+            kept.push(PdfOutlineEntry { level, page, title });
+        }
+    }
+    kept
+}
+
+fn destination_page(
+    item: &Dict<'_>,
+    catalog: &Dict<'_>,
+    page_ids: &HashMap<ObjectIdentifier, u32>,
+) -> Option<u32> {
+    let target = item.get::<Object<'_>>(b"Dest").or_else(|| {
+        let action = item.get::<Dict<'_>>(b"A")?;
+        (action.get::<Name<'_>>(b"S")?.as_str() == "GoTo")
+            .then(|| action.get::<Object<'_>>(b"D"))
+            .flatten()
+    })?;
+    resolve_destination(target, catalog, page_ids, true)
+}
+
+fn resolve_destination(
+    target: Object<'_>,
+    catalog: &Dict<'_>,
+    page_ids: &HashMap<ObjectIdentifier, u32>,
+    follow_name: bool,
+) -> Option<u32> {
+    match target {
+        Object::Array(array) => array_page(&array, page_ids),
+        Object::Dict(dict) => dict
+            .get::<Array<'_>>(b"D")
+            .and_then(|array| array_page(&array, page_ids)),
+        Object::Name(name) if follow_name => {
+            let found = catalog
+                .get::<Dict<'_>>(b"Dests")
+                .and_then(|dests| dests.get::<Object<'_>>(name.as_str().as_bytes()))?;
+            resolve_destination(found, catalog, page_ids, false)
+        }
+        Object::String(name) if follow_name => {
+            let tree = catalog
+                .get::<Dict<'_>>(b"Names")
+                .and_then(|names| names.get::<Dict<'_>>(b"Dests"))?;
+            let found = name_tree_lookup(tree, name.as_bytes())?;
+            resolve_destination(found, catalog, page_ids, false)
+        }
+        _ => None,
+    }
+}
+
+/// The page of a destination array: its first element refers to a page object.
+fn array_page(array: &Array<'_>, page_ids: &HashMap<ObjectIdentifier, u32>) -> Option<u32> {
+    match array.raw_iter().next()? {
+        MaybeRef::Ref(reference) => page_ids.get(&ObjectIdentifier::from(reference)).copied(),
+        MaybeRef::NotRef(_) => None,
+    }
+}
+
+/// A bounded walk of a name tree (`Names` leaves, `Kids` nodes) for `key`.
+fn name_tree_lookup<'a>(root: Dict<'a>, key: &[u8]) -> Option<Object<'a>> {
+    let mut stack = vec![root];
+    let mut visited = 0usize;
+    while let Some(node) = stack.pop() {
+        visited += 1;
+        if visited > MAX_NAME_TREE_NODES {
+            return None;
+        }
+        if let Some(names) = node.get::<Array<'_>>(b"Names") {
+            let mut items = names.iter::<Object<'_>>();
+            while let (Some(name), Some(value)) = (items.next(), items.next()) {
+                if matches!(&name, Object::String(text) if text.as_bytes() == key) {
+                    return Some(value);
+                }
+            }
+        }
+        if let Some(kids) = node.get::<Array<'_>>(b"Kids") {
+            stack.extend(kids.iter::<Dict<'_>>());
+        }
+    }
+    None
+}
+
+/// A PDF text string: UTF-16 with a byte-order mark, else PDFDocEncoding read as Latin-1;
+/// control characters become spaces and the result is bounded.
+fn pdf_text_string(bytes: &[u8]) -> String {
+    let text: String = if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        char::decode_utf16(
+            rest.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_be_bytes(*pair)),
+        )
+        .map(|ch| ch.unwrap_or('\u{FFFD}'))
+        .collect()
+    } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        char::decode_utf16(
+            rest.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair)),
+        )
+        .map(|ch| ch.unwrap_or('\u{FFFD}'))
+        .collect()
+    } else if let Ok(text) =
+        std::str::from_utf8(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes))
+    {
+        text.to_owned()
+    } else {
+        bytes.iter().map(|&byte| char::from(byte)).collect()
+    };
+    let mut text: String = text
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect();
+    if text.len() > MAX_OUTLINE_TITLE_BYTES {
+        let mut end = MAX_OUTLINE_TITLE_BYTES;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    text.trim().to_owned()
+}
+
+// ---------------------------------------------------------------------------------------------
+// The answer's frames
+// ---------------------------------------------------------------------------------------------
+
+fn write_u32<W: Write>(writer: &mut W, value: usize) -> std::io::Result<()> {
+    let value = u32::try_from(value)
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "value overflow"))?;
+    writer.write_all(&value.to_le_bytes())
+}
+
+/// Header (pages read, cut), one frame per page (status, length, text), then the outline (count,
+/// then level, page, length, title per entry).
+fn write_text_response<W: Write>(writer: &mut W, text: &PdfText) -> std::io::Result<()> {
+    write_u32(writer, text.pages.len())?;
+    writer.write_all(&[u8::from(text.cut)])?;
+    for page in &text.pages {
+        writer.write_all(&[page.status.code()])?;
+        write_u32(writer, page.text.len())?;
+        writer.write_all(page.text.as_bytes())?;
+    }
+    write_u32(writer, text.outline.len())?;
+    for entry in &text.outline {
+        writer.write_all(&[entry.level])?;
+        write_u32(writer, entry.page as usize)?;
+        write_u32(writer, entry.title.len())?;
+        writer.write_all(entry.title.as_bytes())?;
+    }
+    writer.flush()
+}
+
+struct FrameReader<'a> {
+    buf: &'a [u8],
+    at: usize,
+}
+
+impl<'a> FrameReader<'a> {
+    fn bytes(&mut self, len: usize) -> Option<&'a [u8]> {
+        let slice = self.buf.get(self.at..self.at.checked_add(len)?)?;
+        self.at += len;
+        Some(slice)
+    }
+
+    fn u8(&mut self) -> Option<u8> {
+        self.bytes(1).map(|bytes| bytes[0])
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        self.bytes(4)
+            .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    }
+
+    fn text(&mut self, max: usize) -> Option<String> {
+        let len = self.u32()? as usize;
+        if len > max {
+            return None;
+        }
+        std::str::from_utf8(self.bytes(len)?)
+            .ok()
+            .map(str::to_owned)
+    }
+}
+
+/// The parent's reading of the child's answer, checked against every bound.
+fn parse_text_response(buf: &[u8]) -> Option<PdfText> {
+    let mut reader = FrameReader { buf, at: 0 };
+    let read = reader.u32()? as usize;
+    if read > MAX_PDF_PAGES {
+        return None;
+    }
+    let cut = match reader.u8()? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    let mut used = 0usize;
+    let mut pages = Vec::with_capacity(read);
+    for _ in 0..read {
+        let status = PageStatus::from_code(reader.u8()?)?;
+        let text = reader.text(MAX_PDF_TEXT_BYTES - used)?;
+        used += text.len();
+        pages.push(PdfPage { status, text });
+    }
+    let count = reader.u32()? as usize;
+    if count > MAX_OUTLINE_ENTRIES {
+        return None;
+    }
+    let mut outline = Vec::with_capacity(count);
+    for _ in 0..count {
+        let level = reader.u8()?;
+        let page = reader.u32()?;
+        let title = reader.text(MAX_OUTLINE_TITLE_BYTES)?;
+        if level == 0 || level > MAX_OUTLINE_DEPTH || page as usize >= read {
+            return None;
+        }
+        outline.push(PdfOutlineEntry { level, page, title });
+    }
+    (reader.at == buf.len()).then_some(PdfText {
+        pages,
+        outline,
+        cut,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// The parent
+// ---------------------------------------------------------------------------------------------
+
+/// Reads a PDF's text in the helper child; `bytes` moves into the child's writer. Blocking: run it
+/// on the blocking gateway. Failures map to the closed errors (F4): the deadline and any abnormal end
+/// that is not one of the helper's own exit codes (a memory-cap abort shows as a signal on Linux and
+/// as an exit code on Windows) as `DocumentTooLarge`; the helper's own codes, a malformed answer, a
+/// failed spawn or failed limits as `DocumentUnreadable`; a cancellation as `Cancelled`. An empty
+/// file is `DocumentUnreadable` before any child starts.
+pub(crate) fn read_pdf_text_in_helper(
+    bytes: Vec<u8>,
+    cancellation: &CancellationToken,
+) -> Result<PdfText, CoachError> {
+    let exe = std::env::current_exe().map_err(|error| {
+        log::warn!(
+            "material pdf helper failed: spawn_failed (stage=current_exe, io={:?})",
+            error.kind()
+        );
+        CoachError::DocumentUnreadable
+    })?;
+    let spec = HelperCommandSpec {
+        exe,
+        args: vec![TEXT_HELPER_ARG.to_owned()],
+        extra_env: Vec::new(),
+    };
+    read_pdf_text_with(&spec, bytes, PDF_TEXT_DEADLINE, cancellation)
+}
+
+pub(crate) fn read_pdf_text_with(
+    spec: &HelperCommandSpec,
+    bytes: Vec<u8>,
+    deadline: Duration,
+    cancellation: &CancellationToken,
+) -> Result<PdfText, CoachError> {
+    if bytes.is_empty() {
+        return Err(CoachError::DocumentUnreadable);
+    }
+    if bytes.len() > MAX_PDF_FILE_BYTES {
+        return Err(CoachError::DocumentTooLarge);
+    }
+    let header = u32::try_from(bytes.len())
+        .map_err(|_| CoachError::DocumentTooLarge)?
+        .to_le_bytes()
+        .to_vec();
+    let stdout = run_helper_process(
+        spec,
+        header,
+        bytes,
+        deadline,
+        MAX_TEXT_STDOUT_BYTES,
+        cancellation,
+    )
+    .map_err(|failure| {
+        let error = map_helper_failure(failure);
+        if error != CoachError::Cancelled {
+            log::warn!("material pdf helper failed: {failure}");
+        }
+        error
+    })?;
+    parse_text_response(&stdout).ok_or_else(|| {
+        log::warn!("material pdf helper failed: malformed_output");
+        CoachError::DocumentUnreadable
+    })
+}
+
+fn map_helper_failure(failure: HelperFailure) -> CoachError {
+    match failure {
+        HelperFailure::Cancelled => CoachError::Cancelled,
+        HelperFailure::Deadline => CoachError::DocumentTooLarge,
+        HelperFailure::ExitStatus { .. } => CoachError::DocumentTooLarge,
+        HelperFailure::SpawnFailed { .. }
+        | HelperFailure::LimitSetupFailed
+        | HelperFailure::WaitFailed { .. }
+        | HelperFailure::DecodeFailure
+        | HelperFailure::MalformedOutput => CoachError::DocumentUnreadable,
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::coach::scoresheet_pdf::{test_helper_spec, test_pdf::PdfBuilder};
+
+    /// One test page: its lines, glyphs of a font that carry no text, a picture (a scanned page),
+    /// nothing (a blank page), a raw content stream, or a content stream that does not decode.
+    pub(crate) enum TestPage<'a> {
+        Lines(&'a [&'a str]),
+        Glyphs(usize),
+        Picture,
+        Blank,
+        Content(&'a str),
+        Damaged,
+    }
+
+    /// Where a test outline entry points.
+    pub(crate) enum Target<'a> {
+        /// A `Dest` array to the page (index).
+        Page(usize),
+        /// A `Dest` array to an object that is not a page.
+        Outside,
+        /// A `GoTo` action whose `D` array names the page.
+        GoTo(usize),
+        /// A name looked up in the catalogue's `Dests` dictionary (`d<index>` for every page).
+        Named(&'a str),
+        /// A string looked up in the catalogue's `Names` tree (`t<index>` for every page; the tree
+        /// also lists itself among its kids, a cycle).
+        NamedInTree(&'a str),
+    }
+
+    /// One test outline entry with its children.
+    pub(crate) struct Entry<'a> {
+        pub(crate) title: &'a str,
+        pub(crate) target: Target<'a>,
+        pub(crate) children: &'a [Entry<'a>],
+    }
+
+    /// A top-level entry pointing at a page.
+    pub(crate) const fn at(title: &str, page: usize) -> Entry<'_> {
+        Entry {
+            title,
+            target: Target::Page(page),
+            children: &[],
+        }
+    }
+
+    fn stream(content: &[u8], dict: &str) -> Vec<u8> {
+        let mut out = format!("<< {dict} /Length {} >>\nstream\n", content.len()).into_bytes();
+        out.extend_from_slice(content);
+        out.extend_from_slice(b"\nendstream");
+        out
+    }
+
+    fn subtree_size(entry: &Entry<'_>) -> usize {
+        1 + entry.children.iter().map(subtree_size).sum::<usize>()
+    }
+
+    fn sibling_ids(entries: &[Entry<'_>], first_id: usize) -> Vec<usize> {
+        let mut ids = Vec::with_capacity(entries.len());
+        let mut id = first_id;
+        for entry in entries {
+            ids.push(id);
+            id += subtree_size(entry);
+        }
+        ids
+    }
+
+    /// The outline items of one level and their subtrees, in id order.
+    fn outline_items(
+        entries: &[Entry<'_>],
+        parent: usize,
+        first_id: usize,
+        cycle: bool,
+        page_id: &dyn Fn(usize) -> usize,
+        out: &mut Vec<String>,
+    ) {
+        let ids = sibling_ids(entries, first_id);
+        for (index, entry) in entries.iter().enumerate() {
+            let next = if index + 1 < entries.len() {
+                format!(" /Next {} 0 R", ids[index + 1])
+            } else if cycle {
+                format!(" /Next {} 0 R", ids[0])
+            } else {
+                String::new()
+            };
+            let children = sibling_ids(entry.children, ids[index] + 1);
+            let kids = match (children.first(), children.last()) {
+                (Some(first), Some(last)) => format!(" /First {first} 0 R /Last {last} 0 R"),
+                _ => String::new(),
+            };
+            let dest = match &entry.target {
+                Target::Page(page) => format!("/Dest [{} 0 R /XYZ 0 842 0]", page_id(*page)),
+                Target::Outside => "/Dest [999 0 R /XYZ 0 842 0]".to_owned(),
+                Target::GoTo(page) => {
+                    format!("/A << /S /GoTo /D [{} 0 R /XYZ 0 842 0] >>", page_id(*page))
+                }
+                Target::Named(name) => format!("/Dest /{name}"),
+                Target::NamedInTree(name) => format!("/Dest ({name})"),
+            };
+            out.push(format!(
+                "<< /Title ({}) /Parent {parent} 0 R {dest}{next}{kids} >>",
+                entry.title
+            ));
+            outline_items(
+                entry.children,
+                ids[index],
+                ids[index] + 1,
+                false,
+                page_id,
+                out,
+            );
+        }
+    }
+
+    /// A PDF built for the tests: Helvetica text, a nested outline and optionally a cycle among
+    /// the outline's top-level entries.
+    pub(crate) fn test_pdf(pages: &[TestPage<'_>], outline: &[Entry<'_>], cycle: bool) -> Vec<u8> {
+        let mut b = PdfBuilder::new();
+        let n = pages.len();
+        // Fixed ids: 1 catalog, 2 pages, 3 font, 4 font without text, 5 its glyph, 6 picture,
+        // 7 the name tree, then a content and a page object per page, then the outline.
+        let page_id = |i: usize| 9 + 2 * i;
+        let outline_root = 8 + 2 * n;
+        let dests: Vec<String> = (0..n)
+            .map(|i| format!("/d{i} [{} 0 R /XYZ 0 842 0]", page_id(i)))
+            .collect();
+        let outlines = if outline.is_empty() {
+            String::new()
+        } else {
+            format!(" /Outlines {outline_root} 0 R")
+        };
+        b.add_object(
+            format!(
+                "<< /Type /Catalog /Pages 2 0 R /Dests << {} >> /Names << /Dests 7 0 R >>{outlines} >>",
+                dests.join(" ")
+            )
+            .into_bytes(),
+        );
+        let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", page_id(i))).collect();
+        b.add_object(
+            format!("<< /Type /Pages /Kids [{}] /Count {n} >>", kids.join(" ")).into_bytes(),
+        );
+        b.add_object(
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                .to_vec(),
+        );
+        b.add_object(
+            b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] \
+              /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /zz1 5 0 R >> \
+              /Encoding << /Type /Encoding /Differences [65 /zz1] >> \
+              /FirstChar 65 /LastChar 65 /Widths [600] /Resources << >> >>"
+                .to_vec(),
+        );
+        b.add_object(stream(b"600 0 0 0 500 700 d1 0 0 500 700 re f", ""));
+        let jpeg = crate::coach::scoresheet_photo::tests::make_rgb_jpeg(16, 16, [40, 40, 40]);
+        b.add_object(stream(
+            &jpeg,
+            "/Type /XObject /Subtype /Image /Width 16 /Height 16 /ColorSpace /DeviceRGB \
+             /BitsPerComponent 8 /Filter /DCTDecode",
+        ));
+        let tree: Vec<String> = (0..n)
+            .map(|i| format!("(t{i}) [{} 0 R /XYZ 0 842 0]", page_id(i)))
+            .collect();
+        b.add_object(format!("<< /Kids [<< /Names [{}] >> 7 0 R] >>", tree.join(" ")).into_bytes());
+        let mut content_id = 8;
+        for page in pages {
+            let content = match page {
+                TestPage::Lines(lines) => {
+                    let mut ops = String::from("BT /F1 11 Tf 72 760 Td 14 TL\n");
+                    for line in *lines {
+                        let escaped = line
+                            .replace('\\', "\\\\")
+                            .replace('(', "\\(")
+                            .replace(')', "\\)");
+                        ops.push_str(&format!("({escaped}) Tj T*\n"));
+                    }
+                    ops.push_str("ET");
+                    stream(ops.as_bytes(), "")
+                }
+                TestPage::Glyphs(count) => stream(
+                    format!("BT /F2 11 Tf 72 760 Td ({}) Tj ET", "A".repeat(*count)).as_bytes(),
+                    "",
+                ),
+                TestPage::Picture => stream(b"q 595 0 0 842 0 0 cm /Im1 Do Q", ""),
+                TestPage::Blank => stream(b"", ""),
+                TestPage::Content(ops) => stream(ops.as_bytes(), ""),
+                TestPage::Damaged => stream(b"12345678", "/Filter /DCTDecode"),
+            };
+            content_id = b.add_object(content);
+            b.add_object(
+                format!(
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] \
+                     /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << /Im1 6 0 R >> >> \
+                     /Contents {content_id} 0 R >>"
+                )
+                .into_bytes(),
+            );
+        }
+        assert!(n == 0 || content_id + 2 == outline_root, "fixed object ids");
+        if !outline.is_empty() {
+            let tops = sibling_ids(outline, outline_root + 1);
+            b.add_object(
+                format!(
+                    "<< /Type /Outlines /First {} 0 R /Last {} 0 R /Count {} >>",
+                    tops[0],
+                    tops[tops.len() - 1],
+                    outline.len()
+                )
+                .into_bytes(),
+            );
+            let mut items = Vec::new();
+            outline_items(
+                outline,
+                outline_root,
+                outline_root + 1,
+                cycle,
+                &page_id,
+                &mut items,
+            );
+            for item in items {
+                b.add_object(item.into_bytes());
+            }
+        }
+        b.finish(1, None)
+    }
+
+    pub(crate) fn read_in_child(pdf: Vec<u8>) -> Result<PdfText, CoachError> {
+        read_pdf_text_with(
+            &test_helper_spec("text"),
+            pdf,
+            PDF_TEXT_DEADLINE,
+            &CancellationToken::new(),
+        )
+    }
+
+    fn statuses(text: &PdfText) -> Vec<PageStatus> {
+        text.pages.iter().map(|page| page.status).collect()
+    }
+
+    fn outline_entry(level: u8, page: u32, title: &str) -> PdfOutlineEntry {
+        PdfOutlineEntry {
+            level,
+            page,
+            title: title.into(),
+        }
+    }
+
+    #[test]
+    fn a_text_pdf_is_read_in_the_child_with_its_lines_its_outline_and_its_page_kinds() {
+        let pdf = test_pdf(
+            &[
+                TestPage::Lines(&[
+                    "Chapter one",
+                    "The rook belongs behind the passed pawn.",
+                    "1.e4 e5 2.Nf3",
+                ]),
+                TestPage::Blank,
+                TestPage::Picture,
+                TestPage::Lines(&["Chapter two", "Lucena: build a bridge."]),
+                TestPage::Glyphs(40),
+            ],
+            &[at("Chapter 1", 0), at("Chapter 2", 3)],
+            false,
+        );
+        let text = read_in_child(pdf).expect("read in the child");
+        assert!(!text.cut);
+        assert_eq!(
+            statuses(&text),
+            [
+                PageStatus::Text,
+                PageStatus::Blank,
+                PageStatus::Unreadable,
+                PageStatus::Text,
+                PageStatus::Unreadable
+            ]
+        );
+        assert_eq!(
+            text.pages[0].text,
+            "Chapter one\nThe rook belongs behind the passed pawn.\n1.e4 e5 2.Nf3"
+        );
+        assert_eq!(text.pages[3].text, "Chapter two\nLucena: build a bridge.");
+        assert_eq!(
+            text.outline,
+            vec![
+                outline_entry(1, 0, "Chapter 1"),
+                outline_entry(1, 3, "Chapter 2")
+            ]
+        );
+    }
+
+    #[test]
+    fn nested_entries_goto_actions_and_named_destinations_resolve_to_depth_three() {
+        let pdf = test_pdf(
+            &[
+                TestPage::Lines(&["One"]),
+                TestPage::Lines(&["Two"]),
+                TestPage::Lines(&["Three"]),
+            ],
+            &[
+                Entry {
+                    title: "Part A",
+                    target: Target::Page(0),
+                    children: &[Entry {
+                        title: "Chapter A1",
+                        target: Target::GoTo(1),
+                        children: &[Entry {
+                            title: "Section A1a",
+                            target: Target::Named("d2"),
+                            children: &[at("Too deep", 1)],
+                        }],
+                    }],
+                },
+                Entry {
+                    title: "Outside",
+                    target: Target::Outside,
+                    children: &[],
+                },
+                Entry {
+                    title: "In the tree",
+                    target: Target::NamedInTree("t1"),
+                    children: &[],
+                },
+                Entry {
+                    title: "Not in the tree",
+                    target: Target::NamedInTree("missing"),
+                    children: &[],
+                },
+                Entry {
+                    title: "Not in Dests",
+                    target: Target::Named("missing"),
+                    children: &[],
+                },
+                at("Part B", 2),
+            ],
+            false,
+        );
+        let text = read_in_child(pdf).expect("read in the child");
+        assert_eq!(
+            text.outline,
+            vec![
+                outline_entry(1, 0, "Part A"),
+                outline_entry(2, 1, "Chapter A1"),
+                outline_entry(3, 2, "Section A1a"),
+                outline_entry(1, 1, "In the tree"),
+                outline_entry(1, 2, "Part B"),
+            ],
+            "document order; level 4, a destination outside the document and names not found \
+             (the name tree's cycle bounded) are left out"
+        );
+    }
+
+    #[test]
+    fn an_outline_cycle_and_the_entry_bound_are_kept_in_the_child() {
+        let pdf = test_pdf(
+            &[TestPage::Lines(&["One"]), TestPage::Lines(&["Two"])],
+            &[at("A", 0), at("B", 1)],
+            true,
+        );
+        let text = read_in_child(pdf).expect("read in the child");
+        assert!(text.outline.len() <= MAX_OUTLINE_ENTRIES);
+        assert_eq!(text.outline[0], outline_entry(1, 0, "A"));
+        assert_eq!(text.outline[1], outline_entry(1, 1, "B"));
+
+        let titles: Vec<String> = (0..MAX_OUTLINE_ENTRIES + 5)
+            .map(|i| format!("E{i}"))
+            .collect();
+        let entries: Vec<Entry<'_>> = titles.iter().map(|title| at(title, 0)).collect();
+        let text = read_in_child(test_pdf(&[TestPage::Lines(&["One"])], &entries, false))
+            .expect("read in the child");
+        assert_eq!(text.outline.len(), MAX_OUTLINE_ENTRIES);
+        assert_eq!(
+            text.outline.last().unwrap().title,
+            format!("E{}", MAX_OUTLINE_ENTRIES - 1)
+        );
+    }
+
+    #[test]
+    fn the_page_bound_cuts_in_the_child_and_drops_entries_beyond_the_read_pages() {
+        let mut pages = vec![TestPage::Lines(&["First page"])];
+        pages.extend((1..MAX_PDF_PAGES + 2).map(|_| TestPage::Blank));
+        let pdf = test_pdf(
+            &pages,
+            &[at("Beyond", MAX_PDF_PAGES + 1), at("Start", 0)],
+            false,
+        );
+        let text = read_in_child(pdf).expect("read in the child");
+        assert_eq!(text.pages.len(), MAX_PDF_PAGES);
+        assert!(text.cut);
+        assert_eq!(text.outline, vec![outline_entry(1, 0, "Start")]);
+    }
+
+    #[test]
+    fn empty_damaged_and_password_protected_files_are_unreadable() {
+        assert_eq!(
+            read_in_child(Vec::new()),
+            Err(CoachError::DocumentUnreadable)
+        );
+        assert_eq!(
+            read_in_child(b"%PDF-1.4 this is not a pdf".to_vec()),
+            Err(CoachError::DocumentUnreadable)
+        );
+        // Standard security handler whose empty user password does not open the file.
+        let mut b = PdfBuilder::new();
+        let catalog = b.add_object(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
+        b.add_object(b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec());
+        b.add_object(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>".to_vec());
+        let encrypt = b.add_object(
+            b"<< /Filter /Standard /V 1 /R 2 /O (12345678901234567890123456789012) \
+              /U (12345678901234567890123456789012) /P -4 >>"
+                .to_vec(),
+        );
+        assert_eq!(
+            read_in_child(b.finish(catalog, Some(encrypt))),
+            Err(CoachError::DocumentUnreadable)
+        );
+        // Every page's content stream fails to decode: the file is unreadable, not blank.
+        assert_eq!(
+            read_in_child(test_pdf(
+                &[TestPage::Damaged, TestPage::Damaged],
+                &[],
+                false
+            )),
+            Err(CoachError::DocumentUnreadable)
+        );
+        // One such page among readable ones is an unreadable page.
+        let text = read_in_child(test_pdf(
+            &[TestPage::Lines(&["Readable"]), TestPage::Damaged],
+            &[],
+            false,
+        ))
+        .expect("read in the child");
+        assert_eq!(statuses(&text), [PageStatus::Text, PageStatus::Unreadable]);
+    }
+
+    #[test]
+    fn lines_spaces_and_paragraphs_follow_the_glyph_positions() {
+        let pdf = test_pdf(
+            &[TestPage::Content(
+                "BT /F1 11 Tf 72 760 Td (left) Tj 40 0 Td (right) Tj ET \
+                 BT /F1 11 Tf 72 740 Td (next line) Tj ET \
+                 BT /F1 11 Tf 72 700 Td (after a gap) Tj ET \
+                 BT /F1 11 Tf 72 690 Td (ab) Tj (cd) Tj ET \
+                 BT /F1 11 Tf 0 1 -1 0 300 400 Tm (Rotated) Tj ET \
+                 BT /F1 11 Tf -1 0 0 1 300 300 Tm (Mirrored) Tj ET \
+                 BT /F1 11 Tf 72 2000 Td (Outside) Tj ET",
+            )],
+            &[],
+            false,
+        );
+        let text = read_in_child(pdf).expect("read in the child");
+        assert_eq!(
+            text.pages[0].text, "left right\nnext line\n\nafter a gap\nabcd",
+            "a gap becomes a space, touching glyphs stay one word, a wide line gap an empty line; \
+             rotated, mirrored and off-page text is left out"
+        );
+    }
+
+    #[test]
+    fn a_page_is_unreadable_above_thirty_percent_of_glyphs_without_text() {
+        let pdf = test_pdf(
+            &[
+                // 7 of 10 glyphs carry text: 30 % without, still readable.
+                TestPage::Content("BT /F1 11 Tf 72 760 Td (abcdefg) Tj /F2 11 Tf (AAA) Tj ET"),
+                // 7 of 11: 36 % without.
+                TestPage::Content("BT /F1 11 Tf 72 760 Td (abcdefg) Tj /F2 11 Tf (AAAA) Tj ET"),
+                // White space only over a picture: a scanned page, not a blank one.
+                TestPage::Content(
+                    "q 595 0 0 842 0 0 cm /Im1 Do Q BT /F1 11 Tf 72 760 Td ( ) Tj ET",
+                ),
+                // White space only: blank.
+                TestPage::Content("BT /F1 11 Tf 72 760 Td ( ) Tj ET"),
+            ],
+            &[],
+            false,
+        );
+        let text = read_in_child(pdf).expect("read in the child");
+        assert_eq!(
+            statuses(&text),
+            [
+                PageStatus::Text,
+                PageStatus::Unreadable,
+                PageStatus::Unreadable,
+                PageStatus::Blank
+            ]
+        );
+        assert!(text.pages[0].text.starts_with("abcdefg"));
+        assert_eq!(text.pages[0].text.matches('\u{FFFD}').count(), 3);
+    }
+
+    #[test]
+    fn the_text_bound_cuts_at_a_line_end_and_adds_no_empty_page() {
+        let text_page = |text: &str| PdfPage {
+            status: PageStatus::Text,
+            text: text.into(),
+        };
+        let mut out = PdfText {
+            pages: Vec::new(),
+            outline: Vec::new(),
+            cut: false,
+        };
+        let mut used = 0;
+        assert!(keep_page(&mut out, &mut used, text_page("aaaa\nbb"), 12));
+        assert!(!keep_page(&mut out, &mut used, text_page("cc\ndddd"), 12));
+        assert!(out.cut);
+        assert_eq!(out.pages.len(), 2);
+        assert_eq!(
+            out.pages[1].text, "cc",
+            "cut at the line end within the bound"
+        );
+        assert_eq!(used, 9);
+
+        let mut out = PdfText {
+            pages: Vec::new(),
+            outline: Vec::new(),
+            cut: false,
+        };
+        let mut used = 0;
+        assert!(keep_page(
+            &mut out,
+            &mut used,
+            text_page("aaaaaaaaaaaa"),
+            12
+        ));
+        assert!(!keep_page(&mut out, &mut used, text_page("more"), 12));
+        assert!(out.cut);
+        assert_eq!(
+            out.pages.len(),
+            1,
+            "a page of which nothing is left is not added"
+        );
+    }
+
+    #[test]
+    fn the_deadline_answers_too_large_and_a_cancellation_kills_the_child_at_once() {
+        let pdf = test_pdf(&[TestPage::Lines(&["x"])], &[], false);
+        let started = std::time::Instant::now();
+        assert_eq!(
+            read_pdf_text_with(
+                &test_helper_spec("hang"),
+                pdf.clone(),
+                Duration::from_millis(300),
+                &CancellationToken::new()
+            ),
+            Err(CoachError::DocumentTooLarge)
+        );
+        assert!(started.elapsed() < Duration::from_secs(20));
+
+        let cancellation = CancellationToken::new();
+        let trigger = cancellation.clone();
+        let canceller = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            trigger.cancel();
+        });
+        let started = std::time::Instant::now();
+        assert_eq!(
+            read_pdf_text_with(
+                &test_helper_spec("hang"),
+                pdf.clone(),
+                PDF_TEXT_DEADLINE,
+                &cancellation
+            ),
+            Err(CoachError::Cancelled)
+        );
+        // Well before the deadline and the hanging child's own 30 s: the child was killed.
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+        canceller.join().unwrap();
+        // Cancelled before the call: no child starts (a spawn of this missing executable would
+        // answer DocumentUnreadable).
+        let missing = HelperCommandSpec {
+            exe: std::env::temp_dir().join("chessriddle-no-such-helper"),
+            args: Vec::new(),
+            extra_env: Vec::new(),
+        };
+        assert_eq!(
+            read_pdf_text_with(&missing, pdf.clone(), PDF_TEXT_DEADLINE, &cancellation),
+            Err(CoachError::Cancelled)
+        );
+        assert_eq!(
+            read_pdf_text_with(&missing, pdf, PDF_TEXT_DEADLINE, &CancellationToken::new()),
+            Err(CoachError::DocumentUnreadable)
+        );
+    }
+
+    #[test]
+    fn the_helper_failures_map_to_the_closed_errors() {
+        assert_eq!(
+            map_helper_failure(HelperFailure::Deadline),
+            CoachError::DocumentTooLarge
+        );
+        assert_eq!(
+            map_helper_failure(HelperFailure::ExitStatus {
+                code: Some(-1_073_741_801),
+                signal: None
+            }),
+            CoachError::DocumentTooLarge,
+            "a memory-cap abort on Windows is an exit code"
+        );
+        assert_eq!(
+            map_helper_failure(HelperFailure::ExitStatus {
+                code: None,
+                signal: Some(6)
+            }),
+            CoachError::DocumentTooLarge
+        );
+        for failure in [
+            HelperFailure::DecodeFailure,
+            HelperFailure::MalformedOutput,
+            HelperFailure::LimitSetupFailed,
+            HelperFailure::SpawnFailed {
+                stage: "spawn",
+                kind: None,
+            },
+        ] {
+            assert_eq!(map_helper_failure(failure), CoachError::DocumentUnreadable);
+        }
+        assert_eq!(
+            map_helper_failure(HelperFailure::Cancelled),
+            CoachError::Cancelled
+        );
+    }
+
+    #[test]
+    fn the_answer_is_checked_against_every_bound() {
+        let text = PdfText {
+            pages: vec![
+                PdfPage {
+                    status: PageStatus::Text,
+                    text: "ä line".into(),
+                },
+                PdfPage {
+                    status: PageStatus::Blank,
+                    text: String::new(),
+                },
+            ],
+            outline: vec![outline_entry(2, 1, "Zwei")],
+            cut: false,
+        };
+        let mut buf = Vec::new();
+        write_text_response(&mut buf, &text).unwrap();
+        assert_eq!(parse_text_response(&buf), Some(text));
+        assert_eq!(parse_text_response(&buf[..buf.len() - 1]), None);
+        let mut longer = buf.clone();
+        longer.push(0);
+        assert_eq!(parse_text_response(&longer), None);
+        let mut bad = PdfText {
+            pages: vec![PdfPage {
+                status: PageStatus::Text,
+                text: "x".into(),
+            }],
+            outline: vec![outline_entry(1, 1, "t")],
+            cut: false,
+        };
+        buf.clear();
+        write_text_response(&mut buf, &bad).unwrap();
+        assert_eq!(
+            parse_text_response(&buf),
+            None,
+            "an entry on a page not read"
+        );
+        bad.outline[0] = outline_entry(4, 0, "t");
+        buf.clear();
+        write_text_response(&mut buf, &bad).unwrap();
+        assert_eq!(
+            parse_text_response(&buf),
+            None,
+            "an entry below the depth bound"
+        );
+    }
+
+    #[test]
+    fn titles_in_utf16_and_pdfdoc_encoding_are_decoded() {
+        assert_eq!(
+            pdf_text_string(b"\xFE\xFF\x00K\x00\xF6\x00n\x00i\x00g"),
+            "König"
+        );
+        assert_eq!(pdf_text_string(b"Caf\xe9"), "Café");
+        assert_eq!(pdf_text_string(b"a\x07b"), "a b");
+    }
+}

@@ -465,7 +465,7 @@ async coachPickDocument(ticket: string | null) : Promise<Result<ImportedDocument
 }
 },
 /**
- * Attaches one file to a training material: a picker for `.docx`, `.txt`, `.md` and `.pgn`, the
+ * Attaches one file to a training material: a picker for `.docx`, `.txt`, `.md`, `.pdf` and `.pgn`, the
  * file read once and kept as text in parts on this computer. Needs the Coach switched on. A
  * dismissed picker is `cancelled`. The answer is the file's summary, never its text.
  */
@@ -2947,16 +2947,17 @@ export type CoachError =
  */
 "positionUnreadable" | 
 /**
- * A notes import was given a file that is not a Word document, a text file or a Markdown
- * file, or a Word document without its main part.
+ * A notes import or a material's file was given a file of a kind it does not read, or a Word
+ * document without its main part.
  */
 "documentUnsupported" | 
 /**
- * A notes import's file, its archive or its unpacked text is beyond the reader's bounds.
+ * A picked document (notes import or material file), its archive or its unpacked text is
+ * beyond the reader's bounds.
  */
 "documentTooLarge" | 
 /**
- * A notes import's file could not be opened or read: not a regular file, a damaged archive
+ * A picked document (notes import or material file) could not be opened or read: not a regular file, a damaged archive
  * or XML, nesting beyond the bound, an entity reference, or text that is not UTF-8.
  */
 "documentUnreadable" | 
@@ -3572,7 +3573,7 @@ unreadablePages: number }
 /**
  * The kind of an attached file, as the player sees it.
  */
-export type MaterialFileKind = "text" | "word" | "pgn"
+export type MaterialFileKind = "text" | "word" | "pdf" | "pgn"
 export type MigrationChoice = "pgn" | "database" | "decline"
 /**
  * One side of one game where the requested player's rating is empty.

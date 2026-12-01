@@ -85,7 +85,6 @@ pub(crate) enum CoachError {
     /// file without a game).
     MaterialEmpty,
     /// A PDF attached to a material has no text layer: only pictures of pages.
-    #[allow(dead_code)] // Answered by the PDF reader (step 6, phase 2).
     MaterialNoText,
     /// The store for attached files would pass its total bound.
     MaterialStoreFull,
