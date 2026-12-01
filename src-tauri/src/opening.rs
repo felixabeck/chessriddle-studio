@@ -122,26 +122,62 @@ pub async fn search_opening_name(query: String) -> Result<Vec<OutOpening>, Error
         .await
 }
 
+/// How a catalogue name matched the query; earlier variants rank first.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+enum NameMatch {
+    /// The whole name equals the query, ignoring case.
+    Exact,
+    /// Every word of the query starts a word of the name (`Najdorf`,
+    /// `gambit`, `English Attack`, `Sicilian Najdorf`). Shorter, more
+    /// general names rank first.
+    WordStart { name_chars: usize },
+    /// A typo-tolerant similarity above the threshold; higher scores first.
+    Fuzzy { inverted_score: f64 },
+}
+
+/// Minimum `sorensen_dice.max(jaro_winkler)` for a fuzzy hit.
+const FUZZY_THRESHOLD: f64 = 0.8;
+
+fn match_opening_name(lower_query: &str, lower_name: &str) -> Option<NameMatch> {
+    if lower_query.is_empty() {
+        return None;
+    }
+    if lower_name == lower_query {
+        return Some(NameMatch::Exact);
+    }
+    let starts_a_word = |word: &str| {
+        lower_name.match_indices(word).any(|(at, _)| {
+            lower_name[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|before| !before.is_alphanumeric())
+        })
+    };
+    if lower_query.split_whitespace().all(starts_a_word) {
+        return Some(NameMatch::WordStart {
+            name_chars: lower_name.chars().count(),
+        });
+    }
+    let score = sorensen_dice(lower_query, lower_name).max(jaro_winkler(lower_query, lower_name));
+    (score > FUZZY_THRESHOLD).then_some(NameMatch::Fuzzy {
+        inverted_score: -score,
+    })
+}
+
 fn search_opening_name_blocking(query: &str) -> Vec<OutOpening> {
-    let lower_query = query.to_lowercase();
+    let lower_query = query.trim().to_lowercase();
     let mut best_matches = OPENINGS
         .iter()
         .filter_map(|opening| {
-            let lower_name = opening.name.to_lowercase();
-            let sorenson_score = sorensen_dice(&lower_query, &lower_name);
-            let jaro_score = jaro_winkler(&lower_query, &lower_name);
-            let score = sorenson_score.max(jaro_score);
-            if score > 0.8 {
-                Some((opening, score))
-            } else {
-                None
-            }
+            match_opening_name(&lower_query, &opening.name.to_lowercase())
+                .map(|rank| (opening, rank))
         })
         .collect::<Vec<_>>();
 
-    best_matches.sort_by(|(left, left_score), (right, right_score)| {
-        right_score
-            .total_cmp(left_score)
+    best_matches.sort_by(|(left, left_rank), (right, right_rank)| {
+        left_rank
+            .partial_cmp(right_rank)
+            .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| left.name.cmp(&right.name))
     });
 
@@ -510,5 +546,56 @@ mod tests {
                 assert!(pair[0].name <= pair[1].name);
             }
         }
+    }
+
+    async fn search_names(query: &str) -> Vec<String> {
+        search_opening_name(query.into())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|opening| opening.name)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_variation_word_finds_the_openings_that_contain_it() {
+        for (query, expected) in [
+            ("Najdorf", "Sicilian Defense: Najdorf Variation"),
+            ("dragon", "Sicilian Defense: Dragon Variation"),
+            ("Marshall", "Ruy Lopez: Marshall Attack"),
+            (
+                "English Attack",
+                "Sicilian Defense: Najdorf Variation, English Attack",
+            ),
+            ("Sicilian Najdorf", "Sicilian Defense: Najdorf Variation"),
+            ("ruy lopez marshall", "Ruy Lopez: Marshall Attack"),
+        ] {
+            let names = search_names(query).await;
+            assert!(names.contains(&expected.to_string()), "{query}: {names:?}");
+        }
+        let gambits = search_names("gambit").await;
+        assert_eq!(gambits.len(), 15, "{gambits:?}");
+        assert!(gambits
+            .iter()
+            .all(|name| name.to_lowercase().contains("gambit")));
+    }
+
+    #[tokio::test]
+    async fn exact_and_word_matches_rank_ahead_of_typo_matches() {
+        let names = search_names("Sicilian Defense").await;
+        assert_eq!(names[0], "Sicilian Defense");
+        assert!(names[1..]
+            .iter()
+            .all(|name| name.contains("Sicilian Defense")));
+        // A word must start at a word boundary: "ragon" is not "Dragon".
+        assert!(!search_names("ragon")
+            .await
+            .iter()
+            .any(|name| name.contains("Dragon")));
+        // Typo tolerance still works where nothing matches literally.
+        assert!(search_names("Sicilain Defense")
+            .await
+            .contains(&"Sicilian Defense".to_string()));
+        assert!(search_names("   ").await.is_empty());
     }
 }
