@@ -11,7 +11,7 @@ import {
   Title,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { useAtom, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   AlertCircle,
   Check,
@@ -23,11 +23,12 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { NotebookError, TrainingArea, TrainingMaterial } from "@/bindings";
+import type { MaterialFileInfo, NotebookError, TrainingArea, TrainingMaterial } from "@/bindings";
 import { ExternalLink } from "@/components/common/ExternalLink";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { personalCoachOnAtom } from "@/state/coachAvailability";
 import { parseExternalMaterialLocation, TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
 import classes from "./CoachPage.module.css";
 import {
@@ -37,6 +38,7 @@ import {
   type NotebookStoreFatalState,
 } from "./coachPageState";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
+import { MaterialFileLine } from "./MaterialFileLine";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { TrainingMaterialDialog } from "./TrainingMaterialDialog";
 
@@ -44,6 +46,8 @@ type LoadedMaterialsPage = {
   queryKey: string;
   materials: TrainingMaterial[];
   total: number;
+  files: MaterialFileInfo[];
+  filesUnavailable: boolean;
 };
 
 export function TrainingMaterialsView({
@@ -92,7 +96,9 @@ export function TrainingMaterialsView({
       if (append) {
         setLoadingMore(true);
       } else {
-        setLoadedPage(null);
+        // A reload of the same list keeps the cards mounted, so a file that is still being read
+        // on another material keeps its read (and its ticket).
+        setLoadedPage((prev) => (prev?.queryKey === queryKey ? prev : null));
         setLoading(true);
       }
 
@@ -110,6 +116,14 @@ export function TrainingMaterialsView({
               ? [...prev.materials, ...result.materials]
               : result.materials,
           total: result.total,
+          files:
+            append && prev && prev.queryKey === queryKey
+              ? [...prev.files, ...result.files]
+              : result.files,
+          filesUnavailable:
+            append && prev && prev.queryKey === queryKey
+              ? prev.filesUnavailable || result.filesUnavailable
+              : result.filesUnavailable,
         }));
         setKinds(result.kinds);
         setAreas(result.areas);
@@ -140,6 +154,19 @@ export function TrainingMaterialsView({
 
   const materials = loadedPage?.queryKey === currentQueryKey ? loadedPage.materials : [];
   const total = loadedPage?.queryKey === currentQueryKey ? loadedPage.total : 0;
+  const filesUnavailable =
+    loadedPage?.queryKey === currentQueryKey ? loadedPage.filesUnavailable : false;
+  const fileByMaterial = useMemo(() => {
+    const map = new Map<string, MaterialFileInfo>();
+    if (loadedPage?.queryKey === currentQueryKey) {
+      for (const file of loadedPage.files) map.set(file.materialId, file);
+    }
+    return map;
+  }, [currentQueryKey, loadedPage]);
+  const personalCoachOn = useAtomValue(personalCoachOnAtom);
+  const showFileHelper =
+    materials.length > 0 && !filesUnavailable && (personalCoachOn || fileByMaterial.size > 0);
+  const reloadList = useCallback(() => setLocalReload((n) => n + 1), []);
 
   const areaNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -203,6 +230,17 @@ export function TrainingMaterialsView({
           {t("Coach.Training.Materials.Add")}
         </Button>
       </div>
+
+      {filesUnavailable && materials.length > 0 && (
+        <Text size="xs" c="dimmed" data-testid="training-materials-files-unavailable">
+          {t("Coach.Training.Materials.File.Unavailable")}
+        </Text>
+      )}
+      {showFileHelper && (
+        <Text size="xs" c="dimmed" data-testid="training-materials-file-helper">
+          {t("Coach.Training.Materials.File.Helper")}
+        </Text>
+      )}
 
       {listErrorMessage && (
         <Alert
@@ -359,6 +397,14 @@ export function TrainingMaterialsView({
                       {material.note}
                     </Text>
                   )}
+
+                  <MaterialFileLine
+                    material={material}
+                    file={fileByMaterial.get(material.id)}
+                    personalCoachOn={personalCoachOn}
+                    filesUnavailable={filesUnavailable}
+                    onChanged={reloadList}
+                  />
                 </Stack>
               </Card>
             );

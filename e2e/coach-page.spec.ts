@@ -1879,6 +1879,8 @@ test("Coach Training Materials view renders links and plain locations across wid
                         },
                     ],
                     total: 2,
+                    files: [],
+                    filesUnavailable: false,
                     kinds: ["Book", "Course"],
                     areas: [
                         {
@@ -1925,6 +1927,145 @@ test("Coach Training Materials view renders links and plain locations across wid
     await assertAccessible();
 
     await expect(page).toHaveScreenshot("coach-training-materials.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});
+
+/** The personal Coach's current notice key (`PERSONAL_COACH_NOTICE_ACCEPTED_KEY`). */
+const PERSONAL_COACH_NOTICE_KEY = "personal-coach-notice-accepted-v7";
+
+const MATERIALS_WITH_FILES = {
+    materials: [
+        {
+            id: "mat-1",
+            title: "Endgame Manual",
+            kind: "Book",
+            areaId: "area-4",
+            location: "Shelf 2",
+            note: "Rook endings first.",
+            finished: false,
+            createdAt: 1700000001000,
+            updatedAt: 1700000002000,
+        },
+        {
+            id: "mat-2",
+            title: "Italian Game Course",
+            kind: "Course",
+            areaId: null,
+            location: null,
+            note: "",
+            finished: false,
+            createdAt: 1700000001000,
+            updatedAt: 1700000001500,
+        },
+    ],
+    total: 2,
+    kinds: ["Book", "Course"],
+    areas: [{ id: "area-4", name: "Endgames and strategy", weeklyTargetMinutes: 60, sortOrder: 0 }],
+    files: [
+        {
+            materialId: "mat-1",
+            name: "Endgame Manual – complete edition with all exercises.pdf",
+            kind: "text",
+            parts: 148,
+            textBytes: 1_200_000,
+            cut: true,
+            unreadablePages: 12,
+        },
+    ],
+    filesUnavailable: false,
+};
+
+test("Coach Training Materials view shows attached files, the attach action, reading and an unreadable store (step 6)", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+    await page.addInitScript((key) => {
+        localStorage.setItem(key, JSON.stringify(["conn-1"]));
+    }, PERSONAL_COACH_NOTICE_KEY);
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+            notebook_list_materials: { result: MATERIALS_WITH_FILES },
+            coach_attach_material_file: { hold: true, error: "cancelled" },
+        },
+    });
+
+    await page.goto("/coach?section=training&view=materials");
+    if (testInfo.project.name === "coach-page-dim") {
+        await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
+    }
+    await expect(page.getByTestId("training-materials-file-helper")).toHaveText(
+        "The Coach reads an attached file only when a question needs it. The parts it reads are sent to your AI provider.",
+    );
+    await expect(page.getByTestId("training-material-file-summary")).toHaveText(
+        "Endgame Manual – complete edition with all exercises.pdf · 148 parts",
+    );
+    await expect(page.getByTestId("training-material-file-cut")).toHaveText(
+        "The file was too long; only its beginning was kept.",
+    );
+    await expect(page.getByTestId("training-material-file-unreadable")).toHaveText(
+        "12 pages had no readable text.",
+    );
+    await expect(page.getByTestId("training-material-file-attach")).toHaveText("Attach file…");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-training-materials-files.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    if (testInfo.project.name !== "coach-page") return;
+
+    // While reading: the line names no file and offers Cancel.
+    await page.getByTestId("training-material-file-attach").click();
+    await expect(page.getByTestId("training-material-file-reading")).toContainText(
+        "Reading the file…",
+    );
+    await expect(page.getByTestId("training-material-file-cancel")).toBeEnabled();
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("coach-training-materials-reading.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    await page.evaluate(() =>
+        (
+            window as unknown as { __E2E_TAURI__: { release: (command: string) => void } }
+        ).__E2E_TAURI__.release("coach_attach_material_file"),
+    );
+    await expect(page.getByTestId("training-material-file-attach")).toBeVisible();
+
+    // A store that cannot be read: one line, no file lines, no attach action.
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+            notebook_list_materials: {
+                result: { ...MATERIALS_WITH_FILES, files: [], filesUnavailable: true },
+            },
+        },
+    });
+    await page.reload();
+    await expect(page.getByTestId("training-materials-files-unavailable")).toHaveText(
+        "Attached files cannot be read right now.",
+    );
+    await expect(page.getByTestId("training-material-file-summary")).toHaveCount(0);
+    await expect(page.getByTestId("training-material-file-attach")).toHaveCount(0);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("coach-training-materials-unavailable.png", {
         stylePath: scrollbarFreeScreenshot,
     });
 });
@@ -2041,6 +2182,8 @@ test("Coach Training This week view renders neutral marks, logged sessions, empt
                         },
                     ],
                     total: 1,
+                    files: [],
+                    filesUnavailable: false,
                     kinds: ["Book"],
                     areas: plan.areas,
                 },

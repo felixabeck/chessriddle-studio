@@ -15,6 +15,7 @@
 //! `Damaged` and a newer `user_version` puts it in `TooNew`, leaving the file byte-identical.
 
 use std::{
+    collections::HashMap,
     ffi::{OsStr, OsString},
     fmt,
     sync::Arc,
@@ -29,6 +30,10 @@ use uuid::Uuid;
 
 use crate::{
     coach::{
+        material_file::{
+            remove_after_material_delete, summaries_or_unavailable, MaterialFileInfo,
+            MaterialFileStore,
+        },
         review_cache::{is_valid_date_key, is_valid_sha256_hex},
         sqlite_store::{
             create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
@@ -772,6 +777,10 @@ pub(crate) struct TrainingMaterialListResult {
     pub(crate) total: u32,
     pub(crate) kinds: Vec<String>,
     pub(crate) areas: Vec<TrainingArea>,
+    /// The attached files of the returned materials (Coach step 6), filled by the command.
+    pub(crate) files: Vec<MaterialFileInfo>,
+    /// Whether the store for attached files could not be read; `files` is then empty.
+    pub(crate) files_unavailable: bool,
 }
 
 /// Time logged with one material over all time (step 3c): only native code reads it.
@@ -1794,7 +1803,18 @@ impl NotebookStore {
     }
 
     /// Reads every entry and game note from the notebook and builds the Markdown export document (N5, G5).
+    #[cfg(test)]
     pub(crate) async fn export_markdown(self: &Arc<Self>) -> Result<String, NotebookError> {
+        self.export_markdown_with_files(None).await
+    }
+
+    /// The export with one "File:" line per material that has an attached file (Coach step 6, F7):
+    /// `files` holds the file summaries, `None` when the file store could not be read (the line is
+    /// then left out). The file's text is never part of the export (D9).
+    pub(crate) async fn export_markdown_with_files(
+        self: &Arc<Self>,
+        files: Option<HashMap<String, MaterialFileInfo>>,
+    ) -> Result<String, NotebookError> {
         self.run_db("export_markdown", move |open, _max_entries, cancel| {
             let mut entries = Vec::new();
             {
@@ -1899,6 +1919,7 @@ impl NotebookStore {
                 &categories,
                 training_plan.as_ref(),
                 &materials,
+                files.as_ref(),
                 &session_notes,
                 &reviews,
             ))
@@ -3122,6 +3143,8 @@ impl NotebookStore {
                 total,
                 kinds,
                 areas,
+                files: Vec::new(),
+                files_unavailable: false,
             })
         })
         .await
@@ -3304,6 +3327,26 @@ impl NotebookStore {
                 Ok(material)
             },
         )
+        .await
+    }
+
+    /// Every material's identifier (at most `MAX_TRAINING_MATERIALS`), for the sweep of the
+    /// attached files (Coach step 6).
+    pub(crate) async fn material_ids(self: &Arc<Self>) -> Result<Vec<String>, NotebookError> {
+        self.run_db("material_ids", move |open, _max_entries, cancel| {
+            let mut stmt = open
+                .connection
+                .prepare("SELECT Id FROM TrainingMaterials")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            let mut ids = Vec::new();
+            for row in rows {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                ids.push(row?);
+            }
+            Ok(ids)
+        })
         .await
     }
 
@@ -6296,6 +6339,7 @@ fn append_markdown_training_plan(out: &mut String, plan: &TrainingPlan) {
 fn append_markdown_training_materials(
     out: &mut String,
     materials: &[TrainingMaterial],
+    files: Option<&HashMap<String, MaterialFileInfo>>,
     area_names: &std::collections::HashMap<&str, &str>,
 ) {
     out.push_str("## Training materials\n\n");
@@ -6325,6 +6369,13 @@ fn append_markdown_training_materials(
         if !material.note.trim().is_empty() {
             out.push_str(material.note.trim());
             out.push_str("\n\n");
+        }
+        if let Some(file) = files.and_then(|files| files.get(&material.id)) {
+            out.push_str(&format!(
+                "File: {} ({} parts)\n\n",
+                escape_markdown_inline(&file.name),
+                file.parts
+            ));
         }
     }
 }
@@ -6520,12 +6571,14 @@ fn append_markdown_training_review(out: &mut String, review: &ExportTrainingRevi
 /// Builds a single Markdown document containing all active entries grouped by kind and group,
 /// followed by an appendix for archived entries (N5), all game notes (G5), and the Training
 /// plan, materials, session notes by month, and written reviews (T7).
+#[allow(clippy::too_many_arguments)]
 fn build_notebook_markdown(
     entries: &[NotebookEntry],
     game_notes: &[GameNote],
     categories: &[MistakeCategory],
     training_plan: Option<&TrainingPlan>,
     materials: &[TrainingMaterial],
+    files: Option<&HashMap<String, MaterialFileInfo>>,
     session_notes: &[TrainingSessionNote],
     reviews: &[ExportTrainingReview],
 ) -> String {
@@ -6642,7 +6695,7 @@ fn build_notebook_markdown(
                     .collect()
             })
             .unwrap_or_default();
-        append_markdown_training_materials(&mut out, materials, &area_names);
+        append_markdown_training_materials(&mut out, materials, files, &area_names);
     }
 
     if !session_notes.is_empty() {
@@ -7644,7 +7697,8 @@ pub(crate) async fn notebook_export_markdown(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
-    let markdown = state.notebook.export_markdown().await?;
+    let files = summaries_or_unavailable(&state.material_files, &state.notebook, None).await?;
+    let markdown = state.notebook.export_markdown_with_files(files).await?;
     workspace_commands::save_native_export(
         &app,
         &state.operations,
@@ -8195,7 +8249,33 @@ pub(crate) async fn notebook_list_materials(
     query: TrainingMaterialListQuery,
     state: tauri::State<'_, AppState>,
 ) -> Result<TrainingMaterialListResult, NotebookError> {
-    state.notebook.list_materials(query).await
+    list_materials_with_files(&state.notebook, &state.material_files, query).await
+}
+
+/// The list of materials with the summaries of their attached files (Coach step 6, F7). A file
+/// store that cannot be read sets `files_unavailable`; a cancelled read cancels the list.
+pub(crate) async fn list_materials_with_files(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    query: TrainingMaterialListQuery,
+) -> Result<TrainingMaterialListResult, NotebookError> {
+    let mut result = notebook.list_materials(query).await?;
+    let ids = result
+        .materials
+        .iter()
+        .map(|material| material.id.clone())
+        .collect();
+    match summaries_or_unavailable(files, notebook, Some(ids)).await? {
+        Some(mut summaries) => {
+            result.files = result
+                .materials
+                .iter()
+                .filter_map(|material| summaries.remove(&material.id))
+                .collect();
+        }
+        None => result.files_unavailable = true,
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -8232,7 +8312,19 @@ pub(crate) async fn notebook_delete_material(
     id: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
-    state.notebook.delete_material(id).await
+    delete_material_with_file(&state.notebook, &state.material_files, id).await
+}
+
+/// Deletes a material and then its attached file (Coach step 6, F6). A failed or cancelled second
+/// step is logged and left to the sweep; the delete still answers success.
+pub(crate) async fn delete_material_with_file(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    id: String,
+) -> Result<(), NotebookError> {
+    notebook.delete_material(id.clone()).await?;
+    remove_after_material_delete(files, id).await;
+    Ok(())
 }
 
 #[tauri::command]

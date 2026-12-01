@@ -1,12 +1,14 @@
-//! Shared descriptor-bound SQLite store owner for Coach storage (`reviews.db3`, `notebook.db3`).
+//! Shared descriptor-bound SQLite store owner for Coach storage (`reviews.db3`, `notebook.db3`,
+//! `material-files.db3`).
 //!
-//! Both stores live inside the private app-owned `coach` root (`0o700` on Unix), open lazily on
+//! Every store lives inside the private app-owned `coach` root (`0o700` on Unix), open lazily on
 //! first use via [`AuthorizedDir::database_target`] and [`BoundDatabase`], require the
 //! application-data instance lock, run every statement as cancellable work on [`BLOCKING_GATEWAY`],
 //! track consecutive runtime storage failures, and cancel + drop their connection on shutdown.
 //!
-//! The two stores differ only in their open policy (recreate on an unusable file vs. keep untouched
-//! in `Damaged` / `TooNew` states), which is supplied as a closure to [`CoachSqliteStore::run`].
+//! The stores differ only in their open policy (recreate on an unusable file vs. keep untouched in
+//! `Damaged` / `TooNew` states; the material file store keeps a newer file and recreates a damaged
+//! or older one), which is supplied as a closure to [`CoachSqliteStore::run`].
 
 use std::{
     ffi::OsStr,
@@ -351,6 +353,33 @@ pub(crate) fn entry_exists(dir: &AuthorizedDir, file_name: &str) -> Result<bool,
         Err(error) if error.is_missing_entry() => Ok(false),
         Err(error) => Err(format!("existing leaf check failed: {error}")),
     }
+}
+
+/// Removes a database file and its side files (`leaves`: the file and its `-wal`, `-shm` and
+/// `-journal` names) from `dir` by identity, then syncs the directory. Every handle on the file must
+/// be dropped first. A missing leaf is not an error. Used by the stores that create their file again
+/// empty when it cannot be used (the review cache, the material file store).
+pub(crate) fn remove_database_files(dir: &AuthorizedDir, leaves: &[&str]) -> Result<(), String> {
+    for leaf in leaves {
+        let leaf_os = OsStr::new(leaf);
+        match entry_identity_at(dir.descriptor(), leaf_os, false) {
+            Ok(identity) => match dir.remove_leaf_identified_pair(leaf_os, identity) {
+                Ok(()) => {}
+                Err(error) if error.is_missing_entry() => {}
+                Err(error) => {
+                    return Err(format!("could not remove {leaf}: {error}"));
+                }
+            },
+            Err(error) if error.is_missing_entry() => {}
+            Err(error) => {
+                return Err(format!("could not inspect {leaf} for removal: {error}"));
+            }
+        }
+    }
+    dir.descriptor()
+        .sync_all()
+        .map_err(|error| format!("directory sync after removal failed: {error}"))?;
+    Ok(())
 }
 
 /// Opens a descriptor-bound SQLite connection to `file_name` inside `dir` in `mode`.

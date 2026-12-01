@@ -78,6 +78,9 @@ const coachErrors: Record<CoachError, true> = {
     documentTooLarge: true,
     documentUnreadable: true,
     proposalsUnreadable: true,
+    materialEmpty: true,
+    materialNoText: true,
+    materialStoreFull: true,
 };
 
 const coachBoundary = createClosedCommandError("CoachCommandError", coachErrors, "providerFailure");

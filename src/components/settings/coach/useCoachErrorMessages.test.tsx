@@ -9,6 +9,7 @@ import {
   useCoachErrorMessages,
   useGameImportErrorMessages,
   useImportErrorMessages,
+  useMaterialFileErrorMessages,
   useImportPictureErrorMessages,
   usePictureErrorMessages,
   useScoresheetErrorMessages,
@@ -235,5 +236,59 @@ test.each(catalogues.map(({ locale }) => locale))(
     expect(review.limitExceeded).toBe(translation["Picture.Error.LimitExceeded"]);
     expect(review.busy).toBe(translation["Picture.Error.Busy"]);
     expect(review.imagesUnsupported).toBe(translation["Picture.Error.ImagesUnsupported"]);
+  },
+);
+
+// A material file's own codes and their keys (Coach step 6), as lookup data.
+const MATERIAL_FILE_KEYS = {
+  unavailable: "Coach.Training.Materials.File.Error.Unavailable",
+  invalidInput: "Coach.Training.Materials.File.Error.Failed",
+  providerFailure: "Coach.Training.Materials.File.Error.Failed",
+  notFound: "Coach.Training.Materials.File.Error.NotFound",
+  busy: "Coach.Training.Materials.File.Error.Busy",
+  storage: "Coach.Training.Materials.File.Error.Storage",
+  documentUnsupported: "Coach.Training.Materials.File.Error.Unsupported",
+  documentTooLarge: "Coach.Training.Materials.File.Error.TooLarge",
+} as const;
+const MATERIAL_CODE_KEYS = {
+  materialEmpty: "Coach.Error.MaterialEmpty",
+  materialNoText: "Coach.Error.MaterialNoText",
+  materialStoreFull: "Coach.Error.MaterialStoreFull",
+} as const;
+
+test.each(catalogues.map(({ locale }) => locale))(
+  "a material file's failure shows its own text from the shipped catalogue in %s",
+  async (locale) => {
+    const translation = catalogues.find((entry) => entry.locale === locale)!.translation;
+    const i18n = await catalogueI18n(locale as SupportedLocale);
+    let files: Record<string, string> = {};
+    let coach: Record<string, string> = {};
+    function Probe() {
+      files = useMaterialFileErrorMessages();
+      coach = useCoachErrorMessages();
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <Probe />
+        </I18nextProvider>,
+      );
+    });
+    act(() => root.unmount());
+
+    for (const [code, key] of Object.entries(MATERIAL_FILE_KEYS)) {
+      expect(translation[key]?.trim()).toBeTruthy();
+      expect(files[code]).toBe(translation[key]);
+      expect(files[code]).not.toBe(coach[code]);
+    }
+    for (const [code, key] of Object.entries(MATERIAL_CODE_KEYS)) {
+      expect(translation[key]?.trim()).toBeTruthy();
+      expect(coach[code]).toBe(translation[key]);
+      expect(files[code]).toBe(translation[key]);
+    }
+    // A file that cannot be read keeps the shared document text.
+    expect(files.documentUnreadable).toBe(coach.documentUnreadable);
   },
 );

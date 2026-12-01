@@ -770,6 +770,34 @@ fn snapshot_key(snapshot: &crate::infra::path_authority::PgnSnapshot) -> CacheKe
     }
 }
 
+/// The tag pairs of one header line as `(name, value)`, values unescaped (`\"` and `\\`), or
+/// `None` when the line is not a header line by [`tag_value_spans`]. Used by the label of a game in
+/// a PGN file attached to a Coach material (step 6).
+pub(crate) fn tag_pairs(line: &str) -> Option<Vec<(String, String)>> {
+    let bytes = line.as_bytes();
+    let spans = tag_value_spans(bytes)?;
+    Some(
+        spans
+            .into_iter()
+            .map(|span| {
+                let name = line[span.name].to_owned();
+                let mut value = String::new();
+                let mut chars = line[span.value].chars();
+                while let Some(ch) = chars.next() {
+                    if ch == '\\' {
+                        if let Some(next) = chars.next() {
+                            value.push(next);
+                        }
+                    } else {
+                        value.push(ch);
+                    }
+                }
+                (name, value)
+            })
+            .collect(),
+    )
+}
+
 fn is_tag_header(line: &str, in_brace_comment: bool) -> bool {
     !in_brace_comment && tag_value_spans(line.as_bytes()).is_some()
 }
@@ -1230,6 +1258,73 @@ impl StreamingPgnGameCounter {
         self.line.clear();
         self.line.shrink_to_fit();
     }
+}
+
+/// The games of a PGN file read leniently (Coach step 6, a PGN file attached to a material): each
+/// game's text as it stands in the file with `\n` line ends, and whether games past `max_games`, or
+/// text past the decoded-byte bound, were left out.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct LenientPgnGames {
+    pub(crate) games: Vec<String>,
+    pub(crate) cut: bool,
+}
+
+/// Splits `bytes` into games with the same boundary state as [`scan_game_ranges`], but never
+/// refuses a line: a leading UTF-8 byte-order mark is stripped from the raw bytes first, then each
+/// line is decoded on its own by [`crate::db::decode_pgn_text`] (a valid UTF-8 line stays as it is,
+/// any other is read as Windows-1252), so the UTF-8 lines of a file mixing encodings stay intact.
+/// An unclosed brace comment at the end is kept as text. A line keeps its end as `\n` (a `\r\n`
+/// becomes `\n`). Splitting stops once the kept games hold more than `max_bytes` of decoded text,
+/// so a large file is never decoded whole. Only cancellation fails, as `Error::Cancellation`.
+pub(crate) fn split_games_lenient(
+    bytes: &[u8],
+    max_games: usize,
+    max_bytes: usize,
+    cancellation: &CancellationToken,
+) -> Result<LenientPgnGames, Error> {
+    let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let mut boundary = PgnGameBoundaryState::default();
+    let mut out = LenientPgnGames::default();
+    let mut current: Option<String> = None;
+    let mut kept = 0usize;
+    for (index, raw) in body.split_inclusive(|byte| *byte == b'\n').enumerate() {
+        if index % 1024 == 0 && cancellation.is_cancelled() {
+            return Err(Error::Cancellation);
+        }
+        let line = crate::db::decode_pgn_text(raw);
+        match boundary.feed_line(&line) {
+            LineBoundary::FirstGameStart | LineBoundary::NextGameStart => {
+                if let Some(game) = current.take() {
+                    out.games.push(game);
+                }
+                if out.games.len() >= max_games {
+                    out.cut = true;
+                    return Ok(out);
+                }
+                current = Some(String::new());
+            }
+            LineBoundary::Continue => {}
+        }
+        if let Some(game) = current.as_mut() {
+            let before = game.len();
+            match line.strip_suffix("\r\n") {
+                Some(text) => {
+                    game.push_str(text);
+                    game.push('\n');
+                }
+                None => game.push_str(&line),
+            }
+            kept += game.len() - before;
+            if kept > max_bytes {
+                out.cut = true;
+                break;
+            }
+        }
+    }
+    if let Some(game) = current {
+        out.games.push(game);
+    }
+    Ok(out)
 }
 
 fn scan_games_cancelled<R: Read + Seek>(

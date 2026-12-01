@@ -45,6 +45,8 @@ const mocks = vi.hoisted(() => ({
     coachImportPart: vi.fn(),
     coachImportCompare: vi.fn(),
     coachReadGameNote: vi.fn(),
+    coachAttachMaterialFile: vi.fn(),
+    coachRemoveMaterialFile: vi.fn(),
     reviewCacheReconcileSource: vi.fn(),
     reviewCachePruneSources: vi.fn(),
     reviewCacheGetAnalysis: vi.fn(),
@@ -304,6 +306,8 @@ test.each([
     "coachImportPart",
     "coachImportCompare",
     "coachReadGameNote",
+    "coachAttachMaterialFile",
+    "coachRemoveMaterialFile",
 ] as const)("%s uses the closed Coach boundary", async (command) => {
     const { tauri } = await import("./tauri");
     const invoke = async () => {
@@ -365,6 +369,10 @@ test.each([
                 return tauri.coachImportCompare({} as never);
             case "coachReadGameNote":
                 return tauri.coachReadGameNote({} as never);
+            case "coachAttachMaterialFile":
+                return tauri.coachAttachMaterialFile("material-1");
+            case "coachRemoveMaterialFile":
+                return tauri.coachRemoveMaterialFile("material-1");
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -388,6 +396,9 @@ test.each([
         "documentTooLarge",
         "documentUnreadable",
         "proposalsUnreadable",
+        "materialEmpty",
+        "materialNoText",
+        "materialStoreFull",
         "cancelled",
         "notFound",
     ]) {
@@ -924,6 +935,8 @@ vi.mock("@/bindings/generated", () => ({
         coachPickDocument: mocks.coachPickDocument,
         coachImportPart: mocks.coachImportPart,
         coachReadGameNote: mocks.coachReadGameNote,
+        coachAttachMaterialFile: mocks.coachAttachMaterialFile,
+        coachRemoveMaterialFile: mocks.coachRemoveMaterialFile,
         coachImportCompare: mocks.coachImportCompare,
         reviewCacheReconcileSource: mocks.reviewCacheReconcileSource,
         reviewCachePruneSources: mocks.reviewCachePruneSources,
@@ -1357,6 +1370,14 @@ describe("tauri command facade", () => {
                 },
             );
         });
+    });
+
+    test("attaching a material file passes the material, then the read ticket", async () => {
+        mocks.prepareNativeRead.mockResolvedValue({ status: "ok", data: "ticket-file" });
+        mocks.coachAttachMaterialFile.mockResolvedValue({ status: "ok", data: { parts: 1 } });
+        const signal = new AbortController().signal;
+        await tauri.coachAttachMaterialFile("material-1", { signal });
+        expect(mocks.coachAttachMaterialFile).toHaveBeenCalledWith("material-1", "ticket-file");
     });
 
     test("a signal reserves a ticket and passes it outside positional arguments", async () => {

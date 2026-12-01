@@ -70,14 +70,23 @@ pub(crate) enum CoachError {
     ScoresheetUnreadable,
     /// The model's reading of a board picture was refused in every round.
     PositionUnreadable,
-    /// A notes import was given a file that is not a Word document, a text file or a Markdown
-    /// file, or a Word document without its main part.
+    /// A notes import or a material's file was given a file of a kind it does not read, or a Word
+    /// document without its main part.
     DocumentUnsupported,
-    /// A notes import's file, its archive or its unpacked text is beyond the reader's bounds.
+    /// A picked document (notes import or material file), its archive or its unpacked text is
+    /// beyond the reader's bounds.
     DocumentTooLarge,
-    /// A notes import's file could not be opened or read: not a regular file, a damaged archive
+    /// A picked document (notes import or material file) could not be opened or read: not a regular file, a damaged archive
     /// or XML, nesting beyond the bound, an entity reference, or text that is not UTF-8.
     DocumentUnreadable,
     /// The model's proposals for a part of a notes import were refused in every round.
     ProposalsUnreadable,
+    /// A file attached to a material yields no part with text (an empty text or Word file, a PGN
+    /// file without a game).
+    MaterialEmpty,
+    /// A PDF attached to a material has no text layer: only pictures of pages.
+    #[allow(dead_code)] // Answered by the PDF reader (step 6, phase 2).
+    MaterialNoText,
+    /// The store for attached files would pass its total bound.
+    MaterialStoreFull,
 }

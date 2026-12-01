@@ -151,8 +151,18 @@ function makeMaterialsResult(
     total: 0,
     kinds: [],
     areas: [],
+    files: [],
+    filesUnavailable: false,
     ...overrides,
   };
+}
+
+function deferredList() {
+  let resolve!: (value: TrainingMaterialListResult) => void;
+  const promise = new Promise<TrainingMaterialListResult>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
 }
 
 function makeSessionNote(overrides: Partial<TrainingSessionNote> = {}): TrainingSessionNote {
@@ -677,6 +687,124 @@ describe("TrainingSection", () => {
       confirmDelete.click();
     });
     expect(mocks.notebookDeleteMaterial).toHaveBeenCalledWith("m-link");
+  });
+
+  test("a material's attached file shows with the helper line, and an unreadable store says so", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookListMaterials.mockResolvedValue(
+      makeMaterialsResult({
+        materials: [makeMaterial({ id: "with" }), makeMaterial({ id: "without" })],
+        total: 2,
+        files: [
+          {
+            materialId: "with",
+            name: "book.txt",
+            kind: "text",
+            parts: 3,
+            textBytes: 10,
+            cut: false,
+            unreadablePages: 0,
+          },
+        ],
+      }),
+    );
+    await renderTraining("materials");
+    const summaries = document.querySelectorAll('[data-testid="training-material-file-summary"]');
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]?.textContent).toContain('"name":"book.txt"');
+    // The personal Coach is off in this store: no attach action, but the file and Remove stay.
+    expect(document.querySelector('[data-testid="training-material-file-attach"]')).toBeNull();
+    expect(document.querySelector('[data-testid="training-material-file-remove"]')).not.toBeNull();
+    expect(
+      document.querySelector('[data-testid="training-materials-file-helper"]')?.textContent,
+    ).toBe("Coach.Training.Materials.File.Helper");
+    expect(
+      document.querySelector('[data-testid="training-materials-files-unavailable"]'),
+    ).toBeNull();
+
+    mocks.notebookListMaterials.mockResolvedValue(
+      makeMaterialsResult({
+        materials: [makeMaterial({ id: "with" })],
+        total: 1,
+        filesUnavailable: true,
+      }),
+    );
+    act(() => root.unmount());
+    root = createRoot(container);
+    await renderTraining("materials");
+    expect(
+      document.querySelector('[data-testid="training-materials-files-unavailable"]')?.textContent,
+    ).toBe("Coach.Training.Materials.File.Unavailable");
+    expect(document.querySelector('[data-testid="training-material-file-summary"]')).toBeNull();
+    expect(document.querySelector('[data-testid="training-materials-file-helper"]')).toBeNull();
+  });
+
+  test("Load more keeps the unavailable line when an earlier page could not read the files", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookListMaterials.mockResolvedValueOnce(
+      makeMaterialsResult({
+        materials: [makeMaterial({ id: "a" })],
+        total: 2,
+        filesUnavailable: true,
+      }),
+    );
+    await renderTraining("materials");
+    expect(
+      container.querySelector('[data-testid="training-materials-files-unavailable"]'),
+    ).not.toBeNull();
+    mocks.notebookListMaterials.mockResolvedValueOnce(
+      makeMaterialsResult({ materials: [makeMaterial({ id: "b" })], total: 2 }),
+    );
+    const more = container.querySelector<HTMLButtonElement>(
+      '[data-testid="training-materials-load-more"]',
+    );
+    expect(more).toBeTruthy();
+    await act(async () => {
+      more?.click();
+    });
+    expect(container.querySelectorAll('[data-testid="training-material-card"]')).toHaveLength(2);
+    expect(
+      container.querySelector('[data-testid="training-materials-files-unavailable"]'),
+    ).not.toBeNull();
+  });
+
+  test("a reload after an action on one material keeps every card mounted, so a running read survives", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.notebookListMaterials.mockResolvedValue(
+      makeMaterialsResult({
+        materials: [makeMaterial({ id: "a", title: "A" }), makeMaterial({ id: "b", title: "B" })],
+        total: 2,
+      }),
+    );
+    await renderTraining("materials");
+    const cardsBefore = Array.from(
+      container.querySelectorAll('[data-testid="training-material-card"]'),
+    );
+    expect(cardsBefore).toHaveLength(2);
+    const reload = deferredList();
+    mocks.notebookListMaterials.mockReturnValueOnce(reload.promise);
+    const toggle = cardsBefore[1]?.querySelector<HTMLButtonElement>(
+      '[data-testid="training-material-toggle-finished"]',
+    );
+    expect(toggle).toBeTruthy();
+    await act(async () => {
+      toggle?.click();
+    });
+    // While the reload is pending the cards stay, and afterwards they are the same nodes.
+    expect(container.querySelectorAll('[data-testid="training-material-card"]')).toHaveLength(2);
+    await act(async () => {
+      reload.resolve(
+        makeMaterialsResult({
+          materials: [makeMaterial({ id: "a", title: "A" }), makeMaterial({ id: "b", title: "B" })],
+          total: 2,
+        }),
+      );
+      await reload.promise;
+    });
+    const cardsAfter = Array.from(
+      container.querySelectorAll('[data-testid="training-material-card"]'),
+    );
+    expect(cardsAfter[0]).toBe(cardsBefore[0]);
   });
 
   test("material dialog shows native invalidInput, full (500 limit), and notFound at top keeping text", async () => {

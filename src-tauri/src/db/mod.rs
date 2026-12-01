@@ -681,7 +681,9 @@ const WINDOWS_1252_C1: [char; 32] = [
     '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
 ];
 
-fn decode_pgn_text(bytes: &[u8]) -> Cow<'_, str> {
+/// A valid UTF-8 value stays as it is; any other is read as Windows-1252 (a superset of Latin-1).
+/// Also used per line by the lenient game splitter of `pgn.rs` (Coach step 6).
+pub(crate) fn decode_pgn_text(bytes: &[u8]) -> Cow<'_, str> {
     if let Ok(text) = std::str::from_utf8(bytes) {
         return Cow::Borrowed(text);
     }

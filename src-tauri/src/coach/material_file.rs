@@ -1,0 +1,2146 @@
+//! A file attached to a training material (Coach step 6).
+//!
+//! The player attaches one file to a material. Studio reads it once (the shared pick flow and
+//! conversion of [`super::document_text`]), splits its text into parts with a table of contents
+//! (F5) and keeps them in a store of its own, `coach/material-files.db3` (F6), never in the
+//! notebook's file, so the notebook's daily and migration backups stay small. Nothing of a file
+//! reaches the renderer: the commands answer only [`MaterialFileInfo`], a summary with the file's
+//! display name. No path is stored. Nothing is sent anywhere when a file is attached, replaced or
+//! removed; the personal Coach reads parts on demand through its own tools.
+//!
+//! Open policy (D10): a file of a newer schema is left untouched and answered unavailable; a
+//! damaged file or one of an older version is removed with its side files and created again empty.
+//!
+//! Rows of a material that no longer exists (a crash between the notebook's delete and this
+//! store's, a failed second step of a delete, a restored notebook backup) are removed by a sweep
+//! that runs before every attach and once per session on the first read of the summaries. The sweep
+//! reads the notebook's material identifiers and then deletes the other rows: two operations
+//! acquired one after the other from async code, never one inside the other.
+
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    document_text::{
+        docx_content, pick_and_run, pick_one_file, read_picked_file, text_from_plain, DocumentKind,
+        PickedFile,
+    },
+    error::CoachError,
+    notebook::{NotebookError, NotebookStore, MAX_ID_CHARS, MAX_TRAINING_MATERIALS},
+    plain,
+    sqlite_store::{
+        create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
+        remove_database_files, CoachSqliteStore, OpenExistingError, OpenOutcome, StoreOpError,
+        StoreRunError,
+    },
+    TurnSlot, TurnSlots,
+};
+use crate::{
+    db::bound_sqlite::BoundConnection,
+    error::Error,
+    infra::{blocking::BLOCKING_GATEWAY, path_authority::AppDataDir},
+};
+
+/// The text of one material, in UTF-8 bytes (a 500-page book is about 1 to 1.5 MiB); a longer text
+/// is cut at a line end and the file is marked cut.
+pub(crate) const MAX_MATERIAL_TEXT_BYTES: usize = 8 * 1024 * 1024;
+/// The text of one part, so a part with its frame fits the 24 KiB bound of a tool result.
+pub(crate) const MAX_MATERIAL_PART_BYTES: usize = 16 * 1024;
+/// Parts of one material; when the heading rule gives more, the level bound drops.
+pub(crate) const MAX_MATERIAL_PARTS: usize = 2_000;
+/// Games of one PGN file; the rest is cut.
+pub(crate) const MAX_MATERIAL_GAMES: usize = 2_000;
+/// The text of all attached files together, over `TextBytes`.
+pub(crate) const MAX_MATERIAL_STORE_TEXT_BYTES: u64 = 512 * 1024 * 1024;
+/// Characters of a part's label.
+pub(crate) const MAX_PART_LABEL_CHARS: usize = 120;
+/// The deepest heading level that starts a part.
+const MAX_PART_HEADING_LEVEL: u8 = 3;
+
+/// The reservation label of the attach command.
+const ATTACH_COMMAND: &str = "coach_attach_material_file";
+/// GTK file filters are case-sensitive, so every ending is listed in lower and upper case.
+const MATERIAL_PICKER_EXTENSIONS: [&str; 8] =
+    ["docx", "DOCX", "txt", "TXT", "md", "MD", "pgn", "PGN"];
+/// The kinds a material accepts.
+const MATERIAL_KINDS: [DocumentKind; 3] =
+    [DocumentKind::Text, DocumentKind::Docx, DocumentKind::Pgn];
+
+const STORE_FILE_NAME: &str = "material-files.db3";
+const STORE_SIDE_FILES: &[&str] = &[
+    "material-files.db3",
+    "material-files.db3-wal",
+    "material-files.db3-shm",
+    "material-files.db3-journal",
+];
+const SCHEMA_VERSION: i32 = 1;
+const REQUIRED_TABLES: &[&str] = &["MaterialFiles", "MaterialParts"];
+
+/// The kind of an attached file, as the player sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum MaterialFileKind {
+    Text,
+    Word,
+    Pgn,
+}
+
+impl MaterialFileKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Word => "word",
+            Self::Pgn => "pgn",
+        }
+    }
+
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "text" => Some(Self::Text),
+            "word" => Some(Self::Word),
+            "pgn" => Some(Self::Pgn),
+            _ => None,
+        }
+    }
+}
+
+/// The summary of a material's attached file: everything the renderer learns of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MaterialFileInfo {
+    pub(crate) material_id: String,
+    /// The file's display name (its last path component), never a path.
+    pub(crate) name: String,
+    pub(crate) kind: MaterialFileKind,
+    pub(crate) parts: u32,
+    pub(crate) text_bytes: u32,
+    /// Whether the text was cut by one of the reader's bounds.
+    pub(crate) cut: bool,
+    /// Pages of a PDF that held no readable text.
+    pub(crate) unreadable_pages: u32,
+}
+
+/// One part of a material's text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MaterialPart {
+    pub(crate) label: String,
+    pub(crate) level: u8,
+    pub(crate) page_from: Option<u32>,
+    pub(crate) page_to: Option<u32>,
+    pub(crate) text: String,
+}
+
+/// A file read into parts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MaterialText {
+    pub(crate) kind: MaterialFileKind,
+    pub(crate) parts: Vec<MaterialPart>,
+    pub(crate) cut: bool,
+    pub(crate) unreadable_pages: u32,
+}
+
+impl MaterialText {
+    fn text_bytes(&self) -> usize {
+        self.parts.iter().map(|part| part.text.len()).sum()
+    }
+}
+
+/// Why an operation of the store failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MaterialStoreError {
+    /// No app-data lock, a newer schema, or the store closed for the run.
+    Unavailable,
+    /// A statement failed.
+    Storage,
+    Cancelled,
+    /// The attach would pass [`MAX_MATERIAL_STORE_TEXT_BYTES`].
+    Full,
+}
+
+impl MaterialStoreError {
+    fn category(self) -> &'static str {
+        match self {
+            Self::Unavailable => "unavailable",
+            Self::Storage => "storage",
+            Self::Cancelled => "cancelled",
+            Self::Full => "full",
+        }
+    }
+}
+
+impl From<MaterialStoreError> for CoachError {
+    fn from(error: MaterialStoreError) -> Self {
+        match error {
+            MaterialStoreError::Unavailable => CoachError::Unavailable,
+            MaterialStoreError::Storage => CoachError::Storage,
+            MaterialStoreError::Cancelled => CoachError::Cancelled,
+            MaterialStoreError::Full => CoachError::MaterialStoreFull,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading a file into parts (F2, F3, F5)
+// ---------------------------------------------------------------------------------------------
+
+/// Turns a picked file into parts. Blocking: run it on the blocking gateway. A Word document's
+/// drawings stay as their markers; no picture is decoded (D11).
+pub(crate) fn read_material_text(
+    file: &PickedFile,
+    cancellation: &CancellationToken,
+) -> Result<MaterialText, CoachError> {
+    let text = match file.kind {
+        DocumentKind::Text => {
+            parts_from_text(&text_from_plain(&file.bytes)?, MaterialFileKind::Text)
+        }
+        DocumentKind::Docx => {
+            let content = docx_content(&file.bytes, cancellation)?;
+            parts_from_text(&content.text, MaterialFileKind::Word)
+        }
+        DocumentKind::Pgn => parts_from_pgn(&file.bytes, cancellation)?,
+    };
+    if cancellation.is_cancelled() {
+        return Err(CoachError::Cancelled);
+    }
+    if text.parts.is_empty() {
+        return Err(CoachError::MaterialEmpty);
+    }
+    Ok(text)
+}
+
+/// `text` cut to at most `max_bytes` at the last line end within the bound (between two characters
+/// when the first line alone is longer), and whether it was cut.
+fn cut_at_line_end(text: &str, max_bytes: usize) -> (&str, bool) {
+    if text.len() <= max_bytes {
+        return (text, false);
+    }
+    let mut end = max_bytes;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let window = &text[..end];
+    match window.rfind('\n') {
+        Some(at) if at > 0 => (&text[..at], true),
+        _ => (window, true),
+    }
+}
+
+/// A label: one line, control characters removed, white space joined, at most
+/// [`MAX_PART_LABEL_CHARS`] characters; `None` when nothing is left.
+pub(crate) fn part_label(raw: &str) -> Option<String> {
+    let joined = raw
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let label: String = joined.chars().take(MAX_PART_LABEL_CHARS).collect();
+    (!label.is_empty()).then_some(label)
+}
+
+/// A heading line of the shared conversion: `#` to `######`, a space, its title.
+fn heading(line: &str) -> Option<(u8, &str)> {
+    let hashes = line.bytes().take_while(|byte| *byte == b'#').count();
+    if (1..=6).contains(&hashes) && line.as_bytes().get(hashes) == Some(&b' ') {
+        u8::try_from(hashes)
+            .ok()
+            .map(|level| (level, line[hashes + 1..].trim()))
+    } else {
+        None
+    }
+}
+
+/// Whole lines packed into texts of at most [`MAX_MATERIAL_PART_BYTES`]; a line longer than that
+/// is split between two characters.
+fn pack_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    for line in lines {
+        let mut rest = line;
+        loop {
+            let needed = if current.is_empty() {
+                rest.len()
+            } else {
+                current.len() + 1 + rest.len()
+            };
+            if needed <= MAX_MATERIAL_PART_BYTES {
+                if !current.is_empty() {
+                    current.push('\n');
+                }
+                current.push_str(rest);
+                break;
+            }
+            if !current.is_empty() {
+                chunks.push(std::mem::take(&mut current));
+                continue;
+            }
+            let mut end = MAX_MATERIAL_PART_BYTES;
+            while !rest.is_char_boundary(end) {
+                end -= 1;
+            }
+            chunks.push(rest[..end].to_owned());
+            rest = &rest[end..];
+        }
+    }
+    if !current.trim().is_empty() {
+        chunks.push(current);
+    }
+    chunks.retain(|chunk| !chunk.trim().is_empty());
+    chunks
+}
+
+fn first_line_label(text: &str) -> Option<String> {
+    text.lines()
+        .find(|line| !line.trim().is_empty())
+        .and_then(part_label)
+}
+
+/// One section's parts: the section's label on the first, then with a running number.
+fn section_parts(label: Option<&str>, level: u8, lines: &[&str], parts: &mut Vec<MaterialPart>) {
+    let chunks = pack_lines(lines.iter().copied());
+    let label = label.and_then(part_label);
+    let base = label
+        .clone()
+        .or_else(|| chunks.first().and_then(|chunk| first_line_label(chunk)));
+    for (index, chunk) in chunks.into_iter().enumerate() {
+        let number = parts.len() + 1;
+        let base = base.clone().unwrap_or_else(|| format!("Part {number}"));
+        let label = if index == 0 {
+            base
+        } else {
+            // The running number always stays: the base gives up characters for it.
+            let suffix = format!(" ({})", index + 1);
+            let room = MAX_PART_LABEL_CHARS - suffix.chars().count();
+            format!(
+                "{}{suffix}",
+                base.chars().take(room).collect::<String>().trim_end()
+            )
+        };
+        parts.push(MaterialPart {
+            label,
+            level,
+            page_from: None,
+            page_to: None,
+            text: chunk,
+        });
+    }
+}
+
+/// Parts of a text with heading lines (F5): a part starts at every heading up to `level_bound`.
+/// A text without such a heading (always for 0) is packed into whole lines, each part labelled by
+/// its first line.
+fn parts_with_heading_bound(text: &str, level_bound: u8) -> Vec<MaterialPart> {
+    let mut parts = Vec::new();
+    let has_heading = text
+        .lines()
+        .any(|line| heading(line).is_some_and(|(level, _)| level <= level_bound));
+    if !has_heading {
+        for chunk in pack_lines(text.lines()) {
+            let number = parts.len() + 1;
+            parts.push(MaterialPart {
+                label: first_line_label(&chunk).unwrap_or_else(|| format!("Part {number}")),
+                level: 0,
+                page_from: None,
+                page_to: None,
+                text: chunk,
+            });
+        }
+        return parts;
+    }
+    let mut label: Option<&str> = None;
+    let mut level = 0;
+    let mut lines: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        if let Some((heading_level, title)) = heading(line).filter(|(lvl, _)| *lvl <= level_bound) {
+            section_parts(label, level, &lines, &mut parts);
+            lines.clear();
+            label = Some(title);
+            level = heading_level;
+        }
+        lines.push(line);
+    }
+    section_parts(label, level, &lines, &mut parts);
+    parts
+}
+
+/// Fits a list of parts into [`MAX_MATERIAL_PARTS`] by lowering the heading bound, then cuts.
+fn fit_parts(build: impl Fn(u8) -> Vec<MaterialPart>) -> (Vec<MaterialPart>, bool) {
+    let mut parts = Vec::new();
+    for bound in (0..=MAX_PART_HEADING_LEVEL).rev() {
+        parts = build(bound);
+        if parts.len() <= MAX_MATERIAL_PARTS {
+            return (parts, false);
+        }
+    }
+    parts.truncate(MAX_MATERIAL_PARTS);
+    (parts, true)
+}
+
+/// A text or Word file's parts (F5), after the cut at [`MAX_MATERIAL_TEXT_BYTES`].
+pub(crate) fn parts_from_text(text: &str, kind: MaterialFileKind) -> MaterialText {
+    let (text, text_cut) = cut_at_line_end(text, MAX_MATERIAL_TEXT_BYTES);
+    let (parts, parts_cut) = fit_parts(|bound| parts_with_heading_bound(text, bound));
+    MaterialText {
+        kind,
+        parts,
+        cut: text_cut || parts_cut,
+        unreadable_pages: 0,
+    }
+}
+
+/// A game's label (F3): `Event` when set and not `?`, then `White – Black` when both are set and
+/// not `?`; otherwise `None`.
+fn game_label(game: &str) -> Option<String> {
+    let mut tags: HashMap<String, String> = HashMap::new();
+    for line in game.lines() {
+        if line.trim().is_empty() {
+            if tags.is_empty() {
+                continue;
+            }
+            break;
+        }
+        // An escape line stays inside the header block, as the scanner's boundary state keeps it.
+        if line.trim_start_matches([' ', '\t']).starts_with('%') {
+            continue;
+        }
+        match crate::pgn::tag_pairs(line) {
+            Some(pairs) => {
+                for (name, value) in pairs {
+                    tags.entry(name).or_insert(value);
+                }
+            }
+            None => break,
+        }
+    }
+    let set = |name: &str| {
+        tags.get(name)
+            .map(|value| value.trim())
+            .filter(|value| !value.is_empty() && *value != "?")
+    };
+    let players = match (set("White"), set("Black")) {
+        (Some(white), Some(black)) => Some(format!("{white} – {black}")),
+        _ => None,
+    };
+    match (set("Event"), players) {
+        (Some(event), Some(players)) => part_label(&format!("{event}, {players}")),
+        (Some(event), None) => part_label(event),
+        (None, Some(players)) => part_label(&players),
+        (None, None) => None,
+    }
+}
+
+/// A PGN file's parts (F3): one game per part, longer games continued; at most
+/// [`MAX_MATERIAL_GAMES`] games and [`MAX_MATERIAL_TEXT_BYTES`] of text.
+pub(crate) fn parts_from_pgn(
+    bytes: &[u8],
+    cancellation: &CancellationToken,
+) -> Result<MaterialText, CoachError> {
+    let split = crate::pgn::split_games_lenient(
+        bytes,
+        MAX_MATERIAL_GAMES,
+        MAX_MATERIAL_TEXT_BYTES,
+        cancellation,
+    )
+    .map_err(|_| CoachError::Cancelled)?;
+    let mut cut = split.cut;
+    let mut used = 0usize;
+    let mut parts = Vec::new();
+    for (index, game) in split.games.iter().enumerate() {
+        let game = game.trim();
+        if game.is_empty() {
+            continue;
+        }
+        let left = MAX_MATERIAL_TEXT_BYTES.saturating_sub(used);
+        let (game, game_cut) = cut_at_line_end(game, left);
+        if game.trim().is_empty() {
+            cut = true;
+            break;
+        }
+        used += game.len();
+        let label = game_label(game).unwrap_or_else(|| format!("Game {}", index + 1));
+        section_parts(
+            Some(&label),
+            1,
+            &game.lines().collect::<Vec<_>>(),
+            &mut parts,
+        );
+        if game_cut {
+            cut = true;
+            break;
+        }
+    }
+    if parts.len() > MAX_MATERIAL_PARTS {
+        parts.truncate(MAX_MATERIAL_PARTS);
+        cut = true;
+    }
+    Ok(MaterialText {
+        kind: MaterialFileKind::Pgn,
+        parts,
+        cut,
+        unreadable_pages: 0,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// The store (F6)
+// ---------------------------------------------------------------------------------------------
+
+type OpenFiles = BoundConnection<Connection>;
+
+/// Process-wide owner of `coach/material-files.db3`.
+pub(crate) struct MaterialFileStore {
+    store: Arc<CoachSqliteStore<OpenFiles>>,
+    /// Materials whose attach runs; a second attach of the same material is `Busy`.
+    attaching: Arc<TurnSlots<String, MAX_TRAINING_MATERIALS>>,
+    /// Whether this session's sweep ran.
+    swept: AtomicBool,
+    max_store_text_bytes: u64,
+}
+
+impl Default for MaterialFileStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MaterialFileStore {
+    pub(crate) fn new() -> Self {
+        Self::with_store_bound(MAX_MATERIAL_STORE_TEXT_BYTES)
+    }
+
+    fn with_store_bound(max_store_text_bytes: u64) -> Self {
+        Self {
+            store: Arc::new(CoachSqliteStore::new("material files")),
+            attaching: Arc::default(),
+            swept: AtomicBool::new(false),
+            max_store_text_bytes,
+        }
+    }
+
+    /// Acquires the app-data root for `app` during startup.
+    pub(crate) fn configure_for_app(
+        &self,
+        app: &tauri::AppHandle,
+        app_data_locked: bool,
+    ) -> Result<(), Error> {
+        self.store.configure_for_app(app, app_data_locked)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(app_data: AppDataDir) -> Arc<Self> {
+        Self::for_test_with_bound(app_data, MAX_MATERIAL_STORE_TEXT_BYTES)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test_with_bound(
+        app_data: AppDataDir,
+        max_store_text_bytes: u64,
+    ) -> Arc<Self> {
+        let store = Arc::new(Self::with_store_bound(max_store_text_bytes));
+        store.store.configure_for_test(app_data, true);
+        store
+    }
+
+    /// Cancels running statements and drops the connection on exit.
+    pub(crate) async fn shutdown(&self) {
+        self.store.shutdown().await;
+    }
+
+    /// The guard of one material's attach, or `Busy` while another attach of it runs. Dropping it
+    /// frees the material on every way the attach ends, Cancel included.
+    pub(crate) fn begin_attach(
+        &self,
+        material_id: &str,
+    ) -> Result<TurnSlot<String, MAX_TRAINING_MATERIALS>, CoachError> {
+        self.attaching.take_key(material_id.to_owned())
+    }
+
+    async fn run<R, F>(&self, operation: &'static str, work: F) -> Result<R, MaterialStoreError>
+    where
+        R: Send + 'static,
+        F: FnOnce(
+                &mut OpenFiles,
+                &CancellationToken,
+            ) -> Result<R, StoreOpError<MaterialStoreError>>
+            + Send
+            + 'static,
+    {
+        match self.store.run(operation, open_or_recreate, work).await {
+            Ok(value) => Ok(value),
+            Err(StoreRunError::Unavailable | StoreRunError::Damaged | StoreRunError::TooNew) => {
+                Err(MaterialStoreError::Unavailable)
+            }
+            Err(StoreRunError::Storage) => Err(MaterialStoreError::Storage),
+            Err(StoreRunError::Cancelled) => Err(MaterialStoreError::Cancelled),
+            Err(StoreRunError::Domain(error)) => Err(error),
+        }
+    }
+
+    /// Stores `text` as the file of `material_id`, replacing an earlier one, in one transaction.
+    pub(crate) async fn store_file(
+        &self,
+        material_id: String,
+        name: String,
+        source_bytes: u64,
+        text: MaterialText,
+    ) -> Result<MaterialFileInfo, MaterialStoreError> {
+        let max_total = self.max_store_text_bytes;
+        self.run("store_file", move |open, cancel| {
+            write_file(
+                open,
+                material_id,
+                name,
+                source_bytes,
+                &text,
+                max_total,
+                cancel,
+            )
+        })
+        .await
+    }
+
+    /// Removes the file of `material_id`; a material without a file is not an error.
+    pub(crate) async fn remove_file(&self, material_id: String) -> Result<(), MaterialStoreError> {
+        self.run("remove_file", move |open, _cancel| {
+            let tx = open.unchecked_transaction()?;
+            tx.execute(
+                "DELETE FROM MaterialParts WHERE MaterialId = ?1",
+                [&material_id],
+            )?;
+            tx.execute(
+                "DELETE FROM MaterialFiles WHERE MaterialId = ?1",
+                [&material_id],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Deletes every row whose material is not in `keep`.
+    async fn delete_other_than(&self, keep: HashSet<String>) -> Result<usize, MaterialStoreError> {
+        self.run("sweep", move |open, cancel| {
+            let tx = open.unchecked_transaction()?;
+            let mut stored = Vec::new();
+            {
+                let mut select = tx.prepare(
+                    "SELECT MaterialId FROM MaterialFiles \
+                     UNION SELECT DISTINCT MaterialId FROM MaterialParts",
+                )?;
+                let rows = select.query_map([], |row| row.get::<_, String>(0))?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    stored.push(row?);
+                }
+            }
+            let mut removed = 0;
+            for id in stored.iter().filter(|id| !keep.contains(*id)) {
+                tx.execute("DELETE FROM MaterialParts WHERE MaterialId = ?1", [id])?;
+                tx.execute("DELETE FROM MaterialFiles WHERE MaterialId = ?1", [id])?;
+                removed += 1;
+            }
+            tx.commit()?;
+            Ok(removed)
+        })
+        .await
+    }
+
+    /// The sweep: reads the notebook's material identifiers, then deletes the rows of other
+    /// identifiers (two operations, one after the other). A notebook that cannot be read leaves
+    /// the rows; a cancelled read is `Cancelled`. Answers the identifiers it read, when it read them.
+    async fn sweep(
+        &self,
+        notebook: &Arc<NotebookStore>,
+    ) -> Result<Option<HashSet<String>>, MaterialStoreError> {
+        let ids = match notebook.material_ids().await {
+            Ok(ids) => ids.into_iter().collect::<HashSet<_>>(),
+            Err(NotebookError::Cancelled) => return Err(MaterialStoreError::Cancelled),
+            Err(error) => {
+                log::warn!("material files: sweep skipped, notebook not readable: {error:?}");
+                return Ok(None);
+            }
+        };
+        match self.delete_other_than(ids.clone()).await {
+            Ok(removed) => {
+                if removed > 0 {
+                    log::info!("material files: swept the files of {removed} deleted materials");
+                }
+            }
+            Err(MaterialStoreError::Cancelled) => return Err(MaterialStoreError::Cancelled),
+            Err(error) => {
+                log::warn!("material files: sweep failed: {}", error.category());
+            }
+        }
+        Ok(Some(ids))
+    }
+
+    /// The file summaries of the materials `ids` (all stored files for `None`): the one reader of
+    /// them, for the list, the export, the briefing and the `materials` tool. The first call of a
+    /// session runs the sweep first.
+    pub(crate) async fn file_summaries(
+        &self,
+        notebook: &Arc<NotebookStore>,
+        ids: Option<Vec<String>>,
+    ) -> Result<HashMap<String, MaterialFileInfo>, MaterialStoreError> {
+        if !self.swept.swap(true, Ordering::SeqCst) {
+            if let Err(error) = self.sweep(notebook).await {
+                self.swept.store(false, Ordering::SeqCst);
+                return Err(error);
+            }
+        }
+        self.run("file_summaries", move |open, cancel| {
+            let mut out = HashMap::new();
+            let mut select = open.prepare(
+                "SELECT MaterialId, Name, Kind, Parts, TextBytes, Cut, UnreadablePages \
+                 FROM MaterialFiles WHERE (?1 IS NULL OR MaterialId = ?1)",
+            )?;
+            let mut read = |id: Option<&str>| -> Result<(), StoreOpError<MaterialStoreError>> {
+                let rows = select.query_map([id], row_to_info)?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    if let Some(info) = row? {
+                        out.insert(info.material_id.clone(), info);
+                    }
+                }
+                Ok(())
+            };
+            match &ids {
+                Some(ids) => {
+                    for id in ids {
+                        read(Some(id))?;
+                    }
+                }
+                None => read(None)?,
+            }
+            Ok(out)
+        })
+        .await
+    }
+
+    /// One stored file's summary, or `None`.
+    #[cfg(test)]
+    pub(crate) async fn summary(
+        &self,
+        material_id: String,
+    ) -> Result<Option<MaterialFileInfo>, MaterialStoreError> {
+        use rusqlite::OptionalExtension as _;
+        self.run("summary", move |open, _cancel| {
+            Ok(open
+                .query_row(
+                    "SELECT MaterialId, Name, Kind, Parts, TextBytes, Cut, UnreadablePages \
+                     FROM MaterialFiles WHERE MaterialId = ?1",
+                    [&material_id],
+                    row_to_info,
+                )
+                .optional()?
+                .flatten())
+        })
+        .await
+    }
+
+    /// The parts of one stored file, in order.
+    #[cfg(test)]
+    pub(crate) async fn parts(
+        &self,
+        material_id: String,
+    ) -> Result<Vec<MaterialPart>, MaterialStoreError> {
+        self.run("parts", move |open, _cancel| {
+            let mut select = open.prepare(
+                "SELECT Label, Level, PageFrom, PageTo, Text FROM MaterialParts \
+                 WHERE MaterialId = ?1 ORDER BY Ord",
+            )?;
+            let rows = select.query_map([&material_id], |row| {
+                Ok(MaterialPart {
+                    label: row.get(0)?,
+                    level: row.get(1)?,
+                    page_from: row.get(2)?,
+                    page_to: row.get(3)?,
+                    text: row.get(4)?,
+                })
+            })?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .await
+    }
+}
+
+/// One attach or replace as one transaction: the material's earlier rows go, and the file row
+/// and every part are written, or nothing is (a failure or a cancellation rolls back).
+fn write_file(
+    connection: &Connection,
+    material_id: String,
+    name: String,
+    source_bytes: u64,
+    text: &MaterialText,
+    max_total: u64,
+    cancel: &CancellationToken,
+) -> Result<MaterialFileInfo, StoreOpError<MaterialStoreError>> {
+    let text_bytes = text.text_bytes() as u64;
+    let tx = connection.unchecked_transaction()?;
+    let others: i64 = tx.query_row(
+        "SELECT COALESCE(SUM(TextBytes), 0) FROM MaterialFiles WHERE MaterialId != ?1",
+        [&material_id],
+        |row| row.get(0),
+    )?;
+    if u64::try_from(others)
+        .unwrap_or(u64::MAX)
+        .saturating_add(text_bytes)
+        > max_total
+    {
+        return Err(StoreOpError::Domain(MaterialStoreError::Full));
+    }
+    tx.execute(
+        "DELETE FROM MaterialParts WHERE MaterialId = ?1",
+        [&material_id],
+    )?;
+    tx.execute(
+        "DELETE FROM MaterialFiles WHERE MaterialId = ?1",
+        [&material_id],
+    )?;
+    let parts = u32::try_from(text.parts.len()).unwrap_or(u32::MAX);
+    tx.execute(
+        "INSERT INTO MaterialFiles (MaterialId, Name, Kind, SourceBytes, TextBytes, Parts, \
+         Cut, UnreadablePages, AddedAt) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            material_id,
+            name,
+            text.kind.as_str(),
+            i64::try_from(source_bytes).unwrap_or(i64::MAX),
+            i64::try_from(text_bytes).unwrap_or(i64::MAX),
+            parts,
+            i32::from(text.cut),
+            text.unreadable_pages,
+            now_millis(),
+        ],
+    )?;
+    {
+        let mut insert = tx.prepare(
+            "INSERT INTO MaterialParts (MaterialId, Ord, Label, Level, PageFrom, PageTo, \
+             Text) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?;
+        for (index, part) in text.parts.iter().enumerate() {
+            if cancel.is_cancelled() {
+                return Err(StoreOpError::Cancelled);
+            }
+            insert.execute(params![
+                material_id,
+                index + 1,
+                part.label,
+                part.level,
+                part.page_from,
+                part.page_to,
+                part.text,
+            ])?;
+        }
+    }
+    tx.commit()?;
+    Ok(MaterialFileInfo {
+        material_id,
+        name,
+        kind: text.kind,
+        parts,
+        text_bytes: u32::try_from(text_bytes).unwrap_or(u32::MAX),
+        cut: text.cut,
+        unreadable_pages: text.unreadable_pages,
+    })
+}
+
+/// A summary row; `None` for a row of an unknown kind (written by a newer build of the same
+/// schema version), which is then left out.
+fn row_to_info(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<MaterialFileInfo>> {
+    let kind: String = row.get(2)?;
+    let Some(kind) = MaterialFileKind::parse(&kind) else {
+        return Ok(None);
+    };
+    Ok(Some(MaterialFileInfo {
+        material_id: row.get(0)?,
+        name: row.get(1)?,
+        kind,
+        parts: row.get(3)?,
+        text_bytes: row.get(4)?,
+        cut: row.get::<_, i32>(5)? != 0,
+        unreadable_pages: row.get(6)?,
+    }))
+}
+
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+fn open_or_recreate(app_data: &AppDataDir, _cancel: &CancellationToken) -> OpenOutcome<OpenFiles> {
+    let dir = match open_coach_dir(app_data) {
+        Ok(dir) => dir,
+        Err(reason) => return OpenOutcome::Unavailable(reason),
+    };
+    let existing = match entry_exists(&dir, STORE_FILE_NAME) {
+        Ok(exists) => exists,
+        Err(reason) => {
+            log::warn!("material files: {reason}, attempting reset");
+            true
+        }
+    };
+    if existing {
+        match open_existing_and_validate(&dir, STORE_FILE_NAME, SCHEMA_VERSION, REQUIRED_TABLES) {
+            Ok(connection) => return OpenOutcome::Opened(connection),
+            // A newer Studio's texts survive a downgrade: the file is left untouched.
+            Err(error @ OpenExistingError::TooNew { .. }) => {
+                return OpenOutcome::TooNew(error.to_string())
+            }
+            Err(error) => {
+                log::warn!("material files: resetting a damaged or older store: {error}");
+                if let Err(reason) = remove_database_files(&dir, STORE_SIDE_FILES) {
+                    return OpenOutcome::Unavailable(reason);
+                }
+            }
+        }
+    }
+    let schema = format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         CREATE TABLE MaterialFiles ( \
+             MaterialId TEXT PRIMARY KEY NOT NULL, \
+             Name TEXT NOT NULL, \
+             Kind TEXT NOT NULL, \
+             SourceBytes INTEGER NOT NULL, \
+             TextBytes INTEGER NOT NULL, \
+             Parts INTEGER NOT NULL, \
+             Cut INTEGER NOT NULL, \
+             UnreadablePages INTEGER NOT NULL, \
+             AddedAt INTEGER NOT NULL \
+         ); \
+         CREATE TABLE MaterialParts ( \
+             MaterialId TEXT NOT NULL, \
+             Ord INTEGER NOT NULL, \
+             Label TEXT NOT NULL, \
+             Level INTEGER NOT NULL, \
+             PageFrom INTEGER, \
+             PageTo INTEGER, \
+             Text TEXT NOT NULL, \
+             PRIMARY KEY (MaterialId, Ord) \
+         ); \
+         PRAGMA user_version = {SCHEMA_VERSION}; \
+         COMMIT;"
+    );
+    match create_fresh_database(&dir, STORE_FILE_NAME, &schema) {
+        Ok(connection) => OpenOutcome::Opened(connection),
+        Err(reason) => OpenOutcome::Unavailable(reason),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Commands (F7)
+// ---------------------------------------------------------------------------------------------
+
+fn validate_material_id(material_id: &str) -> Result<(), CoachError> {
+    if plain(material_id, MAX_ID_CHARS) {
+        Ok(())
+    } else {
+        Err(CoachError::InvalidInput)
+    }
+}
+
+/// The attach after the picker: reads and converts the file on the blocking gateway, sweeps,
+/// checks that the material exists, and stores the parts.
+async fn attach_picked(
+    files: Arc<MaterialFileStore>,
+    notebook: Arc<NotebookStore>,
+    material_id: String,
+    authority: crate::infra::path_authority::SharedPathAuthority,
+    path: PathBuf,
+    cancellation: CancellationToken,
+) -> Result<MaterialFileInfo, CoachError> {
+    let read_cancellation = cancellation.clone();
+    let (name, source_bytes, text) = BLOCKING_GATEWAY
+        .spawn(move || {
+            Ok((|| {
+                let file =
+                    read_picked_file(&authority, &path, &MATERIAL_KINDS, &read_cancellation)?;
+                let text = read_material_text(&file, &read_cancellation)?;
+                Ok::<_, CoachError>((file.name, file.bytes.len() as u64, text))
+            })())
+        })
+        .await
+        .map_err(|error| {
+            log::error!("material file read task failed: {error}");
+            CoachError::DocumentUnreadable
+        })??;
+    if cancellation.is_cancelled() {
+        return Err(CoachError::Cancelled);
+    }
+    let ids = match files.sweep(&notebook).await {
+        Ok(Some(ids)) => ids,
+        Ok(None) => return Err(CoachError::Unavailable),
+        Err(error) => return Err(error.into()),
+    };
+    if !ids.contains(&material_id) {
+        return Err(CoachError::NotFound);
+    }
+    if cancellation.is_cancelled() {
+        return Err(CoachError::Cancelled);
+    }
+    Ok(files
+        .store_file(material_id, name, source_bytes, text)
+        .await?)
+}
+
+/// Attaches one file to a material (`pick` opens the picker); see [`coach_attach_material_file`].
+pub(crate) async fn attach_material_file<F, E>(
+    state: &crate::AppState,
+    window: &str,
+    material_id: String,
+    ticket: Option<String>,
+    pick: F,
+) -> Result<MaterialFileInfo, CoachError>
+where
+    F: FnOnce() -> Option<Result<PathBuf, E>> + Send + 'static,
+    E: Send + 'static,
+{
+    validate_material_id(&material_id)?;
+    let _guard = state.material_files.begin_attach(&material_id)?;
+    let files = Arc::clone(&state.material_files);
+    let notebook = Arc::clone(&state.notebook);
+    pick_and_run(
+        state,
+        window,
+        ticket,
+        ATTACH_COMMAND,
+        pick,
+        move |authority, path, cancellation| {
+            attach_picked(files, notebook, material_id, authority, path, cancellation)
+        },
+    )
+    .await
+}
+
+/// Attaches one file to a training material: a picker for `.docx`, `.txt`, `.md` and `.pgn`, the
+/// file read once and kept as text in parts on this computer. Needs the Coach switched on. A
+/// dismissed picker is `cancelled`. The answer is the file's summary, never its text.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_attach_material_file(
+    material_id: String,
+    ticket: Option<String>,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<MaterialFileInfo, CoachError> {
+    attach_material_file(&state, window.label(), material_id, ticket, move || {
+        pick_one_file(&app, &MATERIAL_PICKER_EXTENSIONS)
+    })
+    .await
+}
+
+/// Removes the text of a material's attached file. Not gated on the Coach switch; a material
+/// without a file answers success.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_remove_material_file(
+    material_id: String,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<(), CoachError> {
+    remove_material_file(&state, material_id).await
+}
+
+/// See [`coach_remove_material_file`]: the store alone, never the Coach switch.
+pub(crate) async fn remove_material_file(
+    state: &crate::AppState,
+    material_id: String,
+) -> Result<(), CoachError> {
+    validate_material_id(&material_id)?;
+    Ok(state.material_files.remove_file(material_id).await?)
+}
+
+/// After the notebook deleted a material: removes its file. A failure is logged and left to the
+/// sweep; the delete still succeeded.
+pub(crate) async fn remove_after_material_delete(files: &MaterialFileStore, material_id: String) {
+    let logged = material_id.clone();
+    if let Err(error) = files.remove_file(material_id).await {
+        log::warn!(
+            "material files: file of deleted material {logged} left to the sweep: {}",
+            error.category()
+        );
+    }
+}
+
+/// The file summaries for a list or export: `Ok(None)` when the store cannot be read (logged),
+/// `Err(Cancelled)` when the read was cancelled.
+pub(crate) async fn summaries_or_unavailable(
+    files: &MaterialFileStore,
+    notebook: &Arc<NotebookStore>,
+    ids: Option<Vec<String>>,
+) -> Result<Option<HashMap<String, MaterialFileInfo>>, NotebookError> {
+    match files.file_summaries(notebook, ids).await {
+        Ok(summaries) => Ok(Some(summaries)),
+        Err(MaterialStoreError::Cancelled) => Err(NotebookError::Cancelled),
+        Err(error) => {
+            log::warn!(
+                "material files: summaries not readable: {}",
+                error.category()
+            );
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+    use std::path::Path;
+    use std::sync::atomic::AtomicI64;
+
+    use super::*;
+    use crate::coach::notebook::{
+        CreateTrainingMaterialInput, TrainingMaterialListQuery, MAX_ENTRIES,
+    };
+    use crate::infra::path_authority::{PathAuthority, SharedPathAuthority};
+
+    struct Fixture {
+        dir: tempfile::TempDir,
+        notebook: Arc<NotebookStore>,
+        files: Arc<MaterialFileStore>,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let counter = Arc::new(AtomicI64::new(1_700_000_000_000));
+        let clock = Arc::new(move || counter.fetch_add(1_000, Ordering::SeqCst));
+        let notebook =
+            NotebookStore::for_test(AppDataDir::for_test(dir.path()), true, MAX_ENTRIES, clock);
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        Fixture {
+            dir,
+            notebook,
+            files,
+        }
+    }
+
+    async fn material(notebook: &Arc<NotebookStore>, title: &str) -> String {
+        notebook
+            .create_material(CreateTrainingMaterialInput {
+                title: title.into(),
+                kind: None,
+                area_id: None,
+                location: Some("/home/someone/secret/book.pdf".into()),
+                note: String::new(),
+            })
+            .await
+            .expect("material")
+            .id
+    }
+
+    fn text_of(parts: &[MaterialPart]) -> String {
+        parts
+            .iter()
+            .map(|part| part.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn sample(parts: usize) -> MaterialText {
+        MaterialText {
+            kind: MaterialFileKind::Text,
+            parts: (1..=parts)
+                .map(|n| MaterialPart {
+                    label: format!("Chapter {n}"),
+                    level: 1,
+                    page_from: None,
+                    page_to: None,
+                    text: format!("# Chapter {n}\nText {n}"),
+                })
+                .collect(),
+            cut: false,
+            unreadable_pages: 0,
+        }
+    }
+
+    // --- Parts rule (F5) ---
+
+    #[test]
+    fn headings_up_to_level_three_start_parts_and_text_before_them_is_the_first_part() {
+        let text = "Preface line\nmore preface\n# One\na\n## Two\nb\n### Three\nc\n#### Four\nd";
+        let read = parts_from_text(text, MaterialFileKind::Text);
+        let labels: Vec<_> = read.parts.iter().map(|part| part.label.as_str()).collect();
+        assert_eq!(labels, ["Preface line", "One", "Two", "Three"]);
+        let levels: Vec<_> = read.parts.iter().map(|part| part.level).collect();
+        assert_eq!(levels, [0, 1, 2, 3]);
+        assert!(
+            read.parts[3].text.contains("#### Four\nd"),
+            "level 4 stays inside its section"
+        );
+        assert!(!read.cut);
+        assert_eq!(text_of(&read.parts), text, "no line is lost or repeated");
+    }
+
+    #[test]
+    fn a_long_section_continues_with_the_same_label_and_a_running_number() {
+        let line = "x".repeat(1_000);
+        let text = format!("# Long\n{}", vec![line.as_str(); 40].join("\n"));
+        let read = parts_from_text(&text, MaterialFileKind::Text);
+        assert!(read.parts.len() >= 3);
+        assert_eq!(read.parts[0].label, "Long");
+        assert_eq!(read.parts[1].label, "Long (2)");
+        assert_eq!(read.parts[2].label, "Long (3)");
+        assert!(read
+            .parts
+            .iter()
+            .all(|part| part.text.len() <= MAX_MATERIAL_PART_BYTES));
+        assert_eq!(text_of(&read.parts), text);
+    }
+
+    #[test]
+    fn a_text_without_headings_is_packed_and_each_part_is_labelled_by_its_first_line() {
+        let lines: Vec<String> = (0..60)
+            .map(|n| format!("Line {n} {}", "y".repeat(600)))
+            .collect();
+        let text = lines.join("\n");
+        let read = parts_from_text(&text, MaterialFileKind::Text);
+        assert!(read.parts.len() >= 2);
+        for part in &read.parts {
+            let first = part.text.lines().next().unwrap();
+            assert_eq!(part.label, part_label(first).unwrap());
+            assert_eq!(part.level, 0);
+        }
+        // A single line longer than a part is split between two characters.
+        let long = "ä".repeat(MAX_MATERIAL_PART_BYTES);
+        let read = parts_from_text(&long, MaterialFileKind::Text);
+        assert_eq!(read.parts.len(), 2);
+        assert_eq!(text_of(&read.parts).replace('\n', ""), long);
+    }
+
+    #[test]
+    fn too_many_headings_lower_the_level_bound_step_by_step_and_then_cut() {
+        // 2,100 level-3 headings under 30 level-2 headings under 3 level-1 headings: level 3 gives
+        // too many parts, level 2 fits.
+        let mut text = String::new();
+        for one in 0..3 {
+            text.push_str(&format!("# Book {one}\n"));
+            for two in 0..10 {
+                text.push_str(&format!("## Chapter {one}.{two}\n"));
+                for three in 0..70 {
+                    text.push_str(&format!("### Section {one}.{two}.{three}\ntext\n"));
+                }
+            }
+        }
+        let read = parts_from_text(&text, MaterialFileKind::Word);
+        // 3 book headings and 30 chapters.
+        assert_eq!(read.parts.len(), 33);
+        assert!(read.parts.iter().all(|part| part.level <= 2));
+        assert!(!read.cut);
+        // Level 1 when level 2 is too many.
+        let mut text = String::new();
+        for one in 0..5 {
+            text.push_str(&format!("# Part {one}\n"));
+            for two in 0..500 {
+                text.push_str(&format!("## Chapter {one}.{two}\nt\n"));
+            }
+        }
+        let read = parts_from_text(&text, MaterialFileKind::Word);
+        assert_eq!(read.parts.len(), 5);
+        // No headings at all when every level gives too many.
+        let text: String = (0..2_500).map(|n| format!("# H{n}\n")).collect();
+        let read = parts_from_text(&text, MaterialFileKind::Text);
+        assert!(read.parts.iter().all(|part| part.level == 0));
+        assert!(read.parts.len() <= MAX_MATERIAL_PARTS);
+        assert!(!read.cut);
+        // Cut when even packing gives too many (packing 8 MiB of text never does).
+        let (parts, cut) = fit_parts(|_bound| sample(MAX_MATERIAL_PARTS + 1).parts);
+        assert_eq!(parts.len(), MAX_MATERIAL_PARTS);
+        assert!(cut);
+    }
+
+    #[test]
+    fn a_text_longer_than_the_bound_is_cut_at_a_line_end() {
+        let line = "w".repeat(999);
+        let lines = vec![line.as_str(); MAX_MATERIAL_TEXT_BYTES / 1_000 + 10];
+        let text = lines.join("\n");
+        let read = parts_from_text(&text, MaterialFileKind::Text);
+        assert!(read.cut);
+        let kept = text_of(&read.parts);
+        assert!(kept.len() <= MAX_MATERIAL_TEXT_BYTES);
+        assert!(
+            kept.split('\n').all(|line| line.len() == 999),
+            "only whole lines are kept"
+        );
+    }
+
+    #[test]
+    fn a_continued_part_of_a_long_heading_keeps_its_running_number() {
+        let heading = "a".repeat(200);
+        let text = format!("# {heading}\n{}", "x\n".repeat(MAX_MATERIAL_PART_BYTES));
+        let read = parts_from_text(&text, MaterialFileKind::Text);
+        assert!(read.parts.len() >= 2);
+        assert_eq!(read.parts[0].label, "a".repeat(MAX_PART_LABEL_CHARS));
+        assert_eq!(read.parts[1].label.chars().count(), MAX_PART_LABEL_CHARS);
+        assert!(read.parts[1].label.ends_with(" (2)"));
+    }
+
+    #[test]
+    fn labels_are_one_line_without_control_characters_and_bounded() {
+        assert_eq!(
+            part_label("  a\tb\u{7}c\r\nd  ").as_deref(),
+            Some("a b c d")
+        );
+        assert_eq!(
+            part_label(&"é".repeat(300)).unwrap().chars().count(),
+            MAX_PART_LABEL_CHARS
+        );
+        assert_eq!(part_label(" \u{1} "), None);
+        let read = parts_from_text("# \u{1b}[31mRed\u{7}\nx", MaterialFileKind::Text);
+        assert_eq!(read.parts[0].label, "[31mRed");
+    }
+
+    // --- Readers (F2) ---
+
+    fn picked(kind: DocumentKind, bytes: Vec<u8>) -> PickedFile {
+        PickedFile {
+            name: "file".into(),
+            kind,
+            bytes,
+        }
+    }
+
+    fn docx(content: &str) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut out);
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file("[Content_Types].xml", options).unwrap();
+            zip.write_all(b"<Types/>").unwrap();
+            zip.start_file("word/document.xml", options).unwrap();
+            zip.write_all(
+                format!(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document \
+                     xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\
+                     <w:body>{content}</w:body></w:document>"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+            // A picture part that a decoder would have to read; the material reader never does.
+            zip.start_file("word/media/image1.png", options).unwrap();
+            zip.write_all(b"not a picture").unwrap();
+            zip.finish().unwrap();
+        }
+        out.into_inner()
+    }
+
+    #[test]
+    fn a_word_file_with_drawings_keeps_its_markers_and_decodes_no_picture() {
+        let bytes = docx(
+            "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>Opening</w:t></w:r></w:p>\
+             <w:p><w:r><w:t>Before the board</w:t></w:r></w:p>\
+             <w:p><w:r><w:drawing><a:blip xmlns:a=\"a\" r:embed=\"rId7\" xmlns:r=\"r\"/>\
+             </w:drawing></w:r></w:p>\
+             <w:p><w:r><w:t>After the board</w:t></w:r></w:p>",
+        );
+        let read = read_material_text(
+            &picked(DocumentKind::Docx, bytes),
+            &CancellationToken::new(),
+        )
+        .expect("read");
+        assert_eq!(read.kind, MaterialFileKind::Word);
+        assert_eq!(read.parts.len(), 1);
+        assert_eq!(read.parts[0].label, "Opening");
+        assert_eq!(
+            read.parts[0].text,
+            "# Opening\nBefore the board\n[picture 1]\nAfter the board"
+        );
+    }
+
+    #[test]
+    fn files_without_text_are_refused_as_empty() {
+        let none = CancellationToken::new();
+        for file in [
+            picked(DocumentKind::Text, Vec::new()),
+            picked(DocumentKind::Text, b"\xEF\xBB\xBF \n\t\r\n  ".to_vec()),
+            picked(
+                DocumentKind::Docx,
+                docx("<w:p><w:r><w:t>   </w:t></w:r></w:p>"),
+            ),
+            picked(
+                DocumentKind::Pgn,
+                b"% only an escape line\n; and a comment\n\n".to_vec(),
+            ),
+        ] {
+            assert_eq!(
+                read_material_text(&file, &none),
+                Err(CoachError::MaterialEmpty)
+            );
+        }
+    }
+
+    #[test]
+    fn the_material_kinds_are_the_four_endings_in_any_case() {
+        for (name, kind) in [
+            ("a.txt", DocumentKind::Text),
+            ("a.MD", DocumentKind::Text),
+            ("a.Docx", DocumentKind::Docx),
+            ("a.PGN", DocumentKind::Pgn),
+        ] {
+            assert_eq!(DocumentKind::of(Path::new(name)), Ok(kind));
+            assert!(MATERIAL_KINDS.contains(&kind));
+        }
+        for name in ["a.doc", "a.epub", "noending", "a.cbv"] {
+            assert_eq!(
+                DocumentKind::of(Path::new(name)),
+                Err(CoachError::DocumentUnsupported)
+            );
+        }
+        for ending in MATERIAL_PICKER_EXTENSIONS {
+            assert!(MATERIAL_PICKER_EXTENSIONS.contains(&ending.to_ascii_uppercase().as_str()));
+            assert!(MATERIAL_PICKER_EXTENSIONS.contains(&ending.to_ascii_lowercase().as_str()));
+        }
+    }
+
+    // --- PGN (F3) ---
+
+    fn pgn(bytes: &[u8]) -> MaterialText {
+        parts_from_pgn(bytes, &CancellationToken::new()).expect("pgn")
+    }
+
+    fn labels(read: &MaterialText) -> Vec<&str> {
+        read.parts.iter().map(|part| part.label.as_str()).collect()
+    }
+
+    #[test]
+    fn game_labels_come_from_event_and_players_and_skip_unknown_tags() {
+        let read = pgn(
+            b"[Event \"Chapter 1: The Italian\"]\n[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 *\n\n\
+[Event \"?\"]\n[White \"Carlsen, M\"]\n[Black \"Nepo\"]\n\n1. d4 *\n\n\
+[Event \"Only event\"]\n[White \"?\"]\n[Black \"X\"]\n\n1. c4 *\n\n\
+[Site \"x\"]\n\n1. Nf3 *\n\n\
+[Event \"Say \\\"hi\\\" \\\\ there\"]\n\n1. g3 *\n",
+        );
+        assert_eq!(
+            labels(&read),
+            [
+                "Chapter 1: The Italian, A – B",
+                "Carlsen, M – Nepo",
+                "Only event",
+                "Game 4",
+                "Say \"hi\" \\ there",
+            ]
+        );
+        assert!(read.parts[0]
+            .text
+            .starts_with("[Event \"Chapter 1: The Italian\"]"));
+        assert!(read.parts[0].text.ends_with("1. e4 e5 *"));
+        assert!(read.parts.iter().all(|part| part.level == 1));
+    }
+
+    #[test]
+    fn study_exports_keep_their_chapter_names_and_tags_on_one_line_are_read() {
+        let read = pgn(
+            b"[Event \"My study: Chapter A\"] [Site \"https://lichess.org/study/x\"]\n\
+[White \"?\"] [Black \"?\"]\n\n{ Intro } 1. e4 *\n\n[Event \"My study: Chapter B\"]\n\n1. d4 *\n",
+        );
+        assert_eq!(
+            labels(&read),
+            ["My study: Chapter A", "My study: Chapter B"]
+        );
+    }
+
+    #[test]
+    fn a_tag_inside_a_brace_comment_is_not_a_new_game_and_crlf_is_read() {
+        let read = pgn(b"[Event \"One\"]\r\n\r\n1. e4 { see\r\n[Event \"Fake\"]\r\n} e5 *\r\n\r\n[Event \"Two\"]\r\n\r\n1. d4 *\r\n");
+        assert_eq!(labels(&read), ["One", "Two"]);
+        assert!(read.parts[0].text.contains("[Event \"Fake\"]"));
+        assert!(!read.parts[0].text.contains('\r'));
+    }
+
+    #[test]
+    fn latin1_bytes_a_byte_order_mark_and_mixed_files_are_decoded_per_line() {
+        let read =
+            pgn(b"[Event \"Turnier M\xfcnchen\"]\n[White \"J\xf6rg\"]\n[Black \"B\"]\n\n1. e4 *\n");
+        assert_eq!(labels(&read), ["Turnier München, Jörg – B"]);
+        let read = pgn(b"\xEF\xBB\xBF[Event \"Caf\xe9\"]\n\n1. e4 *\n");
+        assert_eq!(labels(&read), ["Café"], "one game, the mark is no text");
+        let read = pgn(
+            "[Event \"Größe\"]\n\n1. e4 *\n\n[Event \"M\u{fc}\"]\n\n1. d4 *\n"
+                .as_bytes()
+                .iter()
+                .copied()
+                .chain(b"\n[Event \"Gr\xf6\xdfe\"]\n\n1. c4 *\n".iter().copied())
+                .collect::<Vec<_>>()
+                .as_slice(),
+        );
+        assert_eq!(labels(&read), ["Größe", "Mü", "Größe"]);
+    }
+
+    #[test]
+    fn a_game_longer_than_a_part_continues_and_more_than_two_thousand_games_are_cut() {
+        let moves = "{ a long comment } 1. e4 e5\n".repeat(1_000);
+        let game = format!("[Event \"Long\"]\n\n{moves}*\n");
+        let read = pgn(game.as_bytes());
+        assert!(read.parts.len() >= 2);
+        assert_eq!(read.parts[1].label, "Long (2)");
+        assert!(read
+            .parts
+            .iter()
+            .all(|part| part.text.len() <= MAX_MATERIAL_PART_BYTES));
+        let many: String = (0..2_005)
+            .map(|n| format!("[Event \"G{n}\"]\n\n1. e4 *\n\n"))
+            .collect();
+        let read = pgn(many.as_bytes());
+        assert_eq!(read.parts.len(), MAX_MATERIAL_GAMES);
+        assert!(read.cut);
+        assert_eq!(read.parts.last().unwrap().label, "G1999");
+    }
+
+    #[test]
+    fn an_escape_line_in_the_header_keeps_the_players_and_a_large_file_is_never_decoded_whole() {
+        let read =
+            pgn(b"[Event \"E\"]\n% a note for tools\n[White \"A\"]\n[Black \"B\"]\n\n1. e4 *\n");
+        assert_eq!(labels(&read), ["E, A – B"]);
+        // Splitting stops past the byte bound: games after it are not even decoded.
+        let game = format!(
+            "[Event \"G\"]\n\n{{ {} }} 1. e4 *\n\n",
+            "c".repeat(1_000_000)
+        );
+        let big = game.repeat(20);
+        let split = crate::pgn::split_games_lenient(
+            big.as_bytes(),
+            2_000,
+            3_000_000,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert!(split.cut);
+        assert!(split.games.len() <= 4, "{}", split.games.len());
+        let read = pgn(big.as_bytes());
+        assert!(read.cut);
+        // The bound counts the kept text: CRLF line ends count as one byte each.
+        let crlf = "[Event \"E\"]\r\n\r\n1. e4 *\r\n";
+        let lf_len = crlf.replace("\r\n", "\n").len();
+        let exact =
+            crate::pgn::split_games_lenient(crlf.as_bytes(), 10, lf_len, &CancellationToken::new())
+                .unwrap();
+        assert!(!exact.cut, "the LF text fits its bound exactly");
+        assert_eq!(exact.games[0].len(), lf_len);
+        assert!(text_of(&read.parts).len() <= MAX_MATERIAL_TEXT_BYTES);
+    }
+
+    #[test]
+    fn a_cancelled_pgn_read_is_cancelled() {
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert_eq!(
+            parts_from_pgn(b"[Event \"x\"]\n\n1. e4 *\n", &cancelled),
+            Err(CoachError::Cancelled)
+        );
+    }
+
+    // --- Store (F6) ---
+
+    #[tokio::test]
+    async fn attach_replaces_in_one_transaction_and_remove_is_idempotent() {
+        let f = fixture();
+        let id = material(&f.notebook, "Book").await;
+        let info = f
+            .files
+            .store_file(id.clone(), "book.txt".into(), 100, sample(3))
+            .await
+            .unwrap();
+        assert_eq!((info.parts, info.name.as_str()), (3, "book.txt"));
+        assert_eq!(f.files.parts(id.clone()).await.unwrap().len(), 3);
+        // Replace: the earlier parts are gone, never mixed with the new ones.
+        f.files
+            .store_file(id.clone(), "other.md".into(), 10, sample(1))
+            .await
+            .unwrap();
+        let parts = f.files.parts(id.clone()).await.unwrap();
+        assert_eq!(parts.len(), 1);
+        assert_eq!(
+            f.files.summary(id.clone()).await.unwrap().unwrap().name,
+            "other.md"
+        );
+        f.files.remove_file(id.clone()).await.unwrap();
+        assert_eq!(f.files.summary(id.clone()).await.unwrap(), None);
+        assert!(f.files.parts(id.clone()).await.unwrap().is_empty());
+        f.files
+            .remove_file(id)
+            .await
+            .expect("removing a material without a file succeeds");
+    }
+
+    #[test]
+    fn a_failed_or_cancelled_replace_rolls_back_to_the_earlier_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let OpenOutcome::Opened(connection) =
+            open_or_recreate(&AppDataDir::for_test(dir.path()), &CancellationToken::new())
+        else {
+            panic!("store opens");
+        };
+        let none = CancellationToken::new();
+        let earlier = sample(2);
+        write_file(
+            &connection,
+            "m".into(),
+            "a.txt".into(),
+            1,
+            &earlier,
+            u64::MAX,
+            &none,
+        )
+        .unwrap();
+        // Cancelled after the earlier rows were deleted inside the transaction: everything rolls back.
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert!(matches!(
+            write_file(
+                &connection,
+                "m".into(),
+                "b.txt".into(),
+                1,
+                &sample(5),
+                u64::MAX,
+                &cancelled
+            ),
+            Err(StoreOpError::Cancelled)
+        ));
+        // A failing insert (a trigger refuses the third part) rolls back the same way.
+        connection
+            .execute_batch(
+                "CREATE TRIGGER refuse_third BEFORE INSERT ON MaterialParts WHEN NEW.Ord = 3 \
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            )
+            .unwrap();
+        assert!(matches!(
+            write_file(
+                &connection,
+                "m".into(),
+                "c.txt".into(),
+                1,
+                &sample(5),
+                u64::MAX,
+                &none
+            ),
+            Err(StoreOpError::Sqlite(_))
+        ));
+        let name: String = connection
+            .query_row(
+                "SELECT Name FROM MaterialFiles WHERE MaterialId = 'm'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let parts: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM MaterialParts WHERE MaterialId = 'm'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            (name.as_str(), parts),
+            ("a.txt", 2),
+            "the earlier file, whole"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_total_bound_refuses_an_attach_that_would_pass_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = MaterialFileStore::for_test_with_bound(AppDataDir::for_test(dir.path()), 60);
+        let one = sample(1); // 19 bytes of text
+        files
+            .store_file("a".into(), "a".into(), 1, one.clone())
+            .await
+            .unwrap();
+        files
+            .store_file("b".into(), "b".into(), 1, sample(2))
+            .await
+            .unwrap();
+        assert_eq!(
+            files.store_file("c".into(), "c".into(), 1, sample(2)).await,
+            Err(MaterialStoreError::Full)
+        );
+        // Replacing a material's own file does not count its earlier text.
+        files
+            .store_file("b".into(), "b".into(), 1, sample(2))
+            .await
+            .unwrap();
+        assert_eq!(
+            CoachError::from(MaterialStoreError::Full),
+            CoachError::MaterialStoreFull
+        );
+    }
+
+    #[tokio::test]
+    async fn the_sweep_removes_rows_of_deleted_materials_and_does_nothing_without_a_notebook() {
+        let f = fixture();
+        let kept = material(&f.notebook, "Kept").await;
+        f.files
+            .store_file(kept.clone(), "k".into(), 1, sample(1))
+            .await
+            .unwrap();
+        f.files
+            .store_file("gone".into(), "g".into(), 1, sample(1))
+            .await
+            .unwrap();
+        let summaries = f.files.file_summaries(&f.notebook, None).await.unwrap();
+        assert_eq!(summaries.keys().collect::<Vec<_>>(), [&kept]);
+        assert!(f.files.parts("gone".into()).await.unwrap().is_empty());
+
+        // A notebook that cannot be read: the rows stay.
+        let dir = tempfile::tempdir().unwrap();
+        let closed = NotebookStore::for_test(
+            AppDataDir::for_test(dir.path()),
+            false,
+            MAX_ENTRIES,
+            Arc::new(|| 0),
+        );
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        files
+            .store_file("orphan".into(), "o".into(), 1, sample(1))
+            .await
+            .unwrap();
+        assert_eq!(files.sweep(&closed).await, Ok(None));
+        assert!(files.summary("orphan".into()).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_second_attach_of_the_same_material_is_busy_until_the_first_settles() {
+        let f = fixture();
+        let guard = f.files.begin_attach("m").expect("first");
+        assert!(matches!(f.files.begin_attach("m"), Err(CoachError::Busy)));
+        assert!(f.files.begin_attach("other").is_ok());
+        drop(guard);
+        assert!(
+            f.files.begin_attach("m").is_ok(),
+            "released on drop, Cancel included"
+        );
+    }
+
+    fn store_path(dir: &tempfile::TempDir) -> std::path::PathBuf {
+        dir.path().join("coach").join(STORE_FILE_NAME)
+    }
+
+    fn write_db(path: &Path, version: i32) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let connection = Connection::open(path).unwrap();
+        connection
+            .execute_batch(&format!(
+                "CREATE TABLE MaterialFiles (MaterialId TEXT); CREATE TABLE MaterialParts (X TEXT); \
+                 PRAGMA user_version = {version};"
+            ))
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_newer_store_is_left_untouched_and_answered_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_path(&dir);
+        write_db(&path, SCHEMA_VERSION + 1);
+        let before = std::fs::read(&path).unwrap();
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        assert_eq!(
+            files.summary("x".into()).await,
+            Err(MaterialStoreError::Unavailable)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(
+            CoachError::from(MaterialStoreError::Unavailable),
+            CoachError::Unavailable
+        );
+    }
+
+    #[tokio::test]
+    async fn a_damaged_or_older_store_is_created_again_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_path(&dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"this is not a database at all, only some bytes").unwrap();
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        assert_eq!(files.summary("x".into()).await, Ok(None));
+        files
+            .store_file("x".into(), "x".into(), 1, sample(1))
+            .await
+            .unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        write_db(&store_path(&dir), 0);
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+        assert_eq!(files.summary("x".into()).await, Ok(None));
+        files
+            .store_file("x".into(), "x".into(), 1, sample(1))
+            .await
+            .unwrap();
+    }
+
+    // --- Commands and the readers of the summaries (F7) ---
+
+    fn app_state(
+        f: &Fixture,
+        coach_on: Option<bool>,
+    ) -> (crate::AppState, Option<tempfile::TempDir>) {
+        use crate::credentials::{CoachCredentials, MemoryCredentialStore};
+        let registry = f.dir.path().join("registry.json");
+        let authority = SharedPathAuthority::installed(
+            PathAuthority::open(registry, vec![]).expect("authority"),
+        );
+        let state = crate::AppState {
+            pgn_path_authority: authority,
+            notebook: Arc::clone(&f.notebook),
+            material_files: Arc::clone(&f.files),
+            ..Default::default()
+        };
+        let keys = coach_on.map(|on| {
+            let (credentials, directory) =
+                CoachCredentials::for_test(Arc::new(MemoryCredentialStore::default()));
+            assert!(state
+                .coach
+                .set(super::super::Coach::new(on, Arc::new(credentials)).expect("coach"))
+                .is_ok());
+            directory
+        });
+        (state, keys)
+    }
+
+    async fn attach(
+        state: &crate::AppState,
+        id: &str,
+        path: Option<std::path::PathBuf>,
+    ) -> Result<MaterialFileInfo, CoachError> {
+        attach_material_file(state, "main", id.to_owned(), None, move || {
+            path.map(Ok::<_, ()>)
+        })
+        .await
+    }
+
+    fn file_in(dir: &tempfile::TempDir, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[tokio::test]
+    async fn attach_reads_stores_and_answers_only_the_summary() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let id = material(&f.notebook, "Course").await;
+        let path = file_in(
+            &f.dir,
+            "Course games.pgn",
+            b"[Event \"Ch 1\"]\n\n1. e4 *\n\n[Event \"Ch 2\"]\n\n1. d4 *\n",
+        );
+        let info = attach(&state, &id, Some(path)).await.expect("attached");
+        let stored: usize = f
+            .files
+            .parts(id.clone())
+            .await
+            .unwrap()
+            .iter()
+            .map(|p| p.text.len())
+            .sum();
+        assert_eq!(
+            info,
+            MaterialFileInfo {
+                material_id: id.clone(),
+                name: "Course games.pgn".into(),
+                kind: MaterialFileKind::Pgn,
+                parts: 2,
+                text_bytes: stored as u32,
+                cut: false,
+                unreadable_pages: 0,
+            }
+        );
+        let json = serde_json::to_string(&info).unwrap();
+        let dir_in_json = serde_json::to_string(&f.dir.path().to_string_lossy()).unwrap();
+        assert!(!json.contains("1. e4"));
+        assert!(
+            !json.contains(dir_in_json.trim_matches('"')),
+            "no path in the answer"
+        );
+    }
+
+    #[tokio::test]
+    async fn attach_answers_each_closed_error() {
+        let f = fixture();
+        let id = material(&f.notebook, "Book").await;
+        // The Coach switched off, or absent.
+        for coach in [Some(false), None] {
+            let (state, _keys) = app_state(&f, coach);
+            let path = file_in(&f.dir, "a.txt", b"text");
+            assert_eq!(
+                attach(&state, &id, Some(path)).await,
+                Err(CoachError::Unavailable)
+            );
+        }
+        let (state, _keys) = app_state(&f, Some(true));
+        // A dismissed picker.
+        assert_eq!(attach(&state, &id, None).await, Err(CoachError::Cancelled));
+        // Kinds, sizes, content.
+        let cases: Vec<(&str, Vec<u8>, CoachError)> = vec![
+            (
+                "a.pdf",
+                b"%PDF-1.4".to_vec(),
+                CoachError::DocumentUnsupported,
+            ),
+            ("a.epub", b"x".to_vec(), CoachError::DocumentUnsupported),
+            (
+                "big.txt",
+                vec![b'a'; super::super::document_text::MAX_TEXT_FILE_BYTES + 1],
+                CoachError::DocumentTooLarge,
+            ),
+            (
+                "bad.txt",
+                b"\xff\xfe broken".to_vec(),
+                CoachError::DocumentUnreadable,
+            ),
+            (
+                "bad.docx",
+                b"not a zip".to_vec(),
+                CoachError::DocumentUnreadable,
+            ),
+            ("empty.md", b"  \n".to_vec(), CoachError::MaterialEmpty),
+            (
+                "none.pgn",
+                b"; nothing\n".to_vec(),
+                CoachError::MaterialEmpty,
+            ),
+        ];
+        for (name, bytes, expected) in cases {
+            let path = file_in(&f.dir, name, &bytes);
+            assert_eq!(
+                attach(&state, &id, Some(path)).await,
+                Err(expected),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            attach(&state, "", Some(f.dir.path().join("x.txt"))).await,
+            Err(CoachError::InvalidInput)
+        );
+        // A deleted material.
+        let path = file_in(&f.dir, "a.txt", b"text");
+        assert_eq!(
+            attach(&state, "no-such-material", Some(path)).await,
+            Err(CoachError::NotFound)
+        );
+        // Busy while another attach of the same material runs.
+        let guard = f.files.begin_attach(&id).unwrap();
+        let path = file_in(&f.dir, "a.txt", b"text");
+        assert_eq!(
+            attach(&state, &id, Some(path.clone())).await,
+            Err(CoachError::Busy)
+        );
+        drop(guard);
+        assert!(attach(&state, &id, Some(path)).await.is_ok());
+        // A full store.
+        let small = MaterialFileStore::for_test_with_bound(AppDataDir::for_test(f.dir.path()), 2);
+        let state = crate::AppState {
+            material_files: small,
+            ..app_state(&f, Some(true)).0
+        };
+        let path = file_in(&f.dir, "a.txt", b"some text");
+        assert_eq!(
+            attach(&state, &id, Some(path)).await,
+            Err(CoachError::MaterialStoreFull)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_ticket_cancelled_attach_stores_nothing_and_frees_the_material() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let id = material(&f.notebook, "Book").await;
+        let path = file_in(&f.dir, "a.txt", b"some text");
+        let ticket = state.operations.prepare_read("main").expect("ticket");
+        let operations = state.operations.clone();
+        let cancel_ticket = ticket.clone();
+        let answer = attach_material_file(&state, "main", id.clone(), Some(ticket), move || {
+            // Cancel while the picker is open: the read never starts.
+            operations
+                .cancel_read(&cancel_ticket, "main")
+                .expect("cancel");
+            Some(Ok::<_, ()>(path))
+        })
+        .await;
+        assert_eq!(answer, Err(CoachError::Cancelled));
+        assert_eq!(f.files.summary(id.clone()).await.unwrap(), None);
+        assert!(
+            f.files.begin_attach(&id).is_ok(),
+            "the busy guard was released"
+        );
+    }
+
+    #[tokio::test]
+    async fn remove_needs_no_coach_and_a_store_failure_is_its_closed_code() {
+        let f = fixture();
+        let id = material(&f.notebook, "Book").await;
+        f.files
+            .store_file(id.clone(), "a".into(), 1, sample(1))
+            .await
+            .unwrap();
+        for coach in [Some(false), None] {
+            let (state, _keys) = app_state(&f, coach);
+            remove_material_file(&state, id.clone())
+                .await
+                .expect("no Coach needed");
+            assert_eq!(f.files.summary(id.clone()).await.unwrap(), None);
+            remove_material_file(&state, id.clone())
+                .await
+                .expect("no file is no error");
+            assert_eq!(
+                remove_material_file(&state, String::new()).await,
+                Err(CoachError::InvalidInput)
+            );
+        }
+        let (mut state, _keys) = app_state(&f, Some(true));
+        state.material_files = Arc::new(MaterialFileStore::new());
+        assert_eq!(
+            remove_material_file(&state, id).await,
+            Err(CoachError::Unavailable)
+        );
+        assert_eq!(
+            CoachError::from(MaterialStoreError::Storage),
+            CoachError::Storage
+        );
+        assert_eq!(
+            CoachError::from(MaterialStoreError::Cancelled),
+            CoachError::Cancelled
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_read_of_the_store_or_the_notebook_cancels_the_list_and_the_export() {
+        use crate::coach::notebook::list_materials_with_files;
+        let query = TrainingMaterialListQuery {
+            include_finished: true,
+            limit: 50,
+            offset: 0,
+        };
+        // The file store's read cancelled (its shutdown token): the list and the export cancel.
+        let f = fixture();
+        material(&f.notebook, "Book").await;
+        f.files.shutdown().await;
+        assert_eq!(
+            list_materials_with_files(&f.notebook, &f.files, query.clone())
+                .await
+                .err(),
+            Some(NotebookError::Cancelled)
+        );
+        assert_eq!(
+            summaries_or_unavailable(&f.files, &f.notebook, None).await,
+            Err(NotebookError::Cancelled)
+        );
+        // The sweep's notebook read cancelled: the summaries cancel and the sweep runs again later.
+        let f = fixture();
+        f.notebook.shutdown().await;
+        assert_eq!(
+            f.files.file_summaries(&f.notebook, None).await,
+            Err(MaterialStoreError::Cancelled)
+        );
+        assert!(
+            !f.files.swept.load(Ordering::SeqCst),
+            "the session's sweep is still due"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_list_carries_the_files_or_says_the_store_is_unavailable() {
+        use crate::coach::notebook::list_materials_with_files;
+        let f = fixture();
+        let with_file = material(&f.notebook, "With").await;
+        let _without = material(&f.notebook, "Without").await;
+        f.files
+            .store_file(with_file.clone(), "w.txt".into(), 1, sample(2))
+            .await
+            .unwrap();
+        let query = TrainingMaterialListQuery {
+            include_finished: true,
+            limit: 50,
+            offset: 0,
+        };
+        let list = list_materials_with_files(&f.notebook, &f.files, query.clone())
+            .await
+            .unwrap();
+        assert_eq!(list.materials.len(), 2);
+        assert_eq!(list.files.len(), 1);
+        assert_eq!(list.files[0].material_id, with_file);
+        assert!(!list.files_unavailable);
+
+        let unreadable = MaterialFileStore::new();
+        let list = list_materials_with_files(&f.notebook, &unreadable, query)
+            .await
+            .unwrap();
+        assert_eq!(list.materials.len(), 2);
+        assert!(list.files.is_empty());
+        assert!(list.files_unavailable);
+    }
+
+    #[tokio::test]
+    async fn the_export_names_the_file_never_its_text_and_still_succeeds_without_the_store() {
+        let f = fixture();
+        let id = material(&f.notebook, "Book").await;
+        let mut text = sample(1);
+        text.parts[0].text = "SECRET PART TEXT".into();
+        f.files
+            .store_file(id.clone(), "my book.txt".into(), 1, text)
+            .await
+            .unwrap();
+        let files = summaries_or_unavailable(&f.files, &f.notebook, None)
+            .await
+            .unwrap();
+        let md = f.notebook.export_markdown_with_files(files).await.unwrap();
+        assert!(md.contains("File: my book.txt (1 parts)"), "{md}");
+        assert!(!md.contains("SECRET PART TEXT"));
+        let files = summaries_or_unavailable(&MaterialFileStore::new(), &f.notebook, None)
+            .await
+            .unwrap();
+        assert_eq!(files, None);
+        let md = f.notebook.export_markdown_with_files(files).await.unwrap();
+        assert!(md.contains("### Book") && !md.contains("File:"));
+    }
+
+    #[tokio::test]
+    async fn deleting_a_material_removes_its_file_and_a_failed_second_step_still_succeeds() {
+        use crate::coach::notebook::delete_material_with_file;
+        let f = fixture();
+        let id = material(&f.notebook, "Book").await;
+        f.files
+            .store_file(id.clone(), "a".into(), 1, sample(1))
+            .await
+            .unwrap();
+        delete_material_with_file(&f.notebook, &f.files, id.clone())
+            .await
+            .unwrap();
+        assert_eq!(f.files.summary(id).await.unwrap(), None);
+
+        let id = material(&f.notebook, "Second").await;
+        f.files
+            .store_file(id.clone(), "b".into(), 1, sample(1))
+            .await
+            .unwrap();
+        delete_material_with_file(&f.notebook, &MaterialFileStore::new(), id.clone())
+            .await
+            .expect("the material is gone, so the delete succeeds");
+        // The rows stay until the sweep.
+        assert!(f.files.summary(id.clone()).await.unwrap().is_some());
+        f.files.swept.store(false, Ordering::SeqCst);
+        f.files.file_summaries(&f.notebook, None).await.unwrap();
+        assert_eq!(f.files.summary(id).await.unwrap(), None);
+    }
+}

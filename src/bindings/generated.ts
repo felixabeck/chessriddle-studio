@@ -465,6 +465,31 @@ async coachPickDocument(ticket: string | null) : Promise<Result<ImportedDocument
 }
 },
 /**
+ * Attaches one file to a training material: a picker for `.docx`, `.txt`, `.md` and `.pgn`, the
+ * file read once and kept as text in parts on this computer. Needs the Coach switched on. A
+ * dismissed picker is `cancelled`. The answer is the file's summary, never its text.
+ */
+async coachAttachMaterialFile(materialId: string, ticket: string | null) : Promise<Result<MaterialFileInfo, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_attach_material_file", { materialId, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Removes the text of a material's attached file. Not gated on the Coach switch; a material
+ * without a file answers success.
+ */
+async coachRemoveMaterialFile(materialId: string) : Promise<Result<null, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_remove_material_file", { materialId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Reads one part of a notes import with the chosen connection and answers the model's
  * proposals for it (Coach 5a, I3).
  */
@@ -2938,7 +2963,20 @@ export type CoachError =
 /**
  * The model's proposals for a part of a notes import were refused in every round.
  */
-"proposalsUnreadable"
+"proposalsUnreadable" | 
+/**
+ * A file attached to a material yields no part with text (an empty text or Word file, a PGN
+ * file without a game).
+ */
+"materialEmpty" | 
+/**
+ * A PDF attached to a material has no text layer: only pictures of pages.
+ */
+"materialNoText" | 
+/**
+ * The store for attached files would pass its total bound.
+ */
+"materialStoreFull"
 /**
  * Broadcast to every window; the receiver keeps only the turn it is waiting for.
  */
@@ -3515,6 +3553,26 @@ export type LichessExplorerEndpoint = "lichess" | "masters" | "player"
 export type LichessRevocationOutcome = "revoked" | "already_invalid" | "unreachable" | "rate_limited" | "rejected"
 export type LinkedGameIdentity = { locator: LinkedGameLocator; signature: GameSignature }
 export type LinkedGameLocator = { collection: string; generation: string; ordinal: number; stamp: string }
+/**
+ * The summary of a material's attached file: everything the renderer learns of it.
+ */
+export type MaterialFileInfo = { materialId: string; 
+/**
+ * The file's display name (its last path component), never a path.
+ */
+name: string; kind: MaterialFileKind; parts: number; textBytes: number; 
+/**
+ * Whether the text was cut by one of the reader's bounds.
+ */
+cut: boolean; 
+/**
+ * Pages of a PDF that held no readable text.
+ */
+unreadablePages: number }
+/**
+ * The kind of an attached file, as the player sees it.
+ */
+export type MaterialFileKind = "text" | "word" | "pgn"
 export type MigrationChoice = "pgn" | "database" | "decline"
 /**
  * One side of one game where the requested player's rating is empty.
@@ -4129,7 +4187,15 @@ export type TrainingFeedbackCode = "correct" | "incorrect" | "lineTooShort"
 export type TrainingFeedbackContext = "analysis" | "retry"
 export type TrainingMaterial = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string; finished: boolean; createdAt: number; updatedAt: number }
 export type TrainingMaterialListQuery = { includeFinished: boolean; limit: number; offset: number }
-export type TrainingMaterialListResult = { materials: TrainingMaterial[]; total: number; kinds: string[]; areas: TrainingArea[] }
+export type TrainingMaterialListResult = { materials: TrainingMaterial[]; total: number; kinds: string[]; areas: TrainingArea[]; 
+/**
+ * The attached files of the returned materials (Coach step 6), filled by the command.
+ */
+files: MaterialFileInfo[]; 
+/**
+ * Whether the store for attached files could not be read; `files` is then empty.
+ */
+filesUnavailable: boolean }
 export type TrainingMinutesSummary = { byArea: TrainingAreaMinutes[]; withoutAreaMinutes: number; totalMinutes: number; sessionCount: number }
 export type TrainingMinutesSummaryQuery = { startDate: string; endDate: string }
 export type TrainingPlan = { goal: string; note: string; firstWeekday: number; areas: TrainingArea[]; weeklyQuestions: TrainingReviewQuestion[]; monthlyQuestions: TrainingReviewQuestion[]; createdAt: number; updatedAt: number }

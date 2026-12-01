@@ -25,8 +25,8 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use super::{
+    document_text::{CountingReader, MAX_XML_DEPTH},
     error::CoachError,
-    note_import::{CountingReader, MAX_XML_DEPTH},
     scoresheet_photo::{process_image_bytes_within, MAX_INPUT_FILE_BYTES, MAX_PICTURE_LONG_EDGE},
 };
 

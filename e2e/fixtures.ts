@@ -1643,7 +1643,14 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             },
         },
         notebook_list_materials: {
-            result: { materials: [], total: 0, kinds: [], areas: [] },
+            result: {
+                materials: [],
+                total: 0,
+                kinds: [],
+                areas: [],
+                files: [],
+                filesUnavailable: false,
+            },
         },
         notebook_create_material: {
             result: {
@@ -2003,6 +2010,8 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         scoresheet_read: { error: "scoresheetUnreadable" },
         // Notes import (Coach 5a): a closed picker, unless a scenario scripts a document.
         coach_pick_document: { error: "cancelled" },
+        coach_attach_material_file: { error: "cancelled" },
+        coach_remove_material_file: { result: null },
         coach_import_part: { error: "unavailable" },
         coach_import_compare: { error: "unavailable" },
         notebook_import_check: { error: "unavailable" },

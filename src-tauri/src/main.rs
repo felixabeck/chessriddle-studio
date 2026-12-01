@@ -728,6 +728,7 @@ pub struct AppState {
     pub(crate) coach: Arc<std::sync::OnceLock<crate::coach::Coach>>,
     pub(crate) review_cache: Arc<crate::coach::ReviewCache>,
     pub(crate) notebook: Arc<crate::coach::NotebookStore>,
+    pub(crate) material_files: Arc<crate::coach::MaterialFileStore>,
     game_manager: Arc<GameManager>,
     progress_state: progress::ProgressStore,
     pub(crate) operations: OperationRegistry,
@@ -777,6 +778,7 @@ impl AppState {
             library_sync: Arc::new(std::sync::OnceLock::new()),
             coach: Arc::new(std::sync::OnceLock::new()),
             review_cache: Arc::new(crate::coach::ReviewCache::new()),
+            material_files: Arc::new(crate::coach::MaterialFileStore::new()),
             notebook: Arc::new(crate::coach::NotebookStore::new()),
             game_manager: Arc::new(GameManager::default()),
             progress_state: Default::default(),
@@ -1806,6 +1808,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_choose_picture,
             coach::coach_read_position,
             coach::coach_pick_document,
+            coach::material_file::coach_attach_material_file,
+            coach::material_file::coach_remove_material_file,
             coach::coach_import_part,
             coach::coach_import_compare,
             coach::coach_read_game_note,
@@ -2258,6 +2262,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .notebook
                 .configure_for_app(app.handle(), app_data_locked)
                 .map_err(|_| "application data directory could not be acquired")?;
+            app.state::<AppState>()
+                .material_files
+                .configure_for_app(app.handle(), app_data_locked)
+                .map_err(|_| "application data directory could not be acquired")?;
             app.state::<AppState>().pgn_repository.initialize_practice(
                 crate::infra::path_authority::ensure_app_owned_default_dir(
                     &app_data,
@@ -2514,6 +2522,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     coach::shutdown_sign_ins(&state).await;
                                     state.review_cache.shutdown().await;
                                     state.notebook.shutdown().await;
+                                    state.material_files.shutdown().await;
                                     library_sync::shutdown(&state).await;
                                     state
                                         .folder_switch
@@ -6823,6 +6832,14 @@ mod blocking_offload_scans {
             (
                 "coach_pick_document",
                 "reads one user-picked document through a one-shot DocumentRead dialog grant; no Database/Puzzle/Engine root",
+            ),
+            (
+                "coach_attach_material_file",
+                "reads one user-picked document through a one-shot DocumentRead dialog grant and keeps its text in the app-owned Coach root; no Database/Puzzle/Engine root",
+            ),
+            (
+                "coach_remove_material_file",
+                "removes a material's stored text from the app-owned Coach root; touches no user file",
             ),
             (
                 "scoresheet_store_photos",

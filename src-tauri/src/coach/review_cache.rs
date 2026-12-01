@@ -8,7 +8,6 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    ffi::OsStr,
     fmt,
     sync::Arc,
 };
@@ -23,15 +22,12 @@ use crate::coach::sqlite_store::StoreLifecycle;
 use crate::{
     coach::sqlite_store::{
         create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
-        validate_schema_and_integrity, CoachSqliteStore, OpenExistingError, OpenOutcome,
-        StoreOpError, StoreRunError,
+        remove_database_files, validate_schema_and_integrity, CoachSqliteStore, OpenExistingError,
+        OpenOutcome, StoreOpError, StoreRunError,
     },
     db::{bound_sqlite::BoundConnection, sqlite_cancellation},
     error::Error,
-    infra::{
-        fs::entry_identity_at,
-        path_authority::{AppDataDir, AuthorizedDir},
-    },
+    infra::path_authority::{AppDataDir, AuthorizedDir},
     AppState,
 };
 
@@ -1669,7 +1665,7 @@ fn open_or_recreate_cache(
             ExistingCacheOpen::Failed(reason) => {
                 log::warn!("review cache: resetting invalid or incompatible cache: {reason}");
                 // All handles from `open_existing_cache` are already dropped before removal.
-                if let Err(remove_err) = remove_cache_files(&dir) {
+                if let Err(remove_err) = remove_database_files(&dir, CACHE_SIDE_FILES) {
                     return OpenOutcome::Unavailable(remove_err);
                 }
             }
@@ -1821,29 +1817,6 @@ fn migrate_cache_from(
             ExistingCacheOpen::Failed(format!("migrated cache at version {version}: {reason}"))
         }
     }
-}
-
-fn remove_cache_files(dir: &AuthorizedDir) -> Result<(), String> {
-    for leaf in CACHE_SIDE_FILES {
-        let leaf_os = OsStr::new(leaf);
-        match entry_identity_at(dir.descriptor(), leaf_os, false) {
-            Ok(identity) => match dir.remove_leaf_identified_pair(leaf_os, identity) {
-                Ok(()) => {}
-                Err(error) if error.is_missing_entry() => {}
-                Err(error) => {
-                    return Err(format!("could not remove {leaf}: {error}"));
-                }
-            },
-            Err(error) if error.is_missing_entry() => {}
-            Err(error) => {
-                return Err(format!("could not inspect {leaf} for removal: {error}"));
-            }
-        }
-    }
-    dir.descriptor()
-        .sync_all()
-        .map_err(|error| format!("directory sync after removal failed: {error}"))?;
-    Ok(())
 }
 
 fn create_fresh_cache(dir: &AuthorizedDir) -> Result<OpenCache, String> {

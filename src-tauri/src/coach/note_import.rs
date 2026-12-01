@@ -4,13 +4,11 @@
 //! file, reads the chosen file once through a single-use [`PathOperation::DocumentRead`] grant and
 //! answers its plain text. No right to the file remains afterwards, and nothing of the file is kept.
 //!
-//! The reader's bounds are this module's own: a text file of at most [`MAX_TEXT_FILE_BYTES`] in
-//! UTF-8; a Word document of at most [`MAX_DOCX_FILE_BYTES`] whose archive holds at most
-//! [`MAX_DOCX_ENTRIES`] entries, of which only `word/document.xml` is read for the text, through a
-//! counting reader that stops at [`MAX_DOCX_PART_BYTES`] unpacked whatever the archive's header says, parsed
-//! as a stream with no entity resolved beyond the five of XML and a depth bound of
-//! [`MAX_XML_DEPTH`]. No other part (properties, author names, styles) is read for the text. The
-//! text is at most [`MAX_IMPORT_TEXT_BYTES`]; a longer one is cut and the answer says so.
+//! Picking, reading and the conversion to text are shared with the files attached to training
+//! materials ([`super::document_text`], which holds the reader's bounds: a text file of at most 2 MiB
+//! in UTF-8, a Word document of at most 32 MiB whose main part alone is read for the text, parsed as
+//! a bounded stream). The import's own bound is its text: at most [`MAX_IMPORT_TEXT_BYTES`]; a
+//! longer one is cut and the answer says so.
 //!
 //! Plan 5c, V1: each drawing becomes the marker `[picture N]`, numbered from 1 in document order.
 //! Turning the bytes into text with markers ([`docx_content`]) and decoding the pictures the
@@ -23,24 +21,30 @@
 //! plan and the left-out lines are fitted into the notebook's and the plan's bounds, and a reply
 //! that is not the asked-for object after three rounds is `proposalsUnreadable`.
 
-use std::{
-    io::{BufReader, Cursor, Read},
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
-use quick_xml::events::{BytesRef, BytesStart, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
-use tauri_plugin_dialog::DialogExt;
 use tokio_util::sync::CancellationToken;
 
 use futures_util::future::BoxFuture;
 
+pub(crate) use super::document_text::docx_content;
+#[cfg(test)]
+use super::document_text::{
+    display_name, docx_content_within, grant_document_path, map_file_error, text_from_plain,
+    DOCX_MAIN_PART, MAX_DOCX_ENTRIES, MAX_DOCX_FILE_BYTES, MAX_XML_DEPTH,
+};
+#[cfg(test)]
+pub(crate) use super::document_text::{picture_marker, MAX_TEXT_FILE_BYTES};
 use super::{
     backend::Message,
     coach,
     document_pictures::{self, DocumentPicture},
+    document_text::{
+        pick_and_run, pick_one_file, picture_numbers_in, read_picked_file, DocumentKind,
+    },
     effort_is_plain,
     error::CoachError,
     model_call::{ask_until_parsed, run_model_call, Attempt, CallPrompt, CallTarget, ParseOutcome},
@@ -56,36 +60,20 @@ use super::{
     MAX_MODEL_CHARS,
 };
 use crate::credentials::CoachConnectionHandle;
-use crate::infra::{
-    blocking::BLOCKING_GATEWAY,
-    path_authority::{
-        document_reader_for, read_verified_document_bytes, PathClass, PathOperation, PathRef,
-        SharedPathAuthority, PICKER_DIALOG_GRANT_TTL,
-    },
+#[cfg(test)]
+use crate::infra::path_authority::{
+    document_reader_for, read_verified_document_bytes, PathClass, PathOperation,
+    PICKER_DIALOG_GRANT_TTL,
 };
+use crate::infra::{blocking::BLOCKING_GATEWAY, path_authority::SharedPathAuthority};
+#[cfg(test)]
+use std::io::Cursor;
 
-/// A `.txt` or `.md` file: at most 2 MiB.
-pub(crate) const MAX_TEXT_FILE_BYTES: usize = 2 * 1024 * 1024;
-/// A `.docx` file: at most 32 MiB.
-pub(crate) const MAX_DOCX_FILE_BYTES: usize = 32 * 1024 * 1024;
-/// Entries in a `.docx` archive.
-pub(crate) const MAX_DOCX_ENTRIES: usize = 2_000;
-/// Unpacked bytes of `word/document.xml`, counted while reading.
-pub(crate) const MAX_DOCX_PART_BYTES: u64 = 16 * 1024 * 1024;
-/// Nesting of XML elements in `word/document.xml`.
-pub(crate) const MAX_XML_DEPTH: usize = 64;
 /// The text an import works on (UTF-8 bytes); a longer text is cut.
 pub(crate) const MAX_IMPORT_TEXT_BYTES: usize = 512 * 1024;
 
 /// The reservation label of the pick-and-read command.
 const PICK_COMMAND: &str = "coach_pick_document";
-/// The main part of a Word document, the only one read for the text (the pictures of its drawings
-/// are read by [`document_pictures`]).
-const DOCX_MAIN_PART: &str = "word/document.xml";
-/// The start of the marker a drawing becomes, `[picture N]`.
-const PICTURE_MARKER_START: &str = "[picture ";
-/// Digits of a marker's number that are read: nine always fit a `u32`.
-const MAX_MARKER_DIGITS: usize = 9;
 /// GTK file filters are case-sensitive, so every ending is listed in lower and upper case.
 const DOCUMENT_PICKER_EXTENSIONS: [&str; 6] = ["docx", "DOCX", "txt", "TXT", "md", "MD"];
 
@@ -108,27 +96,6 @@ pub(crate) struct ImportedDocument {
     pub pictures_left_out: u32,
 }
 
-/// The marker drawing `number` becomes in the text.
-pub(crate) fn picture_marker(number: usize) -> String {
-    format!("{PICTURE_MARKER_START}{number}]")
-}
-
-/// The numbers of every well-formed marker `[picture N]` in `text`, `N` from 1.
-pub(crate) fn picture_numbers_in(text: &str) -> std::collections::HashSet<u32> {
-    let mut numbers = std::collections::HashSet::new();
-    for (at, _) in text.match_indices(PICTURE_MARKER_START) {
-        let rest = &text[at + PICTURE_MARKER_START.len()..];
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        if digits == 0 || digits > MAX_MARKER_DIGITS || rest.as_bytes().get(digits) != Some(&b']') {
-            continue;
-        }
-        if let Ok(number @ 1..) = rest[..digits].parse::<u32>() {
-            numbers.insert(number);
-        }
-    }
-    numbers
-}
-
 /// How many drawings still have their marker in the text after the cut: all of them when the text
 /// was not cut, else up to the last marker that stayed (markers are numbered in document order).
 fn markers_kept(text: &str, drawings: usize, cut: bool) -> usize {
@@ -143,36 +110,6 @@ fn markers_kept(text: &str, drawings: usize, cut: bool) -> usize {
         .unwrap_or(0)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DocumentKind {
-    Text,
-    Docx,
-}
-
-impl DocumentKind {
-    /// The kind by the file's ending, compared without regard to ASCII case.
-    fn of(path: &Path) -> Result<Self, CoachError> {
-        let extension = path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .ok_or(CoachError::DocumentUnsupported)?;
-        if extension.eq_ignore_ascii_case("docx") {
-            Ok(Self::Docx)
-        } else if extension.eq_ignore_ascii_case("txt") || extension.eq_ignore_ascii_case("md") {
-            Ok(Self::Text)
-        } else {
-            Err(CoachError::DocumentUnsupported)
-        }
-    }
-
-    fn max_file_bytes(self) -> usize {
-        match self {
-            Self::Text => MAX_TEXT_FILE_BYTES,
-            Self::Docx => MAX_DOCX_FILE_BYTES,
-        }
-    }
-}
-
 /// Opens the picker for one document and reads the chosen file (see the module comment). A
 /// dismissed picker is `Cancelled`; `ticket` makes the read cancellable from the renderer.
 pub(crate) async fn pick_document(
@@ -182,11 +119,7 @@ pub(crate) async fn pick_document(
     window: &str,
 ) -> Result<ImportedDocument, CoachError> {
     pick_document_with(state, window, ticket, move || {
-        app.dialog()
-            .file()
-            .add_filter("Documents", &DOCUMENT_PICKER_EXTENSIONS)
-            .blocking_pick_file()
-            .map(tauri_plugin_dialog::FilePath::into_path)
+        pick_one_file(&app, &DOCUMENT_PICKER_EXTENSIONS)
     })
     .await
 }
@@ -201,94 +134,41 @@ where
     F: FnOnce() -> Option<Result<PathBuf, E>> + Send + 'static,
     E: Send + 'static,
 {
-    coach(state)?;
-    // The reservation is claimed before the picker opens, so a picker that stays open longer
-    // than a ticket lives cannot expire it, and a cancel while it is open skips the read.
-    let lease = match ticket.filter(|value| !value.trim().is_empty()) {
-        Some(ticket) => Some(
-            state
-                .operations
-                .claim_read(&ticket, window, PICK_COMMAND)
-                .map_err(|error| match error {
-                    crate::error::Error::Cancellation => CoachError::Cancelled,
-                    _ => CoachError::InvalidInput,
-                })?,
-        ),
-        None => None,
-    };
-    let cancellation = lease
-        .as_ref()
-        .map_or_else(CancellationToken::new, |lease| lease.token());
-    let authority = state.pgn_path_authority.clone();
-    let Some(lease) = lease else {
-        return pick_and_read(authority, pick, cancellation).await;
-    };
-    let workflow = async move { Ok(pick_and_read(authority, pick, cancellation).await) };
-    crate::infra::operations::run_native_operation(lease, PICK_COMMAND, workflow)
-        .await
-        .map_err(|error| match error {
-            crate::error::Error::Cancellation => CoachError::Cancelled,
-            _ => CoachError::DocumentUnreadable,
-        })?
+    pick_and_run(
+        state,
+        window,
+        ticket,
+        PICK_COMMAND,
+        pick,
+        |authority, path, cancellation| async move {
+            BLOCKING_GATEWAY
+                .spawn(move || Ok(read_picked_document(&authority, &path, &cancellation)))
+                .await
+                .map_err(|error| {
+                    log::error!("document read task failed: {error}");
+                    CoachError::DocumentUnreadable
+                })?
+        },
+    )
+    .await
 }
 
-async fn pick_and_read<F, E>(
-    authority: SharedPathAuthority,
-    pick: F,
-    cancellation: CancellationToken,
-) -> Result<ImportedDocument, CoachError>
-where
-    F: FnOnce() -> Option<Result<PathBuf, E>> + Send + 'static,
-    E: Send + 'static,
-{
-    // The picker runs outside the blocking gateway so an open dialog never holds a permit.
-    let picked = tokio::task::spawn_blocking(pick).await.map_err(|error| {
-        log::error!("document picker task failed: {error}");
-        CoachError::DocumentUnreadable
-    })?;
-    let path = picked
-        .ok_or(CoachError::Cancelled)?
-        .map_err(|_| CoachError::DocumentUnreadable)?;
-    if cancellation.is_cancelled() {
-        return Err(CoachError::Cancelled);
-    }
-    BLOCKING_GATEWAY
-        .spawn(move || Ok(read_picked_document(&authority, &path, &cancellation)))
-        .await
-        .map_err(|error| {
-            log::error!("document read task failed: {error}");
-            CoachError::DocumentUnreadable
-        })?
-}
-
-/// Reads the chosen file only through a single-use grant and the bounded no-follow read.
+/// Reads the chosen file through the shared bounded read and cuts its text to the import's bound;
+/// for a Word document, then decodes the pictures of the markers left in the cut text.
 fn read_picked_document(
     authority: &SharedPathAuthority,
     path: &Path,
     cancellation: &CancellationToken,
 ) -> Result<ImportedDocument, CoachError> {
-    let kind = DocumentKind::of(path)?;
-    let name = display_name(path);
-    let grant = grant_document_path(authority, path, &name).map_err(|error| {
-        log::warn!("document grant refused: {}", error.category());
-        CoachError::DocumentUnreadable
-    })?;
-    let max_bytes = kind.max_file_bytes();
-    let (file, declared) =
-        document_reader_for(authority, &grant, max_bytes).map_err(map_file_error)?;
-    let bytes = read_verified_document_bytes(file, declared, max_bytes, cancellation)
-        .map_err(map_file_error)?;
-    match kind {
-        DocumentKind::Text => {
-            let (text, cut) = cut_text(&text_from_plain(&bytes)?, MAX_IMPORT_TEXT_BYTES);
-            Ok(ImportedDocument {
-                text,
-                name,
-                cut,
-                pictures: Vec::new(),
-                pictures_left_out: 0,
-            })
-        }
+    let file = read_picked_file(
+        authority,
+        path,
+        &[DocumentKind::Text, DocumentKind::Docx],
+        cancellation,
+    )?;
+    let name = file.name;
+    let bytes = file.bytes;
+    match file.kind {
         DocumentKind::Docx => {
             let content = docx_content(&bytes, cancellation)?;
             let (text, cut) = cut_text(&content.text, MAX_IMPORT_TEXT_BYTES);
@@ -303,87 +183,20 @@ fn read_picked_document(
                 pictures_left_out: pictures.left_out,
             })
         }
-    }
-}
-
-fn grant_document_path(
-    authority: &SharedPathAuthority,
-    path: &Path,
-    name: &str,
-) -> Result<PathRef, crate::error::Error> {
-    authority.with_mut(|authority| {
-        authority.grant_dialog(
-            path,
-            name.to_owned(),
-            PathClass::SingleDialogGrant,
-            PathOperation::DocumentRead,
-            PICKER_DIALOG_GRANT_TTL,
-            1,
-        )
-    })?
-}
-
-/// The reader never answers `storage`, whose text speaks of the keyring.
-fn map_file_error(error: crate::error::Error) -> CoachError {
-    match error {
-        crate::error::Error::ResourceLimit(_) => CoachError::DocumentTooLarge,
-        crate::error::Error::Cancellation => CoachError::Cancelled,
-        other => {
-            log::warn!("document read failed: {}", other.category());
-            CoachError::DocumentUnreadable
+        _ => {
+            let (text, cut) = cut_text(
+                &super::document_text::text_from_plain(&bytes)?,
+                MAX_IMPORT_TEXT_BYTES,
+            );
+            Ok(ImportedDocument {
+                text,
+                name,
+                cut,
+                pictures: Vec::new(),
+                pictures_left_out: 0,
+            })
         }
     }
-}
-
-/// The file's name without its folder, with control characters made spaces.
-fn display_name(path: &Path) -> String {
-    let name: String = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
-        .chars()
-        .map(|ch| if ch.is_control() { ' ' } else { ch })
-        .collect();
-    let name = name.trim();
-    if name.is_empty() {
-        "document".to_owned()
-    } else {
-        name.to_owned()
-    }
-}
-
-/// A `.txt` or `.md` file: valid UTF-8, a byte-order mark dropped, line ends made `\n`.
-fn text_from_plain(bytes: &[u8]) -> Result<String, CoachError> {
-    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    let text = std::str::from_utf8(bytes).map_err(|_| CoachError::DocumentUnreadable)?;
-    Ok(tidy(&text.replace("\r\n", "\n").replace('\r', "\n")))
-}
-
-/// Control characters other than tab and line end become nothing; trailing white space on each
-/// line goes; at most one empty line stands between two lines; no empty lines at either end.
-fn tidy(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut blank_run = 0usize;
-    for line in text.split('\n') {
-        let line: String = line
-            .chars()
-            .filter(|ch| *ch == '\t' || !ch.is_control())
-            .collect();
-        let line = line.trim_end();
-        if line.is_empty() {
-            blank_run += 1;
-            continue;
-        }
-        if !out.is_empty() {
-            out.push('\n');
-            if blank_run > 0 {
-                out.push('\n');
-            }
-        }
-        blank_run = 0;
-        out.push_str(line);
-    }
-    out
 }
 
 /// Cuts `text` to at most `max_bytes`: at the last paragraph end within the bound, else at the end
@@ -435,444 +248,6 @@ fn last_space(window: &str) -> Option<usize> {
         .map(|(at, _)| at)
         .next_back()
         .filter(|&at| !window[..at].trim().is_empty())
-}
-
-/// Why the counting reader stopped a read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ReadStop {
-    TooLarge,
-    Cancelled,
-}
-
-/// Counts unpacked bytes and refuses to read past its limit ([`MAX_DOCX_PART_BYTES`] for the main
-/// part), whatever the archive's header says; also stops once the read is cancelled.
-pub(super) struct CountingReader<'a, R> {
-    inner: R,
-    read: u64,
-    limit: u64,
-    cancellation: &'a CancellationToken,
-    stop: Option<ReadStop>,
-}
-
-impl<'a, R> CountingReader<'a, R> {
-    pub(super) fn new(inner: R, limit: u64, cancellation: &'a CancellationToken) -> Self {
-        Self {
-            inner,
-            read: 0,
-            limit,
-            cancellation,
-            stop: None,
-        }
-    }
-
-    /// Whether the reader stopped the read because it was cancelled.
-    pub(super) fn cancelled(&self) -> bool {
-        self.stop == Some(ReadStop::Cancelled)
-    }
-}
-
-impl<R: Read> Read for CountingReader<'_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if self.cancellation.is_cancelled() {
-            self.stop = Some(ReadStop::Cancelled);
-            return Err(std::io::Error::other("cancelled"));
-        }
-        let allowed = (self.limit - self.read).saturating_add(1);
-        let want = buf
-            .len()
-            .min(usize::try_from(allowed).unwrap_or(usize::MAX));
-        let got = self.inner.read(&mut buf[..want])?;
-        self.read += got as u64;
-        if self.read > self.limit {
-            self.stop = Some(ReadStop::TooLarge);
-            return Err(std::io::Error::other("document part exceeds its bound"));
-        }
-        Ok(got)
-    }
-}
-
-/// The text of a `.docx` file with its markers, and the relation each drawing names.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DocxContent {
-    /// The main part's paragraphs as lines (see [`DocxText`]), drawings as `[picture N]`.
-    pub text: String,
-    /// For drawing `N` (entry `N - 1`), the relation id of the picture it shows, when it names
-    /// one: `r:embed` of its first `a:blip`, or `r:id` of a VML `v:imagedata`.
-    pub drawings: Vec<Option<String>>,
-}
-
-/// A `.docx` file: its main part's text with a marker per drawing. No picture is decoded here.
-pub(crate) fn docx_content(
-    bytes: &[u8],
-    cancellation: &CancellationToken,
-) -> Result<DocxContent, CoachError> {
-    docx_content_within(bytes, MAX_DOCX_PART_BYTES, cancellation)
-}
-
-fn docx_content_within(
-    bytes: &[u8],
-    part_limit: u64,
-    cancellation: &CancellationToken,
-) -> Result<DocxContent, CoachError> {
-    let mut archive =
-        zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| CoachError::DocumentUnreadable)?;
-    if archive.len() > MAX_DOCX_ENTRIES {
-        return Err(CoachError::DocumentTooLarge);
-    }
-    let part = match archive.by_name(DOCX_MAIN_PART) {
-        Ok(part) => part,
-        Err(zip::result::ZipError::FileNotFound) => return Err(CoachError::DocumentUnsupported),
-        Err(_) => return Err(CoachError::DocumentUnreadable),
-    };
-    let counting = CountingReader::new(part, part_limit, cancellation);
-    let mut reader = quick_xml::Reader::from_reader(BufReader::new(counting));
-    let mut text = DocxText::default();
-    let mut buf = Vec::new();
-    loop {
-        let event = match reader.read_event_into(&mut buf) {
-            Ok(event) => event,
-            Err(_) => {
-                return Err(match reader.get_ref().get_ref().stop {
-                    Some(ReadStop::TooLarge) => CoachError::DocumentTooLarge,
-                    Some(ReadStop::Cancelled) => CoachError::Cancelled,
-                    None => CoachError::DocumentUnreadable,
-                })
-            }
-        };
-        match event {
-            Event::Start(start) => text.start(&start)?,
-            Event::Empty(start) => {
-                text.start(&start)?;
-                text.end();
-            }
-            Event::End(_) => text.end(),
-            Event::Text(content) => {
-                let content = content
-                    .decode()
-                    .map_err(|_| CoachError::DocumentUnreadable)?;
-                text.characters(&content);
-            }
-            Event::CData(content) => {
-                let content = content
-                    .decode()
-                    .map_err(|_| CoachError::DocumentUnreadable)?;
-                text.characters(&content);
-            }
-            Event::GeneralRef(reference) => text.reference(&reference)?,
-            // A document type can declare entities; Word never writes one.
-            Event::DocType(_) => return Err(CoachError::DocumentUnreadable),
-            Event::Decl(_) | Event::PI(_) | Event::Comment(_) => {}
-            Event::Eof => break,
-        }
-        buf.clear();
-    }
-    if !text.stack.is_empty() {
-        return Err(CoachError::DocumentUnreadable);
-    }
-    Ok(DocxContent {
-        text: tidy(&text.lines.join("\n")),
-        drawings: text.drawings,
-    })
-}
-
-/// The elements of `word/document.xml` the reader acts on, by local name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tag {
-    Paragraph,
-    ParagraphProperties,
-    Run,
-    Text,
-    Table,
-    Row,
-    Cell,
-    Drawing,
-    /// `mc:Fallback`: the copy of `mc:Choice` for older readers, never read.
-    Fallback,
-    Other,
-}
-
-impl Tag {
-    fn of(local: &[u8]) -> Self {
-        match local {
-            b"p" => Self::Paragraph,
-            b"pPr" => Self::ParagraphProperties,
-            b"r" => Self::Run,
-            b"t" => Self::Text,
-            b"tbl" => Self::Table,
-            b"tr" => Self::Row,
-            b"tc" => Self::Cell,
-            b"drawing" | b"pict" | b"object" => Self::Drawing,
-            b"Fallback" => Self::Fallback,
-            _ => Self::Other,
-        }
-    }
-}
-
-/// The paragraph being read.
-#[derive(Default)]
-struct Paragraph {
-    text: String,
-    heading: Option<usize>,
-    list: bool,
-}
-
-/// One table row being read: its finished cells and the cell being read.
-#[derive(Default)]
-struct Row {
-    cells: Vec<String>,
-    cell: Option<String>,
-}
-
-/// Turns the events of `word/document.xml` into lines: a paragraph becomes a line, a heading style
-/// a `#` line of its level, a list paragraph a `- ` line, a table row one line with ` | ` between
-/// its cells, a drawing the marker `[picture N]`, a tab `\t` and a line break a new line. Nothing
-/// inside a drawing or an `mc:Fallback` becomes text; inside a drawing only the relation of its
-/// picture is noted.
-#[derive(Default)]
-struct DocxText {
-    lines: Vec<String>,
-    stack: Vec<Tag>,
-    paragraphs: Vec<Paragraph>,
-    rows: Vec<Row>,
-    drawings: Vec<Option<String>>,
-}
-
-impl DocxText {
-    fn parent(&self) -> Option<Tag> {
-        self.stack.last().copied()
-    }
-
-    /// Inside a drawing or an `mc:Fallback`, whose content never becomes text.
-    fn in_skipped(&self) -> bool {
-        self.stack
-            .iter()
-            .any(|tag| matches!(tag, Tag::Drawing | Tag::Fallback))
-    }
-
-    /// Inside a drawing, the first picture relation it names is kept for its marker: a
-    /// namespaced `embed` of `a:blip`, or a namespaced `id` or `relid` of VML `v:imagedata` (whose
-    /// unprefixed `id` is the shape's own name, not a relation).
-    fn drawing_relation(&mut self, local: &[u8], start: &BytesStart<'_>) {
-        let attribute: &[&[u8]] = match local {
-            b"blip" => &[b"embed"],
-            b"imagedata" => &[b"id", b"relid"],
-            _ => return,
-        };
-        // A drawing inside `mc:Fallback` has no marker of its own, so it names nothing.
-        if !self.stack.contains(&Tag::Drawing) || self.stack.contains(&Tag::Fallback) {
-            return;
-        }
-        let Some(slot) = self.drawings.last_mut() else {
-            return;
-        };
-        if slot.is_some() {
-            return;
-        }
-        *slot = start
-            .attributes()
-            .flatten()
-            .find(|candidate| {
-                candidate.key.prefix().is_some()
-                    && attribute.contains(&candidate.key.local_name().as_ref())
-            })
-            .and_then(|found| {
-                std::str::from_utf8(&found.value)
-                    .ok()
-                    .map(str::trim)
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_owned)
-            });
-    }
-
-    fn start(&mut self, start: &BytesStart<'_>) -> Result<(), CoachError> {
-        if self.stack.len() >= MAX_XML_DEPTH {
-            return Err(CoachError::DocumentUnreadable);
-        }
-        let local = start.local_name();
-        let tag = Tag::of(local.as_ref());
-        let skipped = self.in_skipped();
-        let parent = self.parent();
-        self.stack.push(tag);
-        if skipped {
-            self.drawing_relation(local.as_ref(), start);
-            return Ok(());
-        }
-        match tag {
-            Tag::Paragraph => self.paragraphs.push(Paragraph::default()),
-            Tag::Row => self.rows.push(Row::default()),
-            Tag::Cell => {
-                if let Some(row) = self.rows.last_mut() {
-                    row.cell = Some(String::new());
-                }
-            }
-            Tag::Drawing => {
-                self.drawings.push(None);
-                self.push_text(&picture_marker(self.drawings.len()));
-            }
-            Tag::Other if parent == Some(Tag::Run) => match local.as_ref() {
-                b"tab" => self.push_text("\t"),
-                b"br" | b"cr" => self.push_text("\n"),
-                _ => {}
-            },
-            Tag::Other if parent == Some(Tag::ParagraphProperties) => {
-                self.paragraph_property(local.as_ref(), start)
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn paragraph_property(&mut self, local: &[u8], start: &BytesStart<'_>) {
-        let value = value_attribute(start);
-        let Some(paragraph) = self.paragraphs.last_mut() else {
-            return;
-        };
-        match local {
-            b"pStyle" => {
-                if let Some(style) = value {
-                    let style = style.to_lowercase();
-                    if let Some(level) = heading_level(&style) {
-                        paragraph.heading = Some(level);
-                    } else if style == "listparagraph" || style == "listenabsatz" {
-                        paragraph.list = true;
-                    }
-                }
-            }
-            b"outlineLvl" => {
-                if let Some(level) = value.and_then(|value| value.parse::<usize>().ok()) {
-                    // Word writes 9 for body text.
-                    if level < 9 {
-                        paragraph.heading = Some(level + 1);
-                    }
-                }
-            }
-            b"numPr" => paragraph.list = true,
-            _ => {}
-        }
-    }
-
-    fn end(&mut self) {
-        let Some(tag) = self.stack.pop() else {
-            return;
-        };
-        if self.in_skipped() {
-            return;
-        }
-        match tag {
-            Tag::Paragraph => {
-                if let Some(paragraph) = self.paragraphs.pop() {
-                    let line = paragraph_line(paragraph);
-                    self.push_line(line);
-                }
-            }
-            Tag::Cell => {
-                if let Some(row) = self.rows.last_mut() {
-                    if let Some(cell) = row.cell.take() {
-                        row.cells
-                            .push(cell.split_whitespace().collect::<Vec<_>>().join(" "));
-                    }
-                }
-            }
-            Tag::Row => {
-                if let Some(row) = self.rows.pop() {
-                    let line = row.cells.join(" | ");
-                    self.push_line(line);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn characters(&mut self, content: &str) {
-        if self.parent() == Some(Tag::Text) && !self.in_skipped() {
-            self.push_text(content);
-        }
-    }
-
-    /// Only the five entities of XML and character references are resolved.
-    fn reference(&mut self, reference: &BytesRef<'_>) -> Result<(), CoachError> {
-        let resolved = match reference
-            .resolve_char_ref()
-            .map_err(|_| CoachError::DocumentUnreadable)?
-        {
-            Some(ch) => ch,
-            None => {
-                let name = reference
-                    .decode()
-                    .map_err(|_| CoachError::DocumentUnreadable)?;
-                match name.as_ref() {
-                    "lt" => '<',
-                    "gt" => '>',
-                    "amp" => '&',
-                    "apos" => '\'',
-                    "quot" => '"',
-                    _ => return Err(CoachError::DocumentUnreadable),
-                }
-            }
-        };
-        let mut encoded = [0u8; 4];
-        self.characters(resolved.encode_utf8(&mut encoded));
-        Ok(())
-    }
-
-    /// Text goes into the paragraph being read; outside one it starts its own line.
-    fn push_text(&mut self, text: &str) {
-        match self.paragraphs.last_mut() {
-            Some(paragraph) => paragraph.text.push_str(text),
-            None => self.push_line(text.to_owned()),
-        }
-    }
-
-    /// A finished line goes into the table cell being read, or becomes a line of the text.
-    fn push_line(&mut self, line: String) {
-        if let Some(cell) = self.rows.last_mut().and_then(|row| row.cell.as_mut()) {
-            if !cell.is_empty() {
-                cell.push(' ');
-            }
-            cell.push_str(&line);
-        } else {
-            self.lines.push(line);
-        }
-    }
-}
-
-fn paragraph_line(paragraph: Paragraph) -> String {
-    let text = paragraph.text.trim_end().to_owned();
-    if text.trim().is_empty() {
-        return String::new();
-    }
-    match (paragraph.heading, paragraph.list) {
-        (Some(level), _) => format!("{} {}", "#".repeat(level.min(6)), text.trim_start()),
-        (None, true) => format!("- {}", text.trim_start()),
-        (None, false) => text,
-    }
-}
-
-/// The level of a heading style by its identifier: Word's English and German built-in styles
-/// (`Heading1`, `berschrift1` for "Überschrift 1") and the title style (level 1).
-fn heading_level(style: &str) -> Option<usize> {
-    if style == "title" || style == "titel" {
-        return Some(1);
-    }
-    let digits = ["heading", "berschrift", "überschrift"]
-        .iter()
-        .find_map(|prefix| style.strip_prefix(prefix))?;
-    match digits.parse::<usize>() {
-        Ok(level @ 1..=9) => Some(level),
-        _ => None,
-    }
-}
-
-fn value_attribute(start: &BytesStart<'_>) -> Option<String> {
-    start
-        .attributes()
-        .flatten()
-        .find(|attribute| attribute.key.local_name().as_ref() == b"val")
-        .and_then(|attribute| {
-            std::str::from_utf8(&attribute.value)
-                .ok()
-                .map(str::to_owned)
-        })
 }
 
 // ---------------------------------------------------------------------------------------------

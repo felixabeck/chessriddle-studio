@@ -1511,6 +1511,8 @@ describe("CoachPage states (O9)", () => {
       total: 0,
       kinds: [],
       areas: [],
+      files: [],
+      filesUnavailable: false,
     });
 
     const store = createTestStore();

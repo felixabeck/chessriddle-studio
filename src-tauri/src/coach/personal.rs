@@ -4966,6 +4966,8 @@ mod tests {
                     weekly_target_minutes: None,
                     sort_order: 0,
                 }],
+                files: vec![],
+                files_unavailable: false,
             }
         }
 

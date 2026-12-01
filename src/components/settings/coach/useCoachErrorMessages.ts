@@ -46,6 +46,9 @@ export function useCoachErrorMessages(): Record<CoachError, string> {
             documentTooLarge: t("Coach.Error.DocumentTooLarge"),
             documentUnreadable: t("Coach.Error.DocumentUnreadable"),
             proposalsUnreadable: t("Coach.Error.ProposalsUnreadable"),
+            materialEmpty: t("Coach.Error.MaterialEmpty"),
+            materialNoText: t("Coach.Error.MaterialNoText"),
+            materialStoreFull: t("Coach.Error.MaterialStoreFull"),
         }),
         [t],
     );
@@ -187,6 +190,31 @@ export function useGameImportErrorMessages(): Record<CoachError, string> {
             busy: t("Coach.Import.Error.Busy"),
             limitExceeded: t("Coach.GameImport.Error.LimitExceeded"),
             proposalsUnreadable: t("Coach.GameImport.Error.ProposalsUnreadable"),
+        }),
+        [coach, t],
+    );
+}
+
+/**
+ * One sentence per native error code for a file attached to a training material (Coach step 6).
+ * Codes whose shared wording speaks of a connection, the keyring, the Coach being busy, an import
+ * or three file endings get material-file wording; `providerFailure`, the boundary's fallback for
+ * an answer outside the vocabulary, reads as a file that could not be attached.
+ */
+export function useMaterialFileErrorMessages(): Record<CoachError, string> {
+    const { t } = useTranslation();
+    const coach = useCoachErrorMessages();
+    return useMemo(
+        () => ({
+            ...coach,
+            unavailable: t("Coach.Training.Materials.File.Error.Unavailable"),
+            invalidInput: t("Coach.Training.Materials.File.Error.Failed"),
+            providerFailure: t("Coach.Training.Materials.File.Error.Failed"),
+            notFound: t("Coach.Training.Materials.File.Error.NotFound"),
+            busy: t("Coach.Training.Materials.File.Error.Busy"),
+            storage: t("Coach.Training.Materials.File.Error.Storage"),
+            documentUnsupported: t("Coach.Training.Materials.File.Error.Unsupported"),
+            documentTooLarge: t("Coach.Training.Materials.File.Error.TooLarge"),
         }),
         [coach, t],
     );

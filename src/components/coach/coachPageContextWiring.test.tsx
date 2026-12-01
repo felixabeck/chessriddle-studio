@@ -119,6 +119,8 @@ beforeEach(() => {
     total: 0,
     kinds: [],
     areas: [],
+    files: [],
+    filesUnavailable: false,
   });
   mocks.notebookListTrainingReviews.mockResolvedValue({ reviews: [], total: 0 });
 });

@@ -14,6 +14,7 @@ pub(crate) mod chat_completions;
 pub(crate) mod chatgpt;
 pub(crate) mod connections;
 pub(crate) mod document_pictures;
+pub(crate) mod document_text;
 pub(crate) mod driver;
 pub(crate) mod engine;
 pub(crate) mod error;
@@ -22,6 +23,7 @@ pub(crate) mod game_note_proposal;
 pub(crate) mod grok;
 pub(crate) mod http;
 pub(crate) mod lines;
+pub(crate) mod material_file;
 pub(crate) mod model_call;
 pub(crate) mod model_loop;
 pub(crate) mod models;
@@ -64,6 +66,7 @@ use tokio_util::sync::CancellationToken;
 pub(crate) use self::assistant::{AssistantTurnEvent, AssistantTurnInput, AssistantTurnUpdate};
 pub(crate) use self::game_note_import::{GameNoteReadInput, MAX_GAME_NOTE_IMPORT_CALLS};
 pub(crate) use self::game_note_proposal::PersonalGameNoteProposal;
+pub(crate) use self::material_file::MaterialFileStore;
 pub(crate) use self::note_import::{
     ImportCompareInput, ImportComparison, ImportPartInput, ImportPartProposals, ImportedDocument,
     MAX_NOTE_IMPORT_CALLS,
