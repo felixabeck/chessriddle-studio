@@ -98,6 +98,7 @@ const notationSettings = vi.hoisted(() => {
     setClockTimes: vi.fn((updater: boolean | ((prev: boolean) => boolean)) =>
       apply("clockTimes", updater),
     ),
+    setInvisible: vi.fn(),
   };
   return state;
 });
@@ -144,7 +145,8 @@ vi.mock("jotai", async () => {
       if (atom === atoms.comments) return [showComments, notationSettings.setShowComments];
       if (atom === atoms.variations) return [showVariations, notationSettings.setShowVariations];
       if (atom === atoms.diagrams) return [showDiagrams, notationSettings.setShowDiagrams];
-      if (atom === atoms.invisible) return [notationSettings.invisible, vi.fn()];
+      if (atom === atoms.invisible)
+        return [notationSettings.invisible, notationSettings.setInvisible];
       if (atom === atoms.preparationView) return [prepView, prepState.setView];
       return [false, vi.fn()];
     },
@@ -307,9 +309,24 @@ vi.mock("@mantine/core", async (importOriginal) => {
 });
 vi.mock("@tanstack/react-virtual", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-virtual")>()),
-  useVirtualizer: (options: { count: number; getScrollElement?: () => Element | null }) => {
-    virtualizerMock.current = options;
+  // One instance per mounted component, as the real hook returns, so an effect that lists the
+  // virtualizer as a dependency does not re-run merely because the component rendered again.
+  useVirtualizer: (latest: { count: number; getScrollElement?: () => Element | null }) => {
+    virtualizerMock.current = latest;
+    const instance = React.useRef<{ options: typeof latest; virtualizer: unknown } | null>(null);
+    if (instance.current) {
+      instance.current.options = latest;
+      return instance.current.virtualizer;
+    }
+    const holder = { options: latest, virtualizer: undefined as unknown };
+    instance.current = holder;
     let target: { index: number; align: "center" | "start" } | undefined;
+    const options = {
+      get count() {
+        return holder.options.count;
+      },
+      getScrollElement: () => holder.options.getScrollElement?.() ?? null,
+    };
     const virtualizer = {
       scrollOffset: 0,
       getTotalSize: () => options.count * 30,
@@ -335,6 +352,7 @@ vi.mock("@tanstack/react-virtual", async (importOriginal) => ({
         virtualizerMock.scrollCalls.push({ index: offset / 30, options: { align: target?.align } });
       },
     };
+    holder.virtualizer = virtualizer;
     return virtualizer;
   },
 }));
@@ -922,6 +940,18 @@ async function renderFollowGame({
     goTo: async (ply: number) => {
       await act(async () => store.getState().goToMove(Array(ply).fill(0)));
     },
+    // Hide or reveal the moves, as a preview's hidden prop or a tab's hide-moves state does.
+    setHidden: async (hidden: boolean) => {
+      await act(async () => {
+        root.render(
+          <TreeStateContext.Provider value={store}>
+            <WorkspaceTabScope tabId="notation-test">
+              <GameNotation hidden={hidden} />
+            </WorkspaceTabScope>
+          </TreeStateContext.Provider>,
+        );
+      });
+    },
     // A real click on the ply's move button inside the notation (the cell mock navigates on click).
     // Each click is its own event task: the next action waits for the tasks it queued.
     clickMove: async (ply: number) => {
@@ -974,6 +1004,24 @@ describe("notation follow-scroll", () => {
     game.reset();
     return game;
   }
+
+  test("hidden moves scroll nothing, and revealing centres the current move", async () => {
+    const game = await settled({ start: 5 }, 0);
+    try {
+      await game.setHidden(true);
+      game.reset();
+      // A one-ply step to a mounted, fully visible row: while shown, the follow path would leave
+      // the list still, so only the reveal's new-model path can produce the centring below.
+      await game.goTo(6);
+      expect(virtualizerMock.offsetCalls).toEqual([]);
+      expect(virtualizerMock.indexRequests).toEqual([]);
+      await game.setHidden(false);
+      // The harness's first inline row holds ply 6.
+      expect(virtualizerMock.indexRequests).toEqual([{ index: 0, align: "center" }]);
+    } finally {
+      await game.restore();
+    }
+  });
 
   test("a step inside the band leaves the list still", async () => {
     const game = await settled({ start: 5 }, 0);
@@ -1848,7 +1896,7 @@ test("keeps a collapsed variation on its move sequence after promoting a sibling
 });
 
 test.each([false, true])(
-  "hidden notation takes its moves out of focus and the accessibility tree (invisible: %s)",
+  "hidden notation renders none of its moves (invisible: %s)",
   async (invisible) => {
     notationSettings.invisible = invisible;
     store.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] });
@@ -1865,21 +1913,23 @@ test.each([false, true])(
       );
     });
 
-    // f-20261119-15: the overlay blocks only the pointer; Tab + Enter on a hidden move
-    // past the drill card showed the answer. `inert` is what removes that path in a browser.
-    const answer = host.querySelector('[data-node="Nf3"]');
-    expect(answer).not.toBeNull();
-    expect(answer!.closest("[inert]") !== null).toBe(invisible);
-    // f-20261125-10: the hidden rows blur themselves; an overlay backdrop blur left them
-    // readable in WebKit.
-    const rows = answer!.closest<HTMLElement>("[data-notation-rows]");
-    expect(rows!.style.filter).toBe(invisible ? "blur(8px)" : "");
-    // The reveal toggle in the header must stay operable while the moves are hidden.
-    const toggle = host.querySelector(
+    // f-20261119-15 (Tab + Enter on a hidden drill answer) and sheet row 26 (a blurred "!!"
+    // colour marked the key move): hidden moves are not in the DOM at all, only a placeholder.
+    expect(host.querySelector('[data-node="Nf3"]') === null).toBe(invisible);
+    expect(host.querySelector("[data-notation-rows]") === null).toBe(invisible);
+    expect(host.querySelectorAll('[data-notation-placeholder][aria-hidden="true"]')).toHaveLength(
+      invisible ? 1 : 0,
+    );
+    // The reveal toggle in the header stays operable while the moves are hidden.
+    const toggle = host.querySelector<HTMLButtonElement>(
       `[aria-label="${invisible ? "Notation.ShowMoves" : "Notation.HideMoves"}"]`,
     );
     expect(toggle).not.toBeNull();
-    expect(toggle!.closest("[inert]")).toBeNull();
+    notationSettings.setInvisible.mockClear();
+    await act(async () => toggle!.click());
+    expect(notationSettings.setInvisible).toHaveBeenCalledOnce();
+    const toggled = notationSettings.setInvisible.mock.calls[0][0];
+    expect(typeof toggled === "function" ? toggled(invisible) : toggled).toBe(!invisible);
     expect(
       [...host.querySelectorAll("button")].find(
         (button) => button.textContent === "Notation.ShowMoves",
@@ -1888,7 +1938,7 @@ test.each([false, true])(
   },
 );
 
-test("a hidden prop without topBar blurs the moves and reveals them from the overlay", async () => {
+test("a hidden prop without topBar shows the placeholder and reveals from the overlay", async () => {
   const onReveal = vi.fn();
   store.getState().makeMoves({ payload: ["e4", "e5"] });
 
@@ -1902,17 +1952,52 @@ test("a hidden prop without topBar blurs the moves and reveals them from the ove
     );
   });
 
-  const answer = host.querySelector('[data-node="e4"]');
-  expect(answer).not.toBeNull();
-  expect(answer!.closest("[inert]")).not.toBeNull();
-  expect(answer!.closest<HTMLElement>("[data-notation-rows]")!.style.filter).toBe("blur(8px)");
+  expect(host.querySelector("[data-node]")).toBeNull();
+  expect(host.querySelector("[data-notation-placeholder]")).not.toBeNull();
   const reveal = [...host.querySelectorAll("button")].find(
     (button) => button.textContent === "Notation.ShowMoves",
   );
   expect(reveal).toBeDefined();
-  expect(reveal!.closest("[inert]")).toBeNull();
   await act(async () => reveal!.click());
   expect(onReveal).toHaveBeenCalledOnce();
+});
+
+test("hidden notation looks the same for every game", async () => {
+  // Sheet row 26: anything taken from the game (a "!!" colour, a comment, a variation, the number
+  // of rows, the result) shows through any covering. The mocked cells drop NAG and comment text,
+  // so the proof is structural: any game-derived node or size makes the two views differ.
+  const hiddenView = async (hidden: boolean) => {
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="notation-test">
+            <GameNotation hidden={hidden} onReveal={() => {}} />
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      );
+    });
+    return (virtualizerMock.current!.getScrollElement!() as HTMLElement).innerHTML;
+  };
+
+  notationSettings.showComments = true;
+  store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5"] });
+  store.getState().goToMove([0]);
+  store.getState().makeMoves({ payload: ["d4"] });
+  store.getState().goToMove([0, 0, 0]);
+  store.getState().setAnnotation("!!");
+  store.getState().setComment("The key move.");
+  store.getState().setHeaders({ ...store.getState().headers, result: "1-0" });
+  const annotated = await hiddenView(true);
+
+  await act(async () => root.render(null));
+  store = createTreeStore();
+  store.getState().makeMoves({ payload: ["a3"] });
+  const plain = await hiddenView(true);
+
+  expect(annotated).toBe(plain);
+  // Not vacuous: revealed, the game's moves are there.
+  await hiddenView(false);
+  expect(host.querySelector('[data-node="a3"]')).not.toBeNull();
 });
 
 test("an omitted hidden prop without topBar leaves the moves reachable", async () => {

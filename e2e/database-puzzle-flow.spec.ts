@@ -57,9 +57,9 @@ test("a puzzle opened with hidden moves starts on Info, steps in place and is ma
     await expect(page.getByRole("tab", { name: /Second White/ })).toHaveCount(1);
     await expect(page.getByRole("tab", { name: /First White/ })).toHaveCount(0);
     // The next puzzle's moves are hidden again.
-    await expect(
-        page.locator("[inert]").getByRole("button", { name: "d4", exact: true }),
-    ).toHaveCount(1);
+    await expect(page.locator("[data-notation-placeholder]")).toBeVisible();
+    await expect(page.locator("[data-notation-rows]")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "d4", exact: true })).toHaveCount(0);
     const steps = await page.evaluate(() =>
         window.__E2E_TAURI__.invocations().filter((item) => item.command === "get_adjacent_game"),
     );

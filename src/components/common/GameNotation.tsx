@@ -94,8 +94,12 @@ import { GameReferenceProvider } from "./GameReference";
 // Room for three inline move rows, including their padding and line boxes.
 const NOTATION_MIN_HEIGHT_REM = "9rem";
 
-// Strong enough that SAN at any notation font size cannot be read through it (f-20261125-10).
+// Softens the hidden-notation placeholder into the familiar blurred look. The placeholder carries no
+// game data, so the blur is only styling (row 26 of the feedback sheet: a blurred "!!" colour
+// showed where a puzzle's key move was).
 const HIDDEN_NOTATION_FILTER = "blur(8px)";
+// Fixed so the placeholder reveals nothing about a game's length.
+const HIDDEN_NOTATION_PLACEHOLDER_ROWS = 6;
 
 // Bound the frames spent waiting for React to mount a row after its offset scroll.
 const NOTATION_REVEAL_MAX_ATTEMPTS = 10;
@@ -524,6 +528,13 @@ function GameNotation({
   });
 
   useEffect(() => {
+    if (invisible) {
+      // No rows are mounted. Forget the last measured list so revealing centres the current move
+      // through the new-model path instead of following from a position the list never showed.
+      previousModel.current = null;
+      previousNode.current = null;
+      return undefined;
+    }
     const lastModel = previousModel.current;
     const lastNode = previousNode.current;
     previousModel.current = model;
@@ -636,7 +647,7 @@ function GameNotation({
       return scrollNotationToIndex(rowVirtualizer, 0, "start");
     }
     return undefined;
-  }, [currentNode, model, rowVirtualizer]);
+  }, [currentNode, model, rowVirtualizer, invisible]);
 
   useHotkeys(keyMap.TOGGLE_BLUR.keys, () => setInvisible((value) => !value));
 
@@ -702,72 +713,72 @@ function GameNotation({
                   ) : undefined}
                 </Overlay>
               )}
-              {/* The overlay only blocks the pointer. `inert` also takes the hidden moves out of
-                    the tab order and the accessibility tree, so neither Tab + Enter nor a screen
-                    reader reaches the drill's answer (f-20261119-15). The rows blur themselves rather
-                    than relying on an overlay backdrop-filter, which WebKit does not apply to these
-                    transformed rows, so the moves stayed readable (f-20261125-10). */}
-              <Box
-                data-notation-rows
-                inert={invisible}
-                style={{
-                  height: rowVirtualizer.getTotalSize(),
-                  width: "100%",
-                  position: "relative",
-                  filter: invisible ? HIDDEN_NOTATION_FILTER : undefined,
-                }}
-              >
-                {rowVirtualizer.getVirtualItems().map((virtualRow) => (
-                  <NotationVirtualRow
-                    key={virtualRow.index}
-                    row={model.rows[virtualRow.index]}
-                    result={headers.result}
-                    termination={termination}
-                    index={model.index}
-                    root={root}
-                    currentNode={currentNode}
-                    startNode={startNode}
-                    showComments={showComments}
-                    hasScoresheetReview={hasScoresheetReview}
-                    tableView={tableView}
-                    orientation={headers.orientation ?? "white"}
-                    onToggleVariation={(parent) => {
-                      const path = pathForNotationNode(model.index, parent);
-                      if (path === undefined) return;
-                      const key = variationCollapseKey(root, path);
-                      setCollapsedVariations((previous) => {
-                        const next = new Set(previous);
-                        if (next.has(key)) next.delete(key);
-                        else next.add(key);
-                        return next;
-                      });
-                    }}
-                    onRevealVariation={(parent) => {
-                      const path = pathForNotationNode(model.index, parent);
-                      if (path === undefined) return;
-                      const key = variationCollapseKey(root, path);
-                      setRevealedVariations((previous) => {
-                        if (previous.has(key)) return previous;
-                        const next = new Set(previous);
-                        next.add(key);
-                        return next;
-                      });
-                    }}
-                    measureRef={rowVirtualizer.measureElement}
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      left: 0,
-                      width: "100%",
-                      transform: `translateY(${virtualRow.start}px)`,
-                    }}
-                    dataIndex={virtualRow.index}
-                  />
-                ))}
-              </Box>
+              {/* Hidden moves are not rendered at all, so nothing reaches the pointer, the tab
+                    order or the accessibility tree (f-20261119-15), and no blur has to hold
+                    (f-20261125-10): the placeholder is the same for every game. */}
+              {invisible ? (
+                <NotationPlaceholder />
+              ) : (
+                <Box
+                  data-notation-rows
+                  style={{
+                    height: rowVirtualizer.getTotalSize(),
+                    width: "100%",
+                    position: "relative",
+                  }}
+                >
+                  {rowVirtualizer.getVirtualItems().map((virtualRow) => (
+                    <NotationVirtualRow
+                      key={virtualRow.index}
+                      row={model.rows[virtualRow.index]}
+                      result={headers.result}
+                      termination={termination}
+                      index={model.index}
+                      root={root}
+                      currentNode={currentNode}
+                      startNode={startNode}
+                      showComments={showComments}
+                      hasScoresheetReview={hasScoresheetReview}
+                      tableView={tableView}
+                      orientation={headers.orientation ?? "white"}
+                      onToggleVariation={(parent) => {
+                        const path = pathForNotationNode(model.index, parent);
+                        if (path === undefined) return;
+                        const key = variationCollapseKey(root, path);
+                        setCollapsedVariations((previous) => {
+                          const next = new Set(previous);
+                          if (next.has(key)) next.delete(key);
+                          else next.add(key);
+                          return next;
+                        });
+                      }}
+                      onRevealVariation={(parent) => {
+                        const path = pathForNotationNode(model.index, parent);
+                        if (path === undefined) return;
+                        const key = variationCollapseKey(root, path);
+                        setRevealedVariations((previous) => {
+                          if (previous.has(key)) return previous;
+                          const next = new Set(previous);
+                          next.add(key);
+                          return next;
+                        });
+                      }}
+                      measureRef={rowVirtualizer.measureElement}
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        left: 0,
+                        width: "100%",
+                        transform: `translateY(${virtualRow.start}px)`,
+                      }}
+                      dataIndex={virtualRow.index}
+                    />
+                  ))}
+                </Box>
+              )}
             </Box>
             <Box pb="md">
-              {!gameEnd && headers.result !== "*" && (
+              {!invisible && !gameEnd && headers.result !== "*" && (
                 <Text ta="center">
                   {headers.result}
                   <br />
@@ -786,6 +797,26 @@ function GameNotation({
     <NotationMoveActionsContext.Provider value={moveActions}>
       <GameReferenceProvider>{content}</GameReferenceProvider>
     </NotationMoveActionsContext.Provider>
+  );
+}
+
+/** Stand-in for hidden moves. It takes nothing from the game, so it looks the same for every game. */
+function NotationPlaceholder() {
+  return (
+    <div
+      data-notation-placeholder
+      aria-hidden
+      className={styles.hiddenPlaceholder}
+      style={{ filter: HIDDEN_NOTATION_FILTER }}
+    >
+      {Array.from({ length: HIDDEN_NOTATION_PLACEHOLDER_ROWS }, (_, row) => (
+        <div key={row} className={styles.hiddenPlaceholderRow}>
+          <span className={styles.hiddenPlaceholderNumber} />
+          <span className={styles.hiddenPlaceholderMove} />
+          <span className={styles.hiddenPlaceholderMove} />
+        </div>
+      ))}
+    </div>
   );
 }
 
