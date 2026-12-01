@@ -123,7 +123,15 @@ jobs:
       - name: Install pinned cargo-nextest
         if: steps.cargo-nextest-cache.outputs.cache-hit != 'true'
         timeout-minutes: 12
-        run: cargo install cargo-nextest --version 0.9.152 --locked
+        shell: bash
+        run: |
+          # Swatinem/rust-cache also restores ~/.cargo/bin, so the binary can be present when the
+          # cache above misses; a plain `cargo install` then refuses ("already exists in destination").
+          if cargo nextest --version 2>/dev/null | grep -Eq '^cargo-nextest 0\.9\.152( |$)'; then
+            echo "cargo-nextest 0.9.152 is already installed"
+          else
+            cargo install cargo-nextest --version 0.9.152 --locked --force
+          fi
 
       - name: Mount FAT32 and exFAT measurement volumes
         shell: pwsh

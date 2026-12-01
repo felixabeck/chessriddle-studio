@@ -263,6 +263,22 @@ function replaceNamedJobSetup(workflow, jobName, replacement) {
   );
 }
 
+// The rust-windows-test install step exactly as .github/workflows/test.yml carries it.
+const NEXTEST_INSTALL_STEP = [
+  "      - name: Install pinned cargo-nextest",
+  "        if: steps.cargo-nextest-cache.outputs.cache-hit != 'true'",
+  "        timeout-minutes: 12",
+  "        shell: bash",
+  "        run: |",
+  "          # Swatinem/rust-cache also restores ~/.cargo/bin, so the binary can be present when the",
+  '          # cache above misses; a plain `cargo install` then refuses ("already exists in destination").',
+  "          if cargo nextest --version 2>/dev/null | grep -Eq '^cargo-nextest 0\\.9\\.152( |$)'; then",
+  '            echo "cargo-nextest 0.9.152 is already installed"',
+  "          else",
+  "            cargo install cargo-nextest --version 0.9.152 --locked --force",
+  "          fi",
+].join("\n");
+
 test("accepts matching declarations and discovers every matching site", async () => {
   const root = await fixture();
   assert.deepEqual(await checkToolVersionParity(root), []);
@@ -879,12 +895,6 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
     "          path: ~/.cargo/bin/cargo-nextest.exe",
     "          key: cargo-nextest-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/test.yml') }}",
   ].join("\n");
-  const nextestInstallStep = [
-    "      - name: Install pinned cargo-nextest",
-    "        if: steps.cargo-nextest-cache.outputs.cache-hit != 'true'",
-    "        timeout-minutes: 12",
-    "        run: cargo install cargo-nextest --version 0.9.152 --locked",
-  ].join("\n");
 
   for (const [label, mutate, message] of [
     [
@@ -898,8 +908,8 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
         replaceNamedJobText(
           text,
           "rust-windows-test",
-          `${nextestCacheStep}\n\n${nextestInstallStep}`,
-          `${nextestInstallStep}\n\n${nextestCacheStep}`,
+          `${nextestCacheStep}\n\n${NEXTEST_INSTALL_STEP}`,
+          `${NEXTEST_INSTALL_STEP}\n\n${nextestCacheStep}`,
         ),
       ".github/workflows/test.yml: (7f) rust-windows-test cargo-nextest cache step must appear before the install step",
     ],
@@ -958,13 +968,7 @@ test("requires the cargo-nextest workflow authority through the CLI", async (t) 
   for (const [label, mutate] of [
     [
       "deleted install step",
-      (text) =>
-        replaceNamedJobText(
-          text,
-          "rust-windows-test",
-          "      - name: Install pinned cargo-nextest\n        if: steps.cargo-nextest-cache.outputs.cache-hit != 'true'\n        timeout-minutes: 12\n        run: cargo install cargo-nextest --version 0.9.152 --locked\n\n",
-          "",
-        ),
+      (text) => replaceNamedJobText(text, "rust-windows-test", `${NEXTEST_INSTALL_STEP}\n\n`, ""),
     ],
     [
       "stripped --version",
