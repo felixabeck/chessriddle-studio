@@ -31280,7 +31280,7 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 
 ### e2e flake: opponent-account confirm snapshot at 320px differed once in CI
 
-* **ID:** f-20261201-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261201-01 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 9356bb4b-37a3-41d2-8817-6e5bbe732803
 * **Impact class:** tooling
 * **CI run:** 46542833789
@@ -31288,6 +31288,8 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 * **Failure scenario:** a push whose code does not touch the opponent-account flow meets a red `e2e (2/3)` shard on this snapshot, and the push route treats it as an own red and refuses the install.
 * **Spotted outside diff:** next-finding drain session for f-20261130-01, 2026-12-01, while reading CI for the push of 78a909e1a.
 * **Proof:** the failed CI image (artifact `frontend-browser-audit-2` of run 46542833789, 1.2 GB) shows which region changed; the test waits for that state before the screenshot; the next runs stay green.
+* **Closed (drain 0d44dbc6, 2026-12-01, commit b2ef614c8):** the failed CI image of run 46542833789 (artifact `frontend-browser-audit-2`, `opponent-account-confirm-320-{expected,actual,diff}.png`) differs only in a focus ring on the Username input; the failure's page snapshot marks `textbox "Username" [active]`, the baseline has no ring. Mechanism: Mantine's modal focus trap (`@mantine/hooks` `useFocusTrap`) focuses the `data-autofocus` input in a deferred `setTimeout` after the dialog mounts, and the test filled the input and clicked "Look up" right away (trace: Add click ended 383968 ms, fill 383970–384222, Look up 384224–384379), so on a slow runner the deferred focus could land after "Look up". The test now waits for `expect(username).toBeFocused()` before typing, so the trap's initial focus has happened before any interaction and the end state no longer depends on timer order. Proof: both surfaces passed 3× each in the e2e container against the unchanged baselines (`node scripts/run-e2e-container.mjs --project database-files --grep "looked up, confirmed and linked" --repeat-each 3 e2e/database-files.spec.ts`). Rejected: blurring the active element before the screenshot, because that hides whichever focus state occurs rather than removing the race. Product code unchanged: a person cannot type before the trap's focus timer fires.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"fea6b01524a8e3388018e6b57d1e64029b13a891c9100ed967f1f82f7bb4d8b5","header_sha256":"64df8cae69b11969a2e3d9fdc96958e161d69b36d3f0d5cfc1d087942bede41c","header_status":"handled","input_sha256":"a54cfa0da694a42a62b507dfd7ee239017964c277ed506e3d005c860ca38b6f1","kind":"mutation-receipt","operation":"2883ea94c441b70e3637acedbc534089e769f89830563dac641d19565416d6b3","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-01"],"target":"f-20261201-01","v":1} -->
 
 ### rust-windows-test: pinned cargo-nextest install refuses a binary rust-cache already restored
 
