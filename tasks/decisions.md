@@ -17976,3 +17976,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The store is bounded at 512 MiB, so a scan is bounded too. Reversal path: an FTS table in the same store, filled at attach.
 * **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e7cbfb4ce07a99c879d4169efdac36923ac9775d69941a27e7eed8594613a481","input_sha256":"ac60992c9b6d8a461c8da4a359ed47abe50aaebf069fa993b79142fbfc7f6d25","kind":"mutation-receipt","operation":"1dd33803c813bd95d98c859752dea5703c387b917f522663f2ab27d06a8882f5","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-29"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-30 — Is the text of attached files in the notebook's export and backups (Coach step 6)?
+
+* **Question:** D9 of the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md` (Coach platform step 6, files attached to training materials). Is the text of attached files in the notebook's export and backups (Coach step 6)?
+* **Governs:** src-tauri/src/coach/notebook.rs
+* **Chosen:** No: the Markdown export names the file ("File: <name> (<n> parts)") and holds none of its text; the notebook's backups do not hold the store.
+* **Rejected:** Exporting the texts: a book in the notebook export is noise, and the player has the original file.
+* **Reason:** The export stays the player's own writing. Reversal path: an export of its own for the attached files.
+* **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"445907bd18d1ac03b7c86dea964691cfdaddb2c41e086a2e2e9e01eb4e9e4bfa","input_sha256":"c5e8a67f9d15c7674d82b9dd64d4101dee8f5a995b81a2651b0e41b49810af08","kind":"mutation-receipt","operation":"c70ba40f25a1ad93f4ce211f3150b6740af0f1eb65c1ff58a2a2943f8f5d29eb","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-30"],"target":"decisions-ledger","v":1} -->
