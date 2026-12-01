@@ -31422,3 +31422,25 @@ Handled 2026-12-01 in c6e88104a: removed the `println!` of the database path and
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"fcc2d1934b8213156e14d3e5d4c13ef93fd6756772b26e8fcabce814cc185f6a","header_sha256":"c728748ecaf09423854b0e50fe629f708be49465d4b28c01995a62787640c419","header_status":"handled","input_sha256":"cc215765bf2e24c2c15d9a40aa64d1ae4ccc6ffbb7ada1cbe280b6745a9bef0e","kind":"mutation-receipt","operation":"fab7c31e6d62835d27b880d2ecfe36d8796c2037ff9db5515092b7a5f2d0bcdd","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-14"],"target":"f-20261130-14","v":1} -->
 
 ---
+
+---
+
+## 2026-12-01 — filed through the inbox spool
+
+### The app refuses to start when native credential storage fails to initialise, and the log hides why
+
+* **ID:** f-20261201-05 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (user report, GitHub issue #13, https://github.com/felixabeck/chessriddle-studio/issues/13, filed 2026-11-27 by cezrun64)
+* **Where:** `src-tauri/src/main.rs:2209-2215`, the `.setup` hook. `app.state::<AppState>().credentials.initialize(&app_data)` is mapped to the setup error `"native credential storage could not be initialized"` and returned with `?`. Tauri then panics with `Failed to setup app: error encountered during setup hook` (`tauri-2.10.2/src/app.rs:1299`). `CredentialManager::initialize` is in `src-tauri/src/credentials.rs:652-686`. `Error::CredentialFailure(String)` is in `src-tauri/src/error.rs:434-435`, and its Display is the constant `"Credential operation failed"`. The two neighbouring startup steps, `crate::chessriddle::initialize` (`main.rs:2217`) and `crate::coach::initialize` (`main.rs:2223`), follow the same fatal pattern.
+* **Defect:** two parts.
+  1. **Fatal for an optional feature.** The Lichess credential store backs only signed-in Lichess accounts. Any failure in `initialize` aborts the whole app: creating the `credentials` app-data dir, loading or persisting the registry, reopening it 0600, or `reconcile()` reaching the OS keyring through `store.get` / `store.delete` for existing records. The user gets a panic and no window, instead of an app that runs without Lichess sign-in.
+  2. **The cause is not logged.** `main.rs:2213` logs `{error}`, the Display form. For `CredentialFailure` that is always `"Credential operation failed"`. The detail string, which `credential_failure` deliberately builds from `Debug` (`credentials.rs:1294-1297`), is dropped. The user's log therefore cannot tell a filesystem failure from a keyring / Secret Service failure.
+* **Failure scenario:** (reported) Linux Mint Debian Edition, Cinnamon, X11. Install the `.deb` and launch. `chessriddle-launch.log` shows `[ERROR] native credential storage could not be initialized: Credential operation failed`, then the setup-hook panic. The app never opens. Not reproduced locally. Which step failed is unknown because of defect 2. Note that `reconcile()` only touches the keyring when the registry already has records. On a truly fresh install the failure is therefore more likely on the filesystem side than in the Secret Service. That is unproven.
+* **Open question:** when one of the native credential stores (Lichess, ChessRiddle, Coach) cannot be initialised at startup, should the app abort as today or start in a degraded "credentials unavailable" mode? If it degrades, how are pending journal and tombstone records kept safe until a later start can reconcile them?
+* **Fix (proposed, needs the build interview):**
+  - Log the `Debug` form (or the `CredentialFailure` detail) at `main.rs:2213` so the next report names the failing step.
+  - Decide whether a credential-store failure should degrade instead of abort. Recommended: start the app, mark Lichess credentials unavailable (no sign-in, accounts listed as unavailable) and show one non-blocking notice. Apply the same decision to the ChessRiddle and Coach stores.
+  - The degraded mode must not silently discard the journal or `PendingDelete` tombstones. A later successful start must still reconcile them (see the `CredentialRecoveryRequired` design in `tasks/decisions.md`).
+  - Add a test that drives `initialize` into each failure (dir, registry, keyring) and asserts the app state is "credentials unavailable", not a setup error.
+* **Found by:** Antigravity session 1fa1db79-d47d-408e-a461-33cc368d7c90, 2026-12-01, from GitHub issue #13. Verified by reading `main.rs`, `credentials.rs` and `error.rs` at HEAD 90e33273b. Related handled finding (not the same defect): the keyring backend finding at `tasks/findings.md:2930`, which enabled `sync-secret-service` and so made a real Secret Service a runtime dependency on Linux.
