@@ -12082,7 +12082,10 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       // cell is read only once it is shown; otherwise the row mounting would count as the edit.
       await waitFor(
         "the notation cursor at the end of the main line",
-        () => session.execute(`return document.querySelector('[data-notation-current="true"]') !== null`),
+        () =>
+          session.execute(
+            `return document.querySelector('[data-notation-current="true"]') !== null`,
+          ),
         { timeoutMs: 10_000, everyMs: 20 },
       );
       // Armed in the page before the key arrives. Every frame for a window after the key: the
