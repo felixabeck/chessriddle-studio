@@ -265,6 +265,21 @@ mod tests {
         assert!(text.contains("read_game {\"id\": \"g0\"} → (result not kept:"));
         assert!(text.contains(&result(1)) && text.contains(&result(2)));
 
+        // Lines alone can pass the bound: 24 calls, each with long arguments and a long error.
+        let mut lines = LookupRecord::default();
+        let long_error = format!("{{\"error\":\"{}\"}}", "e".repeat(600));
+        for n in 0..24 {
+            let arguments = format!("{{\"query\": \"{n:02}{}\"}}", "q".repeat(600));
+            lines.note(&call(SEARCH_NOTEBOOK, &arguments), &long_error);
+        }
+        let text = lines.finish().unwrap();
+        assert!(text.len() <= MAX_LOOKUP_RECORD_BYTES);
+        assert!(text.contains("{\"query\": \"23q"), "the newest call stays");
+        assert!(
+            !text.contains("{\"query\": \"00q"),
+            "the oldest call gives way"
+        );
+
         let mut many = LookupRecord::default();
         for n in 0..24 {
             many.note(

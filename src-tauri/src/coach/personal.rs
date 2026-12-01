@@ -1029,8 +1029,9 @@ impl TurnContext {
             .take()
     }
 
-    /// How the turn ended for its conversation, from its terminal error, if any.
-    fn result(&self, error: Option<CoachError>) -> TurnResult {
+    /// How the turn ended for its conversation, from its terminal error, if any. Takes the
+    /// answered turn's commit, so it is asked once.
+    fn take_result(&self, error: Option<CoachError>) -> TurnResult {
         match (error, self.take_commit()) {
             (None, Some(commit)) => TurnResult::Answered(Box::new(commit)),
             (Some(CoachError::Cancelled), _) => TurnResult::Cancelled,
@@ -1522,6 +1523,8 @@ struct DrivenPersonalTurn {
     counts: turn_usage::TurnCounts,
 }
 
+/// [`drive_turn`] without the log line, returning what the line is made of; it takes the same
+/// arguments because it is that function's body.
 #[allow(clippy::too_many_arguments)]
 async fn drive_counted_turn<'a, R: tauri::Runtime>(
     app: &'a tauri::AppHandle<R>,
@@ -1566,7 +1569,7 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
     };
     // The commit is made before the command returns the answer: the window's next question cannot
     // start before then (one personal turn per window).
-    conversations.finish(&start, context.result(error));
+    conversations.finish(&start, context.take_result(error));
     DrivenPersonalTurn {
         update: end.update,
         ending: TurnEnding::of(error, end.past_deadline),
@@ -6735,7 +6738,7 @@ pub(crate) mod tests {
                 TurnOutcome::Completed(_) => None,
                 TurnOutcome::Failed { error, .. } => Some(*error),
             };
-            self.store.finish(&start, context.result(error));
+            self.store.finish(&start, context.take_result(error));
             outcome
         }
     }
