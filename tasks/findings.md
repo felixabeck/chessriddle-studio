@@ -31293,7 +31293,7 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 
 ### rust-windows-test: pinned cargo-nextest install refuses a binary rust-cache already restored
 
-* **ID:** f-20261201-02 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261201-02 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 9356bb4b-37a3-41d2-8817-6e5bbe732803
 * **Impact class:** tooling
 * **CI run:** 46547339019
@@ -31303,6 +31303,8 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 * **Spotted outside diff:** next-finding drain session for f-20261130-01, 2026-12-01, on the records-only push b791c6792.
 * **Proof:** the next `rust-windows-test` run after the fix passes the install step (skipped as already installed, or installed with `--force`).
 * **Fix (pending CI confirmation):** c34525971 (pushed with f-20261130-01's repair) skips the install when `cargo nextest --version` reports 0.9.152 and otherwise runs `cargo install cargo-nextest --version 0.9.152 --locked --force`. The parity checker's fixtures share one copy of the step. Close once the next Test run's `rust-windows-test` is green.
+* **Closed 2026-12-01 (drain 9623a82d):** CI confirmed the fix c34525971. In Test run 46554674192 on c34525971, the first run after the workflow edit changed the `cargo-nextest` cache key, the dedicated cache missed and "Install pinned cargo-nextest" ran (its `if:` runs it only on a miss) and succeeded, under the same conditions that failed in run 46547339019. Every later Test run on master, 46575649618 through 46608741405 (dfced7272), passed `rust-windows-test`, with the step skipped on a cache hit. The job log for 46554674192 can no longer be retrieved, so it is not recorded whether the binary was already present or was installed with `--force`. Both branches end with exit 0. No code change in this session.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ca89aa1cf3b3f7fab31d8b742e546ff4155a41075b401046814be1a43f9e2a99","header_sha256":"fa375a976c7edbe5597057b0449ac5308d0d1eb55d38eabf71f57d29952fb143","header_status":"handled","input_sha256":"c5c7d7b5530cccaa923c7869c3c27f8776633b5ba3059d3fcd9b34472205f0f6","kind":"mutation-receipt","operation":"d36ac3e5bad4d54b81705be928de3376845abd8681c64b5cce9e980842b61d74","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-02"],"target":"f-20261201-02","v":1} -->
 
 ### rust-platform macOS x86_64: clippy stalled past the 45-minute job limit
 
