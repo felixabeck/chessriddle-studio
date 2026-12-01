@@ -31386,7 +31386,7 @@ Fixed in b2bfe6468. `search_opening_name_blocking` now ranks names in three tier
 
 ### Player statistics prints the database path and elapsed time to stdout on every request
 
-* **ID:** f-20261130-14 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261130-14 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Spotted outside diff:** yes (full-scope review of Rust db stats/search/import, Felix t97u/t98u, on a local master that has `f-20261130-07`, `f-20261130-11`, `f-20261130-12` and `f-20261130-13` and is one ledger commit behind origin/master)
 * **Where:** `src-tauri/src/db/player_statistics.rs:167` and `:266-270`, in `get_players_game_info_blocking` (the body of the `get_players_game_info` command). After the accumulator finishes, it always runs `println!("get_players_game_info {:?}: {:?}", target.path(), timer.elapsed())`. `timer` (`Instant::now()` at `:167`) is used only for this print. A same-class leftover, commented out, sits in the live `get_games` path at `src-tauri/src/db/queries.rs:1149-1152` (`diesel::debug_query` of the page SQL).
@@ -31394,5 +31394,8 @@ Fixed in b2bfe6468. `search_opening_name_blocking` now ranks names in three tier
 * **Failure scenario:** open a player's statistics on a database (Library → a player card). If ChessRiddle Studio was started from a terminal, a line such as `get_players_game_info "/home/…/games.db3": 1.234s` appears on the terminal for every such request.
 * **Fix:** remove the `println!`, the `timer`, and the unused `Instant` import if it becomes unused. Recommended: drop the commented `debug_query` print in `queries.rs` in the same change.
 * **Found by:** full-scope review of Rust db search/import/stats, Felix t97u/t98u, 2026-11-30. Verified by reading the production command path and `git log -S` on this checkout. Related handled findings (not the same defect): f-20261124-12 (commented-out game-database leftovers naming removed types).
+
+Handled 2026-12-01 in c6e88104a: removed the `println!` of the database path and elapsed time and its `timer` from `get_players_game_info_blocking` (`src-tauri/src/db/player_statistics.rs`), and dropped the commented-out `debug_query` print in `load_games` (`src-tauri/src/db/queries.rs`). `Instant` stays imported in `db/mod.rs` (other users). `cargo check` clean; review-correctness and review-root-cause approved. Root-cause lens grepped `src-tauri/src/db/` for other `println!`/`eprintln!`/`dbg!` on production paths: none, all remaining hits are test-only.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"fcc2d1934b8213156e14d3e5d4c13ef93fd6756772b26e8fcabce814cc185f6a","header_sha256":"c728748ecaf09423854b0e50fe629f708be49465d4b28c01995a62787640c419","header_status":"handled","input_sha256":"cc215765bf2e24c2c15d9a40aa64d1ae4ccc6ffbb7ada1cbe280b6745a9bef0e","kind":"mutation-receipt","operation":"fab7c31e6d62835d27b880d2ecfe36d8796c2037ff9db5515092b7a5f2d0bcdd","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-14"],"target":"f-20261130-14","v":1} -->
 
 ---
