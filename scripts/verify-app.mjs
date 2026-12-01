@@ -11753,8 +11753,9 @@ async function waitForLibraryDragHover(session, name) {
 // --repertoire-scale: the single-tree repertoire plan's scale check. A generated White repertoire
 // of at least REPERTOIRE_SCALE_MIN_NODES moves opens in the real app with a reference database; the
 // flow measures the open, the Build view's coverage request and one edit (Delete at the end of the
-// main line, five times), then saves and reloads. It asserts that each step completes and prints
-// the timings; it sets no time limit, because the plan records them rather than gating on them.
+// main line, five times with the Build view open and five times with the Info tab open), then
+// saves and reloads. It asserts that each step completes and prints the timings. Each edit must
+// stay within the edit bounds below (f-20261201-06); open, save and reload have no time limit.
 const REPERTOIRE_SCALE_MIN_NODES = 6_000;
 const REPERTOIRE_SCALE_NAME = "verify-repertoire-scale";
 const REPERTOIRE_SCALE_REFERENCE_NAME = "verify-repertoire-scale-reference";
@@ -11762,6 +11763,31 @@ const REPERTOIRE_SCALE_ROOT_ID = "verify-repertoire-scale-db-root";
 const REPERTOIRE_SCALE_EDITS = 5;
 const REPERTOIRE_SCALE_REFERENCE_GAMES = 200;
 const REPERTOIRE_SCALE_TIMEOUT_MS = 120_000;
+// Edit bounds (f-20261201-06), from release builds on a quiet machine (load 1.6-1.9), 2026-12-01:
+// candidate 8251760e5, longest frame gap = notation frame 80-122 ms over 20 edits, move-count frame
+// 122-278 ms; under load 5-6 the same edits reached 174 ms and 385 ms. Base f99a7a9e7 with the
+// Build view open: 377-616 ms per edit. The gap and notation bound is 2.5 times the quiet maximum
+// (load stretches these timings about 2.5-fold) and stays below every base edit with the Build view
+// open; the count bound leaves the same margin over the loaded maximum.
+export const REPERTOIRE_SCALE_EDIT_BOUNDS = { maxGapMs: 300, notationMs: 300, countMs: 1_000 };
+
+/** The first bound an edit's timings exceed, as text, or null within every bound. */
+export function repertoireScaleEditExceeded(edit, bounds = REPERTOIRE_SCALE_EDIT_BOUNDS) {
+  if (edit.notationMs === null) return "never showed the edit in the notation";
+  if (edit.countMs === null) return "never showed the new move count";
+  for (const key of ["maxGapMs", "notationMs", "countMs"]) {
+    if (edit[key] > bounds[key]) return `${key} ${edit[key]} > ${bounds[key]}`;
+  }
+  return null;
+}
+// The storage compressor's log lines (src/state/store/storageCompressor.ts), and how long the
+// flow waits for the first one: past the compressor's 5 s reply timeout.
+const REPERTOIRE_SCALE_WORKER_LINE = "Tree storage compresses in a worker";
+const REPERTOIRE_SCALE_FALLBACK_LINE = "Tree storage compresses on the main thread";
+const REPERTOIRE_SCALE_WORKER_TIMEOUT_MS = 10_000;
+// How long after each edit the flow keeps watching frames: past the tree storage debounce
+// (300 ms, src/state/store/tabStorage.ts) and the deferred passes after it.
+const REPERTOIRE_SCALE_WATCH_MS = 1_500;
 // Up to three Black moves at every Black turn and one White reply at every White turn, to this
 // depth: about 6,500 moves.
 const REPERTOIRE_SCALE_MAX_PLY = 15;
@@ -11921,11 +11947,11 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
     extraStorage: (reference) => ({ "reference-database": JSON.stringify(reference) }),
   });
 
-  const { session } = await openAssertionSession({
+  const { session, readLogSinceOpen: readScaleLog } = await openAssertionSession({
     label: "repertoire-scale",
     createLogReader: () => createSinceOpenLogReader(appLogFile(profileDirectory)),
   });
-  const timings = { moves: count, editsMs: [] };
+  const timings = { moves: count, edits: [] };
   const rs = async (label, action) => {
     const passed = await assertion(label, action);
     if (!passed) {
@@ -12043,55 +12069,136 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         throw new Error(`the stats line shows ${shown} moves, expected ${count}`);
       await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "build-view.png", session);
     });
-    const edited = await rs(
-      `RS3 ${REPERTOIRE_SCALE_EDITS} edits each remove one move from the tree`,
+    // One edit: Delete at the end of the main line, measured frame by frame from the key.
+    const measureEdit = async (view, expected) => {
+      // The end of the main line is a leaf, so Delete removes exactly one move.
+      await scaleKeys(session, [
+        { type: "keyDown", value: WEBDRIVER_KEY.shift },
+        { type: "keyDown", value: WEBDRIVER_KEY.arrowDown },
+        { type: "keyUp", value: WEBDRIVER_KEY.arrowDown },
+        { type: "keyUp", value: WEBDRIVER_KEY.shift },
+      ]);
+      // The virtualized notation mounts the cursor's row after it scrolls there, so the cursor
+      // cell is read only once it is shown; otherwise the row mounting would count as the edit.
+      await waitFor(
+        "the notation cursor at the end of the main line",
+        () => session.execute(`return document.querySelector('[data-notation-current="true"]') !== null`),
+        { timeoutMs: 10_000, everyMs: 20 },
+      );
+      // Armed in the page before the key arrives. Every frame for a window after the key: the
+      // first frame, the first frame whose notation cursor left the deleted move, the first frame
+      // showing the new count, and the longest gap between two frames.
+      await session.execute(
+        `window.__scaleEdit = null;
+         const currentMove = () => document.querySelector('[data-notation-current="true"]')?.textContent ?? null;
+         const before = currentMove();
+         document.addEventListener('keydown', (event) => {
+           if (event.key !== 'Delete') return;
+           const startedAt = performance.now();
+           let last = startedAt;
+           const result = { firstFrameMs: null, notationMs: null, countMs: null, maxGapMs: 0 };
+           const frame = () => {
+             const now = performance.now();
+             result.maxGapMs = Math.max(result.maxGapMs, now - last);
+             last = now;
+             result.firstFrameMs ??= now - startedAt;
+             if (result.notationMs === null && currentMove() !== before) result.notationMs = now - startedAt;
+             const label = [...document.querySelectorAll('p')]
+               .find((p) => p.textContent.startsWith('Total moves:'));
+             if (result.countMs === null && label?.textContent.trim() === 'Total moves: ' + arguments[0]) result.countMs = now - startedAt;
+             const settled = result.countMs !== null && result.notationMs !== null && now - startedAt >= ${REPERTOIRE_SCALE_WATCH_MS};
+             if (settled || now - startedAt >= ${REPERTOIRE_SCALE_TIMEOUT_MS}) window.__scaleEdit = result;
+             else requestAnimationFrame(frame);
+           };
+           requestAnimationFrame(frame);
+         }, { capture: true, once: true });
+         return true;`,
+        [expected],
+      );
+      await scaleKeys(session, [
+        { type: "keyDown", value: WEBDRIVER_KEY.delete },
+        { type: "keyUp", value: WEBDRIVER_KEY.delete },
+      ]);
+      const result = await waitFor(
+        `the ${view} edit to show ${expected} moves`,
+        () => session.execute("return window.__scaleEdit"),
+        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS + 5_000, everyMs: 20 },
+      );
+      const edit = {
+        view,
+        ...Object.fromEntries(
+          Object.entries(result).map(([key, ms]) => [key, ms === null ? null : Math.round(ms)]),
+        ),
+      };
+      timings.edits.push(edit);
+      return edit;
+    };
+    let edits = 0;
+    // Views whose edits all completed, within the bounds or not: the later steps need the tree
+    // edited, and a slow edit must not hide the timings of the rest.
+    const editedViews = new Set();
+    const editSeries = async (view) => {
+      await session.execute("document.activeElement?.blur(); return true;");
+      const failures = [];
+      for (let index = 0; index < REPERTOIRE_SCALE_EDITS; index++) {
+        edits++;
+        const edit = await measureEdit(view, count - edits);
+        const exceeded = repertoireScaleEditExceeded(edit);
+        if (exceeded) failures.push(`edit ${edits} (${view}) ${exceeded}: ${JSON.stringify(edit)}`);
+      }
+      editedViews.add(view);
+      if (failures.length > 0) throw new Error(failures.join("; "));
+    };
+    await rs(
+      `RS3 ${REPERTOIRE_SCALE_EDITS} edits in the Build view each remove one move within the edit bounds`,
       async () => {
         if (!covered) throw new Error("RS2 the Build view did not settle");
-        await session.execute("document.activeElement?.blur(); return true;");
-        for (let edit = 1; edit <= REPERTOIRE_SCALE_EDITS; edit++) {
-          const expected = count - edit;
-          // The end of the main line is a leaf, so Delete removes exactly one move.
-          await scaleKeys(session, [
-            { type: "keyDown", value: WEBDRIVER_KEY.shift },
-            { type: "keyDown", value: WEBDRIVER_KEY.arrowDown },
-            { type: "keyUp", value: WEBDRIVER_KEY.arrowDown },
-            { type: "keyUp", value: WEBDRIVER_KEY.shift },
-          ]);
-          // Armed in the page before the key arrives: keydown to the first frame showing the count.
-          await session.execute(
-            `window.__scaleEdit = null;
-             document.addEventListener('keydown', (event) => {
-               if (event.key !== 'Delete') return;
-               const startedAt = performance.now();
-               const poll = () => {
-                 const label = [...document.querySelectorAll('p')]
-                   .find((p) => p.textContent.startsWith('Total moves:'));
-                 if (label && label.textContent.trim() === 'Total moves: ' + arguments[0]) {
-                   requestAnimationFrame(() => { window.__scaleEdit = performance.now() - startedAt; });
-                   return;
-                 }
-                 if (performance.now() - startedAt < ${REPERTOIRE_SCALE_TIMEOUT_MS}) requestAnimationFrame(poll);
-               };
-               requestAnimationFrame(poll);
-             }, { capture: true, once: true });
-             return true;`,
-            [expected],
-          );
-          await scaleKeys(session, [
-            { type: "keyDown", value: WEBDRIVER_KEY.delete },
-            { type: "keyUp", value: WEBDRIVER_KEY.delete },
-          ]);
-          const ms = await waitFor(
-            `edit ${edit} to show ${expected} moves`,
-            () => session.execute("return window.__scaleEdit"),
-            { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 20 },
-          );
-          timings.editsMs.push(Math.round(ms));
-        }
+        await editSeries("build");
       },
     );
+    await rs(
+      `RS3b ${REPERTOIRE_SCALE_EDITS} edits with the Info tab open each remove one move within the edit bounds`,
+      async () => {
+        if (!editedViews.has("build")) throw new Error("RS3 the Build view edits did not complete");
+        await session.execute(`
+          const info = [...document.querySelectorAll('[role="tab"]')]
+            .find((element) => element.textContent.trim() === 'Info');
+          info?.click();
+          return true;
+        `);
+        await waitFor(
+          "the Info tab's stats line",
+          async () => {
+            const selected = await session.execute(`
+              const info = [...document.querySelectorAll('[role="tab"]')]
+                .find((element) => element.textContent.trim() === 'Info');
+              return info?.getAttribute('aria-selected') === 'true';
+            `);
+            return selected && (await totalMoves()) === count - edits;
+          },
+          { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+        );
+        await editSeries("info");
+      },
+    );
+    // The tree storage flush compresses in a module worker (src/state/store/storageCompressor.ts);
+    // a worker that does not load in the real webview falls back to the main thread and logs it.
+    await rs("RS3c the edits' tree storage was compressed in the worker", async () => {
+      if (!editedViews.has("build")) throw new Error("RS3 the edits did not complete");
+      await waitFor(
+        "the worker's first compression in the app log",
+        async () => (await readScaleLog()).includes(REPERTOIRE_SCALE_WORKER_LINE),
+        { timeoutMs: REPERTOIRE_SCALE_WORKER_TIMEOUT_MS, everyMs: 100 },
+      );
+      const log = await readScaleLog();
+      if (log.includes(REPERTOIRE_SCALE_FALLBACK_LINE)) {
+        throw new Error(
+          `the app log reports the main-thread fallback: ${REPERTOIRE_SCALE_FALLBACK_LINE}`,
+        );
+      }
+    });
     const saved = await rs("RS4 saving writes the edited tree to the file", async () => {
-      if (!edited) throw new Error("RS3 the edits did not complete");
+      if (!editedViews.has("info")) throw new Error("RS3b the edits did not complete");
       const before = await readFile(repertoirePath, "utf8");
       await session.execute("document.activeElement?.blur(); return true;");
       await scaleKeys(session, [
@@ -12111,11 +12218,20 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       );
       timings.saveMs = Date.now() - started;
       const moves = countPgnMoves(written);
-      if (moves !== count - REPERTOIRE_SCALE_EDITS) {
-        throw new Error(
-          `the saved file holds ${moves} moves, expected ${count - REPERTOIRE_SCALE_EDITS}`,
-        );
+      if (moves !== count - edits) {
+        throw new Error(`the saved file holds ${moves} moves, expected ${count - edits}`);
       }
+      // Reloading while the save is still being recorded reopens the tab as "changed on disk"
+      // (seen once on the base commit); the save control shows the saved state once it is done.
+      await waitFor("the tab to show its save as done", () =>
+        session.execute(`
+          const saveButton = [...document.querySelectorAll('button')]
+            .some((button) => (button.getAttribute('aria-label') ?? '').startsWith('Save PGN'));
+          const saving = [...document.querySelectorAll('[role="status"]')]
+            .some((status) => status.textContent.includes('Saving'));
+          return !saveButton && !saving;
+        `),
+      );
     });
     await rs("RS5 after a reload the tab shows the edited tree", async () => {
       if (!saved) throw new Error("RS4 the file was not saved");
@@ -12128,9 +12244,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
           const reloaded = await session
             .execute("return window.__scaleBeforeReload !== true")
             .catch(() => false);
-          return (
-            reloaded && (await totalMoves().catch(() => null)) === count - REPERTOIRE_SCALE_EDITS
-          );
+          return reloaded && (await totalMoves().catch(() => null)) === count - edits;
         },
         { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
       );
@@ -12143,8 +12257,24 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       );
     });
   } finally {
-    const sorted = [...timings.editsMs].sort((a, b) => a - b);
-    timings.editMedianMs = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
+    const median = (view, key) => {
+      const sorted = timings.edits
+        .filter((edit) => edit.view === view && edit[key] !== null)
+        .map((edit) => edit[key])
+        .sort((a, b) => a - b);
+      return sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
+    };
+    timings.editMedians = Object.fromEntries(
+      ["build", "info"].map((view) => [
+        view,
+        Object.fromEntries(
+          ["firstFrameMs", "notationMs", "countMs", "maxGapMs"].map((key) => [
+            key,
+            median(view, key),
+          ]),
+        ),
+      ]),
+    );
     console.log(`  .. repertoire-scale timings: ${JSON.stringify(timings)}`);
     const quit = await session.quit();
     if (!quit.released)

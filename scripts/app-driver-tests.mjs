@@ -26,6 +26,8 @@ import {
   assertPrivateSecretServiceIsolation,
   assertStoredReviewWithoutNewAnalysis,
   countPgnMoves,
+  REPERTOIRE_SCALE_EDIT_BOUNDS,
+  repertoireScaleEditExceeded,
   scaleRepertoireMovetext,
   scaleRepertoireTree,
   buildCoachReviewSeedGames,
@@ -259,6 +261,35 @@ test("countPgnMoves counts SAN moves and skips headers, numbers, comments, varia
   assert.equal(countPgnMoves(pgn), 8);
   assert.equal(countPgnMoves("1. d4 1/2-1/2"), 1);
   assert.equal(countPgnMoves("1. e4 e5 2... Nc6 *"), 3);
+});
+
+test("a --repertoire-scale edit fails the first bound it exceeds and passes within all of them", () => {
+  const bounds = { maxGapMs: 100, notationMs: 100, countMs: 400 };
+  const within = { view: "build", firstFrameMs: 40, notationMs: 40, countMs: 300, maxGapMs: 100 };
+  assert.equal(repertoireScaleEditExceeded(within, bounds), null);
+  assert.equal(
+    repertoireScaleEditExceeded({ ...within, maxGapMs: 101 }, bounds),
+    "maxGapMs 101 > 100",
+  );
+  assert.equal(
+    repertoireScaleEditExceeded({ ...within, notationMs: 120 }, bounds),
+    "notationMs 120 > 100",
+  );
+  assert.equal(
+    repertoireScaleEditExceeded({ ...within, countMs: 401 }, bounds),
+    "countMs 401 > 400",
+  );
+  assert.equal(
+    repertoireScaleEditExceeded({ ...within, notationMs: null }, bounds),
+    "never showed the edit in the notation",
+  );
+  assert.equal(
+    repertoireScaleEditExceeded({ ...within, countMs: null }, bounds),
+    "never showed the new move count",
+  );
+  // The shipped bounds hold the base commit's Build-view edits (377-616 ms on a quiet machine) out.
+  assert.ok(REPERTOIRE_SCALE_EDIT_BOUNDS.maxGapMs < 377);
+  assert.ok(REPERTOIRE_SCALE_EDIT_BOUNDS.notationMs < 377);
 });
 
 test("the --repertoire-scale tree has at least 6,000 moves and its movetext holds every one of them", () => {

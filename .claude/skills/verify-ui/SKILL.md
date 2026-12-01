@@ -97,9 +97,12 @@ now does (proof 2 below).
    then makes a database folder, drags the database into it, opens it, and moves it back
    through the Move dialog.
    `pnpm verify:app --repertoire-scale` opens a generated White repertoire of about 6,500 moves
-   with a reference database, deletes the main line's last move five times, saves and reloads,
-   and prints the open, coverage-request, per-edit, save and reload timings (`RS1`–`RS5`); it
-   asserts completion, not a time limit. Run it against a release build of the change.
+   with a reference database, deletes the main line's last move five times with the Build view
+   open and five times with the Info tab open, saves and reloads, and prints the open,
+   coverage-request, per-edit, save and reload timings (`RS1`–`RS5`). Each edit must stay within
+   the edit bounds of `scripts/verify-app.mjs` (longest frame gap and notation frame, move-count
+   frame; f-20261201-06), and `RS3c` asserts that the tree storage flush compressed in its worker.
+   Open, save and reload have no time limit. Run it against a release build of the change.
 
    Prerequisites, both one-off and named in the failure message if missing:
    `sudo apt install webkit2gtk-driver` (must match the installed
