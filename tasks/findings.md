@@ -31519,3 +31519,21 @@ Handled 2026-12-01 in 204cd258b: two unit tests in `src-tauri/src/practice.rs` c
 * **Failure scenario:** run `node scripts/run-e2e-container.mjs --grep "imports pictures of a Word document" e2e/coach-page.spec.ts`. On the step-6 branch, the first run failed in coach-page-dark and coach-page-320, and the second in three projects. On origin/master `f99a7a9e7` (no step-6 change), the same command failed in coach-page and passed in the other five projects. The diff image shows only the frame around the picture.
 * **Fix:** before the screenshot, move the mouse away and blur the active element (or wait until the picture has no `:focus-visible` or `:hover`), as the other Coach screenshots do with `page.mouse.move(10, 10)` and `waitForTransitionsSettled`; if the frame is a focus ring the dialog sets on purpose, give the picture a stable focus state before the screenshot instead.
 * **Found by:** Coach step 6 build (Opus session), 2026-12-01; verified by reading the actual, expected and diff images, and by running the test on origin/master. Related handled findings (not the same defect): f-20261128-17 and f-20261128-18 (other intermittent Coach page screenshots).
+
+---
+
+## 2026-12-01 — filed through the inbox spool
+
+### The repertoire-practice scenario e2e test runs at its 45 s budget on hosted runners and fails on a slower one
+
+* **ID:** f-20261201-10 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 46721286198
+* **First red:** `b24f3bbce` (Test run 46721286198, job e2e (3/3); a records-only build-ledger commit). The previous Test run 46721176583 on `557d6c93d` (the same code) passed e2e (3/3).
+* **Repair owner:** 0c3b76e0-7f08-4494-afe6-a8959359f564 on tuxedo-atlas, 2026-12-01T19:51:17Z
+* **Spotted outside diff:** yes (Coach step 6 build, CI wait after pushing 557d6c93d and its ledger row)
+* **Where:** `e2e/repertoire-practice.spec.ts:80`, "repertoire-practice: double replies, Keep both moves and a focused part in Train" (one long scenario: the double-reply count, keep both, the named-position list, the Train view, "Train this part", a part without cards), under the global 45,000 ms test timeout of `playwright.config.ts`.
+* **Defect:** the test's hosted duration sits at its budget: 40.5 s on master runs 46700100503 and 46686829418 and 35.6 s on run 46721176583, against 11.2 s in a local container run of the full suite. On run 46721286198 it reached the 45 s timeout (wall 48.4 s) and failed at its last steps (`locator.click: Test timeout of 45000ms exceeded` on the Train tab after "Show lines from here"). No code of the repertoire changed between the green and the red run.
+* **Failure scenario:** any push whose e2e (n/3) shard with this test lands on a slower hosted runner is red; the push skill withholds the install and `pnpm ci:remote:check` refuses later code pushes.
+* **Fix:** give this one scenario test a measured budget (`test.setTimeout(90_000)`: about twice the slowest green hosted run), with the measurements beside it; the other tests keep 45 s.
+* **Found by:** Claude Code (Opus 5.5), Coach step 6 build session, 2026-12-01; durations read from the job logs of the four runs named above.
