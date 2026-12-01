@@ -15,7 +15,7 @@ const index = vi.hoisted(() => ({
 }));
 vi.mock("@/state/repertoireIndex", () => index);
 
-const { singleTreeChapterOf } = await import("./repertoireColor");
+const { repertoireFilesColor, singleTreeChapterOf } = await import("./repertoireColor");
 
 const workspace = { id: { id: "workspace" }, kind: "fileWorkspace" } as const;
 const file: FileMetadata = {
@@ -87,4 +87,25 @@ test("a game file never asks the index", async () => {
         singleTreeChapterOf({ ...file, metadata: { type: "game", tags: [] } }),
     ).resolves.toBeNull();
     expect(index.refreshRepertoireIndex).not.toHaveBeenCalled();
+});
+
+test("the files' color is the one all their indexed chapters share", async () => {
+    const other: FileMetadata = { ...file, handle: { id: { id: "other" }, kind: "fileWorkspace" } };
+    const colored = (orientation: "white" | "black" | undefined) => ({
+        ...chapter,
+        headers: { ...headers, ...(orientation ? { orientation } : {}) },
+    });
+    const indexedFile = (target: FileMetadata, chapters: IndexedRepertoireChapter[]) =>
+        indexed({ workspaceKey: fileWorkspaceKey(target.handle), file: target, chapters });
+    serve([
+        indexedFile(file, [colored("black"), colored(undefined)]),
+        indexedFile(other, [colored("black")]),
+    ]);
+    await expect(repertoireFilesColor([file, other])).resolves.toBe("black");
+    // Two colors inside one file give none, even when another file has only one.
+    serve([
+        indexedFile(file, [colored("black"), colored("white")]),
+        indexedFile(other, [colored("black")]),
+    ]);
+    await expect(repertoireFilesColor([file, other])).resolves.toBeNull();
 });

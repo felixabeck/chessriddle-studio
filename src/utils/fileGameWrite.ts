@@ -1,8 +1,9 @@
 import type { FileWorkspaceHandle, WriteStamp } from "@/bindings";
-import { scanBlockingTabs } from "@/state/quitGate";
+import { type BlockingTab, scanBlockingTabs } from "@/state/quitGate";
 import { normalizeError } from "@/platform/errors";
 import { readFileGame, setFileGameOrientation } from "@/utils/files";
-import { isTabOfFileGame, type Tab } from "@/utils/tabs";
+import { getTabDestinationFile, isTabOfFileGame, type Tab } from "@/utils/tabs";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 
 export type TagWriteIdentity = { stamp: string; revision: string };
 
@@ -14,6 +15,24 @@ export function fileGameHasBlockingOpenTab(
     return (
         scanBlockingTabs(tabs.filter((tab) => isTabOfFileGame(tab, handle, gameNumber))).length > 0
     );
+}
+
+/**
+ * The first open tab of any game of the file `handle`, or of a new game drafted for it, that is
+ * dirty, in conflict or cannot be inspected (`scanBlockingTabs`), or `null`. A run that reads the
+ * whole file refuses on it.
+ */
+export function firstBlockingTabOfFile(
+    tabs: readonly Tab[],
+    handle: FileWorkspaceHandle,
+): BlockingTab | null {
+    const key = fileWorkspaceKey(handle);
+    const ofFile = tabs.filter((tab) => {
+        // A new game drafted for the file counts too: its moves are not in the file yet.
+        const file = getTabDestinationFile(tab);
+        return file !== undefined && fileWorkspaceKey(file.handle) === key;
+    });
+    return scanBlockingTabs(ofFile)[0] ?? null;
 }
 
 /** The first of `games` that an open tab with unsaved work holds, or `null` when none is. */

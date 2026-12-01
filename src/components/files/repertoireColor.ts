@@ -47,6 +47,17 @@ export async function repertoireFileColor(file: FileMetadata): Promise<Repertoir
     return indexed ? sharedChapterColor(indexed.chapters) : null;
 }
 
+/**
+ * The color every indexed chapter of `files` that has one agrees on (`sharedChapterColor` over
+ * all of them), or `null`: chapters of two colors, in one file or across files, give none.
+ */
+export async function repertoireFilesColor(
+    files: readonly FileMetadata[],
+): Promise<RepertoireColor | null> {
+    const indexed = await Promise.all(files.map(indexedRepertoireFile));
+    return sharedChapterColor(indexed.flatMap((file) => file?.chapters ?? []));
+}
+
 /** Repertoire `file` as the brought-up-to-date index holds it, or `null` (see above). */
 async function indexedRepertoireFile(file: FileMetadata): Promise<IndexedRepertoireFile | null> {
     if (!isRepertoireFile(file)) return null;

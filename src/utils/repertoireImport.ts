@@ -83,8 +83,13 @@ export type RepertoireMerger = {
     /**
      * Grafts one game into the merged tree, enforcing `MAX_TREE_NODES` and `MAX_TREE_DEPTH`
      * incrementally. Returns the refusal reason if a limit is exceeded, otherwise `null`.
+     * `onPlaced` receives the merged node the game's root was anchored to; it is not called for a
+     * game that could not be placed (counted as `unplaced`).
      */
-    add: (game: TreeState) => RepertoireMergeRefusalReason | null;
+    add: (
+        game: TreeState,
+        onPlaced?: (anchor: TreeNode) => void,
+    ) => RepertoireMergeRefusalReason | null;
     /**
      * Finalizes the merge, running the serialized PGN byte (`PGN_TEXT_MAX`) and physical line
      * (`MAX_PGN_SCANNER_LINE_BYTES`) checks once.
@@ -458,6 +463,28 @@ function sameNormalMove(a: Move | null, b: Move | null): boolean {
 }
 
 /**
+ * The serialized-size bounds a repertoire file must meet before it is written: `PGN_TEXT_MAX`
+ * UTF-8 bytes in all and no physical line reaching `MAX_PGN_SCANNER_LINE_BYTES`. Returns the
+ * refusal reason, or `null` when `tree` fits.
+ */
+export function repertoireSizeRefusal(
+    tree: TreeState,
+): Extract<RepertoireMergeRefusalReason, "max-bytes" | "max-line-bytes"> | null {
+    const serialized = getPGN(tree.root, {
+        headers: tree.headers,
+        glyphs: true,
+        comments: true,
+        variations: true,
+        extraMarkups: true,
+    });
+    if (utf8ByteLength(serialized) > PGN_TEXT_MAX) return "max-bytes";
+    for (const line of serialized.split("\n")) {
+        if (utf8ByteLength(line) >= MAX_PGN_SCANNER_LINE_BYTES) return "max-line-bytes";
+    }
+    return null;
+}
+
+/**
  * Creates an incremental repertoire merger over a clone of `target` for `orientation`.
  *
  * Clones `target` once, grafts each `add(game)` call with identical anchoring, replay, conflict
@@ -467,13 +494,20 @@ function sameNormalMove(a: Move | null, b: Move | null): boolean {
 export function createRepertoireMerger(
     target: TreeState,
     orientation: "white" | "black",
+    options?: {
+        /**
+         * Keep `target`'s root position even when it is empty: a game from another start position
+         * then attaches where that position occurs or is unplaced, instead of becoming the root.
+         */
+        fixedRoot?: boolean;
+    },
 ): RepertoireMerger {
     const merged = cloneTreeState(target);
     let added = 0;
     let conflicts = 0;
     let unplaced = 0;
     let changed = false;
-    let rootSeeded = merged.root.children.length > 0;
+    let rootSeeded = options?.fixedRoot === true || merged.root.children.length > 0;
     let refusal: RepertoireMergeRefusalReason | null = null;
     let nodeCount = 0;
     let rootBoardState = getBoardState(merged.root.fen);
@@ -497,7 +531,10 @@ export function createRepertoireMerger(
         }
     }
 
-    const add = (game: TreeState): RepertoireMergeRefusalReason | null => {
+    const add = (
+        game: TreeState,
+        onPlaced?: (anchor: TreeNode) => void,
+    ): RepertoireMergeRefusalReason | null => {
         if (refusal !== null) return refusal;
 
         if (game.root.fen === merged.root.fen) {
@@ -545,6 +582,7 @@ export function createRepertoireMerger(
             unplaced++;
             return null;
         }
+        onPlaced?.(anchor.node);
 
         if (mergeAnnotationsOntoExistingNode(anchor.node, game.root)) {
             changed = true;
@@ -669,30 +707,9 @@ export function createRepertoireMerger(
         if (refusal !== null) {
             return { ok: false, reason: refusal, message: refusalMessage(refusal) };
         }
-
-        const serialized = getPGN(merged.root, {
-            headers: merged.headers,
-            glyphs: true,
-            comments: true,
-            variations: true,
-            extraMarkups: true,
-        });
-        if (utf8ByteLength(serialized) > PGN_TEXT_MAX) {
-            return {
-                ok: false,
-                reason: "max-bytes",
-                message: refusalMessage("max-bytes"),
-            };
-        }
-
-        for (const line of serialized.split("\n")) {
-            if (utf8ByteLength(line) >= MAX_PGN_SCANNER_LINE_BYTES) {
-                return {
-                    ok: false,
-                    reason: "max-line-bytes",
-                    message: refusalMessage("max-line-bytes"),
-                };
-            }
+        const sizeRefusal = repertoireSizeRefusal(merged);
+        if (sizeRefusal !== null) {
+            return { ok: false, reason: sizeRefusal, message: refusalMessage(sizeRefusal) };
         }
 
         return {

@@ -1,6 +1,7 @@
 import { notifications } from "@mantine/notifications";
 import type { TFunction } from "i18next";
 import type { getDefaultStore } from "jotai";
+import type { FileWorkspaceHandle } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { workspaceErrorMessage } from "@/components/files/workspaceError";
@@ -20,11 +21,12 @@ import {
     readRepertoireSource,
     RepertoireImportError,
     type RepertoireImportSource,
+    type RepertoireMerger,
     type RepertoireMergeRefusalReason,
     type RepertoireMergeReport,
 } from "@/utils/repertoireImport";
 import type { SetTabs } from "@/utils/tabs";
-import { defaultTree } from "@/utils/treeReducer";
+import { defaultTree, type TreeState } from "@/utils/treeReducer";
 import type { WorkspaceListingCache } from "@/utils/workspaceListing";
 
 /** Maps a PGN source or read error to a translated user-facing message. */
@@ -176,52 +178,117 @@ export async function submitCreateRepertoireFromPgn({
  * color, writes the file with `Orientation` set, and opens it.
  */
 export async function createRepertoireFromPgn({
-    name,
-    color,
     source,
-    listingCache,
-    setTabs,
-    t,
-    signal,
-    ownerId,
-    store,
-}: {
+    ...options
+}: RepertoireCreationOptions & {
+    source: RepertoireImportSource;
+}): Promise<CreateRepertoireFromPgnResult> {
+    return runRepertoireCreation({ ...options, sources: [source] });
+}
+
+export type RepertoireCreationOptions = {
     name: string;
     color: "white" | "black";
-    source: RepertoireImportSource;
     listingCache: WorkspaceListingCache;
     setTabs: SetTabs;
     t: TFunction;
     signal?: AbortSignal;
     ownerId?: string;
     store?: ReturnType<typeof getDefaultStore>;
+};
+
+/**
+ * The steps a creation from several sources adds to the pipeline (combining files into one
+ * repertoire, `combineRepertoireFiles.ts`). The pipeline keeps reading, merging, error mapping,
+ * cancel, creating and the open-or-notice ending; a stage only decides around them.
+ */
+export type RepertoireCreationStage = {
+    /** The folder the new file is created in; the Library root when `null`. */
+    parent: FileWorkspaceHandle | null;
+    /** Runs before any source is read; a message refuses the run. */
+    prepare: () => Promise<string | null>;
+    /** Takes each game of source `index` instead of a plain merge. */
+    onGame: (
+        merger: RepertoireMerger,
+        game: TreeState,
+        index: number,
+    ) => RepertoireMergeRefusalReason | null;
+    /** Source `index` was read with `games` games delivered or skipped. */
+    sourceRead: (index: number, games: number) => void;
+    /** Source `index` failed with `message`: "skip" goes on without it, else the refusal shown. */
+    sourceFailed: (error: unknown, index: number, message: string) => "skip" | string;
+    /**
+     * After every source, before the merger finishes: merges what the stage held back. A bound
+     * refusal stays with the merger, which `finish` reports.
+     */
+    mergeHeldBack: (merger: RepertoireMerger) => void;
+    /** The merge passed its bounds: the tree to write, or a refusal message. Cancel follows it. */
+    complete: (
+        tree: TreeState,
+        report: RepertoireMergeReport,
+    ) => Promise<TreeState | { refusal: string }>;
+    /** The file was created; runs before its tab opens. */
+    created: (file: FileMetadata) => Promise<void>;
+    /** Shows the run's closing report in place of the import summary. */
+    announce: () => void;
+};
+
+/**
+ * The one creation pipeline (O7 of the single-tree plan): reads every source, merges its games,
+ * creates the file and ends by opening it or by the "created in the Library" notice. A `stage`
+ * adds the steps of a combine. Cancel is honoured until the create starts; a create once started
+ * is never reported as cancelled.
+ */
+export async function runRepertoireCreation({
+    name,
+    color,
+    sources,
+    stage,
+    listingCache,
+    setTabs,
+    t,
+    signal,
+    ownerId,
+    store,
+}: RepertoireCreationOptions & {
+    sources: readonly RepertoireImportSource[];
+    stage?: RepertoireCreationStage;
 }): Promise<CreateRepertoireFromPgnResult> {
     if (signal?.aborted) return { status: "cancelled" };
+    if (stage) {
+        const refusal = await stage.prepare();
+        if (refusal !== null) return { status: "refused", stage: "source", message: refusal };
+        if (signal?.aborted) return { status: "cancelled" };
+    }
 
     const base = defaultTree();
-    base.headers = {
-        ...base.headers,
-        event: name,
-        orientation: color,
-    };
-    const merger = createRepertoireMerger(base, color);
+    base.headers = { ...base.headers, event: name, orientation: color };
+    // A stage merges into a fixed standard root; a single source may set the root position.
+    const merger = createRepertoireMerger(base, color, { fixedRoot: stage !== undefined });
 
-    let readResult;
-    try {
-        readResult = await readRepertoireSource(source, { signal, onGame: merger.add });
-    } catch (error) {
-        if (errorUnlessCancelled(error) === null || signal?.aborted) {
-            return { status: "cancelled" };
+    let read = 0;
+    let skipped = 0;
+    for (let index = 0; index < sources.length; index += 1) {
+        const onGame = (game: TreeState) =>
+            stage ? stage.onGame(merger, game, index) : merger.add(game);
+        try {
+            const result = await readRepertoireSource(sources[index], { signal, onGame });
+            read += result.read;
+            skipped += result.skipped;
+            stage?.sourceRead(index, result.read + result.skipped);
+        } catch (error) {
+            if (errorUnlessCancelled(error) === null || signal?.aborted) {
+                return { status: "cancelled" };
+            }
+            const message = repertoireImportErrorMessage(error, t);
+            const handled = stage ? stage.sourceFailed(error, index, message) : message;
+            if (handled === "skip") continue;
+            return { status: "refused", stage: "source", message: handled, error };
         }
-        return {
-            status: "refused",
-            stage: "source",
-            message: repertoireImportErrorMessage(error, t),
-            error,
-        };
+        if (signal?.aborted) return { status: "cancelled" };
     }
-    if (signal?.aborted) return { status: "cancelled" };
 
+    stage?.mergeHeldBack(merger);
     const merged = merger.finish();
     if (!merged.ok) {
         return {
@@ -230,9 +297,18 @@ export async function createRepertoireFromPgn({
             message: repertoireMergeRefusalMessage(merged.reason, t),
         };
     }
+    let tree = merged.tree;
+    if (stage) {
+        const completed = await stage.complete(tree, merged.report);
+        if ("refusal" in completed) {
+            return { status: "refused", stage: "source", message: completed.refusal };
+        }
+        tree = completed;
+        if (signal?.aborted) return { status: "cancelled" };
+    }
 
-    const pgn = getPGN(merged.tree.root, {
-        headers: merged.tree.headers,
+    const pgn = getPGN(tree.root, {
+        headers: tree.headers,
         comments: true,
         extraMarkups: true,
         glyphs: true,
@@ -250,7 +326,7 @@ export async function createRepertoireFromPgn({
             filetype: "repertoire",
             content: { kind: "text", pgn },
             workspace,
-            parent: workspace,
+            parent: stage?.parent ?? workspace,
             listingCache,
         });
         if (createResult.isErr) {
@@ -263,6 +339,7 @@ export async function createRepertoireFromPgn({
         }
         return createRefusal(error, t);
     }
+    await stage?.created(fileInfo);
 
     try {
         const tabId = await openFile(fileInfo, setTabs, {
@@ -272,26 +349,19 @@ export async function createRepertoireFromPgn({
             ...(signal ? { signal } : {}),
         });
         if (tabId === null) {
+            stage?.announce();
             return notifyCreatedInLibrary(t, fileInfo.name);
         }
-        notifyRepertoireImportSuccess(t, {
-            read: readResult.read,
-            skipped: readResult.skipped,
-            report: merged.report,
-        });
-        return {
-            status: "opened",
-            tabId,
-            report: merged.report,
-            read: readResult.read,
-            skipped: readResult.skipped,
-        };
+        if (stage) stage.announce();
+        else notifyRepertoireImportSuccess(t, { read, skipped, report: merged.report });
+        return { status: "opened", tabId, report: merged.report, read, skipped };
     } catch (error) {
         if (errorUnlessCancelled(error) !== null) {
             warnSafely(
                 `Repertoire created in library could not open: ${safeFailureContext(error).message}`,
             );
         }
+        stage?.announce();
         return notifyCreatedInLibrary(t, fileInfo.name);
     }
 }

@@ -18,6 +18,7 @@ import {
 import {
     createNode,
     defaultTree,
+    getBoardState,
     rootHalfMoves,
     type TreeNode,
     type TreeState,
@@ -1380,5 +1381,29 @@ describe("mergeIntoRepertoire (O2)", () => {
         expect(resIllegalGame.changed).toBe(false);
         expect(resIllegalGame.report).toEqual({ added: 0, conflicts: 0, unplaced: 1 });
         expect(resIllegalGame.tree.root.children).toHaveLength(1);
+    });
+});
+
+describe("a merger with a fixed root", () => {
+    test("keeps the standard root: a game from another position attaches where it occurs or is unplaced", async () => {
+        const { lex } = await import("@/state/tests/lexPgn");
+        const { parseValidGameTokens } = await import("./chess");
+        const game = (pgn: string) => parseValidGameTokens(lex(pgn))!;
+        const afterE4E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+        const merger = createRepertoireMerger(defaultTree(), "white", { fixedRoot: true });
+        const anchors: TreeNode[] = [];
+        // Listed first, into an empty tree: without the fixed root it would become the root.
+        merger.add(game(`[FEN "${afterE4E5}"]\n\n2. Nf3 *`), (anchor) => anchors.push(anchor));
+        merger.add(game("1. e4 e5 2. Bc4 *"), (anchor) => anchors.push(anchor));
+        merger.add(game(`[FEN "${afterE4E5}"]\n\n2. Nc3 *`), (anchor) => anchors.push(anchor));
+        const merged = merger.finish();
+        if (!merged.ok) throw new Error(merged.message);
+        expect(merged.tree.root.fen).toBe(defaultTree().root.fen);
+        expect(merged.report.unplaced).toBe(1);
+        // The standard game anchors at the root, the later one where 1. e4 e5 occurs.
+        expect(anchors).toHaveLength(2);
+        expect(anchors[0]).toBe(merged.tree.root);
+        expect(getBoardState(anchors[1].fen)).toBe(getBoardState(afterE4E5));
+        expect(anchors[1].children.map((child) => child.san)).toEqual(["Bc4", "Nc3"]);
     });
 });

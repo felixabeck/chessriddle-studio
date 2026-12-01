@@ -91,6 +91,7 @@
           "src/utils/phase.ts",
           "src/utils/pointerCapture.ts",
           "src/utils/repertoire.ts",
+          "src/utils/repertoireCombine.ts",
           "src/utils/repertoireCounts.ts",
           "src/utils/repertoireImport.ts",
           "src/utils/repertoireLayout.ts",

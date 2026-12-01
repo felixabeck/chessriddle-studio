@@ -588,6 +588,61 @@ export async function ensurePracticeFileReorderReady(fileId: string): Promise<vo
     }
 }
 
+/** Whether a run that carries practice progress into a new deck may read and write decks. */
+export type PracticeCarryReadiness = {
+    /** The pass is trusted and practice writes are not blocked: a new deck may be written. */
+    writable: boolean;
+    /** Files with a failed migration: their decks are not read and their progress not carried. */
+    failedFiles: ReadonlySet<string>;
+};
+
+/**
+ * Evaluates the settled practice migration pass once for a whole run (combining files into one
+ * repertoire). It waits for the pass `ensurePracticeMigration` owns and never starts another one,
+ * so a run over several failing files raises no further notice; unlike
+ * `ensurePracticeFileReorderReady` it neither throws nor clears the remembered pass.
+ */
+export async function practiceCarryReadiness(): Promise<PracticeCarryReadiness> {
+    const result = await ensurePracticeMigration();
+    const failedFiles = new Set<string>();
+    for (const key of practiceMigrationFailures.keys()) {
+        failedFiles.add(key.slice(0, key.lastIndexOf("\u0000")));
+    }
+    for (const outcome of result.outcomes) {
+        if (outcome.status === "failed") failedFiles.add(outcome.identity.file);
+    }
+    return {
+        writable: result.scanTrusted && result.inventoryTrusted && !practiceWritesBlocked,
+        failedFiles,
+    };
+}
+
+/** The positions of one stored deck (none when it has no deck); throws when it cannot be read. */
+export async function readPracticeDeckPositions(fileId: string, game: number): Promise<Position[]> {
+    const load = await loadPracticeDeck(fileId, game);
+    return load.deck ? parsePositionsDocument(load.deck.positionsDocument) : [];
+}
+
+/**
+ * Writes the deck of a file just created, before any tab of it exists. Call it only when
+ * `practiceCarryReadiness` reported `writable`: a trusted pass has no legacy deck left to migrate.
+ */
+export async function writeNewPracticeDeck(
+    fileId: string,
+    game: number,
+    positions: Position[],
+): Promise<void> {
+    const load = await loadPracticeDeck(fileId, game);
+    await syncPracticePositions(
+        fileId,
+        game,
+        load.deck?.generation ?? 0,
+        load.deck?.revision ?? 0,
+        positionsDocument(positions),
+        load.epoch,
+    );
+}
+
 export function runPracticeMigrationPass(): Promise<PracticeMigrationPassResult> {
     const run = startPracticeMigrationPass();
     practiceMigrationPromise = run;

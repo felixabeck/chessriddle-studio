@@ -5,6 +5,7 @@ import {
     advanceRowsAfterTagWrite,
     certainWriteIdentity,
     fileGameHasBlockingOpenTab,
+    firstBlockingTabOfFile,
 } from "./fileGameWrite";
 
 const mocks = vi.hoisted(() => ({
@@ -47,6 +48,42 @@ describe("fileGameHasBlockingOpenTab", () => {
         mocks.isTabOfFileGame.mockReturnValue(true);
         mocks.scanBlockingTabs.mockReturnValue([]);
         expect(fileGameHasBlockingOpenTab([line], handle, 3)).toBe(false);
+    });
+});
+
+describe("firstBlockingTabOfFile", () => {
+    const other: FileWorkspaceHandle = { id: { id: "other" }, kind: "fileWorkspace" };
+    const draft = {
+        value: "draft",
+        name: "New game",
+        type: "analysis",
+        gameOrigin: { kind: "fileDraft", file: { handle } },
+    } as Tab;
+    const otherFile = {
+        value: "other-file",
+        name: "Other",
+        type: "analysis",
+        gameOrigin: { kind: "file", file: { handle: other }, gameNumber: 0 },
+    } as Tab;
+
+    test("scans every game's tab and a drafted new game of the file, not other files", () => {
+        mocks.scanBlockingTabs.mockImplementation((tabs: Tab[]) =>
+            tabs.map((candidate) => ({ value: candidate.value, name: candidate.name })),
+        );
+        expect(firstBlockingTabOfFile([otherFile, tab(2), draft, tab(5)], handle)).toEqual({
+            value: "tab-2",
+            name: "Game",
+        });
+        expect(mocks.scanBlockingTabs).toHaveBeenLastCalledWith([tab(2), draft, tab(5)]);
+        expect(firstBlockingTabOfFile([otherFile, draft], handle)).toEqual({
+            value: "draft",
+            name: "New game",
+        });
+    });
+
+    test("is null when no tab of the file blocks", () => {
+        mocks.scanBlockingTabs.mockReturnValue([]);
+        expect(firstBlockingTabOfFile([tab(1), draft], handle)).toBeNull();
     });
 });
 

@@ -14,6 +14,14 @@ export function repertoireLayoutOf(headers: Pick<GameHeaders, "other">): string 
     return headers.other?.[REPERTOIRE_LAYOUT_TAG];
 }
 
+/** `headers` marked as the one game of a single-tree repertoire. */
+export function withSingleTreeLayout(headers: GameHeaders): GameHeaders {
+    return {
+        ...headers,
+        other: { ...headers.other, [REPERTOIRE_LAYOUT_TAG]: SINGLE_TREE_LAYOUT },
+    };
+}
+
 /**
  * Whether a file is a single-tree repertoire: its type is repertoire, it holds exactly one game and
  * that game's tag reads exactly `tree`. In every other case, any other tag value included, it is a

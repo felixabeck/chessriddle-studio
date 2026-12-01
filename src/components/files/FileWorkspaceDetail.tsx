@@ -6,19 +6,50 @@ import { formatNumber } from "@/utils/format";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { Box, Button, Center, Group, Stack, Text } from "@mantine/core";
 import { useState } from "react";
+import CombineRepertoireModal from "../tabs/CombineRepertoireModal";
 import { useTranslation } from "react-i18next";
-import { parentFolderOf } from "./file";
+import { type Entry, type FileMetadata, parentFolderOf } from "./file";
 import FileCard from "./FileCard";
 import type { FileWorkspace } from "./useFileWorkspace";
 
 const FILE_CARD_MIN_HEIGHT = "32rem";
+
+/** The repertoire files directly in a folder (not in its subfolders), in Library order. */
+function repertoireFilesIn(entries: readonly Entry[]): FileMetadata[] {
+  return entries.filter(
+    (entry): entry is FileMetadata =>
+      entry.type === "file" && entry.metadata.type === "repertoire" && !entry.readError,
+  );
+}
 const EMPTY_PANE_MIN_HEIGHT = "12rem";
 
 export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
   const { t } = useTranslation();
   const { selected } = files;
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [combine, setCombine] = useState<{
+    files: FileMetadata[];
+    parent: FileMetadata["handle"] | null;
+    folderName: string;
+  } | null>(null);
   const workspace = files.workspace;
+  const combineButton = (
+    entries: readonly Entry[],
+    parent: FileMetadata["handle"] | null,
+    folderName: string,
+  ) => {
+    const repertoires = repertoireFilesIn(entries);
+    if (repertoires.length === 0) return null;
+    return (
+      <Button
+        size="xs"
+        {...libraryButtonProps}
+        onClick={() => setCombine({ files: repertoires, parent, folderName })}
+      >
+        {t("Repertoire.Combine.Action")}
+      </Button>
+    );
+  };
   return (
     <>
       {selected?.type === "file" ? (
@@ -106,14 +137,26 @@ export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
                 number: formatNumber(selected.children.length),
               })}
             </Text>
+            {combineButton(selected.children, selected.handle, selected.name)}
           </Stack>
         </Center>
       ) : (
         <Center mih={EMPTY_PANE_MIN_HEIGHT}>
-          <Text c="dimmed" ta="center" miw={0} className="wrap-anywhere">
-            {t("Files.NoSelection", { defaultValue: "No file selected" })}
-          </Text>
+          <Stack align="center" gap="xs" miw={0}>
+            <Text c="dimmed" ta="center" miw={0} className="wrap-anywhere">
+              {t("Files.NoSelection", { defaultValue: "No file selected" })}
+            </Text>
+            {combineButton(files.data ?? [], null, "")}
+          </Stack>
         </Center>
+      )}
+      {combine && (
+        <CombineRepertoireModal
+          onClose={() => setCombine(null)}
+          files={combine.files}
+          parent={combine.parent}
+          folderName={combine.folderName}
+        />
       )}
     </>
   );

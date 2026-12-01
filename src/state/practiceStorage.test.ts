@@ -48,7 +48,10 @@ import {
     clearPracticeFileMigrationFailures,
     ensurePracticeMigration,
     ensurePracticeFileReorderReady,
+    practiceCarryReadiness,
     practiceDataSchema,
+    readPracticeDeckPositions,
+    writeNewPracticeDeck,
     PRACTICE_MAX_CONFLICT_RETRIES,
     PRACTICE_FILE_WIDE_FAILURE_GAME,
     PRACTICE_SYNC_DEBOUNCE_MS,
@@ -176,6 +179,54 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.useRealTimers();
+});
+
+describe("carrying progress into a combined deck", () => {
+    test("a trusted pass is writable and names no file", async () => {
+        await expect(practiceCarryReadiness()).resolves.toEqual({
+            writable: true,
+            failedFiles: new Set(),
+        });
+    });
+
+    test("failing files are named from the one settled pass; no further pass starts", async () => {
+        native.list.mockResolvedValue({
+            decks: [],
+            anomalies: [
+                { kind: "DamagedDeck", leaf: "a.json", fileId: "file-a", game: 1, epoch: "e" },
+                { kind: "DamagedDeck", leaf: "b.json", fileId: "file-b", game: null, epoch: "e" },
+            ],
+        });
+        const first = await practiceCarryReadiness();
+        expect(first.writable).toBe(true);
+        expect(first.failedFiles).toEqual(new Set(["file-a", "file-b"]));
+        const reports = persistError.report.mock.calls.length;
+        // Asked again (another run), the same pass answers: no new inventory, no new notice.
+        await practiceCarryReadiness();
+        expect(native.list).toHaveBeenCalledOnce();
+        expect(persistError.report.mock.calls.length).toBe(reports);
+    });
+
+    test("a blocked pass is not writable", async () => {
+        native.list.mockRejectedValueOnce(new Error("inventory unavailable"));
+        await expect(practiceCarryReadiness()).resolves.toMatchObject({ writable: false });
+        expect(native.list).toHaveBeenCalledOnce();
+    });
+
+    test("a source deck reads its positions, and a new file's first deck is written once", async () => {
+        native.load.mockResolvedValueOnce(snapshot([position()]));
+        await expect(readPracticeDeckPositions("file-a", 2)).resolves.toHaveLength(1);
+        native.load.mockResolvedValueOnce({ epoch: "fresh", deck: null });
+        await writeNewPracticeDeck("file-new", 0, [position()]);
+        expect(native.sync).toHaveBeenCalledExactlyOnceWith(
+            "file-new",
+            0,
+            0,
+            0,
+            JSON.stringify({ positions: [position()] }),
+            "fresh",
+        );
+    });
 });
 
 describe("practice epoch authority", () => {

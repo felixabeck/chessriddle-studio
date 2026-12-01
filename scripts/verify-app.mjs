@@ -283,6 +283,8 @@ const libraryDragOnly = process.argv.includes("--library-drag");
 // A generated repertoire of at least 6,000 moves: open, coverage request, edits, save and reload,
 // with their timings printed.
 const repertoireScaleOnly = process.argv.includes("--repertoire-scale");
+// Combines a fixture folder of repertoire files into one tree through the Library's dialog.
+const repertoireCombineOnly = process.argv.includes("--repertoire-combine");
 
 export const EXCLUSIVE_FLOW_FLAGS = [
   "--board-paste",
@@ -293,6 +295,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--game-report",
   "--library-drag",
   "--progress-contract",
+  "--repertoire-combine",
   "--repertoire-scale",
   "--scoresheet-paste",
   "--timed-run",
@@ -11824,7 +11827,7 @@ export function scaleRepertoireTree() {
     });
   };
   const children = grow(Chess.default(), 0);
-  return { root: { children }, count };
+  return { root: { children }, count, named };
 }
 
 /** Movetext with variations; a name is a `[%crname]` command after its move. */
@@ -11896,18 +11899,20 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
   const fixtureDirectory = join(profileDirectory, "path-owner-fixture");
   const filesWorkspace = join(fixtureDirectory, "files-workspace");
   const repertoirePath = join(filesWorkspace, `${REPERTOIRE_SCALE_NAME}.pgn`);
-  const { root, count } = scaleRepertoireTree();
+  const { root, count, named } = scaleRepertoireTree();
   if (count < REPERTOIRE_SCALE_MIN_NODES) {
     throw new Error(
       `the generated repertoire has ${count} moves, fewer than ${REPERTOIRE_SCALE_MIN_NODES}`,
     );
   }
+  // A single-tree repertoire (the RepertoireLayout tag): the Library card lists its named
+  // positions, and the board folds them, at the size the kind is made for.
   const repertoirePgn = fixtureGamePgn(
     "Scale repertoire",
     "Scale repertoire",
     "?",
     `${scaleRepertoireMovetext(root)} *`,
-  );
+  ).replace('[Result "*"]', '[Result "*"]\n[RepertoireLayout "tree"]');
   if (countPgnMoves(repertoirePgn) !== count) {
     throw new Error(
       `the written repertoire holds ${countPgnMoves(repertoirePgn)} moves, not ${count}`,
@@ -11970,7 +11975,29 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       await waitFor("repertoire-scale renderer startup", () => session.execute(closeControlProbe));
       await session.call("POST", "/window/rect", { width: 1400, height: 900 });
       const file = await filesRowCoordinates(session, REPERTOIRE_SCALE_NAME);
+      const selectedAt = Date.now();
       await clickAt(session, file.x, file.y);
+      // The card of a single tree lists its named positions with their line counts.
+      const cardEntries = await waitFor(
+        "the Library card's named positions",
+        () =>
+          session.execute(
+            `const rows = document.querySelectorAll('[data-named-positions] [data-named-position]');
+             return rows.length > 0 ? rows.length : false;`,
+          ),
+        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 20 },
+      );
+      timings.cardNamedMs = Date.now() - selectedAt;
+      timings.cardNamedEntries = cardEntries;
+      if (cardEntries !== named) {
+        throw new Error(`the Library card lists ${cardEntries} named positions, expected ${named}`);
+      }
+      await writeFlowScreenshot(
+        "repertoire-scale",
+        screenshotDirectory,
+        "library-card.png",
+        session,
+      );
       const open = await reachableStableCoordinates(
         session,
         "the repertoire's Open game button",
@@ -12037,6 +12064,19 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
       );
       timings.openMs = Date.now() - started;
+      // Above 400 moves the named positions open folded: one row each, nothing rendered below.
+      const folds = await waitFor(
+        "the folded named positions",
+        () =>
+          session.execute(
+            `const rows = [...document.querySelectorAll('[data-notation-fold]')];
+             const folded = rows.filter((row) => row.getAttribute('data-notation-fold') === 'folded').length;
+             return folded > 0 ? { rows: rows.length, folded } : false;`,
+          ),
+        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+      );
+      timings.foldRows = folds;
+      await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "folded.png", session);
     });
     const covered = await rs("RS2 the Build view's coverage request completes", async () => {
       if (!opened) throw new Error("RS1 the repertoire did not open");
@@ -12067,6 +12107,19 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       const shown = await totalMoves();
       if (shown !== count)
         throw new Error(`the stats line shows ${shown} moves, expected ${count}`);
+      const listed = await waitFor(
+        "the Build view's named-position list",
+        () =>
+          session.execute(
+            `const rows = document.querySelectorAll('[data-named-positions] [data-named-position]');
+             return rows.length > 0 ? rows.length : false;`,
+          ),
+        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+      );
+      timings.buildNamedEntries = listed;
+      if (listed !== named) {
+        throw new Error(`the Build view lists ${listed} named positions, expected ${named}`);
+      }
       await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "build-view.png", session);
     });
     // One edit: Delete at the end of the main line, measured frame by frame from the key.
@@ -12282,6 +12335,327 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
     const quit = await session.quit();
     if (!quit.released)
       console.log(`  .. repertoire-scale WebDriver release returned: ${quit.error}`);
+  }
+}
+
+// --repertoire-combine: combining a folder of repertoire files into one tree (O7 of the single-tree
+// plan) in the real app. The fixture folder is shaped like Felix's: several files with overlapping
+// chapters, a conflicting own reply, a chapter of the other colour, a chapter from another start
+// position, CRLF line endings and a byte-order mark in one file, and a practice deck with one
+// reviewed card. The flow combines the folder through the Library's dialog and checks the new file
+// (one game, the RepertoireLayout tag, names, the review marks), that the originals are byte for
+// byte unchanged, the carried deck, the closing report and the new file's Library card.
+const COMBINE_FOLDER_NAME = "Combine White";
+const COMBINE_TREE_NAME = "White tree";
+const COMBINE_OPEN_GAMES_ID = "verify-combine-open-games-00000000-0000-4000-8000-000000000001";
+const COMBINE_ROOT_ID = "verify-combine-db-root";
+const COMBINE_REFERENCE_NAME = "verify-combine-reference";
+const COMBINE_TIMEOUT_MS = 60_000;
+// Seeded review of the card at 1. e4 e5 (White to move) in "Open games", game 0.
+const COMBINE_CARRIED_FEN = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+const COMBINE_CARRIED_REVIEW = "2026-11-20T10:00:00.000Z";
+const COMBINE_CARRIED_REPS = 4;
+
+function combineChapterPgn(white, moves, extra = "") {
+  return `[Event "?"]\n[White "${white}"]\n[Black "?"]\n[Result "*"]\n${extra}\n${moves} *\n`;
+}
+
+async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
+  const fixtureDirectory = join(profileDirectory, "path-owner-fixture");
+  const filesWorkspace = join(fixtureDirectory, "files-workspace");
+  const folder = join(filesWorkspace, COMBINE_FOLDER_NAME);
+  const practiceDirectory = join(profileDirectory, ".local/share/com.chessriddle.studio/practice");
+  const orientation = '[Orientation "white"]\n';
+  const sources = {
+    // A byte-order mark and CRLF line endings, as files saved by another program have them.
+    "Open games":
+      "\uFEFF" +
+      [
+        combineChapterPgn("Ruy Lopez", "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4", orientation),
+        combineChapterPgn("Italian", "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3", orientation),
+      ]
+        .join("\n")
+        .replace(/\n/g, "\r\n"),
+    // 2. Bc4 after 1. e4 e5 differs from Open games' 2. Nf3: an own reply marked for review.
+    "Queen pawn": [
+      combineChapterPgn("London", "1. d4 d5 2. Bf4 Nf6 3. e3"),
+      combineChapterPgn("Bishop's Opening", "1. e4 e5 2. Bc4 Nf6 3. d3"),
+    ].join("\n"),
+    Gambits: [
+      combineChapterPgn("Black side", "1. e4 c5 2. Nf3", '[Orientation "black"]\n'),
+      combineChapterPgn(
+        "Scotch",
+        "3. d4 exd4 4. Nxd4",
+        '[FEN "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"]\n[SetUp "1"]\n',
+      ),
+    ].join("\n"),
+  };
+  await mkdir(folder, { recursive: true });
+  const originals = {};
+  for (const [name, text] of Object.entries(sources)) {
+    const path = join(folder, `${name}.pgn`);
+    await writeFile(path, text);
+    await writeFile(join(folder, `${name}.info`), JSON.stringify({ type: "repertoire", tags: [] }));
+    originals[path] = await readFile(path);
+  }
+  await writeFile(
+    join(filesWorkspace, `${COMBINE_REFERENCE_NAME}.pgn`),
+    fixtureGamePgn("Combine reference", "Ref White", "Ref Black", "1. e4 e5 2. Nf3 Nc6 *"),
+  );
+  // One reviewed card in Open games' first chapter: its schedule must reach the new deck.
+  const seededPractice = await seedNativePracticeDeck(
+    practiceDirectory,
+    COMBINE_OPEN_GAMES_ID,
+    0,
+    [{ fen: COMBINE_CARRIED_FEN, answer: "Nf3" }],
+    1,
+  );
+  const seededPositionsFile = join(
+    practiceDirectory,
+    `${practiceDeckHash(COMBINE_OPEN_GAMES_ID, 0)}-positions.json`,
+  );
+  const seededEnvelope = JSON.parse(await readFile(seededPositionsFile, "utf8"));
+  seededEnvelope.positions = seededPractice.positions.map((position) => ({
+    ...position,
+    card: {
+      ...position.card,
+      reps: COMBINE_CARRIED_REPS,
+      state: 2,
+      last_review: COMBINE_CARRIED_REVIEW,
+      due: "2026-12-24T10:00:00.000Z",
+    },
+  }));
+  await writeFile(seededPositionsFile, JSON.stringify(seededEnvelope));
+  const seededDeckFiles = new Set(await readdir(practiceDirectory));
+
+  await seedDatabaseProfile(profileDirectory, {
+    flow: "repertoire-combine",
+    filesWorkspace,
+    rootId: COMBINE_ROOT_ID,
+    extraEntries: [
+      await pathAuthorityEntry(
+        COMBINE_OPEN_GAMES_ID,
+        "Open games",
+        join(folder, "Open games.pgn"),
+        "pgnFile",
+        ["readPgn", "writePgn"],
+        false,
+      ),
+    ],
+    databaseFilename: "verify-combine-reference.db3",
+    databaseTitle: "verify combine reference",
+    seedPgnName: COMBINE_REFERENCE_NAME,
+    extraStorage: (reference) => ({ "reference-database": JSON.stringify(reference) }),
+  });
+
+  const { session } = await openAssertionSession({
+    label: "repertoire-combine",
+    createLogReader: () => createSinceOpenLogReader(appLogFile(profileDirectory)),
+  });
+  const rc = async (label, action) => {
+    const passed = await assertion(label, action);
+    if (!passed) {
+      await writeFlowScreenshot(
+        "repertoire-combine",
+        screenshotDirectory,
+        `${label.split(" ")[0]}-fail.png`,
+        session,
+      ).catch((error) => console.log(`  .. screenshot unavailable: ${error.message}`));
+    }
+    return passed;
+  };
+  const combinedPath = join(folder, `${COMBINE_TREE_NAME}.pgn`);
+  try {
+    const dialog = await rc(
+      "RC1 the folder offers Combine and the dialog lists its files",
+      async () => {
+        await waitFor("repertoire-combine renderer startup", () =>
+          session.execute(closeControlProbe),
+        );
+        await session.call("POST", "/window/rect", { width: 1400, height: 900 });
+        const row = await filesRowCoordinates(session, COMBINE_FOLDER_NAME);
+        await clickAt(session, row.x, row.y);
+        const action = await reachableStableCoordinates(
+          session,
+          "the folder's Combine button",
+          `[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Combine into one repertoire…')`,
+          [],
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        await clickAt(session, action.x, action.y);
+        const listed = await waitFor(
+          "the dialog's ticked files",
+          () =>
+            session.execute(`
+            const boxes = [...document.querySelectorAll('[data-combine-files] input[type="checkbox"]')];
+            return boxes.length > 0 ? boxes.map((box) => ({ checked: box.checked, label: box.closest('.mantine-Checkbox-root')?.textContent.trim() })) : false;
+          `),
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        const labels = listed.map((entry) => entry.label).sort();
+        if (JSON.stringify(labels) !== JSON.stringify(["Gambits", "Open games", "Queen pawn"])) {
+          throw new Error(`the dialog lists ${JSON.stringify(listed)}`);
+        }
+        if (!listed.every((entry) => entry.checked)) throw new Error("not every file is ticked");
+        const text = await session.execute(
+          "return document.querySelector('[role=\"dialog\"]')?.innerText ?? ''",
+        );
+        if (
+          !text.includes("Your original files stay unchanged") ||
+          !text.includes("count their positions twice")
+        ) {
+          throw new Error(`the dialog does not state the originals and the double count: ${text}`);
+        }
+        await writeFlowScreenshot("repertoire-combine", screenshotDirectory, "dialog.png", session);
+      },
+    );
+    const combined = await rc(
+      "RC2 Combine creates the tree and opens it in a board tab",
+      async () => {
+        if (!dialog) throw new Error("RC1 the dialog did not open");
+        // The name starts as the folder's; a distinct one keeps the new file's row apart from it.
+        await session.execute(
+          `const input = [...document.querySelectorAll('[role="dialog"] input')].find((element) => element.value === arguments[0]);
+         const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+         setValue.call(input, arguments[1]);
+         input.dispatchEvent(new Event('input', { bubbles: true }));
+         return true;`,
+          [COMBINE_FOLDER_NAME, COMBINE_TREE_NAME],
+        );
+        const submit = await reachableStableCoordinates(
+          session,
+          "the dialog's Combine button",
+          `[...document.querySelectorAll('[role="dialog"] button[type="submit"]')].find((button) => button.textContent.trim() === 'Combine')`,
+          [],
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        await clickAt(session, submit.x, submit.y);
+        await waitFor(
+          "the combined tree's board tab",
+          () =>
+            session.execute(
+              `return location.pathname === '/' && !!document.querySelector('cg-board') &&
+              [...document.querySelectorAll('[role="tab"]')].some((tab) => tab.textContent.includes('${COMBINE_TREE_NAME}'));`,
+            ),
+          { timeoutMs: COMBINE_TIMEOUT_MS, everyMs: 100 },
+        );
+        const pgn = await readFile(combinedPath, "utf8");
+        const games = (pgn.match(/^\[Event /gm) ?? []).length;
+        const checks = {
+          games: games === 1,
+          tag: pgn.includes('[RepertoireLayout "tree"]'),
+          standardRoot: !pgn.includes("[FEN "),
+          scotchAttached: pgn.includes("Nxd4"),
+          otherColourSkipped: !/(^|[\s.])c5\b/.test(pgn),
+          conflictMarked: pgn.includes("[%crreview]"),
+          names: (pgn.match(/\[%crname /g) ?? []).length >= 4,
+        };
+        const failed = Object.entries(checks).filter(([, ok]) => !ok);
+        if (failed.length > 0) {
+          throw new Error(
+            `the combined file fails ${JSON.stringify(failed.map(([key]) => key))}:\n${pgn}`,
+          );
+        }
+        console.log(
+          `  .. repertoire-combine file: ${pgn.length} bytes, ${(pgn.match(/\[%crname /g) ?? []).length} names`,
+        );
+      },
+    );
+    await rc("RC3 the original files are byte for byte unchanged", async () => {
+      for (const [path, bytes] of Object.entries(originals)) {
+        const now = await readFile(path);
+        if (!now.equals(bytes)) throw new Error(`${path} changed`);
+      }
+    });
+    await rc("RC4 the new deck carries the reviewed card's schedule", async () => {
+      if (!combined) throw new Error("RC2 the combine did not finish");
+      const envelope = await waitFor(
+        "the combined file's deck",
+        async () => {
+          for (const name of await readdir(practiceDirectory)) {
+            if (seededDeckFiles.has(name) || !name.endsWith("-positions.json")) continue;
+            const parsed = JSON.parse(await readFile(join(practiceDirectory, name), "utf8"));
+            if (parsed.fileId !== COMBINE_OPEN_GAMES_ID) return parsed;
+          }
+          return false;
+        },
+        { timeoutMs: COMBINE_TIMEOUT_MS, everyMs: 200 },
+      );
+      const carried = envelope.positions.find(
+        (position) => practiceStateKey(position.fen) === practiceStateKey(COMBINE_CARRIED_FEN),
+      );
+      if (!carried)
+        throw new Error(
+          `the new deck has no card at 1. e4 e5: ${JSON.stringify(envelope.positions.map((p) => p.fen))}`,
+        );
+      if (
+        carried.card.reps !== COMBINE_CARRIED_REPS ||
+        carried.card.last_review !== COMBINE_CARRIED_REVIEW
+      ) {
+        throw new Error(`the carried card is ${JSON.stringify(carried.card)}`);
+      }
+      const fresh = envelope.positions.filter((position) => !position.card.last_review).length;
+      console.log(
+        `  .. repertoire-combine deck: ${envelope.positions.length} cards, ${envelope.positions.length - fresh} carried`,
+      );
+    });
+    await rc("RC5 the closing report names what was combined", async () => {
+      if (!combined) throw new Error("RC2 the combine did not finish");
+      const report = await waitFor(
+        "the closing report",
+        () =>
+          session.execute(`
+            const notice = [...document.querySelectorAll('.mantine-Notification-root')]
+              .find((element) => element.textContent.includes('Repertoire combined'));
+            return notice ? notice.innerText : false;
+          `),
+        { timeoutMs: COMBINE_TIMEOUT_MS },
+      );
+      for (const expected of [
+        "Chapters combined: 5",
+        // The merger marks every own reply that differs from one already there (P7): 1. d4 beside
+        // 1. e4, 2. Bc4 beside 2. Nf3, 3. Bc4 beside 3. Bb5 and the Scotch's 3. d4.
+        "Own replies marked for review: 4",
+        "Chapters of the other color skipped: 1",
+        "Cards whose practice progress was carried: 1",
+        "Your original files are unchanged.",
+      ]) {
+        if (!report.includes(expected))
+          throw new Error(`the report lacks "${expected}":\n${report}`);
+      }
+      console.log(`  .. repertoire-combine report:\n${report}`);
+      await writeFlowScreenshot(
+        "repertoire-combine",
+        screenshotDirectory,
+        "board-and-report.png",
+        session,
+      );
+    });
+    await rc("RC6 the new file's Library card lists its named positions", async () => {
+      if (!combined) throw new Error("RC2 the combine did not finish");
+      const fileRow = await filesRowCoordinates(session, COMBINE_TREE_NAME);
+      await clickAt(session, fileRow.x, fileRow.y);
+      const named = await waitFor(
+        "the card's named positions",
+        () =>
+          session.execute(`
+            const rows = [...document.querySelectorAll('[data-named-positions] [data-named-position]')];
+            return rows.length > 0 ? rows.map((row) => row.dataset.namedPosition + ':' + row.dataset.lines) : false;
+          `),
+        { timeoutMs: COMBINE_TIMEOUT_MS },
+      );
+      console.log(`  .. repertoire-combine card: ${named.join(", ")}`);
+      await writeFlowScreenshot(
+        "repertoire-combine",
+        screenshotDirectory,
+        "library-card.png",
+        session,
+      );
+    });
+  } finally {
+    const quit = await session.quit();
+    if (!quit.released)
+      console.log(`  .. repertoire-combine WebDriver release returned: ${quit.error}`);
   }
 }
 
@@ -14083,6 +14457,11 @@ async function main() {
       await verifyRepertoireScale(
         profileDirectory,
         await flowScreenshotDirectory("repertoire-scale", screenshotDirectory),
+      );
+    } else if (repertoireCombineOnly) {
+      await verifyRepertoireCombine(
+        profileDirectory,
+        await flowScreenshotDirectory("repertoire-combine", screenshotDirectory),
       );
     } else if (libraryDragOnly) {
       await verifyLibraryDrag(

@@ -96,13 +96,21 @@ now does (proof 2 below).
    proves a real WebKitGTK pointer drag of a game onto a database and of a file onto a folder,
    then makes a database folder, drags the database into it, opens it, and moves it back
    through the Move dialog.
-   `pnpm verify:app --repertoire-scale` opens a generated White repertoire of about 6,500 moves
-   with a reference database, deletes the main line's last move five times with the Build view
-   open and five times with the Info tab open, saves and reloads, and prints the open,
-   coverage-request, per-edit, save and reload timings (`RS1`–`RS5`). Each edit must stay within
+   `pnpm verify:app --repertoire-scale` opens a generated White single-tree repertoire
+   (`[RepertoireLayout "tree"]`) of about 6,500 moves with nine named positions and a reference
+   database: the Library card must list the named positions, the board must open them folded and
+   the Build view must list them; it then deletes the main line's last move five times with the
+   Build view open and five times with the Info tab open, saves and reloads, and prints the card,
+   open, coverage-request, per-edit, save and reload timings (`RS1`–`RS5`). Each edit must stay within
    the edit bounds of `scripts/verify-app.mjs` (longest frame gap and notation frame, move-count
    frame; f-20261201-06), and `RS3c` asserts that the tree storage flush compressed in its worker.
    Open, save and reload have no time limit. Run it against a release build of the change.
+   `pnpm verify:app --repertoire-combine` combines a fixture folder of three repertoire files
+   (overlapping chapters, a conflicting own reply, a chapter of the other color, one from another
+   start position, CRLF and a byte-order mark, one reviewed practice card) through the Library's
+   "Combine into one repertoire…" dialog and checks the new file (one game, the RepertoireLayout
+   tag, names, review marks), the byte-identical originals, the carried deck, the closing report
+   and the new file's Library card (`RC1`–`RC6`).
 
    Prerequisites, both one-off and named in the failure message if missing:
    `sudo apt install webkit2gtk-driver` (must match the installed
