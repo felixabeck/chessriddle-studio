@@ -2838,7 +2838,7 @@ pub(crate) fn merge_players_named(
     for (_, source) in others {
         match merge_players_transaction(db, *source, *target) {
             Ok(()) => {}
-            Err(Error::NotDistinctPlayers) => merged = false,
+            Err(Error::PlayersFacedEachOther) => merged = false,
             Err(error) => return Err(error),
         }
     }
@@ -2902,7 +2902,7 @@ fn merge_players_transaction(
         .get_result(db)?;
 
     if count > 0 {
-        return Err(Error::NotDistinctPlayers);
+        return Err(Error::PlayersFacedEachOther);
     }
 
     diesel::update(games::table.filter(games::white_id.eq(source_player)))
@@ -5668,7 +5668,11 @@ mod tests {
 
             let result = db.transaction(|db| merge_players_transaction(db, source.id, target.id));
 
-            assert!(matches!(result, Err(Error::NotDistinctPlayers)));
+            assert!(matches!(result, Err(Error::PlayersFacedEachOther)));
+            assert_eq!(
+                result.unwrap_err().to_string(),
+                "These players cannot be merged because they have played against each other"
+            );
             assert_eq!(database_state(db), before);
         }
     }

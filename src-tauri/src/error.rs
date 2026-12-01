@@ -351,8 +351,8 @@ pub enum Error {
     #[error("Puzzle themes unavailable")]
     PuzzleThemesUnavailable,
 
-    #[error("Players aren't the same. They have played against each other")]
-    NotDistinctPlayers,
+    #[error("These players cannot be merged because they have played against each other")]
+    PlayersFacedEachOther,
 
     #[error("Game not found: {0}")]
     GameNotFound(String),
@@ -705,7 +705,7 @@ impl Error {
             | Self::UnknownPathCapability
             | Self::EngineNotInitialized
             | Self::EngineDisconnected => ErrorCategory::MissingResource,
-            Self::NotDistinctPlayers
+            Self::PlayersFacedEachOther
             | Self::GameNotInProgress
             | Self::NotHumanTurn
             | Self::NotEngineTurn

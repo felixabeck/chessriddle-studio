@@ -222,7 +222,7 @@ function classify(source: string): AppErrorCategory {
         lower.includes("game not in progress") ||
         lower.includes("not human's turn") ||
         lower.includes("not engine's turn") ||
-        lower.includes("players aren't the same")
+        lower.includes("cannot be merged because they have played against each other")
     ) {
         return "validation";
     }

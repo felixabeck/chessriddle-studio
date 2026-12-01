@@ -548,7 +548,10 @@ describe("normalizeError", () => {
         ["Game not in progress", "validation"],
         ["Not human's turn", "validation"],
         ["Not engine's turn", "validation"],
-        ["Players aren't the same. They have played against each other", "validation"],
+        [
+            "These players cannot be merged because they have played against each other",
+            "validation",
+        ],
         ["OAuth failure: denied", "permission"],
         ["Credential operation failed", "permission"],
         ["Credential operation requires recovery", "permission"],
