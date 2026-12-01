@@ -56,6 +56,8 @@ function TablebaseInfo({ fen, turn }: { fen: string; turn: "white" | "black" }) 
                   {sortedMoves!.map((m) => (
                     <Paper
                       withBorder
+                      component="button"
+                      type="button"
                       key={m.san}
                       px="xs"
                       onClick={() => {

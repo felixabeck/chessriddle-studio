@@ -142,6 +142,21 @@ test.each([
   },
 );
 
+test("makes every tablebase move card a native button so the keyboard can play it", async () => {
+  await render(<TablebaseInfo fen="8/8/8/8/8/8/4P3/8 w - - 0 1" turn="white" />);
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>(".mantine-Accordion-control")!.click(),
+  );
+
+  const cards = [...host.querySelectorAll(".mantine-SimpleGrid-root > .mantine-Paper-root")];
+  expect(cards.length).toBeGreaterThan(0);
+  for (const card of cards) {
+    // A native button takes Tab focus and turns Enter and Space into the click that plays the move.
+    expect(card).toBeInstanceOf(HTMLButtonElement);
+    expect((card as HTMLButtonElement).type).toBe("button");
+  }
+});
+
 test("renders translated rejection copy without its raw message", async () => {
   const rawMessage = "C:\\secret\\path diag";
   mocks.error = new Error(rawMessage);

@@ -10,6 +10,7 @@ import {
     expect,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
+    focusByKeyboard,
     pgnFileCommands,
     playBoardMove,
     preserveStorageForReload,
@@ -585,7 +586,11 @@ for (const scale of [100, 200]) {
                 expect(wide.cards[0].width).not.toBe(narrow.cards[0].width);
                 expect(page.viewportSize()).toEqual({ width: 1440, height: 900 });
             }
-            await tablebase.getByText("h8=♕+", { exact: true }).click();
+            // Keyboard route: Tab moves from the Tablebase header to the first card, Enter plays it.
+            await focusByKeyboard(tablebase.getByRole("button", { name: /^Tablebase/ }));
+            await page.keyboard.press("Tab");
+            await expect(cards.first()).toBeFocused();
+            await page.keyboard.press("Enter");
             for (const name of [
                 "h8, White Queen",
                 "h7, empty",
