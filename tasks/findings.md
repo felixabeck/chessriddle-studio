@@ -31470,7 +31470,7 @@ Handled 2026-12-01 by Claude Code (Opus 5.5), commit 1553e088d, decision d-20261
 
 ### Version history leaves practice.rs branches untested, so the backend coverage ratchet is red
 
-* **ID:** f-20261201-07 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261201-07 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 14e454fe-98d3-4811-bfd4-316335d7e5a2
 * **Impact class:** tooling
 * **CI run:** 46661508366
@@ -31479,3 +31479,6 @@ Handled 2026-12-01 by Claude Code (Opus 5.5), commit 1553e088d, decision d-20261
 * **Failure scenario:** every later push meets a red `rust` job, which `ci:remote:check` refuses, and the install of 340915a83 is withheld.
 * **Fix:** unit tests in `practice.rs` for export (only the file's decks, a directory among the leaves skipped, a pending change refused) and for restoring a version without practice progress over a legacy deck with no map.
 * **Proof:** the next push's `rust` job passes `coverage:backend:check`.
+
+Handled 2026-12-01 in 204cd258b: two unit tests in `src-tauri/src/practice.rs` cover the version-history practice functions — export copies only the file's decks, skips a directory named like one of its deck leaves and refuses a pending structural change; restoring a version without practice progress over a legacy deck with no map clears the decks and writes a fresh-epoch, legacy-superseded map. Removing the `RegularFile` check was measured to fail the export test. Proof: local `pnpm test:coverage:backend` then `pnpm coverage:backend:check` printed "Coverage ratchet and area floors passed"; review-tests lens approved in its closure round. The next push's `rust` job is the remote proof.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ca932c12e9310614c40e9ecf52fa0c6b6c5c6f08dbc8b2a7a3fee6917b34a3e4","header_sha256":"cf91806f099be8b7fe106864f6b9c4e88e8126f1662a05cf00cd5b28ffc4a796","header_status":"handled","input_sha256":"aa1e60ea4037665821bc5053538ceeabab97d655d5426e4ca5135fefb3ba383f","kind":"mutation-receipt","operation":"ab69c12ac1582065252b08cb4bec0e2f4cd8d43bec2a8d53fcc64437a966bb6e","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-07"],"target":"f-20261201-07","v":1} -->
