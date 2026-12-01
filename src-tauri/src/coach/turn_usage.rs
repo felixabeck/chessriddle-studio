@@ -4,7 +4,7 @@
 //! The counts are owned outside the turn's deadline, so a turn dropped at its deadline is counted
 //! up to the round that was running. Nothing of this reaches the renderer or the interface.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
@@ -84,7 +84,7 @@ pub(crate) fn messages_bytes(messages: &[Message]) -> usize {
 /// A backend that counts every round it passes on to `inner`.
 pub(crate) struct MeteredBackend<'a> {
     pub inner: &'a dyn ModelBackend,
-    pub usage: Arc<TurnUsage>,
+    pub usage: &'a TurnUsage,
 }
 
 #[async_trait]
@@ -142,8 +142,6 @@ impl TurnEnding {
 /// Whether a turn continued its conversation's transcript or started a new epoch (step 7, S2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConversationContext {
-    // Built once the conversation's transcript is kept (step 7, phase 2).
-    #[allow(dead_code)]
     Transcript,
     NewEpoch,
 }

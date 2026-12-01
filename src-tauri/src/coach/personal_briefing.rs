@@ -632,6 +632,38 @@ fn format_review_section(heading: &str, tag: &str, reviews: Option<Vec<TrainingR
     }
 }
 
+/// The briefing as one text, as the tests read it.
+#[cfg(test)]
+pub(crate) async fn build_briefing(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    today: NaiveDate,
+    language: &str,
+    digest: &PersonalGamesDigest,
+) -> Result<String, CoachError> {
+    Ok(
+        build_briefing_parts(notebook, files, today, language, digest)
+            .await?
+            .text(),
+    )
+}
+
+/// The briefing in its two context blocks (step 7, S4): everything up to the reviews, and the
+/// games section, which comes last.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BriefingParts {
+    pub head: String,
+    pub games: String,
+}
+
+impl BriefingParts {
+    /// The briefing as one text, as the first message of a conversation carries it.
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> String {
+        format!("{}\n\n{}", self.head, self.games)
+    }
+}
+
 /// Builds the complete native briefing for one personal turn (C3).
 ///
 /// Parts and bounds (sum = 33.5 KiB, plus headings/fences <= 1.5 KiB -> <= 35 KiB total):
@@ -645,13 +677,15 @@ fn format_review_section(heading: &str, tag: &str, reviews: Option<Vec<TrainingR
 ///
 /// Step 3c adds the training materials part, with counts and the time logged per material, after
 /// part 5 (<= 3 KiB).
-pub(crate) async fn build_briefing(
+///
+/// Returned in two parts, the games section (part 8) apart from the rest (step 7, S4).
+pub(crate) async fn build_briefing_parts(
     notebook: &Arc<NotebookStore>,
     files: &MaterialFileStore,
     today: NaiveDate,
     language: &str,
     digest: &PersonalGamesDigest,
-) -> Result<String, CoachError> {
+) -> Result<BriefingParts, CoachError> {
     // Read all needed parts from the notebook store. A cancelled read ends the turn as Cancelled;
     // any other store failure replaces only that part with an unreadable-part line.
     let counts: Option<NotebookKindCounts> =
@@ -900,7 +934,8 @@ pub(crate) async fn build_briefing(
             )
         }
     };
-    sections.push(digest_section);
-
-    Ok(sections.join("\n\n"))
+    Ok(BriefingParts {
+        head: sections.join("\n\n"),
+        games: digest_section,
+    })
 }

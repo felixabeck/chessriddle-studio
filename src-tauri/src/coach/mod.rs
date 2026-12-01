@@ -13,6 +13,7 @@ pub(crate) mod brackets;
 pub(crate) mod chat_completions;
 pub(crate) mod chatgpt;
 pub(crate) mod connections;
+pub(crate) mod conversation;
 pub(crate) mod document_pictures;
 pub(crate) mod document_text;
 pub(crate) mod driver;
@@ -23,6 +24,7 @@ pub(crate) mod game_note_proposal;
 pub(crate) mod grok;
 pub(crate) mod http;
 pub(crate) mod lines;
+pub(crate) mod lookup_record;
 pub(crate) mod material_file;
 pub(crate) mod model_call;
 pub(crate) mod model_loop;
@@ -101,6 +103,7 @@ use self::{
         ApiConnectionInput, ConnectionRemoved, ConnectionSaved, ConnectionSummary, Connections,
         Secret,
     },
+    conversation::ConversationStore,
     driver::{DrivenTurn, TurnOutcome, UpdateEmitter, TURN_DEADLINE},
     engine::{Analyst, EngineAnalyst},
     error::CoachError,
@@ -190,6 +193,8 @@ pub(crate) struct Coach {
     /// Set once the ChatGPT route refused `prompt_cache_key`; shared with every backend of that
     /// route, so the field is not sent again while Studio runs (step 7, S6).
     chatgpt_cache_key_refused: Arc<AtomicBool>,
+    /// The personal Coach's conversations as the provider saw them, in memory only (step 7, S2).
+    conversations: Arc<ConversationStore>,
 }
 
 /// Active turns, keyed by `K`: one per key, `MAX` overall.
@@ -602,6 +607,7 @@ impl Coach {
             grok_sign_in: Arc::default(),
             dropped_photos: DroppedPhotoSlots::default(),
             chatgpt_cache_key_refused: Arc::default(),
+            conversations: Arc::default(),
         }
     }
 
@@ -696,6 +702,8 @@ impl Coach {
     async fn remove(&self, handle: CoachConnectionHandle) -> Result<ConnectionRemoved, CoachError> {
         let stored = self.connections.secret(handle.clone()).await;
         let mut removed = self.connections.remove(handle.clone()).await?;
+        // What the personal Coach's conversations hold of this connection goes with it (step 7).
+        self.conversations.remove_connection(&handle);
         let held = match self.accounts.forget(handle).await {
             Ok(held) => held,
             Err(error) => {
@@ -1455,10 +1463,11 @@ async fn start_personal_turn<R: tauri::Runtime>(
             (operation, Some(board_slot), Some(key))
         }
     };
-    let backend = coach.backend(connection).await?;
+    let backend = coach.backend(connection.clone()).await?;
     let notebook = Arc::clone(&state.notebook);
     let review_cache = Arc::clone(&state.review_cache);
     let material_files = Arc::clone(&state.material_files);
+    let conversations = Arc::clone(&coach.conversations);
     let cancellation = operation.token();
     let state = state.clone();
     let workflow = async move {
@@ -1516,6 +1525,8 @@ async fn start_personal_turn<R: tauri::Runtime>(
             &material_files,
             &request,
             board_tools,
+            &conversations,
+            &connection,
             &cancellation,
             TURN_DEADLINE,
         )
@@ -1851,6 +1862,54 @@ mod tests {
 
     fn api_calls(provider: &crate::coach::chatgpt::tests::Provider) -> Vec<(&'static str, String)> {
         provider.api_calls.lock().unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn removing_a_connection_drops_its_conversations_and_a_running_turn_commits_nothing() {
+        use conversation::{Block, Exchange, TurnCommit, TurnResult};
+        let (coach, _dir) = test_coach(true);
+        let removed = local_connection(&coach, "http://127.0.0.1:9/v1", Some("sk-a")).await;
+        let kept = local_connection(&coach, "http://127.0.0.1:9/v1", Some("sk-b")).await;
+        let commit = || TurnCommit {
+            exchange: Exchange {
+                question: "q".into(),
+                user_message: "briefing + q".into(),
+                answer: "a".into(),
+            },
+            seed: Vec::new(),
+            lookups: None,
+            blocks: vec![(Block::Briefing, "briefing".into())],
+            evidence: None,
+        };
+        let id = |n: u8| format!("00000000-0000-4000-8000-00000000000{n}");
+        let store = &coach.conversations;
+        for (conversation, connection) in [(id(1), &removed), (id(2), &kept)] {
+            let start = store.begin(&conversation, connection, &[]);
+            store.finish(&start, TurnResult::Answered(Box::new(commit())));
+        }
+        // A turn of the connection is running while it is removed.
+        let running = store.begin(&id(3), &removed, &[]);
+        coach.remove(removed.clone()).await.unwrap();
+        store.finish(&running, TurnResult::Answered(Box::new(commit())));
+
+        let history = [
+            Message::User("q".into()),
+            Message::Assistant {
+                text: "a".into(),
+                tool_calls: Vec::new(),
+                extra: serde_json::Map::new(),
+            },
+        ];
+        assert_eq!(store.conversations(), 1);
+        assert!(store
+            .begin(&id(1), &removed, &history)
+            .transcript()
+            .is_none());
+        assert!(store
+            .begin(&id(3), &removed, &history)
+            .transcript()
+            .is_none());
+        assert!(store.begin(&id(2), &kept, &history).transcript().is_some());
     }
 
     #[tokio::test]
