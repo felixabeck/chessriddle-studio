@@ -1,9 +1,14 @@
-import { Button, Group, Loader, Progress, Stack, Text } from "@mantine/core";
+import { Button, Group, Loader, Paper, Progress, Stack, Text } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useStore } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { CoachConnectionHandle, MistakeCategory, NotebookError } from "@/bindings";
+import type {
+  CoachConnectionHandle,
+  GameNotesSaveResult,
+  MistakeCategory,
+  NotebookError,
+} from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import {
   AiModelButton,
@@ -19,6 +24,7 @@ import { tauri } from "@/platform/tauri";
 import { ownGamesIdentityAtom, sessionsAtom } from "@/state/atoms";
 import {
   type GameNoteRun,
+  gameNotesToSave,
   gameNoteAnswered,
   gameNoteFailed,
   gameNoteImportOpenAtom,
@@ -39,7 +45,11 @@ import { parsePGN } from "@/utils/chess";
 import { CoachCallGate, DiscardQuestion } from "./CoachCallGate";
 import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
-import { coachSectionAtom, isNotebookStoreFatalError } from "./coachPageState";
+import {
+  coachNotebookRevisionAtom,
+  coachSectionAtom,
+  isNotebookStoreFatalError,
+} from "./coachPageState";
 import { formatHistoryReadError, ScanCounts } from "./GameImportCounts";
 import { GameNoteImportReview } from "./GameNoteImportReview";
 import { getDefaultMistakeCategoryNames } from "./MistakeCategoriesDialog";
@@ -70,6 +80,17 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
   const [run, setRun] = useState<GameNoteRun | null>(null);
   const [runId, setRunId] = useState(0);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<NotebookError | null>(null);
+  const [saved, setSaved] = useState<GameNotesSaveResult | null>(null);
+  const store = useStore();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const targetRef = useRef<ReadTarget | null>(null);
   const categoriesRef = useRef<MistakeCategory[]>([]);
   const controllerRef = useRef<AbortController | null>(null);
@@ -135,9 +156,39 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
     setRun((current) => current && stopGameNoteRun(current));
   };
 
-  /** Closing asks once while games are read or proposals wait in the review. */
+  /**
+   * Stores every proposal switched on in one transaction. A refusal keeps the review as it is;
+   * an answer with notes left out says so; otherwise the dialog closes. Either way the Game notes
+   * tab loads its list and its tally again.
+   */
+  const save = async () => {
+    if (!run || saving) return;
+    const notes = gameNotesToSave(run, categoriesRef.current);
+    if (!notes || notes.length === 0) {
+      setSaveError("invalidInput");
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const result = await tauri.notebookSaveGameNotes(notes);
+      if (!mountedRef.current) return;
+      store.set(coachNotebookRevisionAtom, (revision) => revision + 1);
+      if (result.leftOut === 0) {
+        onClose();
+        return;
+      }
+      setSaved(result);
+    } catch (cause) {
+      if (mountedRef.current) setSaveError(notebookErrorCode(cause));
+    } finally {
+      if (mountedRef.current) setSaving(false);
+    }
+  };
+
+  /** Closing asks once while games are read or unsaved proposals wait in the review. */
   const requestClose = () => {
-    const holds = run && (run.stage === "reading" || run.proposals.length > 0);
+    const holds = run && !saved && (run.stage === "reading" || run.proposals.length > 0);
     if (!holds) {
       endCall();
       onClose();
@@ -152,6 +203,7 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
       <AppModal
         opened
         onClose={requestClose}
+        pending={saving}
         title={reviewing ? t("Coach.GameImport.Review.Title") : t("Coach.GameImport.Title")}
         size={reviewing ? "xl" : "lg"}
         fullScreen={reviewing}
@@ -167,6 +219,14 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
               categories={categoriesRef.current}
               errors={errors}
               onChange={setRun}
+            />
+            <SaveBar
+              run={run}
+              saving={saving}
+              error={saveError}
+              saved={saved}
+              onSave={() => void save()}
+              onClose={onClose}
             />
           </div>
         ) : (
@@ -188,6 +248,65 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
         }}
       />
     </>
+  );
+}
+
+/** "Save N game notes" with its count, its refusal, or the answer of a save that left notes out (H3). */
+function SaveBar({
+  run,
+  saving,
+  error,
+  saved,
+  onSave,
+  onClose,
+}: {
+  run: GameNoteRun;
+  saving: boolean;
+  error: NotebookError | null;
+  saved: GameNotesSaveResult | null;
+  onSave: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  if (run.proposals.length === 0) return null;
+  const count = run.proposals.filter((draft) => draft.include).length;
+  return (
+    <Paper withBorder radius="lg" p="sm" mt="lg" className={classes.importSaveBar}>
+      {saved ? (
+        <Group justify="space-between" gap="sm" wrap="wrap" data-testid="game-import-saved">
+          <Text size="sm" role="status">
+            {saved.saved > 0
+              ? t("Coach.GameImport.Saved", { saved: saved.saved, leftOut: saved.leftOut })
+              : t("Coach.GameImport.AllLeftOut", { count: saved.leftOut })}
+          </Text>
+          <Button variant="default" onClick={onClose} data-testid="game-import-close">
+            {t("Coach.GameImport.Close")}
+          </Button>
+        </Group>
+      ) : (
+        <Stack gap="xs">
+          <Group justify="space-between" gap="sm" wrap="wrap">
+            <Text size="sm" data-testid="game-import-save-count">
+              {t("Coach.Import.Save.Count", { count, total: run.proposals.length })}
+            </Text>
+            <Button
+              onClick={onSave}
+              loading={saving}
+              disabled={count === 0}
+              data-testid="game-import-save"
+            >
+              {t("Coach.GameImport.Save", { count })}
+            </Button>
+          </Group>
+          {error && (
+            <Text size="sm" c="danger" role="alert" data-testid="game-import-save-error">
+              {t("Coach.GameImport.SaveFailed")}
+              {formatNotebookFailureDetail(t, error)}
+            </Text>
+          )}
+        </Stack>
+      )}
+    </Paper>
   );
 }
 

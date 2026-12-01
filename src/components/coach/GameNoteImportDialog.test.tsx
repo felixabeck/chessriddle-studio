@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   getDbGame: vi.fn(),
   notesExist: vi.fn(),
   readGame: vi.fn(),
+  saveNotes: vi.fn(),
   loadGameSources: vi.fn(),
   navigate: vi.fn(),
   showPageTab: vi.fn(),
@@ -97,6 +98,7 @@ vi.mock("@/platform/tauri", () => ({
           if (command === "lexPgn") return Promise.resolve(lex(args[0] as string));
           if (command === "notebookGameNotesExist") return mocks.notesExist(...args);
           if (command === "coachReadGameNote") return mocks.readGame(...args);
+          if (command === "notebookSaveGameNotes") return mocks.saveNotes(...args);
           throw new Error(`unexpected command ${command}`);
         };
       },
@@ -108,7 +110,7 @@ const { GameNoteImportDialog } = await import("./GameNoteImportDialog");
 const { gameNoteImportOpenAtom } = await import("@/state/gameNoteImport");
 const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
 const { ownGamesIdentityAtom, sessionsAtom } = await import("@/state/atoms");
-const { coachSectionAtom } = await import("./coachPageState");
+const { coachNotebookRevisionAtom, coachSectionAtom } = await import("./coachPageState");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -276,6 +278,7 @@ beforeEach(() => {
   mocks.getDbGame.mockReset();
   mocks.notesExist.mockReset().mockImplementation(async (keys: string[]) => keys.map(() => false));
   mocks.readGame.mockReset();
+  mocks.saveNotes.mockReset();
   mocks.loadGameSources.mockReset();
   mocks.navigate.mockReset();
   called.length = 0;
@@ -539,7 +542,7 @@ describe("reading the games (H2)", () => {
     await waitFor("game-import-read");
     await click("game-import-read");
     await closeDialog();
-    expect(query("game-import-discard")).not.toBeNull();
+    expect(query("game-import-discard-confirm")).not.toBeNull();
     expect(store.get(gameNoteImportOpenAtom)).toBe(true);
     await click("game-import-discard-confirm");
     expect(signal?.aborted).toBe(true);
@@ -634,9 +637,142 @@ describe("the review (H3)", () => {
   test("closing with proposals in the review asks once", async () => {
     await review();
     await closeDialog();
-    expect(query("game-import-discard")).not.toBeNull();
+    expect(query("game-import-discard-keep")).not.toBeNull();
     await click("game-import-discard-keep");
     expect(store.get(gameNoteImportOpenAtom)).toBe(true);
     expect(query("game-import-review")).not.toBeNull();
   });
+});
+
+describe("saving (H3)", () => {
+  async function reviewTwo() {
+    mocks.readGame
+      .mockResolvedValueOnce(proposal("first"))
+      .mockResolvedValueOnce(proposal("second"));
+    await show();
+    await waitFor("game-import-read");
+    await click("game-import-read");
+    await waitFor("game-import-review");
+  }
+
+  test("saves the switched-on notes in one call, holds the button and the dialog meanwhile, then reloads the Game notes tab", async () => {
+    let finish: (value: { saved: number; leftOut: number }) => void = () => {};
+    mocks.saveNotes.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await reviewTwo();
+    const switches = queryAll("game-import-include") as HTMLInputElement[];
+    await act(async () => switches[1].click());
+    expect(query("game-import-save")?.textContent).toBe('Coach.GameImport.Save:{"count":1}');
+    const revision = store.get(coachNotebookRevisionAtom);
+    await click("game-import-save");
+    expect(mocks.saveNotes).toHaveBeenCalledTimes(1);
+    const [notes] = mocks.saveNotes.mock.calls[0];
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({
+      white: "Me",
+      black: "Rival 1",
+      conclusion: "Conclusion: first",
+      principleMarks: [],
+      takeaways: [
+        {
+          movesBefore: null,
+          positionFen: null,
+          moveSan: null,
+          moveLabel: null,
+          categoryId: "cat-1",
+          text: "first",
+        },
+      ],
+    });
+    expect(notes[0].analysisKey).toMatch(/^[0-9a-f]{64}$/);
+    // While the save runs, the button is held and the dialog offers no way to close it.
+    expect((query("game-import-save") as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      document.querySelector('[data-testid="game-import-dialog"] .mantine-Modal-close'),
+    ).toBeNull();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(query("game-import-discard-keep")).toBeNull();
+    expect(store.get(gameNoteImportOpenAtom)).toBe(true);
+    await act(async () => finish({ saved: 1, leftOut: 0 }));
+    await settle();
+    expect(store.get(coachNotebookRevisionAtom)).toBe(revision + 1);
+    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+  });
+
+  test("an answer with notes left out says so and closes without asking", async () => {
+    mocks.saveNotes.mockResolvedValue({ saved: 1, leftOut: 1 });
+    await reviewTwo();
+    await click("game-import-save");
+    expect(query("game-import-saved")?.textContent).toContain(
+      'Coach.GameImport.Saved:{"saved":1,"leftOut":1}',
+    );
+    await click("game-import-close");
+    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+  });
+
+  test("after a save, Escape closes the dialog without the question about unsaved notes", async () => {
+    mocks.saveNotes.mockResolvedValue({ saved: 1, leftOut: 1 });
+    await reviewTwo();
+    await click("game-import-save");
+    expect(query("game-import-saved")).not.toBeNull();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(query("game-import-discard-keep")).toBeNull();
+    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+  });
+
+  test("a review without a proposal has no save bar", async () => {
+    const nothing = { conclusion: "", takeaways: [], principleMarks: [] };
+    mocks.readGame.mockResolvedValueOnce(nothing).mockResolvedValueOnce(nothing);
+    await show();
+    await waitFor("game-import-read");
+    await click("game-import-read");
+    await waitFor("game-import-review");
+    expect(query("game-import-nothing")).not.toBeNull();
+    expect(query("game-import-save")).toBeNull();
+  });
+
+  test("with every proposal switched off there is nothing to save", async () => {
+    await reviewTwo();
+    const switches = queryAll("game-import-include") as HTMLInputElement[];
+    await act(async () => switches[0].click());
+    await act(async () => switches[1].click());
+    expect((query("game-import-save") as HTMLButtonElement).disabled).toBe(true);
+    expect(mocks.saveNotes).not.toHaveBeenCalled();
+  });
+
+  test("an answer with every note left out says that none was saved", async () => {
+    mocks.saveNotes.mockResolvedValue({ saved: 0, leftOut: 2 });
+    await reviewTwo();
+    const revision = store.get(coachNotebookRevisionAtom);
+    await click("game-import-save");
+    expect(query("game-import-saved")?.textContent).toContain(
+      'Coach.GameImport.AllLeftOut:{"count":2}',
+    );
+    expect(store.get(coachNotebookRevisionAtom)).toBe(revision + 1);
+  });
+
+  test.each(["damaged", "tooNew", "full", "storage"] as const)(
+    "a refusal (%s) is shown with the store's text and the review stays",
+    async (code) => {
+      mocks.saveNotes.mockRejectedValue(new NotebookCommandError(code));
+      await reviewTwo();
+      const revision = store.get(coachNotebookRevisionAtom);
+      await click("game-import-save");
+      const error = query("game-import-save-error")?.textContent ?? "";
+      expect(error).toContain("Coach.GameImport.SaveFailed");
+      const key = { damaged: "Damaged", tooNew: "TooNew", full: "Full", storage: "Storage" }[code];
+      expect(error).toContain(`Coach.Notebook.Error.${key}`);
+      expect(queryAll("game-import-proposal")).toHaveLength(2);
+      expect(store.get(coachNotebookRevisionAtom)).toBe(revision);
+      expect(store.get(gameNoteImportOpenAtom)).toBe(true);
+    },
+  );
 });

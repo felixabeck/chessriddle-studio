@@ -1,10 +1,12 @@
 import { describe, expect, test } from "vitest";
 import type { CoachError, PersonalGameNoteProposal } from "@/bindings";
 import { EMPTY_HISTORY_COUNTS, type HistoryGame } from "@/utils/coach/gameHistory";
+import { GAME_NOTE_MAX_CONCLUSION_BYTES } from "@/utils/coach/notebook";
 import {
     type GameNoteRun,
     gameNoteAnswered,
     gameNoteFailed,
+    gameNotesToSave,
     PER_GAME_ERRORS,
     startGameNoteRun,
     stopGameNoteRun,
@@ -171,5 +173,59 @@ describe("a run of game notes", () => {
         expect(state.proposals[0].include).toBe(false);
         state = updateGameNoteProposal(state, 0, { include: true });
         expect(state.proposals[0].include).toBe(false);
+    });
+});
+
+describe("the save of a run", () => {
+    test("the switched-on proposals become notes as the board stores them, without marks", () => {
+        let state = gameNoteAnswered(run(3), 0, PROPOSAL, CATEGORIES);
+        state = gameNoteAnswered(state, 1, PROPOSAL, CATEGORIES);
+        state = gameNoteAnswered(state, 2, PROPOSAL, CATEGORIES);
+        state = updateGameNoteProposal(state, 1, { include: false });
+        const notes = gameNotesToSave(
+            state,
+            CATEGORIES.map((category, index) => ({ ...category, sortOrder: index })),
+        );
+        expect(notes?.map((note) => note.analysisKey)).toEqual([
+            game(1).analysisKey,
+            game(3).analysisKey,
+        ]);
+        const [first] = notes!;
+        expect(first).toMatchObject({
+            white: "Me",
+            black: "Rival 1",
+            mainlineSan: ["e4", "e5"],
+            conclusion: "I played too fast.",
+            principleMarks: [],
+        });
+        // The takeaway on 1… e5 keeps its move; the one for a move the game lacks is for the whole game.
+        expect(first.takeaways).toEqual([
+            {
+                movesBefore: 1,
+                positionFen: AFTER_E4,
+                moveSan: "e5",
+                moveLabel: "1… e5",
+                categoryId: "cat-time",
+                text: "Two minutes left.",
+            },
+            {
+                movesBefore: null,
+                positionFen: null,
+                moveSan: null,
+                moveLabel: null,
+                categoryId: null,
+                text: "For the whole game.",
+            },
+        ]);
+    });
+
+    test("a proposal outside the game note's bounds stops the save before anything is sent", () => {
+        const categories = CATEGORIES.map((category, index) => ({ ...category, sortOrder: index }));
+        let state = gameNoteAnswered(run(1), 0, PROPOSAL, CATEGORIES);
+        expect(gameNotesToSave(state, categories)).toHaveLength(1);
+        state = updateGameNoteProposal(state, 0, {
+            conclusion: "c".repeat(GAME_NOTE_MAX_CONCLUSION_BYTES + 1),
+        });
+        expect(gameNotesToSave(state, categories)).toBeNull();
     });
 });

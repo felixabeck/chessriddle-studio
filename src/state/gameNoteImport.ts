@@ -1,8 +1,17 @@
 import { atom } from "jotai";
-import type { CoachError, PersonalGameNoteProposal } from "@/bindings";
+import type {
+    CoachError,
+    MistakeCategory,
+    PersonalGameNoteProposal,
+    SaveGameNoteInput,
+} from "@/bindings";
 import type { HistoryCounts, HistoryGame, HistoryReadError } from "@/utils/coach/gameHistory";
 import { resolveProposal } from "@/utils/coach/gameNoteProposal";
-import type { GameNoteMainlineMoveOption } from "@/utils/coach/notebook";
+import {
+    type GameNoteMainlineMoveOption,
+    type GameNoteTakeawayDraft,
+    validateGameNoteDraft,
+} from "@/utils/coach/notebook";
 
 /**
  * Whether this window's import of game notes from annotated games is open (Coach step 5b). In
@@ -210,4 +219,51 @@ export function updateGameNoteProposal(
 /** The games the review has not read yet: those after a stop. */
 export function unreadGames(run: GameNoteRun): number {
     return run.stage === "review" ? Math.max(0, run.games.length - run.next) : 0;
+}
+
+function toDraftTakeaway(takeaway: ReviewTakeaway): GameNoteTakeawayDraft {
+    return {
+        localId: takeaway.localId,
+        movesBefore: takeaway.move?.movesBefore ?? null,
+        positionFen: takeaway.move?.positionFen ?? null,
+        moveSan: takeaway.move?.moveSan ?? null,
+        moveLabel: takeaway.move?.moveLabel ?? null,
+        categoryId: takeaway.categoryId,
+        text: takeaway.text,
+    };
+}
+
+/**
+ * A proposal checked against the game note's bounds (step 2b) as the board checks a note: with
+ * the game's analysis key, what is shown about it, its main line and its takeaways, and no
+ * principle marks (D2).
+ */
+export function validateGameNoteProposal(
+    game: HistoryGame,
+    draft: Pick<GameNoteProposalDraft, "conclusion" | "takeaways">,
+    categories: readonly MistakeCategory[],
+) {
+    const { mainlineMoves: _moves, ...snapshot } = game.snapshot;
+    return validateGameNoteDraft({
+        snapshot,
+        conclusion: draft.conclusion,
+        principleMarks: [],
+        takeaways: draft.takeaways.map(toDraftTakeaway),
+        validCategoryIds: new Set(categories.map((category) => category.id)),
+    });
+}
+
+/** The proposals switched on, as the save takes them; `null` when one of them does not pass. */
+export function gameNotesToSave(
+    run: GameNoteRun,
+    categories: readonly MistakeCategory[],
+): SaveGameNoteInput[] | null {
+    const payloads: SaveGameNoteInput[] = [];
+    for (const draft of run.proposals) {
+        if (!draft.include) continue;
+        const { payload } = validateGameNoteProposal(run.games[draft.game], draft, categories);
+        if (!payload) return null;
+        payloads.push(payload);
+    }
+    return payloads;
 }

@@ -2288,6 +2288,14 @@ async notebookSaveGameNote(input: SaveGameNoteInput) : Promise<Result<GameNote, 
     else return { status: "error", error: e  as any };
 }
 },
+async notebookSaveGameNotes(notes: SaveGameNoteInput[]) : Promise<Result<GameNotesSaveResult, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_save_game_notes", { notes }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookDeleteGameNote(analysisKey: string) : Promise<Result<null, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_delete_game_note", { analysisKey }) };
@@ -3161,6 +3169,11 @@ userSide: ProposedSide;
  */
 categories: string[] }
 export type GameNoteTakeaway = { id: string; movesBefore: number | null; positionFen: string | null; moveSan: string | null; moveLabel: string | null; categoryId: string | null; text: string }
+/**
+ * What an import's save stored (Coach 5b, H3): the notes saved, and the notes left out because
+ * their analysis key has a note by now or came twice in the save.
+ */
+export type GameNotesSaveResult = { saved: number; leftOut: number }
 export type GameOmission = "tooLarge"
 export type GameOverEvent = { gameId: string; session: bigint; revision: bigint; result: GameResult; moves: GameMove[] }
 export type GameResult = { type: "whiteWins"; reason: GameEndReason } | { type: "blackWins"; reason: GameEndReason } | { type: "draw"; reason: DrawReason } | { type: "interrupted"; reason: GameInterruptionReason; snapshot?: EngineTerminalSnapshot | null }

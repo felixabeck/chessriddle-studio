@@ -2024,6 +2024,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_game_notes_exist,
             coach::notebook::notebook_get_game_note,
             coach::notebook::notebook_save_game_note,
+            coach::notebook::notebook_save_game_notes,
             coach::notebook::notebook_delete_game_note,
             coach::notebook::notebook_list_game_notes,
             coach::notebook::notebook_mistake_tally,
@@ -6868,6 +6869,10 @@ mod blocking_offload_scans {
             (
                 "notebook_game_notes_exist",
                 "checks game notes by analysis key in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_save_game_notes",
+                "creates imported game notes in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_get_game_note",

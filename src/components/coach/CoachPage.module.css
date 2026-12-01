@@ -223,6 +223,20 @@
   align-items: center;
   gap: var(--mantine-spacing-sm);
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A toolbar button whose label is longer than a narrow column ends in an ellipsis. */
+.notebookToolbarButton {
+  max-width: 100%;
+}
+
+.notebookToolbarButtonLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .notebookCardHeader {

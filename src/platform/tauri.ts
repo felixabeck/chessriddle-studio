@@ -102,6 +102,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["notebookGameNotesExist", NotebookCommandError],
     ["notebookGetGameNote", NotebookCommandError],
     ["notebookSaveGameNote", NotebookCommandError],
+    ["notebookSaveGameNotes", NotebookCommandError],
     ["notebookDeleteGameNote", NotebookCommandError],
     ["notebookListGameNotes", NotebookCommandError],
     ["notebookMistakeTally", NotebookCommandError],

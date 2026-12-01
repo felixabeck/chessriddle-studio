@@ -2010,6 +2010,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         // Game notes from annotated games (Coach 5b): unavailable unless a scenario scripts them.
         coach_read_game_note: { error: "unavailable" },
         notebook_game_notes_exist: { error: "unavailable" },
+        notebook_save_game_notes: { error: "unavailable" },
         get_engine_config: { result: { name: "E2E Stockfish", options: [] } },
         stop_engine: { result: false },
         release_engine_search: { result: null },

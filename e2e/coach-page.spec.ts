@@ -4489,4 +4489,151 @@ test("Coach Game notes from annotated games: the counts before the button that n
     const scroller = page.locator(".mantine-Modal-content");
     await scroller.evaluate((element) => element.scrollTo(0, 0));
     await expect(page).toHaveScreenshot("game-import-review.png");
+
+    // H3: the save stores both notes in one call; afterwards the Game notes tab shows them and
+    // the tally counts their kinds of mistake.
+    await expect(page.getByTestId("game-import-save")).toHaveText("Save 2 game notes");
+    await page.evaluate((commands) => window.__E2E_TAURI__.configure({ commands }), {
+        ...historyCommands(),
+        ...historySavedCommands(),
+    });
+    await page.getByTestId("game-import-save").click();
+    await expect(page.getByTestId("game-import-dialog")).toHaveCount(0);
+    const saves = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) => command === "notebook_save_game_notes")
+            .map(({ args }) => args as { notes: Record<string, unknown>[] }),
+    );
+    expect(saves).toHaveLength(1);
+    expect(saves[0].notes.map((note) => [note.white, note.black, note.conclusion])).toEqual([
+        ["Felix", "Elena", "Black is better. My centre is weak and I am behind in development."],
+        ["Marta", "Felix", "With two minutes left I simplified and held the draw."],
+    ]);
+    expect(saves[0].notes.every((note) => (note.principleMarks as unknown[]).length === 0)).toBe(
+        true,
+    );
+    await expect(page.getByTestId("notebook-tab-gameNote")).toContainText("2");
+    await expect(page.getByTestId("coach-notebook-section")).toContainText(
+        "Black is better. My centre is weak and I am behind in development.",
+    );
+    // The tally loads again after the save: its total row counts the two new notes.
+    await expect(page.getByTestId("tally-row-total")).toContainText("(2)");
+    if (testInfo.project.name !== "coach-page-dark") {
+        await page.mouse.move(10, 10);
+        await waitForTransitionsSettled(page);
+        await assertNoHorizontalOverflow();
+        await assertAccessible();
+        await expect(page).toHaveScreenshot("game-import-saved-tab.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
 });
+
+/** The notebook after the save: the two imported notes, their count and the tally. */
+function historySavedCommands() {
+    const categories = [
+        { id: "cat-1", name: "Own candidate move missed", sortOrder: 0 },
+        { id: "cat-2", name: "Opponent's candidate move missed", sortOrder: 1 },
+        { id: "cat-3", name: "Calculation error", sortOrder: 2 },
+        { id: "cat-4", name: "Evaluation error", sortOrder: 3 },
+    ];
+    const note = (
+        key: string,
+        white: string,
+        black: string,
+        date: string,
+        result: string,
+        conclusion: string,
+        takeaways: Record<string, unknown>[],
+    ) => ({
+        analysisKey: key.repeat(64),
+        white,
+        black,
+        date,
+        dateKey: date.replaceAll(".", ""),
+        result,
+        event: "Club Rapid",
+        mainlinePlies: 20,
+        startFen: HISTORY_START,
+        orientation: white === "Felix" ? "white" : "black",
+        mainlineSan: [],
+        conclusion,
+        principleMarks: [],
+        takeaways,
+        createdAt: 1764547200000,
+        updatedAt: 1764547200000,
+    });
+    const notes = [
+        note("a", "Felix", "Elena", "2026.11.20", "0-1", HISTORY_PROPOSALS[0].conclusion, [
+            {
+                id: "t1",
+                movesBefore: null,
+                positionFen: null,
+                moveSan: null,
+                moveLabel: null,
+                categoryId: null,
+                text: HISTORY_PROPOSALS[0].takeaways[0].text,
+            },
+            {
+                id: "t2",
+                movesBefore: null,
+                positionFen: null,
+                moveSan: null,
+                moveLabel: null,
+                categoryId: "cat-2",
+                text: HISTORY_PROPOSALS[0].takeaways[1].text,
+            },
+        ]),
+        note("b", "Marta", "Felix", "2026.11.12", "1/2-1/2", HISTORY_PROPOSALS[1].conclusion, [
+            {
+                id: "t3",
+                movesBefore: null,
+                positionFen: null,
+                moveSan: null,
+                moveLabel: null,
+                categoryId: null,
+                text: HISTORY_PROPOSALS[1].takeaways[0].text,
+            },
+        ]),
+    ];
+    return {
+        notebook_save_game_notes: { result: { saved: 2, leftOut: 0 } },
+        notebook_list_game_notes: {
+            result: {
+                notes,
+                total: 2,
+                counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 2 },
+                categories,
+                latestBackupDate: null,
+            },
+        },
+        notebook_mistake_tally: {
+            result: {
+                window: "last10",
+                totalNotesInWindow: 2,
+                categories,
+                categoryTotals: [0, 1, 0, 0],
+                uncategorizedTotal: 2,
+                rows: [
+                    {
+                        analysisKey: "a".repeat(64),
+                        white: "Felix",
+                        black: "Elena",
+                        date: "2026.11.20",
+                        categoryCounts: [0, 1, 0, 0],
+                        uncategorizedCount: 1,
+                    },
+                    {
+                        analysisKey: "b".repeat(64),
+                        white: "Marta",
+                        black: "Felix",
+                        date: "2026.11.12",
+                        categoryCounts: [0, 0, 0, 0],
+                        uncategorizedCount: 1,
+                    },
+                ],
+            },
+        },
+    };
+}

@@ -57,6 +57,7 @@ const mocks = vi.hoisted(() => ({
     notebookImportCheck: vi.fn(),
     notebookImportSave: vi.fn(),
     notebookGameNotesExist: vi.fn(),
+    notebookSaveGameNotes: vi.fn(),
     notebookUpdateEntry: vi.fn(),
     notebookSetEntryArchived: vi.fn(),
     notebookSetPrincipleFocus: vi.fn(),
@@ -495,6 +496,7 @@ test.each([
     "notebookGameNotesExist",
     "notebookGetGameNote",
     "notebookSaveGameNote",
+    "notebookSaveGameNotes",
     "notebookDeleteGameNote",
     "notebookListGameNotes",
     "notebookMistakeTally",
@@ -597,6 +599,8 @@ test.each([
                 return tauri.notebookDeleteMistakeCategory("cat-1");
             case "notebookGameNotesExist":
                 return tauri.notebookGameNotesExist([key]);
+            case "notebookSaveGameNotes":
+                return tauri.notebookSaveGameNotes([]);
             case "notebookGetGameNote":
                 return tauri.notebookGetGameNote(key);
             case "notebookSaveGameNote":
@@ -931,6 +935,7 @@ vi.mock("@/bindings/generated", () => ({
         notebookCreateEntry: mocks.notebookCreateEntry,
         notebookImportCheck: mocks.notebookImportCheck,
         notebookGameNotesExist: mocks.notebookGameNotesExist,
+        notebookSaveGameNotes: mocks.notebookSaveGameNotes,
         notebookImportSave: mocks.notebookImportSave,
         notebookUpdateEntry: mocks.notebookUpdateEntry,
         notebookSetEntryArchived: mocks.notebookSetEntryArchived,

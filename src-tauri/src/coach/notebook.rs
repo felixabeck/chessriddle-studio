@@ -141,6 +141,8 @@ pub(crate) const MAX_PAGE_LIMIT: u32 = 200;
 pub(crate) const MAX_GAME_NOTES_PAGE_LIMIT: u32 = 50;
 /// Maximum analysis keys one query for existing game notes takes (Coach 5b, H1).
 pub(crate) const MAX_GAME_NOTE_EXISTS_KEYS: usize = 200;
+/// Maximum game notes one import's save stores (a run reads at most 200 games, Coach 5b, H3).
+pub(crate) const MAX_GAME_NOTES_PER_SAVE: usize = 200;
 /// Maximum per-game rows returned in a mistake tally (G5).
 pub(crate) const MISTAKE_TALLY_MAX_ROWS: usize = 30;
 /// Number of newest marking game notes counted for a principle in focus (G5).
@@ -608,6 +610,15 @@ pub(crate) struct SaveGameNoteInput {
     pub(crate) conclusion: String,
     pub(crate) principle_marks: Vec<GameNotePrincipleMark>,
     pub(crate) takeaways: Vec<SaveGameNoteTakeawayInput>,
+}
+
+/// What an import's save stored (Coach 5b, H3): the notes saved, and the notes left out because
+/// their analysis key has a note by now or came twice in the save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GameNotesSaveResult {
+    pub(crate) saved: u32,
+    pub(crate) left_out: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -2431,6 +2442,82 @@ impl NotebookStore {
         .await
     }
 
+    /// Stores the notes of an import in one transaction (Coach 5b, H3), each as a note from the
+    /// board is stored. A note whose analysis key has a note by now, or that repeats a key of
+    /// this save, is left out and counted, so an existing note is never overwritten. Any other
+    /// refusal (a note outside the bounds, an unknown kind of mistake, the notebook full) stores
+    /// nothing.
+    pub(crate) async fn save_game_notes(
+        self: &Arc<Self>,
+        inputs: Vec<SaveGameNoteInput>,
+    ) -> Result<GameNotesSaveResult, NotebookError> {
+        if inputs.is_empty() || inputs.len() > MAX_GAME_NOTES_PER_SAVE {
+            return Err(NotebookError::InvalidInput);
+        }
+        let notes = inputs
+            .into_iter()
+            .map(validate_game_note_input)
+            .collect::<Result<Vec<_>, _>>()?;
+        let max_game_notes = self.max_game_notes;
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db("save_game_notes", move |open, _max_entries, cancel| {
+            let mut keys = std::collections::HashSet::with_capacity(notes.len());
+            let mut fresh = Vec::with_capacity(notes.len());
+            let mut left_out = 0u32;
+            {
+                let mut exists = open
+                    .connection
+                    .prepare("SELECT 1 FROM GameNotes WHERE AnalysisKey = ?1")?;
+                for note in &notes {
+                    if !keys.insert(note.analysis_key.as_str())
+                        || exists.exists(params![&note.analysis_key])?
+                    {
+                        left_out = left_out.saturating_add(1);
+                    } else {
+                        fresh.push(note);
+                    }
+                }
+            }
+            let saved = u32::try_from(fresh.len()).unwrap_or(u32::MAX);
+            if fresh.is_empty() {
+                return Ok(GameNotesSaveResult { saved, left_out });
+            }
+            {
+                let mut category = open
+                    .connection
+                    .prepare("SELECT 1 FROM MistakeCategories WHERE Id = ?1")?;
+                for takeaway in fresh.iter().flat_map(|note| &note.takeaways) {
+                    if let Some(id) = takeaway.category_id.as_deref() {
+                        if !category.exists(params![id])? {
+                            return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+                        }
+                    }
+                }
+            }
+            let count: i64 =
+                open.connection
+                    .query_row("SELECT COUNT(*) FROM GameNotes", [], |row| row.get(0))?;
+            if count + fresh.len() as i64 > max_game_notes as i64 {
+                return Err(StoreOpError::Domain(NotebookError::Full));
+            }
+
+            maybe_run_daily_backup(open, today, cancel);
+
+            let tx = open.connection.unchecked_transaction()?;
+            for note in fresh {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                write_game_note(&tx, note, now, now)?;
+            }
+            tx.commit()?;
+            Ok(GameNotesSaveResult { saved, left_out })
+        })
+        .await
+    }
+
     pub(crate) async fn save_game_note(
         self: &Arc<Self>,
         input: SaveGameNoteInput,
@@ -2451,9 +2538,9 @@ impl NotebookStore {
                 .optional()?;
 
             if existing_created_at.is_none() {
-                let count: i64 = open
-                    .connection
-                    .query_row("SELECT COUNT(*) FROM GameNotes", [], |row| row.get(0))?;
+                let count: i64 =
+                    open.connection
+                        .query_row("SELECT COUNT(*) FROM GameNotes", [], |row| row.get(0))?;
                 if count >= max_game_notes as i64 {
                     return Err(StoreOpError::Domain(NotebookError::Full));
                 }
@@ -2480,101 +2567,8 @@ impl NotebookStore {
             maybe_run_daily_backup(open, today, cancel);
 
             let created_at = existing_created_at.unwrap_or(now);
-            let mainline_san_db = if validated.mainline_san.is_empty() {
-                None
-            } else {
-                Some(validated.mainline_san.join(" "))
-            };
-            let search_text = build_game_note_search_text(
-                &validated.white,
-                &validated.black,
-                &validated.conclusion,
-                &validated.takeaways,
-            );
-
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "INSERT INTO GameNotes ( \
-                    AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
-                    StartFen, Orientation, MainlineSan, Conclusion, SearchText, CreatedAt, UpdatedAt \
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
-                 ON CONFLICT(AnalysisKey) DO UPDATE SET \
-                    White = excluded.White, \
-                    Black = excluded.Black, \
-                    Date = excluded.Date, \
-                    DateKey = excluded.DateKey, \
-                    Result = excluded.Result, \
-                    Event = excluded.Event, \
-                    MainlinePlies = excluded.MainlinePlies, \
-                    StartFen = excluded.StartFen, \
-                    Orientation = excluded.Orientation, \
-                    MainlineSan = excluded.MainlineSan, \
-                    Conclusion = excluded.Conclusion, \
-                    SearchText = excluded.SearchText, \
-                    UpdatedAt = excluded.UpdatedAt",
-                params![
-                    &validated.analysis_key,
-                    &validated.white,
-                    &validated.black,
-                    &validated.date,
-                    validated.date_key.as_deref(),
-                    &validated.result,
-                    &validated.event,
-                    validated.mainline_plies as i64,
-                    &validated.start_fen,
-                    validated.orientation.as_pgn(),
-                    mainline_san_db.as_deref(),
-                    &validated.conclusion,
-                    &search_text,
-                    created_at,
-                    now,
-                ],
-            )?;
-
-            tx.execute(
-                "DELETE FROM GameNoteTakeaways WHERE AnalysisKey = ?1",
-                params![&validated.analysis_key],
-            )?;
-            for (index, takeaway) in validated.takeaways.iter().enumerate() {
-                let takeaway_id = Uuid::new_v4().to_string();
-                tx.execute(
-                    "INSERT INTO GameNoteTakeaways ( \
-                        Id, AnalysisKey, MovesBefore, PositionFen, MoveSan, MoveLabel, \
-                        CategoryId, Text, SortIndex \
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                    params![
-                        &takeaway_id,
-                        &validated.analysis_key,
-                        takeaway.moves_before.map(i64::from),
-                        takeaway.position_fen.as_deref(),
-                        takeaway.move_san.as_deref(),
-                        takeaway.move_label.as_deref(),
-                        takeaway.category_id.as_deref(),
-                        &takeaway.text,
-                        index as i64,
-                    ],
-                )?;
-            }
-
-            tx.execute(
-                "DELETE FROM GameNotePrincipleMarks WHERE AnalysisKey = ?1",
-                params![&validated.analysis_key],
-            )?;
-            for (index, mark) in validated.principle_marks.iter().enumerate() {
-                tx.execute(
-                    "INSERT INTO GameNotePrincipleMarks ( \
-                        AnalysisKey, PrincipleId, PrincipleTitle, Kept, SortIndex \
-                     ) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![
-                        &validated.analysis_key,
-                        &mark.principle_id,
-                        &mark.principle_title,
-                        i32::from(mark.kept),
-                        index as i64,
-                    ],
-                )?;
-            }
-
+            write_game_note(&tx, &validated, created_at, now)?;
             let saved = fetch_game_note_by_key(&tx, &validated.analysis_key, cancel)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
@@ -7102,6 +7096,107 @@ struct ValidatedGameNote {
     takeaways: Vec<ValidatedTakeaway>,
 }
 
+/// Writes one validated game note with its takeaways and marks inside `tx`, as a note from the
+/// board is stored (G2): the note row (replacing the row of the same analysis key), then its
+/// takeaways and its marks in their order. Shared by the board's save and an import's save.
+fn write_game_note(
+    tx: &rusqlite::Transaction<'_>,
+    note: &ValidatedGameNote,
+    created_at: i64,
+    now: i64,
+) -> rusqlite::Result<()> {
+    let mainline_san_db = if note.mainline_san.is_empty() {
+        None
+    } else {
+        Some(note.mainline_san.join(" "))
+    };
+    let search_text =
+        build_game_note_search_text(&note.white, &note.black, &note.conclusion, &note.takeaways);
+
+    tx.execute(
+        "INSERT INTO GameNotes ( \
+            AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
+            StartFen, Orientation, MainlineSan, Conclusion, SearchText, CreatedAt, UpdatedAt \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
+         ON CONFLICT(AnalysisKey) DO UPDATE SET \
+            White = excluded.White, \
+            Black = excluded.Black, \
+            Date = excluded.Date, \
+            DateKey = excluded.DateKey, \
+            Result = excluded.Result, \
+            Event = excluded.Event, \
+            MainlinePlies = excluded.MainlinePlies, \
+            StartFen = excluded.StartFen, \
+            Orientation = excluded.Orientation, \
+            MainlineSan = excluded.MainlineSan, \
+            Conclusion = excluded.Conclusion, \
+            SearchText = excluded.SearchText, \
+            UpdatedAt = excluded.UpdatedAt",
+        params![
+            &note.analysis_key,
+            &note.white,
+            &note.black,
+            &note.date,
+            note.date_key.as_deref(),
+            &note.result,
+            &note.event,
+            note.mainline_plies as i64,
+            &note.start_fen,
+            note.orientation.as_pgn(),
+            mainline_san_db.as_deref(),
+            &note.conclusion,
+            &search_text,
+            created_at,
+            now,
+        ],
+    )?;
+
+    tx.execute(
+        "DELETE FROM GameNoteTakeaways WHERE AnalysisKey = ?1",
+        params![&note.analysis_key],
+    )?;
+    for (index, takeaway) in note.takeaways.iter().enumerate() {
+        let takeaway_id = Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT INTO GameNoteTakeaways ( \
+                Id, AnalysisKey, MovesBefore, PositionFen, MoveSan, MoveLabel, \
+                CategoryId, Text, SortIndex \
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                &takeaway_id,
+                &note.analysis_key,
+                takeaway.moves_before.map(i64::from),
+                takeaway.position_fen.as_deref(),
+                takeaway.move_san.as_deref(),
+                takeaway.move_label.as_deref(),
+                takeaway.category_id.as_deref(),
+                &takeaway.text,
+                index as i64,
+            ],
+        )?;
+    }
+
+    tx.execute(
+        "DELETE FROM GameNotePrincipleMarks WHERE AnalysisKey = ?1",
+        params![&note.analysis_key],
+    )?;
+    for (index, mark) in note.principle_marks.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO GameNotePrincipleMarks ( \
+                AnalysisKey, PrincipleId, PrincipleTitle, Kept, SortIndex \
+             ) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                &note.analysis_key,
+                &mark.principle_id,
+                &mark.principle_title,
+                i32::from(mark.kept),
+                index as i64,
+            ],
+        )?;
+    }
+    Ok(())
+}
+
 fn validate_game_note_input(input: SaveGameNoteInput) -> Result<ValidatedGameNote, NotebookError> {
     if !is_valid_sha256_hex(&input.analysis_key) {
         return Err(NotebookError::InvalidInput);
@@ -7635,6 +7730,15 @@ pub(crate) async fn notebook_game_notes_exist(
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<bool>, NotebookError> {
     state.notebook.game_notes_exist(analysis_keys).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_save_game_notes(
+    notes: Vec<SaveGameNoteInput>,
+    state: tauri::State<'_, AppState>,
+) -> Result<GameNotesSaveResult, NotebookError> {
+    state.notebook.save_game_notes(notes).await
 }
 
 #[tauri::command]
@@ -10654,6 +10758,174 @@ mod tests {
         );
         assert_eq!(
             store.game_notes_exist(vec!["not-a-key".into()]).await,
+            Err(NotebookError::InvalidInput)
+        );
+    }
+
+    fn import_note(key: &str, category: Option<&str>) -> SaveGameNoteInput {
+        let mut input = sample_game_note_input(sample_analysis_key(key));
+        input.principle_marks.clear();
+        input.conclusion = format!("Imported {key}");
+        input.takeaways[0].category_id = category.map(str::to_owned);
+        input
+    }
+
+    #[tokio::test]
+    async fn an_import_save_stores_every_note_as_the_board_does_in_one_transaction() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let categories = store
+            .list_mistake_categories(default_cat_names())
+            .await
+            .unwrap();
+        let category = categories[1].id.clone();
+        let answer = store
+            .save_game_notes(vec![
+                import_note("a1", Some(&category)),
+                import_note("a2", None),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(
+            answer,
+            GameNotesSaveResult {
+                saved: 2,
+                left_out: 0
+            }
+        );
+
+        // Each note reads back exactly as the board's save would have stored it.
+        let stored = store
+            .get_game_note(sample_analysis_key("a1"))
+            .await
+            .unwrap()
+            .unwrap();
+        let board_dir = tempfile::tempdir().unwrap();
+        let board = make_store(&board_dir, true, MAX_ENTRIES);
+        let board_categories = board
+            .list_mistake_categories(default_cat_names())
+            .await
+            .unwrap();
+        let board_input = import_note("a1", Some(&board_categories[1].id));
+        let from_board = board.save_game_note(board_input).await.unwrap();
+        assert_eq!(stored.conclusion, from_board.conclusion);
+        assert_eq!(stored.mainline_san, from_board.mainline_san);
+        assert_eq!(stored.white, from_board.white);
+        assert_eq!(stored.takeaways.len(), from_board.takeaways.len());
+        assert_eq!(
+            stored.takeaways[0].move_label,
+            from_board.takeaways[0].move_label
+        );
+        assert_eq!(
+            stored.takeaways[0].category_id.as_deref(),
+            Some(category.as_str())
+        );
+        assert!(stored.principle_marks.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_import_save_never_overwrites_and_counts_what_it_leaves_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let mut existing = import_note("b1", None);
+        existing.conclusion = "Written at the board".into();
+        store.save_game_note(existing).await.unwrap();
+
+        let answer = store
+            .save_game_notes(vec![
+                import_note("b1", None),
+                import_note("b2", None),
+                import_note("b2", None),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(
+            answer,
+            GameNotesSaveResult {
+                saved: 1,
+                left_out: 2
+            }
+        );
+        let kept = store
+            .get_game_note(sample_analysis_key("b1"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept.conclusion, "Written at the board");
+
+        // Every note left out: nothing stored, zero saved.
+        assert_eq!(
+            store
+                .save_game_notes(vec![import_note("b1", None), import_note("b2", None)])
+                .await,
+            Ok(GameNotesSaveResult {
+                saved: 0,
+                left_out: 2
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn any_other_refusal_of_an_import_save_stores_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 2);
+        store
+            .list_mistake_categories(default_cat_names())
+            .await
+            .unwrap();
+        let count = || async {
+            store
+                .list_game_notes(GameNoteListQuery {
+                    include_archived: true,
+                    search: None,
+                    limit: MAX_GAME_NOTES_PAGE_LIMIT,
+                    offset: 0,
+                })
+                .await
+                .unwrap()
+                .total
+        };
+        // An unknown kind of mistake.
+        assert_eq!(
+            store
+                .save_game_notes(vec![
+                    import_note("c1", None),
+                    import_note("c2", Some("nope"))
+                ])
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        // A note outside the bounds.
+        let mut empty = import_note("c3", None);
+        empty.conclusion = String::new();
+        empty.takeaways.clear();
+        assert_eq!(
+            store
+                .save_game_notes(vec![import_note("c1", None), empty])
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        // The notebook would pass its capacity (two game notes here).
+        assert_eq!(
+            store
+                .save_game_notes(vec![
+                    import_note("c1", None),
+                    import_note("c2", None),
+                    import_note("c4", None),
+                ])
+                .await,
+            Err(NotebookError::Full)
+        );
+        assert_eq!(count().await, 0);
+        // Empty and oversized saves are refused before the store is touched.
+        assert_eq!(
+            store.save_game_notes(vec![]).await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store
+                .save_game_notes(vec![import_note("c1", None); MAX_GAME_NOTES_PER_SAVE + 1])
+                .await,
             Err(NotebookError::InvalidInput)
         );
     }

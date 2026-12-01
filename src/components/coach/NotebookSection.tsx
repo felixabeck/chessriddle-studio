@@ -818,11 +818,14 @@ export function NotebookSection({
                 {isGameNoteTab && coachEnabled && (
                   <Button
                     variant="default"
+                    className={classes.notebookToolbarButton}
                     leftSection={<FileInput size="1rem" strokeWidth={2} aria-hidden />}
                     onClick={() => setGameNoteImportOpen(true)}
                     data-testid="notebook-game-import-button"
                   >
-                    {t("Coach.GameImport.Entry")}
+                    <span className={classes.notebookToolbarButtonLabel}>
+                      {t("Coach.GameImport.Entry")}
+                    </span>
                   </Button>
                 )}
                 {!isGameNoteTab && (

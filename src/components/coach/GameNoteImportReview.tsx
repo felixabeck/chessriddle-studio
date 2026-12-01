@@ -24,9 +24,9 @@ import {
   type ReviewTakeaway,
   unreadGames,
   updateGameNoteProposal,
+  validateGameNoteProposal,
 } from "@/state/gameNoteImport";
 import type { HistoryGame } from "@/utils/coach/gameHistory";
-import { type GameNoteTakeawayDraft, validateGameNoteDraft } from "@/utils/coach/notebook";
 import { formatGameNoteFieldError } from "./GameNoteDialog";
 import classes from "./CoachPage.module.css";
 import { ScanCounts } from "./GameImportCounts";
@@ -44,34 +44,6 @@ function useMoveLabel() {
     takeaway.move
       ? formatMoveLabel(takeaway.move.moveLabel, formatSan)
       : t("Coach.Notebook.GameNote.WholeGame");
-}
-
-function toDraftTakeaway(takeaway: ReviewTakeaway): GameNoteTakeawayDraft {
-  return {
-    localId: takeaway.localId,
-    movesBefore: takeaway.move?.movesBefore ?? null,
-    positionFen: takeaway.move?.positionFen ?? null,
-    moveSan: takeaway.move?.moveSan ?? null,
-    moveLabel: takeaway.move?.moveLabel ?? null,
-    categoryId: takeaway.categoryId,
-    text: takeaway.text,
-  };
-}
-
-/** A proposal checked against the game note's bounds (step 2b), as the save sends it. */
-export function validateProposal(
-  game: HistoryGame,
-  draft: Pick<GameNoteProposalDraft, "conclusion" | "takeaways">,
-  categories: readonly MistakeCategory[],
-) {
-  const { mainlineMoves: _moves, ...snapshot } = game.snapshot;
-  return validateGameNoteDraft({
-    snapshot,
-    conclusion: draft.conclusion,
-    principleMarks: [],
-    takeaways: draft.takeaways.map(toDraftTakeaway),
-    validCategoryIds: new Set(categories.map((category) => category.id)),
-  });
 }
 
 /**
@@ -266,7 +238,7 @@ function ProposalEditor({
   const moveLabel = useMoveLabel();
   const [conclusion, setConclusion] = useState(draft.conclusion);
   const [takeaways, setTakeaways] = useState(draft.takeaways);
-  const validation = validateProposal(game, { conclusion, takeaways }, categories);
+  const validation = validateGameNoteProposal(game, { conclusion, takeaways }, categories);
   const invalid =
     Boolean(validation.conclusionError || validation.takeawaysError || validation.formError) ||
     Object.keys(validation.takeawayErrors).length > 0;
