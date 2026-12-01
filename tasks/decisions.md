@@ -17936,3 +17936,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix's frame: a player with the Coach on wants it to have full access. Reversal path: a switch on the file line that the tools respect.
 * **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9c556a434d165ab7516ee4b9d82f1e61a555d7c7dcf563605930be54ef3c1dcd","input_sha256":"8385432f7a5fc18a3f65bb2f205c1bd5222e7e54d34471a06c9c7b91334f6baf","kind":"mutation-receipt","operation":"cf779597e974fe3ae8bc39029cfaa7be568b8643b32042c4baea8e7062437647","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-25"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-26 — Does step 6 read scanned PDFs, pictures or diagrams?
+
+* **Question:** D5 of the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md` (Coach platform step 6, files attached to training materials). Does step 6 read scanned PDFs, pictures or diagrams?
+* **Governs:** src-tauri/src/coach/pdf_text.rs
+* **Chosen:** No: a PDF without a text layer answers "no text" (`MaterialNoText`); pages that are scans or mostly unmapped glyphs count as unreadable; diagrams are left out.
+* **Rejected:** Reading pages as pictures now: a model call per page at attach or read time, a cost the player did not choose.
+* **Reason:** Text is cheap and local; pictures need the model. Reversal path: render pages in the same child process and read them as pictures with the reader of step 5c, in a later step.
+* **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"0d960b0a5938f4e06a7a30a08fd2c474935a5ed3d815c40125c1074d25ad1821","input_sha256":"57c1d831cdd56ab334f4b20f407c44979ffb0a0f071424b3aaa7bbbcaf272827","kind":"mutation-receipt","operation":"557a27f0f8f3e2da25170515e94ffad6b37b54a683ca6a92e0488580031b40f6","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-26"],"target":"decisions-ledger","v":1} -->
