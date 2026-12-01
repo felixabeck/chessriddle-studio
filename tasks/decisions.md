@@ -17996,3 +17996,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** A newer Studio's texts survive a downgrade. Cost: a damaged store loses the attached texts, which the player attaches again. Reversal path: refuse a damaged file and keep it, as the notebook does, with a repair action.
 * **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d1b3987121913dd37e266f579febb1d34166050865535c14c5796eb6b5a45eec","input_sha256":"095a8b59756024a01f44be814677326a3122299fd5da425c1031dd934109fed1","kind":"mutation-receipt","operation":"e40a6c3c6ec6451af5955eba9dd1b56dbb01791d2549543f928102337c0fb22f","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-31"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-32 — Does a material's Word file decode its pictures (Coach step 6)?
+
+* **Question:** D11 of the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md` (Coach platform step 6, files attached to training materials). Does a material's Word file decode its pictures (Coach step 6)?
+* **Governs:** src-tauri/src/coach/document_text.rs
+* **Chosen:** No: a material's Word file is read as text only; the `[picture N]` markers of step 5c stay in the text, and no picture is decoded.
+* **Rejected:** Decoding the pictures as the notes import does: up to 200 decodes per file for pictures nothing uses yet.
+* **Reason:** Pictures need the model to be useful. Reversal path: read the pictures and keep them with the parts when picture reading of materials is built.
+* **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"ea2f4007e0f02f8a030087cf018241cabbeaa4c568fba868bbe80977faf74fc0","input_sha256":"4bc6474e6951e3dccd51823cefa2243cc0d8b0c90fe2800263301e0c28fd6967","kind":"mutation-receipt","operation":"c21149f76e10ec19c3579002a0b1af62aa2912138853e55eb31b9c1628fca74c","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-32"],"target":"decisions-ledger","v":1} -->
