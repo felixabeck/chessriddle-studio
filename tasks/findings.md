@@ -31504,3 +31504,18 @@ Handled 2026-12-01 in 204cd258b: two unit tests in `src-tauri/src/practice.rs` c
 
 **Measured again 2026-12-01 18:15 on the installed build 861eb2118 with the machine otherwise idle (single-tree build session):** `pnpm verify:app --repertoire-scale`, same 6,517-move tree: one edit 629–803 ms (median 742 ms), coverage request 609 ms, open 955 ms, save 202 ms, reload 1,407 ms. The figures in the entry (about 2 s per edit) were taken while other sessions' gates and builds loaded the machine, for the base commit and the candidate alike, so the comparison between them stands but the absolute cost on an idle machine is about 0.75 s per edit. The open question and the fix are unchanged: 0.75 s of main-thread block per edit is still well above an interactive edit, and the passes named in the entry are the ones to move.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"f1db6e67018ec5bd14d8efa1c43aeae7545984b47bbbcf9a52ae953a81b37fea","input_sha256":"97a246f4df825c8722f4331bb54c245ce182cf41d64d392b40ab8c6fa08f27a4","kind":"mutation-receipt","operation":"bec78c1f49474cc4803926638c7c5aad6c9d67ebb79212b43f8d6f087352e40e","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-06"],"target":"f-20261201-06","v":1} -->
+
+---
+
+## 2026-12-01 — filed through the inbox spool
+
+### The Word-picture review e2e screenshot fails intermittently: the picture is drawn with its focus or hover frame
+
+* **ID:** f-20261201-09 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Spotted outside diff:** yes (Coach step 6 build, phase 3 e2e run of `e2e/coach-page.spec.ts` in the container, 2026-12-01; reproduced on origin/master `f99a7a9e7` in a separate worktree)
+* **Where:** `e2e/coach-page.spec.ts`, test "Coach Notebook imports pictures of a Word document: a proposal shows the board picture it speaks about", `toHaveScreenshot("note-import-picture-review.png")` (line 4622 on the step-6 branch, 4335 on origin/master); the picture on the lesson proposal of the import review.
+* **Defect:** the screenshot sometimes captures the board picture with a dark frame around it (its focus or hover outline), while the committed snapshots show it without one. Only the picture's frame differs (about 600 to 1,450 pixels, ratio 0.01). The test takes the screenshot without first settling the picture's focus or hover state, so whether the frame is drawn depends on timing.
+* **Failure scenario:** run `node scripts/run-e2e-container.mjs --grep "imports pictures of a Word document" e2e/coach-page.spec.ts`. On the step-6 branch, the first run failed in coach-page-dark and coach-page-320, and the second in three projects. On origin/master `f99a7a9e7` (no step-6 change), the same command failed in coach-page and passed in the other five projects. The diff image shows only the frame around the picture.
+* **Fix:** before the screenshot, move the mouse away and blur the active element (or wait until the picture has no `:focus-visible` or `:hover`), as the other Coach screenshots do with `page.mouse.move(10, 10)` and `waitForTransitionsSettled`; if the frame is a focus ring the dialog sets on purpose, give the picture a stable focus state before the screenshot instead.
+* **Found by:** Coach step 6 build (Opus session), 2026-12-01; verified by reading the actual, expected and diff images, and by running the test on origin/master. Related handled findings (not the same defect): f-20261128-17 and f-20261128-18 (other intermittent Coach page screenshots).
