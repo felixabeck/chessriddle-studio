@@ -31262,7 +31262,7 @@ Duplicate of f-20261130-09, filed for the same CI run 46471558060 by the databas
 
 ### Tablebase move cards play their move only on mouse click; keyboard users cannot play a tablebase move
 
-* **ID:** f-20261130-07 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261130-07 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Spotted outside diff:** yes (full-scope frontend review, Felix t96u, at origin/master `ae6536b44`)
 * **Where:** `src/components/panels/analysis/TablebaseInfo.tsx:56-78`. Each child move is a Mantine `Paper` with an `onClick` that parses `m.uci` and calls `makeMove`. There is no `tabIndex`, `role`, `onKeyDown`, or button element. The existing test plays a move by clicking `.mantine-Paper-root` (`TablebaseInfo.test.tsx:140`).
@@ -31270,6 +31270,9 @@ Duplicate of f-20261130-09, filed for the same CI run 46471558060 by the databas
 * **Failure scenario:** open the analysis panel's Tablebase accordion on a position with tablebase moves (for example a king-and-pawn ending) and Tab through the panel: focus never lands on a move card, and Enter or Space cannot play it. Only a mouse click does.
 * **Fix:** make each move card a button, or give it `tabIndex={0}`, a move-describing `aria-label`, and an Enter/Space handler (the same contract as `gameRowActivation` in `src/components/common/gameOpen.tsx`). Add a keyboard-activation test next to the existing click test.
 * **Found by:** full-scope review of the player-facing frontend (board and analysis, game and database browsing, practice), Felix t96u, 2026-11-30. Verified by reading `TablebaseInfo.tsx` and `TablebaseInfo.test.tsx` on `ae6536b44`. Related handled findings (not the same surface): f-20261112-59, f-20261112-57. Other tablebase findings (ranking, DTZ sign, schema) are already handled and are not this defect.
+
+Handled in 754088e97. Each tablebase move card is now a native `<button type="button">` (Mantine `Paper component="button"`), so Tab reaches it and Enter or Space plays its move through the existing `onClick`. `TablebaseInfo.module.css` resets the button defaults (width, block padding, font, colour, text alignment), and the board-keyboard tablebase e2e pixel snapshots stayed unchanged in all 6 viewport/scale cases. The global `:focus-visible` ring applies, because Mantine is layered. Tests: a unit test asserts that every card is a button, and the e2e uses `focusByKeyboard` on the Tablebase header, presses Tab to reach the first card, then Enter, and checks the promoted queen on the board. Rejected: `gameRowActivation` (tabIndex plus an Enter handler). That contract is for table rows with a double-click open. A native button gives Tab, Enter and Space without a hand-written handler.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"62bcacd01f7bc5f025e6c60dbaf64b04e0983833d0185691446418d9e49940f4","header_sha256":"620b202b93082ceb6b27dd2faefb056e819e1e5ba8b219336e59ea44a6c7b079","header_status":"handled","input_sha256":"12b06266e89fb83d4cad5ebb742d92b1b2ec9f2a347438f9c1103d988d3092b2","kind":"mutation-receipt","operation":"1174c995c87ba1b862ab628895a15138ea3a3415c4de7af2c1dcfa4583eb187b","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-07"],"target":"f-20261130-07","v":1} -->
 
 ---
 
