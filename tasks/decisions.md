@@ -18046,3 +18046,22 @@ Former private decision identifier: d-20261029-14
 * **Reason:** About 2.5x the quiet worst case and 1.7x the loaded worst case for the gap, still below the base's best edit. Reversal path: tighten the constants after a future speed-up.
 * **Decided by:** Claude Code (Opus 5.5), build session for f-20261201-06, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c94559e544dde8c4f199570b4ad212c5eed15f9e23d7c02cbfd65e0ddc45f6b5","input_sha256":"4fccfabada54a3c53845d2e5d0885a380c5534780b98c727217b30b35ae02830","kind":"mutation-receipt","operation":"2379775d8827002157ed15f4a24294730275c787f8e4730b816d6d03a24159e6","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-36"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-37 — How is a file marked as a single-tree repertoire?
+
+* **Question:** A single-tree repertoire is an ordinary repertoire PGN file with one game. Where is the kind recorded so every reader can tell it from a one-chapter repertoire?
+* **Governs:** src/utils/repertoireLayout.ts, src/state/repertoireIndex.ts, src/components/files/repertoireColor.ts, src/utils/openFile.ts, src/utils/tabs.ts
+* **Chosen:** A header tag of the game, `[RepertoireLayout "tree"]`, carried through `headers.other` (T3 of the plan). A file is a single tree only while its type is repertoire, it holds exactly one game and that game's tag reads exactly `tree`; anything else, another tag value included, is a chapter repertoire, and nothing is rewritten to repair a mismatch.
+* **Rejected:** A sidecar metadata field (wiped by the Library's rename and metadata edit, needs a native struct, binding and stored-tab schema change, and is invisible to the index's revision cache); a new file type value (every `type === "repertoire"` check would change).
+* **Reason:** The tag travels with the PGN and is covered by its revision, and a second game that still reaches the file only turns it back into a chapter repertoire, losing nothing. Reversal path: stop reading the tag; such files behave as one-chapter repertoires.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-repertoire-single-tree (agy-reviewed, four rounds plus a drift round), recorded by the build session for phases 5 and 6 · **Superseded-by:** -
+
+### d-20261201-38 — Does the single-tree repertoire need native changes for combining files?
+
+* **Question:** Combining repertoire files into one tree reads the sources, creates a file and writes its practice deck. Does that need new native commands or bindings?
+* **Governs:** src/components/tabs/createRepertoireFromPgn.ts, src/state/practiceStorage.ts, src/utils/repertoireImport.ts
+* **Chosen:** No native change (T5 of the plan): combining uses the existing read, create, write and deck commands; the merge, naming and progress carry run in the renderer on the existing pure merger.
+* **Rejected:** A native combine command (a second merge implementation beside `createRepertoireMerger`, plus bindings and IPC review for no capability the renderer lacks).
+* **Reason:** The renderer already owns the streaming merger, its bounds and the deck facade; a native copy would duplicate them. Reversal path: move the combine loop behind one native command that returns the merged PGN; the dialog and report stay.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-repertoire-single-tree, recorded by the build session for phases 5 and 6 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":17,"effect_sha256":"c4cc00d5a23fbb3b72d17c4e3e3d28c6542f4e35026f340589671d6219f055af","input_sha256":"47411e07a9de34bb64d2783e42923b406986dd82f231d39b3e010d4ec6ba0f42","kind":"mutation-receipt","operation":"5dfdbdbab5ae797048e426b785310485f3357e34de1b57d1f408910d1991c9f1","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-37","d-20261201-38"],"target":"decisions-ledger","v":1} -->
