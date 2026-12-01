@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   coachImportCompare: vi.fn(),
   notebookImportCheck: vi.fn(),
   notebookImportSave: vi.fn(),
+  coachReadPosition: vi.fn(),
   navigate: vi.fn(),
   showPageTab: vi.fn(),
   gate: { current: "ready" as "ready" | "none" | "failed" },
@@ -39,6 +40,12 @@ vi.mock("react-i18next", () => ({
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useNavigate: () => mocks.navigate,
+}));
+
+vi.mock("@/components/common/MiniBoard", () => ({
+  MiniBoard: ({ fen, orientation }: { fen: string; orientation: string }) => (
+    <div data-testid="mock-mini-board" data-fen={fen} data-orientation={orientation} />
+  ),
 }));
 
 vi.mock("@/components/tabs/TabCommands", () => ({
@@ -93,6 +100,7 @@ vi.mock("@/platform/tauri", () => ({
           if (command === "coachImportCompare") return mocks.coachImportCompare(...args);
           if (command === "notebookImportCheck") return mocks.notebookImportCheck(...args);
           if (command === "notebookImportSave") return mocks.notebookImportSave(...args);
+          if (command === "coachReadPosition") return mocks.coachReadPosition(...args);
           if (command === "notebookGetTrainingPlan")
             return Promise.resolve({ plan: mocks.trainingPlan.current });
           throw new Error(`unexpected command ${command}`);
@@ -182,6 +190,7 @@ beforeEach(() => {
   mocks.coachImportCompare.mockReset();
   mocks.coachImportCompare.mockResolvedValue({ same: [], contradict: [] });
   mocks.notebookImportSave.mockReset();
+  mocks.coachReadPosition.mockReset();
   mocks.showPageTab.mockReset();
   for (const command of Object.keys(called)) delete called[command];
 });
@@ -1109,5 +1118,330 @@ describe("the pictures of a Word document (plan 5c)", () => {
     expect(query("note-import-pictures-left-out")?.textContent).toBe(
       'Coach.Import.Review.PicturesLeftOut:{"count":3}',
     );
+  });
+});
+
+describe("reading, confirming and saving the positions of the pictures (plan 5c, V3, V4)", () => {
+  const KP = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
+  const pictures = ["AA", "BB", "CC", "DD"].map((data) => ({
+    status: "readable" as const,
+    dataUrl: `data:image/jpeg;base64,${data}`,
+  }));
+  type ReadCall = {
+    read: { connection: string; model: string; effort?: string; picture: string };
+    signal: AbortSignal;
+    resolve: (value: unknown) => void;
+    reject: (cause: unknown) => void;
+  };
+  let reads: ReadCall[];
+
+  beforeEach(() => {
+    reads = [];
+    mocks.coachReadPosition.mockImplementation(
+      (read: ReadCall["read"], options: { signal: AbortSignal }) =>
+        new Promise((resolve, reject) => {
+          reads.push({ read, signal: options.signal, resolve, reject });
+        }),
+    );
+  });
+
+  // A read's command that never settled would hold the next test's buttons (the window's tracker
+  // outlives the dialog, as it should): every read settles before the next test.
+  afterEach(async () => {
+    for (const call of reads) call.reject(new CoachCommandError("cancelled"));
+    for (let tick = 0; tick < 4; tick += 1) await act(async () => {});
+  });
+
+  const proposal = (title: string, picture: number | null, kind = "note") => ({
+    kind,
+    title,
+    body: "",
+    group: null,
+    shortened: false,
+    picture,
+  });
+
+  async function review(entries = [proposal("A", 1), proposal("B", 2), proposal("C", 3)]) {
+    mocks.coachPickDocument.mockResolvedValue({
+      text: "[picture 1] [picture 2] [picture 3] [picture 4]",
+      name: "Diagrams.docx",
+      cut: false,
+      pictures,
+      picturesLeftOut: 0,
+    });
+    mocks.coachImportPart.mockResolvedValue({ entries, plan: null, leftOut: [], dropped: 0 });
+    await show();
+    await click("note-import-choose-file");
+    await click("note-import-read");
+    for (let tick = 0; tick < 6; tick += 1) await act(async () => {});
+    expect(query("note-import-review")).not.toBeNull();
+  }
+
+  const all = (testId: string) =>
+    Array.from(document.querySelectorAll(`[data-testid="${testId}"]`)) as HTMLButtonElement[];
+
+  const card = (index: number) => all("note-import-proposal")[index] as unknown as HTMLElement;
+
+  async function clickIn(element: Element, testId: string) {
+    const target = element.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null;
+    expect(target).not.toBeNull();
+    await act(async () => target!.click());
+    await act(async () => {});
+  }
+
+  async function settle(index: number, value: unknown, fail = false) {
+    await act(async () => (fail ? reads[index].reject(value) : reads[index].resolve(value)));
+    for (let tick = 0; tick < 4; tick += 1) await act(async () => {});
+  }
+
+  async function setField(element: Element, value: string) {
+    const field = element.querySelector('[data-testid="note-import-read-fen"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  test("nothing is read before a button that names the provider; the read sends the picture with the import's connection", async () => {
+    await review();
+    expect(Object.keys(tauriCalls())).not.toContain("coachReadPosition");
+    const read = card(0).querySelector('[data-testid="note-import-picture-read"]')!;
+    expect(read.textContent).toBe('Coach.Import.Picture.Read:{"provider":"OpenAI"}');
+    expect(query("note-import-read-all")?.textContent).toBe(
+      'Coach.Import.Picture.ReadAll:{"number":3,"provider":"OpenAI"}',
+    );
+    await clickIn(card(0), "note-import-picture-read");
+    expect(reads).toHaveLength(1);
+    expect(reads[0].read).toEqual({
+      connection: "conn-1",
+      model: "gpt-test",
+      effort: undefined,
+      picture: "data:image/jpeg;base64,AA",
+    });
+  });
+
+  test("while a read runs, every reading button is held, also after Stop until its command has settled", async () => {
+    await review();
+    await clickIn(card(0), "note-import-picture-read");
+    expect(card(0).querySelector('[data-testid="note-import-picture-reading"]')).not.toBeNull();
+    for (const button of all("note-import-picture-read")) expect(button.disabled).toBe(true);
+    expect((query("note-import-read-all") as HTMLButtonElement).disabled).toBe(true);
+    await clickIn(card(0), "note-import-picture-stop");
+    expect(reads[0].signal.aborted).toBe(true);
+    // Stopped, but the command has not settled: the buttons stay held.
+    for (const button of all("note-import-picture-read")) expect(button.disabled).toBe(true);
+    // Its rejection after Stop is ignored and changes nothing.
+    await settle(0, new CoachCommandError("cancelled"), true);
+    expect(query("note-import-picture-failed")).toBeNull();
+    for (const button of all("note-import-picture-read")) expect(button.disabled).toBe(false);
+  });
+
+  test("try again is held while another read runs", async () => {
+    await review();
+    await clickIn(card(2), "note-import-picture-read");
+    await settle(0, new CoachCommandError("network"), true);
+    const retry = () =>
+      card(2).querySelector('[data-testid="note-import-picture-retry"]') as HTMLButtonElement;
+    expect(retry().disabled).toBe(false);
+    await clickIn(card(0), "note-import-picture-read");
+    expect(retry().disabled).toBe(true);
+    await settle(1, { status: "noBoard" });
+    expect(retry().disabled).toBe(false);
+  });
+
+  test("a read ended by closing the dialog holds the reopened dialog's buttons until it has settled", async () => {
+    await review();
+    await clickIn(card(0), "note-import-picture-read");
+    const close = document.querySelector(".mantine-Modal-close") as HTMLButtonElement;
+    await act(async () => close.click());
+    expect(reads[0].signal.aborted).toBe(true);
+    await click("note-import-discard-confirm");
+    expect(query("note-import-dialog")).toBeNull();
+    await review();
+    for (const button of all("note-import-picture-read")) expect(button.disabled).toBe(true);
+    expect((query("note-import-read-all") as HTMLButtonElement).disabled).toBe(true);
+    await settle(0, new CoachCommandError("cancelled"), true);
+    for (const button of all("note-import-picture-read")) expect(button.disabled).toBe(false);
+  });
+
+  test("a confirmed position can be removed, and a proposal that is no longer a lesson says it keeps none", async () => {
+    await review();
+    await clickIn(card(0), "note-import-picture-read");
+    await settle(0, { status: "position", fen: KP, orientation: "white" });
+    await clickIn(card(0), "note-import-read-use");
+    const lesson = () => query("note-import-kind-lesson")!;
+    await clickIn(lesson(), "note-import-edit");
+    const note = lesson().querySelector(
+      '[data-testid="note-import-editor-kind"] input[value="note"]',
+    ) as HTMLInputElement;
+    await act(async () => note.click());
+    await clickIn(lesson(), "note-import-editor-done");
+    const moved = query("note-import-kind-note")!;
+    expect(moved.querySelector('[data-testid="note-import-position-needs-lesson"]')).not.toBeNull();
+    expect(moved.querySelector('[data-testid="mock-mini-board"]')).toBeNull();
+
+    // Back to a lesson: the position is there again, and Remove position takes it away.
+    await clickIn(moved.querySelector('[data-testid="note-import-proposal"]')!, "note-import-edit");
+    const lessonKind = document.querySelector(
+      '[data-testid="note-import-editor-kind"] input[value="lesson"]',
+    ) as HTMLInputElement;
+    await act(async () => lessonKind.click());
+    await click("note-import-editor-done");
+    expect(lesson().querySelector('[data-testid="note-import-position-confirmed"]')).not.toBeNull();
+    await clickIn(lesson(), "note-import-position-remove");
+    expect(lesson().querySelector('[data-testid="note-import-position-confirmed"]')).toBeNull();
+    expect(lesson().querySelector('[data-testid="note-import-picture-read"]')).not.toBeNull();
+  });
+
+  test("use all positions shown is disabled while every shown position is refused", async () => {
+    await review();
+    await clickIn(card(0), "note-import-picture-read");
+    await settle(0, { status: "position", fen: KP, orientation: "white" });
+    expect((query("note-import-use-all") as HTMLButtonElement).disabled).toBe(false);
+    await setField(card(0), "not a fen");
+    expect((query("note-import-use-all") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("a read position stands on a board beside the picture; a refused change disables use; use makes a lesson", async () => {
+    await review();
+    await clickIn(card(0), "note-import-picture-read");
+    await settle(0, { status: "position", fen: KP, orientation: "black" });
+    const board = card(0).querySelector('[data-testid="mock-mini-board"]')!;
+    expect(board.getAttribute("data-fen")).toBe(KP);
+    expect(board.getAttribute("data-orientation")).toBe("black");
+    expect(card(0).querySelector('[data-testid="note-import-picture-thumbnail"]')).not.toBeNull();
+    const use = () =>
+      card(0).querySelector('[data-testid="note-import-read-use"]') as HTMLButtonElement;
+    const flip = () =>
+      card(0).querySelector('[data-testid="note-import-read-flip-board"]') as HTMLButtonElement;
+    const black = () =>
+      card(0).querySelector(
+        '[data-testid="note-import-read-side-to-move"] input[value="black"]',
+      ) as HTMLInputElement;
+    expect(use().disabled).toBe(false);
+
+    // A readable position that is refused (the side not to move in check) keeps the controls.
+    await setField(card(0), "4k2R/8/8/8/8/8/8/4K3 w - - 0 1");
+    expect(use().disabled).toBe(true);
+    expect(card(0).textContent).toContain("Coach.Notebook.Validation");
+    expect(flip().disabled).toBe(false);
+    expect(black().disabled).toBe(false);
+    await act(async () => black().click());
+    expect(use().disabled).toBe(false);
+
+    // Text that is no FEN at all disables the orientation and the side to move.
+    await setField(card(0), "not a fen");
+    expect(use().disabled).toBe(true);
+    expect(flip().disabled).toBe(true);
+    expect(black().disabled).toBe(true);
+
+    await setField(card(0), KP);
+    await act(async () => flip().click());
+    expect(
+      card(0).querySelector('[data-testid="mock-mini-board"]')!.getAttribute("data-orientation"),
+    ).toBe("white");
+    await act(async () => use().click());
+    await act(async () => {});
+    // The proposal is now a lesson with that position.
+    const lessons = query("note-import-kind-lesson")!;
+    expect(lessons.textContent).toContain("A");
+    expect(lessons.querySelector('[data-testid="note-import-position-confirmed"]')).not.toBeNull();
+    expect(lessons.querySelector('[data-testid="mock-mini-board"]')!.getAttribute("data-fen")).toBe(
+      KP,
+    );
+
+    mocks.notebookImportSave.mockResolvedValue(3);
+    await click("note-import-save");
+    const [entries] = mocks.notebookImportSave.mock.calls[0] as [Record<string, unknown>[]];
+    expect(entries.find((entry) => entry.title === "A")).toEqual({
+      kind: "lesson",
+      title: "A",
+      body: "",
+      group: null,
+      positionFen: KP,
+      orientation: "white",
+    });
+    expect(entries.find((entry) => entry.title === "B")).not.toHaveProperty("positionFen");
+  });
+
+  test("no position leaves the proposal as it was; no board and a failed read show as such", async () => {
+    await review();
+    await clickIn(card(0), "note-import-picture-read");
+    await settle(0, { status: "position", fen: KP, orientation: "white" });
+    await clickIn(card(0), "note-import-read-no-position");
+    expect(card(0).querySelector('[data-testid="note-import-read-fen"]')).toBeNull();
+    expect(query("note-import-kind-note")?.textContent).toContain("A");
+
+    await clickIn(card(1), "note-import-picture-read");
+    await settle(1, { status: "noBoard" });
+    expect(card(1).querySelector('[data-testid="note-import-picture-no-board"]')).not.toBeNull();
+
+    await clickIn(card(2), "note-import-picture-read");
+    await settle(2, new CoachCommandError("positionUnreadable"), true);
+    const failed = card(2).querySelector('[data-testid="note-import-picture-failed"]')!;
+    expect(failed.textContent).toContain("Coach.Import.Picture.Error.PositionUnreadable");
+    await clickIn(card(2), "note-import-picture-retry");
+    expect(reads).toHaveLength(4);
+  });
+
+  test("Read all reads one picture after another with its progress, and Stop ends it with a line", async () => {
+    await review();
+    await click("note-import-read-all");
+    expect(reads).toHaveLength(1);
+    expect(query("note-import-read-all-progress")?.textContent).toContain(
+      'Coach.Import.Picture.ReadAllProgress:{"number":1,"total":3}',
+    );
+    await settle(0, { status: "position", fen: KP, orientation: "white" });
+    expect(reads).toHaveLength(2);
+    expect(reads[1].read.picture).toBe("data:image/jpeg;base64,BB");
+    await click("note-import-read-all-stop");
+    expect(reads[1].signal.aborted).toBe(true);
+    expect(query("note-import-read-all-end")?.textContent).toBe(
+      "Coach.Import.Picture.ReadAllStopped",
+    );
+    await settle(1, new CoachCommandError("cancelled"), true);
+    expect(reads).toHaveLength(2);
+    // Use all positions shown takes the read one.
+    await click("note-import-use-all");
+    expect(query("note-import-kind-lesson")?.textContent).toContain("A");
+  });
+
+  test("Read all goes on after a picture's own failure and stops after three in a row", async () => {
+    await review([proposal("A", 1), proposal("B", 2), proposal("C", 3), proposal("D", 4)]);
+    await click("note-import-read-all");
+    await settle(0, new CoachCommandError("positionUnreadable"), true);
+    await settle(1, new CoachCommandError("network"), true);
+    expect(query("note-import-read-all-end")).toBeNull();
+    await settle(2, new CoachCommandError("limitExceeded"), true);
+    expect(reads).toHaveLength(3);
+    expect(query("note-import-read-all-end")?.textContent).toContain(
+      "Coach.Import.Picture.ReadAllFailures",
+    );
+  });
+
+  test("Read all stops at once on any other code, with the reason", async () => {
+    await review();
+    await click("note-import-read-all");
+    await settle(0, new CoachCommandError("imagesUnsupported"), true);
+    expect(reads).toHaveLength(1);
+    expect(query("note-import-read-all-end")?.textContent).toBe(
+      'Coach.Import.Picture.ReadAllError:{"error":"Picture.Error.ImagesUnsupported"}',
+    );
+  });
+
+  test("saving and closing first end a running read", async () => {
+    await review();
+    await clickIn(card(0), "note-import-picture-read");
+    mocks.notebookImportSave.mockResolvedValue(3);
+    await click("note-import-save");
+    expect(reads[0].signal.aborted).toBe(true);
+    await settle(0, { status: "position", fen: KP, orientation: "white" });
+
+    await review();
+    await clickIn(card(0), "note-import-picture-read");
+    const close = document.querySelector(".mantine-Modal-close") as HTMLButtonElement;
+    await act(async () => close.click());
+    expect(reads[1].signal.aborted).toBe(true);
   });
 });

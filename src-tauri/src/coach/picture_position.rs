@@ -64,7 +64,9 @@ pub(crate) struct PositionReadInput {
 }
 
 impl PositionReadInput {
-    fn validate(&self) -> Result<(), CoachError> {
+    /// The checks before anything is sent: a plain model and effort, and a re-encoded JPEG picture
+    /// within [`MAX_OUTPUT_JPEG_BYTES`].
+    pub(crate) fn validate(&self) -> Result<(), CoachError> {
         if !plain(&self.model, MAX_MODEL_CHARS) || !effort_is_plain(self.effort.as_deref()) {
             return Err(CoachError::InvalidInput);
         }

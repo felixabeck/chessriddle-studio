@@ -9,6 +9,7 @@ import {
   useCoachErrorMessages,
   useGameImportErrorMessages,
   useImportErrorMessages,
+  useImportPictureErrorMessages,
   usePictureErrorMessages,
   useScoresheetErrorMessages,
 } from "./useCoachErrorMessages";
@@ -194,5 +195,45 @@ test.each(catalogues.map(({ locale }) => locale))(
     expect(games.limitExceeded).not.toBe(imports.limitExceeded);
     expect(games.proposalsUnreadable).not.toBe(imports.proposalsUnreadable);
     expect(games.network).toBe(coach.network);
+  },
+);
+
+// The import review's own picture codes and their keys (plan 5c), as lookup data.
+const IMPORT_PICTURE_KEYS = {
+  positionUnreadable: "Coach.Import.Picture.Error.PositionUnreadable",
+  invalidInput: "Coach.Import.Picture.Error.InvalidInput",
+} as const;
+
+test.each(catalogues.map(({ locale }) => locale))(
+  "a failed read of an imported picture shows the review's own texts in %s",
+  async (locale) => {
+    const translation = catalogues.find((entry) => entry.locale === locale)!.translation;
+    const i18n = await catalogueI18n(locale as SupportedLocale);
+    let review: Record<string, string> = {};
+    let picture: Record<string, string> = {};
+    function Probe() {
+      review = useImportPictureErrorMessages();
+      picture = usePictureErrorMessages();
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <Probe />
+        </I18nextProvider>,
+      );
+    });
+    act(() => root.unmount());
+
+    for (const [code, key] of Object.entries(IMPORT_PICTURE_KEYS)) {
+      expect(translation[key]?.trim()).toBeTruthy();
+      expect(review[code]).toBe(translation[key]);
+      expect(review[code]).not.toBe(picture[code]);
+    }
+    // A picture's own wording stays for the rest, `limitExceeded` and `busy` among them.
+    expect(review.limitExceeded).toBe(translation["Picture.Error.LimitExceeded"]);
+    expect(review.busy).toBe(translation["Picture.Error.Busy"]);
+    expect(review.imagesUnsupported).toBe(translation["Picture.Error.ImagesUnsupported"]);
   },
 );

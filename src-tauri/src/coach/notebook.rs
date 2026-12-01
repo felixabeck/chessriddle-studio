@@ -500,8 +500,9 @@ pub(crate) struct ImportCheckResult {
     pub(crate) free: u32,
 }
 
-/// One entry an import saves: what the player could have typed. A principle, a lesson (without a
-/// position) or a note; never a coach note.
+/// One entry an import saves: what the player could have typed. A principle, a lesson or a note;
+/// never a coach note. A lesson may carry the position the player confirmed from a picture of the
+/// document (plan 5c, V4), checked as every lesson's position is (`validate_lesson_fields`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ImportSaveEntry {
@@ -509,6 +510,14 @@ pub(crate) struct ImportSaveEntry {
     pub(crate) title: String,
     pub(crate) body: String,
     pub(crate) group: Option<String>,
+    /// A lesson's position in the renderer's normalised form; only on a lesson.
+    #[serde(default)]
+    #[specta(optional)]
+    pub(crate) position_fen: Option<String>,
+    /// The side at the bottom of the board; only with a position.
+    #[serde(default)]
+    #[specta(optional)]
+    pub(crate) orientation: Option<BoardOrientation>,
 }
 
 /// Lowercase with every run of white space made one space, trimmed: the import's comparison.
@@ -1573,9 +1582,11 @@ impl NotebookStore {
             let title = validate_title(&entry.title)?;
             validate_body(&entry.body)?;
             let group = validate_optional_short(&entry.group, MAX_GROUP_CHARS)?;
+            let lesson =
+                validate_lesson_fields(entry.kind, &entry.position_fen, entry.orientation, &[])?;
             let search_text =
                 build_search_text(&title, &entry.body, group.as_deref(), Some(&source));
-            rows.push((entry.kind, title, entry.body, group, search_text));
+            rows.push((entry.kind, title, entry.body, group, lesson, search_text));
         }
         let now = self.now_ms();
         let today = self.local_now().date();
@@ -1588,7 +1599,7 @@ impl NotebookStore {
             }
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
-            for (kind, title, body, group, search_text) in &rows {
+            for (kind, title, body, group, lesson, search_text) in &rows {
                 if cancel.is_cancelled() {
                     return Err(StoreOpError::Cancelled);
                 }
@@ -1596,7 +1607,7 @@ impl NotebookStore {
                     "INSERT INTO Entries ( \
                         Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
                         PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt \
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, NULL, NULL, NULL, ?7, ?8, ?9)",
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, ?7, ?8, NULL, ?9, ?10, ?11)",
                     params![
                         Uuid::new_v4().to_string(),
                         kind.as_str(),
@@ -1604,6 +1615,8 @@ impl NotebookStore {
                         body,
                         group.as_deref(),
                         &source,
+                        lesson.position_fen.as_deref(),
+                        lesson.orientation.map(BoardOrientation::as_pgn),
                         search_text,
                         now,
                         now,
@@ -15139,6 +15152,8 @@ mod tests {
             title: title.into(),
             body: "From my notes.".into(),
             group: Some("Openings".into()),
+            position_fen: None,
+            orientation: None,
         }
     }
 
@@ -15310,6 +15325,111 @@ mod tests {
                 .import_save(many(MAX_IMPORT_SAVE_ENTRIES), source())
                 .await,
             Ok(MAX_IMPORT_SAVE_ENTRIES as u32)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_import_save_stores_a_lessons_confirmed_position_and_refuses_a_refused_one_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, 10);
+        let source = || "Import, Diagrams.docx, 01.12.2026".to_owned();
+        let fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
+        let mut lesson = import_entry(NotebookEntryKind::Lesson, "King in front of the pawn");
+        lesson.position_fen = Some(fen.into());
+        lesson.orientation = Some(BoardOrientation::Black);
+        let mut without_orientation = import_entry(NotebookEntryKind::Lesson, "White below");
+        without_orientation.position_fen = Some(format!("  {fen}  "));
+        let plain = import_entry(NotebookEntryKind::Lesson, "No position");
+        assert_eq!(
+            store
+                .import_save(vec![lesson, without_orientation, plain], source())
+                .await,
+            Ok(3)
+        );
+        let lessons = store
+            .list_entries(default_query(NotebookEntryKind::Lesson))
+            .await
+            .unwrap()
+            .entries;
+        let by_title = |title: &str| {
+            lessons
+                .iter()
+                .find(|entry| entry.title == title)
+                .expect("saved")
+                .clone()
+        };
+        let stored = by_title("King in front of the pawn");
+        assert_eq!(stored.position_fen.as_deref(), Some(fen));
+        assert_eq!(stored.orientation, Some(BoardOrientation::Black));
+        assert_eq!(stored.source.as_deref(), Some(source().as_str()));
+        // A position without an orientation is seen from White's side, trimmed as sent.
+        let white = by_title("White below");
+        assert_eq!(white.position_fen.as_deref(), Some(fen));
+        assert_eq!(white.orientation, Some(BoardOrientation::White));
+        let none = by_title("No position");
+        assert_eq!(none.position_fen, None);
+        assert_eq!(none.orientation, None);
+
+        // A refused position refuses the whole save: bad shape, a position on a principle or a
+        // note, an orientation without a position.
+        let mut control = import_entry(NotebookEntryKind::Lesson, "Control");
+        control.position_fen = Some("4k3/8/8/8/8/8/4P3/4K3 w - -\n0 1".into());
+        let mut too_long = import_entry(NotebookEntryKind::Lesson, "Too long");
+        too_long.position_fen = Some("8".repeat(MAX_POSITION_FEN_CHARS + 1));
+        let mut non_ascii = import_entry(NotebookEntryKind::Lesson, "Non ASCII");
+        non_ascii.position_fen = Some("4k3/8/8/8/8/8/4P3/4K3 w - – 0 1".into());
+        let mut on_principle = import_entry(NotebookEntryKind::Principle, "On a principle");
+        on_principle.position_fen = Some(fen.into());
+        let mut on_note = import_entry(NotebookEntryKind::Note, "On a note");
+        on_note.orientation = Some(BoardOrientation::White);
+        let mut orientation_only = import_entry(NotebookEntryKind::Lesson, "Orientation only");
+        orientation_only.orientation = Some(BoardOrientation::Black);
+        for refused in [
+            control,
+            too_long,
+            non_ascii,
+            on_principle,
+            on_note,
+            orientation_only,
+        ] {
+            let title = refused.title.clone();
+            assert_eq!(
+                store
+                    .import_save(
+                        vec![import_entry(NotebookEntryKind::Note, "Kept back"), refused],
+                        source()
+                    )
+                    .await,
+                Err(NotebookError::InvalidInput),
+                "{title}"
+            );
+        }
+        let notes = store
+            .list_entries(default_query(NotebookEntryKind::Note))
+            .await
+            .unwrap()
+            .entries;
+        assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn an_import_save_entry_takes_an_optional_position_and_refuses_unknown_fields() {
+        let entry: ImportSaveEntry = serde_json::from_value(serde_json::json!({
+            "kind": "lesson", "title": "t", "body": "", "group": null,
+            "positionFen": "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", "orientation": "black"
+        }))
+        .unwrap();
+        assert_eq!(entry.orientation, Some(BoardOrientation::Black));
+        let plain: ImportSaveEntry = serde_json::from_value(serde_json::json!({
+            "kind": "note", "title": "t", "body": "", "group": null
+        }))
+        .unwrap();
+        assert_eq!(plain.position_fen, None);
+        assert!(
+            serde_json::from_value::<ImportSaveEntry>(serde_json::json!({
+                "kind": "lesson", "title": "t", "body": "", "group": null, "picture": "data:x"
+            }))
+            .is_err()
         );
     }
 

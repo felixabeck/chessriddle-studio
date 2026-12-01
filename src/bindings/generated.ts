@@ -3333,10 +3333,19 @@ export type ImportPlanProposal = { proposal: PersonalPlanProposal;
  */
 shortened: boolean }
 /**
- * One entry an import saves: what the player could have typed. A principle, a lesson (without a
- * position) or a note; never a coach note.
+ * One entry an import saves: what the player could have typed. A principle, a lesson or a note;
+ * never a coach note. A lesson may carry the position the player confirmed from a picture of the
+ * document (plan 5c, V4), checked as every lesson's position is (`validate_lesson_fields`).
  */
-export type ImportSaveEntry = { kind: NotebookEntryKind; title: string; body: string; group: string | null }
+export type ImportSaveEntry = { kind: NotebookEntryKind; title: string; body: string; group: string | null; 
+/**
+ * A lesson's position in the renderer's normalised form; only on a lesson.
+ */
+positionFen?: string | null; 
+/**
+ * The side at the bottom of the board; only with a position.
+ */
+orientation?: BoardOrientation | null }
 /**
  * The text of a picked document and the pictures its markers stand for. Nothing else of the file
  * is answered, and nothing of it is kept on the native side.

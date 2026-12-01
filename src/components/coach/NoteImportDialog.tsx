@@ -16,6 +16,10 @@ import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import {
   comparedProposals,
+  confirmAllPictureReads,
+  confirmPictureRead,
+  dismissPictureRead,
+  editPictureRead,
   type ImportRun,
   type ImportSource,
   importCheckFailed,
@@ -28,11 +32,20 @@ import {
   importPartAnswered,
   importSourceText,
   keepImporting,
+  nextReadAllTarget,
   noteImportOpenAtom,
+  pictureReadAnswered,
+  pictureReadFailed,
+  type ReadAll,
+  type ReadAllStop,
+  readablePicture,
+  readAllStep,
+  removeImportPosition,
   retryImportCheck,
   retryImportPart,
   skipImportPart,
   startImportRun,
+  startReadAll,
 } from "@/state/noteImport";
 import { type ImportPart, MAX_IMPORT_TEXT_BYTES, splitIntoParts } from "@/utils/coach/importParts";
 import { utf8ByteLength } from "@/utils/coach/notebook";
@@ -41,13 +54,23 @@ import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
 import { coachNotebookRevisionAtom } from "./coachPageState";
 import { formatNotebookErrorMessage, formatNotebookFailureDetail } from "./NotebookEntryDialog";
+import type { ReviewPictureReads } from "./NoteImportPictures";
 import { NoteImportReview } from "./NoteImportReview";
+import { trackPositionRead, usePositionReadUnsettled } from "./positionReads";
 
 /** The import's model calls, one after another (see `createCoachCallQueue`). */
 const queueImportCall = createCoachCallQueue();
 
-/** The connection, model and effort an import reads with, fixed when the reading starts. */
-type ImportTarget = { connection: CoachConnectionHandle; model: string; effort: string | null };
+/**
+ * The connection, model and effort an import reads with, fixed when the reading starts, and the
+ * provider's name the buttons that send something name.
+ */
+type ImportTarget = {
+  connection: CoachConnectionHandle;
+  model: string;
+  effort: string | null;
+  provider: string;
+};
 
 type SourceMode = "choose" | "paste";
 
@@ -64,9 +87,9 @@ const PICK_CODES: ReadonlySet<CoachError> = new Set([
  * the two ways in (a file or pasted text), the size and the number of parts, and the one button
  * that names the provider (I1). Nothing is sent before that button. Then the parts are read one by
  * one (I3), checked against the notebook and compared (I4), and the dialog becomes the review with
- * its save (I5). The import's state lives only in this component:
- * closing the dialog ends the running call and drops the import. Only the wait for that call to
- * settle outlives it (`unsettledImportCall`).
+ * its save (I5). The import's state, the document's pictures included, lives only in this
+ * component: closing the dialog ends the running call or picture read and drops the import. Only
+ * the waits for those calls to settle outlive it (`queueImportCall`, `positionReads`).
  */
 export function NoteImportDialog() {
   const [opened, setOpened] = useAtom(noteImportOpenAtom);
@@ -105,6 +128,105 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
   // call, never an edit of the run's proposals.
   const runRef = useRef(run);
   runRef.current = run;
+
+  // Plan 5c, V3: the positions of the document's pictures, read one at a time. A read counts as
+  // running until its command has settled, also after Stop, and so does one an earlier dialog or
+  // the lesson dialog started: while any read of the window has not settled (`positionReads`),
+  // every reading button is held.
+  const [pictureRead, setPictureRead] = useState<{ id: number; stopping: boolean } | null>(null);
+  const windowReadUnsettled = usePositionReadUnsettled();
+  const [readAll, setReadAllState] = useState<ReadAll | null>(null);
+  const [readAllEnd, setReadAllEnd] = useState<ReadAllStop | null>(null);
+  const readAllRef = useRef<ReadAll | null>(null);
+  const pictureControllerRef = useRef<AbortController | null>(null);
+  const pictureBusyRef = useRef(false);
+  const setReadAll = useCallback((next: ReadAll | null) => {
+    readAllRef.current = next;
+    setReadAllState(next);
+  }, []);
+
+  /** Ends the running read through its reservation, as Stop does; "Read all" stops with it. */
+  const stopPictureRead = useCallback(() => {
+    const controller = pictureControllerRef.current;
+    if (controller) {
+      pictureControllerRef.current = null;
+      controller.abort();
+      setPictureRead((current) => current && { ...current, stopping: true });
+    }
+    if (readAllRef.current) {
+      setReadAll(null);
+      setReadAllEnd({ reason: "stopped" });
+    }
+  }, [setReadAll]);
+
+  useEffect(() => stopPictureRead, [stopPictureRead]);
+
+  const startPictureRead = useCallback(
+    (id: number) => {
+      const target = targetRef.current;
+      const current = runRef.current;
+      const proposal = current?.proposals.find((candidate) => candidate.id === id);
+      const picture = current && proposal ? readablePicture(current, proposal) : null;
+      if (!target || !picture || pictureBusyRef.current) return;
+      const controller = new AbortController();
+      pictureControllerRef.current = controller;
+      pictureBusyRef.current = true;
+      setPictureRead({ id, stopping: false });
+      const call = tauri.coachReadPosition(
+        {
+          connection: target.connection,
+          model: target.model,
+          effort: target.effort ?? undefined,
+          picture,
+        },
+        { signal: controller.signal },
+      );
+      trackPositionRead(call);
+      // The outcome as "Read all" counts it: `null` for an answer, `cancelled` after Stop.
+      const outcome: Promise<CoachError | null> = call.then(
+        (reading) => {
+          if (controller.signal.aborted) return "cancelled";
+          setRun((run) => run && pictureReadAnswered(run, id, reading));
+          return null;
+        },
+        (cause) => {
+          if (controller.signal.aborted) return "cancelled";
+          const code = coachErrorCode(cause);
+          setRun((run) => run && pictureReadFailed(run, id, code));
+          return code;
+        },
+      );
+      void outcome.then((error) => {
+        if (pictureControllerRef.current === controller) pictureControllerRef.current = null;
+        pictureBusyRef.current = false;
+        if (!mountedRef.current) return;
+        setPictureRead(null);
+        const all = readAllRef.current;
+        if (!all) return;
+        const step = readAllStep(all, id, error);
+        if (step.stop) {
+          setReadAll(null);
+          setReadAllEnd(step.stop);
+        } else {
+          setReadAll(step.readAll);
+        }
+      });
+    },
+    [setReadAll],
+  );
+
+  // "Read all": the next picture once the read before it has settled.
+  useEffect(() => {
+    const current = runRef.current;
+    if (!readAll || pictureRead || windowReadUnsettled || !current) return;
+    const next = nextReadAllTarget(current, readAll);
+    if (next === null) {
+      setReadAll(null);
+      return;
+    }
+    startPictureRead(next);
+  }, [windowReadUnsettled, pictureRead, readAll, setReadAll, startPictureRead]);
+
   const stage = run?.stage;
   const next = run?.next ?? 0;
   useEffect(() => {
@@ -208,6 +330,7 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
   /** Stores every proposal switched on in one transaction; a refusal keeps the review as it is. */
   const save = async () => {
     if (!run || saving) return;
+    stopPictureRead();
     const name = run.source.kind === "file" ? run.source.name : t("Coach.Import.SourcePasted");
     const date = new Intl.DateTimeFormat(i18n?.language, { dateStyle: "medium" }).format(
       new Date(),
@@ -241,6 +364,7 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
    * on Keep; the notebook query and the comparison go on while the question is open.
    */
   const requestDiscard = () => {
+    stopPictureRead();
     if (!run || (run.stage === "review" && run.proposals.length === 0 && run.plans.length === 0)) {
       onClose();
       return;
@@ -253,6 +377,29 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
   };
 
   const reviewing = run?.stage === "review";
+  const pictureReads: ReviewPictureReads = {
+    provider: targetRef.current?.provider ?? "",
+    reading: pictureRead,
+    held: pictureRead !== null || windowReadUnsettled || saving,
+    readAll,
+    readAllEnd,
+    onRead: (id) => {
+      setReadAllEnd(null);
+      startPictureRead(id);
+    },
+    onReadAll: () => {
+      const current = runRef.current;
+      if (!current || pictureBusyRef.current) return;
+      setReadAllEnd(null);
+      setReadAll(startReadAll(current));
+    },
+    onStop: stopPictureRead,
+    onEdit: (id, patch) => setRun((current) => current && editPictureRead(current, id, patch)),
+    onUse: (id) => setRun((current) => current && confirmPictureRead(current, id)),
+    onUseAll: () => setRun((current) => current && confirmAllPictureReads(current)),
+    onNoPosition: (id) => setRun((current) => current && dismissPictureRead(current, id)),
+    onRemovePosition: (id) => setRun((current) => current && removeImportPosition(current, id)),
+  };
   return (
     <>
       <AppModal
@@ -269,7 +416,7 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
           <NoteImportBody onClose={onClose} onStart={start} />
         ) : run.stage === "review" ? (
           <div className={classes.importReviewColumn} data-testid="note-import-review-column">
-            <NoteImportReview run={run} onChange={setRun} />
+            <NoteImportReview run={run} reads={pictureReads} onChange={setRun} />
             <SaveBar run={run} saving={saving} error={saveError} onSave={() => void save()} />
           </div>
         ) : run.stage === "reading" || run.stage === "failed" ? (
@@ -672,6 +819,7 @@ function SourceStep({
                   connection: chosen.connection.handle,
                   model: chosen.model.id,
                   effort: chosen.effort,
+                  provider,
                 });
               }}
               data-testid="note-import-read"

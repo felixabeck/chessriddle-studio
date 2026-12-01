@@ -9,7 +9,8 @@ const V2_KEY = "personal-coach-notice-accepted-v2";
 const V3_KEY = "personal-coach-notice-accepted-v3";
 const V4_KEY = "personal-coach-notice-accepted-v4";
 const V5_KEY = "personal-coach-notice-accepted-v5";
-const NEW_KEY = "personal-coach-notice-accepted-v6";
+const V6_KEY = "personal-coach-notice-accepted-v6";
+const NEW_KEY = "personal-coach-notice-accepted-v7";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -21,14 +22,15 @@ beforeEach(() => {
     localStorage.clear();
 });
 
-describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a and 5b)", () => {
+describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b and 5c)", () => {
     test("an acceptance stored under an earlier key is not read", async () => {
         localStorage.setItem(OLD_KEY, JSON.stringify(["conn-1"]));
         localStorage.setItem(V2_KEY, JSON.stringify(["conn-1"]));
         localStorage.setItem(V3_KEY, JSON.stringify(["conn-1"]));
         localStorage.setItem(V4_KEY, JSON.stringify(["conn-1"]));
-        // Accepted under step 5a's text: asked once more for annotated games (step 5b).
         localStorage.setItem(V5_KEY, JSON.stringify(["conn-1"]));
+        // Accepted under step 5b's text: asked once more for the pictures of a document (5c).
+        localStorage.setItem(V6_KEY, JSON.stringify(["conn-1"]));
         const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
             await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(NEW_KEY);
@@ -51,6 +53,14 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a and 5b)", () => 
         expect(localStorage.getItem(V3_KEY)).toBeNull();
         expect(localStorage.getItem(V4_KEY)).toBeNull();
         expect(localStorage.getItem(V5_KEY)).toBeNull();
+        expect(localStorage.getItem(V6_KEY)).toBeNull();
+    });
+
+    test("the notice names the pictures of an imported document a reading sends", () => {
+        const notice = enUS.translation["PersonalCoach.Notice.Body"];
+        expect(notice).toContain(
+            "When you ask for the position of a picture from an imported document, that picture is sent to {{provider}}.",
+        );
     });
 
     test("the notice names the annotated games a reading sends", () => {

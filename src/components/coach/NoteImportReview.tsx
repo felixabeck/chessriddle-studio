@@ -27,11 +27,10 @@ import {
 } from "@/state/noteImport";
 import { mergeImportPlans } from "@/utils/coach/importPlan";
 import { hasNotebookDraftErrors, prepareNotebookDraft } from "@/utils/coach/notebook";
-import classes from "./CoachPage.module.css";
 import { openPlanProposalReview } from "./coachPageState";
 import { formatNotebookFieldError } from "./NotebookEntryDialog";
+import { PicturesBar, ProposalPicture, type ReviewPictureReads } from "./NoteImportPictures";
 import { PersonalPlanProposalCard } from "./PersonalPlanProposalCard";
-import { PictureThumbnail } from "./PictureThumbnail";
 
 const KINDS: readonly ImportKind[] = ["principle", "lesson", "note"];
 
@@ -41,9 +40,12 @@ const KINDS: readonly ImportKind[] = ["principle", "lesson", "note"];
  */
 export function NoteImportReview({
   run,
+  reads,
   onChange,
 }: {
   run: ImportRun;
+  /** The reading of the document's pictures, owned by the dialog (plan 5c, V3). */
+  reads: ReviewPictureReads;
   onChange: (next: ImportRun) => void;
 }) {
   const { t } = useTranslation();
@@ -74,6 +76,7 @@ export function NoteImportReview({
           )}
         </Text>
       )}
+      <PicturesBar run={run} reads={reads} />
       {run.proposals.length === 0 && (
         <Text size="sm" c="dimmed" data-testid="note-import-review-empty">
           {t("Coach.Import.Review.Empty")}
@@ -92,6 +95,7 @@ export function NoteImportReview({
                 key={proposal.id}
                 proposal={proposal}
                 picture={importPicture(run.source, proposal.picture)}
+                reads={reads}
                 titles={titles}
                 onChange={(patch) => onChange(updateImportProposal(run, proposal.id, patch))}
               />
@@ -135,12 +139,14 @@ function showProposal(id: number) {
 function ProposalCard({
   proposal,
   picture,
+  reads,
   titles,
   onChange,
 }: {
   proposal: ImportProposal;
   /** The document's picture the proposal speaks about, when the import has it. */
   picture: DocumentPicture | null;
+  reads: ReviewPictureReads;
   titles: Map<number, string>;
   onChange: (patch: ProposalPatch) => void;
 }) {
@@ -259,7 +265,12 @@ function ProposalCard({
           </Stack>
         ))}
         {picture && proposal.picture !== null && (
-          <ProposalPicture number={proposal.picture} picture={picture} />
+          <ProposalPicture
+            proposal={proposal}
+            number={proposal.picture}
+            picture={picture}
+            reads={reads}
+          />
         )}
         {editing ? (
           <ProposalEditor
@@ -297,35 +308,6 @@ function ProposalCard({
         )}
       </Stack>
     </Paper>
-  );
-}
-
-/**
- * The document's picture a proposal speaks about (plan 5c, V2): small, to open larger, or a line
- * saying it cannot be read.
- */
-function ProposalPicture({ number, picture }: { number: number; picture: DocumentPicture }) {
-  const { t } = useTranslation();
-  const [large, setLarge] = useState(false);
-  const alt = t("Coach.Import.Picture.Alt", { number });
-  return (
-    <div className={classes.notebookDialogPreviewRow} data-testid="note-import-picture">
-      {picture.status === "readable" ? (
-        <PictureThumbnail
-          src={picture.dataUrl}
-          alt={alt}
-          showLargerLabel={t("Coach.Notebook.Picture.ShowLarger")}
-          open={large}
-          onOpenChange={setLarge}
-          thumbnailTestId="note-import-picture-thumbnail"
-          largeTestId="note-import-picture-large"
-        />
-      ) : (
-        <Text size="sm" c="dimmed" data-testid="note-import-picture-not-readable">
-          {t("Coach.Import.Picture.NotReadable", { number })}
-        </Text>
-      )}
-    </div>
   );
 }
 

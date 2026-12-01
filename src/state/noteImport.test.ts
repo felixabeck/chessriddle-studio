@@ -2,6 +2,20 @@ import { describe, expect, test } from "vitest";
 import type { ImportPartProposals, ProposedEntry } from "@/bindings";
 import { NOTEBOOK_MAX_SOURCE_CHARS } from "@/utils/coach/notebook";
 import {
+    acceptedPictureRead,
+    confirmAllPictureReads,
+    confirmPictureRead,
+    dismissPictureRead,
+    editPictureRead,
+    nextReadAllTarget,
+    PICTURE_READ_ITEM_CODES,
+    pictureReadAnswered,
+    pictureReadFailed,
+    picturesToRead,
+    readablePicture,
+    readAllStep,
+    removeImportPosition,
+    startReadAll,
     COMPARED_BODY_CHARS,
     COMPARED_TITLE_CHARS,
     comparedProposals,
@@ -411,5 +425,194 @@ describe("the pictures of a Word document (plan 5c)", () => {
         let pasted = startImportRun(SOURCE, [{ text: "[picture 1]", heading: null }]);
         pasted = importPartAnswered(pasted, 0, result({ entries: [entry("A", { picture: 1 })] }));
         expect(pasted.proposals[0].picture).toBeNull();
+    });
+});
+
+describe("reading, confirming and saving a picture's position (plan 5c, V3, V4)", () => {
+    const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const KP = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
+    const FILE: ImportSource = {
+        kind: "file",
+        name: "Diagrams.docx",
+        text: "",
+        cut: false,
+        pictures: [
+            { status: "readable", dataUrl: "data:image/jpeg;base64,AA" },
+            { status: "notReadable" },
+            { status: "readable", dataUrl: "data:image/jpeg;base64,BB" },
+            { status: "readable", dataUrl: "data:image/jpeg;base64,CC" },
+        ],
+        picturesLeftOut: 0,
+    };
+
+    function reviewRun() {
+        let run = startImportRun(FILE, [{ text: "x", heading: null }]);
+        run = importPartAnswered(
+            run,
+            0,
+            result({
+                entries: [
+                    entry("A", { kind: "note", picture: 1 }),
+                    entry("B", { picture: 2 }),
+                    entry("C", { picture: 3 }),
+                    entry("D", { picture: 4 }),
+                    entry("E"),
+                ],
+            }),
+        );
+        return run;
+    }
+
+    test("only readable pictures without a position or a shown read are read by Read all", () => {
+        let run = reviewRun();
+        expect(readablePicture(run, run.proposals[0])).toBe("data:image/jpeg;base64,AA");
+        expect(readablePicture(run, run.proposals[1])).toBeNull();
+        expect(picturesToRead(run)).toEqual([0, 2, 3]);
+        run = pictureReadAnswered(run, 0, { status: "position", fen: KP, orientation: "black" });
+        run = pictureReadAnswered(run, 2, { status: "noBoard" });
+        run = pictureReadFailed(run, 3, "network");
+        // A shown read and "no board" are answered; a failed read is read again.
+        expect(picturesToRead(run)).toEqual([3]);
+        expect(run.proposals[0].read).toEqual({ status: "read", fen: KP, orientation: "black" });
+        expect(run.proposals[2].read).toEqual({ status: "noBoard" });
+        expect(run.proposals[3].read).toEqual({ status: "failed", error: "network" });
+        // A read the player stopped leaves the proposal as it was.
+        expect(pictureReadFailed(run, 3, "cancelled")).toBe(run);
+    });
+
+    test("use this position makes the proposal a lesson with the normalised position; no position leaves it", () => {
+        let run = reviewRun();
+        run = pictureReadAnswered(run, 0, {
+            status: "position",
+            fen: "4k3/8/8/8/8/8/4P3/4K3 w KQkq e3 0 1",
+            orientation: "black",
+        });
+        run = confirmPictureRead(run, 0);
+        expect(run.proposals[0].kind).toBe("lesson");
+        expect(run.proposals[0].read).toBeNull();
+        expect(run.proposals[0].position).toEqual({ fen: KP, orientation: "black" });
+
+        let other = pictureReadAnswered(reviewRun(), 0, {
+            status: "position",
+            fen: KP,
+            orientation: "white",
+        });
+        other = dismissPictureRead(other, 0);
+        expect(other.proposals[0]).toMatchObject({ kind: "note", read: null, position: null });
+    });
+
+    test("a refused change of the field is not taken; changing it back is", () => {
+        let run = pictureReadAnswered(reviewRun(), 0, {
+            status: "position",
+            fen: START,
+            orientation: "white",
+        });
+        // The side not to move in check: refused, so "use" changes nothing.
+        run = editPictureRead(run, 0, { fen: "4k2R/8/8/8/8/8/8/4K3 w - - 0 1" });
+        expect(acceptedPictureRead(run.proposals[0])).toBeNull();
+        expect(confirmPictureRead(run, 0)).toEqual(run);
+        run = editPictureRead(run, 0, {
+            fen: "4k2R/8/8/8/8/8/8/4K3 b - - 0 1",
+            orientation: "black",
+        });
+        expect(acceptedPictureRead(run.proposals[0])).toEqual({
+            fen: "4k2R/8/8/8/8/8/8/4K3 b - - 0 1",
+            orientation: "black",
+        });
+    });
+
+    test("use all positions shown takes only the read positions accepted as they stand", () => {
+        let run = reviewRun();
+        run = pictureReadAnswered(run, 0, { status: "position", fen: KP, orientation: "white" });
+        run = pictureReadAnswered(run, 2, { status: "position", fen: START, orientation: "black" });
+        run = editPictureRead(run, 2, { fen: "not a fen" });
+        run = pictureReadAnswered(run, 3, { status: "noBoard" });
+        run = confirmAllPictureReads(run);
+        expect(run.proposals.map((proposal) => proposal.position?.fen ?? null)).toEqual([
+            KP,
+            null,
+            null,
+            null,
+            null,
+        ]);
+        expect(run.proposals[2].read).toEqual({
+            status: "read",
+            fen: "not a fen",
+            orientation: "black",
+        });
+    });
+
+    test("the save sends a lesson's position and none for a proposal that is no longer a lesson", () => {
+        let run = pictureReadAnswered(reviewRun(), 0, {
+            status: "position",
+            fen: "4k3/8/8/8/8/8/4P3/4K3 w - e3 0 1",
+            orientation: "black",
+        });
+        run = confirmPictureRead(run, 0);
+        expect(entriesToSave(run)[0]).toEqual({
+            kind: "lesson",
+            title: "A",
+            body: "",
+            group: null,
+            positionFen: KP,
+            orientation: "black",
+        });
+        const asNote = updateImportProposal(run, 0, { kind: "note" });
+        expect(entriesToSave(asNote)[0]).toEqual({
+            kind: "note",
+            title: "A",
+            body: "",
+            group: null,
+        });
+        // The position stays on the proposal and comes back with the kind.
+        expect(entriesToSave(updateImportProposal(asNote, 0, { kind: "lesson" }))[0]).toMatchObject(
+            {
+                positionFen: KP,
+            },
+        );
+        expect(entriesToSave(removeImportPosition(run, 0))[0]).not.toHaveProperty("positionFen");
+    });
+
+    test("Read all goes on after a picture's own failure, stops after three in a row and at once on any other code", () => {
+        const run = reviewRun();
+        let readAll = startReadAll(run);
+        expect(readAll).toEqual({ total: 3, attempted: [], failuresInARow: 0 });
+        expect(nextReadAllTarget(run, readAll)).toBe(0);
+        for (const code of PICTURE_READ_ITEM_CODES) {
+            const step = readAllStep({ total: 9, attempted: [], failuresInARow: 0 }, 1, code);
+            expect(step.stop).toBeNull();
+            expect(step.readAll.failuresInARow).toBe(1);
+        }
+        let step = readAllStep(readAll, 0, "positionUnreadable");
+        step = readAllStep(step.readAll, 2, "network");
+        expect(step.stop).toBeNull();
+        // An answer between failures starts the count again.
+        step = readAllStep(step.readAll, 3, null);
+        expect(step.readAll.failuresInARow).toBe(0);
+        readAll = { total: 9, attempted: [], failuresInARow: 0 };
+        for (const code of ["limitExceeded", "answerCutOff"] as const) {
+            step = readAllStep(readAll, 1, code);
+            readAll = step.readAll;
+        }
+        step = readAllStep(readAll, 1, "providerTimeout");
+        expect(step.stop).toEqual({ reason: "failures", error: "providerTimeout" });
+        for (const code of [
+            "imagesUnsupported",
+            "rateLimited",
+            "busy",
+            "invalidInput",
+            "signInAgain",
+        ] as const) {
+            expect(readAllStep(startReadAll(run), 0, code).stop).toEqual({
+                reason: "error",
+                error: code,
+            });
+        }
+        expect(readAllStep(startReadAll(run), 0, "cancelled").stop).toEqual({ reason: "stopped" });
+        // Each picture is read once per run, also a failed one.
+        expect(nextReadAllTarget(run, { total: 3, attempted: [0, 2], failuresInARow: 0 })).toBe(3);
+        expect(
+            nextReadAllTarget(run, { total: 3, attempted: [0, 2, 3], failuresInARow: 0 }),
+        ).toBeNull();
     });
 });

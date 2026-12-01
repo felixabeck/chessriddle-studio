@@ -658,6 +658,43 @@ mod tests {
     }
 
     #[test]
+    fn a_document_picture_is_what_the_position_read_accepts_unchanged() {
+        // The largest picture the reader answers, a noisy scan of 3,000 x 2,000 pixels, passes the
+        // position read's own check of a picture (plan 5c, V3: the picture as the reader gave it).
+        let mut scan = image::RgbImage::new(3_000, 2_000);
+        for (x, y, pixel) in scan.enumerate_pixels_mut() {
+            let value = ((x * 31 + y * 17) % 251) as u8;
+            *pixel = image::Rgb([value, value.wrapping_mul(3), value.wrapping_add(90)]);
+        }
+        let mut scan_png = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(scan)
+            .write_to(&mut scan_png, image::ImageFormat::Png)
+            .unwrap();
+        let scan_png = scan_png.into_inner();
+        let doc = document(&drawing("r1"));
+        let relations = rels(&[("r1", "media/scan.png", false)]);
+        let bytes = archive(&[
+            ("word/document.xml", doc.as_bytes()),
+            ("word/_rels/document.xml.rels", relations.as_bytes()),
+            ("word/media/scan.png", &scan_png),
+        ]);
+        let (_, pictures) = read(&bytes);
+        let DocumentPicture::Readable { data_url } = &pictures.pictures[0] else {
+            panic!("the scan is readable");
+        };
+        let decoded_scan = decoded(&pictures.pictures[0]);
+        assert_eq!((decoded_scan.width(), decoded_scan.height()), (1024, 683));
+        let input: crate::coach::picture_position::PositionReadInput =
+            serde_json::from_value(serde_json::json!({
+                "connection": "0f8b8f3e-6d34-4c1e-9d7a-1c3c7a3d9f00",
+                "model": "m",
+                "picture": data_url,
+            }))
+            .unwrap();
+        assert_eq!(input.validate(), Ok(()));
+    }
+
+    #[test]
     fn the_answer_carries_one_entry_for_each_marker_and_nothing_for_no_drawings() {
         let token = CancellationToken::new();
         let empty = read_pictures(b"not even a zip", &[], &token).unwrap();

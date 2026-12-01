@@ -10,14 +10,13 @@ import {
   Textarea,
   TextInput,
 } from "@mantine/core";
-import { AlertCircle, ArrowUpDown, X } from "lucide-react";
+import { AlertCircle, X } from "lucide-react";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BoardOrientation, NotebookEntry, NotebookEntryKind, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import { IconAction } from "@/components/common/IconAction";
-import { MiniBoard } from "@/components/common/MiniBoard";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { coachEnabledAtom } from "@/state/coachAvailability";
@@ -35,10 +34,9 @@ import {
   prepareNotebookDraft,
   validateLessonPosition,
 } from "@/utils/coach/notebook";
-import classes from "./CoachPage.module.css";
+import { LessonBoardPreview } from "./LessonBoardPreview";
 import { LessonPicture } from "./LessonPicture";
 import { NotebookKindDescription, notebookKindDescriptionId } from "./NotebookKindDescription";
-import { SideToMoveControl } from "./SideToMoveControl";
 
 const CHOOSABLE_KINDS: readonly NotebookEntryKind[] = ["principle", "lesson", "note"];
 
@@ -278,41 +276,22 @@ export function NotebookEntryDialog({
 
   // The small board while the position is valid, and the controls that apply to every lesson.
   const boardBlock = (
-    <div className={classes.notebookDialogPreviewRow}>
-      {positionPreview?.status === "ok" && (
-        <div
-          className={classes.notebookDialogPreviewBoard}
-          data-testid="notebook-dialog-board-preview"
-        >
-          <MiniBoard
-            fen={positionPreview.fen}
-            orientation={orientation}
-            turnColor={positionPreview.position.turn}
-            check={positionPreview.position.isCheck()}
-          />
-        </div>
-      )}
-      <Stack gap="xs" align="flex-start">
-        <SideToMoveControl
-          fen={positionFen}
-          onChange={(fen) => writePositionField(fen)}
-          disabled={submitting}
-          testId="notebook-dialog-side-to-move"
-        />
-        {positionPreview?.status === "ok" && (
-          <Button
-            size="xs"
-            variant="default"
-            leftSection={<ArrowUpDown size="0.875rem" strokeWidth={2} aria-hidden />}
-            onClick={() => setOrientation((prev) => (prev === "white" ? "black" : "white"))}
-            disabled={submitting}
-            data-testid="notebook-dialog-flip-board"
-          >
-            {t("Coach.Notebook.Dialog.FlipBoard")}
-          </Button>
-        )}
-      </Stack>
-    </div>
+    <LessonBoardPreview
+      fen={positionFen}
+      validation={positionPreview}
+      orientation={orientation}
+      onFenChange={(fen) => writePositionField(fen)}
+      flip={
+        positionPreview?.status === "ok"
+          ? {
+              onFlip: () => setOrientation((prev) => (prev === "white" ? "black" : "white")),
+              disabled: submitting,
+            }
+          : null
+      }
+      sideToMoveDisabled={submitting}
+      testIdPrefix="notebook-dialog"
+    />
   );
 
   const modalTitle =

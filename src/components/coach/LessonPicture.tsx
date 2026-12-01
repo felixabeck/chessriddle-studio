@@ -25,13 +25,7 @@ import { requestSettingsNavigation } from "@/state/settingsNavigation";
 import { isPictureShortcut } from "@/utils/textField";
 import classes from "./CoachPage.module.css";
 import { PictureThumbnail } from "./PictureThumbnail";
-
-/**
- * The newest read's command until it settles, kept past the picture part's unmount (a close or a
- * kind switch ends the read but not at once): until then the window's native slot is still taken,
- * so a picture part mounted meanwhile holds its buttons instead of meeting `busy`.
- */
-let unsettledRead: Promise<void> | null = null;
+import { trackPositionRead, usePositionReadUnsettled } from "./positionReads";
 
 /** A position the reading put into the dialog's field, with what the field held before. */
 type ReadUndo = {
@@ -153,7 +147,9 @@ function PictureReader({
   const [undo, setUndo] = useState<ReadUndo | null>(null);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [largeOpen, setLargeOpen] = useState(false);
-  const [earlierReadSettling, setEarlierReadSettling] = useState(unsettledRead !== null);
+  // Any read of this window holds the buttons until its command returns, also one ended by an
+  // earlier close or kind switch, or one of the import's review (see `positionReads`).
+  const windowReadUnsettled = usePositionReadUnsettled();
 
   const mountedRef = useRef(true);
   const busyRef = useRef(false);
@@ -186,19 +182,6 @@ function PictureReader({
   useEffect(() => {
     if (saving) stopRead();
   }, [saving, stopRead]);
-
-  // A read ended by an earlier close or kind switch may still hold the window's slot.
-  useEffect(() => {
-    const earlier = unsettledRead;
-    if (!earlier) return;
-    let active = true;
-    void earlier.then(() => {
-      if (active) setEarlierReadSettling(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // The Undo line lasts until the next change of the field.
   const activeUndo = undo !== null && undo.readFen === positionFen ? undo : null;
@@ -261,14 +244,7 @@ function PictureReader({
       },
       { signal: controller.signal },
     );
-    const settled: Promise<void> = call.then(
-      () => undefined,
-      () => undefined,
-    );
-    unsettledRead = settled;
-    void settled.then(() => {
-      if (unsettledRead === settled) unsettledRead = null;
-    });
+    trackPositionRead(call);
     try {
       const result = await call;
       if (!isCurrent()) return;
@@ -323,7 +299,7 @@ function PictureReader({
     setLargeOpen(false);
   }, [stopRead]);
 
-  const held = reading || intakeBusy || earlierReadSettling;
+  const held = reading || intakeBusy || windowReadUnsettled;
 
   // Ctrl/Cmd+V outside a text field pastes a picture; inside a field the text paste stays.
   useEffect(() => {

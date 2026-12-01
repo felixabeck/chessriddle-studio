@@ -5,6 +5,7 @@ import type {
     PersonalGameNoteProposal,
     SaveGameNoteInput,
 } from "@/bindings";
+import { batchFailure, itemErrors } from "@/utils/coach/batchRuns";
 import type { HistoryCounts, HistoryGame, HistoryReadError } from "@/utils/coach/gameHistory";
 import { resolveProposal } from "@/utils/coach/gameNoteProposal";
 import {
@@ -24,18 +25,7 @@ export const gameNoteImportOpenAtom = atom(false);
  * Failures that belong to one game (H2): the game is listed as not read and the run goes on.
  * Every other code says no further call can work now and stops the run at once.
  */
-export const PER_GAME_ERRORS: ReadonlySet<CoachError> = new Set<CoachError>([
-    "proposalsUnreadable",
-    "answerCutOff",
-    "contentFiltered",
-    "providerTimeout",
-    "providerFailure",
-    "network",
-    "limitExceeded",
-]);
-
-/** Per-game failures in a row after which the run stops. */
-export const MAX_GAME_FAILURES_IN_A_ROW = 3;
+export const PER_GAME_ERRORS: ReadonlySet<CoachError> = itemErrors("proposalsUnreadable");
 
 /** One takeaway of a proposal as the review shows and edits it. */
 export type ReviewTakeaway = {
@@ -171,15 +161,16 @@ export function gameNoteAnswered(
  */
 export function gameNoteFailed(run: GameNoteRun, index: number, error: CoachError): GameNoteRun {
     if (run.stage !== "reading" || index !== run.next) return run;
-    if (!PER_GAME_ERRORS.has(error)) {
+    const failure = batchFailure(error, PER_GAME_ERRORS, run.failuresInARow);
+    if (failure.outcome === "error") {
         return { ...run, stage: "review", stop: { kind: "error", error } };
     }
     const failed = {
         ...run,
         notRead: [...run.notRead, { game: index, error }],
-        failuresInARow: run.failuresInARow + 1,
+        failuresInARow: failure.failuresInARow,
     };
-    if (failed.failuresInARow >= MAX_GAME_FAILURES_IN_A_ROW) {
+    if (failure.outcome === "failuresInARow") {
         // The failed game was read and is listed as not read; only the games after it are unread.
         return {
             ...failed,

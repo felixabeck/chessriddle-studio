@@ -116,6 +116,24 @@ export function usePictureErrorMessages(): Record<CoachError, string> {
 }
 
 /**
+ * One sentence per native error code for reading the position of a picture of an imported
+ * document on the import's review (plan 5c, V3): the picture texts, except where they speak of the
+ * lesson dialog's position field or of pasting and choosing a picture.
+ */
+export function useImportPictureErrorMessages(): Record<CoachError, string> {
+    const { t } = useTranslation();
+    const picture = usePictureErrorMessages();
+    return useMemo(
+        () => ({
+            ...picture,
+            positionUnreadable: t("Coach.Import.Picture.Error.PositionUnreadable"),
+            invalidInput: t("Coach.Import.Picture.Error.InvalidInput"),
+        }),
+        [picture, t],
+    );
+}
+
+/**
  * One sentence per native error code for the personal Coach frame (C5).
  * Codes whose shared Coach wording speaks of a key or of the engine get personal-coach wording.
  */

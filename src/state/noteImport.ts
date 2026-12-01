@@ -1,5 +1,6 @@
 import { atom } from "jotai";
 import type {
+    BoardOrientation,
     CoachError,
     ComparedProposal,
     DocumentPicture,
@@ -8,9 +9,15 @@ import type {
     ImportPartProposals,
     NotebookError,
     PersonalPlanProposal,
+    PositionReading,
 } from "@/bindings";
+import { batchFailure, itemErrors } from "@/utils/coach/batchRuns";
 import type { ImportPart } from "@/utils/coach/importParts";
-import { NOTEBOOK_MAX_SOURCE_CHARS, utf8ByteLength } from "@/utils/coach/notebook";
+import {
+    NOTEBOOK_MAX_SOURCE_CHARS,
+    utf8ByteLength,
+    validateLessonPosition,
+} from "@/utils/coach/notebook";
 
 /**
  * Whether this window's notes import dialog is open (Coach step 5a). In memory only: the import
@@ -86,6 +93,10 @@ export type ImportProposal = {
      * the import has a picture entry for, else `null`.
      */
     picture: number | null;
+    /** The reading of its picture, while one is shown (plan 5c, V3). */
+    read: PictureRead | null;
+    /** The position the player confirmed: the proposal is saved as a lesson with it (V3, V4). */
+    position: ImportPosition | null;
     /** The switch "import". */
     include: boolean;
     /** It equals an entry of the notebook that is not archived. */
@@ -207,6 +218,8 @@ export function importPartAnswered(
                 entry.picture !== null && importPicture(run.source, entry.picture)
                     ? entry.picture
                     : null,
+            read: null,
+            position: null,
             include: true,
             inNotebook: false,
             doubleOf: null,
@@ -409,9 +422,194 @@ export function importSourceText(template: (name: string) => string, name: strin
         .join("");
 }
 
-/** The proposals switched on, as the save takes them. */
+/**
+ * The proposals switched on, as the save takes them. A lesson carries its confirmed position and
+ * orientation (V4); a proposal whose kind changed away from lesson saves none.
+ */
 export function entriesToSave(run: ImportRun) {
     return run.proposals
         .filter((proposal) => proposal.include)
-        .map(({ kind, title, body, group }) => ({ kind, title, body, group }));
+        .map(({ kind, title, body, group, position }) =>
+            kind === "lesson" && position
+                ? {
+                      kind,
+                      title,
+                      body,
+                      group,
+                      positionFen: position.fen,
+                      orientation: position.orientation,
+                  }
+                : { kind, title, body, group },
+        );
+}
+
+/** A position confirmed for a proposal: it makes the proposal a lesson with that position. */
+export type ImportPosition = { fen: string; orientation: BoardOrientation };
+
+/**
+ * The reading of a proposal's picture (plan 5c, V3): no board, a failed read, or a read position
+ * in its field (`fen` is the field's text, which the player may change) with the side at the
+ * bottom of the board.
+ */
+export type PictureRead =
+    | { status: "noBoard" }
+    | { status: "failed"; error: CoachError }
+    | { status: "read"; fen: string; orientation: BoardOrientation };
+
+/** The codes that belong to one picture: "Read all" goes on after them (three in a row stop it). */
+export const PICTURE_READ_ITEM_CODES: ReadonlySet<CoachError> = itemErrors("positionUnreadable");
+
+/** A proposal's readable picture, or `null` when it has none or the picture is not readable. */
+export function readablePicture(run: ImportRun, proposal: ImportProposal): string | null {
+    const picture = importPicture(run.source, proposal.picture);
+    return picture?.status === "readable" ? picture.dataUrl : null;
+}
+
+function patchProposal(
+    run: ImportRun,
+    id: number,
+    patch: (proposal: ImportProposal) => ImportProposal,
+): ImportRun {
+    return {
+        ...run,
+        proposals: run.proposals.map((proposal) =>
+            proposal.id === id ? patch(proposal) : proposal,
+        ),
+    };
+}
+
+/** The answer of a read for proposal `id`. */
+export function pictureReadAnswered(
+    run: ImportRun,
+    id: number,
+    reading: PositionReading,
+): ImportRun {
+    return patchProposal(run, id, (proposal) => ({
+        ...proposal,
+        read:
+            reading.status === "noBoard"
+                ? { status: "noBoard" }
+                : { status: "read", fen: reading.fen, orientation: reading.orientation },
+    }));
+}
+
+/** A read for proposal `id` failed; a read the player stopped leaves the proposal as it was. */
+export function pictureReadFailed(run: ImportRun, id: number, error: CoachError): ImportRun {
+    if (error === "cancelled") return run;
+    return patchProposal(run, id, (proposal) => ({
+        ...proposal,
+        read: { status: "failed", error },
+    }));
+}
+
+/** The player changed the read position's field or its orientation. */
+export function editPictureRead(
+    run: ImportRun,
+    id: number,
+    patch: Partial<Pick<ImportPosition, "fen" | "orientation">>,
+): ImportRun {
+    return patchProposal(run, id, (proposal) =>
+        proposal.read?.status === "read"
+            ? { ...proposal, read: { ...proposal.read, ...patch } }
+            : proposal,
+    );
+}
+
+/** "No position": the read result goes; the proposal stays as it was. */
+export function dismissPictureRead(run: ImportRun, id: number): ImportRun {
+    return patchProposal(run, id, (proposal) => ({ ...proposal, read: null }));
+}
+
+/** The read position as it stands in its field, when the board's setup validation accepts it. */
+export function acceptedPictureRead(proposal: ImportProposal): ImportPosition | null {
+    if (proposal.read?.status !== "read") return null;
+    const validation = validateLessonPosition(proposal.read.fen);
+    return validation.status === "ok"
+        ? { fen: validation.fen, orientation: proposal.read.orientation }
+        : null;
+}
+
+/**
+ * "Use this position": the proposal becomes a lesson with the position as it stands in its field,
+ * in normalised form; a refused field changes nothing.
+ */
+export function confirmPictureRead(run: ImportRun, id: number): ImportRun {
+    return patchProposal(run, id, (proposal) => {
+        const position = acceptedPictureRead(proposal);
+        return position ? { ...proposal, kind: "lesson", position, read: null } : proposal;
+    });
+}
+
+/** "Use all positions shown": every read position accepted as it stands; the others stay. */
+export function confirmAllPictureReads(run: ImportRun): ImportRun {
+    return run.proposals.reduce(
+        (current, proposal) => confirmPictureRead(current, proposal.id),
+        run,
+    );
+}
+
+/** The confirmed position goes again; the proposal keeps its kind. */
+export function removeImportPosition(run: ImportRun, id: number): ImportRun {
+    return patchProposal(run, id, (proposal) => ({ ...proposal, position: null }));
+}
+
+/**
+ * The proposals "Read all" reads, in the document's order: a readable picture, no confirmed
+ * position, and no read position shown or "no board" answered yet (a failed read is read again).
+ */
+export function picturesToRead(run: ImportRun): number[] {
+    return run.proposals
+        .filter(
+            (proposal) =>
+                readablePicture(run, proposal) !== null &&
+                proposal.position === null &&
+                (proposal.read === null || proposal.read.status === "failed"),
+        )
+        .map((proposal) => proposal.id);
+}
+
+/** How "Read all" ended early. */
+export type ReadAllStop =
+    | { reason: "stopped" }
+    | { reason: "failures"; error: CoachError }
+    | { reason: "error"; error: CoachError };
+
+/** "Read all" while it runs: the proposals it has read, out of how many, and failures in a row. */
+export type ReadAll = {
+    total: number;
+    attempted: number[];
+    failuresInARow: number;
+};
+
+export function startReadAll(run: ImportRun): ReadAll {
+    return { total: picturesToRead(run).length, attempted: [], failuresInARow: 0 };
+}
+
+/** The next proposal "Read all" reads, or `null` when every one was read once. */
+export function nextReadAllTarget(run: ImportRun, readAll: ReadAll): number | null {
+    return picturesToRead(run).find((id) => !readAll.attempted.includes(id)) ?? null;
+}
+
+/**
+ * One read of "Read all" ended with `error` (`null`: an answer, a position or "no board"). A
+ * failure of the one picture goes on, three in a row stop; any other code stops at once.
+ */
+export function readAllStep(
+    readAll: ReadAll,
+    id: number,
+    error: CoachError | null,
+): { readAll: ReadAll; stop: ReadAllStop | null } {
+    const attempted = [...readAll.attempted, id];
+    if (error === null)
+        return { readAll: { ...readAll, attempted, failuresInARow: 0 }, stop: null };
+    if (error === "cancelled") {
+        return { readAll: { ...readAll, attempted }, stop: { reason: "stopped" } };
+    }
+    const failure = batchFailure(error, PICTURE_READ_ITEM_CODES, readAll.failuresInARow);
+    const next = { ...readAll, attempted, failuresInARow: failure.failuresInARow };
+    if (failure.outcome === "error") return { readAll: next, stop: { reason: "error", error } };
+    return {
+        readAll: next,
+        stop: failure.outcome === "failuresInARow" ? { reason: "failures", error } : null,
+    };
 }
