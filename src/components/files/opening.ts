@@ -10,7 +10,7 @@ import {
 import type { Position } from "@/utils/practicePosition";
 import { validWeight } from "@/utils/practicePosition";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
-import { getBoardState, type TreeNode, treeIterator } from "@/utils/treeReducer";
+import { getBoardState, keptReplies, type TreeNode, treeIterator } from "@/utils/treeReducer";
 
 const DEFAULT_RETENTION = 0.9;
 const MIN_RETENTION = 0.85;
@@ -160,16 +160,29 @@ export function getStats(positions: Position[], now: Date = new Date()) {
     return stats;
 }
 
-export type PracticeAnswer = "answer" | "alternative" | "wrong";
+/**
+ * How a move played at a card's position counts: the card's answer; a reply kept beside it
+ * (`keptReplies`) that the card's own node holds, which counts like the answer; another reply the
+ * repertoire has at that position; or a wrong move.
+ */
+export type PracticeAnswer = "answer" | "kept" | "alternative" | "wrong";
 
 export function classifyPracticeAnswer(
-    card: Pick<Position, "fen" | "answer">,
+    card: Pick<Position, "fen" | "answer"> & { node: TreeNode },
     san: string,
     root: TreeNode,
     start: number[],
 ): PracticeAnswer {
     if (san === card.answer) return "answer";
     const boardState = getBoardState(card.fen);
+    // Only a reply at the card's own node can be played on: one kept in another branch stays an
+    // alternative there (d-20261201-16).
+    if (
+        card.node.children.some((child) => child.san === san) &&
+        keptReplies(root, start).get(boardState)?.has(san)
+    ) {
+        return "kept";
+    }
     for (const frame of treeIterator(root)) {
         if (
             isInPracticeScope(frame.position, start) &&

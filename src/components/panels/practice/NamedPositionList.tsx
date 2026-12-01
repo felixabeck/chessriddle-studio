@@ -1,5 +1,5 @@
 import { Box, Group, Menu, Stack, Text, UnstyledButton } from "@mantine/core";
-import { Eraser, MoreHorizontal, Tag } from "lucide-react";
+import { Eraser, MoreHorizontal, Tag, Target } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import IconAction from "@/components/common/IconAction";
 import classes from "./NamedPositionList.module.css";
@@ -20,6 +20,8 @@ export type NamedPositionActions = {
   onActivate: (entry: NamedPositionEntry) => void;
   onRename?: (entry: NamedPositionEntry) => void;
   onRemove?: (entry: NamedPositionEntry) => void;
+  /** "Train this part": focus the position, open the Train view and start its due and new cards. */
+  onTrain?: (entry: NamedPositionEntry) => void;
 };
 
 /**
@@ -32,9 +34,10 @@ export function NamedPositionList({
   onActivate,
   onRename,
   onRemove,
+  onTrain,
 }: { entries: readonly NamedPositionEntry[] } & NamedPositionActions) {
   const { t } = useTranslation();
-  const hasMenu = Boolean(onRename || onRemove);
+  const hasMenu = Boolean(onRename || onRemove || onTrain);
   return (
     <Stack gap={0} data-named-positions>
       {entries.map((entry) => (
@@ -72,6 +75,14 @@ export function NamedPositionList({
                 </IconAction>
               </Menu.Target>
               <Menu.Dropdown>
+                {onTrain && (
+                  <Menu.Item
+                    leftSection={<Target size="0.875rem" />}
+                    onClick={() => onTrain(entry)}
+                  >
+                    {t("Board.Practice.Build.TrainPart")}
+                  </Menu.Item>
+                )}
                 {onRename && (
                   <Menu.Item leftSection={<Tag size="0.875rem" />} onClick={() => onRename(entry)}>
                     {t("Notation.Name.Rename")}

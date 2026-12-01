@@ -7,6 +7,7 @@ import type { BoundedGoMode } from "@/utils/engines";
 import type { ReviewFact, ReviewJudgementEntry } from "@/utils/gameReview";
 import type { PuzzleSession } from "@/state/puzzleSession";
 import { dropInvalidEpSquare, positionFromFen } from "@/utils/chessops";
+import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 
 export interface ScoresheetReviewStop {
     /** 0-based sheet ply where reading stopped (number of legal plies before the first unplayable token). */
@@ -403,36 +404,130 @@ export function isOpenVariation(parent: TreeNode, childIndex: number): boolean {
  * alternatives with everything below it, then the move's own continuation.
  */
 export function nextOpenVariation(root: TreeNode, position: number[]): number[] | null {
+    return nextInNotationOrder(root, position, (parent, index) => isOpenVariation(parent, index));
+}
+
+/**
+ * The path of the first move after the cursor in notation order that `matches`, wrapping to the
+ * first one in the tree, or null when none matches. Notation order prints a move, then each of its
+ * alternatives with everything below it, then the move's own continuation.
+ */
+export function nextInNotationOrder(
+    root: TreeNode,
+    position: number[],
+    matches: (parent: TreeNode, index: number, path: number[]) => boolean,
+): number[] | null {
     const cursor = getNodeAtPath(root, position);
-    // Root is never popped as a child; wrapping from an unpassed cursor is the first open variation.
+    // Root is never popped as a child; wrapping from an unpassed cursor is the first match.
     let passedCursor = false;
     let first: number[] | null = null;
+    let found: number[] | null = null;
+    const visit = (parent: TreeNode, index: number, path: number[]) => {
+        if (matches(parent, index, path)) {
+            if (passedCursor) found = path;
+            else first ??= path;
+        }
+        if (parent.children[index] === cursor) passedCursor = true;
+    };
     const pending: { parent: TreeNode; index: number; path: number[] }[] = [];
     const queueChildren = (parent: TreeNode, path: number[]) => {
         if (parent.children.length === 0) return;
-        // Stack order: pushed first, so popped last. What stands below the continuation is
-        // printed after every alternative and everything below those.
-        pending.push({ parent, index: 0, path: [...path, 0] });
+        // Notation order: the continuation move itself is printed before its alternatives, so it
+        // is visited here; what stands below it is printed after every alternative and everything
+        // below those (stack order: pushed first, so popped last).
+        const continuation = [...path, 0];
+        visit(parent, 0, continuation);
+        pending.push({ parent, index: 0, path: continuation });
         for (let index = parent.children.length - 1; index >= 1; index -= 1) {
             pending.push({ parent, index, path: [...path, index] });
         }
-        // Notation order: the continuation move itself is printed before its alternatives, so a
-        // cursor on it is already passed when they are visited.
-        if (parent.children[0] === cursor) passedCursor = true;
     };
 
     queueChildren(root, []);
-    while (pending.length > 0) {
+    while (pending.length > 0 && found === null) {
         const { parent, index, path } = pending.pop()!;
-        const node = parent.children[index];
-        if (isOpenVariation(parent, index)) {
-            if (passedCursor) return path;
-            first ??= path;
-        }
-        if (node === cursor) passedCursor = true;
-        queueChildren(node, path);
+        if (index !== 0) visit(parent, index, path);
+        if (found === null) queueChildren(parent.children[index], path);
     }
-    return first;
+    return found ?? first;
+}
+
+/**
+ * The replies kept at each position (board state → SANs): a reply is kept when any node inside
+ * the practice scope that holds that move at that position carries the keep-both mark. The one
+ * definition training and the double-reply count read.
+ */
+export function keptReplies(root: TreeNode, start: number[]): Map<string, Set<string>> {
+    const kept = new Map<string, Set<string>>();
+    for (const { node, position } of treeIterator(root)) {
+        if (!isInPracticeScope(position, start)) continue;
+        for (const child of node.children) {
+            if (!child.keepBoth || !child.san) continue;
+            const boardState = getBoardState(node.fen);
+            const sans = kept.get(boardState) ?? new Set<string>();
+            sans.add(child.san);
+            kept.set(boardState, sans);
+        }
+    }
+    return kept;
+}
+
+/**
+ * Positions inside the practice scope where the repertoire's side has a reply too many: their
+ * occurrences together hold at least two different own replies, and one that is not the card's
+ * answer (the first reply at the first occurrence, `firstPracticeCards`) is not kept. Each is
+ * given by the path of its first occurrence, in tree order.
+ */
+export function doubleReplyPaths(
+    root: TreeNode,
+    color: "white" | "black",
+    start: number[],
+): number[][] {
+    const kept = keptReplies(root, start);
+    const positions = new Map<string, { path: number[]; answer: string; replies: Set<string> }>();
+    for (const { node, position } of treeIterator(root)) {
+        if (
+            node.children.length === 0 ||
+            !isInPracticeScope(position, start) ||
+            !isUserToMove(node.halfMoves, color)
+        ) {
+            continue;
+        }
+        const boardState = getBoardState(node.fen);
+        let entry = positions.get(boardState);
+        if (!entry) {
+            const answer = node.children[0].san;
+            if (!answer) continue;
+            entry = { path: position, answer, replies: new Set() };
+            positions.set(boardState, entry);
+        }
+        for (const child of node.children) if (child.san) entry.replies.add(child.san);
+    }
+    const doubles: number[][] = [];
+    for (const [boardState, { path, answer, replies }] of positions) {
+        const keptHere = kept.get(boardState);
+        for (const reply of replies) {
+            if (reply !== answer && !keptHere?.has(reply)) {
+                doubles.push(path);
+                break;
+            }
+        }
+    }
+    return doubles;
+}
+
+/** The first double reply (`doubleReplyPaths`) after the cursor in notation order, wrapping. */
+export function nextDoubleReply(
+    root: TreeNode,
+    position: number[],
+    color: "white" | "black",
+    start: number[],
+): number[] | null {
+    const targets = new Set(doubleReplyPaths(root, color, start).map((path) => path.join(",")));
+    if (targets.size === 0) return null;
+    return nextInNotationOrder(root, position, (_parent, _index, path) =>
+        targets.has(path.join(",")),
+    );
 }
 
 /**

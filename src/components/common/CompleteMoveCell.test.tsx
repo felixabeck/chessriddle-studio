@@ -14,7 +14,13 @@ import { createTreeStore } from "@/state/store/tree";
 import { lex } from "@/state/tests/lexPgn";
 import { buildLessonAnalysisTree } from "@/utils/coach/notebook";
 import type { FileBackedTab } from "@/utils/tabs";
-import { createNode, defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
+import {
+  createNode,
+  defaultTree,
+  getBoardState,
+  getNodeAtPath,
+  type TreeNode,
+} from "@/utils/treeReducer";
 import { TreeStateContext } from "./TreeStateContext";
 import { createNotationNodeIndex, type NotationNodeIndex } from "./notationRows";
 
@@ -2257,6 +2263,167 @@ test("the repertoire view's move menu names, renames and removes names and shows
     await openMenu(1);
     expect(items()).not.toContain("Notation.Focus.ShowLinesFromHere");
     expect(items()).not.toContain("Notation.Name.NamePosition");
+  } finally {
+    moveCell.useReal = false;
+  }
+});
+
+test("Keep both moves is not offered at a transposition outside the practice scope", async () => {
+  // White's repertoire from 1. e4 (Start): 1. e4 e5 2. Nf3. Outside it, 1. d4 ... reaches the same
+  // position after 1... e5 and continues 2. Bc4 there; a mark on that move would not count.
+  const tree = defaultTree();
+  const node = (fen: string, san: string, halfMoves: number) =>
+    createNode({ fen, move: parseUci("e2e4")!, san, halfMoves });
+  const e4 = node("after-e4 b - - 0 1", "e4", 1);
+  const e5 = node("after-e5 w - - 0 2", "e5", 2);
+  const nf3 = node("after-nf3 b - - 0 2", "Nf3", 3);
+  e5.children = [nf3];
+  e4.children = [e5];
+  const d4 = node("after-d4 b - - 0 1", "d4", 1);
+  const same = node("after-e5 w - - 0 2", "e5", 2);
+  const bc4 = node("after-bc4 b - - 0 2", "Bc4", 3);
+  same.children = [bc4];
+  d4.children = [same];
+  tree.root.children = [e4, d4];
+  tree.headers = { ...tree.headers, orientation: "white", start: [0] };
+  const store = createTreeStore(undefined, tree);
+  const actions = { focusAt: vi.fn(), editName: vi.fn() };
+
+  moveCell.useReal = true;
+  try {
+    const rootNode = store.getState().root;
+    const nodeIndex = createNotationNodeIndex(rootNode);
+    await act(async () =>
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="tab">
+            <RepertoireNotationContext.Provider value={actions}>
+              <CompleteMoveCell
+                node={bc4}
+                nodeIndex={nodeIndex}
+                root={rootNode}
+                halfMoves={bc4.halfMoves}
+                move={bc4.san}
+                fen={bc4.fen}
+                comment=""
+                annotations={[]}
+                showComments={false}
+              />
+            </RepertoireNotationContext.Provider>
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      ),
+    );
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>("button[class]")!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    const items = [...host.querySelectorAll<HTMLButtonElement>('[data-menu-item="true"]')].map(
+      (item) => item.textContent,
+    );
+    expect(items).toContain("Notation.Focus.ShowLinesFromHere");
+    expect(items).not.toContain("Notation.KeepBoth");
+  } finally {
+    moveCell.useReal = false;
+  }
+});
+
+test("the repertoire view offers Keep both moves for an own reply that is not the card's answer", async () => {
+  // White's repertoire: 1. e4 e5, then 2. Nf3 (the card's answer) and 2. Bc4.
+  const tree = defaultTree();
+  const node = (fen: string, san: string, halfMoves: number) =>
+    createNode({ fen, move: parseUci("e2e4")!, san, halfMoves });
+  const e4 = node("after-e4 b - - 0 1", "e4", 1);
+  const e5 = node("after-e5 w - - 0 2", "e5", 2);
+  const nf3 = node("after-nf3 b - - 0 2", "Nf3", 3);
+  const bc4 = node("after-bc4 b - - 0 2", "Bc4", 3);
+  // An imported conflict carries a review mark; keeping both clears it in the same step.
+  bc4.reviewMark = true;
+  e5.children = [nf3, bc4];
+  e4.children = [e5];
+  tree.root.children = [e4];
+  const store = createTreeStore(undefined, tree);
+  const bc4Path = [0, 0, 1];
+  const actions = { focusAt: vi.fn(), editName: vi.fn() };
+
+  moveCell.useReal = true;
+  try {
+    const render = () =>
+      act(async () => {
+        const rootNode = store.getState().root;
+        const nodeIndex = createNotationNodeIndex(rootNode);
+        root.render(
+          <TreeStateContext.Provider value={store}>
+            <WorkspaceTabScope tabId="tab">
+              <RepertoireNotationContext.Provider value={actions}>
+                {getNodeAtPath(rootNode, [0, 0]).children.map((node) => (
+                  <CompleteMoveCell
+                    key={node.fen}
+                    node={node}
+                    nodeIndex={nodeIndex}
+                    root={rootNode}
+                    halfMoves={node.halfMoves}
+                    move={node.san}
+                    fen={node.fen}
+                    comment=""
+                    annotations={[]}
+                    showComments={false}
+                  />
+                ))}
+              </RepertoireNotationContext.Provider>
+            </WorkspaceTabScope>
+          </TreeStateContext.Provider>,
+        );
+      });
+    const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("button[class]")];
+    const openMenu = (index: number) =>
+      act(async () => {
+        buttons()[index].dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      });
+    const closeMenu = openMenu;
+    const items = () =>
+      [...host.querySelectorAll<HTMLButtonElement>('[data-menu-item="true"]')].map(
+        (item) => item.textContent,
+      );
+    const click = (label: string) =>
+      act(async () =>
+        [...host.querySelectorAll<HTMLButtonElement>('[data-menu-item="true"]')]
+          .find((item) => item.textContent === label)!
+          .click(),
+      );
+
+    await render();
+    // 2. Nf3 is the card's answer: nothing to keep.
+    await openMenu(0);
+    expect(items()).not.toContain("Notation.KeepBoth");
+    expect(items()).not.toContain("Notation.StopKeepingBoth");
+    await closeMenu(0);
+
+    await openMenu(1);
+    expect(items()).toEqual(expect.arrayContaining(["Notation.KeepBoth", "Menu.MarkAsReviewed"]));
+    await click("Notation.KeepBoth");
+    expect(store.getState().getNode(bc4Path)?.keepBoth).toBe(true);
+    expect(store.getState().getNode(bc4Path)?.reviewMark).toBeUndefined();
+    expect(store.getState().history.past).toHaveLength(1);
+
+    await render();
+    await openMenu(1);
+    expect(items()).toContain("Notation.StopKeepingBoth");
+    expect(items()).not.toContain("Notation.KeepBoth");
+    await click("Notation.StopKeepingBoth");
+    expect(store.getState().getNode(bc4Path)?.keepBoth).toBeUndefined();
+
+    // Outside the practice scope the mark would not count, so it is not offered.
+    await act(async () =>
+      store.getState().setHeaders({ ...store.getState().headers, start: [0, 0, 0] }),
+    );
+    await render();
+    await openMenu(1);
+    expect(items()).toContain("Notation.Focus.ShowLinesFromHere");
+    expect(items()).not.toContain("Notation.KeepBoth");
   } finally {
     moveCell.useReal = false;
   }

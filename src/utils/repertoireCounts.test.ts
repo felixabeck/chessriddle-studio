@@ -5,7 +5,12 @@ import { describe, expect, test } from "vitest";
 import { buildFromTree } from "@/components/files/opening";
 import { fixtureNode } from "@/tests/treeFixtures";
 import { parseSanOrUci, positionFromFen } from "./chessops";
-import { collectNamedPositions, countRepertoireParts, countSubtrees } from "./repertoireCounts";
+import {
+    collectNamedPositions,
+    countRepertoireParts,
+    countSubtrees,
+    partCardKeys,
+} from "./repertoireCounts";
 import { mergeIntoRepertoire } from "./repertoireImport";
 import { createNode, defaultTree, getBoardState, type TreeState } from "./treeReducer";
 
@@ -149,6 +154,26 @@ describe("countRepertoireParts", () => {
             unseen: 1,
             practiced: 0,
         });
+    });
+
+    test("a part's cards are the cards counted at its node, a transposed card in its first part only", () => {
+        const tree = transposingTree();
+        const counts = countRepertoireParts(tree.root, {
+            color: "white",
+            start: [],
+            positions: [],
+        });
+        const underE4 = partCardKeys(tree.root, "white", [], [0]);
+        const underNf3 = partCardKeys(tree.root, "white", [], [1]);
+        expect(underE4.size).toBe(counts.get(tree.e4)?.cards);
+        expect(underNf3.size).toBe(counts.get(tree.nf3)?.cards);
+        const transposed = getBoardState(tree.transposedFirst.fen);
+        expect(underE4.has(transposed)).toBe(true);
+        expect(underNf3.has(transposed)).toBe(false);
+        // The part of the transposed node under 1. Nf3 holds no card of its own.
+        expect(partCardKeys(tree.root, "white", [], [1, 0, 0, 0]).size).toBe(0);
+        // The node itself belongs to its part.
+        expect(partCardKeys(tree.root, "white", [], [0, 0, 0, 0])).toEqual(new Set([transposed]));
     });
 
     test("cards before the Start mark belong to no part", () => {

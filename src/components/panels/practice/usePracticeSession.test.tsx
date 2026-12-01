@@ -1,4 +1,5 @@
 import { Provider, createStore } from "jotai";
+import { createEmptyCard } from "ts-fsrs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -17,7 +18,9 @@ import {
 } from "@/state/atoms";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
-import { defaultTree, getBoardState } from "@/utils/treeReducer";
+import { defaultTree, getBoardState, getNodeAtPath } from "@/utils/treeReducer";
+import type { Position } from "@/utils/practicePosition";
+import { partCardKeys } from "@/utils/repertoireCounts";
 import { PRACTICE_REPLAY_STEP_MS } from "./session";
 import type { UseDeckSyncResult } from "./useDeckSync";
 import { usePracticeSession } from "./usePracticeSession";
@@ -55,20 +58,25 @@ afterEach(async () => {
 async function mountSession(options?: {
   syncedWithTreeAndScope?: boolean;
   deckStatus?: "ready" | "write-pending" | "write-blocked";
+  /** Adds to the tree after 1. e4 e5 2. Nf3 Nc6 3. Bb5 is played; the cursor returns to the start. */
+  extend?: (tree: TreeStore) => void;
+  /** Chooses the deck from all cards of the tree; by default only the deepest card, due. */
+  positions?: (cards: Position[]) => Position[];
 }) {
   const tree = createTreeStore(undefined, defaultTree());
   tree.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5"] });
   tree.getState().setHeaders({ ...tree.getState().headers, orientation: "white", start: [] });
+  options?.extend?.(tree);
   tree.getState().goToMove([]);
 
   // Keep only the deeper card (after 1. e4 e5 2. Nf3 Nc6) so replay takes multiple timed steps.
   const allCards = buildFromTree(tree.getState().root, "white", []);
-  const deepCard = allCards[allCards.length - 1];
+  const deepCard = allCards.find(({ answer }) => answer === "Bb5")!;
   deepCard.card = { ...deepCard.card, reps: 1, due: new Date(Date.now() - 1_000) };
 
-  const deck: UseDeckSyncResult["deck"] = {
+  let deck: UseDeckSyncResult["deck"] = {
     status: options?.deckStatus ?? "ready",
-    positions: [deepCard],
+    positions: options?.positions ? options.positions(allCards) : [deepCard],
     revision: 1,
     generation: 0,
     epoch: "no-map",
@@ -128,9 +136,15 @@ async function mountSession(options?: {
     atoms,
     tabId,
     deck,
+    setDeck,
     clearSyncMessageTimer,
     getLatest: () => latest,
     renderTab,
+    /** A new deck snapshot, as a rating written by `setDeck` produces. */
+    async replaceDeck(positions: Position[]) {
+      deck = { ...deck, positions, revision: deck.revision + 1 };
+      await renderTab("train");
+    },
   };
 }
 
@@ -343,4 +357,165 @@ test("a deadline after the current card ends the session once the card completes
     segmentId: "seg-deadline",
     reason: "deadline",
   });
+});
+
+/** 3. Bc4 beside 3. Bb5 at the deep card's node, kept. */
+function keepBc4(tree: TreeStore) {
+  tree.getState().goToMove([0, 0, 0, 0]);
+  tree.getState().makeMove({ payload: "Bc4" });
+  tree.getState().setKeepBoth([0, 0, 0, 0, 1], true);
+}
+
+/** keepBc4, with a comment on each of the two replies. */
+function keepBc4WithComments(tree: TreeStore) {
+  keepBc4(tree);
+  tree.getState().goToMove([0, 0, 0, 0, 0]);
+  tree.getState().setComment("Bb5 idea");
+  tree.getState().goToMove([0, 0, 0, 0, 1]);
+  tree.getState().setComment("Bc4 idea");
+}
+
+test("a played kept reply stays the answer, with its comment, when the rating changes the deck", async () => {
+  const session = await mountSession({ extend: keepBc4WithComments });
+  await act(async () => session.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("waiting");
+  await act(async () =>
+    session.atoms.get(practiceMoveControllerFamily(session.tabId))?.submitMove("Bc4"),
+  );
+  expect(session.getLatest().practiceState).toMatchObject({ phase: "correct", answer: "Bc4" });
+  expect(session.getLatest().answerComment).toBe("Bc4 idea");
+
+  // The rating writes a new deck; the session must not fall back to the card's answer.
+  await session.replaceDeck(
+    session.deck.positions.map((position) => ({
+      ...position,
+      card: { ...position.card, reps: 2, due: new Date(Date.now() + 86_400_000) },
+    })),
+  );
+  expect(session.getLatest().practiceState).toMatchObject({ phase: "correct", answer: "Bc4" });
+  expect(session.getLatest().answerComment).toBe("Bc4 idea");
+  expect(session.tree.getState().position).toEqual([0, 0, 0, 0, 1]);
+
+  // Once the mark is gone, the answer is the card's own again.
+  await act(async () => session.tree.getState().setKeepBoth([0, 0, 0, 0, 1], false));
+  expect(session.getLatest().practiceState.answer).toBe("Bb5");
+});
+
+test("a kept reply does not advance once the answer is revealed", async () => {
+  const session = await mountSession({ extend: keepBc4 });
+  await act(async () => session.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  const controller = () => session.atoms.get(practiceMoveControllerFamily(session.tabId));
+  await act(async () => controller()?.submitMove("Ba6"));
+  expect(session.getLatest().practiceState.phase).toBe("retry");
+  await act(async () => session.getLatest().showMove());
+  expect(session.getLatest().practiceState.phase).toBe("revealed");
+  await act(async () => controller()?.submitMove("Bc4"));
+  expect(session.getLatest().practiceState.phase).toBe("revealed");
+  expect(session.tree.getState().position).toEqual([0, 0, 0, 0]);
+});
+
+test("a kept reply is rated like the answer and the session continues from it", async () => {
+  const session = await mountSession({ extend: keepBc4 });
+  await act(async () => session.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("waiting");
+  const controller = session.atoms.get(practiceMoveControllerFamily(session.tabId));
+  await act(async () => controller?.submitMove("Bc4"));
+
+  expect(session.getLatest().alternative).toBe(false);
+  expect(session.getLatest().practiceState).toMatchObject({ phase: "correct", answer: "Bc4" });
+  expect(session.getLatest().sessionStats.correct).toBe(1);
+  // The session stands on the kept move, not on the card's answer.
+  expect(session.tree.getState().position).toEqual([0, 0, 0, 0, 1]);
+  expect(getNodeAtPath(session.tree.getState().root, [0, 0, 0, 0, 1]).san).toBe("Bc4");
+  // Rated like the answer (automatic grading).
+  expect(session.setDeck).toHaveBeenCalledWith(expect.objectContaining({ type: "rating" }));
+});
+
+test("an unmarked second reply stays an alternative, and a kept one never advances while learning", async () => {
+  const unmarked = await mountSession({
+    extend: (tree) => {
+      tree.getState().goToMove([0, 0, 0, 0]);
+      tree.getState().makeMove({ payload: "Bc4" });
+    },
+  });
+  await act(async () => unmarked.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  await act(async () =>
+    unmarked.atoms.get(practiceMoveControllerFamily(unmarked.tabId))?.submitMove("Bc4"),
+  );
+  expect(unmarked.getLatest().alternative).toBe(true);
+  expect(unmarked.getLatest().practiceState.phase).toBe("waiting");
+  mounted = false;
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  mounted = true;
+
+  // A new card is learned first: only its answer advances, a kept reply does not.
+  const learning = await mountSession({
+    extend: keepBc4,
+    positions: (cards) =>
+      cards
+        .filter(({ answer }) => answer === "Bb5")
+        .map((position) => ({ ...position, card: createEmptyCard() })),
+  });
+  await act(async () => learning.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(learning.getLatest().practiceState.phase).toBe("learning");
+  await act(async () =>
+    learning.atoms.get(practiceMoveControllerFamily(learning.tabId))?.submitMove("Bc4"),
+  );
+  expect(learning.getLatest().practiceState.phase).toBe("learning");
+  expect(learning.tree.getState().position).toEqual([0, 0, 0, 0]);
+});
+
+test("a part session offers only the part's cards and keeps the cursor inside the part", async () => {
+  const due = (position: Position): Position => ({
+    ...position,
+    card: { ...position.card, reps: 1, due: new Date(Date.now() - 1_000) },
+  });
+  const session = await mountSession({
+    extend: (tree) => {
+      tree.getState().goToMove([]);
+      tree.getState().makeMoves({ payload: ["d4", "d5", "c4"] });
+    },
+    positions: (cards) => cards.map(due),
+  });
+  const root = session.tree.getState().root;
+  const part = partCardKeys(root, "white", [], [0]);
+  expect(part.size).toBe(2);
+  await act(async () => session.getLatest().startPractice(part));
+  const queued = [
+    session.getLatest().practiceState.positionKey,
+    ...session.getLatest().sessionStats.remainingPositionKeys,
+  ];
+  expect(new Set(queued)).toEqual(part);
+  expect(queued).not.toContain(getBoardState(root.children[1].children[0].fen));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("waiting");
+  expect(session.tree.getState().position[0]).toBe(0);
+
+  // The full action keeps the part too.
+  await act(async () => session.getLatest().endPracticeSession());
+  await act(async () => session.getLatest().startFullPractice(part));
+  expect(
+    new Set([
+      session.getLatest().practiceState.positionKey,
+      ...session.getLatest().sessionStats.remainingPositionKeys,
+    ]),
+  ).toEqual(part);
 });

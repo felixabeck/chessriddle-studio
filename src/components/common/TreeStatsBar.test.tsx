@@ -41,13 +41,13 @@ afterEach(async () => {
 
 const labels = () => Array.from(host.querySelectorAll("p"), (p) => p.textContent);
 
-const render = () =>
+const render = (repertoire = false) =>
   act(async () =>
     root.render(
       <Provider store={atoms}>
         <MantineProvider>
           <WorkspaceTabScope tabId={TAB}>
-            <TreeStatsBar store={store} />
+            <TreeStatsBar store={store} repertoire={repertoire} />
           </WorkspaceTabScope>
         </MantineProvider>
       </Provider>,
@@ -127,6 +127,57 @@ test("a jump the practice drill refuses leaves the cursor and the hidden variati
 
   expect(store.getState().position).toEqual([0]);
   expect(atoms.get(showVariations)).toBe(false);
+});
+
+/** White's 1.e4 e5 2.Nf3 (2.Bc4) Nc6: after 1...e5, 2.Bc4 is a double reply. */
+function whiteDoubleReply() {
+  store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6"] });
+  store.getState().goToMove([0, 0]);
+  store.getState().makeMove({ payload: "Bc4" });
+  store.getState().setHeaders({ ...store.getState().headers, orientation: "white", start: [] });
+  store.getState().goToStart();
+}
+
+const doubleReplyEntry = () => host.querySelector<HTMLElement>("[data-double-replies]")!;
+
+test("a repertoire's double-reply count jumps to the position and turns hidden variations on", async () => {
+  whiteDoubleReply();
+  const showVariations = showVariationsFamily(TAB);
+  atoms.set(showVariations, false);
+  await render(true);
+  const entry = doubleReplyEntry();
+  expect(entry.tagName).toBe("BUTTON");
+  expect(entry.textContent).toBe("TreeStats.DoubleReplies: 1");
+  expect(entry.title).toBe("TreeStats.NextDoubleReply");
+
+  await act(async () => entry.click());
+  expect(store.getState().position).toEqual([0, 0]);
+  expect(atoms.get(showVariations)).toBe(true);
+
+  // Keeping 2.Bc4 resolves it: the entry becomes a label.
+  await act(async () => store.getState().setKeepBoth([0, 0, 1], true));
+  expect(doubleReplyEntry().tagName).toBe("P");
+  expect(doubleReplyEntry().textContent).toBe("TreeStats.DoubleReplies: 0");
+});
+
+test("a double-reply jump the practice drill refuses leaves the cursor and the variations alone", async () => {
+  whiteDoubleReply();
+  store.getState().goToMove([0]);
+  store.getState().setPracticePath([0]);
+  const showVariations = showVariationsFamily(TAB);
+  atoms.set(showVariations, false);
+  await render(true);
+
+  await act(async () => doubleReplyEntry().click());
+
+  expect(store.getState().position).toEqual([0]);
+  expect(atoms.get(showVariations)).toBe(false);
+});
+
+test("outside a repertoire the line has no double-reply entry", async () => {
+  whiteDoubleReply();
+  await render();
+  expect(host.querySelector("[data-double-replies]")).toBeNull();
 });
 
 test("a deferred file install shows zero counts until release shows the installed tree", async () => {

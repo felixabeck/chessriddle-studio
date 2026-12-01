@@ -27,6 +27,7 @@ const fixtures = vi.hoisted(() => ({
     practiceRunRequest: Symbol("practice-run-request"),
     timedRun: Symbol("timed-run"),
     runSummary: Symbol("run-summary"),
+    notationFocus: Symbol("notation-focus"),
   },
   deck: null as any,
   setDeck: vi.fn(),
@@ -105,6 +106,7 @@ vi.mock("@/state/atoms", () => ({
   timedRunAtom: fixtures.atoms.timedRun,
   practiceRunSummaryFamily: () => fixtures.atoms.runSummary,
   practiceSegmentGateFamily: () => Symbol("gate"),
+  notationFocusFamily: () => fixtures.atoms.notationFocus,
 }));
 vi.mock("jotai", () => ({
   useStore: () => fixtures.atomStore,
@@ -122,6 +124,7 @@ vi.mock("jotai", () => ({
     }
     if (atom === fixtures.atoms.practiceCompletedSummary) return [null, vi.fn()];
     if (atom === fixtures.atoms.runSummary) return [null, vi.fn()];
+    if (atom === fixtures.atoms.notationFocus) return [null, vi.fn()];
     return [false, vi.fn()];
   },
   useAtomValue: (atom: symbol) => {

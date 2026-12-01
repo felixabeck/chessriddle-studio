@@ -20,16 +20,20 @@ export function useVariationChooser() {
 }
 
 /**
- * Jumps to the next open variation and, when the cursor moved, turns the tab's variations on:
- * the target is a side line, which "hide variations" would keep out of the notation.
+ * Jumps to the next open variation or the next double reply (a position with an own reply that is
+ * neither the card's answer nor kept) and, when the cursor moved, turns the tab's variations on:
+ * the target may lie in a side line, which "hide variations" would keep out of the notation.
  */
-export function useGoToNextOpenVariation(store: TreeStore): () => void {
+export function useVariationJump(
+  store: TreeStore,
+  jump: "goToNextOpenVariation" | "goToNextDoubleReply",
+): () => void {
   const setShowVariations = useSetAtom(useTabAtom(showVariationsFamily));
   return useCallback(() => {
     const before = store.getState().position;
-    store.getState().goToNextOpenVariation();
+    store.getState()[jump]();
     if (store.getState().position !== before) setShowVariations(true);
-  }, [store, setShowVariations]);
+  }, [store, jump, setShowVariations]);
 }
 
 export function TreeStateProvider({

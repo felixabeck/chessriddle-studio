@@ -715,7 +715,8 @@ test("classifies the main answer, local alternatives and moves outside the reper
     const root = openingLine(["e4", "e5", "Nf3"]);
     const frame = root.children[0].children[0];
     frame.children.push(...openingLine(["e4", "e5", "Bc4"]).children[0].children[0].children);
-    const [card] = buildFromTree(root, "white", []);
+    const [built] = buildFromTree(root, "white", []);
+    const card = { ...built, node: frame };
     const before = structuredClone(root);
 
     expect(classifyPracticeAnswer(card, "Nf3", root, [])).toBe("answer");
@@ -727,14 +728,20 @@ test("classifies the main answer, local alternatives and moves outside the reper
 test("accepts alternative moves from in-scope transposed branches with different clocks", () => {
     const root = openingLine(["Nf3", "Nf6", "g3", "g6", "Bg2"]);
     root.children.push(...openingLine(["g3", "g6", "Nf3", "Nf6", "d4"]).children);
-    const card = buildFromTree(root, "white", []).find(({ answer }) => answer === "Bg2")!;
+    const built = buildFromTree(root, "white", []).find(({ answer }) => answer === "Bg2")!;
+    const card = {
+        ...built,
+        node: resolvePracticeCard(root, getBoardState(built.fen), "white", [])!.frame.node,
+    };
 
     expect(classifyPracticeAnswer(card, "d4", root, [])).toBe("alternative");
     expect(classifyPracticeAnswer(card, "d4", root, [0])).toBe("wrong");
     expect(classifyPracticeAnswer(card, "d4", root, [1])).toBe("alternative");
     expect(classifyPracticeAnswer(card, "Nf3", root, [])).toBe("wrong");
     // An identical SAN at the root is outside the empty-Start practice scope.
-    expect(classifyPracticeAnswer({ fen: root.fen, answer: "e4" }, "Nf3", root, [])).toBe("wrong");
+    expect(
+        classifyPracticeAnswer({ fen: root.fen, answer: "e4", node: root }, "Nf3", root, []),
+    ).toBe("wrong");
 });
 
 test.each(identityRefreshes)(
@@ -742,9 +749,8 @@ test.each(identityRefreshes)(
     ({ raw, canonical }) => {
         const root = defaultTree().root;
         root.children.push(practiceNode(raw, "e4"), practiceNode(canonical, "Kf2"));
-        expect(classifyPracticeAnswer({ fen: raw, answer: "e4" }, "Kf2", root, [])).toBe(
-            "alternative",
-        );
+        const card = { fen: raw, answer: "e4", node: root.children[0] };
+        expect(classifyPracticeAnswer(card, "Kf2", root, [])).toBe("alternative");
     },
 );
 
@@ -756,4 +762,49 @@ test("a Black-to-move root anchors card colour to its move number", () => {
     expect(root.halfMoves).toBe(45);
     expect(buildFromTree(root, "black", []).map(({ answer }) => answer)).toEqual(["Nc6", "a6"]);
     expect(buildFromTree(root, "white", []).map(({ answer }) => answer)).toEqual(["Nf3", "Bb5"]);
+});
+
+/**
+ * 1. e4 e5 2. Nf3 Nc6 3. Bc4 and 1. Nf3 Nc6 2. e4 e5 3. Bb5: the position after four half-moves
+ * occurs twice, first under 1. e4 (the card's own node, answer Bc4).
+ */
+function transposed() {
+    const root = openingLine(["e4", "e5", "Nf3", "Nc6", "Bc4"]);
+    root.children.push(...openingLine(["Nf3", "Nc6", "e4", "e5", "Bb5"]).children);
+    const first = root.children[0].children[0].children[0].children[0];
+    const second = root.children[1].children[0].children[0].children[0];
+    const built = buildFromTree(root, "white", []).find(({ answer }) => answer === "Bc4")!;
+    return { root, first, second, card: { ...built, node: first } };
+}
+
+test("a kept reply at the card's own node counts as kept, an unmarked one as an alternative", () => {
+    const { root, first, card } = transposed();
+    first.children.push(
+        ...openingLine(["e4", "e5", "Nf3", "Nc6", "d4"]).children[0].children[0].children[0]
+            .children[0].children,
+    );
+    expect(classifyPracticeAnswer(card, "d4", root, [])).toBe("alternative");
+    first.children[1].keepBoth = true;
+    expect(classifyPracticeAnswer(card, "d4", root, [])).toBe("kept");
+    expect(classifyPracticeAnswer(card, "Bc4", root, [])).toBe("answer");
+    expect(classifyPracticeAnswer(card, "h4", root, [])).toBe("wrong");
+    // Outside the practice scope the mark keeps nothing.
+    expect(classifyPracticeAnswer(card, "d4", root, [1])).toBe("wrong");
+});
+
+test("a mark at another occurrence keeps the same reply at the card's node", () => {
+    const { root, first, second, card } = transposed();
+    // Both occurrences hold Bb5; only the second one carries the mark.
+    first.children.push(
+        ...openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5"]).children[0].children[0].children[0]
+            .children[0].children,
+    );
+    second.children[0].keepBoth = true;
+    expect(classifyPracticeAnswer(card, "Bb5", root, [])).toBe("kept");
+});
+
+test("a kept reply the card's own node does not hold stays an alternative", () => {
+    const { root, second, card } = transposed();
+    second.children[0].keepBoth = true;
+    expect(classifyPracticeAnswer(card, "Bb5", root, [])).toBe("alternative");
 });

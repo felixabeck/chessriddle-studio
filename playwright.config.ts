@@ -452,6 +452,16 @@ export default defineConfig({
             },
         },
         {
+            // WebKitGTK like the desktop app: double replies, Keep both moves and part training.
+            name: "repertoire-practice",
+            testMatch: /repertoire-practice\.spec\.ts/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1280, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "file-wide-transpositions",
             testMatch: /file-wide-transpositions\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },

@@ -1,5 +1,8 @@
 import { useAtom } from "jotai";
 import { createContext, useCallback, useContext, useMemo } from "react";
+import { useFormatSan } from "@/hooks/useFormatSan";
+import { formatNumberedMove, numberMoves } from "@/utils/format";
+import type { TreeNode } from "@/utils/treeReducer";
 import { useStore } from "zustand";
 import { notationFocusFamily } from "@/state/atoms";
 import { useTabAtom } from "@/state/tabScope";
@@ -56,6 +59,33 @@ export function useNotationFocus(): NotationFocusControl {
     return { path, focusAt, setFocusPath, clearFocus };
 }
 
+/**
+ * How a part of the tree is named on screen: the name of the position it starts at, else the moves
+ * leading to it ("1. e4 e5 2. Nf3").
+ */
+export function useFocusLabel(root: TreeNode, path: readonly number[]): string {
+    const formatSan = useFormatSan();
+    return useMemo(() => {
+        const line: TreeNode[] = [];
+        let node = root;
+        for (const index of path) {
+            const child = node.children[index];
+            if (!child) break;
+            line.push(child);
+            node = child;
+        }
+        if (line.length === 0) return "";
+        const last = line[line.length - 1];
+        if (last.positionName !== undefined) return last.positionName;
+        return numberMoves(
+            line.map((move) => move.san ?? ""),
+            line[0].halfMoves - 1,
+        )
+            .map((move) => formatNumberedMove(move, formatSan))
+            .join(" ");
+    }, [formatSan, path, root]);
+}
+
 /** What a move menu can do in the repertoire view of a board's notation. */
 export type RepertoireNotationActions = {
     /** "Show lines from here". */
@@ -66,6 +96,7 @@ export type RepertoireNotationActions = {
 
 /**
  * Present only inside the repertoire view of a board's notation. Database previews and other
- * notations in the same tab have none, so their move menus offer neither.
+ * notations in the same tab have none, so their move menus offer no focus, naming or "Keep both
+ * moves".
  */
 export const RepertoireNotationContext = createContext<RepertoireNotationActions | null>(null);

@@ -5,6 +5,8 @@ import {
   ArrowUpRight,
   Check,
   Copy,
+  CopyCheck,
+  CopyX,
   FileText,
   Flag,
   Grid2x2,
@@ -57,6 +59,8 @@ import {
   type TreeNode,
 } from "@/utils/treeReducer";
 import { variationStartPath } from "@/state/store/tree";
+import { resolvePracticeCard } from "@/components/files/opening";
+import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import type { NotationNodeIndex } from "./notationRows";
 import { pathForNotationNode } from "./notationRows";
 import MoveCell, { releasePointerFocus } from "./MoveCell";
@@ -98,6 +102,14 @@ type CompleteMoveCellProps = {
   isStart?: boolean;
   isCurrentVariation?: boolean;
   root: TreeNode;
+};
+
+// The move menu holds up to fifteen items; in a short window it would run past the edge, so it
+// keeps to the space beside the move and scrolls instead.
+const MOVE_MENU_PROPS = {
+  width: 200,
+  middlewares: { flip: true, shift: true, size: { padding: 8 } },
+  styles: { dropdown: { overflowY: "auto" as const } },
 };
 
 function CompleteMoveCell({
@@ -254,7 +266,7 @@ function CompleteMoveCell({
       >
         {hasNumber && <span className={classes.moveNumber}>{formatMoveNumber(halfMoves)}</span>}
         {open && move && moveActions && store.getState().root === root ? (
-          <Menu opened onClose={() => setOpen(false)} width={200}>
+          <Menu opened onClose={() => setOpen(false)} {...MOVE_MENU_PROPS}>
             <Menu.Target>{moveCell}</Menu.Target>
             <Menu.Dropdown>
               <MoveActionItems
@@ -351,6 +363,8 @@ function TranspositionAction({
 
 type MoveMenuActions = {
   showLinesFromHere?: () => void;
+  keepBoth?: () => void;
+  stopKeepingBoth?: () => void;
   namePosition?: () => void;
   renamePosition?: () => void;
   removeName?: () => void;
@@ -388,6 +402,22 @@ function MoveActionItems({
           onClick={() => onAction(actions.showLinesFromHere!)}
         >
           {t("Notation.Focus.ShowLinesFromHere")}
+        </Menu.Item>
+      )}
+      {actions.keepBoth && (
+        <Menu.Item
+          leftSection={<CopyCheck size="0.875rem" />}
+          onClick={() => onAction(actions.keepBoth!)}
+        >
+          {t("Notation.KeepBoth")}
+        </Menu.Item>
+      )}
+      {actions.stopKeepingBoth && (
+        <Menu.Item
+          leftSection={<CopyX size="0.875rem" />}
+          onClick={() => onAction(actions.stopKeepingBoth!)}
+        >
+          {t("Notation.StopKeepingBoth")}
         </Menu.Item>
       )}
       {actions.namePosition && (
@@ -547,7 +577,24 @@ function OpenMoveMenu({
 }) {
   const [currentTab] = useOwnerTab();
   const repertoireView = useContext(RepertoireNotationContext);
-  const positionName = getNodeAtPath(root, path).positionName;
+  const menuNode = getNodeAtPath(root, path);
+  const positionName = menuNode.positionName;
+  // "Keep both moves" for an own reply that is not the card's answer at its position;
+  // "Stop keeping both" wherever the mark is set.
+  const keepBothOffer = useMemo(() => {
+    if (!repertoireView) return null;
+    if (menuNode.keepBoth) return "stop" as const;
+    const { headers } = store.getState();
+    const color = headers.orientation ?? "white";
+    const parentPath = path.slice(0, -1);
+    const start = headers.start ?? [];
+    // Only inside the practice scope, where the mark counts (keptReplies).
+    if (!isInPracticeScope(parentPath, start)) return null;
+    const parent = getNodeAtPath(root, parentPath);
+    if (!isUserToMove(parent.halfMoves, color)) return null;
+    const card = resolvePracticeCard(root, getBoardState(parent.fen), color, start);
+    return card && card.answer !== menuNode.san ? ("keep" as const) : null;
+  }, [menuNode, path, repertoireView, root, store]);
   const setGameNoteRequest = useSetAtom(useTabAtom(gameNoteRequestFamily));
   const deletion = useContext(MoveDeletionContext);
   const playFromHere = usePlayFromHere();
@@ -556,7 +603,7 @@ function OpenMoveMenu({
   const isGameEnd = equal(getEffectiveGameEnd(root)?.position, path);
 
   return (
-    <Menu opened onClose={onClose} width={200}>
+    <Menu opened onClose={onClose} {...MOVE_MENU_PROPS}>
       <Menu.Target>
         <MoveCell
           move={move}
@@ -582,6 +629,9 @@ function OpenMoveMenu({
         <MoveActionItems
           actions={{
             showLinesFromHere: repertoireView ? () => repertoireView.focusAt(path) : undefined,
+            keepBoth: keepBothOffer === "keep" ? () => actions.setKeepBoth(path, true) : undefined,
+            stopKeepingBoth:
+              keepBothOffer === "stop" ? () => actions.setKeepBoth(path, false) : undefined,
             namePosition:
               repertoireView && positionName === undefined
                 ? () => repertoireView.editName(path)

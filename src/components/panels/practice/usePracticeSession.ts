@@ -242,7 +242,11 @@ export function usePracticeSession({
         headers.start || [],
     );
     const answerFrame = liveCard?.frame;
-    const answerNode = answerFrame?.node.children[0];
+    // After a kept reply the move played is shown, with its own comment.
+    const answerNode =
+        (practiceState.phase === "correct" || practiceState.phase === "advancing"
+            ? answerFrame?.node.children.find((child) => child.san === practiceState.answer)
+            : undefined) ?? answerFrame?.node.children[0];
     const answerComment = answerNode?.comment?.trim() || "";
     const manualPrompt =
         practiceState.phase === "correct" &&
@@ -420,7 +424,7 @@ export function usePracticeSession({
             }
             const { frame } = card;
             const classification = classifyPracticeAnswer(
-                card,
+                { ...card, node: frame.node },
                 san,
                 live.root,
                 live.headers.start || [],
@@ -436,12 +440,12 @@ export function usePracticeSession({
             }
             setAlternative(false);
             const timeTaken = Date.now() - presentationRef.current.startedAt;
-            if (classification === "answer") {
-                const answerIndex = frame.node.children.findIndex(
-                    (child) => child.san === card.answer,
-                );
-                if (answerIndex < 0) return;
-                live.goToMove([...frame.position, answerIndex]);
+            if (classification === "answer" || classification === "kept") {
+                // A kept reply is rated like the answer, shown as the move played, and the session
+                // continues from it; in the learning and revealed phases it never got this far.
+                const playedIndex = frame.node.children.findIndex((child) => child.san === san);
+                if (playedIndex < 0) return;
+                live.goToMove([...frame.position, playedIndex]);
                 if (session.phase === "learning") {
                     const latest = sessionStatsRef.current;
                     publishStats({
@@ -470,7 +474,7 @@ export function usePracticeSession({
                         practiceSessionReducer(session, {
                             type: "correct",
                             token: session.token,
-                            answer: card.answer,
+                            answer: san,
                             timeTaken,
                         }),
                     );
@@ -515,8 +519,20 @@ export function usePracticeSession({
         advancePresentation();
     }
 
-    function startSession(mode: PracticeSessionStats["mode"], explicitKeys?: string[]) {
+    /**
+     * Starts a session. `explicitKeys` run exactly those cards (the timed run, preparation
+     * training); `part` limits the deck to the cards of one part of the tree before the usual
+     * queue is built, so both start actions keep their meaning inside it.
+     */
+    function startSession(
+        mode: PracticeSessionStats["mode"],
+        explicitKeys?: string[],
+        part?: ReadonlySet<string>,
+    ) {
         if (!deckCanWrite) return;
+        const positions = part
+            ? deckRef.current.positions.filter((position) => part.has(getBoardState(position.fen)))
+            : deckRef.current.positions;
         sessionStartedRef.current = true;
         endReportedRef.current = false;
         setCompletedSummary(null);
@@ -525,12 +541,14 @@ export function usePracticeSession({
             mode,
             ...(explicitKeys
                 ? { remainingPositionKeys: explicitKeys, reappendedPositionKeys: [] }
-                : buildPracticeQueue(deckRef.current.positions, mode, newPerSession, new Date())),
+                : buildPracticeQueue(positions, mode, newPerSession, new Date())),
         });
         newPractice("first");
     }
-    const startPractice = () => startSession("anki");
-    const startFullPractice = () => startSession("full");
+    /** Due and new cards, of the whole deck or of one part. */
+    const startPractice = (part?: ReadonlySet<string>) => startSession("anki", undefined, part);
+    /** Every card, of the whole deck or of one part. */
+    const startFullPractice = (part?: ReadonlySet<string>) => startSession("full", undefined, part);
     const startSessionRef = useRef(startSession);
     startSessionRef.current = startSession;
 
@@ -693,7 +711,19 @@ export function usePracticeSession({
             newPractice();
         } else if (
             card.fen !== session.currentFen ||
-            (session.answer !== undefined && card.answer !== session.answer)
+            (session.answer !== undefined &&
+                card.answer !== session.answer &&
+                // A kept reply played in the correct or advancing phase stays the session's answer
+                // for as long as it is still kept at the card's node.
+                !(
+                    (session.phase === "correct" || session.phase === "advancing") &&
+                    classifyPracticeAnswer(
+                        { ...card, node: card.frame.node },
+                        session.answer,
+                        root,
+                        headers.start || [],
+                    ) === "kept"
+                ))
         ) {
             setSession(
                 practiceSessionReducer(session, {

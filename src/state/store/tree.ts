@@ -67,6 +67,7 @@ import {
     getMainlineEndNode,
     getNodeAtPath,
     type ListNode,
+    nextDoubleReply,
     nextOpenVariation,
     stripUnsureMarks,
     type TreeNode,
@@ -159,6 +160,11 @@ export interface TreeStoreState extends TreeState {
      * the first one. During a practice drill, does nothing unless its target is on practicePath up to and including the card (a prefix of practicePath; d-20260923-04/-05).
      */
     goToNextOpenVariation: () => void;
+    /**
+     * Goes to the next double reply (`doubleReplyPaths` for the tab's orientation and Start) in
+     * notation order, wrapping to the first one. During a practice drill, does nothing unless its target is on practicePath up to and including the card (a prefix of practicePath; d-20260923-04/-05).
+     */
+    goToNextDoubleReply: () => void;
 
     /**
      * Jumps forward (wrapping) to the next move of `color` matching `annotation`, or—when
@@ -588,6 +594,7 @@ type TreeNavigationActions = Pick<
     | "nextBranching"
     | "previousBranching"
     | "goToNextOpenVariation"
+    | "goToNextDoubleReply"
 >;
 
 type TreeMutationActions = Pick<
@@ -844,6 +851,21 @@ function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationAction
             // Walked outside the recipe: inside it, the walk would wrap every node in a draft.
             const { root, position } = get();
             const target = nextOpenVariation(root, position);
+            if (target === null) return;
+            set(
+                produce((state) => {
+                    moveCursorWithinDrill(state, target);
+                }),
+            );
+        },
+        goToNextDoubleReply: () => {
+            const { root, position, headers } = get();
+            const target = nextDoubleReply(
+                root,
+                position,
+                headers.orientation ?? "white",
+                headers.start ?? [],
+            );
             if (target === null) return;
             set(
                 produce((state) => {

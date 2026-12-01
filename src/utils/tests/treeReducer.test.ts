@@ -4,12 +4,14 @@ import { parseSan } from "chessops/san";
 import { describe, expect, test, vi } from "vitest";
 import * as chessops from "@/utils/chessops";
 import { fixtureNode } from "@/tests/treeFixtures";
+import { openingLine } from "./openingLine";
 import {
     acceptsStartingComment,
     boardStateMapBuilder,
     countMainPly,
     createNode,
     defaultTree,
+    doubleReplyPaths,
     findMainlinePath,
     getBoardState,
     getGameName,
@@ -18,7 +20,10 @@ import {
     getNodeAtPath,
     getResolvedPathLength,
     isOpenVariation,
+    keptReplies,
     lineToTree,
+    nextDoubleReply,
+    nextInNotationOrder,
     nextOpenVariation,
     normalizeTreeHalfMoves,
     rootHalfMoves,
@@ -917,4 +922,58 @@ test("the only open variation is its own next one, and a tree without any has no
     root.children.push(fixtureNode("d4"));
     expect(nextOpenVariation(root, [1])).toEqual([1]);
     expect(nextOpenVariation(root, [0, 0])).toEqual([1]);
+});
+
+describe("double replies", () => {
+    // 1. e4 e5 2. Nf3 (alternative 2. Bc4) and 1. d4: the position after 1. e4 e5 holds two White
+    // replies; Nf3 is the card's answer.
+    function tree() {
+        const root = openingLine(["e4", "e5", "Nf3"]);
+        root.children[0].children[0].children.push(
+            ...openingLine(["e4", "e5", "Bc4"]).children[0].children[0].children,
+        );
+        root.children.push(...openingLine(["d4"]).children);
+        return root;
+    }
+
+    test("a position with an own reply that is neither the answer nor kept is a double reply", () => {
+        const root = tree();
+        expect(doubleReplyPaths(root, "white", [])).toEqual([[0, 0]]);
+        // Black has no double reply: 1. e4 and 1. d4 are White's.
+        expect(doubleReplyPaths(root, "black", [])).toEqual([]);
+        // Kept, the second reply leaves the count.
+        root.children[0].children[0].children[1].keepBoth = true;
+        expect(doubleReplyPaths(root, "white", [])).toEqual([]);
+        expect(keptReplies(root, []).get(getBoardState(root.children[0].children[0].fen))).toEqual(
+            new Set(["Bc4"]),
+        );
+        // Outside the Start the mark keeps nothing, and the position is no card either.
+        expect(keptReplies(root, [1]).size).toBe(0);
+        expect(doubleReplyPaths(root, "white", [1])).toEqual([]);
+    });
+
+    test("occurrences of one position count together and the jump wraps in notation order", () => {
+        // 1. e4 e5 2. Nf3 Nc6 3. Bc4 and 1. Nf3 Nc6 2. e4 e5 3. Bb5 reach one position with two
+        // different White replies, one at each occurrence; the first occurrence stands for it.
+        const root = openingLine(["e4", "e5", "Nf3", "Nc6", "Bc4"]);
+        root.children.push(...openingLine(["Nf3", "Nc6", "e4", "e5", "Bb5"]).children);
+        expect(doubleReplyPaths(root, "white", [])).toEqual([[0, 0, 0, 0]]);
+        expect(nextDoubleReply(root, [], "white", [])).toEqual([0, 0, 0, 0]);
+        expect(nextDoubleReply(root, [0, 0, 0, 0], "white", [])).toEqual([0, 0, 0, 0]);
+        expect(nextDoubleReply(root, [1, 0], "white", [])).toEqual([0, 0, 0, 0]);
+        // Bb5 kept at its own occurrence: no double reply is left.
+        root.children[1].children[0].children[0].children[0].children[0].keepBoth = true;
+        expect(doubleReplyPaths(root, "white", [])).toEqual([]);
+        expect(nextDoubleReply(root, [], "white", [])).toBeNull();
+    });
+
+    test("nextInNotationOrder still finds open variations in notation order", () => {
+        const root = tree();
+        // 1. d4 is printed right after 1. e4, before 1... e5 and 2. Bc4.
+        expect(nextOpenVariation(root, [])).toEqual([1]);
+        expect(nextOpenVariation(root, [1])).toEqual([0, 0, 1]);
+        expect(
+            nextInNotationOrder(root, [], (parent, index) => isOpenVariation(parent, index)),
+        ).toEqual([1]);
+    });
 });

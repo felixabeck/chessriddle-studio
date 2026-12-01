@@ -4,6 +4,7 @@ import {
     getCardStatus,
     inScopeCards,
 } from "@/components/files/opening";
+import { isPrefix } from "./misc";
 import type { Position } from "./practicePosition";
 import { getBoardState, type TreeNode } from "./treeReducer";
 
@@ -148,4 +149,22 @@ export function collectNamedPositions(root: TreeNode): NamedPosition[] {
         }
     }
     return named;
+}
+
+/**
+ * The cards of the part below `partPath` (the node itself included): every card whose owning node
+ * (`firstPracticeCards`) lies there, by board state. The same cards `countRepertoireParts` counts
+ * for that node.
+ */
+export function partCardKeys(
+    root: TreeNode,
+    color: "white" | "black",
+    start: number[],
+    partPath: number[],
+): Set<string> {
+    const keys = new Set<string>();
+    for (const card of firstPracticeCards(root, color, start)) {
+        if (isPrefix(partPath, card.frame.position)) keys.add(card.boardState);
+    }
+    return keys;
 }

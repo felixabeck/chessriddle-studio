@@ -17,7 +17,7 @@ import { useToggle } from "@mantine/hooks";
 import { Undo2, Check, Info, Target, X } from "lucide-react";
 import { RepertoireIcon } from "@/components/common/iconCatalog";
 import { useAtom, useAtomValue } from "jotai";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatMoveNumber, formatNumber } from "@/utils/format";
@@ -28,6 +28,9 @@ import Comment from "@/components/common/Comment";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { IconAction } from "@/components/common/IconAction";
 import { buildFromTree, getStats } from "@/components/files/opening";
+import { useFocusLabel, useNotationFocus } from "@/components/boards/useNotationFocus";
+import { partCardKeys } from "@/utils/repertoireCounts";
+import { getBoardState } from "@/utils/treeReducer";
 import { practiceRunSummaryFamily, practiceTabFamily, timedRunAtom } from "@/state/atoms";
 import { getTabDestinationFile, getTabFile, getTabGameNumber } from "@/utils/tabs";
 import { ChapterColorNotice } from "./ChapterColorNotice";
@@ -105,6 +108,23 @@ function PracticePanel() {
 
   const deckCanWrite = deck.status === "ready";
   const stats = getStats(deck.positions);
+
+  // With a focus set, the Train view trains the cards of that part of the tree (O4's cards: the
+  // first occurrence of each position in tree order) and counts only them.
+  const { path: focusPath, focusAt, clearFocus } = useNotationFocus();
+  const practiceColor = headers.orientation || "white";
+  const practiceStart = useMemo(() => headers.start || [], [headers.start]);
+  const partKeys = useMemo(
+    () =>
+      focusPath.length > 0 && !treeViewDeferred
+        ? partCardKeys(root, practiceColor, practiceStart, focusPath)
+        : null,
+    [focusPath, practiceColor, practiceStart, root, treeViewDeferred],
+  );
+  const partLabel = useFocusLabel(root, focusPath);
+  const trainStats = partKeys
+    ? getStats(deck.positions.filter((position) => partKeys.has(getBoardState(position.fen))))
+    : stats;
   useDueBoundaryRerender(
     stats.nextDue,
     JSON.stringify([deckIdentity.file, deckIdentity.game, currentTab?.value]),
@@ -305,10 +325,25 @@ function PracticePanel() {
                           <Text fz="sm" c="dimmed">
                             {t("Board.Practice.Explanation")}
                           </Text>
+                          {partKeys && (
+                            <Group
+                              gap="xs"
+                              justify="space-between"
+                              wrap="nowrap"
+                              data-practice-part
+                            >
+                              <Text fz="sm" fw={500} className="wrap-anywhere">
+                                {t("Board.Practice.TrainingPart", { position: partLabel })}
+                              </Text>
+                              <Button size="compact-xs" variant="subtle" onClick={clearFocus}>
+                                {t("Notation.Focus.ShowWhole")}
+                              </Button>
+                            </Group>
+                          )}
                           <Stack gap="sm" mt="sm">
                             {deckCanWrite &&
-                            stats.due === 0 &&
-                            Math.min(stats.unseen, newPerSession) === 0 ? (
+                            trainStats.due === 0 &&
+                            Math.min(trainStats.unseen, newPerSession) === 0 ? (
                               <Paper p="sm" withBorder>
                                 <Stack gap="xs" align="center">
                                   <ThemeIcon size="xl" radius="xl" color="success" variant="light">
@@ -318,14 +353,14 @@ function PracticePanel() {
                                     {t("Board.Practice.PracticedAll1")}
                                   </Text>
                                   <Text ta="center" fz="sm" c="dimmed">
-                                    {stats.nextDue &&
+                                    {trainStats.nextDue &&
                                       t("Board.Practice.NextDue", {
                                         date: new Intl.DateTimeFormat(i18n.language, {
                                           month: "short",
                                           day: "numeric",
                                           hour: "2-digit",
                                           minute: "2-digit",
-                                        }).format(stats.nextDue),
+                                        }).format(trainStats.nextDue),
                                       })}
                                   </Text>
                                 </Stack>
@@ -335,14 +370,14 @@ function PracticePanel() {
                                 size="md"
                                 variant="light"
                                 fullWidth
-                                onClick={startPractice}
+                                onClick={() => startPractice(partKeys ?? undefined)}
                                 style={PRACTICE_START_BUTTON_STYLE}
                                 disabled={!deckCanWrite}
                                 leftSection={<Target size={20} />}
                                 justify="space-between"
                                 rightSection={
                                   <Badge size="sm" color="gold">
-                                    {stats.due + Math.min(stats.unseen, newPerSession)}
+                                    {trainStats.due + Math.min(trainStats.unseen, newPerSession)}
                                   </Badge>
                                 }
                               >
@@ -354,14 +389,14 @@ function PracticePanel() {
                               variant="light"
                               color="gray"
                               fullWidth
-                              onClick={startFullPractice}
+                              onClick={() => startFullPractice(partKeys ?? undefined)}
                               style={PRACTICE_START_BUTTON_STYLE}
-                              disabled={!deckCanWrite}
+                              disabled={!deckCanWrite || trainStats.total === 0}
                               leftSection={<RepertoireIcon size={20} />}
                               justify="space-between"
                               rightSection={
                                 <Badge size="sm" color="gray">
-                                  {stats.total}
+                                  {trainStats.total}
                                 </Badge>
                               }
                             >
@@ -371,16 +406,20 @@ function PracticePanel() {
 
                           <Text fz="xs">
                             {t("Board.Practice.LearnedProgress", {
-                              learned: stats.learned,
-                              total: stats.total,
+                              learned: trainStats.learned,
+                              total: trainStats.total,
                             })}
                           </Text>
                           <Progress.Root size="sm">
                             <Progress.Section
-                              value={(stats.learned / stats.total) * 100}
+                              value={
+                                trainStats.total > 0
+                                  ? (trainStats.learned / trainStats.total) * 100
+                                  : 0
+                              }
                               aria-label={t("Board.Practice.LearnedProgress", {
-                                learned: stats.learned,
-                                total: stats.total,
+                                learned: trainStats.learned,
+                                total: trainStats.total,
                               })}
                             />
                           </Progress.Root>
@@ -389,19 +428,19 @@ function PracticePanel() {
                               <Text fz="xs" c="dimmed">
                                 {t("Board.Practice.Due")}
                               </Text>
-                              <Text fw={700}>{stats.due}</Text>
+                              <Text fw={700}>{trainStats.due}</Text>
                             </Paper>
                             <Paper p="xs" withBorder radius="sm">
                               <Text fz="xs" c="dimmed">
                                 {t("Board.Practice.New")}
                               </Text>
-                              <Text fw={700}>{stats.unseen}</Text>
+                              <Text fw={700}>{trainStats.unseen}</Text>
                             </Paper>
                             <Paper p="xs" withBorder radius="sm">
                               <Text fz="xs" c="dimmed">
                                 {t("Board.Practice.Learned")}
                               </Text>
-                              <Text fw={700}>{stats.learned}</Text>
+                              <Text fw={700}>{trainStats.learned}</Text>
                             </Paper>
                           </SimpleGrid>
                           {displayedSessionStats.correct + displayedSessionStats.incorrect > 0 && (
@@ -554,6 +593,12 @@ function PracticePanel() {
             <RepertoireInfo
               deckPositions={deck.positions}
               nextDue={stats.nextDue?.getTime() ?? null}
+              onTrainPart={(path) => {
+                // Focus the part, open the Train view and start its due and new cards.
+                focusAt(path);
+                setTab("train");
+                startPractice(partCardKeys(root, practiceColor, practiceStart, path));
+              }}
             />
           </Tabs.Panel>
         </Tabs>

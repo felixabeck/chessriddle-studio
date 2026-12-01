@@ -70,8 +70,6 @@ import { keyMapAtom } from "@/state/keybinds";
 import { nagGlyphs } from "@/utils/annotation";
 import { formatScore } from "@/utils/score";
 import { countSubtrees } from "@/utils/repertoireCounts";
-import { useFormatSan } from "@/hooks/useFormatSan";
-import { formatNumberedMove, numberMoves } from "@/utils/format";
 import {
   displayedScore,
   getEffectiveGameEnd,
@@ -104,6 +102,7 @@ import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import {
   RepertoireNotationContext,
   type RepertoireNotationActions,
+  useFocusLabel,
   useNotationFocus,
 } from "@/components/boards/useNotationFocus";
 
@@ -352,9 +351,8 @@ type PreparationHeaderState = {
 };
 
 type FocusHeaderState = {
-  node: TreeNode;
-  /** The moves from the root to the focus, for a focus without a name. */
-  line: TreeNode[];
+  root: TreeNode;
+  path: number[];
   onShowWhole: () => void;
 };
 
@@ -781,11 +779,7 @@ function GameNotation({
   );
 
   const focusHeader: FocusHeaderState | null = focusNode
-    ? {
-        node: focusNode,
-        line: focusLine(root, focusPath),
-        onShowWhole: focusControl.clearFocus,
-      }
+    ? { root, path: focusPath, onShowWhole: focusControl.clearFocus }
     : null;
 
   const content = (
@@ -934,17 +928,6 @@ function GameNotation({
 
 const EMPTY_PATH: number[] = [];
 const EMPTY_FOLD_STATES: ReadonlyMap<string, boolean> = new Map();
-
-function focusLine(root: TreeNode, path: readonly number[]): TreeNode[] {
-  const line: TreeNode[] = [];
-  let node = root;
-  for (const index of path) {
-    node = node.children[index];
-    if (!node) break;
-    line.push(node);
-  }
-  return line;
-}
 
 /** Stand-in for hidden moves. It takes nothing from the game, so it looks the same for every game. */
 function NotationPlaceholder() {
@@ -1122,15 +1105,7 @@ function NotationHeader({
 /** The focused part: its name or move line, and the way back to the whole repertoire. */
 function FocusHeader({ focus }: { focus: FocusHeaderState }) {
   const { t } = useTranslation();
-  const formatSan = useFormatSan();
-  const label =
-    focus.node.positionName ??
-    numberMoves(
-      focus.line.map((node) => node.san ?? ""),
-      (focus.line[0]?.halfMoves ?? 1) - 1,
-    )
-      .map((move) => formatNumberedMove(move, formatSan))
-      .join(" ");
+  const label = useFocusLabel(focus.root, focus.path);
   return (
     <Group
       justify="space-between"

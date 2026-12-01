@@ -17,7 +17,7 @@ import {
 } from "@mantine/core";
 import { Check, ChevronDown, ChevronRight, FileText, Flag, Info, Play } from "lucide-react";
 import { useAtomValue } from "jotai";
-import { useCallback, useContext, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
@@ -74,6 +74,8 @@ type RepertoireInfoProps = {
    * and then reports the following one, which recomputes the due counts at that moment.
    */
   nextDue?: number | null;
+  /** "Train this part" on a named position; absent where no session can start. */
+  onTrainPart?: (path: number[]) => void;
 };
 
 function RepertoireInfo(props: RepertoireInfoProps) {
@@ -89,7 +91,7 @@ function RepertoireInfo(props: RepertoireInfoProps) {
   return <RepertoireInfoView {...props} />;
 }
 
-function RepertoireInfoView({ deckPositions, nextDue }: RepertoireInfoProps) {
+function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireInfoProps) {
   const { t } = useTranslation();
   const errorTitle = t("Common.Error");
   const commonErrorRef = useRef(errorTitle);
@@ -319,14 +321,29 @@ function RepertoireInfoView({ deckPositions, nextDue }: RepertoireInfoProps) {
     </Button>
   );
 
+  const namedPositions = (
+    <NamedPositionsSection
+      root={root}
+      partCounts={partCounts}
+      showDue={deckPositions !== undefined}
+      onTrainPart={onTrainPart}
+    />
+  );
   const colorNotice = <ChapterColorNotice store={store} file={getTabDestinationFile(currentTab)} />;
 
   return (
     <>
       {!referenceDb ? (
-        <Stack h="100%" p="sm" className={`${paneClasses.root} ${paneClasses.content}`}>
+        // Without a reference database nothing fills the pane: it scrolls as a whole, so a long
+        // named-position list neither squeezes nor is squeezed by its neighbours.
+        <Stack
+          h="100%"
+          p="sm"
+          className={`${paneClasses.root} ${paneClasses.content}`}
+          style={{ overflowY: "auto" }}
+        >
           {colorNotice}
-          <TreeStatsBar store={store} />
+          <TreeStatsBar store={store} repertoire />
           <Alert icon={<Info />} color={selectedReference ? "warning" : undefined}>
             {selectedReference
               ? t("Collections.Unavailable", {
@@ -335,11 +352,7 @@ function RepertoireInfoView({ deckPositions, nextDue }: RepertoireInfoProps) {
                 })
               : t("Board.Practice.Build.NoRefDb")}
           </Alert>
-          <NamedPositionsSection
-            root={root}
-            partCounts={partCounts}
-            showDue={deckPositions !== undefined}
-          />
+          {namedPositions}
           {importPgnButton}
         </Stack>
       ) : (
@@ -466,16 +479,11 @@ function RepertoireInfoView({ deckPositions, nextDue }: RepertoireInfoProps) {
             startPath={startPath}
             partCountAt={partCountAt}
             showDue={deckPositions !== undefined}
-          />
-
-          <NamedPositionsSection
-            root={root}
-            partCounts={partCounts}
-            showDue={deckPositions !== undefined}
+            footer={namedPositions}
           />
 
           <Divider pb="sm" />
-          <TreeStatsBar store={store} />
+          <TreeStatsBar store={store} repertoire />
           {!isEmptyTree && <Box mt="xs">{importPgnButton}</Box>}
         </Stack>
       )}
@@ -515,6 +523,7 @@ function MovesView({
   startPath,
   partCountAt,
   showDue,
+  footer,
 }: {
   isUserTurn: boolean;
   currentNode: TreeNode;
@@ -535,6 +544,8 @@ function MovesView({
   /** Counts of the part below the move at a path; absent for a move outside the repertoire. */
   partCountAt: (path: number[]) => PartCount | undefined;
   showDue: boolean;
+  /** Shown after the moves inside the same scroll area: the named-position list. */
+  footer?: ReactNode;
 }) {
   const formatSan = useFormatSan();
   const countsFor = (move: PositionMove) => {
@@ -643,6 +654,7 @@ function MovesView({
             </Text>
           </Stack>
           {feedback}
+          {footer}
         </Stack>
       </ScrollArea>
     );
@@ -782,6 +794,7 @@ function MovesView({
         </Stack>
 
         {feedback}
+        {footer}
       </Stack>
     </ScrollArea>
   );
@@ -1074,10 +1087,12 @@ function NamedPositionsSection({
   root,
   partCounts,
   showDue,
+  onTrainPart,
 }: {
   root: TreeNode;
   partCounts: Map<TreeNode, PartCount> | null;
   showDue: boolean;
+  onTrainPart?: (path: number[]) => void;
 }) {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
@@ -1125,6 +1140,14 @@ function NamedPositionsSection({
           const position = resolve(entry);
           if (position) store.getState().setPositionName(position.path, "");
         }}
+        onTrain={
+          onTrainPart
+            ? (entry) => {
+                const position = resolve(entry);
+                if (position) onTrainPart(position.path);
+              }
+            : undefined
+        }
       />
       {naming.dialog}
     </Stack>

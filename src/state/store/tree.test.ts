@@ -3475,3 +3475,36 @@ test("setKeepBoth sets the mark and clears the review mark in one undo step", ()
     store.getState().setKeepBoth([1], false);
     expect(store.getState().history.past).toHaveLength(2);
 });
+
+test("goToNextDoubleReply goes to a double reply for the tab's colour and stays on the drill line", () => {
+    // Black's repertoire: after 1. e4 both 1... e5 and 1... c5, after 1. d4 both 1... d5 and 1... Nf6.
+    const tree = practiceDrillTree();
+    const d4 = addMove(tree.root, "d2d4");
+    addMove(d4, "d7d5");
+    addMove(d4, "g8f6");
+    tree.headers = { ...tree.headers, orientation: "black" };
+    tree.position = [];
+    const store = createTreeStore(undefined, tree);
+
+    store.getState().goToNextDoubleReply();
+    expect(store.getState().position).toEqual([0]);
+    store.getState().goToNextDoubleReply();
+    expect(store.getState().position).toEqual([1]);
+    store.getState().goToNextDoubleReply();
+    expect(store.getState().position).toEqual([0]);
+
+    // During a drill on 1. e4 e5 the jump to 1. d4 is refused; a prefix of the drill is allowed.
+    store.getState().goToMove([0, 0]);
+    store.getState().setPracticePath([0, 0]);
+    store.getState().goToNextDoubleReply();
+    expect(store.getState().position).toEqual([0]);
+    store.getState().goToNextDoubleReply();
+    expect(store.getState().position).toEqual([0]);
+
+    // White's repertoire has no double reply here: nothing moves.
+    store.getState().setPracticePath(null);
+    store.getState().setHeaders({ ...store.getState().headers, orientation: "white" });
+    store.getState().goToMove([0, 0]);
+    store.getState().goToNextDoubleReply();
+    expect(store.getState().position).toEqual([0, 0]);
+});
