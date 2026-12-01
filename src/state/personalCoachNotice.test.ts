@@ -8,7 +8,8 @@ const OLD_KEY = "personal-coach-notice-accepted";
 const V2_KEY = "personal-coach-notice-accepted-v2";
 const V3_KEY = "personal-coach-notice-accepted-v3";
 const V4_KEY = "personal-coach-notice-accepted-v4";
-const NEW_KEY = "personal-coach-notice-accepted-v5";
+const V5_KEY = "personal-coach-notice-accepted-v5";
+const NEW_KEY = "personal-coach-notice-accepted-v6";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -20,13 +21,14 @@ beforeEach(() => {
     localStorage.clear();
 });
 
-describe("personal coach notice acceptance (steps 3c, 4, 4b and 5a)", () => {
+describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a and 5b)", () => {
     test("an acceptance stored under an earlier key is not read", async () => {
         localStorage.setItem(OLD_KEY, JSON.stringify(["conn-1"]));
         localStorage.setItem(V2_KEY, JSON.stringify(["conn-1"]));
         localStorage.setItem(V3_KEY, JSON.stringify(["conn-1"]));
-        // Accepted under step 4b's text: asked once more for imported notes (step 5a).
         localStorage.setItem(V4_KEY, JSON.stringify(["conn-1"]));
+        // Accepted under step 5a's text: asked once more for annotated games (step 5b).
+        localStorage.setItem(V5_KEY, JSON.stringify(["conn-1"]));
         const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
             await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(NEW_KEY);
@@ -48,6 +50,15 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b and 5a)", () => {
         expect(localStorage.getItem(V2_KEY)).toBeNull();
         expect(localStorage.getItem(V3_KEY)).toBeNull();
         expect(localStorage.getItem(V4_KEY)).toBeNull();
+        expect(localStorage.getItem(V5_KEY)).toBeNull();
+    });
+
+    test("the notice names the annotated games a reading sends", () => {
+        const notice = enUS.translation["PersonalCoach.Notice.Body"];
+        expect(notice).toContain("When you read your annotated games into game notes");
+        expect(notice).toContain(
+            "each game you choose is sent to {{provider}} with your comments, one game at a time, once you start the reading",
+        );
     });
 
     test("the notice names the notes an import sends", () => {

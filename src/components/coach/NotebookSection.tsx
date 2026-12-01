@@ -39,6 +39,7 @@ import { tauri } from "@/platform/tauri";
 import { COACH_NOTEBOOK_KINDS, type CoachNotebookKind } from "@/routes/coach";
 import { tabsAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coachAvailability";
+import { gameNoteImportOpenAtom } from "@/state/gameNoteImport";
 import { noteImportOpenAtom } from "@/state/noteImport";
 import {
   buildGameNoteAnalysisTree,
@@ -132,6 +133,7 @@ export function NotebookSection({
   const { t, i18n } = useTranslation();
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const setNoteImportOpen = useSetAtom(noteImportOpenAtom);
+  const setGameNoteImportOpen = useSetAtom(gameNoteImportOpenAtom);
   const visibleKinds = useMemo(
     () =>
       coachEnabled
@@ -813,6 +815,16 @@ export function NotebookSection({
               />
 
               <div className={classes.notebookToolbarActions}>
+                {isGameNoteTab && coachEnabled && (
+                  <Button
+                    variant="default"
+                    leftSection={<FileInput size="1rem" strokeWidth={2} aria-hidden />}
+                    onClick={() => setGameNoteImportOpen(true)}
+                    data-testid="notebook-game-import-button"
+                  >
+                    {t("Coach.GameImport.Entry")}
+                  </Button>
+                )}
                 {!isGameNoteTab && (
                   <>
                     <Switch
@@ -875,7 +887,7 @@ export function NotebookSection({
 
             {isGameNoteTab && (
               <MistakeTallyCard
-                reloadKey={reloadNonce}
+                reloadKey={reloadNonce + notebookRevision}
                 onStoreFatal={setStoreFatal}
                 onCategoriesChanged={() => setReloadNonce((n) => n + 1)}
               />

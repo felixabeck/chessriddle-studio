@@ -1863,3 +1863,18 @@ describe("CoachPage states (O9)", () => {
     );
   });
 });
+
+describe("the import dialogs close with the page", () => {
+  test("leaving the Coach page closes both import dialogs, so a later visit opens neither", async () => {
+    const { noteImportOpenAtom } = await import("@/state/noteImport");
+    const { gameNoteImportOpenAtom } = await import("@/state/gameNoteImport");
+    const store = createTestStore();
+    await renderCoach(store);
+    store.set(noteImportOpenAtom, true);
+    store.set(gameNoteImportOpenAtom, true);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+  });
+});

@@ -2237,3 +2237,43 @@ describe("Import notes in the Notebook's menu (Coach 5a, I1)", () => {
     expect(store.get(noteImportOpenAtom)).toBe(true);
   });
 });
+
+describe("Notes from my annotated games on the Game notes tab (Coach 5b, H1)", () => {
+  test("has no entry while the Coach is unavailable", async () => {
+    mocks.coachAvailable.mockResolvedValue(false);
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "gameNote");
+    await renderNotebook(store);
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-game-import-button"]')).toBeNull();
+  });
+
+  test("opens the dialog while the Coach is available, and only on the Game notes tab", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    const { gameNoteImportOpenAtom } = await import("@/state/gameNoteImport");
+    const store = createTestStore();
+    await renderNotebook(store);
+    await act(async () => {});
+    expect(host.querySelector('[data-testid="notebook-game-import-button"]')).toBeNull();
+    await act(async () => store.set(coachNotebookKindAtom, "gameNote"));
+    await act(async () => {});
+    const button = host.querySelector(
+      '[data-testid="notebook-game-import-button"]',
+    ) as HTMLButtonElement;
+    expect(button?.textContent).toBe("Coach.GameImport.Entry");
+    await act(async () => button.click());
+    expect(store.get(gameNoteImportOpenAtom)).toBe(true);
+  });
+
+  test("a change of the notebook's revision loads the tally again", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "gameNote");
+    await renderNotebook(store);
+    await act(async () => {});
+    const before = mocks.notebookMistakeTally.mock.calls.length;
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+    await act(async () => {});
+    expect(mocks.notebookMistakeTally.mock.calls.length).toBeGreaterThan(before);
+  });
+});

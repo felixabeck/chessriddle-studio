@@ -1016,7 +1016,7 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
 }) => {
     const projectName = test.info().project.name;
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v5", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v6", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),

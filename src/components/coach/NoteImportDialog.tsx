@@ -1,22 +1,19 @@
 import { Button, Group, Loader, Paper, Progress, Stack, Text, Textarea } from "@mantine/core";
-import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
+import { useAtom, useStore } from "jotai";
 import { ClipboardPaste, FileText, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachConnectionHandle, CoachError, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import {
-  AiConnectionGate,
   AiModelButton,
   aiSelectionHint,
   useAiModelSelection,
 } from "@/components/panels/coach/AiModelSelection";
 import { AiSelectionHint } from "@/components/panels/coach/AiSelectionHint";
 import { useImportErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
-import { useTabCommands } from "@/components/tabs/TabCommands";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
-import { assistantDockModeAtom, assistantPanelOpenAtom } from "@/state/coachAvailability";
 import {
   comparedProposals,
   type ImportRun,
@@ -37,45 +34,17 @@ import {
   skipImportPart,
   startImportRun,
 } from "@/state/noteImport";
-import { personalCoachNoticeAcceptedAtom } from "@/state/personalCoach";
-import { requestSettingsNavigation } from "@/state/settingsNavigation";
 import { type ImportPart, MAX_IMPORT_TEXT_BYTES, splitIntoParts } from "@/utils/coach/importParts";
 import { utf8ByteLength } from "@/utils/coach/notebook";
+import { CoachCallGate, DiscardQuestion } from "./CoachCallGate";
+import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
 import { coachNotebookRevisionAtom } from "./coachPageState";
-import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
+import { formatNotebookErrorMessage, formatNotebookFailureDetail } from "./NotebookEntryDialog";
 import { NoteImportReview } from "./NoteImportReview";
 
-/**
- * The newest import call until it has settled, kept past the dialog's unmount: an ended call keeps
- * the window's native slot until its command returns, so the next call (in this dialog or in one
- * opened again) waits for it instead of meeting `busy`.
- */
-let unsettledImportCall: Promise<void> = Promise.resolve();
-
-/**
- * Runs one model call of the import after the one before has settled. An answer or failure after
- * `controller` was aborted changes nothing; `onSettled` runs either way.
- */
-function queueImportCall<T>(
-  controller: AbortController,
-  call: (signal: AbortSignal) => Promise<T>,
-  onAnswer: (result: T) => void,
-  onFailure: (error: CoachError) => void,
-  onSettled: () => void,
-) {
-  unsettledImportCall = unsettledImportCall.then(async () => {
-    if (controller.signal.aborted) return;
-    try {
-      const result = await call(controller.signal);
-      if (!controller.signal.aborted) onAnswer(result);
-    } catch (cause) {
-      if (!controller.signal.aborted) onFailure(coachErrorCode(cause));
-    } finally {
-      onSettled();
-    }
-  });
-}
+/** The import's model calls, one after another (see `createCoachCallQueue`). */
+const queueImportCall = createCoachCallQueue();
 
 /** The connection, model and effort an import reads with, fixed when the reading starts. */
 type ImportTarget = { connection: CoachConnectionHandle; model: string; effort: string | null };
@@ -320,44 +289,23 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
           />
         )}
       </AppModal>
-      <AppModal
+      <DiscardQuestion
         opened={confirmDiscard}
-        onClose={() => {
+        title={t("Coach.Import.Discard.Title")}
+        body={t("Coach.Import.Discard.Body")}
+        keepLabel={t("Coach.Import.Discard.Keep")}
+        confirmLabel={t("Coach.Import.Discard.Confirm")}
+        testId="note-import-discard"
+        onKeep={() => {
           setConfirmDiscard(false);
           setRun((current) => current && keepImporting(current));
         }}
-        title={t("Coach.Import.Discard.Title")}
-        size="sm"
-        centered
-        data-testid="note-import-discard"
-      >
-        <Stack gap="md">
-          <Text size="sm">{t("Coach.Import.Discard.Body")}</Text>
-          <Group justify="flex-end" gap="xs">
-            <Button
-              variant="default"
-              onClick={() => {
-                setConfirmDiscard(false);
-                setRun((current) => current && keepImporting(current));
-              }}
-              data-testid="note-import-discard-keep"
-            >
-              {t("Coach.Import.Discard.Keep")}
-            </Button>
-            <Button
-              color="danger"
-              onClick={() => {
-                endCall();
-                setConfirmDiscard(false);
-                onClose();
-              }}
-              data-testid="note-import-discard-confirm"
-            >
-              {t("Coach.Import.Discard.Confirm")}
-            </Button>
-          </Group>
-        </Stack>
-      </AppModal>
+        onDiscard={() => {
+          endCall();
+          setConfirmDiscard(false);
+          onClose();
+        }}
+      />
     </>
   );
 }
@@ -380,11 +328,7 @@ function CheckAndCompareStep({
       <Stack gap="sm" data-testid="note-import-check-failed">
         <Text size="sm" c="danger" role="alert">
           {t("Coach.Import.CheckFailed")}
-          {/* The notebook's own reason, except `invalidInput`: its text points at fields this
-              screen does not have, and the failed check above already says what happened. */}
-          {run.checkError && run.checkError !== "invalidInput"
-            ? ` ${formatNotebookErrorMessage(t, run.checkError)}`
-            : null}
+          {formatNotebookFailureDetail(t, run.checkError)}
         </Text>
         <Group gap="xs" justify="flex-end" wrap="wrap">
           <Button variant="default" onClick={onCancel} data-testid="note-import-cancel">
@@ -534,68 +478,20 @@ function NoteImportBody({
 }) {
   const { t } = useTranslation();
   const errors = useImportErrorMessages();
-  const store = useStore();
-  const { showPageTab } = useTabCommands();
-  const modelSelection = useAiModelSelection();
-  const { connectionsState, connections, reloadConnections, chosen } = modelSelection;
-  const accepted = useAtomValue(personalCoachNoticeAcceptedAtom);
-  const setDockMode = useSetAtom(assistantDockModeAtom);
-  const setDockOpen = useSetAtom(assistantPanelOpenAtom);
-
-  const openAiSettings = () => {
-    onClose();
-    requestSettingsNavigation({ kind: "category", category: "coach" }, store);
-    void showPageTab("settings");
-  };
-  const openCoach = () => {
-    onClose();
-    setDockMode("coach");
-    setDockOpen(true);
-  };
-
-  const personalCoachOff = Boolean(
-    chosen.connection && !accepted.includes(chosen.connection.handle),
-  );
-
   return (
     <Stack gap="md">
       <Text size="sm" c="dimmed">
         {t("Coach.Import.Intro")}
       </Text>
-      <AiConnectionGate
-        connectionsState={connectionsState}
-        readyConnections={connections}
+      <CoachCallGate
         errors={errors}
         noConnectionText={t("Coach.Import.NoConnection")}
-        onReload={() => void reloadConnections()}
-        onOpenSettings={openAiSettings}
+        coachOffText={(provider) => t("Coach.Import.CoachOff", { provider })}
+        testIdPrefix="note-import"
+        onClose={onClose}
       >
-        {!chosen.connection ? (
-          <Stack gap="xs" align="flex-start" data-testid="note-import-choose-connection">
-            <AiModelButton state={modelSelection} errors={errors} position="top-start" />
-            <AiSelectionHint
-              text={aiSelectionHint(modelSelection, errors, t) ?? t("Coach.Hint.ChooseConnection")}
-              onRetry={modelSelection.retryModels}
-            />
-          </Stack>
-        ) : personalCoachOff ? (
-          <Stack gap="sm" align="flex-start" data-testid="note-import-coach-off">
-            <Text size="sm">
-              {t("Coach.Import.CoachOff", { provider: chosen.connection.label })}
-            </Text>
-            <Group gap="xs">
-              <Button variant="default" onClick={openCoach}>
-                {t("Coach.Import.OpenCoach")}
-              </Button>
-              {connections.length > 1 && (
-                <AiModelButton state={modelSelection} errors={errors} position="top-start" />
-              )}
-            </Group>
-          </Stack>
-        ) : (
-          <SourceStep provider={chosen.connection.label} onStart={onStart} />
-        )}
-      </AiConnectionGate>
+        {(provider) => <SourceStep provider={provider} onStart={onStart} />}
+      </CoachCallGate>
     </Stack>
   );
 }

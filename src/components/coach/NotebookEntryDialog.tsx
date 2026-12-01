@@ -121,6 +121,18 @@ export function formatNotebookErrorMessage(
   }
 }
 
+/**
+ * The notebook's reason for a failure on a screen without form fields (an import's check or
+ * load): its text, except for `invalidInput`, whose text points at highlighted fields such a
+ * screen does not have, so the screen's own sentence stands alone.
+ */
+export function formatNotebookFailureDetail(
+  t: ReturnType<typeof useTranslation>["t"],
+  code: NotebookError | null,
+): string {
+  return code && code !== "invalidInput" ? ` ${formatNotebookErrorMessage(t, code)}` : "";
+}
+
 export function NotebookEntryDialog({
   opened,
   mode,

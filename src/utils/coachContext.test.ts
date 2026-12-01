@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { defaultTree } from "@/utils/treeReducer";
 import { createTreeStore } from "@/state/store/tree";
-import { coachGameContext, MAX_COACH_GAME_BYTES } from "./coachContext";
+import { coachGameContext, commentedGameText, MAX_COACH_GAME_BYTES } from "./coachContext";
 
 function game(moves: string[]) {
     const store = createTreeStore();
@@ -52,4 +52,36 @@ test("comments go before the line does, and a line that cannot fit is left out",
     store.getState().setHeaders({ ...state.headers, event: "z".repeat(MAX_COACH_GAME_BYTES) });
     state = store.getState();
     expect(coachGameContext(state.root, state.headers, state.position)).toBe("");
+});
+
+test("a caller that keeps comments gets the whole game, then the commented line, never the bare line", () => {
+    const store = game(["e4", "e5", "Nf3"]);
+    store.getState().setComment("My plan was the king's knight.");
+    store.getState().goToMove([0]);
+    store.getState().makeMoves({ payload: ["c5"] });
+    store.getState().setComment("A side line I looked at.");
+    let state = store.getState();
+    const keep = { keepComments: true };
+    const whole = coachGameContext(state.root, state.headers, [], MAX_COACH_GAME_BYTES, keep);
+    expect(whole).toContain("(1... c5");
+    expect(whole).toContain("A side line I looked at.");
+    expect(commentedGameText(state.root, state.headers)).toEqual({ text: whole, variations: true });
+
+    // Above the bound only because of the side line: the main line with every comment.
+    store.getState().setComment("s".repeat(MAX_COACH_GAME_BYTES));
+    state = store.getState();
+    const line = coachGameContext(state.root, state.headers, [], MAX_COACH_GAME_BYTES, keep);
+    expect(line).toContain("1. e4 e5 2. Nf3");
+    expect(line).toContain("My plan was the king's knight.");
+    expect(line).not.toContain("c5");
+    expect(commentedGameText(state.root, state.headers)).toEqual({ text: line, variations: false });
+
+    // The main line's own comments above the bound: too long, never sent without them.
+    store.getState().goToMove([0, 0, 0]);
+    store.getState().setComment("m".repeat(MAX_COACH_GAME_BYTES));
+    state = store.getState();
+    expect(coachGameContext(state.root, state.headers, [], MAX_COACH_GAME_BYTES, keep)).toBe("");
+    expect(commentedGameText(state.root, state.headers)).toBeNull();
+    // The board's own use still drops the comments to keep the line.
+    expect(coachGameContext(state.root, state.headers, [])).toContain("1. e4 e5 2. Nf3");
 });

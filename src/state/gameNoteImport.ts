@@ -1,0 +1,213 @@
+import { atom } from "jotai";
+import type { CoachError, PersonalGameNoteProposal } from "@/bindings";
+import type { HistoryCounts, HistoryGame, HistoryReadError } from "@/utils/coach/gameHistory";
+import { resolveProposal } from "@/utils/coach/gameNoteProposal";
+import type { GameNoteMainlineMoveOption } from "@/utils/coach/notebook";
+
+/**
+ * Whether this window's import of game notes from annotated games is open (Coach step 5b). In
+ * memory only: the run lives as long as the dialog, and a reload or a restart loses it. The Game
+ * notes tab opens it; the Coach page mounts the dialog.
+ */
+export const gameNoteImportOpenAtom = atom(false);
+
+/**
+ * Failures that belong to one game (H2): the game is listed as not read and the run goes on.
+ * Every other code says no further call can work now and stops the run at once.
+ */
+export const PER_GAME_ERRORS: ReadonlySet<CoachError> = new Set<CoachError>([
+    "proposalsUnreadable",
+    "answerCutOff",
+    "contentFiltered",
+    "providerTimeout",
+    "providerFailure",
+    "network",
+    "limitExceeded",
+]);
+
+/** Per-game failures in a row after which the run stops. */
+export const MAX_GAME_FAILURES_IN_A_ROW = 3;
+
+/** One takeaway of a proposal as the review shows and edits it. */
+export type ReviewTakeaway = {
+    localId: string;
+    /** The main-line move it belongs to, or `null` for the whole game. */
+    move: GameNoteMainlineMoveOption | null;
+    categoryId: string | null;
+    text: string;
+};
+
+/** The proposed note of one game. */
+export type GameNoteProposalDraft = {
+    /** The game's place in the run (newest first), from 0. */
+    game: number;
+    /** The switch "import". */
+    include: boolean;
+    conclusion: string;
+    takeaways: ReviewTakeaway[];
+};
+
+/** Why a run ended before its last game. */
+export type GameRunStop =
+    | { kind: "stopped" }
+    | { kind: "failuresInARow"; error: CoachError }
+    | { kind: "error"; error: CoachError };
+
+/**
+ * One run from the button that names the provider to the save (H2, H3). The renderer asks for
+ * one game at a time; this record is the whole state between the calls.
+ */
+export type GameNoteRun = {
+    games: HistoryGame[];
+    /** What the listing looked at and left out (H1), shown below the review. */
+    counts: HistoryCounts;
+    lastReadError: HistoryReadError | null;
+    /** The game read next, from 0. */
+    next: number;
+    stage: "reading" | "review";
+    proposals: GameNoteProposalDraft[];
+    /** Games the model could not read, with the code. */
+    notRead: { game: number; error: CoachError }[];
+    /** Games whose comments held nothing to note. */
+    nothingToNote: number[];
+    failuresInARow: number;
+    stop: GameRunStop | null;
+};
+
+export function startGameNoteRun(
+    games: HistoryGame[],
+    counts: HistoryCounts,
+    lastReadError: HistoryReadError | null,
+): GameNoteRun {
+    return {
+        games,
+        counts,
+        lastReadError,
+        next: 0,
+        stage: games.length === 0 ? "review" : "reading",
+        proposals: [],
+        notRead: [],
+        nothingToNote: [],
+        failuresInARow: 0,
+        stop: null,
+    };
+}
+
+function advance(run: GameNoteRun): GameNoteRun {
+    const next = run.next + 1;
+    return { ...run, next, stage: next >= run.games.length ? "review" : "reading" };
+}
+
+let takeawayIds = 0;
+function newTakeawayId(): string {
+    takeawayIds += 1;
+    return `game-import-takeaway-${takeawayIds}`;
+}
+
+/**
+ * A proposal laid onto its game with step 4's mapping: a takeaway's move number and side onto the
+ * main line (a move the main line does not have makes a takeaway for the whole game), a kind of
+ * mistake onto the player's categories by name without regard to case (otherwise none).
+ */
+export function draftFromProposal(
+    game: HistoryGame,
+    index: number,
+    proposal: PersonalGameNoteProposal,
+    categories: readonly { id: string; name: string }[],
+): GameNoteProposalDraft {
+    const resolved = resolveProposal(proposal, game.snapshot.startFen, game.snapshot.mainlineMoves);
+    const byName = new Map(
+        categories.map((category) => [category.name.toLowerCase(), category.id]),
+    );
+    return {
+        game: index,
+        include: true,
+        conclusion: resolved.conclusion,
+        takeaways: resolved.takeaways.map((takeaway) => ({
+            localId: newTakeawayId(),
+            move: takeaway.move,
+            categoryId: takeaway.categoryName
+                ? (byName.get(takeaway.categoryName.toLowerCase()) ?? null)
+                : null,
+            text: takeaway.text,
+        })),
+    };
+}
+
+/** A note with neither conclusion nor takeaway is no note. */
+export function isEmptyDraft(draft: Pick<GameNoteProposalDraft, "conclusion" | "takeaways">) {
+    return draft.conclusion.trim() === "" && draft.takeaways.length === 0;
+}
+
+/** The answer for game `index`; an answer for any other game than the one read changes nothing. */
+export function gameNoteAnswered(
+    run: GameNoteRun,
+    index: number,
+    proposal: PersonalGameNoteProposal,
+    categories: readonly { id: string; name: string }[],
+): GameNoteRun {
+    if (run.stage !== "reading" || index !== run.next) return run;
+    const draft = draftFromProposal(run.games[index], index, proposal, categories);
+    const read = { ...run, failuresInARow: 0 };
+    if (isEmptyDraft(draft)) {
+        return advance({ ...read, nothingToNote: [...run.nothingToNote, index] });
+    }
+    return advance({ ...read, proposals: [...run.proposals, draft] });
+}
+
+/**
+ * Game `index` failed with `error`: a failure of that game lists it as not read and the run goes
+ * on, until three follow each other; any other code stops the run at once. A stopped run opens
+ * the review with what it has.
+ */
+export function gameNoteFailed(run: GameNoteRun, index: number, error: CoachError): GameNoteRun {
+    if (run.stage !== "reading" || index !== run.next) return run;
+    if (!PER_GAME_ERRORS.has(error)) {
+        return { ...run, stage: "review", stop: { kind: "error", error } };
+    }
+    const failed = {
+        ...run,
+        notRead: [...run.notRead, { game: index, error }],
+        failuresInARow: run.failuresInARow + 1,
+    };
+    if (failed.failuresInARow >= MAX_GAME_FAILURES_IN_A_ROW) {
+        // The failed game was read and is listed as not read; only the games after it are unread.
+        return {
+            ...failed,
+            next: run.next + 1,
+            stage: "review",
+            stop: { kind: "failuresInARow", error },
+        };
+    }
+    return advance(failed);
+}
+
+/** "Stop": no further game is asked for, and the review opens with the games read so far. */
+export function stopGameNoteRun(run: GameNoteRun): GameNoteRun {
+    if (run.stage !== "reading") return run;
+    return { ...run, stage: "review", stop: { kind: "stopped" } };
+}
+
+/**
+ * Changes one proposal (the review's editor or its switch). A proposal edited down to no
+ * conclusion and no takeaway is switched off and stays off.
+ */
+export function updateGameNoteProposal(
+    run: GameNoteRun,
+    game: number,
+    patch: Partial<Pick<GameNoteProposalDraft, "include" | "conclusion" | "takeaways">>,
+): GameNoteRun {
+    return {
+        ...run,
+        proposals: run.proposals.map((draft) => {
+            if (draft.game !== game) return draft;
+            const next = { ...draft, ...patch };
+            return isEmptyDraft(next) ? { ...next, include: false } : next;
+        }),
+    };
+}
+
+/** The games the review has not read yet: those after a stop. */
+export function unreadGames(run: GameNoteRun): number {
+    return run.stage === "review" ? Math.max(0, run.games.length - run.next) : 0;
+}

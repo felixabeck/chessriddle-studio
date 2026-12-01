@@ -25,27 +25,63 @@ function currentLine(root: TreeNode, position: readonly number[]): TreeNode {
 }
 
 /**
+ * The game text within `maxBytes` and whether it kept the variations: the PGN with comments and
+ * variations when that fits; otherwise only the line through `position`, first with and then
+ * (unless `keepComments`) without comments; an empty text when nothing fits.
+ */
+function fitGameText(
+    root: TreeNode,
+    headers: GameHeaders,
+    position: readonly number[],
+    maxBytes: number,
+    keepComments: boolean,
+): { text: string; variations: boolean } {
+    const fits = (text: string) => encoder.encode(text).length <= maxBytes;
+    const write = (tree: TreeNode, comments: boolean, variations: boolean) =>
+        getPGN(tree, { headers, glyphs: true, comments, variations, extraMarkups: false });
+    const whole = write(root, true, true);
+    if (fits(whole)) return { text: whole, variations: true };
+    const line = currentLine(root, position);
+    const commented = write(line, true, false);
+    if (fits(commented)) return { text: commented, variations: false };
+    if (keepComments) return { text: "", variations: false };
+    const bare = write(line, false, false);
+    return { text: fits(bare) ? bare : "", variations: false };
+}
+
+/**
  * The game as the Coach is told it: the PGN with comments and variations when that fits the
  * bound; otherwise only the line the board is on (always whole up to the board's position), first
  * with and then without comments. A game whose bare line is still too long is left out. The
  * caller gives the headers, the root and the bound; the board's turns use 24 KiB.
+ *
+ * `keepComments` is the caller's one choice whether the player's comments may be dropped: with
+ * it, the step without comments is skipped, so the answer is the whole game, the line with every
+ * comment, starting comment and symbol, or an empty text when even that is too long (an import
+ * of annotated games reads only the comments, Coach 5b, H2).
  */
 export function coachGameContext(
     root: TreeNode,
     headers: GameHeaders,
     position: readonly number[],
     maxBytes: number = MAX_COACH_GAME_BYTES,
+    { keepComments = false }: { keepComments?: boolean } = {},
 ): string {
-    const fits = (text: string) => encoder.encode(text).length <= maxBytes;
-    const write = (tree: TreeNode, comments: boolean, variations: boolean) =>
-        getPGN(tree, { headers, glyphs: true, comments, variations, extraMarkups: false });
-    const whole = write(root, true, true);
-    if (fits(whole)) return whole;
-    const line = currentLine(root, position);
-    const commented = write(line, true, false);
-    if (fits(commented)) return commented;
-    const bare = write(line, false, false);
-    return fits(bare) ? bare : "";
+    return fitGameText(root, headers, position, maxBytes, keepComments).text;
+}
+
+/**
+ * The game text a caller that never drops comments sends (the main line when the variations do
+ * not fit), and whether it kept the variations: `null` when even the main line with its comments
+ * is longer than `maxBytes`.
+ */
+export function commentedGameText(
+    root: TreeNode,
+    headers: GameHeaders,
+    maxBytes: number = MAX_COACH_GAME_BYTES,
+): { text: string; variations: boolean } | null {
+    const fitted = fitGameText(root, headers, [], maxBytes, true);
+    return fitted.text === "" ? null : fitted;
 }
 
 /** What a turn at the board is told about the game: its root, the moves to the position and the game. */

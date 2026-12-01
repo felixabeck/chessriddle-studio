@@ -419,6 +419,18 @@ async coachImportCompare(input: ImportCompareInput, ticket: string | null) : Pro
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Reads one of the player's annotated games with the chosen connection and answers the proposed
+ * game note (Coach 5b, H2).
+ */
+async coachReadGameNote(input: GameNoteReadInput, ticket: string | null) : Promise<Result<PersonalGameNoteProposal, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_read_game_note", { input, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async closeSplashscreen() : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("close_splashscreen") };
@@ -2252,6 +2264,14 @@ async notebookDeleteMistakeCategory(id: string) : Promise<Result<null, NotebookE
     else return { status: "error", error: e  as any };
 }
 },
+async notebookGameNotesExist(analysisKeys: string[]) : Promise<Result<boolean[], NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_game_notes_exist", { analysisKeys }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookGetGameNote(analysisKey: string) : Promise<Result<GameNote | null, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_get_game_note", { analysisKey }) };
@@ -3116,6 +3136,30 @@ export type GameNoteFactsSummary = { noteCount: number; takeawaysByCategory: Gam
 export type GameNoteListQuery = { includeArchived: boolean; search: string | null; limit: number; offset: number }
 export type GameNoteListResult = { notes: GameNote[]; total: number; counts: NotebookKindCounts; categories: MistakeCategory[]; latestBackupDate: string | null }
 export type GameNotePrincipleMark = { principleId: string; principleTitle: string; kept: boolean }
+/**
+ * What one game is read with. Unknown fields are refused.
+ */
+export type GameNoteReadInput = { connection: CoachConnectionHandle; model: string; 
+/**
+ * Absent sends no effort level: the provider's default applies.
+ */
+effort?: string | null; 
+/**
+ * The interface language, a BCP 47 tag such as `de-DE`.
+ */
+language: string; 
+/**
+ * The game's text with the player's comments, at most 24 KiB.
+ */
+game: string; 
+/**
+ * The side the player had in the game.
+ */
+userSide: ProposedSide; 
+/**
+ * The player's kinds of mistake by name, at most 16.
+ */
+categories: string[] }
 export type GameNoteTakeaway = { id: string; movesBefore: number | null; positionFen: string | null; moveSan: string | null; moveLabel: string | null; categoryId: string | null; text: string }
 export type GameOmission = "tooLarge"
 export type GameOverEvent = { gameId: string; session: bigint; revision: bigint; result: GameResult; moves: GameMove[] }

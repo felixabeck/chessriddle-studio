@@ -1,0 +1,175 @@
+import { describe, expect, test } from "vitest";
+import type { CoachError, PersonalGameNoteProposal } from "@/bindings";
+import { EMPTY_HISTORY_COUNTS, type HistoryGame } from "@/utils/coach/gameHistory";
+import {
+    type GameNoteRun,
+    gameNoteAnswered,
+    gameNoteFailed,
+    PER_GAME_ERRORS,
+    startGameNoteRun,
+    stopGameNoteRun,
+    unreadGames,
+    updateGameNoteProposal,
+} from "./gameNoteImport";
+
+const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+const CATEGORIES = [
+    { id: "cat-tactic", name: "Missed tactic" },
+    { id: "cat-time", name: "Time trouble" },
+];
+
+function game(index: number): HistoryGame {
+    return {
+        gameId: index,
+        analysisKey: String(index).repeat(64).slice(0, 64),
+        text: `1. e4 {comment ${index}} e5`,
+        userSide: "white",
+        snapshot: {
+            analysisKey: String(index).repeat(64).slice(0, 64),
+            white: "Me",
+            black: `Rival ${index}`,
+            date: "2026.11.01",
+            dateKey: "20261101",
+            result: "1-0",
+            event: "Club",
+            mainlinePlies: 2,
+            startFen: START,
+            orientation: "white",
+            mainlineSan: ["e4", "e5"],
+            mainlineMoves: [
+                { movesBefore: 0, positionFen: START, moveSan: "e4", moveLabel: "1. e4" },
+                { movesBefore: 1, positionFen: AFTER_E4, moveSan: "e5", moveLabel: "1… e5" },
+            ],
+        },
+    };
+}
+
+function run(count: number): GameNoteRun {
+    return startGameNoteRun(
+        Array.from({ length: count }, (_, index) => game(index + 1)),
+        { ...EMPTY_HISTORY_COUNTS, lookedAt: count },
+        null,
+    );
+}
+
+const PROPOSAL: PersonalGameNoteProposal = {
+    conclusion: "I played too fast.",
+    takeaways: [
+        { moveNumber: 1, side: "black", category: "time trouble", text: "Two minutes left." },
+        { moveNumber: 30, side: "white", category: "Unknown kind", text: "For the whole game." },
+    ],
+    principleMarks: [],
+};
+const NOTHING: PersonalGameNoteProposal = { conclusion: "", takeaways: [], principleMarks: [] };
+
+describe("a run of game notes", () => {
+    test("an answer is laid onto its game with step 4's mapping; nothing to note makes no proposal", () => {
+        let state = gameNoteAnswered(run(2), 0, PROPOSAL, CATEGORIES);
+        expect(state.next).toBe(1);
+        expect(state.proposals).toHaveLength(1);
+        const [first, second] = state.proposals[0].takeaways;
+        expect(first.move?.moveLabel).toBe("1… e5");
+        expect(first.categoryId).toBe("cat-time");
+        // A move the main line does not have becomes a takeaway for the whole game.
+        expect(second.move).toBeNull();
+        expect(second.categoryId).toBeNull();
+        state = gameNoteAnswered(state, 1, NOTHING, CATEGORIES);
+        expect(state.stage).toBe("review");
+        expect(state.nothingToNote).toEqual([1]);
+        expect(state.proposals).toHaveLength(1);
+    });
+
+    test("an answer for another game than the one read changes nothing", () => {
+        const state = run(2);
+        expect(gameNoteAnswered(state, 1, PROPOSAL, CATEGORIES)).toBe(state);
+        expect(gameNoteFailed(state, 1, "network")).toBe(state);
+        const stopped = stopGameNoteRun(state);
+        expect(gameNoteAnswered(stopped, 0, PROPOSAL, CATEGORIES)).toBe(stopped);
+    });
+
+    // The seven codes the plan names as failures of one game (H2), written out here.
+    const perGame: CoachError[] = [
+        "proposalsUnreadable",
+        "answerCutOff",
+        "contentFiltered",
+        "providerTimeout",
+        "providerFailure",
+        "network",
+        "limitExceeded",
+    ];
+
+    test("the per-game codes are exactly the plan's seven", () => {
+        expect([...PER_GAME_ERRORS].sort()).toEqual([...perGame].sort());
+    });
+
+    test.each(perGame)("%s lists the game as not read and goes on", (code) => {
+        const state = gameNoteFailed(run(3), 0, code);
+        expect(state.stage).toBe("reading");
+        expect(state.next).toBe(1);
+        expect(state.notRead).toEqual([{ game: 0, error: code }]);
+    });
+
+    test("three failures of single games in a row stop the run; an answer between resets the count", () => {
+        let state = run(6);
+        state = gameNoteFailed(state, 0, "network");
+        state = gameNoteFailed(state, 1, "providerTimeout");
+        state = gameNoteAnswered(state, 2, PROPOSAL, CATEGORIES);
+        state = gameNoteFailed(state, 3, "proposalsUnreadable");
+        state = gameNoteFailed(state, 4, "answerCutOff");
+        expect(state.stage).toBe("reading");
+        state = gameNoteFailed(state, 5, "contentFiltered");
+        expect(state.stage).toBe("review");
+        expect(state.stop).toEqual({ kind: "failuresInARow", error: "contentFiltered" });
+        expect(state.notRead.map(({ game }) => game)).toEqual([0, 1, 3, 4, 5]);
+        expect(unreadGames(state)).toBe(0);
+    });
+
+    test("three failures in a row in a longer run count the failed game once", () => {
+        let state = run(10);
+        state = gameNoteFailed(state, 0, "network");
+        state = gameNoteFailed(state, 1, "network");
+        state = gameNoteFailed(state, 2, "network");
+        expect(state.notRead).toHaveLength(3);
+        expect(unreadGames(state)).toBe(7);
+    });
+
+    test.each([
+        "rateLimited",
+        "usageLimitReached",
+        "creditsExhausted",
+        "signInAgain",
+        "keyRejected",
+        "modelUnavailable",
+        "unavailable",
+        "busy",
+        "invalidInput",
+    ] satisfies CoachError[])("%s stops the run at once and opens the review", (code) => {
+        let state = gameNoteAnswered(run(4), 0, PROPOSAL, CATEGORIES);
+        state = gameNoteFailed(state, 1, code);
+        expect(state.stage).toBe("review");
+        expect(state.stop).toEqual({ kind: "error", error: code });
+        expect(state.proposals).toHaveLength(1);
+        expect(unreadGames(state)).toBe(3);
+    });
+
+    test("Stop opens the review with the games read so far", () => {
+        let state = gameNoteAnswered(run(3), 0, PROPOSAL, CATEGORIES);
+        state = stopGameNoteRun(state);
+        expect(state.stage).toBe("review");
+        expect(state.stop).toEqual({ kind: "stopped" });
+        expect(unreadGames(state)).toBe(2);
+    });
+
+    test("a proposal edited down to nothing is switched off and cannot be switched on", () => {
+        let state = gameNoteAnswered(run(1), 0, PROPOSAL, CATEGORIES);
+        state = updateGameNoteProposal(state, 0, { include: false });
+        expect(state.proposals[0].include).toBe(false);
+        state = updateGameNoteProposal(state, 0, { include: true });
+        expect(state.proposals[0].include).toBe(true);
+        state = updateGameNoteProposal(state, 0, { conclusion: "  ", takeaways: [] });
+        expect(state.proposals[0].include).toBe(false);
+        state = updateGameNoteProposal(state, 0, { include: true });
+        expect(state.proposals[0].include).toBe(false);
+    });
+});

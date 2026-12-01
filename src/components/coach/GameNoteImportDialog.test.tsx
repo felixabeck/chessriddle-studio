@@ -1,0 +1,642 @@
+import { MantineProvider } from "@mantine/core";
+import { createStore, Provider } from "jotai";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { GameListQuery, NormalizedGame, PersonalGameNoteProposal } from "@/bindings";
+import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
+import { lex } from "@/state/tests/lexPgn";
+import { installMatchMediaStub } from "@/tests/matchMedia";
+
+const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const COMMENT = "I wanted to attack the king but forgot my development.";
+
+const mocks = vi.hoisted(() => ({
+  categories: vi.fn(),
+  getGames: vi.fn(),
+  getDbGame: vi.fn(),
+  notesExist: vi.fn(),
+  readGame: vi.fn(),
+  loadGameSources: vi.fn(),
+  navigate: vi.fn(),
+  showPageTab: vi.fn(),
+  gate: { current: "ready" as "ready" | "none" },
+  chosen: {
+    current: { handle: "conn-1", label: "OpenAI" } as { handle: string; label: string } | null,
+  },
+}));
+
+vi.mock("@/platform/native", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/native")>()),
+  warn: vi.fn(async () => {}),
+}));
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `${key}:${JSON.stringify(params)}` : key,
+    i18n: { language: "en-US" },
+  }),
+}));
+
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => mocks.navigate,
+}));
+
+vi.mock("@/components/tabs/TabCommands", () => ({
+  useTabCommands: () => ({ showPageTab: mocks.showPageTab }),
+}));
+
+vi.mock("@/utils/coach/gameSources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/coach/gameSources")>()),
+  loadGameSources: mocks.loadGameSources,
+}));
+
+vi.mock("@/components/panels/coach/AiModelSelection", () => ({
+  useAiModelSelection: () => ({
+    connectionsState: { status: "ready", connections: [] },
+    connections: [{ handle: "conn-1" }],
+    reloadConnections: vi.fn(),
+    chosen: {
+      connection: mocks.chosen.current,
+      model: mocks.chosen.current ? { id: "gpt-test", name: "GPT Test" } : null,
+      effort: null,
+    },
+    retryModels: undefined,
+  }),
+  aiSelectionHint: () => null,
+  AiModelButton: () => <div data-testid="mock-model-button" />,
+  AiConnectionGate: ({
+    children,
+    noConnectionText,
+  }: {
+    children: ReactNode;
+    noConnectionText: string;
+  }) =>
+    mocks.gate.current === "none" ? (
+      <div data-testid="mock-gate-none">{noConnectionText}</div>
+    ) : (
+      <>{children}</>
+    ),
+}));
+
+// Every command the dialog calls is recorded, so a test can prove nothing else was sent.
+const called: string[] = [];
+vi.mock("@/platform/tauri", () => ({
+  tauri: new Proxy(
+    {},
+    {
+      get: (_target, command: string) => {
+        if (command === "then") return undefined;
+        return (...args: unknown[]) => {
+          called.push(command);
+          if (command === "notebookListMistakeCategories") return mocks.categories(...args);
+          if (command === "getGames") return mocks.getGames(...args);
+          if (command === "getDbGame") return mocks.getDbGame(...args);
+          if (command === "lexPgn") return Promise.resolve(lex(args[0] as string));
+          if (command === "notebookGameNotesExist") return mocks.notesExist(...args);
+          if (command === "coachReadGameNote") return mocks.readGame(...args);
+          throw new Error(`unexpected command ${command}`);
+        };
+      },
+    },
+  ),
+}));
+
+const { GameNoteImportDialog } = await import("./GameNoteImportDialog");
+const { gameNoteImportOpenAtom } = await import("@/state/gameNoteImport");
+const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
+const { ownGamesIdentityAtom, sessionsAtom } = await import("@/state/atoms");
+const { coachSectionAtom } = await import("./coachPageState");
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+installMatchMediaStub();
+// jsdom has no layout: the source select scrolls its chosen option into view when it opens.
+Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+let host: HTMLDivElement;
+let root: Root;
+let store: ReturnType<typeof createStore>;
+
+const DATABASE = { kind: "file", path: "/games/mine.db3" };
+
+/** One game of the source: the user's (White, "Me"), its comment and its distinct moves. */
+function row(id: number, { white = "Me", comment = COMMENT } = {}): NormalizedGame {
+  const shuffle = "Nf3 Nf6 Ng1 Ng8 ".repeat(id);
+  return {
+    id,
+    fen: START,
+    event: "Club",
+    event_id: 1,
+    site: "",
+    site_id: 1,
+    date: `2026.10.${String(10 + id).padStart(2, "0")}`,
+    white,
+    white_id: 1,
+    black: `Rival ${id}`,
+    black_id: 2,
+    result: "1-0",
+    moves: `${shuffle}e4 {${comment}} e5`,
+  } as NormalizedGame;
+}
+
+function serveRows(rows: NormalizedGame[]) {
+  mocks.getGames.mockImplementation(async (_db: unknown, query: GameListQuery) => {
+    const page = query.options?.page ?? 1;
+    const pageSize = query.options?.pageSize ?? 100;
+    return { data: rows.slice((page - 1) * pageSize, page * pageSize), count: null };
+  });
+  mocks.getDbGame.mockImplementation(async (_db: unknown, id: number) => ({
+    kind: "found",
+    game: rows.find((item) => item.id === id),
+  }));
+}
+
+/** A marked source and the name "Me" added by hand. */
+function markedSource() {
+  store.set(ownGamesIdentityAtom, {
+    names: ["Me"],
+    sources: [{ kind: "collection", id: "col-1" }],
+    excluded: [],
+  });
+  mocks.loadGameSources.mockResolvedValue({
+    collectionsSupported: true,
+    collections: [collection("col-1", null)],
+    databases: [],
+    unread: [],
+  });
+}
+
+function collection(id: string, account: unknown) {
+  return {
+    id,
+    name: "My games file",
+    file: { id: "f" },
+    database: DATABASE,
+    account,
+    status: "ready",
+    generation: "1",
+    omitted: 0,
+    retiredDatabase: null,
+    fetchSinceMs: null,
+  };
+}
+
+/** A native call that runs until its reservation is cancelled, then rejects as cancelled. */
+function untilCancelled(signal: AbortSignal | undefined): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    signal?.addEventListener("abort", () => reject(new CoachCommandError("cancelled")));
+  });
+}
+
+const proposal = (text: string): PersonalGameNoteProposal => ({
+  conclusion: `Conclusion: ${text}`,
+  takeaways: [{ moveNumber: 99, side: "white", category: "Missed tactic", text }],
+  principleMarks: [],
+});
+
+async function show() {
+  store.set(gameNoteImportOpenAtom, true);
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <MantineProvider env="test">
+          <GameNoteImportDialog />
+        </MantineProvider>
+      </Provider>,
+    ),
+  );
+  await settle();
+}
+
+async function settle() {
+  for (let index = 0; index < 20; index++) await act(async () => {});
+}
+
+/** Lets the listing's and the calls' promises run until `testId` is shown (or 3 s pass). */
+async function waitFor(testId: string) {
+  for (let index = 0; index < 300 && !query(testId); index++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+  if (!query(testId)) throw new Error(`${testId} was not shown`);
+}
+
+const query = (testId: string) => document.querySelector(`[data-testid="${testId}"]`);
+const queryAll = (testId: string) => [...document.querySelectorAll(`[data-testid="${testId}"]`)];
+
+async function click(testId: string, index = 0) {
+  const element = queryAll(testId)[index] as HTMLElement | undefined;
+  if (!element) throw new Error(`${testId} is not shown`);
+  await act(async () => element!.click());
+  await settle();
+}
+
+async function type(testId: string, value: string, index = 0) {
+  const field = queryAll(testId)[index] as HTMLTextAreaElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function closeDialog() {
+  const close = document.querySelector(
+    '[data-testid="game-import-dialog"] .mantine-Modal-close',
+  ) as HTMLElement | null;
+  expect(close).not.toBeNull();
+  await act(async () => close!.click());
+  await settle();
+}
+
+beforeEach(() => {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  store = createStore();
+  store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+  store.set(sessionsAtom, []);
+  mocks.gate.current = "ready";
+  mocks.chosen.current = { handle: "conn-1", label: "OpenAI" };
+  mocks.categories.mockReset().mockResolvedValue([
+    { id: "cat-1", name: "Missed tactic", sortOrder: 0 },
+    { id: "cat-2", name: "Time trouble", sortOrder: 1 },
+  ]);
+  mocks.getGames.mockReset();
+  mocks.getDbGame.mockReset();
+  mocks.notesExist.mockReset().mockImplementation(async (keys: string[]) => keys.map(() => false));
+  mocks.readGame.mockReset();
+  mocks.loadGameSources.mockReset();
+  mocks.navigate.mockReset();
+  called.length = 0;
+  markedSource();
+  serveRows([row(1), row(2), row(3, { white: "Someone" })]);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  document.body.innerHTML = "";
+});
+
+describe("choosing the games (H1)", () => {
+  test("without a connection it shows the gate's text and reads nothing", async () => {
+    mocks.gate.current = "none";
+    await show();
+    expect(query("mock-gate-none")?.textContent).toBe("Coach.GameImport.NoConnection");
+    expect(called).toEqual([]);
+  });
+
+  test("a connection accepted only under the earlier notice text keeps the personal coach off", async () => {
+    // A fresh store reads the acceptances from storage: only the earlier key holds this one.
+    localStorage.removeItem("personal-coach-notice-accepted-v6");
+    localStorage.setItem("personal-coach-notice-accepted-v5", JSON.stringify(["conn-1"]));
+    store = createStore();
+    markedSource();
+    try {
+      await show();
+      expect(query("game-import-coach-off")?.textContent).toContain(
+        'Coach.GameImport.CoachOff:{"provider":"OpenAI"}',
+      );
+      expect(called).toEqual([]);
+    } finally {
+      localStorage.removeItem("personal-coach-notice-accepted-v5");
+    }
+  });
+
+  test("the kinds of mistake failing to load show a retry and no reading; a damaged store has none", async () => {
+    mocks.categories.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await show();
+    expect(query("game-import-categories-failed")).not.toBeNull();
+    expect(called).toEqual(["notebookListMistakeCategories"]);
+    await click("game-import-categories-retry");
+    await waitFor("game-import-ready");
+
+    act(() => root.unmount());
+    root = createRoot(host);
+    store.set(gameNoteImportOpenAtom, false);
+    mocks.categories.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    called.length = 0;
+    await show();
+    expect(query("game-import-categories-failed")).not.toBeNull();
+    expect(query("game-import-categories-retry")).toBeNull();
+    expect(called).toEqual(["notebookListMistakeCategories"]);
+  });
+
+  test("without a name or a source it says so and links to My games", async () => {
+    store.set(ownGamesIdentityAtom, { names: [], sources: [], excluded: [] });
+    mocks.loadGameSources.mockResolvedValue({
+      collectionsSupported: true,
+      collections: [],
+      databases: [],
+      unread: [],
+    });
+    await show();
+    await waitFor("game-import-no-games");
+    expect(query("game-import-no-games")?.textContent).toContain("Coach.GameImport.NoNames");
+    await click("game-import-open-my-games");
+    expect(store.get(coachSectionAtom)).toBe("games");
+    // "My games" is the Coach page's first section, the route without a section.
+    expect(mocks.navigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "/coach",
+        search: expect.objectContaining({ section: undefined }),
+      }),
+    );
+    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+    expect(called).not.toContain("getGames");
+  });
+
+  test("a connected account without anything added by hand counts as a name and a source", async () => {
+    store.set(ownGamesIdentityAtom, { names: [], sources: [], excluded: [] });
+    store.set(sessionsAtom, [
+      {
+        lichess: { handle: "token-1", username: "Me", account: { id: "me" } as never },
+        updatedAt: 1,
+      },
+    ]);
+    mocks.loadGameSources.mockResolvedValue({
+      collectionsSupported: true,
+      collections: [collection("col-account", { site: "lichess", username: "Me" })],
+      databases: [],
+      unread: [],
+    });
+    await show();
+    await waitFor("game-import-qualify");
+    expect(query("game-import-no-games")).toBeNull();
+    expect(query("game-import-qualify")?.textContent).toBe('Coach.GameImport.Qualify:{"count":2}');
+  });
+
+  test("the counts and the button that names the provider; nothing is sent before it", async () => {
+    await show();
+    await waitFor("game-import-qualify");
+    expect(query("game-import-qualify")?.textContent).toBe('Coach.GameImport.Qualify:{"count":2}');
+    expect(query("game-import-looked-at")?.textContent).toContain(
+      'Coach.GameImport.LookedAt:{"count":3}',
+    );
+    expect(query("game-import-left-notOwn")).not.toBeNull();
+    expect(query("game-import-read")?.textContent).toBe(
+      'Coach.GameImport.Read:{"count":2,"provider":"OpenAI"}',
+    );
+    expect(called).not.toContain("coachReadGameNote");
+    expect(mocks.readGame).not.toHaveBeenCalled();
+  });
+
+  test("a failed listing shows its error with a retry", async () => {
+    mocks.getGames.mockRejectedValue(new Error("the file is gone"));
+    await show();
+    await waitFor("game-import-scan-failed");
+    expect(query("game-import-scan-failed")?.textContent).toContain(
+      "Coach.GameImport.ListingFailed",
+    );
+    serveRows([row(1)]);
+    await click("game-import-scan-retry");
+    await waitFor("game-import-qualify");
+    expect(query("game-import-qualify")?.textContent).toBe('Coach.GameImport.Qualify:{"count":1}');
+  });
+
+  test("a damaged store while checking for notes is named without a retry", async () => {
+    mocks.notesExist.mockRejectedValue(new NotebookCommandError("damaged"));
+    await show();
+    await waitFor("game-import-scan-failed");
+    expect(query("game-import-scan-failed")?.textContent).toContain("Coach.GameImport.NotesFailed");
+    expect(query("game-import-scan-retry")).toBeNull();
+    expect(query("game-import-read")).toBeNull();
+  });
+
+  test("Cancel during the listing closes the dialog and ends the running read", async () => {
+    let signal: AbortSignal | undefined;
+    mocks.getDbGame.mockImplementation(
+      (_db: unknown, _id: number, _linked: null, options: { signal?: AbortSignal }) => {
+        signal = options.signal;
+        return untilCancelled(options.signal);
+      },
+    );
+    await show();
+    await waitFor("game-import-scanning");
+    for (let index = 0; index < 100 && !signal; index++) await settle();
+    await click("game-import-cancel");
+    expect(signal?.aborted).toBe(true);
+    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+    expect(mocks.notesExist).not.toHaveBeenCalled();
+  });
+});
+
+describe("choosing the games (H1), failures and switching", () => {
+  test("a refused note query shows the dialog's sentence without the form's field text", async () => {
+    mocks.notesExist.mockRejectedValue(new NotebookCommandError("invalidInput"));
+    await show();
+    await waitFor("game-import-scan-failed");
+    expect(query("game-import-scan-failed")?.textContent).toContain("Coach.GameImport.NotesFailed");
+    expect(query("game-import-scan-failed")?.textContent).not.toContain(
+      "Coach.Notebook.Error.InvalidInput",
+    );
+    expect(query("game-import-scan-retry")).not.toBeNull();
+  });
+
+  test("choosing another source ends the running listing, and its late results change nothing", async () => {
+    const second = { kind: "file", path: "/games/club.db3" };
+    store.set(ownGamesIdentityAtom, {
+      names: ["Me"],
+      sources: [
+        { kind: "collection", id: "col-1" },
+        { kind: "collection", id: "col-2" },
+      ],
+      excluded: [],
+    });
+    mocks.loadGameSources.mockResolvedValue({
+      collectionsSupported: true,
+      collections: [
+        collection("col-1", null),
+        { ...collection("col-2", null), name: "Club games", database: second },
+      ],
+      databases: [],
+      unread: [],
+    });
+    let firstSignal: AbortSignal | undefined;
+    mocks.getDbGame.mockImplementation(
+      (db: unknown, id: number, _linked: null, options: { signal?: AbortSignal }) => {
+        if (db === DATABASE) {
+          firstSignal = options.signal;
+          return untilCancelled(options.signal);
+        }
+        return Promise.resolve({ kind: "found", game: row(id) });
+      },
+    );
+    await show();
+    await waitFor("game-import-scanning");
+    for (let index = 0; index < 100 && !firstSignal; index++) await settle();
+    const input = query("game-import-source-select") as HTMLInputElement;
+    await act(async () => input.click());
+    await settle();
+    const option = [...document.querySelectorAll('[role="option"]')].find(
+      (element) => element.textContent === "Club games",
+    ) as HTMLElement | undefined;
+    if (!option) throw new Error("the second source is not offered");
+    await act(async () => option.click());
+    await waitFor("game-import-qualify");
+    expect(firstSignal?.aborted).toBe(true);
+    expect(query("game-import-qualify")?.textContent).toBe('Coach.GameImport.Qualify:{"count":2}');
+  });
+});
+
+describe("reading the games (H2)", () => {
+  test("each game is sent with its text, side and the kinds of mistake; Stop ends the running call and opens the review", async () => {
+    let second: AbortSignal | undefined;
+    mocks.readGame
+      .mockResolvedValueOnce(proposal("first"))
+      .mockImplementationOnce((_input: unknown, options: { signal: AbortSignal }) => {
+        second = options.signal;
+        return untilCancelled(options.signal);
+      });
+    await show();
+    await waitFor("game-import-read");
+    await click("game-import-read");
+    await waitFor("game-import-progress");
+    for (let index = 0; index < 50 && mocks.readGame.mock.calls.length < 2; index++) await settle();
+    expect(mocks.readGame).toHaveBeenCalledTimes(2);
+    const [input] = mocks.readGame.mock.calls[0];
+    expect(input).toMatchObject({
+      connection: "conn-1",
+      model: "gpt-test",
+      language: "en-US",
+      userSide: "white",
+      categories: ["Missed tactic", "Time trouble"],
+    });
+    expect(input.game).toContain(COMMENT);
+    expect(query("game-import-progress")?.textContent).toBe(
+      'Coach.GameImport.Progress:{"number":2,"total":2}',
+    );
+    await click("game-import-stop");
+    expect(second?.aborted).toBe(true);
+    expect(query("game-import-review")).not.toBeNull();
+    expect(query("game-import-stopped")?.textContent).toContain("Coach.GameImport.Review.Stopped");
+    expect(queryAll("game-import-proposal")).toHaveLength(1);
+  });
+
+  test("closing during a run asks once; on yes the call ends, no further game is asked and a late answer is ignored", async () => {
+    let resolveFirst: (value: PersonalGameNoteProposal) => void = () => {};
+    let signal: AbortSignal | undefined;
+    mocks.readGame.mockImplementationOnce(
+      (_input: unknown, options: { signal: AbortSignal }) =>
+        new Promise((resolve) => {
+          signal = options.signal;
+          // The native command answers late, after its reservation was cancelled.
+          resolveFirst = resolve;
+        }),
+    );
+    await show();
+    await waitFor("game-import-read");
+    await click("game-import-read");
+    await closeDialog();
+    expect(query("game-import-discard")).not.toBeNull();
+    expect(store.get(gameNoteImportOpenAtom)).toBe(true);
+    await click("game-import-discard-confirm");
+    expect(signal?.aborted).toBe(true);
+    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+    await act(async () => resolveFirst(proposal("late")));
+    await settle();
+    expect(mocks.readGame).toHaveBeenCalledTimes(1);
+  });
+
+  test("a game that fails alone is listed with the dialog's own text; another code stops the run with its line", async () => {
+    serveRows([row(1), row(2), row(3), row(4)]);
+    mocks.readGame
+      .mockRejectedValueOnce(new CoachCommandError("proposalsUnreadable"))
+      .mockResolvedValueOnce(proposal("second"))
+      .mockRejectedValueOnce(new CoachCommandError("rateLimited"));
+    await show();
+    await waitFor("game-import-read");
+    await click("game-import-read");
+    await waitFor("game-import-review");
+    expect(mocks.readGame).toHaveBeenCalledTimes(3);
+    expect(query("game-import-not-read")?.textContent).toContain(
+      "Coach.GameImport.Error.ProposalsUnreadable",
+    );
+    expect(query("game-import-stopped")?.textContent).toContain(
+      "Coach.GameImport.Review.StoppedByError",
+    );
+    expect(query("game-import-stopped")?.textContent).toContain(
+      'Coach.GameImport.Review.Unread:{"count":2}',
+    );
+  });
+});
+
+describe("the review (H3)", () => {
+  async function review() {
+    mocks.readGame
+      .mockResolvedValueOnce(proposal("first"))
+      .mockResolvedValueOnce({ conclusion: "", takeaways: [], principleMarks: [] });
+    await show();
+    await waitFor("game-import-read");
+    await click("game-import-read");
+    await waitFor("game-import-review");
+  }
+
+  test("a takeaway whose move the main line lacks is for the whole game; the lists below are shown", async () => {
+    await review();
+    expect(queryAll("game-import-proposal")).toHaveLength(1);
+    expect(query("game-import-takeaway-move")?.textContent).toBe(
+      "Coach.Notebook.GameNote.WholeGame",
+    );
+    expect(query("game-import-takeaway-category")?.textContent).toBe("Missed tactic");
+    expect(query("game-import-nothing")?.textContent).toContain(
+      'Coach.GameImport.Review.Nothing:{"count":1}',
+    );
+    expect(query("game-import-counts")).not.toBeNull();
+  });
+
+  test("the editor refuses a text over its bound with the reason beside the field", async () => {
+    await review();
+    await click("game-import-edit");
+    await type("game-import-editor-takeaway-text", "x".repeat(1025));
+    expect((query("game-import-editor-done") as HTMLButtonElement).disabled).toBe(true);
+    expect(query("game-import-editor")?.textContent).toContain(
+      "Coach.Notebook.GameNote.Validation.TakeawayTooLarge",
+    );
+    await type("game-import-editor-takeaway-text", "");
+    expect(query("game-import-editor")?.textContent).toContain(
+      "Coach.Notebook.GameNote.Validation.TakeawayRequired",
+    );
+    await type("game-import-editor-conclusion", "c".repeat(4097));
+    expect(query("game-import-editor")?.textContent).toContain(
+      "Coach.Notebook.GameNote.Validation.ConclusionTooLarge",
+    );
+  });
+
+  test("a proposal edited down to nothing is switched off and its switch cannot turn it on", async () => {
+    await review();
+    const include = () => query("game-import-include") as HTMLInputElement;
+    expect(include().checked).toBe(true);
+    await act(async () => include().click());
+    expect(include().checked).toBe(false);
+    await act(async () => include().click());
+    expect(include().checked).toBe(true);
+    await click("game-import-edit");
+    await type("game-import-editor-conclusion", "");
+    await click("game-import-editor-remove");
+    await click("game-import-editor-done");
+    expect(include().checked).toBe(false);
+    expect(include().disabled).toBe(true);
+    expect(query("game-import-proposal-empty")).not.toBeNull();
+  });
+
+  test("closing with proposals in the review asks once", async () => {
+    await review();
+    await closeDialog();
+    expect(query("game-import-discard")).not.toBeNull();
+    await click("game-import-discard-keep");
+    expect(store.get(gameNoteImportOpenAtom)).toBe(true);
+    expect(query("game-import-review")).not.toBeNull();
+  });
+});

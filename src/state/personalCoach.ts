@@ -21,13 +21,13 @@ import { type CoachAnswerMessage, MAX_COACH_SEGMENTS } from "./coachSession";
 import { createNoticeAcceptedAtom, withNoticeAccepted } from "./utils";
 
 /**
- * Storage key of the personal coach's notice acceptances. Step 5a's notice names what an import of
- * notes sends (the text of the document or of the pasted notes, part by part, once the player
- * starts the reading), so it has a new key and a connection that accepted the earlier text
- * (`personal-coach-notice-accepted-v4`, step 4b) is asked once more; the earlier keys (`-v3` of
- * step 4, `-v2` of step 3c, the unversioned one of step 3) are left unread.
+ * Storage key of the personal coach's notice acceptances. Step 5b's notice names what a reading
+ * of annotated games sends (each chosen game with the player's comments, one at a time, once the
+ * player starts the reading), so it has a new key and a connection that accepted the earlier text
+ * (`personal-coach-notice-accepted-v5`, step 5a) is asked once more; the earlier keys (`-v4` of
+ * step 4b, `-v3` of step 4, `-v2` of step 3c, the unversioned one of step 3) are left unread.
  */
-export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY = "personal-coach-notice-accepted-v5";
+export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY = "personal-coach-notice-accepted-v6";
 
 /**
  * The connections for which the user has turned on the personal coach (accepted its C1 notice).

@@ -57,7 +57,7 @@ type PrincipleRow = {
   title: string;
 };
 
-function formatGameNoteFieldError(
+export function formatGameNoteFieldError(
   t: ReturnType<typeof useTranslation>["t"],
   code: GameNoteFieldError | undefined,
 ): string | undefined {

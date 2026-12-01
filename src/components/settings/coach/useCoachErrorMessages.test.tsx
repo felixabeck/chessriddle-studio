@@ -7,6 +7,7 @@ import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import {
   useAssistantErrorMessages,
   useCoachErrorMessages,
+  useGameImportErrorMessages,
   useImportErrorMessages,
   usePictureErrorMessages,
   useScoresheetErrorMessages,
@@ -145,5 +146,53 @@ test.each(catalogues.map(({ locale }) => locale))(
     // The connection gate's codes keep the shared texts.
     expect(imports.storage).toBe(coach.storage);
     expect(imports.network).toBe(coach.network);
+  },
+);
+
+// The game-notes import's own codes and their keys, as lookup data (Coach 5b, H2).
+const GAME_IMPORT_KEYS = {
+  invalidInput: "Coach.GameImport.Error.InvalidInput",
+  noFunctionCalling: "Coach.Import.Error.NoFunctionCalling",
+  busy: "Coach.Import.Error.Busy",
+  limitExceeded: "Coach.GameImport.Error.LimitExceeded",
+  proposalsUnreadable: "Coach.GameImport.Error.ProposalsUnreadable",
+} as const;
+
+test.each(catalogues.map(({ locale }) => locale))(
+  "a game that was not read shows the dialog's own text from the shipped catalogue in %s",
+  async (locale) => {
+    const translation = catalogues.find((entry) => entry.locale === locale)!.translation;
+    const i18n = await catalogueI18n(locale as SupportedLocale);
+    let games: Record<string, string> = {};
+    let imports: Record<string, string> = {};
+    let coach: Record<string, string> = {};
+    function Probe() {
+      games = useGameImportErrorMessages();
+      imports = useImportErrorMessages();
+      coach = useCoachErrorMessages();
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <Probe />
+        </I18nextProvider>,
+      );
+    });
+    act(() => root.unmount());
+
+    for (const [code, key] of Object.entries(GAME_IMPORT_KEYS)) {
+      expect(translation[key]?.trim()).toBeTruthy();
+      expect(games[code]).toBe(translation[key]);
+      expect(games[code]).not.toBe(coach[code]);
+    }
+    // Two codes are shared with the notes import; three speak of a game.
+    expect(games.busy).toBe(imports.busy);
+    expect(games.noFunctionCalling).toBe(imports.noFunctionCalling);
+    expect(games.invalidInput).not.toBe(imports.invalidInput);
+    expect(games.limitExceeded).not.toBe(imports.limitExceeded);
+    expect(games.proposalsUnreadable).not.toBe(imports.proposalsUnreadable);
+    expect(games.network).toBe(coach.network);
   },
 );

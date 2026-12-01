@@ -362,6 +362,8 @@ export type WalkSourceListingOutcome =
           status: "ok";
           listingComplete: boolean;
           unreadableRows: number;
+          /** The last unreadable row's failure, when there was one. */
+          lastRowError?: unknown;
       }
     | { status: "cancelled" }
     | { status: "failed"; code: string; error: unknown; unreadableRows: number };
@@ -383,6 +385,7 @@ export async function walkSourceListing(
 
     let totalListed = 0;
     let unreadableRows = 0;
+    let lastRowError: unknown;
     let page = 1;
     let listingComplete = false;
 
@@ -416,6 +419,7 @@ export async function walkSourceListing(
                         status: "ok",
                         listingComplete: false,
                         unreadableRows,
+                        lastRowError,
                     };
                 }
             }
@@ -463,6 +467,7 @@ export async function walkSourceListing(
                             status: "ok",
                             listingComplete: false,
                             unreadableRows,
+                            lastRowError,
                         };
                     }
                 } catch (rowError) {
@@ -470,6 +475,7 @@ export async function walkSourceListing(
                         return { status: "cancelled" };
                     }
                     unreadableRows += 1;
+                    lastRowError = rowError;
                     lastError = rowError;
                     lastErrorCode = failureCodeOf(rowError);
                 }
@@ -490,6 +496,7 @@ export async function walkSourceListing(
         status: "ok",
         listingComplete,
         unreadableRows,
+        lastRowError,
     };
 }
 

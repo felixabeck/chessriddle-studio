@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => ({
     coachPickDocument: vi.fn(),
     coachImportPart: vi.fn(),
     coachImportCompare: vi.fn(),
+    coachReadGameNote: vi.fn(),
     reviewCacheReconcileSource: vi.fn(),
     reviewCachePruneSources: vi.fn(),
     reviewCacheGetAnalysis: vi.fn(),
@@ -55,6 +56,7 @@ const mocks = vi.hoisted(() => ({
     notebookCreateEntry: vi.fn(),
     notebookImportCheck: vi.fn(),
     notebookImportSave: vi.fn(),
+    notebookGameNotesExist: vi.fn(),
     notebookUpdateEntry: vi.fn(),
     notebookSetEntryArchived: vi.fn(),
     notebookSetPrincipleFocus: vi.fn(),
@@ -299,6 +301,7 @@ test.each([
     "coachPickDocument",
     "coachImportPart",
     "coachImportCompare",
+    "coachReadGameNote",
 ] as const)("%s uses the closed Coach boundary", async (command) => {
     const { tauri } = await import("./tauri");
     const invoke = async () => {
@@ -358,6 +361,8 @@ test.each([
                 return tauri.coachImportPart({} as never);
             case "coachImportCompare":
                 return tauri.coachImportCompare({} as never);
+            case "coachReadGameNote":
+                return tauri.coachReadGameNote({} as never);
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -487,6 +492,7 @@ test.each([
     "notebookRenameMistakeCategory",
     "notebookReorderMistakeCategories",
     "notebookDeleteMistakeCategory",
+    "notebookGameNotesExist",
     "notebookGetGameNote",
     "notebookSaveGameNote",
     "notebookDeleteGameNote",
@@ -589,6 +595,8 @@ test.each([
                 return tauri.notebookReorderMistakeCategories(["cat-1"]);
             case "notebookDeleteMistakeCategory":
                 return tauri.notebookDeleteMistakeCategory("cat-1");
+            case "notebookGameNotesExist":
+                return tauri.notebookGameNotesExist([key]);
             case "notebookGetGameNote":
                 return tauri.notebookGetGameNote(key);
             case "notebookSaveGameNote":
@@ -910,6 +918,7 @@ vi.mock("@/bindings/generated", () => ({
         coachReadPosition: mocks.coachReadPosition,
         coachPickDocument: mocks.coachPickDocument,
         coachImportPart: mocks.coachImportPart,
+        coachReadGameNote: mocks.coachReadGameNote,
         coachImportCompare: mocks.coachImportCompare,
         reviewCacheReconcileSource: mocks.reviewCacheReconcileSource,
         reviewCachePruneSources: mocks.reviewCachePruneSources,
@@ -921,6 +930,7 @@ vi.mock("@/bindings/generated", () => ({
         notebookListEntries: mocks.notebookListEntries,
         notebookCreateEntry: mocks.notebookCreateEntry,
         notebookImportCheck: mocks.notebookImportCheck,
+        notebookGameNotesExist: mocks.notebookGameNotesExist,
         notebookImportSave: mocks.notebookImportSave,
         notebookUpdateEntry: mocks.notebookUpdateEntry,
         notebookSetEntryArchived: mocks.notebookSetEntryArchived,

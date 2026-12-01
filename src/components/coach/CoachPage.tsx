@@ -15,6 +15,8 @@ import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { coachRouteSearch, type CoachSection, Route } from "@/routes/coach";
 import { coachEnabledAtom } from "@/state/coachAvailability";
+import { gameNoteImportOpenAtom } from "@/state/gameNoteImport";
+import { noteImportOpenAtom } from "@/state/noteImport";
 import { usePageContextProvider } from "@/state/pageContext";
 import {
   addRecentFileAtom,
@@ -66,6 +68,7 @@ import { openReviewedGame } from "./openReviewedGame";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
 import { ReviewStatusCard } from "./ReviewStatusCard";
 import { formatTrainingErrorMessage } from "./trainingErrors";
+import { GameNoteImportDialog } from "./GameNoteImportDialog";
 import { NoteImportDialog } from "./NoteImportDialog";
 import { TrainingReviewDialog, type TrainingReviewDialogTarget } from "./TrainingReviewDialog";
 import {
@@ -93,6 +96,18 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     !coachEnabled && rememberedKind === "coachNote" ? "principle" : rememberedKind;
   const activeNotebookKind = effectiveUrlKind ?? effectiveRememberedKind;
   const activeTrainingView = urlView ?? rememberedTrainingView;
+  const setNoteImportOpen = useSetAtom(noteImportOpenAtom);
+  const setGameNoteImportOpen = useSetAtom(gameNoteImportOpenAtom);
+
+  // The import dialogs live on this page: when it goes away they close, so a later visit never
+  // opens one (and starts reading a source) without a click.
+  useEffect(
+    () => () => {
+      setNoteImportOpen(false);
+      setGameNoteImportOpen(false);
+    },
+    [setNoteImportOpen, setGameNoteImportOpen],
+  );
 
   useEffect(() => {
     if (urlSection) {
@@ -631,6 +646,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
         </Stack>
 
         {coachEnabled && <NoteImportDialog />}
+        {coachEnabled && <GameNoteImportDialog />}
 
         <TrainingReviewDialog
           target={reviewDialogTarget}

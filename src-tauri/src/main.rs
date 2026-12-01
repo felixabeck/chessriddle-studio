@@ -1799,6 +1799,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_pick_document,
             coach::coach_import_part,
             coach::coach_import_compare,
+            coach::coach_read_game_note,
             close_splashscreen,
             verify_signed_bytes,
             prepare_native_read,
@@ -2020,6 +2021,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_rename_mistake_category,
             coach::notebook::notebook_reorder_mistake_categories,
             coach::notebook::notebook_delete_mistake_category,
+            coach::notebook::notebook_game_notes_exist,
             coach::notebook::notebook_get_game_note,
             coach::notebook::notebook_save_game_note,
             coach::notebook::notebook_delete_game_note,
@@ -6752,6 +6754,10 @@ mod blocking_offload_scans {
                 "sends the starts of an import's proposals to the Coach provider over HTTPS; touches no file root",
             ),
             (
+                "coach_read_game_note",
+                "sends one already-read annotated game to the Coach provider over HTTPS; touches no file root",
+            ),
+            (
                 "coach_pick_document",
                 "reads one user-picked document through a one-shot DocumentRead dialog grant; no Database/Puzzle/Engine root",
             ),
@@ -6858,6 +6864,10 @@ mod blocking_offload_scans {
             (
                 "notebook_delete_mistake_category",
                 "deletes a mistake category and clears takeaway links in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_game_notes_exist",
+                "checks game notes by analysis key in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_get_game_note",

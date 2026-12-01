@@ -138,11 +138,53 @@ struct MarkArgs {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProposeGameNoteArgs {
-    conclusion: String,
-    takeaways: Vec<TakeawayArgs>,
+    // Both fields are required by the board's tool; a caller with `allow_empty` may leave them out.
+    #[serde(default)]
+    conclusion: Option<String>,
+    #[serde(default)]
+    takeaways: Option<Vec<TakeawayArgs>>,
     #[serde(default)]
     principle_marks: Vec<MarkArgs>,
 }
+
+/// What a caller accepts of a proposal. The board's tool ([`BOARD_LIMITS`]) refuses anything
+/// beyond a game note's bounds so the model can correct itself; the import of annotated games
+/// (Coach 5b, [`HISTORY_LIMITS`]) keeps what fits and drops or cuts the rest.
+pub(crate) struct ProposalLimits {
+    /// Takeaways a proposal may carry.
+    pub max_takeaways: usize,
+    /// `true` drops the takeaways beyond `max_takeaways`; `false` refuses the proposal.
+    pub drop_extra_takeaways: bool,
+    /// `false` drops every principle mark without checking it.
+    pub principle_marks: bool,
+    /// `true` cuts a conclusion or a takeaway's text at its bound and drops a kind of mistake
+    /// over its bound; `false` refuses the proposal.
+    pub cut_long_texts: bool,
+    /// `true` accepts a proposal with neither conclusion nor takeaways ("nothing to note").
+    pub allow_empty: bool,
+}
+
+/// The board Coach's `propose_game_note` (step 4, K4).
+pub(crate) const BOARD_LIMITS: ProposalLimits = ProposalLimits {
+    max_takeaways: MAX_TAKEAWAYS_PER_NOTE,
+    drop_extra_takeaways: false,
+    principle_marks: true,
+    cut_long_texts: false,
+    allow_empty: false,
+};
+
+/// Takeaways one game of an import of annotated games keeps (Coach 5b, H2).
+pub(crate) const MAX_HISTORY_TAKEAWAYS: usize = 8;
+
+/// The import of annotated games (Coach 5b, H2): no marks, at most eight takeaways, long texts
+/// cut, and "nothing to note" accepted.
+pub(crate) const HISTORY_LIMITS: ProposalLimits = ProposalLimits {
+    max_takeaways: MAX_HISTORY_TAKEAWAYS,
+    drop_extra_takeaways: true,
+    principle_marks: false,
+    cut_long_texts: true,
+    allow_empty: true,
+};
 
 fn error(message: &str) -> String {
     json!({ "error": message }).to_string()
@@ -155,28 +197,68 @@ fn readable(text: &str) -> bool {
         .any(|c| c.is_control() && c != '\n' && c != '\t')
 }
 
-/// Parses and checks one call. `Err` is the error result the model receives.
+/// `text` cut at `max_bytes` between two characters, trailing white space removed.
+fn cut_to_bytes(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let mut end = max_bytes;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].trim_end().to_owned()
+}
+
+/// Parses and checks one call of the board's tool. `Err` is the error result the model receives.
 pub(crate) fn parse(arguments: &str) -> Result<PersonalGameNoteProposal, String> {
-    let args: ProposeGameNoteArgs = serde_json::from_str(arguments).map_err(|_| {
+    parse_with(arguments, &BOARD_LIMITS)
+}
+
+/// Parses and checks one proposal under `limits`. `Err` is the error text for the model.
+pub(crate) fn parse_with(
+    arguments: &str,
+    limits: &ProposalLimits,
+) -> Result<PersonalGameNoteProposal, String> {
+    let invalid_shape = || {
         error(
             "Invalid arguments: expected { conclusion, takeaways: [{ move_number, side, \
              category?, text }], principle_marks?: [{ principle_id, kept }] }.",
         )
-    })?;
-    let conclusion = args.conclusion.trim().to_owned();
+    };
+    let args: ProposeGameNoteArgs = serde_json::from_str(arguments).map_err(|_| invalid_shape())?;
+    let (conclusion, raw_takeaways) = match (args.conclusion, args.takeaways) {
+        (Some(conclusion), Some(takeaways)) => (conclusion, takeaways),
+        (conclusion, takeaways) if limits.allow_empty => (
+            conclusion.unwrap_or_default(),
+            takeaways.unwrap_or_default(),
+        ),
+        _ => return Err(invalid_shape()),
+    };
+    let mut conclusion = conclusion.trim().to_owned();
+    if limits.cut_long_texts {
+        conclusion = cut_to_bytes(&conclusion, MAX_CONCLUSION_BYTES);
+    }
     if conclusion.len() > MAX_CONCLUSION_BYTES || !readable(&conclusion) {
         return Err(error(
             "Invalid arguments: conclusion must be at most 4 KiB of plain text.",
         ));
     }
-    if args.takeaways.len() > MAX_TAKEAWAYS_PER_NOTE {
-        return Err(error(
-            "Invalid arguments: at most 30 takeaways are allowed.",
-        ));
+    let mut raw_takeaways = raw_takeaways;
+    if raw_takeaways.len() > limits.max_takeaways {
+        if !limits.drop_extra_takeaways {
+            return Err(error(&format!(
+                "Invalid arguments: at most {} takeaways are allowed.",
+                limits.max_takeaways
+            )));
+        }
+        raw_takeaways.truncate(limits.max_takeaways);
     }
-    let mut takeaways = Vec::with_capacity(args.takeaways.len());
-    for takeaway in args.takeaways {
-        let text = takeaway.text.trim().to_owned();
+    let mut takeaways = Vec::with_capacity(raw_takeaways.len());
+    for takeaway in raw_takeaways {
+        let mut text = takeaway.text.trim().to_owned();
+        if limits.cut_long_texts {
+            text = cut_to_bytes(&text, MAX_TAKEAWAY_TEXT_BYTES);
+        }
         if text.is_empty() || text.len() > MAX_TAKEAWAY_TEXT_BYTES || !readable(&text) {
             return Err(error(
                 "Invalid arguments: each takeaway needs a text of at most 1 KiB of plain text.",
@@ -193,9 +275,14 @@ pub(crate) fn parse(arguments: &str) -> Result<PersonalGameNoteProposal, String>
                 if name.chars().count() > MAX_CATEGORY_NAME_CHARS
                     || name.chars().any(char::is_control) =>
             {
-                return Err(error(
-                    "Invalid arguments: a kind of mistake is a name of at most 64 characters.",
-                ))
+                // A name over its bound cannot be one of the player's kinds of mistake.
+                if limits.cut_long_texts {
+                    None
+                } else {
+                    return Err(error(
+                        "Invalid arguments: a kind of mistake is a name of at most 64 characters.",
+                    ));
+                }
             }
             other => other,
         };
@@ -206,10 +293,17 @@ pub(crate) fn parse(arguments: &str) -> Result<PersonalGameNoteProposal, String>
             text,
         });
     }
-    if conclusion.is_empty() && takeaways.is_empty() {
+    if conclusion.is_empty() && takeaways.is_empty() && !limits.allow_empty {
         return Err(error(
             "Invalid arguments: a game note needs a conclusion or at least one takeaway.",
         ));
+    }
+    if !limits.principle_marks {
+        return Ok(PersonalGameNoteProposal {
+            conclusion,
+            takeaways,
+            principle_marks: Vec::new(),
+        });
     }
     if args.principle_marks.len() > MAX_PRINCIPLE_MARKS_PER_NOTE {
         return Err(error(
@@ -375,6 +469,71 @@ mod tests {
         for (index, value) in cases.into_iter().enumerate() {
             let error = call(value).expect_err(&format!("case {index}"));
             assert!(error.contains("Invalid arguments"), "case {index}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_history_limits_drop_marks_cut_texts_keep_eight_takeaways_and_accept_nothing() {
+        let history = |value: Value| parse_with(&value.to_string(), &HISTORY_LIMITS);
+        let long_text = "t".repeat(MAX_TAKEAWAY_TEXT_BYTES + 50);
+        let proposal = history(json!({
+            "conclusion": "c".repeat(MAX_CONCLUSION_BYTES + 10),
+            "takeaways": vec![takeaway(&long_text); MAX_HISTORY_TAKEAWAYS + 3],
+            "principle_marks": [{ "principle_id": "", "kept": true }, { "principle_id": "", "kept": false }]
+        }))
+        .unwrap();
+        assert_eq!(proposal.conclusion.len(), MAX_CONCLUSION_BYTES);
+        assert_eq!(proposal.takeaways.len(), MAX_HISTORY_TAKEAWAYS);
+        assert!(proposal
+            .takeaways
+            .iter()
+            .all(|takeaway| takeaway.text.len() == MAX_TAKEAWAY_TEXT_BYTES));
+        assert!(proposal.principle_marks.is_empty());
+
+        // A text is cut between two characters, never inside one.
+        let wide = "é".repeat(MAX_TAKEAWAY_TEXT_BYTES);
+        let cut = history(json!({ "conclusion": "", "takeaways": [takeaway(&wide)] })).unwrap();
+        assert!(cut.takeaways[0].text.len() <= MAX_TAKEAWAY_TEXT_BYTES);
+        assert!(cut.takeaways[0].text.chars().all(|c| c == 'é'));
+
+        // A kind of mistake over its bound is no kind of mistake.
+        let mut named = takeaway("t");
+        named["category"] = json!("k".repeat(MAX_CATEGORY_NAME_CHARS + 1));
+        let dropped = history(json!({ "conclusion": "x", "takeaways": [named] })).unwrap();
+        assert_eq!(dropped.takeaways[0].category, None);
+
+        // Nothing to note: empty lists, or no lists at all.
+        for nothing in [
+            json!({ "conclusion": "", "takeaways": [] }),
+            json!({ "conclusion": "  " }),
+            json!({}),
+        ] {
+            let empty = history(nothing).unwrap();
+            assert!(empty.conclusion.is_empty() && empty.takeaways.is_empty());
+        }
+
+        // What no limit repairs is still refused.
+        for refused in [
+            json!({ "conclusion": "x", "takeaways": [takeaway("   ")] }),
+            json!({ "conclusion": "bad\u{0007}", "takeaways": [] }),
+            json!({ "conclusion": "x", "takeaways": [], "extra": 1 }),
+            json!({ "conclusion": "x", "takeaways": [{ "move_number": 0, "side": "white", "text": "t" }] }),
+            json!([1, 2]),
+        ] {
+            assert!(history(refused).is_err());
+        }
+    }
+
+    #[test]
+    fn the_board_limits_are_the_tool_s_own() {
+        // `parse` is `parse_with` under the board's limits: both refuse the same inputs.
+        for value in [
+            json!({ "conclusion": "", "takeaways": [] }),
+            json!({ "conclusion": "x" }),
+            json!({ "conclusion": "x", "takeaways": vec![takeaway("t"); MAX_TAKEAWAYS_PER_NOTE + 1] }),
+        ] {
+            assert!(parse(&value.to_string()).is_err());
+            assert!(parse_with(&value.to_string(), &BOARD_LIMITS).is_err());
         }
     }
 }

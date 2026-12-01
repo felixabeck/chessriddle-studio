@@ -74,6 +74,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachPickDocument", CoachCommandError],
     ["coachImportPart", CoachCommandError],
     ["coachImportCompare", CoachCommandError],
+    ["coachReadGameNote", CoachCommandError],
     ["reviewCacheReconcileSource", ReviewCacheCommandError],
     ["reviewCachePruneSources", ReviewCacheCommandError],
     ["reviewCacheGetAnalysis", ReviewCacheCommandError],
@@ -98,6 +99,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["notebookRenameMistakeCategory", NotebookCommandError],
     ["notebookReorderMistakeCategories", NotebookCommandError],
     ["notebookDeleteMistakeCategory", NotebookCommandError],
+    ["notebookGameNotesExist", NotebookCommandError],
     ["notebookGetGameNote", NotebookCommandError],
     ["notebookSaveGameNote", NotebookCommandError],
     ["notebookDeleteGameNote", NotebookCommandError],
@@ -262,7 +264,8 @@ type NativeReadCommandName =
     | "coachReadPosition"
     | "coachPickDocument"
     | "coachImportPart"
-    | "coachImportCompare";
+    | "coachImportCompare"
+    | "coachReadGameNote";
 type NativeReadFacade<T> = T extends (
     ...args: [...infer Args, string | null]
 ) => Promise<infer Result>
@@ -320,6 +323,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     coachPickDocument: 0,
     coachImportPart: 1,
     coachImportCompare: 1,
+    coachReadGameNote: 1,
 };
 
 const EXPECTED_SESSION_COMMANDS = new Set<PropertyKey>([

@@ -16,6 +16,7 @@ pub(crate) mod connections;
 pub(crate) mod driver;
 pub(crate) mod engine;
 pub(crate) mod error;
+pub(crate) mod game_note_import;
 pub(crate) mod game_note_proposal;
 pub(crate) mod grok;
 pub(crate) mod http;
@@ -60,6 +61,8 @@ use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::assistant::{AssistantTurnEvent, AssistantTurnInput, AssistantTurnUpdate};
+pub(crate) use self::game_note_import::{GameNoteReadInput, MAX_GAME_NOTE_IMPORT_CALLS};
+pub(crate) use self::game_note_proposal::PersonalGameNoteProposal;
 pub(crate) use self::note_import::{
     ImportCompareInput, ImportComparison, ImportPartInput, ImportPartProposals, ImportedDocument,
     MAX_NOTE_IMPORT_CALLS,
@@ -118,7 +121,7 @@ const MAX_TURNS: usize = 4;
 pub(crate) const MAX_QUESTION_CHARS: usize = 4000;
 pub(crate) const MAX_HISTORY_MESSAGES: usize = 40;
 pub(crate) const MAX_HISTORY_BYTES: usize = 96 * 1024;
-const MAX_GAME_BYTES: usize = 24 * 1024;
+pub(crate) const MAX_GAME_BYTES: usize = 24 * 1024;
 const MAX_REPERTOIRE_BYTES: usize = 8 * 1024;
 pub(crate) const MAX_MODEL_CHARS: usize = 200;
 pub(crate) const MAX_EFFORT_CHARS: usize = 32;
@@ -166,6 +169,8 @@ pub(crate) struct Coach {
     position_reads: Arc<TurnSlots<String, MAX_POSITION_READS>>,
     /// The model calls of notes imports: one per window, four overall.
     note_imports: Arc<TurnSlots<String, MAX_NOTE_IMPORT_CALLS>>,
+    /// The model calls of game-note imports from annotated games: one per window, four overall.
+    game_note_imports: Arc<TurnSlots<String, MAX_GAME_NOTE_IMPORT_CALLS>>,
     chatgpt: Arc<ChatGpt>,
     grok: Arc<Grok>,
     /// The tokens of the signed-in connections.
@@ -580,6 +585,7 @@ impl Coach {
             scoresheet_reads: Arc::default(),
             position_reads: Arc::default(),
             note_imports: Arc::default(),
+            game_note_imports: Arc::default(),
             chatgpt,
             grok,
             sign_ins: Arc::default(),
@@ -1034,6 +1040,19 @@ pub(crate) async fn coach_import_part(
     window: tauri::WebviewWindow,
 ) -> Result<ImportPartProposals, CoachError> {
     note_import::read_part(input, ticket, &state, window.label()).await
+}
+
+/// Reads one of the player's annotated games with the chosen connection and answers the proposed
+/// game note (Coach 5b, H2).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_read_game_note(
+    input: GameNoteReadInput,
+    ticket: Option<String>,
+    state: tauri::State<'_, crate::AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<PersonalGameNoteProposal, CoachError> {
+    game_note_import::read_game_note(input, ticket, &state, window.label()).await
 }
 
 /// Asks which proposals of an import say the same or contradict each other (Coach 5a, I4).
@@ -4118,6 +4137,7 @@ mod tests {
     async fn a_model_call_frees_its_slot_after_success_failure_and_cancel() {
         model_call_frees_its_slot(|coach| &coach.scoresheet_reads).await;
         model_call_frees_its_slot(|coach| &coach.note_imports).await;
+        model_call_frees_its_slot(|coach| &coach.game_note_imports).await;
     }
 
     async fn model_call_frees_its_slot<const MAX: usize>(

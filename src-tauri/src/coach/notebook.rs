@@ -139,6 +139,8 @@ pub(crate) const MAX_FOCUS_PRINCIPLES: usize = 5;
 pub(crate) const MAX_PAGE_LIMIT: u32 = 200;
 /// Maximum game notes returned in a single list page (G1).
 pub(crate) const MAX_GAME_NOTES_PAGE_LIMIT: u32 = 50;
+/// Maximum analysis keys one query for existing game notes takes (Coach 5b, H1).
+pub(crate) const MAX_GAME_NOTE_EXISTS_KEYS: usize = 200;
 /// Maximum per-game rows returned in a mistake tally (G5).
 pub(crate) const MISTAKE_TALLY_MAX_ROWS: usize = 30;
 /// Number of newest marking game notes counted for a principle in focus (G5).
@@ -2398,6 +2400,33 @@ impl NotebookStore {
 
         self.run_db("get_game_note", move |open, _max_entries, cancel| {
             fetch_game_note_by_key(&open.connection, &analysis_key, cancel)
+        })
+        .await
+    }
+
+    /// Which of `analysis_keys` have a game note, in their order (Coach 5b, H1): at most
+    /// [`MAX_GAME_NOTE_EXISTS_KEYS`] keys, each a SHA-256 hex digest.
+    pub(crate) async fn game_notes_exist(
+        self: &Arc<Self>,
+        analysis_keys: Vec<String>,
+    ) -> Result<Vec<bool>, NotebookError> {
+        if analysis_keys.len() > MAX_GAME_NOTE_EXISTS_KEYS
+            || analysis_keys.iter().any(|key| !is_valid_sha256_hex(key))
+        {
+            return Err(NotebookError::InvalidInput);
+        }
+        self.run_db("game_notes_exist", move |open, _max_entries, cancel| {
+            let mut stmt = open
+                .connection
+                .prepare("SELECT 1 FROM GameNotes WHERE AnalysisKey = ?1")?;
+            let mut exists = Vec::with_capacity(analysis_keys.len());
+            for key in &analysis_keys {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                exists.push(stmt.exists(params![key])?);
+            }
+            Ok(exists)
         })
         .await
     }
@@ -7601,6 +7630,15 @@ pub(crate) async fn notebook_get_game_note(
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn notebook_game_notes_exist(
+    analysis_keys: Vec<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<bool>, NotebookError> {
+    state.notebook.game_notes_exist(analysis_keys).await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn notebook_save_game_note(
     input: SaveGameNoteInput,
     state: tauri::State<'_, AppState>,
@@ -10581,6 +10619,42 @@ mod tests {
         assert_eq!(
             store.create_mistake_category("Seventeenth".into()).await,
             Err(NotebookError::Full)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_query_for_existing_game_notes_answers_in_order_within_its_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let with_note = sample_analysis_key("0a");
+        let without = sample_analysis_key("0b");
+        let mut input = sample_game_note_input(with_note.clone());
+        input.principle_marks.clear();
+        store.save_game_note(input).await.unwrap();
+
+        assert_eq!(
+            store
+                .game_notes_exist(vec![without.clone(), with_note.clone(), without.clone()])
+                .await,
+            Ok(vec![false, true, false])
+        );
+        assert_eq!(store.game_notes_exist(vec![]).await, Ok(vec![]));
+        assert_eq!(
+            store
+                .game_notes_exist(vec![without.clone(); MAX_GAME_NOTE_EXISTS_KEYS])
+                .await
+                .map(|answer| answer.len()),
+            Ok(MAX_GAME_NOTE_EXISTS_KEYS)
+        );
+        assert_eq!(
+            store
+                .game_notes_exist(vec![without; MAX_GAME_NOTE_EXISTS_KEYS + 1])
+                .await,
+            Err(NotebookError::InvalidInput)
+        );
+        assert_eq!(
+            store.game_notes_exist(vec!["not-a-key".into()]).await,
+            Err(NotebookError::InvalidInput)
         );
     }
 

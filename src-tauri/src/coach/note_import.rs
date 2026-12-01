@@ -774,7 +774,7 @@ pub(crate) struct ImportPartInput {
 }
 
 /// The model, effort and interface language both import calls are asked with.
-fn validate_call_target(
+pub(crate) fn validate_call_target(
     model: &str,
     effort: Option<&str>,
     language: &str,
@@ -1091,7 +1091,7 @@ fn parse_part_reply(json: Option<&str>) -> Attempt<ImportPartProposals> {
 
 /// The rounds of one import call: asked until `parse` accepts the reply, at most
 /// [`MAX_IMPORT_ROUNDS`] times, then `proposalsUnreadable`.
-fn import_rounds<T, P>(
+pub(crate) fn import_rounds<T, P>(
     mut parse: P,
 ) -> impl for<'a> FnOnce(ModelRounds<'a>, Vec<Message>) -> BoxFuture<'a, Result<T, CoachError>>
        + Send
@@ -1111,7 +1111,7 @@ where
 }
 
 /// The Coach check and the ticket answer before a bad input does, as in the scoresheet read.
-fn require_coach_and_ticket(
+pub(crate) fn require_coach_and_ticket(
     state: &crate::AppState,
     ticket: Option<&str>,
 ) -> Result<(), CoachError> {

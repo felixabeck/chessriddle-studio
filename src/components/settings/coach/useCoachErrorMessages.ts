@@ -152,3 +152,24 @@ export function useImportErrorMessages(): Record<CoachError, string> {
         [coach, t],
     );
 }
+
+/**
+ * One sentence per native error code for game notes from annotated games (Coach 5b). It shares
+ * the notes import's texts for `noFunctionCalling` and `busy`; `invalidInput`, `limitExceeded`
+ * and `proposalsUnreadable` speak of a game.
+ */
+export function useGameImportErrorMessages(): Record<CoachError, string> {
+    const { t } = useTranslation();
+    const coach = useCoachErrorMessages();
+    return useMemo(
+        () => ({
+            ...coach,
+            invalidInput: t("Coach.GameImport.Error.InvalidInput"),
+            noFunctionCalling: t("Coach.Import.Error.NoFunctionCalling"),
+            busy: t("Coach.Import.Error.Busy"),
+            limitExceeded: t("Coach.GameImport.Error.LimitExceeded"),
+            proposalsUnreadable: t("Coach.GameImport.Error.ProposalsUnreadable"),
+        }),
+        [coach, t],
+    );
+}

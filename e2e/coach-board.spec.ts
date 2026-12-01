@@ -106,7 +106,7 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
 }, testInfo) => {
     await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v5", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v6", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
