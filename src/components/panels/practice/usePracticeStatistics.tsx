@@ -12,7 +12,7 @@ import {
 import type { CollectionDescriptor, DatabaseHandle } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
-import { isTreeViewDeferred, useTreeView } from "@/state/deferredTreeView";
+import { isTreeViewDeferred, useSettledTree } from "@/state/deferredTreeView";
 import { coverageMinGamesAtom } from "@/state/atoms";
 import { useReferenceResolution } from "./useReferenceResolution";
 import { isPrefix } from "@/utils/misc";
@@ -52,7 +52,7 @@ export function usePracticeStatistics(): PracticeStatistics {
   errorTitleRef.current = errorTitle;
 
   const store = useContext(TreeStateContext)!;
-  const { root, headers } = useTreeView(store);
+  const { root, headers } = useSettledTree(store);
 
   const {
     selectedReference,

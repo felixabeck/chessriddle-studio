@@ -17,11 +17,19 @@ import {
 } from "@mantine/core";
 import { Check, ChevronDown, ChevronRight, FileText, Flag, Info, Play } from "lucide-react";
 import { useAtomValue } from "jotai";
-import { type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
-import { isTreeViewDeferred, useTreeView } from "@/state/deferredTreeView";
+import { isTreeViewDeferred, useSettledTree } from "@/state/deferredTreeView";
 import { ResultBar } from "@/components/common/ResultBar";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { TreeStatsBar } from "@/components/common/TreeStatsBar";
@@ -98,15 +106,22 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
   const commonErrorRef = useRef(errorTitle);
   commonErrorRef.current = errorTitle;
   const store = useContext(TreeStateContext)!;
-  const view = useTreeView(store);
-  const { root, headers } = view;
-  const position = useStore(store, (s) => s.position);
+  // The whole-tree figures follow the settled tree, so an edit paints first. The cursor path
+  // walked through that tree is deferred with it: React returns every deferred value of one
+  // render from the same committed render, so the path always belongs to `root`.
+  const { root, headers, pending } = useSettledTree(store);
+  const position = useDeferredValue(useStore(store, (s) => s.position));
   const currentNode = useStore(store, (s) => s.currentNode());
+  // Acts on a settled figure only while its tree and headers are the store's.
+  const isSettledCurrent = useCallback(() => {
+    const state = store.getState();
+    return state.root === root && state.headers === headers;
+  }, [store, root, headers]);
   const goToMove = useCallback(
     (path: number[]) => {
-      if (store.getState().root === root) store.getState().goToMove(path);
+      if (isSettledCurrent()) store.getState().goToMove(path);
     },
-    [store, root],
+    [store, isSettledCurrent],
   );
   const makeMove = useStore(store, (s) => s.makeMove);
   const makeMoves = useStore(store, (s) => s.makeMoves);
@@ -177,10 +192,10 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
   const partCountAt = useCallback(
     (path: number[]) => {
       if (!partCounts || path.length === 0) return undefined;
-      const node = store.getState().root === root ? getNodeAtPath(root, path) : undefined;
+      const node = isSettledCurrent() ? getNodeAtPath(root, path) : undefined;
       return node ? partCounts.get(node) : undefined;
     },
-    [partCounts, root, store],
+    [partCounts, root, isSettledCurrent],
   );
 
   const nodeToPath = useMemo(() => {
@@ -269,14 +284,14 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
 
   const handleMoveClick = useCallback(
     (move: PositionMove) => {
-      if (store.getState().root !== root) return;
+      if (!isSettledCurrent()) return;
       if (move.inRepertoire && move.path.length > 0) {
         goToMove(move.path);
       } else {
         makeMove({ payload: move.san });
       }
     },
-    [goToMove, makeMove, store, root],
+    [goToMove, makeMove, isSettledCurrent],
   );
 
   const nextGap = useMemo(
@@ -328,6 +343,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
   const namedPositions = (
     <NamedPositionsSection
       root={root}
+      isSettledCurrent={isSettledCurrent}
       partCounts={partCounts}
       showDue={deckPositions !== undefined}
       onTrainPart={onTrainPart}
@@ -345,6 +361,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
           p="sm"
           className={`${paneClasses.root} ${paneClasses.content}`}
           style={{ overflowY: "auto" }}
+          aria-busy={pending || undefined}
         >
           {colorNotice}
           <TreeStatsBar store={store} repertoire />
@@ -360,7 +377,13 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
           {importPgnButton}
         </Stack>
       ) : (
-        <Stack h="100%" p="sm" gap={0} className={`${paneClasses.root} ${paneClasses.content}`}>
+        <Stack
+          h="100%"
+          p="sm"
+          gap={0}
+          className={`${paneClasses.root} ${paneClasses.content}`}
+          aria-busy={pending || undefined}
+        >
           {colorNotice}
           {isBeforeStart && (
             <Paper p="sm" my="sm" withBorder>
@@ -390,7 +413,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
                   leftSection={<Flag size={16} />}
                   variant="light"
                   size="xs"
-                  onClick={() => setStart(position)}
+                  onClick={() => setStart(store.getState().position)}
                 >
                   {t("Board.Practice.Build.SetAsStart")}
                 </Button>
@@ -1089,11 +1112,14 @@ function GapButton({
  */
 function NamedPositionsSection({
   root,
+  isSettledCurrent,
   partCounts,
   showDue,
   onTrainPart,
 }: {
   root: TreeNode;
+  /** True while `root` and the headers the counts used are the store's. */
+  isSettledCurrent: () => boolean;
   partCounts: Map<TreeNode, PartCount> | null;
   showDue: boolean;
   onTrainPart?: (path: number[]) => void;
@@ -1123,7 +1149,7 @@ function NamedPositionsSection({
   );
   // Acts only on the tree the list was built from.
   const resolve = (entry: NamedPositionEntry) =>
-    store.getState().root === root ? byKey.get(entry.key) : undefined;
+    isSettledCurrent() ? byKey.get(entry.key) : undefined;
 
   return (
     <Stack gap={4} py="xs" data-named-positions-section>

@@ -51,9 +51,6 @@ type BoardStateMap = Record<string, { node: TreeNode; path: number[] }[]>;
 // Keep both callers' maps (whole tree [] and chapter Start path) per root without evicting each other.
 const MAX_CACHED_START_PATHS_PER_ROOT = 2;
 const boardStateMapCache = new WeakMap<TreeNode, Map<string, BoardStateMap>>();
-// R1(b): uncached getBoardState parses castling/EP through chessops (~81 ms vs ~6.6 ms for
-// stripClock on a 10,000-node tree), so cache each node's key by object identity + FEN.
-const nodeBoardStateCache = new WeakMap<TreeNode, { fen: string; boardState: string }>();
 
 export const GAME_END_COMMAND = "gameend";
 export const GAME_END_PROSE = "Game ended here";
@@ -612,14 +609,6 @@ export function acceptsStartingComment(root: TreeNode, path: readonly number[]):
     return path[path.length - 1] > 0 || !!getNodeAtPath(root, [...path]).startingComment;
 }
 
-function getNodeBoardState(node: TreeNode): string {
-    const cached = nodeBoardStateCache.get(node);
-    if (cached && cached.fen === node.fen) return cached.boardState;
-    const boardState = getBoardState(node.fen);
-    nodeBoardStateCache.set(node, { fen: node.fen, boardState });
-    return boardState;
-}
-
 export function buildTranspositionMaps(root: TreeNode, startPath: number[] = []): BoardStateMap {
     const map: BoardStateMap = {};
     const startNode = getNodeAtPath(root, startPath);
@@ -632,7 +621,7 @@ export function buildTranspositionMaps(root: TreeNode, startPath: number[] = [])
     ];
     while (stack.length > 0) {
         const { node, path } = stack.pop()!;
-        const boardFen = getNodeBoardState(node);
+        const boardFen = getBoardState(node.fen);
         if (!map[boardFen]) map[boardFen] = [];
         map[boardFen].push({ node, path });
         for (let i = node.children.length - 1; i >= 0; i -= 1) {
@@ -703,7 +692,25 @@ export interface ReportState {
     summary?: ReportSummary | null;
 }
 
+// A FEN's board state never changes, so it is computed once: parsing castling and en-passant
+// through chessops cost about 250 ms of each edit of a 6,500-move repertoire (f-20261201-06),
+// because every whole-tree pass asks for each node's key. Bounded: past the limit the oldest FEN
+// is dropped (32,768 FENs of about 60 characters, a few MB at most).
+export const BOARD_STATE_CACHE_LIMIT = 32_768;
+const boardStateCache = new Map<string, string>();
+
 export function getBoardState(fen: string): string {
+    const cached = boardStateCache.get(fen);
+    if (cached !== undefined) return cached;
+    const boardState = computeBoardState(fen);
+    if (boardStateCache.size >= BOARD_STATE_CACHE_LIMIT) {
+        boardStateCache.delete(boardStateCache.keys().next().value!);
+    }
+    boardStateCache.set(fen, boardState);
+    return boardState;
+}
+
+function computeBoardState(fen: string): string {
     // Same field separators chessops parseFen accepts (whitespace runs and "_").
     const fields = fen.split(/[\s_]+/).slice(0, 4);
     if ((fields[2] && fields[2] !== "-") || (fields[3] && fields[3] !== "-")) {

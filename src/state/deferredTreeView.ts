@@ -1,4 +1,5 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useDeferredValue, useMemo, useSyncExternalStore } from "react";
+import type { GameHeaders, TreeNode } from "@/utils/treeReducer";
 import type { TreeStore } from "./store/tree";
 
 type Snapshot = ReturnType<TreeStore["getState"]>;
@@ -64,4 +65,24 @@ export function useTreeView(store: TreeStore) {
         ),
         useCallback(() => views.get(store)?.retained ?? store.getState(), [store]),
     );
+}
+
+/**
+ * The tree and headers for figures derived from the whole tree. After an edit React first renders
+ * with the previous pair, so the edit reaches the board and the notation without waiting for those
+ * figures, then renders again with the new pair in the background; a newer edit restarts that
+ * render with the newest pair. Root and headers travel as one pair, so a pass never combines a
+ * newer Start path with an older tree. `pending` is true while the returned pair is older than
+ * the one passed in.
+ */
+export function useSettledPair(root: TreeNode, headers: GameHeaders) {
+    const live = useMemo(() => ({ root, headers }), [root, headers]);
+    const settled = useDeferredValue(live);
+    return { root: settled.root, headers: settled.headers, pending: settled !== live };
+}
+
+/** `useSettledPair` over the tab's tree view (the retained tree while a file install defers it). */
+export function useSettledTree(store: TreeStore) {
+    const { root, headers } = useTreeView(store);
+    return useSettledPair(root, headers);
 }

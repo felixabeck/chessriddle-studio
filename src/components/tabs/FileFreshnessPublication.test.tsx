@@ -81,7 +81,7 @@ vi.mock("@/utils/repertoire", async (original) => {
   const actual = await original<typeof import("@/utils/repertoire")>();
   return {
     ...actual,
-    getStats: vi.fn(actual.getStats),
+    getTreeStats: vi.fn(actual.getTreeStats),
     computeTreeCoverage: vi.fn(async () => ({
       coverageMap: new Map(),
       gamesMap: new Map(),
@@ -285,7 +285,7 @@ function commitWalkCalls() {
     vi.mocked(notation.buildNotationRows).mock.calls.length +
     vi.mocked(chess.getPGN).mock.calls.length +
     vi.mocked(treeReducer.treeIteratorMainLine).mock.calls.length +
-    vi.mocked(repertoire.getStats).mock.calls.length +
+    vi.mocked(repertoire.getTreeStats).mock.calls.length +
     vi.mocked(treeReducer.getMemoizedBoardStateMap).mock.calls.length
   );
 }
@@ -300,8 +300,8 @@ function replacementWalks() {
       .mocked(treeReducer.treeIteratorMainLine)
       .mock.calls.filter(([root]) => root === replacement.root).length,
     stats: vi
-      .mocked(repertoire.getStats)
-      .mock.calls.filter(([state]) => state.root === replacement.root).length,
+      .mocked(repertoire.getTreeStats)
+      .mock.calls.filter(([root]) => root === replacement.root).length,
     map: vi
       .mocked(treeReducer.getMemoizedBoardStateMap)
       .mock.calls.filter(([root]) => root === replacement.root).length,

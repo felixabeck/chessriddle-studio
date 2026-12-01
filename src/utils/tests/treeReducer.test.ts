@@ -13,6 +13,7 @@ import {
     defaultTree,
     doubleReplyPaths,
     findMainlinePath,
+    BOARD_STATE_CACHE_LIMIT,
     getBoardState,
     getGameName,
     getMainlineEndNode,
@@ -436,7 +437,7 @@ test("getMemoizedBoardStateMap evicts the least recently used start-path map aft
     }
 });
 
-test("per-node board-state cache invalidates when the same node object gets a new fen", () => {
+test("board-state map follows a node whose FEN changed", () => {
     const root = defaultTree().root;
     const oldFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
     const newFen = "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1";
@@ -454,7 +455,7 @@ test("per-node board-state cache invalidates when the same node object gets a ne
     expect(updated[newKey]?.map(({ path }) => path)).toEqual([[0]]);
 });
 
-test("R1(b): per-node board-state cache keeps a 10,000-node post-edit map within the stripClock budget", () => {
+test("R1(b): the board-state cache parses no known FEN again when a 10,000-node tree is edited", () => {
     const sampleFens = [
         "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
         "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2",
@@ -478,8 +479,8 @@ test("R1(b): per-node board-state cache keeps a 10,000-node post-edit map within
     }
 
     // Measured on 10,000 nodes after a single-node edit (budget: <= 2x BASE stripClock ~6.6 ms):
-    // without per-node cache: getBoardState = 81.30 ms vs stripClock = 6.60 ms (budget missed);
-    // with WeakMap<TreeNode, { fen, boardState }>: getBoardState = 4.30 ms vs stripClock = 4.44 ms.
+    // uncached, getBoardState = 81.30 ms vs stripClock = 6.60 ms (budget missed). Keys are cached
+    // by FEN, so the edited nodes' unchanged FENs are not parsed again either (f-20261201-06).
     getMemoizedBoardStateMap(root);
     const editedRoot: TreeNode = {
         ...root,
@@ -490,7 +491,26 @@ test("R1(b): per-node board-state cache keeps a 10,000-node post-edit map within
     try {
         const boardResult = getMemoizedBoardStateMap(editedRoot);
         expect(Object.keys(boardResult).length).toBeGreaterThan(0);
-        expect(parse).toHaveBeenCalledTimes(2);
+        expect(parse).not.toHaveBeenCalled();
+    } finally {
+        parse.mockRestore();
+    }
+});
+
+test("getBoardState computes each FEN once and recomputes a FEN evicted past the cache bound", () => {
+    const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+    const parse = vi.spyOn(chessops, "positionFromFen");
+    try {
+        const key = getBoardState(fen);
+        parse.mockClear();
+        expect(getBoardState(fen)).toBe(key);
+        expect(parse).not.toHaveBeenCalled();
+        // Distinct FENs without castling or en passant fill the cache without parsing.
+        for (let index = 0; index < BOARD_STATE_CACHE_LIMIT; index++) {
+            getBoardState(`8/8/8/8/8/8/8/K6k w - - 0 ${index + 2}`);
+        }
+        expect(getBoardState(fen)).toBe(key);
+        expect(parse).toHaveBeenCalledTimes(1);
     } finally {
         parse.mockRestore();
     }

@@ -1,9 +1,9 @@
-import { Provider, createStore } from "jotai";
+import { Provider, createStore, useAtomValue } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { buildFromTree } from "@/components/files/opening";
-import { practiceSegmentGateFamily, tabsAtom } from "@/state/atoms";
+import { deckAtomFamily, practiceSegmentGateFamily, tabsAtom } from "@/state/atoms";
 import { resetPracticeMigrationForTests } from "@/state/practiceStorage";
 import { createTreeStore } from "@/state/store/tree";
 import { defaultTree } from "@/utils/treeReducer";
@@ -97,20 +97,32 @@ async function mountSyncedDeck() {
   const deckIdentity = { file: `file-${crypto.randomUUID()}`, game: 0 };
 
   let latest!: UseDeckSyncResult;
+  // Another reader of deck A (the Library's due counts in the app) keeps its atom loaded.
+  function Keeper() {
+    useAtomValue(deckAtomFamily(deckIdentity));
+    return null;
+  }
+  // The synced flag of every render, in order.
+  const renders: boolean[] = [];
   function Harness(props: UseDeckSyncParams) {
     latest = useDeckSync(props);
+    renders.push(latest.syncedWithTreeAndScope);
     return null;
   }
 
-  async function renderTree(tree: ReturnType<typeof createTreeStore>) {
+  async function renderTree(
+    tree: ReturnType<typeof createTreeStore>,
+    options: { treeNotReady?: boolean; identity?: typeof deckIdentity } = {},
+  ) {
     await act(async () =>
       root.render(
         <Provider store={atomStore}>
+          <Keeper />
           <Harness
             root={tree.getState().root}
             headers={{ ...tree.getState().headers, orientation: "white", start: [] }}
-            treeViewDeferred={false}
-            deckIdentity={deckIdentity}
+            treeNotReady={options.treeNotReady ?? false}
+            deckIdentity={options.identity ?? deckIdentity}
             currentTabId={tabId}
           />
         </Provider>,
@@ -128,8 +140,12 @@ async function mountSyncedDeck() {
   return {
     getLatest: () => latest,
     renderTree,
+    renders,
     atomStore,
     tabId,
+    deckIdentity,
+    initialTree,
+    updatedTree,
   };
 }
 
@@ -209,4 +225,87 @@ test("reports synced with the current tree and scope on the tab gate", async () 
     synced: true,
     status: "ready",
   });
+});
+
+const keysOf = (positions: readonly { fen: string }[]) => positions.map(({ fen }) => fen).sort();
+
+// Lets the debounced deck write and its queued persistence finish.
+async function settleWrites() {
+  for (let round = 0; round < 5; round++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+  }
+}
+
+test("a tree that is not ready reads not synced from its first render and writes no deck", async () => {
+  const { getLatest, renderTree, renders, atomStore, tabId, updatedTree } = await mountSyncedDeck();
+  expect(getLatest().syncedWithTreeAndScope).toBe(true);
+  await settleWrites();
+  const writes = mocks.native.syncPracticePositions.mock.calls.length;
+  const nextTree = createTreeStore(undefined, defaultTree());
+  nextTree.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4"] });
+
+  const before = renders.length;
+  // The edit's own render: the hook still gets the synced tree, now marked not ready because the
+  // store has moved on. Its first render already reads not synced, before any effect.
+  await renderTree(updatedTree, { treeNotReady: true });
+  expect(renders[before]).toBe(false);
+  // The settled tree then arrives while still not ready (a deferred install).
+  await renderTree(nextTree, { treeNotReady: true });
+  expect(atomStore.get(practiceSegmentGateFamily(tabId))).toMatchObject({ synced: false });
+  await settleWrites();
+  expect(mocks.native.syncPracticePositions.mock.calls.length).toBe(writes);
+
+  await renderTree(nextTree);
+  await settleWrites();
+  expect(getLatest().syncedWithTreeAndScope).toBe(true);
+  expect(keysOf(getLatest().deck.positions)).toEqual(
+    expect.arrayContaining(keysOf(buildFromTree(nextTree.getState().root, "white", []))),
+  );
+  expect(mocks.native.syncPracticePositions.mock.calls.length).toBeGreaterThan(writes);
+  expect(atomStore.get(practiceSegmentGateFamily(tabId))).toEqual({
+    synced: true,
+    status: "ready",
+  });
+});
+
+test("successive edits leave the deck synced with the last tree", async () => {
+  const { getLatest, renderTree } = await mountSyncedDeck();
+  const trees = [
+    ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"],
+    ["e4", "e5", "Nf3", "Nc6", "Bc4"],
+    ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3"],
+  ].map((moves) => {
+    const tree = createTreeStore(undefined, defaultTree());
+    tree.getState().makeMoves({ payload: moves });
+    return tree;
+  });
+  for (const tree of trees) await renderTree(tree);
+  await settleWrites();
+  const last = trees.at(-1)!.getState().root;
+  expect(getLatest().deck.status).toBe("ready");
+  expect(keysOf(getLatest().deck.positions)).toEqual(keysOf(buildFromTree(last, "white", [])));
+  const written = mocks.native.syncPracticePositions.mock.calls.at(-1)!;
+  const document = JSON.parse(String(written[4])) as { positions: { fen: string }[] };
+  expect(keysOf(document.positions)).toEqual(keysOf(buildFromTree(last, "white", [])));
+});
+
+test("returning to an already-loaded deck of the same tree and scope diffs it", async () => {
+  const { getLatest, renderTree, deckIdentity, initialTree, updatedTree } = await mountSyncedDeck();
+  // Deck A goes back to the initial tree's cards; deck B is then synced with the updated tree,
+  // and the tab returns to deck A with that same tree and scope.
+  await renderTree(initialTree);
+  await settleWrites();
+  const updatedKeys = keysOf(buildFromTree(updatedTree.getState().root, "white", []));
+  expect(keysOf(getLatest().deck.positions)).not.toEqual(expect.arrayContaining(updatedKeys));
+  const other = { file: `file-${crypto.randomUUID()}`, game: 0 };
+  await renderTree(updatedTree, { identity: other });
+  await settleWrites();
+  expect(getLatest().syncedWithTreeAndScope).toBe(true);
+  // Deck A's atom still holds the initial tree's cards: the same tree and scope must not pass for
+  // synced with it.
+  await renderTree(updatedTree, { identity: deckIdentity });
+  await settleWrites();
+  expect(keysOf(getLatest().deck.positions)).toEqual(expect.arrayContaining(updatedKeys));
 });

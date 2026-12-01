@@ -8,7 +8,8 @@ import type { UseDeckSyncResult } from "./useDeckSync";
 export type UseDeckWeightsParams = {
     root: TreeNode;
     headers: GameHeaders;
-    treeViewDeferred: boolean;
+    /** A deferred file install, or a settled tree behind the store: no weights are written. */
+    treeNotReady: boolean;
     deck: PracticeDeckValue;
     setDeck: UseDeckSyncResult["setDeck"];
     statistics: PracticeStatistics;
@@ -17,7 +18,7 @@ export type UseDeckWeightsParams = {
 export function useDeckWeights({
     root,
     headers,
-    treeViewDeferred,
+    treeNotReady,
     deck,
     setDeck,
     statistics,
@@ -26,7 +27,7 @@ export function useDeckWeights({
     setDeckRef.current = setDeck;
 
     useEffect(() => {
-        if (treeViewDeferred) return;
+        if (treeNotReady) return;
         if (deck.status !== "ready") return;
         if (statistics.statisticsStatus !== "success" || !statistics.statisticsResult) return;
 
@@ -50,7 +51,7 @@ export function useDeckWeights({
     }, [
         root,
         headers,
-        treeViewDeferred,
+        treeNotReady,
         deck.status,
         deck.positions,
         statistics.statisticsStatus,

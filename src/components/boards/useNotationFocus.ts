@@ -20,12 +20,14 @@ export type NotationFocusControl = {
 };
 
 /**
- * The focus of the owner tab's repertoire notation, resolved against the tab's current tree. A
- * focus stored for another document of the tab resolves to none.
+ * The focus of the owner tab's repertoire notation, resolved against the tab's current tree, or
+ * against `resolveIn` (a settled tree whose figures use the path). A focus stored for another
+ * document of the tab resolves to none.
  */
-export function useNotationFocus(): NotationFocusControl {
+export function useNotationFocus(resolveIn?: TreeNode): NotationFocusControl {
     const store = useContext(TreeStateContext)!;
-    const root = useStore(store, (state) => state.root);
+    const currentRoot = useStore(store, (state) => state.root);
+    const root = resolveIn ?? currentRoot;
     const documentId = useStore(store, (state) => state.documentId);
     const [focus, setFocus] = useAtom(useTabAtom(notationFocusFamily));
 

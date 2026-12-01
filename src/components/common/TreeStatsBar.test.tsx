@@ -1,20 +1,21 @@
 import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { useStore } from "zustand";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { showVariationsFamily } from "@/state/atoms";
 import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import { getStats } from "@/utils/repertoire";
+import { getTreeStats } from "@/utils/repertoire";
 import { TreeStatsBar } from "./TreeStatsBar";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@/utils/repertoire", async (original) => {
   const actual = await original<typeof import("@/utils/repertoire")>();
-  return { ...actual, getStats: vi.fn(actual.getStats) };
+  return { ...actual, getTreeStats: vi.fn(actual.getTreeStats) };
 });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -182,11 +183,11 @@ test("outside a repertoire the line has no double-reply entry", async () => {
 
 test("a deferred file install shows zero counts until release shows the installed tree", async () => {
   deferTreeView(store);
-  vi.mocked(getStats).mockClear();
+  vi.mocked(getTreeStats).mockClear();
   await render();
   await act(async () => store.getState().makeMoves({ payload: ["e4"] }));
   // The install path defers the view precisely so this render skips the tree walk.
-  expect(getStats).not.toHaveBeenCalled();
+  expect(getTreeStats).not.toHaveBeenCalled();
   expect(labels()).toEqual([
     "TreeStats.Variations: 0",
     "TreeStats.MaxDepth: 0",
@@ -201,4 +202,37 @@ test("a deferred file install shows zero counts until release shows the installe
     "TreeStats.TotalMoves: 1",
     "TreeStats.OpenVariations: 0",
   ]);
+});
+
+test("the counts of the tree before an edit are marked busy until the edited tree's counts show", async () => {
+  store.getState().makeMoves({ payload: ["e4"] });
+  const commits: { busy: boolean; total: string | null | undefined }[] = [];
+  function Probe() {
+    const tree = useStore(store, (state) => state.root);
+    useLayoutEffect(() => {
+      commits.push({
+        busy: host.querySelector('[aria-busy="true"]') !== null,
+        total: labels().find((label) => label?.startsWith("TreeStats.TotalMoves")),
+      });
+    }, [tree]);
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <Provider store={atoms}>
+        <MantineProvider>
+          <WorkspaceTabScope tabId={TAB}>
+            <TreeStatsBar store={store} />
+            <Probe />
+          </WorkspaceTabScope>
+        </MantineProvider>
+      </Provider>,
+    ),
+  );
+  await act(async () => store.getState().makeMove({ payload: "e5" }));
+  // The edit's own commit still shows the count before it, marked busy; the settled render then
+  // shows the edited tree's count without the mark.
+  expect(commits.at(-1)).toEqual({ busy: true, total: "TreeStats.TotalMoves: 1" });
+  expect(host.querySelector('[aria-busy="true"]')).toBeNull();
+  expect(labels()).toContain("TreeStats.TotalMoves: 2");
 });

@@ -13,8 +13,6 @@ import {
     getBoardState,
     isOpenVariation,
 } from "./treeReducer";
-import type { TreeStoreState } from "@/state/store/tree";
-import { memoize } from "proxy-memoize";
 
 export type PositionMove = {
     san: string;
@@ -591,7 +589,8 @@ export function findBiggestGap(
     return bestPath;
 }
 
-function getTreeStats(root: TreeNode) {
+/** Moves, leaves, depth and open variations of a tree, in one walk over every node. */
+export function getTreeStats(root: TreeNode) {
     let total = 0;
     let leafs = 0;
     let depth = 0;
@@ -613,5 +612,3 @@ function getTreeStats(root: TreeNode) {
     }
     return { total, leafs, depth, openVariations };
 }
-
-export const getStats = memoize((store: TreeStoreState) => getTreeStats(store.root));

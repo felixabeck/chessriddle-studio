@@ -20,15 +20,22 @@ export type SyncMessage = {
 export type UseDeckSyncParams = {
     root: TreeNode;
     headers: GameHeaders;
-    treeViewDeferred: boolean;
+    /** A deferred file install, or a settled tree behind the store: nothing is synced from it. */
+    treeNotReady: boolean;
     deckIdentity: DeckIdentity;
     currentTabId: string | undefined;
 };
 
+type SyncRecord = { root: TreeNode; scope: string };
+
+function syncScope(file: string, game: number, orientation: string, start: readonly number[]) {
+    return JSON.stringify([file, game, orientation, start]);
+}
+
 export function useDeckSync({
     root,
     headers,
-    treeViewDeferred,
+    treeNotReady,
     deckIdentity,
     currentTabId,
 }: UseDeckSyncParams) {
@@ -36,15 +43,42 @@ export function useDeckSync({
     const [deck, setDeck] = useAtom(deckAtomFamily(deckIdentity));
 
     const [syncMessage, setSyncMessage] = useState<SyncMessage | null>(null);
-    const [syncedWithTreeAndScope, setSyncedWithTreeAndScope] = useState(false);
+    // The (root, scope) the deck was last confirmed synced with, recorded by the effect below. The
+    // flag is derived from it at render, so a render whose tree, scope or deck differs from the
+    // record, or whose tree is not ready (a deferred install, or a settled tree behind the store),
+    // already reads "not synced" before the effect runs.
+    const [syncedRecord, setSyncedRecord] = useState<SyncRecord | null>(null);
+    const recordSynced = useCallback(
+        (record: SyncRecord | null) =>
+            setSyncedRecord((previous) =>
+                previous?.root === record?.root && previous?.scope === record?.scope
+                    ? previous
+                    : record,
+            ),
+        [],
+    );
+    const renderScope = syncScope(
+        deckIdentity.file,
+        deckIdentity.game,
+        headers.orientation || "white",
+        headers.start || [],
+    );
+    const syncedWithTreeAndScope =
+        !treeNotReady &&
+        deckIdentity.file !== "" &&
+        deck.status !== "loading" &&
+        deck.status !== "read-failed" &&
+        syncedRecord?.root === root &&
+        syncedRecord.scope === renderScope;
     const deckPositionsRef = useRef(deck.positions);
     deckPositionsRef.current = deck.positions;
-    // The tree and deck scope (orientation, start) last diffed into the deck. A remount renders
-    // the atom's previous "ready" snapshot before hydration starts, and a sync diffed from it is
-    // dropped while the deck loads, so a new hydration (loading or read-failed) forgets it and the
-    // hydrated deck is diffed again. Ratings do not reset it: re-diffing the whole tree after every
-    // rating would cost O(tree).
-    const lastSyncedRef = useRef<{ root: typeof root; scope: string } | null>(null);
+    // The tree, deck scope (orientation, start) and deck identity last diffed into the deck. A
+    // remount renders the atom's previous "ready" snapshot before hydration starts, and a sync
+    // diffed from it is dropped while the deck loads, so a new hydration (loading or read-failed)
+    // forgets it and the hydrated deck is diffed again. Another deck of the same tree and scope
+    // (another file or game already loaded) is diffed too. Ratings do not reset it: re-diffing the
+    // whole tree after every rating would cost O(tree).
+    const lastSyncedRef = useRef<SyncRecord | null>(null);
     const syncMessageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const clearSyncMessageTimer = useCallback(() => {
@@ -55,30 +89,27 @@ export function useDeckSync({
     useEffect(() => {
         if (deck.status === "loading" || deck.status === "read-failed") {
             lastSyncedRef.current = null;
-            setSyncedWithTreeAndScope(false);
+            recordSynced(null);
             return;
         }
-        if (treeViewDeferred || deckIdentity.file === "") {
-            setSyncedWithTreeAndScope(false);
+        if (treeNotReady || deckIdentity.file === "") {
+            recordSynced(null);
             return;
         }
+        const scope = renderScope;
         if (deck.status !== "ready") {
-            const orientation = headers.orientation || "white";
-            const start = headers.start || [];
-            const scope = `${orientation}:${start.join(",")}`;
             const lastSynced = lastSyncedRef.current;
-            setSyncedWithTreeAndScope(
-                !!lastSynced && lastSynced.root === root && lastSynced.scope === scope,
+            recordSynced(
+                lastSynced?.root === root && lastSynced.scope === scope ? lastSynced : null,
             );
             return;
         }
 
         const orientation = headers.orientation || "white";
         const start = headers.start || [];
-        const scope = `${orientation}:${start.join(",")}`;
         const lastSynced = lastSyncedRef.current;
         if (lastSynced?.root === root && lastSynced.scope === scope) {
-            setSyncedWithTreeAndScope(true);
+            recordSynced(lastSynced);
             return;
         }
 
@@ -113,17 +144,19 @@ export function useDeckSync({
             }
         }
         lastSyncedRef.current = { root, scope };
-        setSyncedWithTreeAndScope(true);
+        recordSynced(lastSyncedRef.current);
     }, [
         root,
         headers,
+        renderScope,
         setDeck,
         deck.status,
         deckIdentity.file,
         deckIdentity.game,
-        treeViewDeferred,
+        treeNotReady,
         atomStore,
         currentTabId,
+        recordSynced,
     ]);
 
     useEffect(() => {

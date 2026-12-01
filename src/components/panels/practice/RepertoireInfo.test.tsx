@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
     async () => null,
   ),
   placePracticeCards: { spy: null as null | ReturnType<typeof vi.fn> },
+  findNextGap: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -81,6 +82,7 @@ vi.mock("@/utils/repertoire", async () => {
     ...actual,
     computeTreeCoverage: mocks.computeTreeCoverage,
     fetchPositionMoves: mocks.fetchPositionMoves,
+    findNextGap: mocks.findNextGap.mockImplementation(actual.findNextGap),
   };
 });
 
@@ -1069,10 +1071,10 @@ test("coverage failure after an ordinary edit cannot claim completeness and Retr
   expect(host.textContent).not.toContain("Common.Retry");
 });
 
-test("old coverage success is ineligible in the commit before the next effect", async () => {
+test("old coverage success is never presented as the edited tree's coverage", async () => {
   const fixture = await realCoverageFixture();
   let tree!: TreeStore;
-  const committedCoverage: (string | undefined | null)[] = [];
+  const committedCoverage: { coverage: string | undefined | null; busy: boolean }[] = [];
   await renderRepertoireInfo(
     fixture.initial,
     "coverage-before-passive-effect",
@@ -1083,15 +1085,24 @@ test("old coverage success is ineligible in the commit before the next effect", 
       const row = [...host.querySelectorAll("button")].find((button) =>
         button.textContent?.includes("1. e4"),
       );
-      committedCoverage.push(
-        row?.querySelectorAll('[role="progressbar"]').item(3)?.getAttribute("aria-valuenow"),
-      );
+      committedCoverage.push({
+        coverage: row
+          ?.querySelectorAll('[role="progressbar"]')
+          .item(3)
+          ?.getAttribute("aria-valuenow"),
+        busy: row?.closest('[aria-busy="true"]') != null,
+      });
     },
   );
   expect(renderedCoverage("e4")).toBe("100");
   fixture.hold();
   await act(async () => tree.getState().promoteVariation([1]));
-  expect(committedCoverage.at(-1)).toBeUndefined();
+  // The commit of the edit itself still shows the tree before it (the Build view follows the
+  // settled tree), and marks it busy; the settled render then shows the edited tree without the
+  // old coverage.
+  const editCommit = committedCoverage.at(-1)!;
+  expect(editCommit).toEqual({ coverage: "100", busy: true });
+  expect(host.querySelector('[aria-busy="true"]')).toBeNull();
   expectUnknownCoverage();
   await act(async () => fixture.pending[0].release());
   expect(renderedCoverage("e4")).toBe("100");
@@ -2130,4 +2141,110 @@ test("a card falling due shows in the due counts once the deck's next due time h
     dueAt + 60_000,
   );
   expect(dueOf()).toBe("1");
+});
+
+// The Build view follows the settled tree (f-20261201-06): a click inside the edit's own render
+// window acts on a tree that is no longer the store's and is refused.
+test("a moves-table click on the tree before an edit is refused", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "settled-click-root", (value) => {
+    tree = value;
+  });
+  expect(tree.getState().position).toEqual([]);
+  const e4 = moveRow("e4");
+  await act(async () => {
+    // 1. d4 becomes the main line: the row's path [0] now names 1. d4 in the store's tree.
+    tree.getState().promoteVariation([1]);
+    e4.click();
+  });
+  expect(tree.getState().position).toEqual([]);
+  await act(async () => moveRow("e4").click());
+  expect(tree.getState().position).toEqual([1]);
+});
+
+test("a moves-table click is refused while only the headers changed", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "settled-click-headers", (value) => {
+    tree = value;
+  });
+  const e4 = moveRow("e4");
+  await act(async () => {
+    tree.getState().setStart([0]);
+    e4.click();
+  });
+  expect(tree.getState().position).toEqual([]);
+});
+
+test("Set as start writes the store's cursor, not the settled one", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "settled-set-start", (value) => {
+    tree = value;
+  });
+  const setAsStart = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Board.Practice.Build.SetAsStart",
+  );
+  expect(setAsStart).toBeDefined();
+  await act(async () => {
+    tree.getState().goToMove([0]);
+    setAsStart!.click();
+  });
+  expect(tree.getState().headers.start).toEqual([0]);
+});
+
+test("the next gap walks only cursor paths of the tree it is given", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "settled-next-gap", (value) => {
+    tree = value;
+  });
+  const states: { root: unknown; position: number[] }[] = [];
+  const record = () => {
+    const { root, position } = tree.getState();
+    states.push({ root, position });
+  };
+  record();
+  const unsubscribe = tree.subscribe(record);
+  try {
+    mocks.findNextGap.mockClear();
+    await act(async () => tree.getState().goToMove([0, 0]));
+    // Deleting the move at the cursor moves the cursor to [0] in the edited tree; [0] was never
+    // the cursor in the tree before the edit.
+    await act(async () => tree.getState().deleteMove([0, 0]));
+    await act(async () => tree.getState().promoteVariation([1]));
+  } finally {
+    unsubscribe();
+  }
+  expect(mocks.findNextGap).toHaveBeenCalled();
+  for (const [root, position] of mocks.findNextGap.mock.calls) {
+    expect(
+      states.some(
+        (state) =>
+          state.root === root && JSON.stringify(state.position) === JSON.stringify(position),
+      ),
+    ).toBe(true);
+  }
+});
+
+test("Go to Start is refused while only the headers changed", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(
+    { ...fixture.initial, headers: { ...fixture.initial.headers, start: [0, 0] } },
+    "settled-go-to-start",
+    (value) => {
+      tree = value;
+    },
+  );
+  const goToStart = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Board.Practice.Build.GoToStart",
+  );
+  expect(goToStart).toBeDefined();
+  await act(async () => {
+    tree.getState().setStart([1]);
+    goToStart!.click();
+  });
+  expect(tree.getState().position).toEqual([]);
 });

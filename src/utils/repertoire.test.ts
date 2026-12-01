@@ -15,7 +15,7 @@ import {
     normalizeTreeHalfMoves,
     type TreeNode,
 } from "./treeReducer";
-import { createTreeStore, type TreeStoreState } from "@/state/store/tree";
+import { createTreeStore } from "@/state/store/tree";
 import { openingLine } from "./tests/openingLine";
 
 const mocks = vi.hoisted(() => ({ searchPosition: vi.fn(), searchPositionsStats: vi.fn() }));
@@ -37,7 +37,7 @@ import {
     fetchTreeStatistics,
     fetchTreesStatistics,
     findBiggestGap,
-    getStats,
+    getTreeStats,
     roundReachWeight,
 } from "./repertoire";
 
@@ -105,7 +105,7 @@ test("iterative tree stats match the previous varied-tree counts", () => {
     first.children = [firstChild];
     root.children = [first, second];
 
-    expect(getStats({ ...defaultTree(), root } as TreeStoreState)).toEqual({
+    expect(getTreeStats(root)).toEqual({
         total: 4,
         leafs: 2,
         depth: 3,
@@ -121,7 +121,7 @@ test("iterative tree stats match the previous varied-tree counts", () => {
         halfMoves: 2,
     });
     const answered = { ...root, children: [first, { ...second, children: [reply] }] };
-    expect(getStats({ ...defaultTree(), root: answered } as TreeStoreState).openVariations).toBe(0);
+    expect(getTreeStats(answered).openVariations).toBe(0);
 });
 
 test.each(["forward", "reverse"] as const)(

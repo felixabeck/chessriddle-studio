@@ -172,7 +172,7 @@ vi.mock("@/utils/tabs", () => ({
 }));
 vi.mock("@/utils/pathCapabilities", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/pathCapabilities")>()),
-  fileWorkspaceKey: () => "file-a",
+  fileWorkspaceKey: (handle: { id: { id: string } }) => handle.id.id,
 }));
 vi.mock("@/utils/treeReducer", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/utils/treeReducer")>();
@@ -350,6 +350,7 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
 import { createNode, defaultTree, type TreeNode } from "@/utils/treeReducer";
 import PracticePanel from "./PracticePanel";
+import { useDeckWeights } from "./useDeckWeights";
 import { PRACTICE_RUN_COUNTDOWN_TICK_MS } from "./session";
 
 const position = (fen: string, card = { due: "2026-09-22T00:00:00.000Z", reps: 0 }) => ({
@@ -1033,3 +1034,68 @@ async function rerenderPracticePanel() {
     ),
   );
 }
+
+test("while the settled tree is behind the edit, no deck is synced or weighted from it", async () => {
+  const before = fixtures.tree.root;
+  vi.mocked(useDeckWeights).mockClear();
+  fixtures.syncDeck.mockClear();
+  const after = { ...defaultTree().root };
+  fixtures.tree.root = after;
+  await rerenderPracticePanel();
+  const weightCalls = vi.mocked(useDeckWeights).mock.calls;
+  const weights = weightCalls.map(([params]) => ({
+    root: params.root,
+    notReady: params.treeNotReady,
+  }));
+  // The edit's own render still carries the tree before it, as not ready; the settled render then
+  // carries the edited tree.
+  expect(weights[0]).toEqual({ root: before, notReady: true });
+  expect(weights.at(-1)).toEqual({ root: after, notReady: false });
+  expect(fixtures.syncDeck.mock.calls.every(([, root]) => root === after)).toBe(true);
+});
+
+test("a chapter switch with an edit never syncs the previous tree into the new chapter's deck", async () => {
+  const after = { ...defaultTree().root };
+  fixtures.syncDeck.mockClear();
+  // The new chapter's deck is already loaded; its tree reaches the panel in the same update.
+  fixtures.tabFile = { ...practiceFile, handle: { id: { id: "file-b" } } };
+  fixtures.tree.root = after;
+  await rerenderPracticePanel();
+  expect(fixtures.syncDeck).toHaveBeenCalled();
+  expect(fixtures.syncDeck.mock.calls.every(([, root]) => root === after)).toBe(true);
+});
+
+test("the Train counts are marked busy while the deck is not synced with the edited tree", async () => {
+  const counts = () =>
+    [...container!.querySelectorAll("[aria-busy]")].filter((element) =>
+      element.textContent?.includes("Board.Practice.Due"),
+    );
+  expect(counts()).toEqual([]);
+  // Every element the panel marked busy at some point during the edit, in mutation order.
+  const marked: string[] = [];
+  const collect = (records: MutationRecord[]) => {
+    for (const record of records) {
+      const target = record.target as Element;
+      if (record.oldValue !== "true" && target.textContent?.includes("Board.Practice.Due")) {
+        marked.push(record.oldValue ?? "unset");
+      }
+    }
+  };
+  const observer = new MutationObserver(collect);
+  observer.observe(container!, {
+    attributes: true,
+    attributeOldValue: true,
+    subtree: true,
+    attributeFilter: ["aria-busy"],
+  });
+  try {
+    fixtures.tree.root = { ...defaultTree().root };
+    await rerenderPracticePanel();
+  } finally {
+    collect(observer.takeRecords());
+    observer.disconnect();
+  }
+  // The counts went busy (from unset) and came back.
+  expect(marked).toContain("unset");
+  expect(counts()).toEqual([]);
+});

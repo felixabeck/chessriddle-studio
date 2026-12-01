@@ -22,7 +22,7 @@ import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatMoveNumber, formatNumber } from "@/utils/format";
 import { useStore } from "zustand";
-import { useTreeViewDeferred } from "@/state/deferredTreeView";
+import { useSettledPair, useTreeViewDeferred } from "@/state/deferredTreeView";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import Comment from "@/components/common/Comment";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -63,10 +63,17 @@ function PracticePanel() {
   const compactTabs = useScaledMaxWidth(COMPACT_PANE_TABS_WIDTH_EM);
 
   const store = useContext(TreeStateContext)!;
-  const root = useStore(store, (s) => s.root);
-  const headers = useStore(store, (s) => s.headers);
+  // The practice session follows the store; the deck sync, the reach weights and the counts follow
+  // the settled tree, so an edit paints before the whole tree is walked.
+  const liveRoot = useStore(store, (s) => s.root);
+  const liveHeaders = useStore(store, (s) => s.headers);
+  const settled = useSettledPair(liveRoot, liveHeaders);
+  const { root, headers } = settled;
   const currentFen = useStore(store, (s) => s.currentNode().fen);
+  // While the settled tree is behind the store, no deck is written from it: the deck identity is
+  // live, and a chapter switch to an already-loaded deck must not receive the previous tree.
   const treeViewDeferred = useTreeViewDeferred(store);
+  const deckTreeNotReady = treeViewDeferred || settled.pending;
 
   const [currentTab] = useOwnerTab();
   const tabFile = getTabFile(currentTab);
@@ -92,7 +99,7 @@ function PracticePanel() {
   } = useDeckSync({
     root,
     headers,
-    treeViewDeferred,
+    treeNotReady: deckTreeNotReady,
     deckIdentity,
     currentTabId: currentTab?.value,
   });
@@ -100,7 +107,7 @@ function PracticePanel() {
   useDeckWeights({
     root,
     headers,
-    treeViewDeferred,
+    treeNotReady: deckTreeNotReady,
     deck,
     setDeck,
     statistics: referenceStatistics,
@@ -111,7 +118,7 @@ function PracticePanel() {
 
   // With a focus set, the Train view trains the cards of that part of the tree (O4's cards: the
   // first occurrence of each position in tree order) and counts only them.
-  const { path: focusPath, focusAt, clearFocus } = useNotationFocus();
+  const { path: focusPath, focusAt, clearFocus } = useNotationFocus(root);
   const practiceColor = headers.orientation || "white";
   const practiceStart = useMemo(() => headers.start || [], [headers.start]);
   const partKeys = useMemo(
@@ -150,8 +157,8 @@ function PracticePanel() {
     goBackToPosition,
   } = usePracticeSession({
     store,
-    root,
-    headers,
+    root: liveRoot,
+    headers: liveHeaders,
     currentFen,
     deck,
     setDeck,
@@ -321,7 +328,11 @@ function PracticePanel() {
                   {stats.total > 0 && (
                     <>
                       {practiceState.phase === "idle" ? (
-                        <Stack gap="sm">
+                        // The counts are busy while the deck is not yet synced with the tree.
+                        <Stack
+                          gap="sm"
+                          aria-busy={(deckCanWrite && !syncedWithTreeAndScope) || undefined}
+                        >
                           <Text fz="sm" c="dimmed">
                             {t("Board.Practice.Explanation")}
                           </Text>
@@ -611,7 +622,12 @@ function PracticePanel() {
           opened={resetModal}
           onClose={toggleResetModal}
           onConfirm={async () => {
-            const cards = buildFromTree(root, headers.orientation || "white", headers.start || []);
+            const current = store.getState();
+            const cards = buildFromTree(
+              current.root,
+              current.headers.orientation || "white",
+              current.headers.start || [],
+            );
             await setDeck({ type: "reset", positions: cards });
             endPracticeSession();
           }}

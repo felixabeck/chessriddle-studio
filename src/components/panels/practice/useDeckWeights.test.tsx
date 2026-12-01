@@ -107,7 +107,7 @@ test("weights are written when the deck is ready and statistics are current", as
   await renderWeights({
     root: store.getState().root,
     headers: store.getState().headers,
-    treeViewDeferred: false,
+    treeNotReady: false,
     deck: readyDeck(positions),
     setDeck,
     statistics: successStatistics(opponentE5Stats(store.getState().root)),
@@ -127,7 +127,7 @@ test("nothing is written when no stored weight changed", async () => {
   await renderWeights({
     root: store.getState().root,
     headers: store.getState().headers,
-    treeViewDeferred: false,
+    treeNotReady: false,
     deck: readyDeck(positions),
     setDeck,
     statistics: successStatistics(opponentE5Stats(store.getState().root)),
@@ -142,7 +142,7 @@ test("nothing is written when the deck is not ready", async () => {
   await renderWeights({
     root: store.getState().root,
     headers: store.getState().headers,
-    treeViewDeferred: false,
+    treeNotReady: false,
     deck: { ...readyDeck(positions), status: "loading" },
     setDeck,
     statistics: successStatistics(new Map()),
@@ -157,7 +157,7 @@ test("nothing is written when the tree view is deferred", async () => {
   await renderWeights({
     root: store.getState().root,
     headers: store.getState().headers,
-    treeViewDeferred: true,
+    treeNotReady: true,
     deck: readyDeck(positions),
     setDeck,
     statistics: successStatistics(new Map()),
@@ -175,7 +175,7 @@ test("nothing is written when the statistics read failed", async () => {
   await renderWeights({
     root: store.getState().root,
     headers: store.getState().headers,
-    treeViewDeferred: false,
+    treeNotReady: false,
     deck: readyDeck(positions),
     setDeck,
     statistics,
@@ -199,7 +199,7 @@ test("out-of-scope cards keep their stored weight", async () => {
   await renderWeights({
     root: store.getState().root,
     headers: store.getState().headers,
-    treeViewDeferred: false,
+    treeNotReady: false,
     deck: readyDeck([inScope, outOfScope]),
     setDeck,
     statistics: successStatistics(opponentE5Stats(store.getState().root)),

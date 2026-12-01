@@ -1,27 +1,26 @@
 import { Group, Text, UnstyledButton } from "@mantine/core";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { isTreeViewDeferred, useTreeView } from "@/state/deferredTreeView";
+import { useSettledTree, useTreeViewDeferred } from "@/state/deferredTreeView";
 import type { TreeStore } from "@/state/store/tree";
-import { getStats } from "@/utils/repertoire";
+import { getTreeStats } from "@/utils/repertoire";
 import { doubleReplyPaths } from "@/utils/treeReducer";
 import { releasePointerFocus } from "./MoveCell";
 import { useVariationJump } from "./TreeStateContext";
 
 const DEFERRED_STATS = { total: 0, leafs: 0, depth: 0, openVariations: 0 };
 
+type SettledTree = ReturnType<typeof useSettledTree>;
+
 // While a file install defers the view, skip the tree walk; release re-renders with real counts.
-export function useTreeStats(store: TreeStore) {
-  const view = useTreeView(store);
-  return isTreeViewDeferred(store) ? DEFERRED_STATS : getStats(view);
+// The counts follow the settled tree, so an edit paints before the whole tree is walked.
+function useTreeStats({ root }: SettledTree, deferred: boolean) {
+  return useMemo(() => (deferred ? DEFERRED_STATS : getTreeStats(root)), [deferred, root]);
 }
 
 /** Positions with a double reply for the tree's orientation and Start; 0 while the view is deferred. */
-function useDoubleReplyCount(store: TreeStore, enabled: boolean): number {
-  const view = useTreeView(store);
-  const deferred = isTreeViewDeferred(store);
-  const { root } = view;
-  const { orientation, start } = view.headers;
+function useDoubleReplyCount({ root, headers }: SettledTree, deferred: boolean, enabled: boolean) {
+  const { orientation, start } = headers;
   return useMemo(
     () =>
       enabled && !deferred ? doubleReplyPaths(root, orientation ?? "white", start ?? []).length : 0,
@@ -38,14 +37,18 @@ export function TreeStatsBar({
   repertoire?: boolean;
 }) {
   const { t } = useTranslation();
-  const stats = useTreeStats(store);
+  const settled = useSettledTree(store);
+  // A hook, not a read at render: the React Compiler would cache a plain read per store.
+  const deferred = useTreeViewDeferred(store);
+  const stats = useTreeStats(settled, deferred);
   const goToNextOpenVariation = useVariationJump(store, "goToNextOpenVariation");
-  const doubleReplies = useDoubleReplyCount(store, repertoire);
+  const doubleReplies = useDoubleReplyCount(settled, deferred, repertoire);
   const goToNextDoubleReply = useVariationJump(store, "goToNextDoubleReply");
   const openVariationsLabel = `${t("TreeStats.OpenVariations")}: ${stats.openVariations}`;
   const doubleRepliesLabel = `${t("TreeStats.DoubleReplies")}: ${doubleReplies}`;
   return (
-    <Group gap="md">
+    // While the counts are for the tree before the last edit, they are marked busy.
+    <Group gap="md" aria-busy={settled.pending || undefined}>
       <Text fz="xs" c="dimmed">
         {t("TreeStats.Variations")}: {stats.leafs}
       </Text>
