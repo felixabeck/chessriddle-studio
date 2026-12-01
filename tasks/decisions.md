@@ -17926,3 +17926,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** A book or a course is one file in the common case. Reversal path: a list of files per material, with the part numbers kept per file.
 * **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"99f2e6e70c6ae3dd5dcbccb2443665e2677d0a280683ca28759d1d0b6568d24e","input_sha256":"912c10ca1e8d1bac01756b496acc76960b7da5d7c54e138ed2ff682be1ac3bc0","kind":"mutation-receipt","operation":"9520c33a76afef4973c99913a6d910dff62824fd1be8ce55e5e5f83caf45ef9a","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-24"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-25 — What is the player's consent to the Coach reading an attached file (Coach step 6)?
+
+* **Question:** D4 of the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md` (Coach platform step 6, files attached to training materials). What is the player's consent to the Coach reading an attached file (Coach step 6)?
+* **Governs:** src/components/coach/MaterialFileLine.tsx
+* **Chosen:** Attaching is the consent; the attach action shows only while the personal Coach is on; removing the file takes the consent back. No switch per material. The notice names what is sent.
+* **Rejected:** A switch per material that hides its file from the Coach: a second control for the same choice the attach already makes.
+* **Reason:** Felix's frame: a player with the Coach on wants it to have full access. Reversal path: a switch on the file line that the tools respect.
+* **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9c556a434d165ab7516ee4b9d82f1e61a555d7c7dcf563605930be54ef3c1dcd","input_sha256":"8385432f7a5fc18a3f65bb2f205c1bd5222e7e54d34471a06c9c7b91334f6baf","kind":"mutation-receipt","operation":"cf779597e974fe3ae8bc39029cfaa7be568b8643b32042c4baea8e7062437647","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-25"],"target":"decisions-ledger","v":1} -->
