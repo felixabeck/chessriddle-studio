@@ -113,6 +113,7 @@
         "src/utils/phase.ts",
         "src/utils/pointerCapture.ts",
         "src/utils/repertoire.ts",
+        "src/utils/repertoireCounts.ts",
         "src/utils/repertoireImport.ts",
         "src/utils/score.ts",
         "src/utils/scoresheet.ts",

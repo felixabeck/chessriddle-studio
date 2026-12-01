@@ -25,6 +25,9 @@ import {
   Timer,
   Minus,
   Plus,
+  ChevronDown,
+  ChevronRight,
+  Crosshair,
 } from "lucide-react";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { useAtom, useAtomValue } from "jotai";
@@ -33,6 +36,7 @@ import {
   memo,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -65,6 +69,9 @@ import { lastMoveSquares, positionFromFen } from "@/utils/chessops";
 import { keyMapAtom } from "@/state/keybinds";
 import { nagGlyphs } from "@/utils/annotation";
 import { formatScore } from "@/utils/score";
+import { countSubtrees } from "@/utils/repertoireCounts";
+import { useFormatSan } from "@/hooks/useFormatSan";
+import { formatNumberedMove, numberMoves } from "@/utils/format";
 import {
   displayedScore,
   getEffectiveGameEnd,
@@ -80,8 +87,11 @@ import {
   buildNotationRows,
   collapseKeysOnPath,
   collapseMoveToken,
+  foldKeysOnPath,
   pathForNotationNode,
   variationCollapseKey,
+  widenFocusToCursor,
+  type NotationFolds,
   type NotationMove,
   type NotationNodeIndex,
   type NotationRow,
@@ -90,6 +100,7 @@ import {
 import styles from "./GameNotation.module.css";
 import OpeningName from "./OpeningName";
 import { GameReferenceProvider } from "./GameReference";
+import { NotationFocusContext, useNotationFocus } from "@/components/boards/useNotationFocus";
 
 // Room for three inline move rows, including their padding and line boxes.
 const NOTATION_MIN_HEIGHT_REM = "9rem";
@@ -335,6 +346,13 @@ type PreparationHeaderState = {
   onShowAllLinesChange: (showAllLines: boolean) => void;
 };
 
+type FocusHeaderState = {
+  node: TreeNode;
+  /** The moves from the root to the focus, for a focus without a name. */
+  line: TreeNode[];
+  onShowWhole: () => void;
+};
+
 type NotationArrangeProps = {
   onDragStart: (event: ReactPointerEvent<HTMLElement>) => void;
   onSuppressClick: (event: ReactMouseEvent) => void;
@@ -347,6 +365,7 @@ function GameNotation({
   headerActions,
   moveActions,
   markOpenVariations,
+  repertoireView,
   hidden,
   onReveal,
 }: {
@@ -361,6 +380,11 @@ function GameNotation({
    * analysis board); a puzzle solution, a database preview or a game in play has no line to finish.
    */
   markOpenVariations?: boolean;
+  /**
+   * The notation of a repertoire tab's board: it can be focused on a part of the tree (the tab's
+   * notation focus) and folds named positions. Never set for previews in the same tab.
+   */
+  repertoireView?: boolean;
   /** Hide the moves regardless of the tab's hide-moves state (used by previews, which have no top bar). */
   hidden?: boolean;
   /** Called by the overlay's Show moves button to reveal this notation instance. */
@@ -435,6 +459,54 @@ function GameNotation({
 
   const preparationInChapter = treeClassification?.inPreparation === true;
 
+  const focusControl = useNotationFocus();
+  const focusPath = repertoireView ? focusControl.path : EMPTY_PATH;
+  const focusNode = useMemo(
+    () => (focusPath.length > 0 ? getNodeAtPath(root, focusPath) : undefined),
+    [focusPath, root],
+  );
+  const { setFocusPath, focusAt } = focusControl;
+
+  // Named positions fold in a repertoire view, except while an opponent preparation decides what
+  // is hidden. A toggled fold point keeps its state while this notation stays mounted and shows
+  // the same document: another chapter or a reload from disk starts from the default again.
+  const documentId = useStore(store, (s) => s.documentId);
+  const [foldMemory, setFoldMemory] = useState<{
+    documentId: number;
+    states: ReadonlyMap<string, boolean>;
+  }>(() => ({ documentId, states: new Map() }));
+  const foldStates = foldMemory.documentId === documentId ? foldMemory.states : EMPTY_FOLD_STATES;
+  const updateFoldStates = useCallback(
+    (update: (states: ReadonlyMap<string, boolean>) => ReadonlyMap<string, boolean>) =>
+      setFoldMemory((previous) => {
+        const current = previous.documentId === documentId ? previous.states : EMPTY_FOLD_STATES;
+        const next = update(current);
+        return next === current && previous.documentId === documentId
+          ? previous
+          : { documentId, states: next };
+      }),
+    [documentId],
+  );
+  const subtreeCounts = useMemo(
+    () =>
+      repertoireView && !activePreparation && !isTreeViewDeferred(store)
+        ? countSubtrees(root)
+        : null,
+    [activePreparation, repertoireView, root, store],
+  );
+  const folds = useMemo<NotationFolds | undefined>(
+    () => (subtreeCounts ? { counts: subtreeCounts, states: foldStates } : undefined),
+    [foldStates, subtreeCounts],
+  );
+
+  // A cursor that leaves the lead-in and the part below the focus widens the focus to the deepest
+  // common ancestor of both.
+  useEffect(() => {
+    if (focusPath.length === 0) return;
+    const widened = widenFocusToCursor(focusPath, position);
+    if (widened.length !== focusPath.length) setFocusPath(widened);
+  }, [focusPath, position, setFocusPath]);
+
   const hiddenVariations = useMemo(() => {
     if (!preparationInChapter || !treeClassification || preparationView?.showAllLines) {
       return undefined;
@@ -477,6 +549,8 @@ function GameNotation({
       collapsedVariations,
       hiddenVariations,
       markOpenVariations,
+      focus: focusNode,
+      folds,
     });
   }, [
     root,
@@ -487,6 +561,8 @@ function GameNotation({
     collapsedVariations,
     hiddenVariations,
     markOpenVariations,
+    focusNode,
+    folds,
     store,
     moveActions,
   ]);
@@ -519,6 +595,36 @@ function GameNotation({
       });
     }
   }, [position, root, hiddenVariations]);
+
+  // The same for fold points: when the cursor lands below folded points (a new cursor position, a
+  // focus that widened or was cleared, folding that became active, another document), every fold
+  // point above it and below the focus unfolds. A fold toggled afterwards around the cursor stays.
+  const foldsActive = folds !== undefined;
+  const revealedFold = useRef<string | null>(null);
+  useEffect(() => {
+    const revealKey = `${documentId}|${focusPath.length}|${foldsActive}|${position.join(",")}`;
+    if (revealedFold.current === revealKey) return;
+    revealedFold.current = revealKey;
+    if (!foldsActive) return;
+    const folding = foldKeysOnPath(root, position, focusPath.length);
+    if (folding.length === 0) return;
+    updateFoldStates((previous) => {
+      if (folding.every((key) => previous.get(key) === false)) return previous;
+      const next = new Map(previous);
+      for (const key of folding) next.set(key, false);
+      return next;
+    });
+  }, [documentId, focusPath.length, foldsActive, position, root, updateFoldStates]);
+
+  const toggleFold = useCallback(
+    (node: TreeNode, folded: boolean) => {
+      const path = pathForNotationNode(model.index, node);
+      if (path === undefined) return;
+      const key = variationCollapseKey(root, path);
+      updateFoldStates((previous) => new Map(previous).set(key, !folded));
+    },
+    [model.index, root, updateFoldStates],
+  );
 
   const rowVirtualizer = useVirtualizer({
     count: model.rows.length,
@@ -661,6 +767,14 @@ function GameNotation({
         }
       : null;
 
+  const focusHeader: FocusHeaderState | null = focusNode
+    ? {
+        node: focusNode,
+        line: focusLine(root, focusPath),
+        onShowWhole: focusControl.clearFocus,
+      }
+    : null;
+
   const content = (
     <Paper
       withBorder
@@ -676,6 +790,7 @@ function GameNotation({
         {topBar && (
           <NotationHeader
             preparation={preparationHeader}
+            focus={focusHeader}
             arrange={arrange}
             headerActions={headerActions}
           />
@@ -752,6 +867,7 @@ function GameNotation({
                           return next;
                         });
                       }}
+                      onToggleFold={toggleFold}
                       onRevealVariation={(parent) => {
                         const path = pathForNotationNode(model.index, parent);
                         if (path === undefined) return;
@@ -795,9 +911,25 @@ function GameNotation({
   );
   return (
     <NotationMoveActionsContext.Provider value={moveActions}>
-      <GameReferenceProvider>{content}</GameReferenceProvider>
+      <NotationFocusContext.Provider value={repertoireView ? focusAt : null}>
+        <GameReferenceProvider>{content}</GameReferenceProvider>
+      </NotationFocusContext.Provider>
     </NotationMoveActionsContext.Provider>
   );
+}
+
+const EMPTY_PATH: number[] = [];
+const EMPTY_FOLD_STATES: ReadonlyMap<string, boolean> = new Map();
+
+function focusLine(root: TreeNode, path: readonly number[]): TreeNode[] {
+  const line: TreeNode[] = [];
+  let node = root;
+  for (const index of path) {
+    node = node.children[index];
+    if (!node) break;
+    line.push(node);
+  }
+  return line;
 }
 
 /** Stand-in for hidden moves. It takes nothing from the game, so it looks the same for every game. */
@@ -822,10 +954,12 @@ function NotationPlaceholder() {
 
 function NotationHeader({
   preparation,
+  focus,
   arrange,
   headerActions,
 }: {
   preparation: PreparationHeaderState | null;
+  focus: FocusHeaderState | null;
   arrange?: NotationArrangeProps;
   headerActions?: React.ReactNode;
 }) {
@@ -925,6 +1059,7 @@ function NotationHeader({
       <div className={styles.openingRow}>
         <OpeningName />
       </div>
+      {focus && <FocusHeader focus={focus} />}
       {preparation && (
         <Group
           justify="space-between"
@@ -970,6 +1105,42 @@ function NotationHeader({
   );
 }
 
+/** The focused part: its name or move line, and the way back to the whole repertoire. */
+function FocusHeader({ focus }: { focus: FocusHeaderState }) {
+  const { t } = useTranslation();
+  const formatSan = useFormatSan();
+  const label =
+    focus.node.positionName ??
+    numberMoves(
+      focus.line.map((node) => node.san ?? ""),
+      (focus.line[0]?.halfMoves ?? 1) - 1,
+    )
+      .map((move) => formatNumberedMove(move, formatSan))
+      .join(" ");
+  return (
+    <Group
+      justify="space-between"
+      align="center"
+      gap="xs"
+      px="sm"
+      py="xs"
+      wrap="nowrap"
+      className={styles.focusRow}
+      data-notation-focus-header
+    >
+      <Group gap={6} wrap="nowrap" miw={0}>
+        <Crosshair size="0.875rem" aria-hidden style={{ flexShrink: 0 }} />
+        <Text size="xs" className="wrap-anywhere" title={label}>
+          {t("Notation.Focus.Showing", { position: label })}
+        </Text>
+      </Group>
+      <Button size="compact-xs" variant="subtle" onClick={focus.onShowWhole}>
+        {t("Notation.Focus.ShowWhole")}
+      </Button>
+    </Group>
+  );
+}
+
 function NotationVirtualRow({
   row,
   result,
@@ -983,6 +1154,7 @@ function NotationVirtualRow({
   tableView,
   orientation,
   onToggleVariation,
+  onToggleFold,
   onRevealVariation,
   measureRef,
   style,
@@ -1000,6 +1172,7 @@ function NotationVirtualRow({
   tableView: boolean;
   orientation: "white" | "black";
   onToggleVariation: (parent: TreeNode) => void;
+  onToggleFold: (node: TreeNode, folded: boolean) => void;
   onRevealVariation: (parent: TreeNode) => void;
   measureRef: (element: Element | null) => void;
   style: React.CSSProperties;
@@ -1020,6 +1193,10 @@ function NotationVirtualRow({
           onToggle={() => onToggleVariation(row.parent)}
           onReveal={() => onRevealVariation(row.parent)}
         />
+      )}
+      {row.type === "focusBoundary" && <FocusBoundaryRow />}
+      {row.type === "fold" && (
+        <FoldRow row={row} onToggle={() => onToggleFold(row.node, row.folded)} />
       )}
       {row.type === "moves" && (
         <InlineRow
@@ -1114,6 +1291,7 @@ function moveProps(
     openVariation: move.openVariation,
     unsure,
     reviewMark: move.node.reviewMark === true,
+    positionName: move.positionName,
   };
 }
 
@@ -1289,6 +1467,52 @@ function VariationRow({
           </span>
         </UnstyledButton>
       )}
+    </Box>
+  );
+}
+
+/** Where the moves leading to the focus end and the part below it begins. */
+function FocusBoundaryRow() {
+  const { t } = useTranslation();
+  return (
+    <Box className={styles.focusBoundary} data-notation-focus-boundary>
+      <Text size="xs" c="dimmed">
+        {t("Notation.Focus.Boundary")}
+      </Text>
+    </Box>
+  );
+}
+
+/** A named position with a continuation: its name, the lines below it and the fold toggle. */
+function FoldRow({
+  row,
+  onToggle,
+}: {
+  row: Extract<NotationRow, { type: "fold" }>;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const isVariationBlock = row.depth >= 1;
+  return (
+    <Box
+      className={isVariationBlock ? `${styles.variationBlock} ${styles.foldRow}` : styles.foldRow}
+      style={isVariationBlock ? variationBlockStyle(row.depth) : undefined}
+      data-notation-fold={row.folded ? "folded" : "open"}
+    >
+      <UnstyledButton
+        type="button"
+        className={styles.foldToggle}
+        aria-expanded={!row.folded}
+        onClick={onToggle}
+      >
+        {row.folded ? (
+          <ChevronRight size="0.75rem" aria-hidden />
+        ) : (
+          <ChevronDown size="0.75rem" aria-hidden />
+        )}
+        <span className={styles.foldName}>{row.name}</span>
+        <span className={styles.foldLines}>{t("Notation.Focus.Lines", { count: row.lines })}</span>
+      </UnstyledButton>
     </Box>
   );
 }

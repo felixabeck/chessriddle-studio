@@ -8,6 +8,7 @@ import {
   FileText,
   Flag,
   Grid2x2,
+  Crosshair,
   Target,
   Trash2,
 } from "lucide-react";
@@ -58,6 +59,7 @@ import { pathForNotationNode } from "./notationRows";
 import MoveCell, { releasePointerFocus } from "./MoveCell";
 import { TreeStateContext } from "./TreeStateContext";
 import { MoveDeletionContext } from "./MoveDeletionContext";
+import { NotationFocusContext } from "@/components/boards/useNotationFocus";
 import classes from "./GameNotation.module.css";
 
 export type NotationMoveActions =
@@ -88,6 +90,8 @@ type CompleteMoveCellProps = {
   unsure?: boolean;
   /** Imported repertoire conflict move awaiting review. */
   reviewMark?: boolean;
+  /** The position name shown beside the move. */
+  positionName?: string;
   isStart?: boolean;
   isCurrentVariation?: boolean;
   root: TreeNode;
@@ -110,6 +114,7 @@ function CompleteMoveCell({
   openVariation,
   unsure,
   reviewMark,
+  positionName,
   isStart: providedIsStart,
   isCurrentVariation: providedIsCurrentVariation,
   root,
@@ -216,6 +221,12 @@ function CompleteMoveCell({
       reviewMark={hasReviewMark}
     />
   ) : null;
+  // Outside the move button, like the clock: not part of the move's accessible name.
+  const positionNameElement = positionName ? (
+    <span className={classes.positionName} data-notation-position-name>
+      {positionName}
+    </span>
+  ) : null;
 
   return (
     <>
@@ -277,6 +288,7 @@ function CompleteMoveCell({
           moveCell
         )}
         {clockElement}
+        {positionNameElement}
         {transpositionTarget && (
           <TranspositionAction
             target={transpositionTarget}
@@ -335,6 +347,7 @@ function TranspositionAction({
 }
 
 type MoveMenuActions = {
+  showLinesFromHere?: () => void;
   playFromHere?: () => void;
   addTakeaway?: () => void;
   toggleDiagram?: () => void;
@@ -363,6 +376,14 @@ function MoveActionItems({
   const { t } = useTranslation();
   return (
     <>
+      {actions.showLinesFromHere && (
+        <Menu.Item
+          leftSection={<Crosshair size="0.875rem" />}
+          onClick={() => onAction(actions.showLinesFromHere!)}
+        >
+          {t("Notation.Focus.ShowLinesFromHere")}
+        </Menu.Item>
+      )}
       {actions.playFromHere && (
         <Menu.Item
           leftSection={<Target size="0.875rem" />}
@@ -495,6 +516,7 @@ function OpenMoveMenu({
   onClose: () => void;
 }) {
   const [currentTab] = useOwnerTab();
+  const focusAt = useContext(NotationFocusContext);
   const setGameNoteRequest = useSetAtom(useTabAtom(gameNoteRequestFamily));
   const deletion = useContext(MoveDeletionContext);
   const playFromHere = usePlayFromHere();
@@ -528,6 +550,7 @@ function OpenMoveMenu({
       <Menu.Dropdown>
         <MoveActionItems
           actions={{
+            showLinesFromHere: focusAt ? () => focusAt(path) : undefined,
             playFromHere:
               currentTab?.type === "analysis"
                 ? () => playFromHere(root, store.getState().headers.orientation, path)
@@ -605,6 +628,7 @@ export default memo(CompleteMoveCell, (prev, next) => {
     prev.openVariation === next.openVariation &&
     prev.unsure === next.unsure &&
     prev.reviewMark === next.reviewMark &&
+    prev.positionName === next.positionName &&
     prev.isStart === next.isStart &&
     prev.isCurrentVariation === next.isCurrentVariation
   );

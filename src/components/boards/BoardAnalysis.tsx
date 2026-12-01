@@ -2,7 +2,6 @@ import { useTabAtom, useOwnerTab, useOwnerTabId } from "@/state/tabScope";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { errorUnlessCancelled } from "@/platform/errors";
 import { Menu, Paper, Portal, Stack, Tabs } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { useHotkeys, useToggle, type HotkeyItem } from "@mantine/hooks";
 import { GripVertical, NotebookPen, PanelTop, X } from "lucide-react";
 import {
@@ -48,7 +47,6 @@ import {
   gameNoteRequestFamily,
   threatFamily,
   tabEngineSettingsFamily,
-  tabPreparationViewFamily,
 } from "@/state/atoms";
 import {
   engineIdFromArea,
@@ -64,7 +62,6 @@ import { applyBoardLayoutToKind, boardLayoutListAtom } from "@/state/layoutStora
 import { getVariationLine } from "@/utils/chess";
 import { hasScoresheetPhotoPanel } from "@/utils/scoresheet";
 import { positionFromFen } from "@/utils/chessops";
-import { locateBoardState } from "@/utils/treeReducer";
 import { withKeyboardOwnership } from "@/utils/keyboardOwnership";
 import { readEngineLines } from "../panels/analysis/engineLines";
 import { coachEnabledAtom } from "@/state/coach";
@@ -90,6 +87,7 @@ import MoveControls from "../common/MoveControls";
 import NotationColumn from "../common/NotationColumn";
 import PanelArea from "./PanelArea";
 import { TreeStateContext } from "../common/TreeStateContext";
+import { FocusLandingConsumer, PreparationLandingConsumer } from "./PositionLanding";
 import AnalysisPanel from "../panels/analysis/AnalysisPanel";
 import BestMoves from "../panels/analysis/BestMoves";
 import { notifyAnalysisPanelScroll } from "../panels/analysis/analysisPanelScroll";
@@ -171,37 +169,6 @@ function FilePositionIndexSync() {
     const { release } = requestFilePositionIndex(file, verifiedRevision);
     return release;
   }, [fileKey, verifiedRevision]);
-
-  return null;
-}
-
-/**
- * Consumes a one-shot preparation landing once the chapter's tree is shown in `BoardAnalysis`.
- * Moves the cursor to the located position without touching the tree, or shows a notice when the
- * position is no longer in the chapter.
- */
-function PreparationLandingConsumer() {
-  const { t } = useTranslation();
-  const [view, setView] = useAtom(useTabAtom(tabPreparationViewFamily));
-  const store = useContext(TreeStateContext)!;
-  const landing = view?.landing ?? null;
-
-  useEffect(() => {
-    if (!landing) return;
-    const state = store.getState();
-    const found = locateBoardState(state.root, landing.path, landing.boardState);
-    if (found) {
-      state.goToMove(found.position);
-    } else {
-      notifications.show({
-        color: "warning",
-        message: t("Databases.Preparation.PositionGone", {
-          defaultValue: "This position is no longer in the chapter.",
-        }),
-      });
-    }
-    setView((current) => (current ? { ...current, landing: null } : current));
-  }, [landing, setView, store, t]);
 
   return null;
 }
@@ -758,6 +725,7 @@ function BoardAnalysis() {
       <EvalListener />
       <FilePositionIndexSync />
       <PreparationLandingConsumer />
+      <FocusLandingConsumer />
       <Portal target={getAreaTarget("left")} style={{ height: "100%" }}>
         <Paper withBorder h="100%" style={{ overflow: "hidden" }}>
           <Board
@@ -951,6 +919,7 @@ function BoardAnalysis() {
             <GameNotation
               topBar
               markOpenVariations
+              repertoireView={isRepertoire}
               arrange={
                 arrangingAvailable
                   ? {

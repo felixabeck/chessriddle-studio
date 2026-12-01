@@ -3,11 +3,17 @@ import { fixtureNode } from "@/tests/treeFixtures";
 import {
     buildNotationRows,
     collapseKeysOnPath,
+    focusTokens,
+    foldKeysOnPath,
     NOTATION_ROW_MAX_MOVES,
     pathForNotationNode,
+    resolveFocusPath,
     variationCollapseKey,
+    widenFocusToCursor,
+    type NotationMove,
     type NotationRow,
 } from "./notationRows";
+import { countSubtrees } from "@/utils/repertoireCounts";
 import { defaultTree, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 import { formatMoveNumber } from "@/utils/format";
 
@@ -1027,5 +1033,396 @@ describe("hiddenVariations filtering", () => {
             variationCollapseKey(tree.root, [0, 1]),
         ]);
         expect(collapseKeysOnPath(tree.root, path, new Set())).toEqual([]);
+    });
+});
+
+/**
+ * e4 (e5 Nf3 Nc6, alternative Bc4; alternative c5 Nf3), alternative d4 d5. Half-move numbers are
+ * offset by `start`, so `start = 1` is a game from a Black-to-move position.
+ */
+function focusTree(start = 0) {
+    const root = defaultTree().root;
+    root.halfMoves = start;
+    const n = (san: string, ply: number, ...children: TreeNode[]) =>
+        fixtureNode(san, { halfMoves: start + ply, children });
+    const nc6 = n("Nc6", 4);
+    const nf3 = n("Nf3", 3, nc6);
+    const bc4 = n("Bc4", 3);
+    const e5 = n("e5", 2, nf3, bc4);
+    const c5 = n("c5", 2, n("Nf3", 3));
+    const e4 = n("e4", 1, e5, c5);
+    const d4 = n("d4", 1, n("d5", 2));
+    root.children = [e4, d4];
+    return { root, e4, e5, c5, d4, nf3, nc6, bc4 };
+}
+
+const FOCUS_OPTIONS = {
+    showComments: true,
+    showDiagrams: true,
+    showVariations: true,
+    tableView: false,
+};
+
+function rowSummary(rows: NotationRow[]): string[] {
+    return rows.map((row) => {
+        switch (row.type) {
+            case "moves":
+                return `moves@${row.depth}:${row.moves.map((move) => move.node.san).join(" ")}`;
+            case "table": {
+                // A shown name is part of the cell, so a fold point that also kept it shows up.
+                const cell = (move: NotationMove | null) =>
+                    move
+                        ? `${move.node.san}${move.positionName ? `[${move.positionName}]` : ""}`
+                        : "…";
+                return `table:${cell(row.white)} ${cell(row.black)}`;
+            }
+            case "variation":
+                return `variation@${row.depth}:${row.parent.san ?? "root"}`;
+            case "focusBoundary":
+                return "boundary";
+            case "fold":
+                return `fold@${row.depth}:${row.name}:${row.lines}:${row.folded ? "folded" : "open"}`;
+            case "comment":
+                return `comment:${row.comment}`;
+            default:
+                return row.type;
+        }
+    });
+}
+
+function foldsFor(root: TreeNode, states: Map<string, boolean> = new Map()) {
+    return { counts: countSubtrees(root), states };
+}
+
+describe("focus", () => {
+    test("inline: a plain lead-in with its comments, a boundary, then the whole part below", () => {
+        const tree = focusTree();
+        tree.e4.comment = "King's pawn";
+        const model = buildNotationRows(tree.root, { ...FOCUS_OPTIONS, focus: tree.e5 });
+        expect(rowSummary(model.rows)).toEqual([
+            "moves@0:e4 e5",
+            "boundary",
+            "moves@0:Nf3",
+            "variation@0:e5",
+            "moves@1:Bc4",
+            "moves@0:Nc6",
+        ]);
+        // No side line of the lead-in (c5, d4) is shown; the lead-in moves are ordinary cells.
+        expect(model.rowForNode.has(tree.c5)).toBe(false);
+        expect(model.rowForNode.has(tree.d4)).toBe(false);
+        expect(model.rowForNode.get(tree.e4)).toBe(0);
+        const leadIn = model.rows[0];
+        if (leadIn.type !== "moves") throw new Error("Expected inline lead-in");
+        expect(leadIn.moves.map((move) => [move.first, move.openVariation])).toEqual([
+            [true, false],
+            [false, false],
+        ]);
+        expect(leadIn.moves[0].node.comment).toBe("King's pawn");
+    });
+
+    test("table view from a Black-to-move start: lead-in rows, boundary, part in table rows", () => {
+        const tree = focusTree(1);
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            tableView: true,
+            focus: tree.e5,
+        });
+        // From a Black-to-move start e4 is Black's move and e5 White's.
+        expect(rowSummary(model.rows)).toEqual([
+            "table:… e4",
+            "table:e5 …",
+            "boundary",
+            "table:… Nf3",
+            "variation@0:e5",
+            "moves@1:Bc4",
+            "table:Nc6 …",
+        ]);
+        const first = model.rows[0];
+        if (first.type !== "table") throw new Error("Expected a table row");
+        expect(first.moveNumber).toBe(Math.ceil(tree.e4.halfMoves / 2));
+    });
+
+    test("table view from the standard start pairs lead-in moves, split by a White comment", () => {
+        const tree = focusTree();
+        const paired = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            tableView: true,
+            focus: tree.nc6,
+        });
+        expect(rowSummary(paired.rows)).toEqual(["table:e4 e5", "table:Nf3 Nc6", "boundary"]);
+        tree.nf3.comment = "Develops";
+        const split = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            tableView: true,
+            focus: tree.nc6,
+        });
+        expect(rowSummary(split.rows)).toEqual([
+            "table:e4 e5",
+            "table:Nf3 …",
+            "comment:Develops",
+            "table:… Nc6",
+            "boundary",
+        ]);
+    });
+
+    test("the root as focus and no focus build the same rows", () => {
+        const tree = focusTree();
+        const plain = buildNotationRows(tree.root, FOCUS_OPTIONS);
+        const rootFocus = buildNotationRows(tree.root, { ...FOCUS_OPTIONS, focus: tree.root });
+        expect(rowSummary(rootFocus.rows)).toEqual(rowSummary(plain.rows));
+    });
+
+    test("a focus on a leaf shows its lead-in and the boundary only", () => {
+        const tree = focusTree();
+        const model = buildNotationRows(tree.root, { ...FOCUS_OPTIONS, focus: tree.nc6 });
+        expect(rowSummary(model.rows)).toEqual(["moves@0:e4 e5 Nf3 Nc6", "boundary"]);
+    });
+
+    test("resolveFocusPath follows the move tokens after lines are reordered or deleted", () => {
+        const tree = focusTree();
+        const tokens = focusTokens(tree.root, [0, 0, 0]);
+        expect(tokens).toEqual(["e4", "e5", "Nf3"]);
+        expect(resolveFocusPath(tree.root, tokens)).toEqual([0, 0, 0]);
+        // Reordered: d4 first, Bc4 before Nf3.
+        tree.root.children.reverse();
+        tree.e5.children.reverse();
+        expect(resolveFocusPath(tree.root, tokens)).toEqual([1, 0, 1]);
+        // Nf3 deleted: the deepest node of the sequence that still exists.
+        tree.e5.children = tree.e5.children.filter((child) => child !== tree.nf3);
+        expect(resolveFocusPath(tree.root, tokens)).toEqual([1, 0]);
+        // The whole line deleted: no focus.
+        tree.root.children = tree.root.children.filter((child) => child !== tree.e4);
+        expect(resolveFocusPath(tree.root, tokens)).toEqual([]);
+    });
+
+    test.each([
+        { focus: [0, 0], cursor: [0], expected: [0, 0] },
+        { focus: [0, 0], cursor: [], expected: [0, 0] },
+        { focus: [0, 0], cursor: [0, 0, 1, 0], expected: [0, 0] },
+        { focus: [0, 0], cursor: [0, 1, 0], expected: [0] },
+        { focus: [0, 0, 0], cursor: [1, 0], expected: [] },
+    ])("widenFocusToCursor($focus, $cursor) is $expected", ({ focus, cursor, expected }) => {
+        expect(widenFocusToCursor(focus, cursor)).toEqual(expected);
+    });
+});
+
+describe("folding named positions", () => {
+    test("a folded point shows its move and one row, nothing below it, not even its main continuation", () => {
+        const tree = focusTree();
+        tree.e5.positionName = "Open game";
+        const folded = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            folds: foldsFor(tree.root, new Map([[variationCollapseKey(tree.root, [0, 0]), true]])),
+        });
+        expect(rowSummary(folded.rows)).toEqual([
+            "moves@0:e4",
+            "variation@0:root",
+            "moves@1:d4 d5",
+            "moves@0:e5",
+            "fold@0:Open game:2:folded",
+            "variation@0:e4",
+            "moves@1:c5 Nf3",
+        ]);
+        expect(folded.rowForNode.has(tree.nf3)).toBe(false);
+        // The name is on the fold row, not beside the move.
+        const row = folded.rows[3];
+        if (row.type !== "moves") throw new Error("Expected inline moves");
+        expect(row.moves[0].positionName).toBeUndefined();
+
+        const open = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            folds: foldsFor(tree.root, new Map([[variationCollapseKey(tree.root, [0, 0]), false]])),
+        });
+        expect(rowSummary(open.rows).slice(3, 8)).toEqual([
+            "moves@0:e5",
+            "fold@0:Open game:2:open",
+            "variation@0:e4",
+            "moves@1:c5 Nf3",
+            "moves@0:Nf3",
+        ]);
+    });
+
+    test("a named leaf and a named lead-in move are no fold points and show their name", () => {
+        const tree = focusTree();
+        tree.e4.positionName = "King's pawn";
+        tree.nc6.positionName = "Two knights";
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            focus: tree.e5,
+            folds: foldsFor(tree.root),
+        });
+        expect(model.rows.some((row) => row.type === "fold")).toBe(false);
+        const names = model.rows.flatMap((row) =>
+            row.type === "moves" ? row.moves.map((move) => move.positionName ?? "") : [],
+        );
+        expect(names).toContain("King's pawn");
+        expect(names).toContain("Two knights");
+    });
+
+    test("a named position strictly below the focus folds; the focus itself does not", () => {
+        const tree = focusTree();
+        tree.e5.positionName = "Open game";
+        tree.nf3.positionName = "King's knight";
+        const states = new Map([
+            [variationCollapseKey(tree.root, [0, 0]), true],
+            [variationCollapseKey(tree.root, [0, 0, 0]), true],
+        ]);
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            focus: tree.e5,
+            folds: foldsFor(tree.root, states),
+        });
+        expect(rowSummary(model.rows)).toEqual([
+            "moves@0:e4 e5",
+            "boundary",
+            "moves@0:Nf3",
+            "fold@0:King's knight:1:folded",
+            "variation@0:e5",
+            "moves@1:Bc4",
+        ]);
+    });
+
+    test("table view: a folded White move hides Black's reply and everything after it", () => {
+        const tree = focusTree();
+        tree.nf3.positionName = "King's knight";
+        tree.e4.positionName = "King's pawn";
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            tableView: true,
+            folds: foldsFor(
+                tree.root,
+                new Map([
+                    [variationCollapseKey(tree.root, [0]), false],
+                    [variationCollapseKey(tree.root, [0, 0, 0]), true],
+                ]),
+            ),
+        });
+        expect(rowSummary(model.rows)).toEqual([
+            "table:e4 …",
+            "fold@0:King's pawn:3:open",
+            "variation@0:root",
+            "moves@1:d4 d5",
+            "table:… e5",
+            "variation@0:e4",
+            "moves@1:c5 Nf3",
+            "table:Nf3 …",
+            "fold@0:King's knight:1:folded",
+            "variation@0:e5",
+            "moves@1:Bc4",
+        ]);
+        expect(model.rowForNode.has(tree.nc6)).toBe(false);
+    });
+
+    test("fold points start folded only above 400 nodes in the part shown", () => {
+        // m1 m2 … m401: 401 nodes below the root, 400 below m1, 399 below m2.
+        const root = defaultTree().root;
+        const line: TreeNode[] = [];
+        let node = root;
+        for (let ply = 1; ply <= 401; ply += 1) {
+            const child = fixtureNode(`m${ply}`, { halfMoves: ply });
+            node.children = [child];
+            line.push(child);
+            node = child;
+        }
+        line[1].positionName = "Second";
+        const foldOf = (focus?: TreeNode) =>
+            buildNotationRows(root, { ...FOCUS_OPTIONS, focus, folds: foldsFor(root) }).rows.find(
+                (row) => row.type === "fold",
+            );
+        expect(foldOf()).toMatchObject({ name: "Second", lines: 1, folded: true });
+        // Focused on m1, the part shown holds 400 nodes: unfolded.
+        expect(foldOf(line[0])).toMatchObject({ name: "Second", folded: false });
+        // A toggled state wins over the default.
+        const toggled = buildNotationRows(root, {
+            ...FOCUS_OPTIONS,
+            folds: foldsFor(root, new Map([[variationCollapseKey(root, [0, 0]), false]])),
+        });
+        expect(toggled.rows.find((row) => row.type === "fold")).toMatchObject({ folded: false });
+    });
+
+    test("table view: a named Black move folds alone, after a White boundary, and paired with White", () => {
+        const fold = (named: (tree: ReturnType<typeof focusTree>) => void, folded: boolean) => {
+            const tree = focusTree();
+            named(tree);
+            const key = tree.e5.positionName
+                ? variationCollapseKey(tree.root, [0, 0])
+                : variationCollapseKey(tree.root, [0, 0, 0, 0]);
+            return rowSummary(
+                buildNotationRows(tree.root, {
+                    ...FOCUS_OPTIONS,
+                    tableView: true,
+                    folds: foldsFor(tree.root, new Map([[key, folded]])),
+                }).rows,
+            );
+        };
+        // e5 after a White boundary (e4 has alternatives): its reply Nf3 is hidden when folded.
+        expect(fold((tree) => (tree.e5.positionName = "Open game"), true)).toEqual([
+            "table:e4 …",
+            "variation@0:root",
+            "moves@1:d4 d5",
+            "table:… e5",
+            "fold@0:Open game:2:folded",
+            "variation@0:e4",
+            "moves@1:c5 Nf3",
+        ]);
+        // Nc6 paired with Nf3 in one row; Nc6 is a leaf in focusTree, so give it a continuation.
+        const paired = (folded: boolean) =>
+            fold((tree) => {
+                tree.nc6.positionName = "Knights";
+                tree.nc6.children = [fixtureNode("Bb5", { halfMoves: 5 })];
+            }, folded);
+        expect(paired(true)).toEqual([
+            "table:e4 …",
+            "variation@0:root",
+            "moves@1:d4 d5",
+            "table:… e5",
+            "variation@0:e4",
+            "moves@1:c5 Nf3",
+            "table:Nf3 …",
+            "variation@0:e5",
+            "moves@1:Bc4",
+            "table:… Nc6",
+            "fold@0:Knights:1:folded",
+        ]);
+        expect(paired(false).slice(-2)).toEqual(["fold@0:Knights:1:open", "table:Bb5 …"]);
+        // Without Bc4, Nf3 and Nc6 share one row, and the fold row follows it.
+        const sharedRow = (folded: boolean) =>
+            fold((tree) => {
+                tree.e5.children = [tree.nf3];
+                tree.nc6.positionName = "Knights";
+                tree.nc6.children = [fixtureNode("Bb5", { halfMoves: 5 })];
+            }, folded);
+        expect(sharedRow(true).slice(-2)).toEqual(["table:Nf3 Nc6", "fold@0:Knights:1:folded"]);
+        expect(sharedRow(false).slice(-3)).toEqual([
+            "table:Nf3 Nc6",
+            "fold@0:Knights:1:open",
+            "table:Bb5 …",
+        ]);
+        // A Black move alone in its row (the start is Black to move) folds the same way.
+        const tree = focusTree(1);
+        tree.e4.positionName = "Black first";
+        const alone = rowSummary(
+            buildNotationRows(tree.root, {
+                ...FOCUS_OPTIONS,
+                tableView: true,
+                folds: foldsFor(tree.root, new Map([[variationCollapseKey(tree.root, [0]), true]])),
+            }).rows,
+        );
+        expect(alone).toEqual([
+            "table:… e4",
+            "fold@0:Black first:3:folded",
+            "variation@0:root",
+            "moves@1:d4 d5",
+        ]);
+    });
+
+    test("foldKeysOnPath lists the named positions above the cursor and below the focus", () => {
+        const tree = focusTree();
+        tree.e4.positionName = "King's pawn";
+        tree.e5.positionName = "Open game";
+        tree.nc6.positionName = "Two knights";
+        expect(foldKeysOnPath(tree.root, [0, 0, 0, 0])).toEqual(["e4", "e4 e5"]);
+        expect(foldKeysOnPath(tree.root, [0, 0, 0, 0], 1)).toEqual(["e4 e5"]);
+        expect(foldKeysOnPath(tree.root, [0, 0])).toEqual(["e4"]);
     });
 });

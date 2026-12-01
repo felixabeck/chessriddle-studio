@@ -27,7 +27,25 @@ const atoms = vi.hoisted(() => ({
   table: Symbol("table"),
   clockTimes: Symbol("clock-times"),
   keyMap: Symbol("key-map"),
+  focus: Symbol("notation-focus"),
 }));
+const focusState = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  const state = {
+    value: null as import("@/state/atoms/boardPanels").NotationFocus | null,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    set: (updater: any) => {
+      state.value = typeof updater === "function" ? updater(state.value) : updater;
+      for (const listener of listeners) listener();
+    },
+  };
+  return state;
+});
 const prepState = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   const state = {
@@ -113,6 +131,7 @@ vi.mock("@/state/atoms", () => ({
   tabPreparationViewFamily: () => atoms.preparationView,
   tableViewAtom: atoms.table,
   showClockTimesAtom: atoms.clockTimes,
+  notationFocusFamily: () => atoms.focus,
 }));
 vi.mock("@/state/keybinds", () => ({ keyMapAtom: atoms.keyMap }));
 vi.mock("jotai", async () => {
@@ -140,6 +159,8 @@ vi.mock("jotai", async () => {
         notationSettings.subscribe,
         () => notationSettings.clockTimes,
       );
+      const focus = useSyncExternalStore(focusState.subscribe, () => focusState.value);
+      if (atom === atoms.focus) return [focus, focusState.set];
       if (atom === atoms.table) return [tableView, notationSettings.setTableView];
       if (atom === atoms.clockTimes) return [clockTimes, notationSettings.setClockTimes];
       if (atom === atoms.comments) return [showComments, notationSettings.setShowComments];
@@ -163,6 +184,7 @@ vi.mock("jotai", async () => {
   };
 });
 vi.mock("react-hotkeys-hook", () => ({ useHotkeys: vi.fn() }));
+vi.mock("@/hooks/useFormatSan", () => ({ useFormatSan: () => (san: string) => san }));
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("lucide-react", async (importOriginal) => {
@@ -221,6 +243,7 @@ vi.mock("./CompleteMoveCell", async () => ({
           data-analysis={props.analysis ? "true" : "false"}
           data-open-variation={props.openVariation ? "true" : "false"}
           data-unsure={props.unsure ? "true" : "false"}
+          data-position-name={props.positionName}
           onClick={() => store.getState().goToMove(path)}
         >
           {props.move}
@@ -397,6 +420,7 @@ beforeEach(() => {
   prepState.preparation = null;
   prepState.view = null;
   prepState.setView.mockClear();
+  focusState.value = null;
 });
 
 test.each([false, true])(
@@ -2756,5 +2780,203 @@ describe("notation header frame and View menu", () => {
     } finally {
       notationSettings.realMenu = false;
     }
+  });
+});
+
+describe("repertoire view: focus and folding", () => {
+  /** 1. e4 e5 (1... c5) 2. Nf3 Nc6, with "Open game" on e5 and "Sicilian" on c5. */
+  function repertoire() {
+    const state = defaultTree();
+    const node = (san: string, ply: number, ...children: TreeNode[]) => {
+      const created = createNode({
+        fen: `${san} ${ply % 2 ? "b" : "w"} - - 0 1`,
+        move: parseUci("e2e4")!,
+        san,
+        halfMoves: ply,
+      });
+      created.children = children;
+      return created;
+    };
+    const nc6 = node("Nc6", 4);
+    const nf3 = node("Nf3", 3, nc6);
+    const e5 = node("e5", 2, nf3);
+    e5.positionName = "Open game";
+    const c5 = node("c5", 2, node("Nc3", 3));
+    c5.positionName = "Sicilian";
+    state.root.children = [node("e4", 1, e5, c5)];
+    store.getState().setState(state);
+    return state;
+  }
+
+  async function renderNotation(repertoireView = true) {
+    await act(async () =>
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="notation-test">
+            <GameNotation topBar repertoireView={repertoireView} />
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      ),
+    );
+  }
+
+  const shown = () =>
+    [...host.querySelectorAll("[data-move-cell]")].map((cell) => cell.textContent);
+
+  test("a focus shows the lead-in, the boundary and the part below; Show whole repertoire clears it", async () => {
+    repertoire();
+    store.getState().goToMove([0, 0]);
+    focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5"] };
+    await renderNotation();
+    expect(host.querySelector("[data-notation-focus-boundary]")).not.toBeNull();
+    expect(shown()).toEqual(["e4", "e5", "Nf3", "Nc6"]);
+    const header = host.querySelector("[data-notation-focus-header]")!;
+    expect(header.textContent).toContain("Notation.Focus.Showing");
+    await act(async () => {
+      [...header.querySelectorAll("button")]
+        .find((button) => button.textContent === "Notation.Focus.ShowWhole")!
+        .click();
+    });
+    expect(focusState.value).toBeNull();
+    expect(host.querySelector("[data-notation-focus-boundary]")).toBeNull();
+    expect(shown()).toEqual(["e4", "e5", "c5", "Nc3", "Nf3", "Nc6"]);
+  });
+
+  test("a focus stored for another document of the tab is ignored", async () => {
+    repertoire();
+    focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5"] };
+    await renderNotation();
+    expect(host.querySelector("[data-notation-focus-boundary]")).not.toBeNull();
+    // Another document in the same tab (a chapter switch, a reload from disk).
+    await act(async () => repertoire());
+    expect(host.querySelector("[data-notation-focus-boundary]")).toBeNull();
+  });
+
+  test("a notation outside the repertoire view ignores the tab's focus and folds nothing", async () => {
+    repertoire();
+    focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5"] };
+    await renderNotation(false);
+    expect(host.querySelector("[data-notation-focus-boundary]")).toBeNull();
+    expect(host.querySelector("[data-notation-fold]")).toBeNull();
+    expect(host.querySelector('[data-node="e5"]')?.getAttribute("data-position-name")).toBe(
+      "Open game",
+    );
+  });
+
+  test("a cursor leaving the focused part widens the focus to the common ancestor", async () => {
+    repertoire();
+    store.getState().goToMove([0, 0, 0]);
+    focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5", "Nf3"] };
+    await renderNotation();
+    await act(async () => store.getState().goToMove([0, 0]));
+    expect(focusState.value?.tokens).toEqual(["e4", "e5", "Nf3"]);
+    await act(async () => store.getState().goToMove([0, 1, 0]));
+    expect(focusState.value?.tokens).toEqual(["e4"]);
+  });
+
+  test("the header names an unnamed focus by its move line", async () => {
+    repertoire();
+    store.getState().goToMove([0, 0, 0]);
+    focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5", "Nf3"] };
+    await renderNotation();
+    const label = host.querySelector("[data-notation-focus-header] [title]");
+    expect(label?.getAttribute("title")).toBe("1. e4 e5 2. Nf3");
+  });
+
+  test("an opponent preparation view in the tab switches folding off", async () => {
+    repertoire();
+    const played = new Set<string>();
+    prepState.preparation = {
+      id: "prep-1",
+      identityKey: "id-1",
+      cardDatabaseKey: "db-1",
+      playerId: 1,
+      opponentName: "Karpov",
+      opponentColor: "black",
+      period: 3,
+      source: "otb",
+      minGames: 1,
+      stats: { otb: new Map(), online: null },
+      views: {
+        otb: { lines: [], gaps: [], total: 10, playedPositions: played, positionGames: new Map() },
+        online: null,
+        both: null,
+      },
+      files: [],
+      partial: false,
+      onlineFailed: false,
+    };
+    prepState.view = { preparationId: "prep-1", landing: null, showAllLines: true };
+    await renderNotation();
+    expect(host.querySelector("[data-notation-fold]")).toBeNull();
+    expect(host.querySelector('[data-node="e5"]')?.getAttribute("data-position-name")).toBe(
+      "Open game",
+    );
+  });
+
+  test("clearing the focus over a large tree keeps the cursor's fold points open", async () => {
+    const state = repertoire();
+    // Over 400 nodes below the root, so fold points start folded.
+    let tail = state.root.children[0].children[0].children[0].children[0];
+    for (let ply = 5; ply <= 410; ply += 1) {
+      const next = createNode({
+        fen: `tail${ply} ${ply % 2 ? "b" : "w"} - - 0 1`,
+        move: parseUci("e2e4")!,
+        san: `t${ply}`,
+        halfMoves: ply,
+      });
+      tail.children = [next];
+      tail = next;
+    }
+    store.getState().setState(state);
+    store.getState().goToMove([0, 0, 0]);
+    focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5"] };
+    await renderNotation();
+    await act(async () => {
+      [...host.querySelectorAll<HTMLButtonElement>("[data-notation-focus-header] button")]
+        .find((button) => button.textContent === "Notation.Focus.ShowWhole")!
+        .click();
+    });
+    const openGame = [...host.querySelectorAll("[data-notation-fold]")].find((row) =>
+      row.textContent?.includes("Open game"),
+    );
+    expect(openGame?.getAttribute("data-notation-fold")).toBe("open");
+    expect(host.querySelector('[data-node="Nf3"]')?.getAttribute("data-current")).toBe("true");
+    // A fold point off the cursor's path starts folded.
+    const sicilian = [...host.querySelectorAll("[data-notation-fold]")].find((row) =>
+      row.textContent?.includes("Sicilian"),
+    );
+    expect(sicilian?.getAttribute("data-notation-fold")).toBe("folded");
+  });
+
+  test("a toggled fold belongs to its document: another document starts from the default", async () => {
+    repertoire();
+    await renderNotation();
+    const sicilian = () =>
+      [...host.querySelectorAll("[data-notation-fold]")].find((row) =>
+        row.textContent?.includes("Sicilian"),
+      )!;
+    await act(async () => sicilian().querySelector("button")!.click());
+    expect(sicilian().getAttribute("data-notation-fold")).toBe("folded");
+    await act(async () => repertoire());
+    expect(sicilian().getAttribute("data-notation-fold")).toBe("open");
+  });
+
+  test("fold rows toggle in place, and a cursor below a folded point unfolds it", async () => {
+    repertoire();
+    await renderNotation();
+    // A small tree opens unfolded.
+    const foldOf = (name: string) =>
+      [...host.querySelectorAll("[data-notation-fold]")].find((row) =>
+        row.textContent?.includes(name),
+      )!;
+    expect(foldOf("Open game").getAttribute("data-notation-fold")).toBe("open");
+    expect(foldOf("Open game").textContent).toContain("Notation.Focus.Lines");
+    await act(async () => foldOf("Open game").querySelector("button")!.click());
+    expect(foldOf("Open game").getAttribute("data-notation-fold")).toBe("folded");
+    expect(shown()).toEqual(["e4", "e5", "c5", "Nc3"]);
+    await act(async () => store.getState().goToMove([0, 0, 0, 0]));
+    expect(foldOf("Open game").getAttribute("data-notation-fold")).toBe("open");
+    expect(shown()).toContain("Nc6");
   });
 });

@@ -441,6 +441,17 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 320, height: 720 }, colorScheme: "light" },
         },
         {
+            // The desktop app renders in WebKitGTK; the focused notation and its fold rows are
+            // recorded there.
+            name: "repertoire-focus",
+            testMatch: /repertoire-focus\.spec\.ts/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1280, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "file-wide-transpositions",
             testMatch: /file-wide-transpositions\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },

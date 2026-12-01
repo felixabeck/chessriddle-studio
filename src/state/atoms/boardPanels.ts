@@ -199,3 +199,30 @@ export const currentBoardTabsHiddenAtom = atom((get) => {
     const tab = get(currentTabAtom);
     return tab?.type === "analysis" && get(boardTabsHiddenFamily(tab.value));
 });
+
+/**
+ * The focus of a repertoire tab's notation: the part of the tree it shows below one position.
+ * Stored as the move tokens from the root and resolved against the tree on every use. View state
+ * of one document: kept in memory, never persisted, and ignored once the tab's `documentId`
+ * changes (another chapter, a reload from disk).
+ */
+export interface NotationFocus {
+    documentId: number;
+    tokens: string[];
+}
+
+export const notationFocusFamily = tabAtomFamily((_tab: string) =>
+    atom<NotationFocus | null>(null),
+);
+
+/**
+ * One-shot request to open a tab's board at a position with the focus there. Kept for the tab and
+ * consumed when its board mounts, so it also lands on a tab that was not mounted when asked.
+ */
+export interface FocusLanding {
+    /** Where the position was found; `boardState` decides when the tree has changed since. */
+    path: number[];
+    boardState: string;
+}
+
+export const focusLandingFamily = tabAtomFamily((_tab: string) => atom<FocusLanding | null>(null));
