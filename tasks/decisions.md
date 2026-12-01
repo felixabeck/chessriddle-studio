@@ -17906,3 +17906,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The text is what the Coach needs, and no path is stored or sent. Reversal path: add a persistent read purpose in the path authority and read from the file at each question.
 * **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"156ee2366f981f7298d59f19d009194485f3613d249ba9483d95116cd550570d","input_sha256":"1b3e9ae4ee0ebafc208fe62b537884cd4f91fdc173ffbefa71378ca0be7c6e90","kind":"mutation-receipt","operation":"9a9047e492391e8b6b21a96e83904e18d00bd97666fd546cbee4f62e7ab2ba51","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-22"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-23 — Where are the texts of attached files stored (Coach step 6)?
+
+* **Question:** D2 of the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md` (Coach platform step 6, files attached to training materials). Where are the texts of attached files stored (Coach step 6)?
+* **Governs:** src-tauri/src/coach/material_file.rs
+* **Chosen:** In a store of its own, `coach/material-files.db3` on `CoachSqliteStore`, outside the notebook's file.
+* **Rejected:** Tables in `notebook.db3`: the notebook's daily backups would grow with every book.
+* **Reason:** Backups stay small. Cost: a restored notebook backup brings materials back without their files (the player attaches them again). Reversal path: move the two tables into the notebook with a migration.
+* **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"b585d3a80f71c0577fdaca089344e484d0dad328d36c1cb8723d75669e59b695","input_sha256":"4c3b02037ee492b15579edf4152e98c47ceffa1b04f9586141fc672298daa84a","kind":"mutation-receipt","operation":"c143715922966a9746bb9761fa4b1f4f77b3ea81aac06a788d781899d8c5a235","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-23"],"target":"decisions-ledger","v":1} -->
