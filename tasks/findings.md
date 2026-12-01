@@ -31556,7 +31556,7 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 
 ### Scheduled frontend mutation sweep red on master: six survivors in the single-tree plan's node-mark hydration and double-reply navigation
 
-* **ID:** f-20261201-11 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261201-11 · **Status:** handled · **Area:** chess-tree · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **CI run:** 46727216832
 * **First red:** scheduled Mutation run 46727216832 on `b24f3bbce` (2026-12-01), jobs `frontend-mutation (tree-path)` and `frontend-mutation (workspace-storage)`; the previous Mutation run 46412847958 on `137fbe166` was green.
@@ -31565,3 +31565,6 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 * **Fix:** pin each condition with a test that fails under its mutant, or remove the condition where it is provably redundant.
 * **Proof:** Stryker on both groups restricted to the touched lines scores 100; the next scheduled Mutation run is green.
 * **Found by:** Claude Code (Opus 5.5), single-tree repertoire phases 5-6 build, 2026-12-01
+* **Handled (2026-12-01, Claude Code (Opus 5.5), single-tree repertoire phases 5-6 build):** commit `6eed54cd1`. All six survivors of run 46727216832 are handled. Five are pinned by tests: `nextInNotationOrder` visits each move once (from a matching continuation it finds the match below, not the move again) and stops at the first match after the cursor; a move-less reply beside or before the answer is no double reply; a stored name-only `commands` string lifts its `[%crname]`. The `targets.size === 0` early return in `nextDoubleReply` was equivalent (with no targets the traversal returns `null`) and is removed.
+  * **Proof:** each of the five mutants applied by hand turns its test file red (`treeReducer.test.ts`, `tabStorage.test.ts`); the three touched test files pass (314 tests); agy lenses tests and correctness APPROVED. No local Stryker run (memory: local timeouts count as killed); the next scheduled Mutation run confirms.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"8b345191ca29abd0e53cb57c103e817d83c34ee1d5b0254c324ca98871caf06c","header_sha256":"64e9bc7a7f51d2a712429c98e5a0520025a6fdbe820bd35163311310cdf423da","header_status":"handled","input_sha256":"3115ed7c2425fc1bf7596a26ef5b60c7c25f6751f2c626392706c45d088b7a8a","kind":"mutation-receipt","operation":"d584b86758fa1bc98e7b973f4572ad90915694bbff1c55ee027b38c3000f7c20","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-11"],"target":"f-20261201-11","v":1} -->
