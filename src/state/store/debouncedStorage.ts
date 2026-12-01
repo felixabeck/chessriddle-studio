@@ -5,7 +5,20 @@ import LZString from "lz-string";
 // with an exact (lossless) round-trip and stays synchronous (no async hydration / flash). The
 // seed writes in createTab / ImportModal use these same helpers so the store reads them back.
 export function serializeStorageValue(value: unknown): string {
-    return LZString.compressToUTF16(JSON.stringify(value));
+    return compressStorageJson(storageJson(value));
+}
+
+/** The serialization half of `serializeStorageValue`. */
+export function storageJson(value: unknown): string {
+    return JSON.stringify(value);
+}
+
+/**
+ * The compression half of `serializeStorageValue`. The tree storage flush runs it in a worker
+ * (`storageCompressor.worker.ts`) on `storageJson` output, so both paths store identical bytes.
+ */
+export function compressStorageJson(json: string): string {
+    return LZString.compressToUTF16(json);
 }
 
 export function deserializeStorageValue<T>(stored: string): T | null {

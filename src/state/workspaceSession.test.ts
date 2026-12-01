@@ -903,16 +903,37 @@ test("first dirty transition on a real persisted TreeStore created after start f
         expect(fake.leaves.has(idLeftover)).toBe(false);
 
         // G1 + F2: Real persisted TreeStore created AFTER mirror.start() writes the NEW dirty
-        // state immediately (delay 0, strictly below WORKSPACE_SESSION_WRITE_DELAY_MS).
+        // state immediately (zero-delay tasks, strictly below WORKSPACE_SESSION_WRITE_DELAY_MS):
+        // the flush runs in the task after the edit (f-20261201-06), its committed write goes to
+        // the durable store at once.
         const realStore = getOrCreateTreeStore(idRestored);
         realStore.getState().setComment("dirty-edit");
-        await vi.advanceTimersByTimeAsync(0);
+        // Nothing is flushed in the edit's own task, its microtasks included.
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(decodeLegacyOrCompressed(sessionStorage.getItem(idRestored)!)?.state.dirty).toBe(
+            false,
+        );
+        // A few zero-delay tasks, far below the 1,000 ms of a delayed write.
+        await vi.advanceTimersByTimeAsync(50);
+        expect(WORKSPACE_SESSION_WRITE_DELAY_MS).toBeGreaterThan(50);
 
         const durableRaw = fake.leaves.get(idRestored);
         expect(durableRaw).toBeDefined();
         const decoded = decodeLegacyOrCompressed(durableRaw!);
         expect(decoded?.state.dirty).toBe(true);
         expect(decoded?.state.root.comment).toBe("dirty-edit");
+
+        // Only the transition writes at once: a further edit of the dirty tab takes the delay.
+        realStore.getState().setComment("second-edit");
+        await vi.advanceTimersByTimeAsync(400);
+        expect(decodeLegacyOrCompressed(fake.leaves.get(idRestored)!)?.state.root.comment).toBe(
+            "dirty-edit",
+        );
+        await vi.advanceTimersByTimeAsync(WORKSPACE_SESSION_WRITE_DELAY_MS);
+        expect(decodeLegacyOrCompressed(fake.leaves.get(idRestored)!)?.state.root.comment).toBe(
+            "second-edit",
+        );
     } finally {
         mirror.stop();
         closeTreeStore(idRestored);

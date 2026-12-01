@@ -490,6 +490,8 @@ type PendingRemoval = {
 type TreeSubscription = {
     treeKey: string;
     unsubscribe: () => void;
+    /** The tab became dirty: its next committed tree write goes to the durable store at once. */
+    commitImmediately?: boolean;
 };
 
 export type WorkspaceSessionMirrorDeps = {
@@ -584,7 +586,9 @@ export class WorkspaceSessionMirror {
             if (!tab) return;
             this.ensureTreeSubscription(tab);
             this.knownOwnedTreeKeys.add(treeKey);
-            const immediate = !this.durableValues.has(treeKey);
+            const sub = this.treeSubs.get(tab.value);
+            const immediate = !this.durableValues.has(treeKey) || !!sub?.commitImmediately;
+            if (sub) sub.commitImmediately = false;
             this.scheduleWrite(treeKey, immediate);
         });
         this.unsubscribeTreeStoreCreated = this.onTreeStoreCreated((tabId, store) => {
@@ -855,7 +859,9 @@ export class WorkspaceSessionMirror {
             if (!this.started || this.storeUnavailable || this.paused) return;
             if (state.dirty && !previous.dirty) {
                 // Zustand persist notifies subscribers before calling storage.setItem; defer to
-                // the microtask after setItem so tabStorage.flush persists the new dirty state (O2).
+                // the microtask after setItem so the flush persists the new dirty state (O2). The
+                // flush compresses in the background; its committed write reaches the durable
+                // store at once through the committed-write subscription.
                 queueMicrotask(() => {
                     if (!this.started || this.storeUnavailable || this.paused) return;
                     if (this.treeSubs.get(tab.value) !== sub) return;
@@ -867,10 +873,8 @@ export class WorkspaceSessionMirror {
                     ) {
                         return;
                     }
-                    tabStorage.flush({ notify: true });
-                    if (isCanonicalUuid(treeKey)) {
-                        this.scheduleWrite(treeKey, true);
-                    }
+                    sub.commitImmediately = isCanonicalUuid(treeKey);
+                    tabStorage.flushSoon();
                 });
             }
         });

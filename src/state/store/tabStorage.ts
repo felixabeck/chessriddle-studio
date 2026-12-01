@@ -32,8 +32,14 @@ import {
     SCORESHEET_LAYOUT_SCALE,
 } from "@/utils/scoresheet";
 import type { PersistStorage, StorageValue } from "zustand/middleware";
-import { decodeCompressedOrJson, serializeStorageValue } from "./debouncedStorage";
+import {
+    compressStorageJson,
+    decodeCompressedOrJson,
+    serializeStorageValue,
+    storageJson,
+} from "./debouncedStorage";
 import { persistStorageWriteError } from "../storageWriteError";
+import { storageCompressor } from "./storageCompressor";
 
 export const TREE_STORAGE_VERSION = 1;
 const DEBOUNCE_MS = 300;
@@ -789,6 +795,8 @@ export class TabStorageRepository {
     private readonly statusListeners = new Map<string, Set<() => void>>();
     private readonly writeListeners = new Set<(tabId: string) => void>();
     private readonly notifiedLimitTabs = new Set<string>();
+    /** Tabs with a background compression in flight, one per tab. */
+    private readonly compressing = new Set<string>();
     private flushTimeout: ReturnType<typeof setTimeout> | null = null;
     private handlersBound = false;
 
@@ -1253,34 +1261,133 @@ export class TabStorageRepository {
         // Pending entries passed the write blocker before admission and stay authoritative until
         // flushed, so checking the same gate again here cannot add protection.
         for (const [tabId, value] of this.pending) {
-            try {
-                // The read gate, applied before the write: a tree that would not rehydrate is
-                // never stored in place of the last one that does.
-                const parsed = parseTreeResult(value.state);
-                if (parsed === null) refuseFlush(null);
-                if ("limit" in parsed) refuseFlush(parsed.limit);
-                sessionStorage.setItem(tabId, serializeStorageValue(value));
-                this.pending.delete(tabId);
-                this.failedWrites.delete(tabId);
-                this.notifiedLimitTabs.delete(tabId);
-                this.setReadStatus(tabId, { kind: "available" });
-                this.notifyCommittedWrite(tabId);
-            } catch (error) {
-                this.failedWrites.add(tabId);
-                failedTabIds.push(tabId);
-                warnSafely(`Could not persist tree storage ${tabId}: ${String(error)}`);
-                if (!notify) continue;
-                const isLimit = error instanceof TreeStorageLimitError;
-                if (isLimit && this.notifiedLimitTabs.has(tabId)) continue;
-                if (notifyError !== undefined) continue;
+            const error = this.commit(tabId, () => {
+                this.validateForFlush(value);
+                return serializeStorageValue(value);
+            });
+            if (error === null) continue;
+            failedTabIds.push(tabId);
+            if (notify && notifyError === undefined && this.claimNotification(tabId, error)) {
                 notifyError = error;
-                if (isLimit) this.notifiedLimitTabs.add(tabId);
             }
         }
         if (notify && notifyError !== undefined) {
             reportPersistError(persistStorageWriteError(notifyError));
         }
         return failedTabIds;
+    }
+
+    /**
+     * Starts the background flush in a new task instead of after the debounce. Not in the
+     * caller's task: the dirty transition of an edit calls it, and the validation and the
+     * serialization must not delay that edit's first frame.
+     */
+    flushSoon() {
+        this.scheduleFlush(0);
+    }
+
+    /**
+     * The debounced flush: each pending tree is validated and serialized here and compressed in
+     * the storage compressor's worker, so an edit of a large tree does not block the main thread
+     * for the compression (f-20261201-06). One compression per tab is in flight; a result is
+     * written only while its tree is still the tab's pending one, and a newer write, a seed, a
+     * synchronous flush or a removal in between supersedes it. A tree that became pending while
+     * its tab's compression was in flight is started when that compression settles. Without the
+     * worker this is the synchronous flush.
+     */
+    private flushInBackground() {
+        if (!storageCompressor.ensureStarted()) {
+            this.flush({ notify: true });
+            return;
+        }
+        let notifyError: unknown;
+        for (const [tabId, value] of this.pending) {
+            if (this.compressing.has(tabId)) continue;
+            let json: string;
+            try {
+                this.validateForFlush(value);
+                json = storageJson(value);
+            } catch (error) {
+                this.recordFailedWrite(tabId, error);
+                if (notifyError === undefined && this.claimNotification(tabId, error)) {
+                    notifyError = error;
+                }
+                continue;
+            }
+            const compressed = storageCompressor.compress(json);
+            if (!compressed) {
+                // The worker failed during this loop: report what this loop claimed, then finish
+                // on the main thread.
+                if (notifyError !== undefined) {
+                    reportPersistError(persistStorageWriteError(notifyError));
+                }
+                // One notice per flush: the fallback notifies only when this loop has not.
+                this.flush({ notify: notifyError === undefined });
+                return;
+            }
+            this.compressing.add(tabId);
+            const settle = (serialized: () => string) => {
+                this.compressing.delete(tabId);
+                const current = this.pending.get(tabId);
+                if (current !== value) {
+                    // Superseded: a newer pending tree of this tab starts now.
+                    if (current !== undefined) this.flushInBackground();
+                    return;
+                }
+                const error = this.commit(tabId, serialized);
+                if (error !== null && this.claimNotification(tabId, error)) {
+                    reportPersistError(persistStorageWriteError(error));
+                }
+            };
+            compressed.then(
+                (result) => settle(() => result),
+                // The tree was validated and serialized before it was posted; only the compression
+                // is redone, on the main thread.
+                () => settle(() => compressStorageJson(json)),
+            );
+        }
+        // One notice per flush, as the synchronous flush gives.
+        if (notifyError !== undefined) reportPersistError(persistStorageWriteError(notifyError));
+    }
+
+    private validateForFlush(value: StoredTree) {
+        // The read gate, applied before the write: a tree that would not rehydrate is never
+        // stored in place of the last one that does.
+        const parsed = parseTreeResult(value.state);
+        if (parsed === null) refuseFlush(null);
+        if ("limit" in parsed) refuseFlush(parsed.limit);
+    }
+
+    /** Writes one pending tree. Returns the failure, or null once it is stored. */
+    private commit(tabId: string, serialized: () => string): unknown {
+        try {
+            sessionStorage.setItem(tabId, serialized());
+            this.pending.delete(tabId);
+            this.failedWrites.delete(tabId);
+            this.notifiedLimitTabs.delete(tabId);
+            this.setReadStatus(tabId, { kind: "available" });
+            this.notifyCommittedWrite(tabId);
+            return null;
+        } catch (error) {
+            this.recordFailedWrite(tabId, error);
+            return error;
+        }
+    }
+
+    private recordFailedWrite(tabId: string, error: unknown) {
+        this.failedWrites.add(tabId);
+        warnSafely(`Could not persist tree storage ${tabId}: ${String(error)}`);
+    }
+
+    /**
+     * Whether a failure is to be reported, recording the report: a limit failure is reported once
+     * per tab until a write of that tab succeeds.
+     */
+    private claimNotification(tabId: string, error: unknown): boolean {
+        if (!(error instanceof TreeStorageLimitError)) return true;
+        if (this.notifiedLimitTabs.has(tabId)) return false;
+        this.notifiedLimitTabs.add(tabId);
+        return true;
     }
 
     pendingCount() {
@@ -1302,13 +1409,13 @@ export class TabStorageRepository {
         for (const listener of this.writeListeners) listener(tabId);
     }
 
-    private scheduleFlush() {
+    private scheduleFlush(delay = DEBOUNCE_MS) {
         this.bindFlushHandlers();
         if (this.flushTimeout) clearTimeout(this.flushTimeout);
         this.flushTimeout = setTimeout(() => {
             this.flushTimeout = null;
-            this.flush({ notify: true });
-        }, DEBOUNCE_MS);
+            this.flushInBackground();
+        }, delay);
         // The shared test fixture owns scheduled writes across module resets. This hook
         // neither imports test/platform modules nor changes production lifecycle handlers.
         if (import.meta.env.MODE === "test") {
