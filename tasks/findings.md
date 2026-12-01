@@ -31322,13 +31322,23 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 
 ### tabs.test.ts: one timed-out test under load fails ten later tests in the file
 
-* **ID:** f-20261201-04 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261201-04 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 9356bb4b-37a3-41d2-8817-6e5bbe732803
 * **Impact class:** tooling
 * **Defect:** in the push gate's `related-tests` lane (log `artifacts/gates/20261201T024451722Z-2979015/related-tests.log`, 2026-12-01, host load average 45 on 20 CPUs), `src/utils/tabs.test.ts` failed 11 of 113 tests. The first was "'Add Game' replaces old linked provenance with provided-locator=false through reload, Save and close-save" (`tabs.test.ts:984`), timed out at 5000 ms. The other ten followed with `TypeError: args.getTab is not a function`, `Cannot read properties of undefined (reading 'getTab')`, a null result and a call-list mismatch. A timed-out test therefore leaves shared fixture or module state that later tests in the file read. Run alone the same file passes 113/113, and CI's frontend job passed on the same SHA (c34525971).
 * **Failure scenario:** on a loaded machine one slow test turns a push gate red with eleven failures that look like contract errors, which costs a diagnosis and a gate rerun.
 * **Spotted outside diff:** next-finding drain session for f-20261130-01, 2026-12-01, during the published-range push-gate proof.
 * **Proof:** each test in `tabs.test.ts` owns its fixture, or after-each cleanup resets it, so a forced timeout in the `:984` test (for example a temporary never-resolving await) fails only that test.
+* **Handled 2026-12-01 (drain, eb48c2251):**
+  * Cause: Vitest aborts the test-context `signal` on a timeout but cannot cancel the async body. The body of the timed-out "replaces old linked provenance" test ran on into later tests. There it queued and consumed the shared `mocks` (writeGame and readGame call lists, mockResolvedValueOnce queues) and opened act() scopes that overlapped the next tests' scopes. Because `Probe` never rendered, `actions` stayed undefined, which gave the `getTab` errors.
+  * Fix: the test switched from `test.each` to `test.for`, which passes the context. Every await in its body goes through `guardAwaits(signal)`, which throws once the signal is aborted. The `finally` cleanup unmounts without act() when aborted. `afterEach` now also resets the `parsePGN` and `writeDbGame` queues.
+  * Proof: a forced 5.5 s await, run twice, and a never-resolving await, run once, were injected into the first variant. Each run ended 1 failed, 112 passed, with only that test failing. Before the fix the same injection failed 2 tests. Normal run: 113/113. oxlint, oxfmt and tsc are clean.
+  * Review: review-correctness and review-root-cause both approved.
+  * Not done, with reasons:
+    * Raising the timeout was rejected because it only moves the threshold.
+    * The other `importFreshAdmission` tests are not guarded, because none has timed out.
+    * Work already in flight inside an awaited call (for example `saveToFile`, or an act() that was already open) can still finish after a timeout. The guard stops the body only at its next await.
+<!-- ledger-meta {"command":"close","effect_lines":9,"effect_sha256":"662ce2bb95bda9a51b3439ff960726969cbace567a7e898176ed5a901620b02f","header_sha256":"5a27f5eb52dc38fa730f561640857653fe3c6038656f0adcbbb24403ddadf36d","header_status":"handled","input_sha256":"7736a48d1e6e4fd1102fed6bdd47d34e2767b991784c7e171fd78cf4d98d850e","kind":"mutation-receipt","operation":"517fb40b86d416f0ac687b4de35606ded2f7a10e0207d27b7e3ed835fc404b03","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-04"],"target":"f-20261201-04","v":1} -->
 
 ---
 
