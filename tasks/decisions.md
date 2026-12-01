@@ -17986,3 +17986,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The export stays the player's own writing. Reversal path: an export of its own for the attached files.
 * **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"445907bd18d1ac03b7c86dea964691cfdaddb2c41e086a2e2e9e01eb4e9e4bfa","input_sha256":"c5e8a67f9d15c7674d82b9dd64d4101dee8f5a995b81a2651b0e41b49810af08","kind":"mutation-receipt","operation":"c70ba40f25a1ad93f4ce211f3150b6740af0f1eb65c1ff58a2a2943f8f5d29eb","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-30"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-31 — What does the material files' store do with a newer, damaged or older file on open (Coach step 6)?
+
+* **Question:** D10 of the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md` (Coach platform step 6, files attached to training materials). What does the material files' store do with a newer, damaged or older file on open (Coach step 6)?
+* **Governs:** src-tauri/src/coach/material_file.rs
+* **Chosen:** A newer schema is left untouched and answered unavailable; a damaged file or an older schema is created again empty.
+* **Rejected:** Refusing a damaged file and keeping it with a repair action, as the notebook does: the texts can be read again from the originals, so a repair flow is cost without value.
+* **Reason:** A newer Studio's texts survive a downgrade. Cost: a damaged store loses the attached texts, which the player attaches again. Reversal path: refuse a damaged file and keep it, as the notebook does, with a repair action.
+* **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d1b3987121913dd37e266f579febb1d34166050865535c14c5796eb6b5a45eec","input_sha256":"095a8b59756024a01f44be814677326a3122299fd5da425c1031dd934109fed1","kind":"mutation-receipt","operation":"e40a6c3c6ec6451af5955eba9dd1b56dbb01791d2549543f928102337c0fb22f","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-31"],"target":"decisions-ledger","v":1} -->
