@@ -61,26 +61,26 @@ test("a caller that keeps comments gets the whole game, then the commented line,
     store.getState().makeMoves({ payload: ["c5"] });
     store.getState().setComment("A side line I looked at.");
     let state = store.getState();
-    const keep = { keepComments: true };
-    const whole = coachGameContext(state.root, state.headers, [], MAX_COACH_GAME_BYTES, keep);
-    expect(whole).toContain("(1... c5");
-    expect(whole).toContain("A side line I looked at.");
-    expect(commentedGameText(state.root, state.headers)).toEqual({ text: whole, variations: true });
+    const whole = commentedGameText(state.root, state.headers);
+    expect(whole?.variations).toBe(true);
+    expect(whole?.text).toContain("(1... c5");
+    expect(whole?.text).toContain("A side line I looked at.");
+    // Within the bound, the board's own text is the same game.
+    expect(coachGameContext(state.root, state.headers, [])).toBe(whole?.text);
 
     // Above the bound only because of the side line: the main line with every comment.
     store.getState().setComment("s".repeat(MAX_COACH_GAME_BYTES));
     state = store.getState();
-    const line = coachGameContext(state.root, state.headers, [], MAX_COACH_GAME_BYTES, keep);
-    expect(line).toContain("1. e4 e5 2. Nf3");
-    expect(line).toContain("My plan was the king's knight.");
-    expect(line).not.toContain("c5");
-    expect(commentedGameText(state.root, state.headers)).toEqual({ text: line, variations: false });
+    const line = commentedGameText(state.root, state.headers);
+    expect(line?.variations).toBe(false);
+    expect(line?.text).toContain("1. e4 e5 2. Nf3");
+    expect(line?.text).toContain("My plan was the king's knight.");
+    expect(line?.text).not.toContain("c5");
 
     // The main line's own comments above the bound: too long, never sent without them.
     store.getState().goToMove([0, 0, 0]);
     store.getState().setComment("m".repeat(MAX_COACH_GAME_BYTES));
     state = store.getState();
-    expect(coachGameContext(state.root, state.headers, [], MAX_COACH_GAME_BYTES, keep)).toBe("");
     expect(commentedGameText(state.root, state.headers)).toBeNull();
     // The board's own use still drops the comments to keep the line.
     expect(coachGameContext(state.root, state.headers, [])).toContain("1. e4 e5 2. Nf3");

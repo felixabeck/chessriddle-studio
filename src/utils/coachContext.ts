@@ -54,20 +54,16 @@ function fitGameText(
  * bound; otherwise only the line the board is on (always whole up to the board's position), first
  * with and then without comments. A game whose bare line is still too long is left out. The
  * caller gives the headers, the root and the bound; the board's turns use 24 KiB.
- *
- * `keepComments` is the caller's one choice whether the player's comments may be dropped: with
- * it, the step without comments is skipped, so the answer is the whole game, the line with every
- * comment, starting comment and symbol, or an empty text when even that is too long (an import
- * of annotated games reads only the comments, Coach 5b, H2).
+ * The import of annotated games, which never drops comments, uses `commentedGameText` (Coach 5b,
+ * H2); both go through `fitGameText`, whose one choice is whether comments may be dropped.
  */
 export function coachGameContext(
     root: TreeNode,
     headers: GameHeaders,
     position: readonly number[],
     maxBytes: number = MAX_COACH_GAME_BYTES,
-    { keepComments = false }: { keepComments?: boolean } = {},
 ): string {
-    return fitGameText(root, headers, position, maxBytes, keepComments).text;
+    return fitGameText(root, headers, position, maxBytes, false).text;
 }
 
 /**

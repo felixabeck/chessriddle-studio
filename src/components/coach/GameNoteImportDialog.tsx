@@ -78,7 +78,6 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const errors = useGameImportErrorMessages();
   const [run, setRun] = useState<GameNoteRun | null>(null);
-  const [runId, setRunId] = useState(0);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<NotebookError | null>(null);
@@ -103,7 +102,8 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
 
   useEffect(() => endCall, [endCall]);
 
-  // Only a new run, its stage and its next game start a call, never an edit of the review.
+  // Only the run's stage and its next game start a call, never an edit of the review; a dialog
+  // holds one run, so the first "reading" stage is the start.
   const runRef = useRef(run);
   runRef.current = run;
   const stage = run?.stage;
@@ -137,7 +137,7 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
       },
     );
     return () => controller.abort();
-  }, [i18n?.language, runId, stage, next]);
+  }, [i18n?.language, stage, next]);
 
   const start = (
     outcome: Extract<HistoryScanOutcome, { status: "done" }>,
@@ -146,7 +146,6 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
   ) => {
     targetRef.current = target;
     categoriesRef.current = categories;
-    setRunId((id) => id + 1);
     setRun(startGameNoteRun(outcome.games, outcome.counts, outcome.lastError));
   };
 
