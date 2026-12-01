@@ -17966,3 +17966,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The Coach reads what the question needs. Reversal path: change the constant; drop the search tool.
 * **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"fc79382b3ae2301b67e33de19bff0a9e01c6c7437187f271083dd892c25c48d5","input_sha256":"dee14dc64f77c73dc25fa892f85d051c7c84cc653875ccc773657e5aa60f7bbd","kind":"mutation-receipt","operation":"a204c9e4901cc4d13d7d64865fe811b9298209a209dc2e41835fb6d5803b3412","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-28"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-29 — Does the file search use an index (Coach step 6)?
+
+* **Question:** D8 of the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md` (Coach platform step 6, files attached to training materials). Does the file search use an index (Coach step 6)?
+* **Governs:** src-tauri/src/coach/material_file.rs
+* **Chosen:** No index: the search scans the parts row by row, with the turn's cancellation between rows. Measured on 2026-12-01 (release build, Linux): a store filled to 507 MiB of text (64 files, 32,768 parts of 16 KiB) scanned in full in 1.30 s, a common phrase answered in 3.3 ms (20 hits, the scan stops early).
+* **Rejected:** An FTS table filled at attach: more disk, a slower attach and a second copy of every text for a scan that takes about a second at the store's bound.
+* **Reason:** The store is bounded at 512 MiB, so a scan is bounded too. Reversal path: an FTS table in the same store, filled at attach.
+* **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e7cbfb4ce07a99c879d4169efdac36923ac9775d69941a27e7eed8594613a481","input_sha256":"ac60992c9b6d8a461c8da4a359ed47abe50aaebf069fa993b79142fbfc7f6d25","kind":"mutation-receipt","operation":"1dd33803c813bd95d98c859752dea5703c387b917f522663f2ab27d06a8882f5","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-29"],"target":"decisions-ledger","v":1} -->
