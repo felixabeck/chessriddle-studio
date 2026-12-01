@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: 5194e2f19faa667c
+source: 76ad3d5c9d698c99
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
@@ -28,11 +28,12 @@ Avec une connexion d’IA, une leçon peut prendre sa position dans une image, p
 - Studio n’enregistre jamais l’image : elle disparaît quand vous la retirez, choisissez un autre type ou fermez la boîte de dialogue.
 
 Avec une connexion d’IA, vous pouvez faire entrer dans le carnet les notes que vous tenez ailleurs, comme un document d’entraînement :
-- Ouvrez le menu {{label:Coach.Notebook.Menu.Label}} et choisissez {{label:Coach.Notebook.Menu.Import}}. Choisissez un document Word (.docx), un fichier texte (.txt) ou un fichier Markdown (.md), ou collez du texte. Les fichiers PDF ne peuvent pas être importés ; une image d’un document devient le mot `[picture]`, et l’image elle-même n’est pas envoyée.
+- Ouvrez le menu {{label:Coach.Notebook.Menu.Label}} et choisissez {{label:Coach.Notebook.Menu.Import}}. Choisissez un document Word (.docx), un fichier texte (.txt) ou un fichier Markdown (.md), ou collez du texte. Les fichiers PDF ne peuvent pas être importés. Une image d’un document Word devient `[picture 1]`, `[picture 2]`, etc. dans le texte et n’est pas envoyée avec lui ; Studio garde jusqu’à 200 images d’un document sous forme de petites copies pendant l’importation.
 - La boîte de dialogue indique la taille du texte et en combien de parties il est lu. Rien n’est envoyé avant que vous cliquiez sur le bouton qui nomme votre connexion ; le texte part alors vers ce fournisseur, partie par partie. Le Coach personnel doit être activé pour cette connexion.
-- Le modèle range vos notes en principes, leçons et notes avec vos propres mots, et propose un plan d’entraînement quand les notes décrivent votre façon de vous entraîner. Il n’ajoute aucun conseil de son cru. Une leçon importée commence sans position.
+- Le modèle range vos notes en principes, leçons et notes avec vos propres mots, et propose un plan d’entraînement quand les notes décrivent votre façon de vous entraîner. Il n’ajoute aucun conseil de son cru. Une proposition qui parle d’un échiquier en image montre cette image ; cliquez dessus pour l’agrandir.
 - Studio marque ensuite les propositions déjà présentes dans votre carnet et les copies suivantes d’une proposition qui apparaît deux fois dans le texte ; celles-ci sont désactivées au départ, et la première copie reste activée, sauf si elle est déjà dans votre carnet. Le modèle marque aussi les propositions qui disent la même chose ou se contredisent, avec sa raison. Cliquez sur {{label:Coach.Import.SkipCompare}} pour ouvrir l’examen sans les marques du modèle.
 - Dans l’examen, activez ou désactivez chaque proposition, et cliquez sur {{label:Coach.Import.Review.Edit}} pour changer son titre, ses notes, son groupe ou son type. Examinez un plan proposé avec {{label:PersonalCoach.Proposal.Review}}, et voyez sous {{label:Coach.Import.Review.NotImported}} ce qui a été laissé de côté.
+- Pour donner sa position à une telle proposition, cliquez sur son bouton qui nomme votre connexion, ou lisez les positions de toutes les images d’un coup avec le bouton au-dessus des propositions. Ce n’est qu’alors qu’une image est envoyée à ce fournisseur, une à la fois ; {{label:Common.Stop}} arrête la lecture. La position lue apparaît sur un petit échiquier à côté de l’image. Corrigez-la dans {{label:Coach.Notebook.Dialog.PositionLabel}}, avec {{label:Coach.Notebook.Dialog.SideToMove}} ou {{label:Coach.Notebook.Dialog.FlipBoard}}, puis cliquez sur {{label:Coach.Import.Picture.Use}} : la proposition devient une leçon qui s’ouvre sur cette position. {{label:Coach.Import.Picture.NoPosition}} laisse la proposition telle quelle, et {{label:Coach.Import.Picture.UseAll}} reprend chaque position lue telle qu’elle est. Studio n’enregistre jamais d’image : la leçon ne garde que la position.
 - {{label:Coach.Import.Save.Button}} enregistre d’un coup toutes les propositions activées comme vos propres entrées, avec une source qui nomme l’importation, le fichier (ou le texte collé) et la date. Rien n’est enregistré avant, et fermer l’examen demande une confirmation.
 
 Rédigez une note de partie depuis un échiquier d'analyse sans modifier la partie :

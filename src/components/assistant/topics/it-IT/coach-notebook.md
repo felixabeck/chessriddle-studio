@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: il tuo taccuino
 summary: Conserva i tuoi principi scacchistici, le lezioni con posizione, gli appunti di studio e le note di partita con il conteggio degli errori in Studio, con backup giornalieri ed esportazione in Markdown.
-source: 5194e2f19faa667c
+source: 76ad3d5c9d698c99
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) per tenere in un solo posto i tuoi principi scacchistici, le lezioni su posizione, gli appunti di studio e le note di partita. Il taccuino parte vuoto, resta su questo computer e funziona senza alcuna connessione AI.
@@ -28,11 +28,12 @@ Con una connessione IA, una lezione può prendere la sua posizione da un’immag
 - Studio non salva mai l’immagine: sparisce quando la rimuovi, scegli un altro tipo o chiudi la finestra.
 
 Con una connessione IA puoi portare nel taccuino gli appunti che tieni altrove, come un documento di allenamento:
-- Apri il menu {{label:Coach.Notebook.Menu.Label}} e scegli {{label:Coach.Notebook.Menu.Import}}. Scegli un documento Word (.docx), un file di testo (.txt) o un file Markdown (.md), oppure incolla del testo. I file PDF non si possono importare; un’immagine in un documento diventa la parola `[picture]` e l’immagine stessa non viene inviata.
+- Apri il menu {{label:Coach.Notebook.Menu.Label}} e scegli {{label:Coach.Notebook.Menu.Import}}. Scegli un documento Word (.docx), un file di testo (.txt) o un file Markdown (.md), oppure incolla del testo. I file PDF non si possono importare. Un’immagine in un documento Word diventa `[picture 1]`, `[picture 2]` e così via nel testo e non viene inviata con esso; durante l’importazione Studio conserva fino a 200 immagini di un documento come piccole copie.
 - La finestra mostra la dimensione del testo e in quante parti viene letto. Non viene inviato nulla prima che tu faccia clic sul pulsante che nomina la tua connessione; poi il testo va a quel fornitore parte per parte. Il Coach personale deve essere attivo per quella connessione.
-- Il modello ordina i tuoi appunti in principi, lezioni e appunti con le tue parole, e propone un piano di allenamento quando gli appunti descrivono come ti alleni. Non aggiunge consigli propri. Una lezione importata parte senza posizione.
+- Il modello ordina i tuoi appunti in principi, lezioni e appunti con le tue parole, e propone un piano di allenamento quando gli appunti descrivono come ti alleni. Non aggiunge consigli propri. Una proposta che parla di una scacchiera raffigurata mostra quell’immagine; fai clic per vederla più grande.
 - Poi Studio segna le proposte già presenti nel tuo taccuino e le copie successive di una proposta che compare due volte nel testo; queste partono disattivate e la prima copia resta attiva, a meno che non sia già nel taccuino. Il modello segna anche le proposte che dicono la stessa cosa o si contraddicono, con il suo motivo. Fai clic su {{label:Coach.Import.SkipCompare}} per aprire l’esame senza i segni del modello.
 - Nell’esame, attiva o disattiva ogni proposta e fai clic su {{label:Coach.Import.Review.Edit}} per cambiarne titolo, note, gruppo o tipo. Esamina un piano proposto con {{label:PersonalCoach.Proposal.Review}} e guarda sotto {{label:Coach.Import.Review.NotImported}} cosa è stato escluso.
+- Per dare a una tale proposta la sua posizione, fai clic sul suo pulsante che nomina la tua connessione, oppure leggi le posizioni di tutte le immagini in una volta con il pulsante sopra le proposte. Solo allora un’immagine viene inviata a quel fornitore, una alla volta; {{label:Common.Stop}} interrompe la lettura. La posizione letta compare su una piccola scacchiera accanto all’immagine. Correggila in {{label:Coach.Notebook.Dialog.PositionLabel}}, con {{label:Coach.Notebook.Dialog.SideToMove}} o {{label:Coach.Notebook.Dialog.FlipBoard}}, poi fai clic su {{label:Coach.Import.Picture.Use}}: la proposta diventa una lezione che si apre su quella posizione. {{label:Coach.Import.Picture.NoPosition}} lascia la proposta com’era, e {{label:Coach.Import.Picture.UseAll}} prende ogni posizione letta così com’è. Studio non salva mai un’immagine: la lezione conserva solo la posizione.
 - {{label:Coach.Import.Save.Button}} salva in una volta tutte le proposte attive come voci tue, con una fonte che nomina l’importazione, il file (o il testo incollato) e la data. Prima non si salva nulla, e chiudere l’esame chiede una conferma.
 
 Scrivi una nota di partita da una scacchiera di analisi senza modificare la partita:

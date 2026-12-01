@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: 5194e2f19faa667c
+source: 76ad3d5c9d698c99
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
@@ -28,11 +28,12 @@ Z połączeniem AI lekcja może wziąć pozycję z obrazu, na przykład ze zrzut
 - Studio nigdy nie zapisuje obrazu: znika, gdy go usuniesz, wybierzesz inny rodzaj lub zamkniesz okno.
 
 Dzięki połączeniu z AI możesz przenieść do notatnika notatki prowadzone gdzie indziej, na przykład dokument treningowy:
-- Otwórz menu {{label:Coach.Notebook.Menu.Label}} i wybierz {{label:Coach.Notebook.Menu.Import}}. Wybierz dokument Word (.docx), plik tekstowy (.txt) lub plik Markdown (.md) albo wklej tekst. Plików PDF nie można importować; obraz w dokumencie staje się słowem `[picture]`, a sam obraz nie jest wysyłany.
+- Otwórz menu {{label:Coach.Notebook.Menu.Label}} i wybierz {{label:Coach.Notebook.Menu.Import}}. Wybierz dokument Word (.docx), plik tekstowy (.txt) lub plik Markdown (.md) albo wklej tekst. Plików PDF nie można importować. Obraz w dokumencie Word staje się w tekście znacznikiem `[picture 1]`, `[picture 2]` itd. i nie jest wysyłany razem z tekstem; podczas importu Studio przechowuje do 200 obrazów z dokumentu jako małe kopie.
 - Okno pokazuje rozmiar tekstu i to, w ilu częściach zostanie przeczytany. Nic nie jest wysyłane, zanim nie klikniesz przycisku z nazwą swojego połączenia; wtedy tekst trafia do tego dostawcy część po części. Osobisty Coach musi być włączony dla tego połączenia.
-- Model porządkuje twoje notatki na zasady, lekcje i notatki twoimi własnymi słowami i proponuje plan treningowy, gdy notatki opisują, jak trenujesz. Nie dodaje własnych rad. Zaimportowana lekcja zaczyna się bez pozycji.
+- Model porządkuje twoje notatki na zasady, lekcje i notatki twoimi własnymi słowami i proponuje plan treningowy, gdy notatki opisują, jak trenujesz. Nie dodaje własnych rad. Propozycja, która mówi o szachownicy z obrazu, pokazuje ten obraz; kliknij go, aby go powiększyć.
 - Następnie Studio oznacza propozycje, które już są w twoim notatniku, oraz późniejsze kopie propozycji, która w tekście występuje dwa razy; są one na początku wyłączone, a pierwsza kopia pozostaje włączona, chyba że już jest w notatniku. Model oznacza też propozycje, które mówią to samo lub sobie przeczą, podając powód. Kliknij {{label:Coach.Import.SkipCompare}}, aby otworzyć przegląd bez oznaczeń modelu.
 - W przeglądzie włącz lub wyłącz każdą propozycję i kliknij {{label:Coach.Import.Review.Edit}}, aby zmienić jej tytuł, notatki, grupę lub rodzaj. Przejrzyj proponowany plan przyciskiem {{label:PersonalCoach.Proposal.Review}}, a w sekcji {{label:Coach.Import.Review.NotImported}} zobacz, co pominięto.
+- Aby nadać takiej propozycji pozycję, kliknij na niej przycisk z nazwą swojego połączenia albo odczytaj pozycje wszystkich obrazów naraz przyciskiem nad propozycjami. Dopiero wtedy obraz trafia do tego dostawcy, po jednym; {{label:Common.Stop}} kończy odczytywanie. Odczytana pozycja pojawia się na małej szachownicy obok obrazu. Popraw ją w {{label:Coach.Notebook.Dialog.PositionLabel}}, za pomocą {{label:Coach.Notebook.Dialog.SideToMove}} lub {{label:Coach.Notebook.Dialog.FlipBoard}}, a potem kliknij {{label:Coach.Import.Picture.Use}}: propozycja staje się lekcją, która otwiera się na tej pozycji. {{label:Coach.Import.Picture.NoPosition}} zostawia propozycję bez zmian, a {{label:Coach.Import.Picture.UseAll}} bierze każdą odczytaną pozycję w obecnej postaci. Studio nigdy nie zapisuje obrazu: lekcja zachowuje tylko pozycję.
 - {{label:Coach.Import.Save.Button}} zapisuje naraz wszystkie włączone propozycje jako twoje własne wpisy, ze źródłem podającym import, plik (lub wklejony tekst) i datę. Wcześniej nic nie jest zapisywane, a zamknięcie przeglądu wymaga jednego potwierdzenia.
 
 Zapisuj notatkę z partii na szachownicy analizy bez zmieniania samej partii:

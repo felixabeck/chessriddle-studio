@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教练：你的笔记本
 summary: 在 Studio 中记录你自己的国际象棋原则、局面课程、学习笔记和带有错误统计的对局笔记，支持每日自动备份与 Markdown 导出。
-source: 5194e2f19faa667c
+source: 76ad3d5c9d698c99
 ---
 
 打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可集中记录你自己的国际象棋原则、局面课程、学习笔记和对局笔记。笔记本初始为空，所有内容都保留在这台电脑上，无需 AI 连接即可使用。
@@ -28,11 +28,12 @@ source: 5194e2f19faa667c
 - Studio 从不保存图片：移除图片、选择其他类型或关闭对话框后，图片就会消失。
 
 有了 AI 连接，你可以把在别处记下的笔记（例如训练文档）导入笔记本：
-- 打开 {{label:Coach.Notebook.Menu.Label}} 菜单并选择 {{label:Coach.Notebook.Menu.Import}}。选择 Word 文档（.docx）、文本文件（.txt）或 Markdown 文件（.md），或粘贴文本。PDF 文件无法导入；文档中的图片会变成文字 `[picture]`，图片本身不会发送。
+- 打开 {{label:Coach.Notebook.Menu.Label}} 菜单并选择 {{label:Coach.Notebook.Menu.Import}}。选择 Word 文档（.docx）、文本文件（.txt）或 Markdown 文件（.md），或粘贴文本。PDF 文件无法导入。Word 文档中的图片在文本中会变成 `[picture 1]`、`[picture 2]` 等，不会随文本发送；导入期间，Studio 会把一个文档中最多 200 张图片保存为小副本。
 - 对话框会显示文本大小以及分几部分读取。在你点击写有连接名称的按钮之前，什么都不会发送；点击后，文本会分部分发送给该服务商。必须为该连接开启个人 Coach。
-- 模型用你自己的原话把笔记整理为原则、课程和笔记；如果笔记描述了你的训练方式，它还会提出训练计划。它不会加入自己的建议。导入的课程起初没有局面。
+- 模型用你自己的原话把笔记整理为原则、课程和笔记；如果笔记描述了你的训练方式，它还会提出训练计划。它不会加入自己的建议。讲到图片中棋盘的提议会显示那张图片；点击即可放大查看。
 - 随后，Studio 会标记笔记本中已有的建议，以及在文本中出现两次的建议的后续副本；这些建议开始时处于关闭状态，第一份若尚未在笔记本中则保持开启。模型还会标记内容相同或相互矛盾的建议，并给出理由。点击 {{label:Coach.Import.SkipCompare}} 可在没有模型标记的情况下打开查看。
 - 在查看中，逐条开启或关闭建议，点击 {{label:Coach.Import.Review.Edit}} 可修改标题、笔记、分组或类型。用 {{label:PersonalCoach.Proposal.Review}} 查看建议的计划，并在 {{label:Coach.Import.Review.NotImported}} 中查看被略去的内容。
+- 要给这样的提议加上局面，请点击提议上写有你的连接名称的按钮，或用提议上方的按钮一次读取所有图片的局面。只有这时图片才会逐张发送给该服务商；{{label:Common.Stop}} 可停止读取。读出的局面会显示在图片旁的小棋盘上。可在 {{label:Coach.Notebook.Dialog.PositionLabel}} 中修改，或使用 {{label:Coach.Notebook.Dialog.SideToMove}} 或 {{label:Coach.Notebook.Dialog.FlipBoard}}，然后点击 {{label:Coach.Import.Picture.Use}}：该提议会变成以此局面打开的课程。{{label:Coach.Import.Picture.NoPosition}} 让提议保持原样，{{label:Coach.Import.Picture.UseAll}} 会按原样使用每个读出的局面。Studio 从不保存图片：课程只保留局面。
 - {{label:Coach.Import.Save.Button}} 会一次性把所有开启的建议保存为你自己的条目，来源中注明导入、文件（或粘贴的文本）和日期。在此之前不会保存任何内容，关闭查看时会询问一次。
 
 无需修改对局，即可从分析棋盘撰写对局笔记：

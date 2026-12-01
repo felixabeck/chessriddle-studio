@@ -1151,3 +1151,20 @@ finding ids and date.
 - **Recorded as his decisions (the plan's MANDATE lines marked "as recorded", not his words):** history import of his existing annotated games, answered "yes definitely"; question 7 of 11, an import shows a review before anything is saved, answered "As you recommend."
 - **Agent decisions inside that frame (not Felix's wording):** D1–D7 of the plan as `d-20261201-04` (only what the player wrote, no principle marks for old games, one game per call and 200 per run, 40 characters of comments, the renderer drives the run, an existing note and the newer of two games with the same moves win, a game too long with its comments is left out); the bundle growth as `d-20261201-03`; the wording of the model's instructions, the notice sentence and the dialog's texts; the acceptance key `personal-coach-notice-accepted-v6`; plan `tasks/plans/2026-11-28-coach-5b-game-history.md`.
 - **Date:** 2026-12-01.
+
+## 2026-12-01 — Coach platform step 5c — positions from the pictures of an imported document
+
+- **Question:** May the notes import turn the chess-board pictures of a player's Word document into lesson positions?
+- **Choice:**
+  - The import keeps the pictures of a Word document (at most 200, as small copies, only while the import is open) and shows on a proposal the picture it speaks about.
+  - "Read the position with <provider>" on a proposal, or "Read all positions", sends that picture to the provider and shows the read position on a small board beside it; the player corrects it and makes it part of the lesson with "Use this position". Nothing is read or used without the player's click.
+  - The lesson keeps the position, never the picture. The personal coach's notice names that a picture is sent when its position is asked for.
+- **Ruled out (for now):** PDF files; reading pictures together with the text; storing pictures in the notebook.
+- **Felix's reason (MANDATE of the plan, 2026-11-28, verbatim):**
+  1. Question 6 of 11, lessons with positions: "…maybe we should include it. And if we include it, then yes, as you recommend."
+  2. "many players have some kind of notes … should be able to import".
+  3. On his own document, which holds 168 pictures: "feel free to import them at the end."
+  4. Process: "decide everything that comes up on your own".
+- **Recorded as his decision (the plan's MANDATE line marked "as recorded", not his words):** the recommendation he accepted with quote 1: lessons with positions are included; old pictures become positions only on confirmation.
+- **Agent decisions inside that frame (not Felix's wording):** D1–D5 of the plan as `d-20261201-10` (only on confirmation, the pictures in memory within 1,024 px, 200 pictures and 24 MiB, the position replaces the picture, a picture read only on request, no modelled uncertainty); the bundle growth as `d-20261201-06`; the wording of the notice sentence and the review's texts; the reader's instructions reused unchanged from step P1; the acceptance key `personal-coach-notice-accepted-v7`; plan `tasks/plans/2026-11-28-coach-5c-pictures.md`.
+- **Date:** 2026-12-01.

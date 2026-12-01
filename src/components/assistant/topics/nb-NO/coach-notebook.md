@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: 5194e2f19faa667c
+source: 76ad3d5c9d698c99
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
@@ -28,11 +28,12 @@ Med en KI-tilkobling kan en leksjon hente stillingen sin fra et bilde, for eksem
 - Studio lagrer aldri bildet: det forsvinner når du fjerner det, velger en annen type eller lukker dialogen.
 
 Med en KI-tilkobling kan du hente notater du fører andre steder, for eksempel et treningsdokument, inn i notatboken:
-- Åpne menyen {{label:Coach.Notebook.Menu.Label}} og velg {{label:Coach.Notebook.Menu.Import}}. Velg et Word-dokument (.docx), en tekstfil (.txt) eller en Markdown-fil (.md), eller lim inn tekst. PDF-filer kan ikke importeres; et bilde i et dokument blir ordet `[picture]`, og selve bildet sendes ikke.
+- Åpne menyen {{label:Coach.Notebook.Menu.Label}} og velg {{label:Coach.Notebook.Menu.Import}}. Velg et Word-dokument (.docx), en tekstfil (.txt) eller en Markdown-fil (.md), eller lim inn tekst. PDF-filer kan ikke importeres. Et bilde i et Word-dokument blir `[picture 1]`, `[picture 2]` og så videre i teksten og sendes ikke med den; Studio beholder opptil 200 bilder fra et dokument som små kopier mens du importerer.
 - Dialogen viser størrelsen på teksten og hvor mange deler den leses i. Ingenting sendes før du klikker på knappen som nevner tilkoblingen din; da går teksten del for del til denne leverandøren. Den personlige Coachen må være slått på for tilkoblingen.
-- Modellen ordner notatene dine i prinsipper, leksjoner og notater med dine egne ord, og foreslår en treningsplan når notatene beskriver hvordan du trener. Den legger ikke til egne råd. En importert leksjon starter uten stilling.
+- Modellen ordner notatene dine i prinsipper, leksjoner og notater med dine egne ord, og foreslår en treningsplan når notatene beskriver hvordan du trener. Den legger ikke til egne råd. Et forslag som handler om et avbildet brett, viser det bildet; klikk på det for å se det større.
 - Deretter merker Studio forslag som allerede står i notatboken, og de senere kopiene av et forslag som står to ganger i teksten; disse er slått av fra start, og den første kopien forblir slått på, med mindre den allerede står i notatboken. Modellen merker også forslag som sier det samme eller motsier hverandre, med sin begrunnelse. Klikk på {{label:Coach.Import.SkipCompare}} for å åpne gjennomgangen uten modellens merker.
 - I gjennomgangen slår du hvert forslag av eller på, og klikker på {{label:Coach.Import.Review.Edit}} for å endre tittel, notater, gruppe eller type. Se gjennom en foreslått plan med {{label:PersonalCoach.Proposal.Review}}, og se under {{label:Coach.Import.Review.NotImported}} hva som ble utelatt.
+- For å gi et slikt forslag stillingen, klikk på knappen på det som nevner tilkoblingen din, eller les stillingene i alle bildene på én gang med knappen over forslagene. Først da sendes et bilde til den leverandøren, ett om gangen; {{label:Common.Stop}} avslutter lesingen. Den leste stillingen vises på et lite brett ved siden av bildet. Rett den i {{label:Coach.Notebook.Dialog.PositionLabel}}, med {{label:Coach.Notebook.Dialog.SideToMove}} eller {{label:Coach.Notebook.Dialog.FlipBoard}}, og klikk deretter {{label:Coach.Import.Picture.Use}}: forslaget blir en leksjon som åpnes med den stillingen. {{label:Coach.Import.Picture.NoPosition}} lar forslaget være som det var, og {{label:Coach.Import.Picture.UseAll}} tar hver lest stilling slik den står. Studio lagrer aldri et bilde: leksjonen beholder bare stillingen.
 - {{label:Coach.Import.Save.Button}} lagrer alle påslåtte forslag på én gang som dine egne oppføringer, med en kilde som nevner importen, filen (eller innlimt tekst) og datoen. Ingenting lagres før det, og når du lukker gjennomgangen, spør Studio én gang.
 
 Skriv et partinotat fra et analysebrett uten å endre partiet:

@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 코치: 내 노트북
 summary: 일일 백업과 Markdown 내보내기를 지원하며 나만의 체스 원칙, 포지션 레슨, 학습 메모, 실수 집계가 포함된 대국 노트를 Studio에 정리합니다.
-source: 5194e2f19faa667c
+source: 76ad3d5c9d698c99
 ---
 
 [[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})으로 전환하면 나만의 체스 원칙, 포지션 레슨, 학습 메모, 대국 노트를 한곳에 보관할 수 있습니다. 노트북은 빈 상태로 시작하며 이 컴퓨터에만 저장되고 AI 연결 없이도 동작합니다.
@@ -28,11 +28,12 @@ AI 연결이 있으면 책이나 온라인 강좌의 스크린샷 같은 그림�
 - Studio는 그림을 저장하지 않습니다. 그림을 제거하거나 다른 종류를 고르거나 대화 상자를 닫으면 그림은 사라집니다.
 
 AI 연결이 있으면 훈련 문서처럼 다른 곳에 적어 둔 메모를 노트북으로 가져올 수 있습니다.
-- {{label:Coach.Notebook.Menu.Label}} 메뉴를 열고 {{label:Coach.Notebook.Menu.Import}}을(를) 선택합니다. Word 문서(.docx), 텍스트 파일(.txt), Markdown 파일(.md)을 고르거나 텍스트를 붙여 넣습니다. PDF 파일은 가져올 수 없습니다. 문서 속 그림은 `[picture]`라는 글자로 바뀌며, 그림 자체는 전송되지 않습니다.
+- {{label:Coach.Notebook.Menu.Label}} 메뉴를 열고 {{label:Coach.Notebook.Menu.Import}}을(를) 선택합니다. Word 문서(.docx), 텍스트 파일(.txt), Markdown 파일(.md)을 고르거나 텍스트를 붙여 넣습니다. PDF 파일은 가져올 수 없습니다. Word 문서 속 그림은 본문에서 `[picture 1]`, `[picture 2]`처럼 바뀌며 본문과 함께 전송되지 않습니다. 가져오는 동안 Studio는 문서의 그림을 최대 200개까지 작은 사본으로 보관합니다.
 - 대화 상자에 텍스트 크기와 몇 부분으로 나누어 읽는지가 표시됩니다. 연결 이름이 적힌 버튼을 누르기 전에는 아무것도 보내지 않으며, 누르면 텍스트가 부분별로 해당 제공자에게 전송됩니다. 그 연결에 대해 개인 코치가 켜져 있어야 합니다.
-- 모델은 메모를 내 말 그대로 원칙, 레슨, 노트로 나누고, 메모에 훈련 방식이 적혀 있으면 훈련 계획을 제안합니다. 모델이 자기 조언을 덧붙이지는 않습니다. 가져온 레슨에는 처음에 포지션이 없습니다.
+- 모델은 메모를 내 말 그대로 원칙, 레슨, 노트로 나누고, 메모에 훈련 방식이 적혀 있으면 훈련 계획을 제안합니다. 모델이 자기 조언을 덧붙이지는 않습니다. 그림 속 보드를 다루는 제안에는 그 그림이 함께 보이며, 누르면 크게 볼 수 있습니다.
 - 그다음 Studio는 노트북에 이미 있는 제안과, 텍스트에 두 번 나오는 제안의 뒤쪽 사본을 표시합니다. 이 제안들은 꺼진 상태로 시작하고, 첫 번째 사본은 노트북에 이미 있지 않으면 켜진 상태로 남습니다. 모델은 같은 내용이거나 서로 모순되는 제안도 이유와 함께 표시합니다. 모델의 표시 없이 검토를 열려면 {{label:Coach.Import.SkipCompare}}을(를) 누르세요.
 - 검토 화면에서 제안마다 켜거나 끄고, {{label:Coach.Import.Review.Edit}}을(를) 눌러 제목, 노트, 그룹, 종류를 바꿉니다. 제안된 계획은 {{label:PersonalCoach.Proposal.Review}}(으)로 검토하고, {{label:Coach.Import.Review.NotImported}}에서 빠진 내용을 확인합니다.
+- 이런 제안에 포지션을 넣으려면 제안에서 내 연결 이름이 적힌 버튼을 누르거나, 제안 위의 버튼으로 모든 그림의 포지션을 한꺼번에 읽습니다. 그때에만 그림이 한 번에 하나씩 해당 제공자에게 전송되며, {{label:Common.Stop}}로 읽기를 멈출 수 있습니다. 읽은 포지션은 그림 옆의 작은 보드에 나타납니다. {{label:Coach.Notebook.Dialog.PositionLabel}}에서 고치거나 {{label:Coach.Notebook.Dialog.SideToMove}} 또는 {{label:Coach.Notebook.Dialog.FlipBoard}}를 사용한 뒤 {{label:Coach.Import.Picture.Use}}를 누르면 제안이 그 포지션으로 열리는 레슨이 됩니다. {{label:Coach.Import.Picture.NoPosition}}는 제안을 그대로 두고, {{label:Coach.Import.Picture.UseAll}}는 읽은 포지션을 모두 있는 그대로 사용합니다. Studio는 그림을 저장하지 않으며, 레슨에는 포지션만 남습니다.
 - {{label:Coach.Import.Save.Button}}은(는) 켜진 제안을 한 번에 내 항목으로 저장하며, 출처에는 가져오기, 파일(또는 붙여 넣은 텍스트), 날짜가 적힙니다. 그 전에는 아무것도 저장되지 않으며, 검토를 닫을 때 한 번 묻습니다.
 
 대국을 변경하지 않고 분석 보드에서 대국 노트를 작성하세요:
