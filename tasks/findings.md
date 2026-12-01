@@ -31454,7 +31454,7 @@ Handled 2026-12-01 by Claude Code (Opus 5.5), commit 1553e088d, decision d-20261
 
 ### Backend coverage ratchet red on master: auxiliary-domain-services branches fell below the baseline ratio after version history
 
-* **ID:** f-20261201-08 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261201-08 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 806ac965-87ee-4b4f-9ae4-6061fa1c5a87
 * **Impact class:** behaviour
 * **CI run:** 46661508366
@@ -31463,6 +31463,9 @@ Handled 2026-12-01 by Claude Code (Opus 5.5), commit 1553e088d, decision d-20261
 * **Failure scenario:** every later push to master inherits a red `rust` job, `ci:remote:check` reports a remote red, and the push skill withholds the local install of each pushed fix (observed for 95048442f, f-20261201-05).
 * **Fix (proposed):** add tests for the uncovered branches of the new `practice.rs` version-history code (read the CI LCOV, `docs/coverage.md`), never a lower baseline or floor.
 * **Found by:** Claude Code session 806ac965 on 2026-12-01, while pushing f-20261201-05; read from the job log of run 46661508366.
+
+Handled 2026-12-01 as a duplicate of f-20261201-07, which the version-history session (14e454fe) filed and reserved for the same red (Test run 46661508366, job rust, auxiliary-domain-services branches 580/640 against 327/360). The repair is 431cad21e: unit tests in `src-tauri/src/practice.rs` for the version-history export and restore branches the CI LCOV showed uncovered; local `pnpm test:coverage:backend` then `pnpm coverage:backend:check` passed. The next push's `rust` job is the remote proof.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"dcf6835147ac9df545739afe5555569d6134df38d9389d65e481b301d48fb990","header_sha256":"bfbc48e13eabc54a63b2d8ac4ad9f8ccd23ecb789958583dd5009f37aa9f2f70","header_status":"handled","input_sha256":"70053537b5998acf59f81389f5a9d23eb4aabb1d1653fb5a94928877063cbbb6","kind":"mutation-receipt","operation":"51d283f06ce7d83b74d262dc878c0bcd6d81329dd9742ecb721bb4fef52213e5","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-08"],"target":"f-20261201-08","v":1} -->
 
 ---
 
