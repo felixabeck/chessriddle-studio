@@ -31447,3 +31447,19 @@ Handled 2026-12-01 in c6e88104a: removed the `println!` of the database path and
 
 Handled 2026-12-01 by Claude Code (Opus 5.5), commit 1553e088d, decision d-20261201-19. Degrade instead of abort: a failed credential store latches unavailable (no keyring call, no registry write; journal and tombstones kept for the next start), ChessRiddle and Coach stay unset, and every startup, OAuth and ChessRiddle storage failure logs the Debug cause. Tests: credentials::tests (directory, registry and keyring failure), chessriddle::tests::credential_store_failures_log_their_cause, blocking_offload_scans::credential_initialization_precedes_path_authority_open. agy lenses correctness, root-cause, tauri-security, error-handling, tests approved in round 2. Not reproduced on LMDE; the reporter's next log will name the failing step.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"8f6c486fc4da4b69293e54df455e77a24bfc9eb4d8afaf24ddf380af8cd318dc","header_sha256":"f6e8f2f347c456ed09faa5f61a4650de0329ceaa7ab213e2e21be9fe39c7506d","header_status":"handled","input_sha256":"726a3b8e4bb58c234a7ae16ddf127b44b2bc8a886e8058881c28108e3d2528b8","kind":"mutation-receipt","operation":"a734acbb8ad97e090055c1a12722c590b3db9f5083909f261ca660c9e155e514","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-05"],"target":"f-20261201-05","v":1} -->
+
+---
+
+## 2026-12-01 — filed through the inbox spool
+
+### Backend coverage ratchet red on master: auxiliary-domain-services branches fell below the baseline ratio after version history
+
+* **ID:** f-20261201-08 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 806ac965-87ee-4b4f-9ae4-6061fa1c5a87
+* **Impact class:** behaviour
+* **CI run:** 46661508366
+* **Where:** `backend-coverage-areas.json` area `auxiliary-domain-services` (`opening.rs`, `progress.rs`, `puzzle.rs`, `practice.rs`, `feedback.rs`, `unsaved_games.rs`), baseline in `backend-coverage-baselines.json`. The version-history commit bdba358b0 added 153 lines to `src-tauri/src/practice.rs`, the only area file it touched.
+* **Defect:** Test run 46661508366 on 340915a83 (the version-history push) failed job `rust` (142692012432) at `pnpm coverage:backend:check`: `auxiliary-domain-services branches regressed: 580/640, baseline 327/360` (90.6% against 90.8%). All 4604 Rust tests passed; only the ratchet is red. Coverage is CI-only since the push cycle was shortened, so the local push gates did not see it.
+* **Failure scenario:** every later push to master inherits a red `rust` job, `ci:remote:check` reports a remote red, and the push skill withholds the local install of each pushed fix (observed for 95048442f, f-20261201-05).
+* **Fix (proposed):** add tests for the uncovered branches of the new `practice.rs` version-history code (read the CI LCOV, `docs/coverage.md`), never a lower baseline or floor.
+* **Found by:** Claude Code session 806ac965 on 2026-12-01, while pushing f-20261201-05; read from the job log of run 46661508366.
