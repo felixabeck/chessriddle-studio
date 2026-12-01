@@ -1181,4 +1181,32 @@ finding ids and date.
 - **Ruled out (for now):** a backup folder on a cloud drive; history of the website copy (Library sync); a read-only preview tab.
 - **Felix's reason (verbatim):** feedback sheet row 20 (29.11.2026, Wunsch, a user's words): "Eine Backup-Funktion für wichtige Datenbanken (Für mich wären das Repertoire Schwarz und Weiß und meine Turnierpartien-Datenbank) mit History und Wiederherstellung." Felix, 2026-12-01, after the agy-reviewed recommendation: "Alright, I want to follow exactly your recommendations."
 - **Agent decisions inside that frame (not Felix's wording):** the store, limits, capture points and restore mechanisms as `d-20261201-07`; database files keeping their stable key across an outside rename as `d-20261201-08`; tabs of a restored PGN file reconcile through the existing file-freshness poll (clean tabs reload, tabs with unsaved changes get the existing conflict choice).
+
+## 2026-12-01 — One repertoire tree instead of many files (feedback sheet tab "Repertoire-Funktion")
+
+- **Question:** Should a repertoire be one tree in the background that the player works on part by part, instead of many files the player has to search through and keep apart?
+- **Choice (R1–R9, the agent's recommendations Felix accepted):**
+  - R1. The single tree is a new kind of repertoire beside file repertoires. The way in is combining existing files. File repertoires keep working.
+  - R2. Two own replies marked "confirmed" both count as correct in training.
+  - R3. Different comments on the same move in two files are both kept, joined, never dropped silently.
+  - R4. The board edits the one tree directly. It is a window on the part below the chosen position, not a copy that is synchronised back.
+  - R5. The moves leading to the chosen position show as one plain line with their comments and no side lines; everything noted after the position follows in full.
+  - R6. A branch that starts at a named position opens folded as one line with its name and line count and can be unfolded in place; small trees open fully; a board opened very early therefore reads like a table of contents.
+  - R7. Folders and named links are one concept: named positions with line, learned and due counts.
+  - R8. Combining keeps the original files.
+  - R9. "Add variations to a repertoire" from any board, merging into the repertoire.
+- **After the plan review:**
+  - D1. The overview lives inside the board tab, not in a separate window. Felix wants to see it before judging it.
+  - D2. No separate learn mode.
+- **Ruled out:** a separate overview window (D1, for now); a separate learn mode (D2); a copy of the tree that is synchronised back (R4).
+- **Felix's reason (verbatim, 2026-12-01, plan MANDATE):**
+  1. "he doesn't want to use the files anymore, that's the whole idea."
+  2. "currently, when I want to edit a line, I have to first look for the correct file in my folder, and then I have to edit this file."
+  3. "maybe sometimes I don't know in what file I saved what variation and there can be an overlap between different files because when they are similar they may be covering the same variations in the same positions and I just don't notice."
+  4. "Should I only see the 10 moves that lead to this position with all the comments that I have exactly for those moves? But no sub-variations or no variations until this point. And only after that following everything that I have after this position."
+  5. Accepting R1–R9: "I want to do the new kind of repertoire as you recommend." and "About point two and three, I also like your recommendation." and "your recommendations sound good".
+  6. After the review: "All right, let's build everything as you recommend. And yes, let's try it with not a separate window, but one board tab instead as you recommend. Let's see how it goes."
+- **Source:** a chess-club friend's written concept in the feedback sheet's tab "Repertoire-Funktion" (German), e.g. "Diese Links sollen mit Eröffnungsnamen/-varianten benannt sein." and "Hier soll es auch eine Option geben die Doppelten Varianten als 'bestätigt' zu markieren".
+- **Agent decisions inside that frame (not Felix's wording):** the plan `tasks/plans/2026-12-01-repertoire-single-tree.md` (agy-reviewed in four rounds); T1, T2, T4, T6 and T7 as `d-20261201-12` to `d-20261201-16`; the bundle growth as `d-20261201-11`.
+- **Built so far:** phases 1–4 (node marks, focus and folding, counts and the named-position list, practice rules). Phases 5–8 (the single-tree file kind, combining, adding lines from any board, Guide and release notes) follow.
 - **Date:** 2026-12-01.
