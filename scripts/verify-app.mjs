@@ -10250,6 +10250,80 @@ async function verifyCoachNotebook() {
       },
     );
 
+    await assertion(
+      'CN9b Game notes tab: "Notes from my annotated games…" opens its dialog, which without an AI connection only points to Settings and offers no reading',
+      async () => {
+        if (!savedGameNote) throw new Error("CN8 game note was not saved");
+        try {
+          const entryLabel = await session.execute(
+            "return document.querySelector('[data-testid=\"notebook-game-import-button\"]')?.textContent?.trim() ?? ''",
+          );
+          if (entryLabel !== "Notes from my annotated games…") {
+            throw new Error(`entry button label: ${JSON.stringify(entryLabel)}`);
+          }
+          const entry = await reachableStableCoordinates(
+            session,
+            "Notes from my annotated games button",
+            "document.querySelector('[data-testid=\"notebook-game-import-button\"]')",
+          );
+          await clickAt(session, entry.x, entry.y);
+          await waitFor("game note import dialog", () =>
+            session.execute(
+              "return !!document.querySelector('[data-testid=\"game-import-dialog\"]')",
+            ),
+          );
+          await waitForDialogShown(session, "game note import dialog");
+          const observed = await session.execute(`
+            const dialog = document.querySelector('[data-testid="game-import-dialog"]');
+            return {
+              text: dialog?.innerText ?? "",
+              openSettings: [...(dialog?.querySelectorAll("button") ?? [])].some(
+                (button) => button.textContent.trim() === "Open settings",
+              ),
+              read: !!document.querySelector('[data-testid="game-import-read"]'),
+              source: !!document.querySelector('[data-testid="game-import-source"]'),
+            };
+          `);
+          if (
+            !observed.text.includes(
+              "Connect an AI provider in Settings to read your annotated games.",
+            )
+          ) {
+            throw new Error(
+              `dialog lacks the no-connection text: ${JSON.stringify(observed.text.slice(0, 400))}`,
+            );
+          }
+          if (!observed.openSettings) {
+            throw new Error("dialog lacks the Open settings button");
+          }
+          if (observed.read || observed.source) {
+            throw new Error(
+              `dialog offers a reading without a connection: ${JSON.stringify(observed)}`,
+            );
+          }
+          await writeCoachFlowScreenshot("game-import", "game note import");
+        } finally {
+          // Closed on every path, so a failed check leaves no modal over the later checks.
+          const open = await session.execute(
+            "return !!document.querySelector('[data-testid=\"game-import-dialog\"] .mantine-Modal-close')",
+          );
+          if (open) {
+            const close = await reachableStableCoordinates(
+              session,
+              "game note import dialog close",
+              "document.querySelector('[data-testid=\"game-import-dialog\"] .mantine-Modal-close')",
+            );
+            await clickAt(session, close.x, close.y);
+            await waitFor("game note import dialog closed", () =>
+              session.execute(
+                "return !document.querySelector('[data-testid=\"game-import-dialog\"] .mantine-Modal-content')",
+              ),
+            );
+          }
+        }
+      },
+    );
+
     const openedTrainingSetup = await assertion(
       "CN11 Coach page Training opens with the setup question shown: without a Coach, the template, own plan, Not now and one hint line to the AI settings",
       async () => {
