@@ -12,10 +12,13 @@ import { tabStorage } from "@/state/store/tabStorage";
 import {
   activeTabAtom,
   coverageMinGamesAtom,
+  notationFocusFamily,
   referenceDbAtom,
   moveNotationTypeAtom,
   tabsAtom,
 } from "@/state/atoms";
+import { buildFromTree } from "@/components/files/opening";
+import { createEmptyCard } from "ts-fsrs";
 import { createNode, defaultTree, getBoardState, getNodeAtPath } from "@/utils/treeReducer";
 import { parseUci } from "chessops";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -143,6 +146,8 @@ async function renderRepertoireInfo(
   onStore?: (store: TreeStore) => void,
   onCommit?: () => void,
   gameOrigin: Tab["gameOrigin"] = { kind: "none" },
+  deckPositions?: import("@/utils/practicePosition").Position[],
+  nextDue?: number | null,
 ) {
   const store = createStore();
   // These tests read moves in English SAN; the notation setting has its own tests.
@@ -163,7 +168,7 @@ async function renderRepertoireInfo(
           <TreeStateProvider id={id} initial={initial}>
             <CaptureStore onStore={onStore}>
               <WorkspaceTabScope tabId="tab">
-                <RepertoireInfo />
+                <RepertoireInfo deckPositions={deckPositions} nextDue={nextDue} />
                 <CoverageCommitProbe onCommit={onCommit} />
               </WorkspaceTabScope>
             </CaptureStore>
@@ -1856,3 +1861,214 @@ test.each([true, false])(
     mocks.repertoireFileColor.mockReset().mockResolvedValue(null);
   },
 );
+
+test("Build shows lines and due cards per repertoire move and lists the named positions", async () => {
+  // 1. e4 e5 2. Nf3 (named "Open game" on e5, "King's knight" on Nf3) and 1. d4 d5.
+  const builder = createTreeStore();
+  expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
+  builder.getState().goToStart();
+  expect(builder.getState().makeMoves({ payload: ["d4", "d5"] }).success).toBe(true);
+  builder.getState().goToStart();
+  builder.getState().setPositionName([0, 0], "Open game");
+  builder.getState().setPositionName([0, 0, 0], "King's knight");
+  builder.getState().setPositionName([1], "Queen's pawn");
+  builder.getState().save();
+  const initial = builder.getState();
+  const [e4, d4] = initial.root.children;
+  const e5 = e4.children[0];
+  const d5 = d4.children[0];
+  const replies = new Map([
+    [getBoardState(initial.root.fen), ["e4", "d4"]],
+    [getBoardState(e4.fen), ["e5", "c5"]],
+    [getBoardState(e5.fen), ["Nf3"]],
+    [getBoardState(d4.fen), ["d5", "Nf6"]],
+    [getBoardState(d5.fen), ["c4"]],
+  ]);
+  // 1... d5 is in the repertoire but rare in the reference database.
+  const rare = new Set([`${getBoardState(d4.fen)} d5`]);
+  mocks.searchPositionsStats.mockImplementation(async (_database, fens: string[]) =>
+    fens.map((fen) => ({
+      fen,
+      openings: (replies.get(fen) ?? []).map((move) => ({
+        move,
+        white: rare.has(`${fen} ${move}`) ? 1 : 100,
+        draw: 0,
+        black: 0,
+      })),
+    })),
+  );
+  const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
+  mocks.computeTreeCoverage.mockImplementation(actual.computeTreeCoverage);
+
+  const dueCard = { ...createEmptyCard(), reps: 1, due: new Date(Date.now() - 60_000) };
+  const deck = buildFromTree(initial.root, "white", []).map((position) =>
+    getBoardState(position.fen) === getBoardState(e5.fen)
+      ? { ...position, card: dueCard }
+      : position,
+  );
+  let tree!: TreeStore;
+  const atoms = await renderRepertoireInfo(
+    initial,
+    "repertoire-info-counts",
+    (value) => {
+      tree = value;
+    },
+    undefined,
+    { kind: "none" },
+    deck,
+  );
+
+  const row = (label: string) => {
+    const found = [...host.querySelectorAll("button")].find((button) =>
+      [...button.querySelectorAll("p")].some((element) => element.textContent === label),
+    );
+    expect(found).toBeDefined();
+    return found!;
+  };
+  const lines = (label: string) => row(label).querySelector("[data-move-row-lines]")?.textContent;
+  const due = (label: string) => row(label).querySelector("[data-move-row-due]");
+
+  // At the start White is to move: both replies are in the repertoire.
+  expect(lines("1. e4")).toBe("1");
+  expect(due("1. e4")?.textContent).toBe("Board.Practice.Build.DueCount");
+  expect(lines("1. d4")).toBe("1");
+  expect(due("1. d4")).toBeNull();
+  // Black to move: e5 is in the repertoire, c5 is not.
+  await act(async () => tree.getState().goToMove([0]));
+  expect(lines("1... e5")).toBe("1");
+  expect(lines("1... c5")).toBe("—");
+  // A rare move in the repertoire shows its lines once the rare moves are opened.
+  await act(async () => tree.getState().goToMove([1]));
+  await act(async () =>
+    [...host.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Board.Practice.Build.RareMoves")!
+      .click(),
+  );
+  expect(lines("1... d5")).toBe("1");
+  expect(lines("1... Nf6")).toBe("—");
+  // White to move without a reply of its own: the reference moves are no repertoire moves.
+  await act(async () => tree.getState().goToMove([1, 0]));
+  expect(lines("2. c4")).toBe("—");
+
+  const entries = () =>
+    [...host.querySelectorAll<HTMLElement>("[data-named-position]")].map((entry) => [
+      entry.getAttribute("data-named-position"),
+      entry.getAttribute("data-lines"),
+      entry.getAttribute("data-due"),
+      entry.style.paddingInlineStart,
+    ]);
+  expect(entries()).toEqual([
+    ["Open game", "1", "1", "calc(0 * var(--mantine-spacing-md))"],
+    ["King's knight", "1", "0", "calc(1 * var(--mantine-spacing-md))"],
+    ["Queen's pawn", "1", "0", "calc(0 * var(--mantine-spacing-md))"],
+  ]);
+  const openGame = host.querySelector('[data-named-position="Open game"]')!;
+  // The counts are shown, the due count only where a card is due.
+  expect(openGame.textContent).toContain("Notation.Focus.Lines");
+  expect(openGame.textContent).toContain("Board.Practice.Build.DueCount");
+  const queensPawn = host.querySelector('[data-named-position="Queen\'s pawn"]')!;
+  expect(queensPawn.textContent).toContain("Notation.Focus.Lines");
+  expect(queensPawn.textContent).not.toContain("Board.Practice.Build.DueCount");
+
+  // Activating an entry moves the cursor there and focuses the notation on it.
+  await act(async () => openGame.querySelector("button")!.click());
+  expect(tree.getState().position).toEqual([0, 0]);
+  expect(atoms.get(notationFocusFamily("tab"))).toEqual({
+    documentId: tree.getState().documentId,
+    tokens: ["e4", "e5"],
+  });
+
+  // Rename through the entry's menu.
+  const menuItem = async (entry: string, label: string) => {
+    // A menu closed before has finished its exit transition.
+    await vi.waitFor(() => expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(0));
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>(
+          `[data-named-position="${entry}"] [aria-label="Common.MoreOptions"]`,
+        )!
+        .click(),
+    );
+    // The dropdown opens through a transition.
+    const item = await vi.waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+        (element) => element.textContent === label,
+      );
+      expect(found).toBeDefined();
+      return found!;
+    });
+    await act(async () => item.click());
+  };
+  await menuItem("Open game", "Notation.Name.Rename");
+  const input = document.querySelector<HTMLInputElement>("input[data-autofocus]")!;
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setValue.call(input, "  Open\tgame,   mainline ");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => input.form!.requestSubmit());
+  expect(getNodeAtPath(tree.getState().root, [0, 0]).positionName).toBe("Open game, mainline");
+  expect(entries().map(([name]) => name)).toEqual([
+    "Open game, mainline",
+    "King's knight",
+    "Queen's pawn",
+  ]);
+
+  await menuItem("Queen's pawn", "Notation.Name.Remove");
+  expect(getNodeAtPath(tree.getState().root, [1]).positionName).toBeUndefined();
+  expect(entries().map(([name]) => name)).toEqual(["Open game, mainline", "King's knight"]);
+  notationFocusFamily.remove("tab");
+});
+
+test("a card falling due shows in the due counts once the deck's next due time has passed", async () => {
+  const builder = createTreeStore();
+  expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
+  builder.getState().goToStart();
+  builder.getState().save();
+  const initial = builder.getState();
+  const e5 = initial.root.children[0].children[0];
+  const dueAt = Date.now() + 60 * 60_000;
+  const practiced = { ...createEmptyCard(), reps: 1, due: new Date(dueAt) };
+  const deck = buildFromTree(initial.root, "white", []).map((position) =>
+    getBoardState(position.fen) === getBoardState(e5.fen)
+      ? { ...position, card: practiced }
+      : position,
+  );
+  const dueOf = () =>
+    host.querySelector('[data-named-position="Open game"]')?.getAttribute("data-due") ?? null;
+  const named = { ...initial, root: structuredClone(initial.root) };
+  named.root.children[0].children[0].positionName = "Open game";
+
+  await renderRepertoireInfo(
+    named,
+    "repertoire-info-due",
+    undefined,
+    undefined,
+    { kind: "none" },
+    deck,
+    dueAt,
+  );
+  expect(dueOf()).toBe("0");
+  // Without a next due time the counts use the current time, still before the card's due time.
+  await renderRepertoireInfo(
+    named,
+    "repertoire-info-due",
+    undefined,
+    undefined,
+    { kind: "none" },
+    deck,
+    null,
+  );
+  expect(dueOf()).toBe("0");
+  // With a later next due time the card is due by then.
+  await renderRepertoireInfo(
+    named,
+    "repertoire-info-due",
+    undefined,
+    undefined,
+    { kind: "none" },
+    deck,
+    dueAt + 60_000,
+  );
+  expect(dueOf()).toBe("1");
+});

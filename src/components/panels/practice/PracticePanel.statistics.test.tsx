@@ -5,7 +5,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { buildFromTree } from "@/components/files/opening";
-import { activeTabAtom, deckAtomFamily, referenceDbAtom, tabsAtom } from "@/state/atoms";
+import {
+  activeTabAtom,
+  deckAtomFamily,
+  notationFocusFamily,
+  referenceDbAtom,
+  tabsAtom,
+} from "@/state/atoms";
 import { resetPracticeMigrationForTests } from "@/state/practiceStorage";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
@@ -55,8 +61,8 @@ vi.mock("react-i18next", () => ({
 vi.mock("@/hooks/useScaledMaxWidth", () => ({ useScaledMaxWidth: () => false }));
 vi.mock("./RepertoireInfo", async (original) => {
   const actual = await original<typeof import("./RepertoireInfo")>();
-  function RepertoireInfo() {
-    return mocks.hideRepertoireInfo ? null : actual.default();
+  function RepertoireInfo(props: Parameters<typeof actual.default>[0]) {
+    return mocks.hideRepertoireInfo ? null : actual.default(props);
   }
   return { default: RepertoireInfo };
 });
@@ -273,4 +279,40 @@ test("a change of Start cancels the in-flight request and drops a late result", 
     const deck = atoms.get(deckAtomFamily(deckIdentity()));
     expect(deck.positions.some((position) => position.weight === 0.8)).toBe(true);
   });
+});
+
+test("a notation focus leaves the coverage request and the reach weights unchanged", async () => {
+  mocks.native.searchPositionsStats.mockImplementation(async (_db, fens: string[]) =>
+    fens.map((fen) => ({ fen, openings: distinctiveOpenings(fen, 30) })),
+  );
+  await mountPanel([]);
+  await vi.waitFor(() => expect(mocks.native.searchPositionsStats).toHaveBeenCalledOnce());
+  await vi.waitFor(() => {
+    const deck = atoms.get(deckAtomFamily(deckIdentity()));
+    expect(deck.positions.some((position) => position.weight === 0.3)).toBe(true);
+  });
+  const requested = mocks.native.searchPositionsStats.mock.calls[0][1];
+  const weights = atoms
+    .get(deckAtomFamily(deckIdentity()))
+    .positions.map((position) => [position.fen, position.weight]);
+
+  await act(async () => {
+    tree.getState().goToMove([0, 0]);
+    atoms.set(notationFocusFamily(owner.value), {
+      documentId: tree.getState().documentId,
+      tokens: ["e4", "e5"],
+    });
+  });
+  await act(async () => {
+    tree.getState().goToMove([0, 0, 0]);
+  });
+
+  expect(mocks.native.searchPositionsStats).toHaveBeenCalledOnce();
+  expect(mocks.native.searchPositionsStats.mock.calls[0][1]).toEqual(requested);
+  expect(
+    atoms
+      .get(deckAtomFamily(deckIdentity()))
+      .positions.map((position) => [position.fen, position.weight]),
+  ).toEqual(weights);
+  notationFocusFamily.remove(owner.value);
 });

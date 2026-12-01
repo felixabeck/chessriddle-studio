@@ -551,7 +551,10 @@ function PracticePanel() {
           </Tabs.Panel>
 
           <Tabs.Panel value="build" style={{ overflow: "hidden" }}>
-            <RepertoireInfo />
+            <RepertoireInfo
+              deckPositions={deck.positions}
+              nextDue={stats.nextDue?.getTime() ?? null}
+            />
           </Tabs.Panel>
         </Tabs>
 

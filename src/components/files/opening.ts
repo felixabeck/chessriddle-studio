@@ -87,13 +87,24 @@ export function resolvePracticeCard(
     return undefined;
 }
 
-export function buildFromTree(tree: TreeNode, color: "white" | "black", start: number[]) {
-    const cards: Position[] = [];
+/**
+ * Every card of the tree once, at the node that owns it: the first occurrence of its position in
+ * tree order, the node deck construction and the session use. The one definition of where a card
+ * belongs (counts per part and training a part read it too).
+ */
+export function* firstPracticeCards(tree: TreeNode, color: "white" | "black", start: number[]) {
     const seenBoardStates = new Set<string>();
-    for (const { fen, answer } of practiceCardsFromTree(tree, color, start)) {
-        const boardState = getBoardState(fen);
+    for (const card of practiceCardsFromTree(tree, color, start)) {
+        const boardState = getBoardState(card.fen);
         if (seenBoardStates.has(boardState)) continue;
         seenBoardStates.add(boardState);
+        yield { ...card, boardState };
+    }
+}
+
+export function buildFromTree(tree: TreeNode, color: "white" | "black", start: number[]) {
+    const cards: Position[] = [];
+    for (const { fen, answer } of firstPracticeCards(tree, color, start)) {
         cards.push({ fen, answer, card: createEmptyCard() });
     }
     return cards;

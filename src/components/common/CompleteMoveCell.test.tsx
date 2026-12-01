@@ -184,6 +184,7 @@ import CompleteMoveCell, {
   type NotationMoveActions,
 } from "./CompleteMoveCell";
 import { MoveDeletionContext } from "./MoveDeletionContext";
+import { RepertoireNotationContext } from "@/components/boards/useNotationFocus";
 
 function CurrentGameMoves({
   first,
@@ -2156,4 +2157,107 @@ describe("recorded clock times", () => {
     // The memo comparator ignores the switch; the cell reads it itself and re-renders on change.
     expect(clockTime()).toBeNull();
   });
+});
+
+test("the repertoire view's move menu names, renames and removes names and shows lines from a move", async () => {
+  const tree = defaultTree();
+  const named = createNode({
+    fen: "named b - - 0 1",
+    move: parseUci("e2e4")!,
+    san: "e4",
+    halfMoves: 1,
+  });
+  named.positionName = "King's pawn";
+  const plain = createNode({
+    fen: "plain b - - 0 1",
+    move: parseUci("d2d4")!,
+    san: "d4",
+    halfMoves: 1,
+  });
+  tree.root.children.push(named, plain);
+  const store = createTreeStore(undefined, tree);
+  const actions = { focusAt: vi.fn(), editName: vi.fn() };
+
+  moveCell.useReal = true;
+  try {
+    const render = (repertoireView: boolean) =>
+      act(async () => {
+        const rootNode = store.getState().root;
+        const nodeIndex = createNotationNodeIndex(rootNode);
+        const cells = rootNode.children.map((node) => (
+          <CompleteMoveCell
+            key={node.fen}
+            node={node}
+            nodeIndex={nodeIndex}
+            root={rootNode}
+            halfMoves={node.halfMoves}
+            move={node.san}
+            fen={node.fen}
+            comment=""
+            annotations={[]}
+            showComments={false}
+            positionName={node.positionName}
+          />
+        ));
+        root.render(
+          <TreeStateContext.Provider value={store}>
+            <WorkspaceTabScope tabId="tab">
+              <RepertoireNotationContext.Provider value={repertoireView ? actions : null}>
+                {cells}
+              </RepertoireNotationContext.Provider>
+            </WorkspaceTabScope>
+          </TreeStateContext.Provider>,
+        );
+      });
+    const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("button[class]")];
+    const openMenu = (index: number) =>
+      act(async () => {
+        buttons()[index].dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      });
+    const items = () =>
+      [...host.querySelectorAll<HTMLButtonElement>('[data-menu-item="true"]')].map(
+        (item) => item.textContent,
+      );
+    const click = (label: string) =>
+      act(async () =>
+        [...host.querySelectorAll<HTMLButtonElement>('[data-menu-item="true"]')]
+          .find((item) => item.textContent === label)!
+          .click(),
+      );
+
+    await render(true);
+    // The name shows beside the move, outside the move button.
+    const label = host.querySelector("[data-notation-position-name]");
+    expect(label?.textContent).toBe("King's pawn");
+    expect(buttons()[0].contains(label)).toBe(false);
+
+    await openMenu(1);
+    expect(items()).toEqual(
+      expect.arrayContaining(["Notation.Focus.ShowLinesFromHere", "Notation.Name.NamePosition"]),
+    );
+    expect(items()).not.toContain("Notation.Name.Rename");
+    await click("Notation.Name.NamePosition");
+    expect(actions.editName).toHaveBeenCalledWith([1]);
+
+    await openMenu(0);
+    expect(items()).toEqual(
+      expect.arrayContaining(["Notation.Name.Rename", "Notation.Name.Remove"]),
+    );
+    expect(items()).not.toContain("Notation.Name.NamePosition");
+    await click("Notation.Focus.ShowLinesFromHere");
+    expect(actions.focusAt).toHaveBeenCalledWith([0]);
+    await openMenu(0);
+    await click("Notation.Name.Remove");
+    expect(store.getState().root.children[0].positionName).toBeUndefined();
+
+    // Outside the repertoire view the menu offers none of these.
+    await render(false);
+    await openMenu(1);
+    expect(items()).not.toContain("Notation.Focus.ShowLinesFromHere");
+    expect(items()).not.toContain("Notation.Name.NamePosition");
+  } finally {
+    moveCell.useReal = false;
+  }
 });

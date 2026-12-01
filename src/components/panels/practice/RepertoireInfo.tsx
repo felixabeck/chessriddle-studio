@@ -32,6 +32,15 @@ import { isPrefix } from "@/utils/misc";
 import { isUserToMove } from "@/utils/practiceScope";
 import { findBiggestGap, findNextGap, type PositionMove } from "@/utils/repertoire";
 import {
+  collectNamedPositions,
+  countRepertoireParts,
+  type PartCount,
+} from "@/utils/repertoireCounts";
+import type { Position } from "@/utils/practicePosition";
+import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
+import { useNotationFocus } from "@/components/boards/useNotationFocus";
+import { NamedPositionList, type NamedPositionEntry } from "./NamedPositionList";
+import {
   getBoardState,
   getMemoizedBoardStateMap,
   getNodeAtPath,
@@ -57,20 +66,30 @@ function numberedMoveText(
   return `${formatMoveNumber(halfMoves)} ${formatSan(san)}`;
 }
 
-function RepertoireInfo() {
+type RepertoireInfoProps = {
+  /** The tab's practice deck, for the due counts; without it only line counts are shown. */
+  deckPositions?: readonly Position[];
+  /**
+   * When the deck's next card falls due (ms), or null. The panel above re-renders when it passes
+   * and then reports the following one, which recomputes the due counts at that moment.
+   */
+  nextDue?: number | null;
+};
+
+function RepertoireInfo(props: RepertoireInfoProps) {
   const statistics = usePracticeStatisticsContext();
   if (!statistics) {
     // Standalone mount (no Practice panel above) owns the statistics fetch here.
     return (
       <PracticeStatisticsProvider>
-        <RepertoireInfoView />
+        <RepertoireInfoView {...props} />
       </PracticeStatisticsProvider>
     );
   }
-  return <RepertoireInfoView />;
+  return <RepertoireInfoView {...props} />;
 }
 
-function RepertoireInfoView() {
+function RepertoireInfoView({ deckPositions, nextDue }: RepertoireInfoProps) {
   const { t } = useTranslation();
   const errorTitle = t("Common.Error");
   const commonErrorRef = useRef(errorTitle);
@@ -136,6 +155,27 @@ function RepertoireInfoView() {
   const isBeforeStart =
     hasStart && position.length < startPath.length && isPrefix(position, startPath);
   const isEmptyTree = root.children.length === 0;
+
+  // Lines, cards and due cards below every node, recomputed when the tree or the deck changes and
+  // when a card falls due. No card falls due before the deck's next due time, so counting just
+  // before it gives the states of now; when it passes, the panel above reports the next one.
+  const partCounts = useMemo(() => {
+    if (isTreeViewDeferred(store)) return null;
+    return countRepertoireParts(root, {
+      color: orientation,
+      start: startPath,
+      positions: deckPositions ?? [],
+      now: nextDue != null ? new Date(nextDue - 1) : new Date(),
+    });
+  }, [deckPositions, nextDue, orientation, root, startPath, store]);
+  const partCountAt = useCallback(
+    (path: number[]) => {
+      if (!partCounts || path.length === 0) return undefined;
+      const node = store.getState().root === root ? getNodeAtPath(root, path) : undefined;
+      return node ? partCounts.get(node) : undefined;
+    },
+    [partCounts, root, store],
+  );
 
   const nodeToPath = useMemo(() => {
     const map = new Map<TreeNode, number[]>();
@@ -295,6 +335,11 @@ function RepertoireInfoView() {
                 })
               : t("Board.Practice.Build.NoRefDb")}
           </Alert>
+          <NamedPositionsSection
+            root={root}
+            partCounts={partCounts}
+            showDue={deckPositions !== undefined}
+          />
           {importPgnButton}
         </Stack>
       ) : (
@@ -419,6 +464,14 @@ function RepertoireInfoView() {
             boardStateMap={boardStateMap}
             nodeToPath={nodeToPath}
             startPath={startPath}
+            partCountAt={partCountAt}
+            showDue={deckPositions !== undefined}
+          />
+
+          <NamedPositionsSection
+            root={root}
+            partCounts={partCounts}
+            showDue={deckPositions !== undefined}
           />
 
           <Divider pb="sm" />
@@ -460,6 +513,8 @@ function MovesView({
   boardStateMap,
   nodeToPath,
   startPath,
+  partCountAt,
+  showDue,
 }: {
   isUserTurn: boolean;
   currentNode: TreeNode;
@@ -477,8 +532,15 @@ function MovesView({
   boardStateMap: Record<string, { node: TreeNode; path: number[] }[]>;
   nodeToPath: Map<TreeNode, number[]>;
   startPath: number[];
+  /** Counts of the part below the move at a path; absent for a move outside the repertoire. */
+  partCountAt: (path: number[]) => PartCount | undefined;
+  showDue: boolean;
 }) {
   const formatSan = useFormatSan();
+  const countsFor = (move: PositionMove) => {
+    const count = move.inRepertoire ? partCountAt(move.path) : undefined;
+    return { lines: count?.lines, due: showDue ? count?.due : undefined };
+  };
   const unifiedUserResponses: TResponse[] = useMemo(() => {
     if (!isUserTurn) return [];
     const boardFen = getBoardState(currentNode.fen);
@@ -608,6 +670,9 @@ function MovesView({
               <Text fz="xs" c="dimmed" w={100} ta="center">
                 {t("Board.Practice.Build.Results")}
               </Text>
+              <Text fz="xs" c="dimmed" w={LINES_COLUMN_WIDTH} ta="center">
+                {t("Board.Practice.Build.Lines")}
+              </Text>
               {(!isUserTurn || hasResponses || coverageLoading) && (
                 <Group gap={4} w={100} justify="center" wrap="nowrap">
                   <Text fz="xs" c="dimmed" ta="center">
@@ -642,6 +707,8 @@ function MovesView({
                 showCoverage
                 coverageKnown={coverageKnown}
                 minGames={minGames}
+                lines={partCountAt(response.childPath)?.lines}
+                due={showDue ? partCountAt(response.childPath)?.due : undefined}
               />
             ))}
 
@@ -656,6 +723,7 @@ function MovesView({
                 dimmed={false}
                 showCoverage={false}
                 minGames={minGames}
+                {...countsFor(move)}
               />
             ))}
 
@@ -669,6 +737,7 @@ function MovesView({
                 dimmed={false}
                 coverageKnown={coverageKnown}
                 minGames={minGames}
+                {...countsFor(move)}
               />
             ))}
 
@@ -707,6 +776,7 @@ function MovesView({
                 dimmed
                 coverageKnown={coverageKnown}
                 minGames={minGames}
+                {...countsFor(move)}
               />
             ))}
         </Stack>
@@ -823,6 +893,7 @@ function getCoverageColor(coverage: number): string {
 }
 
 const MOVE_ROW_LABEL_MIN_PERCENT = 20;
+const LINES_COLUMN_WIDTH = 50;
 
 function MoveRow({
   move,
@@ -832,6 +903,8 @@ function MoveRow({
   showCoverage = true,
   coverageKnown,
   minGames,
+  lines,
+  due,
 }: {
   move: PositionMove;
   halfMoves: number;
@@ -840,6 +913,10 @@ function MoveRow({
   showCoverage?: boolean;
   coverageKnown?: boolean;
   minGames: number;
+  /** Lines below a move in the repertoire. */
+  lines?: number;
+  /** Due cards below a move in the repertoire. */
+  due?: number;
 }) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
@@ -870,6 +947,11 @@ function MoveRow({
             <ThemeIcon size="xs" color="success" variant="transparent">
               <Check size={12} />
             </ThemeIcon>
+          )}
+          {due !== undefined && due > 0 && (
+            <Text fz="xs" fw={600} data-move-row-due>
+              {t("Board.Practice.Build.DueCount", { count: due })}
+            </Text>
           )}
         </Group>
 
@@ -916,6 +998,9 @@ function MoveRow({
               ]}
             />
           </Tooltip>
+          <Text fz="sm" c="dimmed" w={LINES_COLUMN_WIDTH} ta="center" data-move-row-lines>
+            {lines !== undefined ? lines.toLocaleString() : "—"}
+          </Text>
           {showCoverage && (
             <Box w={100}>
               {!coverageKnown ? (
@@ -978,6 +1063,71 @@ function GapButton({
         </Group>
       </Group>
     </UnstyledButton>
+  );
+}
+
+/**
+ * The named positions of the tree with their line and due counts. Activating one moves the cursor
+ * there and focuses the notation on it.
+ */
+function NamedPositionsSection({
+  root,
+  partCounts,
+  showDue,
+}: {
+  root: TreeNode;
+  partCounts: Map<TreeNode, PartCount> | null;
+  showDue: boolean;
+}) {
+  const { t } = useTranslation();
+  const store = useContext(TreeStateContext)!;
+  const { focusAt } = useNotationFocus();
+  const naming = usePositionNameDialog();
+  const named = useMemo(() => collectNamedPositions(root), [root]);
+  const byKey = useMemo(
+    () => new Map(named.map((position) => [position.path.join("."), position])),
+    [named],
+  );
+  const entries = useMemo<NamedPositionEntry[]>(
+    () =>
+      named.map((position) => {
+        const count = partCounts?.get(position.node);
+        return {
+          key: position.path.join("."),
+          name: position.name,
+          depth: position.depth,
+          lines: count?.lines ?? 0,
+          due: showDue ? (count?.due ?? 0) : undefined,
+        };
+      }),
+    [named, partCounts, showDue],
+  );
+  // Acts only on the tree the list was built from.
+  const resolve = (entry: NamedPositionEntry) =>
+    store.getState().root === root ? byKey.get(entry.key) : undefined;
+
+  return (
+    <Stack gap={4} py="xs" data-named-positions-section>
+      <Text fz="xs" fw={600} px="xs">
+        {t("Board.Practice.Build.NamedPositions")}
+      </Text>
+      <NamedPositionList
+        entries={entries}
+        onActivate={(entry) => {
+          const position = resolve(entry);
+          if (position) focusAt(position.path);
+        }}
+        onRename={(entry) => {
+          const position = resolve(entry);
+          if (position) naming.open(position.path);
+        }}
+        onRemove={(entry) => {
+          const position = resolve(entry);
+          if (position) store.getState().setPositionName(position.path, "");
+        }}
+      />
+      {naming.dialog}
+    </Stack>
   );
 }
 

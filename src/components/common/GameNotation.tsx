@@ -100,7 +100,12 @@ import {
 import styles from "./GameNotation.module.css";
 import OpeningName from "./OpeningName";
 import { GameReferenceProvider } from "./GameReference";
-import { NotationFocusContext, useNotationFocus } from "@/components/boards/useNotationFocus";
+import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
+import {
+  RepertoireNotationContext,
+  type RepertoireNotationActions,
+  useNotationFocus,
+} from "@/components/boards/useNotationFocus";
 
 // Room for three inline move rows, including their padding and line boxes.
 const NOTATION_MIN_HEIGHT_REM = "9rem";
@@ -767,6 +772,14 @@ function GameNotation({
         }
       : null;
 
+  // The move menu's "Name this position…" and "Rename…" ask here.
+  const naming = usePositionNameDialog();
+  const editName = naming.open;
+  const repertoireActions = useMemo<RepertoireNotationActions | null>(
+    () => (repertoireView ? { focusAt, editName } : null),
+    [editName, focusAt, repertoireView],
+  );
+
   const focusHeader: FocusHeaderState | null = focusNode
     ? {
         node: focusNode,
@@ -911,9 +924,10 @@ function GameNotation({
   );
   return (
     <NotationMoveActionsContext.Provider value={moveActions}>
-      <NotationFocusContext.Provider value={repertoireView ? focusAt : null}>
+      <RepertoireNotationContext.Provider value={repertoireActions}>
         <GameReferenceProvider>{content}</GameReferenceProvider>
-      </NotationFocusContext.Provider>
+        {naming.dialog}
+      </RepertoireNotationContext.Provider>
     </NotationMoveActionsContext.Provider>
   );
 }

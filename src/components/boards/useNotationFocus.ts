@@ -56,8 +56,16 @@ export function useNotationFocus(): NotationFocusControl {
     return { path, focusAt, setFocusPath, clearFocus };
 }
 
+/** What a move menu can do in the repertoire view of a board's notation. */
+export type RepertoireNotationActions = {
+    /** "Show lines from here". */
+    focusAt: (path: number[]) => void;
+    /** "Name this position…" and "Rename…": asks for the name of the position at `path`. */
+    editName: (path: number[]) => void;
+};
+
 /**
- * Present only inside the repertoire view of a board's notation: move menus offer "Show lines
- * from here" through it. Database previews and other notations in the same tab have none.
+ * Present only inside the repertoire view of a board's notation. Database previews and other
+ * notations in the same tab have none, so their move menus offer neither.
  */
-export const NotationFocusContext = createContext<((path: number[]) => void) | null>(null);
+export const RepertoireNotationContext = createContext<RepertoireNotationActions | null>(null);

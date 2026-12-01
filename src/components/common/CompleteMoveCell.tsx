@@ -9,6 +9,9 @@ import {
   Flag,
   Grid2x2,
   Crosshair,
+  Eraser,
+  Tag,
+  TagPlus,
   Target,
   Trash2,
 } from "lucide-react";
@@ -59,7 +62,7 @@ import { pathForNotationNode } from "./notationRows";
 import MoveCell, { releasePointerFocus } from "./MoveCell";
 import { TreeStateContext } from "./TreeStateContext";
 import { MoveDeletionContext } from "./MoveDeletionContext";
-import { NotationFocusContext } from "@/components/boards/useNotationFocus";
+import { RepertoireNotationContext } from "@/components/boards/useNotationFocus";
 import classes from "./GameNotation.module.css";
 
 export type NotationMoveActions =
@@ -348,6 +351,9 @@ function TranspositionAction({
 
 type MoveMenuActions = {
   showLinesFromHere?: () => void;
+  namePosition?: () => void;
+  renamePosition?: () => void;
+  removeName?: () => void;
   playFromHere?: () => void;
   addTakeaway?: () => void;
   toggleDiagram?: () => void;
@@ -382,6 +388,30 @@ function MoveActionItems({
           onClick={() => onAction(actions.showLinesFromHere!)}
         >
           {t("Notation.Focus.ShowLinesFromHere")}
+        </Menu.Item>
+      )}
+      {actions.namePosition && (
+        <Menu.Item
+          leftSection={<TagPlus size="0.875rem" />}
+          onClick={() => onAction(actions.namePosition!)}
+        >
+          {t("Notation.Name.NamePosition")}
+        </Menu.Item>
+      )}
+      {actions.renamePosition && (
+        <Menu.Item
+          leftSection={<Tag size="0.875rem" />}
+          onClick={() => onAction(actions.renamePosition!)}
+        >
+          {t("Notation.Name.Rename")}
+        </Menu.Item>
+      )}
+      {actions.removeName && (
+        <Menu.Item
+          leftSection={<Eraser size="0.875rem" />}
+          onClick={() => onAction(actions.removeName!)}
+        >
+          {t("Notation.Name.Remove")}
         </Menu.Item>
       )}
       {actions.playFromHere && (
@@ -516,7 +546,8 @@ function OpenMoveMenu({
   onClose: () => void;
 }) {
   const [currentTab] = useOwnerTab();
-  const focusAt = useContext(NotationFocusContext);
+  const repertoireView = useContext(RepertoireNotationContext);
+  const positionName = getNodeAtPath(root, path).positionName;
   const setGameNoteRequest = useSetAtom(useTabAtom(gameNoteRequestFamily));
   const deletion = useContext(MoveDeletionContext);
   const playFromHere = usePlayFromHere();
@@ -550,7 +581,19 @@ function OpenMoveMenu({
       <Menu.Dropdown>
         <MoveActionItems
           actions={{
-            showLinesFromHere: focusAt ? () => focusAt(path) : undefined,
+            showLinesFromHere: repertoireView ? () => repertoireView.focusAt(path) : undefined,
+            namePosition:
+              repertoireView && positionName === undefined
+                ? () => repertoireView.editName(path)
+                : undefined,
+            renamePosition:
+              repertoireView && positionName !== undefined
+                ? () => repertoireView.editName(path)
+                : undefined,
+            removeName:
+              repertoireView && positionName !== undefined
+                ? () => actions.setPositionName(path, "")
+                : undefined,
             playFromHere:
               currentTab?.type === "analysis"
                 ? () => playFromHere(root, store.getState().headers.orientation, path)

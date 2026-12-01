@@ -1,0 +1,34 @@
+.row {
+  border-bottom: 1px solid var(--cf-border);
+}
+
+.entry {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xs);
+  padding: 6px var(--mantine-spacing-xs);
+  border-radius: 0;
+}
+
+.entry:hover {
+  background-color: var(--mantine-color-default-hover);
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.counts {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.due {
+  color: var(--cf-foreground);
+  font-weight: 600;
+}

@@ -185,6 +185,10 @@ vi.mock("jotai", async () => {
 });
 vi.mock("react-hotkeys-hook", () => ({ useHotkeys: vi.fn() }));
 vi.mock("@/hooks/useFormatSan", () => ({ useFormatSan: () => (san: string) => san }));
+const naming = vi.hoisted(() => ({ open: vi.fn() }));
+vi.mock("@/components/boards/PositionNameModal", () => ({
+  usePositionNameDialog: () => ({ open: naming.open, dialog: <div data-name-dialog /> }),
+}));
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("lucide-react", async (importOriginal) => {
@@ -230,9 +234,17 @@ vi.mock("./CompleteMoveCell", async () => ({
   >(undefined),
   default: (props: any) => {
     const store = React.useContext(TreeStateContext)!;
+    const repertoireView = React.useContext(RepertoireNotationContext);
     const path = pathForNotationNode(props.nodeIndex, props.node)!;
     return (
       <span data-notation-current={props.isCurrentVariation ? "true" : undefined}>
+        {repertoireView && (
+          <button
+            type="button"
+            data-edit-name={props.node.san}
+            onClick={() => repertoireView.editName(path)}
+          />
+        )}
         <button
           type="button"
           data-move-cell="true"
@@ -387,6 +399,7 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import panelStyles from "@/components/boards/PanelArea.module.css";
 import GameNotation, { scrollNotationToIndex } from "./GameNotation";
+import { RepertoireNotationContext } from "@/components/boards/useNotationFocus";
 import styles from "./GameNotation.module.css";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -2960,6 +2973,15 @@ describe("repertoire view: focus and folding", () => {
     expect(sicilian().getAttribute("data-notation-fold")).toBe("folded");
     await act(async () => repertoire());
     expect(sicilian().getAttribute("data-notation-fold")).toBe("open");
+  });
+
+  test("a move menu's name request reaches the notation's naming dialog", async () => {
+    repertoire();
+    naming.open.mockClear();
+    await renderNotation();
+    expect(host.querySelector("[data-name-dialog]")).not.toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-edit-name="e5"]')!.click());
+    expect(naming.open).toHaveBeenCalledWith([0, 0]);
   });
 
   test("fold rows toggle in place, and a cursor below a folded point unfolds it", async () => {

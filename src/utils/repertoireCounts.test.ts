@@ -1,7 +1,13 @@
-import { expect, test } from "vitest";
+import { makeFen } from "chessops/fen";
+import { makeSan } from "chessops/san";
+import { createEmptyCard } from "ts-fsrs";
+import { describe, expect, test } from "vitest";
+import { buildFromTree } from "@/components/files/opening";
 import { fixtureNode } from "@/tests/treeFixtures";
-import { countSubtrees } from "./repertoireCounts";
-import { defaultTree } from "./treeReducer";
+import { parseSanOrUci, positionFromFen } from "./chessops";
+import { collectNamedPositions, countRepertoireParts, countSubtrees } from "./repertoireCounts";
+import { mergeIntoRepertoire } from "./repertoireImport";
+import { createNode, defaultTree, getBoardState, type TreeState } from "./treeReducer";
 
 test("countSubtrees counts nodes and lines at and below every node", () => {
     const root = defaultTree().root;
@@ -32,4 +38,145 @@ test("countSubtrees walks a 20,000-move line without recursion", () => {
         node = child;
     }
     expect(countSubtrees(root).get(root)).toEqual({ nodes: 20_001, lines: 1 });
+});
+
+function line(moves: string[]): TreeState {
+    const tree = defaultTree();
+    let node = tree.root;
+    const [position] = positionFromFen(tree.root.fen);
+    if (!position) throw new Error("Invalid start position");
+    for (const san of moves) {
+        const move = parseSanOrUci(position, san);
+        if (!move) throw new Error(`Illegal fixture move ${san}`);
+        const shown = makeSan(position, move);
+        position.play(move);
+        const child = createNode({
+            fen: makeFen(position.toSetup()),
+            move,
+            san: shown,
+            halfMoves: node.halfMoves + 1,
+        });
+        node.children.push(child);
+        node = child;
+    }
+    return tree;
+}
+
+describe("countRepertoireParts", () => {
+    // 1. e4 e5 2. Nf3 Nc6 3. Bc4 and 1. Nf3 Nc6 2. e4 e5 3. Bb5 reach the same position after
+    // four half-moves; its card belongs to the first occurrence in tree order (under 1. e4).
+    function transposingTree() {
+        const merged = mergeIntoRepertoire(
+            line(["e4", "e5", "Nf3", "Nc6", "Bc4"]),
+            [line(["Nf3", "Nc6", "e4", "e5", "Bb5"])],
+            "white",
+        );
+        if (!merged.ok) throw new Error("Expected the fixture to merge");
+        const root = merged.tree.root;
+        const e4 = root.children[0];
+        const nf3 = root.children[1];
+        return {
+            root,
+            e4,
+            nf3,
+            transposedFirst: e4.children[0].children[0].children[0],
+            transposedSecond: nf3.children[0].children[0].children[0],
+        };
+    }
+
+    test("a transposed position is one card, counted at its first occurrence", () => {
+        const tree = transposingTree();
+        const counts = countRepertoireParts(tree.root, {
+            color: "white",
+            start: [],
+            positions: [],
+        });
+        expect(counts.get(tree.root)).toMatchObject({ lines: 2, cards: 3, unseen: 3 });
+        expect(counts.get(tree.e4)).toMatchObject({ lines: 1, cards: 2 });
+        // Under 1. Nf3 only the position after 1... Nc6 is a card of its own.
+        expect(counts.get(tree.nf3)).toMatchObject({ lines: 1, cards: 1 });
+        expect(counts.get(tree.transposedFirst)?.cards).toBe(1);
+        expect(counts.get(tree.transposedSecond)?.cards).toBe(0);
+        expect(getBoardState(tree.transposedFirst.fen)).toBe(
+            getBoardState(tree.transposedSecond.fen),
+        );
+        // The same cards deck construction makes.
+        expect(buildFromTree(tree.root, "white", []).length).toBe(3);
+    });
+
+    test("card states come from the deck's in-scope positions", () => {
+        const tree = transposingTree();
+        const now = new Date("2026-12-01T12:00:00Z");
+        const due = { ...createEmptyCard(), reps: 1, due: new Date("2026-11-30T00:00:00Z") };
+        const learned = { ...createEmptyCard(), reps: 2, due: new Date("2026-12-10T00:00:00Z") };
+        const deck = buildFromTree(tree.root, "white", []);
+        const positions = deck.map((position) =>
+            getBoardState(position.fen) === getBoardState(tree.transposedFirst.fen)
+                ? { ...position, card: due }
+                : getBoardState(position.fen) === getBoardState(tree.e4.children[0].fen)
+                  ? { ...position, card: learned }
+                  : position,
+        );
+        // A card outside the scope does not take its status from the deck, even when due: the
+        // card after 1. Nf3 Nc6 is stored out of scope with a due schedule and still counts unseen.
+        const afterNc6 = getBoardState(tree.nf3.children[0].fen);
+        const index = positions.findIndex((position) => getBoardState(position.fen) === afterNc6);
+        positions[index] = { ...positions[index], card: due, outOfScope: true };
+        const counts = countRepertoireParts(tree.root, {
+            color: "white",
+            start: [],
+            positions,
+            now,
+        });
+        expect(counts.get(tree.root)).toEqual({
+            lines: 2,
+            cards: 3,
+            due: 1,
+            unseen: 1,
+            practiced: 1,
+        });
+        expect(counts.get(tree.e4)).toEqual({
+            lines: 1,
+            cards: 2,
+            due: 1,
+            unseen: 0,
+            practiced: 1,
+        });
+        expect(counts.get(tree.nf3)).toEqual({
+            lines: 1,
+            cards: 1,
+            due: 0,
+            unseen: 1,
+            practiced: 0,
+        });
+    });
+
+    test("cards before the Start mark belong to no part", () => {
+        const tree = transposingTree();
+        const counts = countRepertoireParts(tree.root, {
+            color: "white",
+            start: [0, 0],
+            positions: [],
+        });
+        expect(counts.get(tree.root)?.cards).toBe(2);
+        expect(counts.get(tree.nf3)?.cards).toBe(0);
+    });
+});
+
+test("collectNamedPositions lists named positions in tree order with their nesting", () => {
+    const tree = line(["e4", "e5", "Nf3", "Nc6"]);
+    const e4 = tree.root.children[0];
+    const nf3 = e4.children[0].children[0];
+    e4.positionName = "King's pawn";
+    nf3.positionName = "King's knight";
+    const d4 = fixtureNode("d4");
+    d4.positionName = "Queen's pawn";
+    tree.root.children.push(d4);
+    expect(
+        collectNamedPositions(tree.root).map(({ name, path, depth }) => [name, path, depth]),
+    ).toEqual([
+        ["King's pawn", [0], 0],
+        ["King's knight", [0, 0, 0], 1],
+        ["Queen's pawn", [1], 0],
+    ]);
 });
