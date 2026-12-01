@@ -31463,3 +31463,19 @@ Handled 2026-12-01 by Claude Code (Opus 5.5), commit 1553e088d, decision d-20261
 * **Failure scenario:** every later push to master inherits a red `rust` job, `ci:remote:check` reports a remote red, and the push skill withholds the local install of each pushed fix (observed for 95048442f, f-20261201-05).
 * **Fix (proposed):** add tests for the uncovered branches of the new `practice.rs` version-history code (read the CI LCOV, `docs/coverage.md`), never a lower baseline or floor.
 * **Found by:** Claude Code session 806ac965 on 2026-12-01, while pushing f-20261201-05; read from the job log of run 46661508366.
+
+---
+
+## 2026-12-01 — filed through the inbox spool
+
+### Version history leaves practice.rs branches untested, so the backend coverage ratchet is red
+
+* **ID:** f-20261201-07 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 14e454fe-98d3-4811-bfd4-316335d7e5a2
+* **Impact class:** tooling
+* **CI run:** 46661508366
+* **Repair owner:** 14e454fe-98d3-4811-bfd4-316335d7e5a2 on tuxedo-atlas, 2026-12-01T14:20:00Z
+* **Defect:** in Test run 46661508366 on 340915a83 (version history, feedback sheet row 20), job `rust` passed all 4,604 tests and then failed `pnpm coverage:backend:check`: "auxiliary-domain-services branches regressed: 580/640, baseline 327/360". The CI lcov artifact shows the new `practice.rs` version functions with uncovered branches: `copy_deck_leaves` skipping a non-file entry and another file's deck (lines 1915, 1925), `export_file_state` refusing a pending structural change (1953), and `import_file_state` restoring a version without practice progress and with no current map (2007, 2025). Their only coverage was the PGN restore round trip in `pgn.rs`.
+* **Failure scenario:** every later push meets a red `rust` job, which `ci:remote:check` refuses, and the install of 340915a83 is withheld.
+* **Fix:** unit tests in `practice.rs` for export (only the file's decks, a directory among the leaves skipped, a pending change refused) and for restoring a version without practice progress over a legacy deck with no map.
+* **Proof:** the next push's `rust` job passes `coverage:backend:check`.
