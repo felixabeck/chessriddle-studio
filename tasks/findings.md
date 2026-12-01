@@ -31347,7 +31347,7 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 
 ### Opening name search misses well-known variation names such as Najdorf, Dragon and Marshall
 
-* **ID:** f-20261130-12 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261130-12 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (full-scope review of `src-tauri/src/opening.rs`, Felix t97u)
 * **Where:** `src-tauri/src/opening.rs:125-156`, `search_opening_name_blocking`, used by the Info panel's FEN/opening field (`src/components/panels/info/FenSearch.tsx` via the `search_opening_name` command). Each catalogue name is scored with `sorensen_dice.max(jaro_winkler)` against the whole query, and only scores `> 0.8` are kept.
@@ -31355,6 +31355,9 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 * **Failure scenario:** in a new analysis tab, open Info and type `Najdorf`, `Dragon`, `Marshall`, `gambit` or `English Attack` into the FEN/opening field. The dropdown does not offer the Sicilian Najdorf, the Dragon, the Marshall Attack, any Queen's/Benko/Evans/Danish Gambit, or the English Attack, because those scores sit in the 0.48–0.75 range under `strsim 0.11.0` (the version in `src-tauri/Cargo.toml`). Typing `Sicilian` or the full `Queen's Gambit` still works, because those are prefixes of the official names.
 * **Fix:** treat a case-insensitive substring (or token) match as a hit, then keep the current typo threshold for the rest; rank exact/substring matches ahead of fuzzy ones. Add tests that `"Najdorf"` returns the Najdorf rows and `"gambit"` returns the gambit rows.
 * **Found by:** full-scope review of the old opening-name module, Felix t97u, 2026-11-30. Verified with a throwaway probe that called `strsim 0.11` `sorensen_dice` / `jaro_winkler` on those queries (probe deleted afterwards). Related handled findings (not the same defect): f-20261111-82 (unbounded query, ran on the async IPC worker; the 256-character cap and `BLOCKING_GATEWAY` are already in place), f-20261101-07 (transpositions and move clocks in position lookup).
+
+Fixed in b2bfe6468. `search_opening_name_blocking` now ranks names in three tiers: exact name (case-insensitive), then every whitespace-separated query word starting a word of the name (shorter, more general names first), then the previous `sorensen_dice.max(jaro_winkler) > 0.8` typo match. `Najdorf`, `dragon`, `Marshall`, `gambit`, `English Attack`, `Sicilian Najdorf` and `ruy lopez marshall` now return the matching openings; `ragon` does not match `Dragon`; `Sicilain Defense` still finds the Sicilian. New tests `a_variation_word_finds_the_openings_that_contain_it` (red on the old matcher) and `exact_and_word_matches_rank_ahead_of_typo_matches`. Rejected: plain substring match (a mid-word fragment like `ago` would hit `Dragon`), and contiguous-only word match (misses `Sicilian Najdorf`, raised by the root-cause lens). Lenses: review-correctness and review-root-cause approved.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"bfce0565a4dea83f5d79f6dfc4fddd4142f60058ff18827637b1ae9d4d2903c4","header_sha256":"ef794318d94b2c2567e1b9a0e597ee17525b6d7c4ef73dd44e6c8c530d51246d","header_status":"handled","input_sha256":"81988c6ef0743e1ec7d7f44c02c4fecf60ac9f2f167d6478506ab6647c5075b8","kind":"mutation-receipt","operation":"2925caeb2b932dae444b3eec539ce7551b3d164669eb30fc244ff3f3b3c781d8","options":{"section":null},"request_id_sha256":null,"results":["f-20261130-12"],"target":"f-20261130-12","v":1} -->
 
 ---
 
