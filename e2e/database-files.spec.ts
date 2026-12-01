@@ -4592,7 +4592,11 @@ for (const surface of [
 
         await add.click();
         const dialog = page.getByRole("dialog", { name: "Add online account", exact: true });
-        await dialog.getByRole("textbox", { name: "Username" }).fill("firstwhite");
+        const username = dialog.getByRole("textbox", { name: "Username" });
+        // The modal's focus trap moves focus to the input in a deferred timer; typing before it
+        // fires lets it land after "Look up" and leaves a focus ring in the screenshot below.
+        await expect(username).toBeFocused();
+        await username.fill("firstwhite");
         await dialog.getByRole("button", { name: "Look up", exact: true }).click();
         const profile = dialog.locator("[data-opponent-profile]");
         await expect(profile).toContainText("FirstWhite");
