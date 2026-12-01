@@ -164,8 +164,6 @@ pub(super) fn get_players_game_info_blocking<R: tauri::Runtime>(
         get_db_or_create(repository, &target, Some(cancellation), authority, &file)?;
     let db = &mut *database_connection;
     linked_collections::read_snapshot(db, authority, &file, |db| {
-        let timer = Instant::now();
-
         let base_query = games::table
             .inner_join(sites::table.on(games::site_id.eq(sites::id)))
             .inner_join(players::table.on(players::id.eq(id)))
@@ -262,12 +260,6 @@ pub(super) fn get_players_game_info_blocking<R: tauri::Runtime>(
 
         let game_info = accumulator.into_player_game_info();
         cancellation_check(cancellation)?;
-
-        println!(
-            "get_players_game_info {:?}: {:?}",
-            target.path(),
-            timer.elapsed()
-        );
 
         Ok(game_info)
     })

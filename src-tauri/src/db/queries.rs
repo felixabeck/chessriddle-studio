@@ -1146,11 +1146,6 @@ pub(super) fn load_games(
                 Some(diesel::debug_query::<diesel::sqlite::Sqlite, _>(&sql_query).to_string())
         });
 
-        // println!(
-        //     "{:?}\n",
-        //     diesel::debug_query::<diesel::sqlite::Sqlite, _>(&sql_query)
-        // );
-
         let games: Vec<(Game, Player, Player, Event, Site)> =
             sqlite_cancellation::with_sqlite_cancellation(cancellation, || sql_query.load(db))?;
         cancellation_check(cancellation)?;
