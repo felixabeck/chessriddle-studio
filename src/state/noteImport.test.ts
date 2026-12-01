@@ -6,6 +6,7 @@ import {
     COMPARED_TITLE_CHARS,
     comparedProposals,
     type ImportRun,
+    type ImportSource,
     importCheckFailed,
     importChecked,
     importCheckPages,
@@ -15,6 +16,7 @@ import {
     entriesToSave,
     importPartFailed,
     importPartAnswered,
+    importPicture,
     importSourceText,
     keepImporting,
     MAX_COMPARED_TEXT_BYTES,
@@ -34,7 +36,15 @@ const PARTS = [
 ];
 
 function entry(title: string, fields: Partial<ProposedEntry> = {}): ProposedEntry {
-    return { kind: "note", title, body: "", group: null, shortened: false, ...fields };
+    return {
+        kind: "note",
+        title,
+        body: "",
+        group: null,
+        shortened: false,
+        picture: null,
+        ...fields,
+    };
 }
 
 function result(fields: Partial<ImportPartProposals> = {}): ImportPartProposals {
@@ -356,5 +366,50 @@ describe("the marks and the save of an import (I4, I5)", () => {
         marked = updateImportProposal(marked, 1, { include: true });
         marked = updateImportProposal(marked, 2, { include: true });
         expect(entriesToSave(marked).map((e) => e.title)).toEqual(["X", "x", "K"]);
+    });
+});
+
+describe("the pictures of a Word document (plan 5c)", () => {
+    const FILE: ImportSource = {
+        kind: "file",
+        name: "Diagrams.docx",
+        text: "[picture 1] [picture 2]",
+        cut: false,
+        pictures: [
+            { status: "readable", dataUrl: "data:image/jpeg;base64,AA" },
+            { status: "notReadable" },
+        ],
+        picturesLeftOut: 0,
+    };
+
+    test("a picture is found by its marker's number; any other number has none", () => {
+        expect(importPicture(FILE, 1)).toEqual({
+            status: "readable",
+            dataUrl: "data:image/jpeg;base64,AA",
+        });
+        expect(importPicture(FILE, 2)).toEqual({ status: "notReadable" });
+        for (const number of [null, 0, 3, -1, 1.5]) expect(importPicture(FILE, number)).toBeNull();
+        expect(importPicture(SOURCE, 1)).toBeNull();
+    });
+
+    test("a proposal keeps a picture number only when the import has an entry for it", () => {
+        let run = startImportRun(FILE, [{ text: "[picture 1] [picture 2]", heading: null }]);
+        run = importPartAnswered(
+            run,
+            0,
+            result({
+                entries: [
+                    entry("A", { picture: 1 }),
+                    entry("B", { picture: 2 }),
+                    entry("C", { picture: 9 }),
+                    entry("D"),
+                ],
+            }),
+        );
+        expect(run.proposals.map((proposal) => proposal.picture)).toEqual([1, 2, null, null]);
+        // Pasted text has no pictures: a marker typed into it names none.
+        let pasted = startImportRun(SOURCE, [{ text: "[picture 1]", heading: null }]);
+        pasted = importPartAnswered(pasted, 0, result({ entries: [entry("A", { picture: 1 })] }));
+        expect(pasted.proposals[0].picture).toBeNull();
     });
 });

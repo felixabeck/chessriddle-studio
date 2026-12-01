@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import type { Page } from "@playwright/test";
 import { expect, scrollbarFreeScreenshot, test, waitForTransitionsSettled } from "./fixtures";
 import { lex } from "../src/state/tests/lexPgn";
 import { switchRowLook } from "./switchRow";
@@ -4074,7 +4075,13 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
         commands: {
             ...personalCoachMockCommands(),
             coach_pick_document: {
-                result: { text: IMPORT_DOCUMENT, name: "Schach-Training.docx", cut: false },
+                result: {
+                    text: IMPORT_DOCUMENT,
+                    name: "Schach-Training.docx",
+                    cut: false,
+                    pictures: [],
+                    picturesLeftOut: 0,
+                },
             },
             coach_import_part: { hold: true, results: [IMPORT_PART_ONE, IMPORT_PART_TWO] },
             notebook_import_check: { result: IMPORT_CHECK },
@@ -4231,6 +4238,142 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
         "Castle late in the Najdorf",
     ]);
     expect(saves[0].source).toMatch(/^Import, Schach-Training\.docx, /);
+});
+
+// -- Coach 5c: positions from the pictures of an imported Word document ------------------------
+
+const PICTURE_DOCUMENT = [
+    "# King and pawn",
+    "The basic win: the king walks in front of its pawn. [picture 1]",
+    "A scan I could never read again: [picture 2]",
+    "Rule: the king belongs in front of the pawn.",
+].join("\n");
+
+const PICTURE_PART = {
+    entries: [
+        {
+            kind: "lesson",
+            title: "King in front of the pawn",
+            body: "The king walks in front of its pawn and the pawn follows.",
+            group: "Endgames",
+            shortened: false,
+            picture: 1,
+        },
+        {
+            kind: "lesson",
+            title: "The lost scan",
+            body: "An old ending I wanted to look at again.",
+            group: "Endgames",
+            shortened: false,
+            picture: 2,
+        },
+        {
+            kind: "principle",
+            title: "The king belongs in front of the pawn",
+            body: "",
+            group: "Endgames",
+            shortened: false,
+            picture: null,
+        },
+    ],
+    plan: null,
+    leftOut: [],
+    dropped: 0,
+};
+
+/** The import's mocks up to the review of a document with two pictures, one of them readable. */
+function pictureImportCommands() {
+    return {
+        ...personalCoachMockCommands(),
+        coach_pick_document: {
+            result: {
+                text: PICTURE_DOCUMENT,
+                name: "Endgame diagrams.docx",
+                cut: false,
+                pictures: [
+                    { status: "readable", dataUrl: BOARD_PICTURE },
+                    { status: "notReadable" },
+                ],
+                picturesLeftOut: 0,
+            },
+        },
+        coach_import_part: { result: PICTURE_PART },
+        notebook_import_check: { result: { inNotebook: [false, false, false], free: 4990 } },
+        coach_import_compare: { result: { same: [], contradict: [] } },
+        notebook_import_save: { result: 3 },
+    };
+}
+
+async function openPictureReview(page: Page) {
+    await page.goto("/coach?section=notebook");
+    await page.getByTestId("notebook-menu-trigger").click();
+    await page.getByTestId("notebook-menu-import").click();
+    const dialog = page.getByRole("dialog", { name: "Import notes", exact: true });
+    await dialog.getByTestId("note-import-choose-file").click();
+    await expect(dialog.getByTestId("note-import-file")).toContainText("Endgame diagrams.docx");
+    await dialog.getByTestId("note-import-read").click();
+    const review = page.getByTestId("note-import-review");
+    await expect(review).toBeVisible();
+    return review;
+}
+
+const positionCommands = (page: Page) =>
+    page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) => command === "coach_read_position")
+            .map(({ args }) => args),
+    );
+
+test("Coach Notebook imports pictures of a Word document: a proposal shows the board picture it speaks about", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        !["coach-page", "coach-page-dark", "coach-page-320"].includes(testInfo.project.name),
+        "The import's pictures are pinned wide in light and dark, and at 320 px",
+    );
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+        localStorage.setItem("personal-coach-notice-accepted-v6", JSON.stringify(["conn-1"]));
+    });
+    await mockScenario({ commands: pictureImportCommands() });
+    const review = await openPictureReview(page);
+    const lessons = review.getByTestId("note-import-kind-lesson");
+    const pictured = lessons.getByTestId("note-import-proposal").first();
+    await expect(pictured.getByTestId("note-import-picture-thumbnail")).toBeVisible();
+    await expect(pictured.getByRole("img", { name: "Picture 1 of the document" })).toBeVisible();
+    await expect(
+        lessons
+            .getByTestId("note-import-proposal")
+            .nth(1)
+            .getByTestId("note-import-picture-not-readable"),
+    ).toHaveText("Picture 2 of the document cannot be read, so no position can be read from it.");
+    await expect(
+        review.getByTestId("note-import-kind-principle").getByTestId("note-import-picture"),
+    ).toHaveCount(0);
+
+    // The picture opens larger; showing it sends nothing.
+    await pictured.getByTestId("note-import-picture-thumbnail").click();
+    const large = page.getByTestId("note-import-picture-large");
+    await expect(large).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(large).toHaveCount(0);
+    await expect(review).toBeVisible();
+    expect(await positionCommands(page)).toEqual([]);
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await page.locator(".mantine-Modal-content").evaluate((element) => element.scrollTo(0, 0));
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("note-import-picture-review.png");
 });
 
 // -- Coach 5b: game notes from the player's annotated games ------------------------------------

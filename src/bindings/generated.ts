@@ -3021,6 +3021,15 @@ export type DbGameLookup = { kind: "found"; game: NormalizedGame } | { kind: "mi
  */
 export type DefaultDatabaseFolder = "onlineGames" | "opponents"
 export type DisconnectOutcome = { status: "notFound" } | { status: "removed"; revocation_pending: boolean; durability_uncertain: boolean }
+/**
+ * The picture of one marker `[picture N]`.
+ */
+export type DocumentPicture = 
+/**
+ * A re-encoded JPEG of at most [`MAX_PICTURE_LONG_EDGE`] pixels on its long edge, without
+ * metadata, as a data URL.
+ */
+{ status: "readable"; dataUrl: string } | { status: "notReadable" }
 export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement"
 export type DurabilityStage = "ArchiveCommitMarker" | "ArchiveReservationJournal" | "DatabasePgnReplacement" | "DirectoryInstall" | "DownloadTargetReplacement" | "NativeExport" | "OldDirectoryCleanup" | "OldDirectoryCleanupSync" | "PgnEdit" | "PgnCacheInvalidation" | "CollectionIndexRefresh" | "PgnCapabilityRebind" | "RegistryReplacement" | "SearchIndexReplacement" | "WorkspaceDirectoryCreation" | "WorkspacePgnCreation" | "WorkspaceRemoval" | "WorkspaceRename" | "WorkspaceSidecarCreation" | "WorkspaceSidecarReplacement" | "PracticePositions" | "PracticeReviewShard" | "PracticeState" | "UnsavedGame" | "WorkspaceSession"
 export type EarlierMonthlyRatings = { startDate: string; endDate: string; ratings: TrainingReviewRatingLine[] }
@@ -3329,7 +3338,8 @@ shortened: boolean }
  */
 export type ImportSaveEntry = { kind: NotebookEntryKind; title: string; body: string; group: string | null }
 /**
- * The text of a picked document. Nothing else of the file is answered.
+ * The text of a picked document and the pictures its markers stand for. Nothing else of the file
+ * is answered, and nothing of it is kept on the native side.
  */
 export type ImportedDocument = { 
 /**
@@ -3343,7 +3353,17 @@ name: string;
 /**
  * Whether the text was cut at [`MAX_IMPORT_TEXT_BYTES`].
  */
-cut: boolean }
+cut: boolean; 
+/**
+ * One entry for each marker `[picture N]` in `text`, entry `N - 1` for marker `N`; empty for a
+ * text file.
+ */
+pictures: DocumentPicture[]; 
+/**
+ * Pictures marked not readable only because of the bound of 200 pictures or of their total
+ * size.
+ */
+picturesLeftOut: number }
 export type InsertedDbGame = { id: number; stamp: string }
 export type InstalledEngineResult = { handle: EngineHandle; config: EngineConfig; filename: string }
 export type InvalidDocumentKind = "analysis" | "gameSummary"
@@ -3790,7 +3810,12 @@ export type ProposedEntry = { kind: ImportEntryKind; title: string; body: string
 /**
  * The body was cut at the notebook's bound.
  */
-shortened: boolean }
+shortened: boolean; 
+/**
+ * The picture the entry speaks about (plan 5c, V2): kept only when the marker
+ * `[picture N]` with that number stands in the part it was asked about.
+ */
+picture: number | null }
 /**
  * One proposed mark for a principle in focus: kept or broken in this game.
  */

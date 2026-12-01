@@ -1,10 +1,9 @@
-import { Button, Group, Loader, Stack, Text, UnstyledButton } from "@mantine/core";
+import { Button, Group, Loader, Stack, Text } from "@mantine/core";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { Clipboard, ImagePlus, Undo2, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BoardOrientation, ScoresheetPhoto } from "@/bindings";
-import { AppModal } from "@/components/common/AppModal";
 import {
   AiModelButton,
   aiSelectionHint,
@@ -25,6 +24,7 @@ import {
 import { requestSettingsNavigation } from "@/state/settingsNavigation";
 import { isPictureShortcut } from "@/utils/textField";
 import classes from "./CoachPage.module.css";
+import { PictureThumbnail } from "./PictureThumbnail";
 
 /**
  * The newest read's command until it settles, kept past the picture part's unmount (a close or a
@@ -377,14 +377,15 @@ function PictureReader({
       <div className={classes.notebookDialogPreviewRow}>
         {board}
         {picture && (
-          <UnstyledButton
-            className={classes.notebookDialogPictureThumb}
-            onClick={() => setLargeOpen(true)}
-            aria-label={t("Coach.Notebook.Picture.ShowLarger")}
-            data-testid="notebook-dialog-picture-thumbnail"
-          >
-            <img src={picture} alt={t("Coach.Notebook.Picture.Alt")} />
-          </UnstyledButton>
+          <PictureThumbnail
+            src={picture}
+            alt={t("Coach.Notebook.Picture.Alt")}
+            showLargerLabel={t("Coach.Notebook.Picture.ShowLarger")}
+            open={largeOpen}
+            onOpenChange={setLargeOpen}
+            thumbnailTestId="notebook-dialog-picture-thumbnail"
+            largeTestId="notebook-dialog-picture-large"
+          />
         )}
       </div>
 
@@ -489,23 +490,6 @@ function PictureReader({
             void runRead();
           }}
         />
-      )}
-
-      {largeOpen && picture && (
-        <AppModal
-          opened
-          onClose={() => setLargeOpen(false)}
-          title={t("Coach.Notebook.Picture.Alt")}
-          size="xl"
-          centered
-        >
-          <img
-            src={picture}
-            alt={t("Coach.Notebook.Picture.Alt")}
-            className={classes.notebookDialogPictureLarge}
-            data-testid="notebook-dialog-picture-large"
-          />
-        </AppModal>
       )}
     </Stack>
   );

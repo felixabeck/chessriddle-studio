@@ -537,7 +537,14 @@ function SourceStep({
     try {
       const document = await tauri.coachPickDocument({ signal: controller.signal });
       if (!mountedRef.current || controller.signal.aborted) return;
-      setSource({ kind: "file", name: document.name, text: document.text, cut: document.cut });
+      setSource({
+        kind: "file",
+        name: document.name,
+        text: document.text,
+        cut: document.cut,
+        pictures: document.pictures,
+        picturesLeftOut: document.picturesLeftOut,
+      });
       setMode("choose");
     } catch (cause) {
       if (!mountedRef.current || controller.signal.aborted) return;

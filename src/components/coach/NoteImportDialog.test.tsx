@@ -243,6 +243,8 @@ describe("the two ways in", () => {
       text: "# Openings\nPlay the main lines.",
       name: "Schach-Training.docx",
       cut: false,
+      pictures: [],
+      picturesLeftOut: 0,
     };
     mocks.coachPickDocument.mockResolvedValue(document);
     await show();
@@ -273,7 +275,13 @@ describe("the two ways in", () => {
   });
 
   test("a cut file says so, and Remove drops it", async () => {
-    mocks.coachPickDocument.mockResolvedValue({ text: "x", name: "long.txt", cut: true });
+    mocks.coachPickDocument.mockResolvedValue({
+      text: "x",
+      name: "long.txt",
+      cut: true,
+      pictures: [],
+      picturesLeftOut: 0,
+    });
     await show();
     await click("note-import-choose-file");
     expect(query("note-import-file-cut")).not.toBeNull();
@@ -297,7 +305,13 @@ describe("the two ways in", () => {
   });
 
   test("blank text has no parts to read", async () => {
-    mocks.coachPickDocument.mockResolvedValue({ text: "", name: "empty.txt", cut: false });
+    mocks.coachPickDocument.mockResolvedValue({
+      text: "",
+      name: "empty.txt",
+      cut: false,
+      pictures: [],
+      picturesLeftOut: 0,
+    });
     await show();
     await click("note-import-choose-file");
     expect(query("note-import-summary")?.textContent).toBe("Coach.Import.NoText");
@@ -376,7 +390,13 @@ describe("reading the parts (I3) and the review (I5)", () => {
   const twoParts = `# Openings\n${"a".repeat(8_000)}\n${"b".repeat(8_000)}`;
 
   async function startReading(text = twoParts) {
-    mocks.coachPickDocument.mockResolvedValue({ text, name: "notes.txt", cut: false });
+    mocks.coachPickDocument.mockResolvedValue({
+      text,
+      name: "notes.txt",
+      cut: false,
+      pictures: [],
+      picturesLeftOut: 0,
+    });
     await show();
     await click("note-import-choose-file");
     await click("note-import-read");
@@ -918,6 +938,8 @@ describe("a plan whose merge cut its text", () => {
       text: `${"a".repeat(8_000)}\n${"b".repeat(8_000)}`,
       name: "notes.txt",
       cut: false,
+      pictures: [],
+      picturesLeftOut: 0,
     });
     await show();
     await click("note-import-choose-file");
@@ -952,7 +974,13 @@ describe("the shortened plan line and the wait for an ended call", () => {
           answer = resolve;
         }),
     );
-    mocks.coachPickDocument.mockResolvedValue({ text: "notes", name: "n.txt", cut: false });
+    mocks.coachPickDocument.mockResolvedValue({
+      text: "notes",
+      name: "n.txt",
+      cut: false,
+      pictures: [],
+      picturesLeftOut: 0,
+    });
     await show();
     await click("note-import-choose-file");
     await click("note-import-read");
@@ -980,7 +1008,13 @@ describe("the shortened plan line and the wait for an ended call", () => {
           pending.push({ reject });
         }),
     );
-    mocks.coachPickDocument.mockResolvedValue({ text: "notes", name: "n.txt", cut: false });
+    mocks.coachPickDocument.mockResolvedValue({
+      text: "notes",
+      name: "n.txt",
+      cut: false,
+      pictures: [],
+      picturesLeftOut: 0,
+    });
     await show();
     await click("note-import-choose-file");
     await click("note-import-read");
@@ -1001,5 +1035,79 @@ describe("the shortened plan line and the wait for an ended call", () => {
     await act(async () => {});
     expect(pending).toHaveLength(3);
     await act(async () => pending[2].reject(new CoachCommandError("cancelled")));
+  });
+});
+
+describe("the pictures of a Word document (plan 5c)", () => {
+  const PICTURE = "data:image/jpeg;base64,/9j/AAAA";
+  const docx: ImportedDocument = {
+    text: "# Najdorf\nThe key position: [picture 1]\nA lost scan: [picture 2]",
+    name: "Diagrams.docx",
+    cut: false,
+    pictures: [{ status: "readable", dataUrl: PICTURE }, { status: "notReadable" }],
+    picturesLeftOut: 3,
+  };
+
+  async function review(entries: unknown[]) {
+    mocks.coachPickDocument.mockResolvedValue(docx);
+    mocks.coachImportPart.mockResolvedValue({ entries, plan: null, leftOut: [], dropped: 0 });
+    await show();
+    await click("note-import-choose-file");
+    // Nothing is sent before the button that names the provider: the pick is the only command.
+    expect(Object.keys(tauriCalls())).toEqual(["coachPickDocument"]);
+    await click("note-import-read");
+    for (let tick = 0; tick < 6; tick += 1) await act(async () => {});
+    expect(query("note-import-review")).not.toBeNull();
+  }
+
+  const lesson = (title: string, picture: number | null) => ({
+    kind: "lesson",
+    title,
+    body: "",
+    group: null,
+    shortened: false,
+    picture,
+  });
+
+  test("a proposal with a readable picture shows it small and opens it larger", async () => {
+    await review([lesson("The key position", 1), lesson("No picture", null)]);
+    const pictures = document.body.querySelectorAll('[data-testid="note-import-picture"]');
+    expect(pictures).toHaveLength(1);
+    const thumbnail = query("note-import-picture-thumbnail") as HTMLButtonElement;
+    expect(thumbnail.getAttribute("aria-label")).toBe("Coach.Notebook.Picture.ShowLarger");
+    expect(thumbnail.querySelector("img")?.getAttribute("src")).toBe(PICTURE);
+    expect(thumbnail.querySelector("img")?.getAttribute("alt")).toBe(
+      'Coach.Import.Picture.Alt:{"number":1}',
+    );
+    expect(query("note-import-picture-large")).toBeNull();
+    await click("note-import-picture-thumbnail");
+    expect(query("note-import-picture-large")?.getAttribute("src")).toBe(PICTURE);
+    // Showing a picture sends nothing.
+    expect(Object.keys(tauriCalls()).sort()).toEqual([
+      "coachImportCompare",
+      "coachImportPart",
+      "coachPickDocument",
+      "notebookImportCheck",
+    ]);
+  });
+
+  test("a proposal whose picture is not readable says so and shows no picture", async () => {
+    await review([lesson("A lost scan", 2), lesson("Other", null)]);
+    expect(query("note-import-picture-thumbnail")).toBeNull();
+    expect(query("note-import-picture-not-readable")?.textContent).toBe(
+      'Coach.Import.Picture.NotReadable:{"number":2}',
+    );
+  });
+
+  test("a picture number the import has no entry for is ignored", async () => {
+    await review([lesson("Pasted marker", 7), lesson("Other", null)]);
+    expect(query("note-import-picture")).toBeNull();
+  });
+
+  test("the review counts the pictures left out by the bounds", async () => {
+    await review([lesson("The key position", 1), lesson("Other", null)]);
+    expect(query("note-import-pictures-left-out")?.textContent).toBe(
+      'Coach.Import.Review.PicturesLeftOut:{"count":3}',
+    );
   });
 });

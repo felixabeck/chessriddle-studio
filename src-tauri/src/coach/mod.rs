@@ -13,6 +13,7 @@ pub(crate) mod brackets;
 pub(crate) mod chat_completions;
 pub(crate) mod chatgpt;
 pub(crate) mod connections;
+pub(crate) mod document_pictures;
 pub(crate) mod driver;
 pub(crate) mod engine;
 pub(crate) mod error;

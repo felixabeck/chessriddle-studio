@@ -17,18 +17,21 @@ import { useStore } from "jotai";
 import { Pencil } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PersonalPlanProposal, TrainingPlan } from "@/bindings";
+import type { DocumentPicture, PersonalPlanProposal, TrainingPlan } from "@/bindings";
 import {
   type ImportKind,
   type ImportProposal,
   type ImportRun,
+  importPicture,
   updateImportProposal,
 } from "@/state/noteImport";
 import { mergeImportPlans } from "@/utils/coach/importPlan";
 import { hasNotebookDraftErrors, prepareNotebookDraft } from "@/utils/coach/notebook";
+import classes from "./CoachPage.module.css";
 import { openPlanProposalReview } from "./coachPageState";
 import { formatNotebookFieldError } from "./NotebookEntryDialog";
 import { PersonalPlanProposalCard } from "./PersonalPlanProposalCard";
+import { PictureThumbnail } from "./PictureThumbnail";
 
 const KINDS: readonly ImportKind[] = ["principle", "lesson", "note"];
 
@@ -88,6 +91,7 @@ export function NoteImportReview({
               <ProposalCard
                 key={proposal.id}
                 proposal={proposal}
+                picture={importPicture(run.source, proposal.picture)}
                 titles={titles}
                 onChange={(patch) => onChange(updateImportProposal(run, proposal.id, patch))}
               />
@@ -130,10 +134,13 @@ function showProposal(id: number) {
 
 function ProposalCard({
   proposal,
+  picture,
   titles,
   onChange,
 }: {
   proposal: ImportProposal;
+  /** The document's picture the proposal speaks about, when the import has it. */
+  picture: DocumentPicture | null;
   titles: Map<number, string>;
   onChange: (patch: ProposalPatch) => void;
 }) {
@@ -251,6 +258,9 @@ function ProposalCard({
             )}
           </Stack>
         ))}
+        {picture && proposal.picture !== null && (
+          <ProposalPicture number={proposal.picture} picture={picture} />
+        )}
         {editing ? (
           <ProposalEditor
             proposal={proposal}
@@ -287,6 +297,35 @@ function ProposalCard({
         )}
       </Stack>
     </Paper>
+  );
+}
+
+/**
+ * The document's picture a proposal speaks about (plan 5c, V2): small, to open larger, or a line
+ * saying it cannot be read.
+ */
+function ProposalPicture({ number, picture }: { number: number; picture: DocumentPicture }) {
+  const { t } = useTranslation();
+  const [large, setLarge] = useState(false);
+  const alt = t("Coach.Import.Picture.Alt", { number });
+  return (
+    <div className={classes.notebookDialogPreviewRow} data-testid="note-import-picture">
+      {picture.status === "readable" ? (
+        <PictureThumbnail
+          src={picture.dataUrl}
+          alt={alt}
+          showLargerLabel={t("Coach.Notebook.Picture.ShowLarger")}
+          open={large}
+          onOpenChange={setLarge}
+          thumbnailTestId="note-import-picture-thumbnail"
+          largeTestId="note-import-picture-large"
+        />
+      ) : (
+        <Text size="sm" c="dimmed" data-testid="note-import-picture-not-readable">
+          {t("Coach.Import.Picture.NotReadable", { number })}
+        </Text>
+      )}
+    </div>
   );
 }
 
@@ -381,7 +420,15 @@ function ProposalEditor({
 
 function NotImported({ run }: { run: ImportRun }) {
   const { t } = useTranslation();
-  if (run.leftOut.length === 0 && run.notRead.length === 0 && run.dropped === 0) return null;
+  const picturesLeftOut = run.source.kind === "file" ? run.source.picturesLeftOut : 0;
+  if (
+    run.leftOut.length === 0 &&
+    run.notRead.length === 0 &&
+    run.dropped === 0 &&
+    picturesLeftOut === 0
+  ) {
+    return null;
+  }
   return (
     <Paper variant="inset" withBorder radius="lg" p="sm" data-testid="note-import-not-imported">
       <Stack gap="xs">
@@ -411,6 +458,11 @@ function NotImported({ run }: { run: ImportRun }) {
         {run.dropped > 0 && (
           <Text size="sm" data-testid="note-import-dropped">
             {t("Coach.Import.Review.Dropped", { count: run.dropped })}
+          </Text>
+        )}
+        {picturesLeftOut > 0 && (
+          <Text size="sm" data-testid="note-import-pictures-left-out">
+            {t("Coach.Import.Review.PicturesLeftOut", { count: picturesLeftOut })}
           </Text>
         )}
       </Stack>

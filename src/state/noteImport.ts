@@ -2,6 +2,7 @@ import { atom } from "jotai";
 import type {
     CoachError,
     ComparedProposal,
+    DocumentPicture,
     ImportComparison,
     ImportEntryKind,
     ImportPartProposals,
@@ -21,10 +22,30 @@ export const noteImportOpenAtom = atom(false);
 /** An import holds at most this many proposals; the parts from the one that would pass it are not read. */
 export const MAX_IMPORT_PROPOSALS = 600;
 
-/** What the import reads: a picked file's text or pasted text. */
+/**
+ * What the import reads: a picked file's text or pasted text. A Word document also carries the
+ * pictures of its markers `[picture N]` (entry `N - 1`) as re-encoded copies in memory (plan 5c,
+ * V1); they live and end with the import, and nothing of them is stored.
+ */
 export type ImportSource =
-    | { kind: "file"; name: string; text: string; cut: boolean }
+    | {
+          kind: "file";
+          name: string;
+          text: string;
+          cut: boolean;
+          pictures: DocumentPicture[];
+          /** Pictures not taken because of the bound of 200 or of their total size. */
+          picturesLeftOut: number;
+      }
     | { kind: "pasted"; text: string };
+
+/** The picture of marker `[picture number]`, or `null` when the import has no entry for it. */
+export function importPicture(source: ImportSource, number: number | null): DocumentPicture | null {
+    if (number === null || source.kind !== "file" || !Number.isInteger(number) || number < 1) {
+        return null;
+    }
+    return source.pictures[number - 1] ?? null;
+}
 
 /** Proposals asked of the notebook in one query. */
 export const IMPORT_CHECK_PAGE = 50;
@@ -60,6 +81,11 @@ export type ImportProposal = {
     group: string | null;
     /** The model's body was cut at the notebook's bound. */
     shortened: boolean;
+    /**
+     * The number of the document's picture the proposal speaks about (plan 5c, V2); only a number
+     * the import has a picture entry for, else `null`.
+     */
+    picture: number | null;
     /** The switch "import". */
     include: boolean;
     /** It equals an entry of the notebook that is not archived. */
@@ -177,6 +203,10 @@ export function importPartAnswered(
             body: entry.body,
             group: entry.group,
             shortened: entry.shortened,
+            picture:
+                entry.picture !== null && importPicture(run.source, entry.picture)
+                    ? entry.picture
+                    : null,
             include: true,
             inNotebook: false,
             doubleOf: null,
