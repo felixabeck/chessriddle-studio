@@ -5073,6 +5073,68 @@ mod tests {
         }
     }
 
+    #[test]
+    fn version_export_copies_only_the_files_decks_and_refuses_a_pending_change() {
+        let (_temp, directory) = directory();
+        for game in [0, 1] {
+            sync_practice_positions_in(&directory, "file", game, 0, 0, &positions()).unwrap();
+        }
+        sync_practice_positions_in(&directory, "other", 0, 0, 0, &positions()).unwrap();
+        // A directory named like one of the file's deck leaves is skipped, not read as a leaf.
+        let stray = positions_leaf(&hash_deck("file", 2));
+        directory.ensure_child(OsStr::new(&stray)).unwrap();
+        let destination = directory.ensure_child(OsStr::new("version")).unwrap();
+        assert!(export_file_state(&directory, "file", 3, &destination).unwrap());
+        for game in [0, 1] {
+            assert!(load_practice_deck_in(&destination, "file", game)
+                .unwrap()
+                .is_some());
+        }
+        assert!(
+            load_practice_deck_in(&destination, "other", 0)
+                .unwrap()
+                .is_none(),
+            "another file's deck stays out of the version"
+        );
+
+        let mut map = fresh_map(&directory, "pending", 1, true).unwrap();
+        map.pending = Some(PendingDelete {
+            id: uuid::Uuid::new_v4().to_string(),
+            ordinal: 0,
+            game_count: 1,
+        });
+        write_map(&directory, &map).unwrap();
+        let empty = directory
+            .ensure_child(OsStr::new("pending-version"))
+            .unwrap();
+        assert!(matches!(
+            export_file_state(&directory, "pending", 1, &empty),
+            Err(Error::Conflict(_))
+        ));
+    }
+
+    #[test]
+    fn restoring_a_version_without_practice_clears_the_decks_and_supersedes_open_sessions() {
+        let (_temp, directory) = directory();
+        sync_practice_positions_in(&directory, "file", 0, 0, 0, &positions()).unwrap();
+        assert!(
+            read_map(&directory, "file").unwrap().is_none(),
+            "a legacy deck has no map"
+        );
+        import_file_state(&directory, "file", 1, 1, None).unwrap();
+        assert!(load_practice_deck_in(&directory, "file", 0)
+            .unwrap()
+            .is_none());
+        let map = read_map(&directory, "file")
+            .unwrap()
+            .expect("a map is written");
+        assert!(map.legacy_superseded);
+        assert!(map.pending.is_none());
+        let epoch = practice_epoch_in(&directory, "file", 0).unwrap();
+        assert_eq!(epoch.epoch, map.epoch);
+        assert!(epoch.legacy_superseded);
+    }
+
     fn directory() -> (tempfile::TempDir, AuthorizedDir) {
         let temp = tempfile::tempdir().unwrap();
         let app_data = AppDataDir::for_test(temp.path());
