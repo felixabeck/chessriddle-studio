@@ -31526,7 +31526,7 @@ Handled 2026-12-01 in 204cd258b: two unit tests in `src-tauri/src/practice.rs` c
 
 ### The repertoire-practice scenario e2e test runs at its 45 s budget on hosted runners and fails on a slower one
 
-* **ID:** f-20261201-10 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261201-10 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 46721286198
 * **First red:** `b24f3bbce` (Test run 46721286198, job e2e (3/3); a records-only build-ledger commit). The previous Test run 46721176583 on `557d6c93d` (the same code) passed e2e (3/3).
@@ -31537,3 +31537,6 @@ Handled 2026-12-01 in 204cd258b: two unit tests in `src-tauri/src/practice.rs` c
 * **Failure scenario:** any push whose e2e (n/3) shard with this test lands on a slower hosted runner is red; the push skill withholds the install and `pnpm ci:remote:check` refuses later code pushes.
 * **Fix:** give this one scenario test a measured budget (`test.setTimeout(90_000)`: about twice the slowest green hosted run), with the measurements beside it; the other tests keep 45 s.
 * **Found by:** Claude Code (Opus 5.5), Coach step 6 build session, 2026-12-01; durations read from the job logs of the four runs named above.
+
+Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/repertoire-practice.spec.ts:80`) gets `test.setTimeout(90_000)`, about twice its slowest green hosted run (40.5 s), with the measurements beside it; every other test keeps the global 45 s. Proof: the container run of the spec on this tree passed (11.0 s); review-root-cause and review-tests approved (the scenario waits on states, not fixed times; the red was its budget, not a hang). The hosted proof is the next Test run's e2e shard holding this test.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f6d3b39ca234295cb278549414a5695f8d87bc643bceb1218a9274603bcd4035","header_sha256":"f67b4d4fdd7c64bcd503440da5e022ca9a4af56673bc8de5a7bf6c9019e13d05","header_status":"handled","input_sha256":"b85d75e1be1ead792fa17464105f08932ec89f559ecc802445e1a96b1cbb9a37","kind":"mutation-receipt","operation":"dcea9f318ac4196c72f389ee0d381c9a22a143a25acaebfdc29087d0f5fa8456","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-10"],"target":"f-20261201-10","v":1} -->
