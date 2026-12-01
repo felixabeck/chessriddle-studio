@@ -17811,3 +17811,58 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The reported user could not open the app at all. A fail-closed latch keeps the journal guarantees of the `CredentialRecoveryRequired` design without a second persistence mode. Reversal: restore the `?` on the three initialize calls in `.setup` and delete `unavailable`/`available_registry`.
 * **Decided by:** Claude Code (Opus 5.5), f-20261201-05 fix, full auto on Felix's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"dbe84348d305dd5103cf6f9dc76d547c0bc6e68b4f416ce329c4ad15984c48a0","input_sha256":"8530c0995637bf69833ffa135b0111ab458928f6d88647de0cce6d360f24ae66","kind":"mutation-receipt","operation":"8c3757d74f023c44796c0137cdc10d6d0ef18cab31e94fc048c9cd0ea15b8eb3","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-19"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-11 — Does the single-tree repertoire's phases 1 to 3 growth justify raising the largest-lazy ceiling to 660,000 B and the total to 3,310,000 B?
+
+* **Question:** Phases 1 to 3 of `tasks/plans/2026-12-01-repertoire-single-tree.md` (node marks, focus and folding in the notation, counts and the named-position list, with 19 new keys in all 16 catalogues) measure over the largest-lazy ceiling (650,000 B) and the total ceiling (3,300,000 B) of `d-20261201-05`. Which ceilings apply?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md, d-20261201-05
+* **Chosen:** Raise `limits.largestLazy` to 660,000 B and `limits.total` to 3,310,000 B, each the next multiple of 10,000 B leaving at least 5,000 B of margin (7,879 B and 6,452 B); keep Entry at 690,000 B (4,841 B of margin). Measured with `vite build` as `pnpm build-vite` runs it and production `buildBundleReport`, with byte-identical `package.json`, `pnpm-lock.yaml` and `vite.config.ts` and the same installed dependencies: base `51290745b` in a detached worktree 684,219 / 644,013 / 3,290,504 B; candidate (phases 1 to 3 on that base) 685,159 / 652,121 / 3,303,548 B (Entry / largest lazy / total, gzip; largest lazy is `src/routes/index.lazy.tsx`). Deltas +940 / +8,108 / +13,044 B.
+* **Rejected:** A blind ceiling bump without measurements; leaving the new strings untranslated; splitting the naming dialog and the named-position list into their own lazy chunk (about 2 KB of the board route, and the total counts every chunk, so the total would stay over).
+* **Reason:** The growth is the approved feature (Felix, 2026-12-01: "let's build everything as you recommend"): the focus and fold rows of the shared notation row builder, the focus hook and landing, the counts module, the Build view's Lines and due columns, the named-position list and the naming dialog in the board route, plus the strings in 16 catalogues. No library was added. Reversal path: tighten both ceilings against a future smaller production measurement.
+* **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-12-01-repertoire-single-tree phases 1 to 4, full auto on the orchestrator's order · **Superseded-by:** -
+
+### d-20261201-12 — How is a single-tree repertoire stored: as one PGN game or as a position-keyed graph?
+
+* **Question:** A single-tree repertoire keeps all lines of a colour in one tree. Is it stored as one ordinary repertoire PGN game, or as a graph that merges transposed positions into one node?
+* **Governs:** tasks/plans/2026-12-01-repertoire-single-tree.md, src/utils/repertoireImport.ts, src/utils/repertoireCounts.ts
+* **Chosen:** One PGN game (T1 of the plan). Transpositions stay separate branches with the existing transposition marker (`d-20261126-19`); counts and training place a transposed card at its first occurrence in tree order.
+* **Rejected:** A position-keyed graph: it has no canonical PGN, no move numbers and no per-edge comments, and every reader of repertoire files (index, Coach context, opponent preparation, Library sync, the whole tree code) works on `TreeNode`.
+* **Reason:** Every existing reader keeps working on the one game, and the file stays a portable PGN. Reversal path: a position-keyed graft in the merger.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-repertoire-single-tree (agy-reviewed, four rounds), recorded by the build session for phases 1 to 4 · **Superseded-by:** -
+
+### d-20261201-13 — Where do position names and the keep-both mark live?
+
+* **Question:** A named position and an own reply kept beside the main one in training need to be stored. Where?
+* **Governs:** src/utils/pgnComment.ts, src/utils/chess.ts, src/state/store/tabStorage.ts, src/utils/treeReducer.ts
+* **Chosen:** Studio comment commands in the node's comment, `[%crname <percent-encoded text>]` and `[%crkeep]`, held as node fields `positionName` and `keepBoth` (T2 of the plan, following `d-20261126-20` for `[%crreview]`). A name that does not decode exactly and either command on the root stay verbatim in the node's unknown commands.
+* **Rejected:** A sidecar keyed by position: a second source of truth, lost when the PGN travels alone.
+* **Reason:** The marks travel with the PGN, are covered by its revision and survive other programs as inert comment commands. Reversal path: drop the commands from writer and parser; files keep inert commands.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-repertoire-single-tree, recorded by the build session for phases 1 to 4 · **Superseded-by:** -
+
+### d-20261201-14 — Do focus, folding, counts, keep-both and double replies apply only to single-tree repertoires?
+
+* **Question:** The focus, folding at named positions, per-part counts, the keep-both mark and the double-reply count were designed for the single-tree repertoire. Are they limited to that kind?
+* **Governs:** src/components/common/GameNotation.tsx, src/components/panels/practice/RepertoireInfo.tsx, src/components/files/opening.ts
+* **Chosen:** They apply to every repertoire tab (T4 of the plan).
+* **Rejected:** Gating them on the single-tree kind.
+* **Reason:** They are properties of a tree; a gate adds a condition without protecting anything, and chapter repertoires benefit from the same views. Reversal path: gate the repertoire view on the kind once phase 5 exposes it.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-repertoire-single-tree, recorded by the build session for phases 1 to 4 · **Superseded-by:** -
+
+### d-20261201-15 — In which part is a position that occurs twice in the tree counted and trained?
+
+* **Question:** A transposed position occurs in two parts of a repertoire tree. Which part's counts include its card, and which part's training offers it?
+* **Governs:** src/utils/repertoireCounts.ts, src/components/files/opening.ts, src/components/panels/practice/usePracticeSession.ts
+* **Chosen:** The part where it comes first in tree order (T6 of the plan): the node deck construction and the session already resolve a card to (`firstPracticeCards`).
+* **Rejected:** Counting and training it in every part where it occurs; a per-part occurrence resolver.
+* **Reason:** A second definition made counts and training disagree and pulled a part session's cursor out of the part (plan review round 1). Reversal path: a per-part occurrence resolver in the session.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-repertoire-single-tree, recorded by the build session for phases 1 to 4 · **Superseded-by:** -
+
+### d-20261201-16 — Where is a kept second reply accepted in training?
+
+* **Question:** An own reply marked "keep both" should count as correct in training. At which positions?
+* **Governs:** src/components/files/opening.ts, src/components/panels/practice/usePracticeSession.ts
+* **Chosen:** Only between replies at the same node (T7 of the plan): a kept reply that is a child of the card's own node is accepted like the answer; a kept reply in another branch stays an alternative, but marking it still removes the position from the double-reply count.
+* **Rejected:** Accepting a kept reply found at any occurrence of the position.
+* **Reason:** A reply kept in another branch has no move to play at the card's node, so the session could not continue from it. Reversal path: graft the kept reply onto the card's node before accepting it.
+* **Decided by:** Claude Code (Opus 5.5), plan 2026-12-01-repertoire-single-tree, recorded by the build session for phases 1 to 4 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":53,"effect_sha256":"7e2a63d4d4ba3ea19488fd7cdb8d94b2e2bc4dffe76683f86cecd9ebc4c64860","input_sha256":"6bde00d8ff55686e9a7399f4590a8c3b7a78fa0beca2276e0094ca57c60933ee","kind":"mutation-receipt","operation":"d59f172acd32770b1c61f7e6debe95400abd554ca2768ab0c8c22978b856c253","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-11","d-20261201-12","d-20261201-13","d-20261201-14","d-20261201-15","d-20261201-16"],"target":"decisions-ledger","v":1} -->
