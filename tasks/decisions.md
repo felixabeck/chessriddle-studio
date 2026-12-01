@@ -17956,3 +17956,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Its text mapping is marked experimental by its authors; the unreadable-page rule and the "no text" error are the product's answer where it fails. Reversal path: another pure-Rust reader behind `extract_pdf_text`.
 * **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"472d2f1a3b4c117e45964ed66a18093d0b076d9db282492bd3ca82ead5f5b46d","input_sha256":"c4f29ac053ba434e8b156911fae095cd4f96cde15d62c45ec3e62ba66619b04e","kind":"mutation-receipt","operation":"cec4f376c237f3aaefc6dd72c2498773dce8183bbc59fb1f6a75e8ae24060e75","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-27"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-28 — How much of a file may the Coach read in one question (Coach step 6)?
+
+* **Question:** D7 of the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md` (Coach platform step 6, files attached to training materials). How much of a file may the Coach read in one question (Coach step 6)?
+* **Governs:** src-tauri/src/coach/personal_materials.rs
+* **Chosen:** Part by part: at most 8 parts per question (`MAX_MATERIAL_READS_PER_TURN`, counted only for a returned part), each at most 16 KiB, after the table of contents (`material_contents`) or a search (`search_materials`).
+* **Rejected:** Whole files: a book is far larger than a model's context and the cost would be the player's. No search: a PDF without an outline would be only a list of page ranges.
+* **Reason:** The Coach reads what the question needs. Reversal path: change the constant; drop the search tool.
+* **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"fc79382b3ae2301b67e33de19bff0a9e01c6c7437187f271083dd892c25c48d5","input_sha256":"dee14dc64f77c73dc25fa892f85d051c7c84cc653875ccc773657e5aa60f7bbd","kind":"mutation-receipt","operation":"a204c9e4901cc4d13d7d64865fe811b9298209a209dc2e41835fb6d5803b3412","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-28"],"target":"decisions-ledger","v":1} -->
