@@ -39,6 +39,9 @@ import {
   evaluateCoachNotebookPersistedView,
   evaluateCoachPersonalIntroState,
   evaluateNoteImportWithoutConnection,
+  evaluateImportedLessonPosition,
+  COACH_IMPORTED_LESSON,
+  COACH_REFUSED_IMPORTED_LESSON_TITLE,
   evaluateCoachReviewPollState,
   evaluateCoachTrainingPlanView,
   evaluateCoachTrainingSuggestionEditor,
@@ -2112,5 +2115,40 @@ test("coach-notebook helpers validate empty Coach's notes tab and personal intro
   assert.throws(
     () => evaluateNoteImportWithoutConnection({ ...validImport, hasSourceStep: true }),
     /source/u,
+  );
+});
+
+test("coach-notebook helper checks the imported lesson's stored position and the refused batch", () => {
+  const lesson = {
+    kind: "lesson",
+    writer: "user",
+    title: COACH_IMPORTED_LESSON.title,
+    positionFen: COACH_IMPORTED_LESSON.positionFen,
+    orientation: COACH_IMPORTED_LESSON.orientation,
+  };
+  const other = {
+    kind: "lesson",
+    writer: "user",
+    title: "Defending e5",
+    positionFen: null,
+    orientation: null,
+  };
+  assert.doesNotThrow(() => evaluateImportedLessonPosition([other, lesson]));
+  assert.throws(() => evaluateImportedLessonPosition([other]), /found 0/u);
+  assert.throws(
+    () => evaluateImportedLessonPosition([{ ...lesson, positionFen: null }]),
+    /stored the position/u,
+  );
+  assert.throws(
+    () => evaluateImportedLessonPosition([{ ...lesson, orientation: "white" }]),
+    /stored the orientation/u,
+  );
+  assert.throws(
+    () =>
+      evaluateImportedLessonPosition([
+        lesson,
+        { ...other, title: COACH_REFUSED_IMPORTED_LESSON_TITLE },
+      ]),
+    /refused import save/u,
   );
 });

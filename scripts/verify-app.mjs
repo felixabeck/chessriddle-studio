@@ -9754,6 +9754,41 @@ export function evaluateNoteImportWithoutConnection({
   }
 }
 
+/** CN20/CN21: a lesson the import saves with the position the player confirmed from a picture. */
+export const COACH_IMPORTED_LESSON = {
+  title: "Imported: the knight on c6 after 2. Nf3",
+  body: "From my training document: the knight goes to c6.",
+  positionFen: "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+  orientation: "black",
+};
+/** CN20: the lesson of an import whose other entry carries a position no lesson may give. */
+export const COACH_REFUSED_IMPORTED_LESSON_TITLE = "Imported: refused with its batch";
+
+/**
+ * CN20/CN21 (plan 5c, V4): the import's save stores a lesson's confirmed position and orientation
+ * as given, and a save refused for one entry stores none of its entries.
+ */
+export function evaluateImportedLessonPosition(lessons) {
+  if (!Array.isArray(lessons)) throw new Error(`lesson list was ${JSON.stringify(lessons)}`);
+  const imported = lessons.filter((entry) => entry.title === COACH_IMPORTED_LESSON.title);
+  if (imported.length !== 1) {
+    throw new Error(`expected one imported lesson, found ${imported.length}`);
+  }
+  const [lesson] = imported;
+  if (lesson.kind !== "lesson" || lesson.writer !== "user") {
+    throw new Error(`imported lesson stored as ${lesson.kind}/${lesson.writer}`);
+  }
+  if (lesson.positionFen !== COACH_IMPORTED_LESSON.positionFen) {
+    throw new Error(`imported lesson stored the position ${JSON.stringify(lesson.positionFen)}`);
+  }
+  if (lesson.orientation !== COACH_IMPORTED_LESSON.orientation) {
+    throw new Error(`imported lesson stored the orientation ${JSON.stringify(lesson.orientation)}`);
+  }
+  if (lessons.some((entry) => entry.title === COACH_REFUSED_IMPORTED_LESSON_TITLE)) {
+    throw new Error("a refused import save stored one of its entries");
+  }
+}
+
 async function selectMantineOption(session, inputTarget, optionLabel, label) {
   const inputExpr =
     typeof inputTarget === "string"
@@ -9795,6 +9830,67 @@ async function selectMantineOption(session, inputTarget, optionLabel, label) {
       return input?.value === ${JSON.stringify(optionLabel)} && !openOption;
     `),
   );
+}
+
+async function listCoachLessons(session) {
+  const listed = await invokeIpc(session, "__verifyNotebookListIPC", "notebook_list_entries", {
+    query: { kind: "lesson", includeArchived: true, search: null, limit: 200, offset: 0 },
+  });
+  // The refused batch's note would be the flow's only note.
+  if (listed.counts.notes !== 0) {
+    throw new Error(`a refused import save stored its note: ${listed.counts.notes} notes`);
+  }
+  return listed.entries;
+}
+
+async function saveImportedLessons(session) {
+  const source = "Import: training.docx, 2026-12-01";
+  const saved = await invokeIpc(session, "__verifyImportSaveIPC", "notebook_import_save", {
+    entries: [
+      {
+        kind: "lesson",
+        title: COACH_IMPORTED_LESSON.title,
+        body: COACH_IMPORTED_LESSON.body,
+        group: null,
+        positionFen: COACH_IMPORTED_LESSON.positionFen,
+        orientation: COACH_IMPORTED_LESSON.orientation,
+      },
+    ],
+    source,
+  });
+  if (saved !== 1) throw new Error(`import save answered ${JSON.stringify(saved)}, not 1`);
+  let refusal = null;
+  try {
+    await invokeIpc(session, "__verifyImportSaveIPC", "notebook_import_save", {
+      entries: [
+        {
+          kind: "lesson",
+          title: COACH_REFUSED_IMPORTED_LESSON_TITLE,
+          body: COACH_IMPORTED_LESSON.body,
+          group: null,
+          positionFen: COACH_IMPORTED_LESSON.positionFen,
+          orientation: "white",
+        },
+        {
+          kind: "note",
+          title: "A note may not carry a position",
+          body: "",
+          group: null,
+          positionFen: COACH_IMPORTED_LESSON.positionFen,
+          orientation: "white",
+        },
+      ],
+      source,
+    });
+  } catch (error) {
+    refusal = error.message;
+  }
+  if (!refusal?.includes("invalidInput")) {
+    throw new Error(
+      `import save with a note's position was not refused as invalidInput: ${refusal}`,
+    );
+  }
+  evaluateImportedLessonPosition(await listCoachLessons(session));
 }
 
 async function verifyCoachNotebookGameNotesTab(session) {
@@ -10453,6 +10549,13 @@ async function verifyCoachNotebook() {
       },
     );
 
+    const savedImportedLesson = await assertion(
+      "CN20 the import's save stores a lesson with its confirmed position and orientation, and refuses a batch whose note carries a position whole",
+      async () => {
+        await saveImportedLessons(session);
+      },
+    );
+
     const restarted = await assertion(
       "CN4 application closes cleanly through its close control and restarts on the same profile",
       async () => {
@@ -10507,11 +10610,14 @@ async function verifyCoachNotebook() {
                 .some(card => card.innerText.includes(${JSON.stringify(COACH_NOTEBOOK_LESSON.title)}))
           `),
         );
+        // CN20's imported lesson is listed too; read the board and line of CN3's lesson's own card.
         const lessonsObservation = await session.execute(`
+          const card = [...document.querySelectorAll('[data-testid^="notebook-entry-card-"]')]
+            .find(candidate => candidate.innerText.includes(${JSON.stringify(COACH_NOTEBOOK_LESSON.title)}));
           return {
             lessonsTabText: document.querySelector('[data-testid="coach-notebook-section"]')?.innerText ?? "",
-            lessonHasBoard: !!document.querySelector('[data-testid^="notebook-open-lesson-"]'),
-            lessonLineText: document.querySelector('[data-testid^="notebook-lesson-line-"]')?.textContent ?? "",
+            lessonHasBoard: !!card?.querySelector('[data-testid^="notebook-open-lesson-"]'),
+            lessonLineText: card?.querySelector('[data-testid^="notebook-lesson-line-"]')?.textContent ?? "",
           };
         `);
 
@@ -10528,6 +10634,15 @@ async function verifyCoachNotebook() {
         if (!verifiedAfterRestart) throw new Error("CN5 post-restart verification did not finish");
         if (!savedGameNote) throw new Error("CN8 game note was not saved");
         await verifyCoachNotebookGameNotesTab(session);
+      },
+    );
+
+    await assertion(
+      "CN21 after restart, the imported lesson keeps its position and orientation, and the refused batch left nothing",
+      async () => {
+        if (!restarted) throw new Error("CN4 restart did not succeed");
+        if (!savedImportedLesson) throw new Error("CN20 imported lesson was not saved");
+        evaluateImportedLessonPosition(await listCoachLessons(session));
       },
     );
 
