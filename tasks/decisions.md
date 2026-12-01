@@ -17916,3 +17916,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Backups stay small. Cost: a restored notebook backup brings materials back without their files (the player attaches them again). Reversal path: move the two tables into the notebook with a migration.
 * **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"b585d3a80f71c0577fdaca089344e484d0dad328d36c1cb8723d75669e59b695","input_sha256":"4c3b02037ee492b15579edf4152e98c47ceffa1b04f9586141fc672298daa84a","kind":"mutation-receipt","operation":"c143715922966a9746bb9761fa4b1f4f77b3ea81aac06a788d781899d8c5a235","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-23"],"target":"decisions-ledger","v":1} -->
+
+### d-20261201-24 — How many files can a training material hold (Coach step 6)?
+
+* **Question:** D3 of the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md` (Coach platform step 6, files attached to training materials). How many files can a training material hold (Coach step 6)?
+* **Governs:** src-tauri/src/coach/material_file.rs
+* **Chosen:** One file per material; attaching another replaces it.
+* **Rejected:** Several files per material: part numbers and the view would need a file level for a case no user has asked for yet.
+* **Reason:** A book or a course is one file in the common case. Reversal path: a list of files per material, with the part numbers kept per file.
+* **Decided by:** the orchestrating session (Fable) in the reviewed plan `tasks/plans/2026-12-01-coach-6-material-files.md`, recorded by Claude Code (Opus 5.5), build session, full auto on the orchestrator's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"99f2e6e70c6ae3dd5dcbccb2443665e2677d0a280683ca28759d1d0b6568d24e","input_sha256":"912c10ca1e8d1bac01756b496acc76960b7da5d7c54e138ed2ff682be1ac3bc0","kind":"mutation-receipt","operation":"9520c33a76afef4973c99913a6d910dff62824fd1be8ce55e5e5f83caf45ef9a","options":{"section":null},"request_id_sha256":null,"results":["d-20261201-24"],"target":"decisions-ledger","v":1} -->
