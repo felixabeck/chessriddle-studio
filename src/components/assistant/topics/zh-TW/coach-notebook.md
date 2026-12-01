@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教練：你的筆記本
 summary: 在 Studio 中整理你自己的西洋棋原則、局面課程、學習筆記與附帶失誤統計的對局筆記，提供每日自動備份與 Markdown 匯出。
-source: 59d4e40c3080e7c3
+source: 5194e2f19faa667c
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
@@ -42,6 +42,14 @@ source: 59d4e40c3080e7c3
 - 寫下 {{label:Coach.Notebook.GameNote.ConclusionLabel}}，為主線著法或整局加入帶有失誤類型的 {{label:Coach.Notebook.GameNote.TakeawaysLabel}}，並手動將重點原則標記為 {{label:Coach.Notebook.GameNote.Kept}}、{{label:Coach.Notebook.GameNote.Broken}} 或 {{label:Coach.Notebook.GameNote.NotRated}}。
 - Studio 初始依介面語言提供四種預設失誤類型：{{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}、{{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}、{{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} 與 {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}。在筆記對話框或統計表旁選擇 {{label:Coach.Notebook.GameNote.ManageCategories}}，即可新增、重新命名、調整順序或移除類別；重新命名會保留所有計數，移除則保留心得文字並清除其類別。
 - 對局筆記屬於對局的著法，而不屬於特定檔案或資料庫位置。著法完全相同的兩盤對局會共用同一份筆記。若之後修改對局著法，修改後的對局會以無筆記狀態開始，原本的筆記仍保留在 {{label:Coach.Notebook.Tab.GameNotes}} 中。
+
+有了 AI 連線，你自己評註過的對局無需重寫即可成為對局筆記：
+- 在 {{label:Coach.Notebook.Tab.GameNotes}} 分頁中，點選 {{label:Coach.GameImport.Entry}}，然後從 {{label:Coach.Section.MyGames}} 中選擇一個對局來源。該連線必須開啟個人 Coach。
+- Studio 會查看這台電腦上該來源最新的 2000 局對局。只有屬於你、且包含至少 40 個字元你自己評註的對局才會被讀取。已有對局筆記的對局會被略過；著法相同的兩局只讀取較新的一局。整局過長時，只傳送主線及其上的全部評註，不帶變著；主線連同評註仍然過長的對局會被略過，而不會去掉評註傳送。對話框會顯示查看了多少局以及略過對局的原因。
+- 在你點選寫有連線名稱的按鈕之前，不會傳送任何內容。之後，每一局會連同著法、棋譜標頭和你的評註一次一局地傳送給該提供者，每次最多 200 局。點選 {{label:Coach.GameImport.Stop}} 可停止；已讀取的對局會留在審閱中。
+- 模型只使用你在評註中寫下的內容。它用你自己的話寫出結論和要點，不加入自己的評估或建議。只有當你的評註明確指出時，要點才會歸入你的某個失誤類型。舊對局不會得到原則評價。
+- 在 {{label:Coach.GameImport.Review.Title}} 中，開啟或關閉每則建議的筆記，並編輯其結論和要點。下方清單顯示哪些對局沒有可記錄的內容，哪些無法讀取。
+- 儲存按鈕會一次儲存所有已開啟的筆記。在此之前不會儲存任何內容，既有的對局筆記絕不會被覆寫，關閉審閱時會詢問一次。下一次會繼續處理還沒有對局筆記的對局。
 
 使用 {{label:Coach.Notebook.Tab.GameNotes}} 分頁檢視筆記並找出規律：
 - 依棋手姓名、結論與心得文字搜尋，編輯或刪除筆記，或在小棋盤上顯示心得的局面。

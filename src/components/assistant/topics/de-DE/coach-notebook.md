@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: dein Notizbuch
 summary: Eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen mit Fehlerzählung direkt in Studio führen, mit täglichen Sicherungen und Markdown-Export.
-source: 59d4e40c3080e7c3
+source: 5194e2f19faa667c
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), um eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen an einem Ort zu sammeln. Das Notizbuch startet leer, bleibt auf diesem Computer und funktioniert ohne KI-Verbindung.
@@ -42,6 +42,14 @@ Schreibe eine Partienotiz vom Analysebrett aus, ohne die Partie zu verändern:
 - Schreibe ein {{label:Coach.Notebook.GameNote.ConclusionLabel}}, füge {{label:Coach.Notebook.GameNote.TakeawaysLabel}} für Hauptzüge oder die ganze Partie samt Fehlerart hinzu und bewerte deine Prinzipien im Fokus von Hand als {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}} oder {{label:Coach.Notebook.GameNote.NotRated}}.
 - Studio beginnt mit vier Standard-Fehlerarten in deiner Oberflächensprache: {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} und {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Über {{label:Coach.Notebook.GameNote.ManageCategories}} im Notizdialog oder neben der Zählung fügst du Kategorien hinzu, benennst sie um, ordnest sie neu oder entfernst sie; Umbenennen erhält alle Zahlen, Entfernen behält den Text der Erkenntnis und löscht nur ihre Kategorie.
 - Eine Partienotiz gehört zu den Zügen der Partie, nicht zu einer Datei oder einem Datenbankplatz. Zwei Partien mit denselben Zügen teilen sich eine Notiz. Änderst du die Züge einer Partie später, beginnt die geänderte Partie ohne Notiz und die alte Notiz bleibt unter {{label:Coach.Notebook.Tab.GameNotes}} erhalten.
+
+Mit einer KI-Verbindung werden Partien, die du selbst kommentiert hast, zu Partienotizen, ohne dass du sie noch einmal schreibst:
+- Klicke im Tab {{label:Coach.Notebook.Tab.GameNotes}} auf {{label:Coach.GameImport.Entry}} und wähle eine Quelle deiner Partien aus {{label:Coach.Section.MyGames}}. Der persönliche Coach muss für die Verbindung eingeschaltet sein.
+- Studio sieht die neuesten 2.000 Partien dieser Quelle auf diesem Computer durch. Es liest eine Partie nur, wenn sie deine ist und mindestens 40 Zeichen deiner eigenen Kommentare enthält. Eine Partie, die schon eine Partienotiz hat, bleibt draußen; von zwei Partien mit denselben Zügen wird nur die neuere gelesen. Ist die ganze Partie zu lang zum Senden, geht ihre Hauptvariante mit jedem Kommentar darin, aber ohne die Nebenvarianten; eine Partie, deren Hauptvariante mit ihren Kommentaren zu lang ist, bleibt draußen, statt ohne sie gesendet zu werden. Der Dialog zeigt, wie viele Partien durchgesehen wurden und warum Partien draußen blieben.
+- Vor dem Klick auf die Schaltfläche, die deine Verbindung nennt, wird nichts gesendet. Danach geht jede Partie mit ihren Zügen, Kopfdaten und deinen Kommentaren an diesen Anbieter, eine Partie nach der anderen, höchstens 200 Partien in einem Durchgang. Klicke auf {{label:Coach.GameImport.Stop}}, um aufzuhören; die bis dahin gelesenen Partien bleiben in der Durchsicht.
+- Das Modell verwendet nur, was du in deinen Kommentaren geschrieben hast. Es schreibt ein Fazit und Erkenntnisse in deinen eigenen Worten und fügt keine eigene Bewertung und keinen Rat hinzu. Eine Erkenntnis bekommt nur dann eine deiner Fehlerarten, wenn dein Kommentar sie eindeutig nennt. Alte Partien bekommen keine Prinzipien-Bewertungen.
+- Schalte in {{label:Coach.GameImport.Review.Title}} jede vorgeschlagene Notiz ein oder aus und bearbeite ihr Fazit und ihre Erkenntnisse. Die Listen darunter zeigen, welche Partien nichts zu notieren enthielten und welche nicht gelesen werden konnten.
+- Die Speichern-Schaltfläche speichert alle eingeschalteten Notizen auf einmal. Vorher wird nichts gespeichert, eine bestehende Partienotiz wird nie überschrieben, und das Schließen der Durchsicht fragt einmal nach. Der nächste Durchgang macht mit den Partien weiter, die noch keine Partienotiz haben.
 
 Nutze den Tab {{label:Coach.Notebook.Tab.GameNotes}}, um Notizen durchzusehen und Muster zu erkennen:
 - Suche nach Spielernamen, Fazit und Erkenntnistexten, bearbeite oder lösche Notizen oder zeige die Stellung einer Erkenntnis auf einem kleinen Brett.

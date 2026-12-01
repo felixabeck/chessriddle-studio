@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: 59d4e40c3080e7c3
+source: 5194e2f19faa667c
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
@@ -42,6 +42,14 @@ Rédigez une note de partie depuis un échiquier d'analyse sans modifier la part
 - Rédigez un {{label:Coach.Notebook.GameNote.ConclusionLabel}}, ajoutez des {{label:Coach.Notebook.GameNote.TakeawaysLabel}} pour des coups de la ligne principale ou l'ensemble de la partie avec un type d'erreur, et notez vos principes en priorité à la main comme {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}} ou {{label:Coach.Notebook.GameNote.NotRated}}.
 - Studio démarre avec quatre types d'erreurs par défaut dans votre langue d'interface : {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} et {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Choisissez {{label:Coach.Notebook.GameNote.ManageCategories}} dans la fenêtre de note ou à côté du décompte pour ajouter, renommer, réordonner ou supprimer des catégories ; le renommage conserve tous les compteurs, tandis que la suppression conserve le texte de l'enseignement et efface sa catégorie.
 - Une note de partie est liée aux coups de la partie, et non à un fichier ou à un emplacement de base de données. Deux parties ayant les mêmes coups partagent une seule note. Si vous modifiez les coups d'une partie par la suite, la partie modifiée repart sans note et l'ancienne note reste dans {{label:Coach.Notebook.Tab.GameNotes}}.
+
+Avec une connexion IA, les parties que vous avez commentées vous-même peuvent devenir des notes de partie sans les réécrire :
+- Dans l'onglet {{label:Coach.Notebook.Tab.GameNotes}}, cliquez sur {{label:Coach.GameImport.Entry}} et choisissez une source de vos parties dans {{label:Coach.Section.MyGames}}. Le Coach personnel doit être activé pour la connexion.
+- Studio parcourt les 2 000 parties les plus récentes de cette source sur cet ordinateur. Il ne lit une partie que si elle est la vôtre et contient au moins 40 caractères de vos propres commentaires. Une partie qui a déjà une note de partie est laissée de côté ; de deux parties aux mêmes coups, seule la plus récente est lue. Si la partie entière est trop longue pour être envoyée, sa ligne principale part avec tous ses commentaires mais sans les variantes ; une partie dont la ligne principale est trop longue avec ses commentaires est laissée de côté plutôt qu'envoyée sans eux. La boîte de dialogue indique combien de parties ont été parcourues et pourquoi des parties ont été laissées de côté.
+- Rien n'est envoyé avant que vous cliquiez sur le bouton qui nomme votre connexion. Ensuite, chaque partie part vers ce fournisseur avec ses coups, ses en-têtes et vos commentaires, une partie à la fois, au plus 200 parties par passage. Cliquez sur {{label:Coach.GameImport.Stop}} pour arrêter ; les parties lues jusque-là restent dans la relecture.
+- Le modèle n'utilise que ce que vous avez écrit dans vos commentaires. Il rédige une conclusion et des enseignements avec vos propres mots et n'ajoute ni évaluation ni conseil de son cru. Un enseignement ne reçoit l'un de vos types d'erreur que lorsque votre commentaire l'indique clairement. Les anciennes parties ne reçoivent pas d'évaluation de principes.
+- Dans {{label:Coach.GameImport.Review.Title}}, activez ou désactivez chaque note proposée et modifiez sa conclusion et ses enseignements. Les listes en dessous montrent quelles parties ne contenaient rien à noter et lesquelles n'ont pas pu être lues.
+- Le bouton d'enregistrement enregistre d'un coup toutes les notes activées. Rien n'est enregistré avant, une note de partie existante n'est jamais écrasée, et fermer la relecture demande une confirmation. Le passage suivant reprend avec les parties qui n'ont pas encore de note de partie.
 
 Utilisez l'onglet {{label:Coach.Notebook.Tab.GameNotes}} pour relire vos notes et repérer des tendances :
 - Recherchez par noms de joueurs, conclusion et texte des enseignements, modifiez ou supprimez des notes, ou affichez la position d'un enseignement sur un petit échiquier.

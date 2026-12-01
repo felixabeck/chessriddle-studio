@@ -2,10 +2,10 @@
 id: coach
 title: Treinador: as suas partidas e tendências
 summary: Analise automaticamente as suas próprias partidas em segundo plano com o motor local, acompanhe indicadores entre partidas e abra análises guardadas sem voltar a analisar.
-source: 637aef431a347792
+source: 98d43cd9a8056394
 ---
 
-Abra [[page:coach]] ({{label:SideBar.Coach}}) a partir da ligação fixada no cabeçalho ou do menu da aplicação para rever as suas próprias partidas e acompanhar padrões entre elas. A revisão corre localmente com o seu próprio motor de xadrez, e as suas partidas e revisões ficam neste computador. A partir da página do Coach, algo vai para um fornecedor de IA só quando o usa com uma ligação de IA: as perguntas ao seu Coach pessoal e uma imagem de tabuleiro da qual lê a posição de uma lição no caderno. As notas que importa para o caderno também são enviadas, parte a parte, quando inicia a leitura.
+Abra [[page:coach]] ({{label:SideBar.Coach}}) a partir da ligação fixada no cabeçalho ou do menu da aplicação para rever as suas próprias partidas e acompanhar padrões entre elas. A revisão corre localmente com o seu próprio motor de xadrez, e as suas partidas e revisões ficam neste computador. A partir da página do Coach, algo vai para um fornecedor de IA só quando o usa com uma ligação de IA: as perguntas ao seu Coach pessoal e uma imagem de tabuleiro da qual lê a posição de uma lição no caderno. As notas que importa para o caderno também são enviadas, parte a parte, quando inicia a leitura. As partidas que lê como notas de partida também são enviadas, cada uma com os seus comentários, uma partida de cada vez.
 
 Em {{label:Coach.YourGames.Title}}, o Studio combina as suas contas ligadas do Lichess, Chess.com ou pseudónimos em [[page:accounts]] com os nomes de jogador adicionados através de {{label:Coach.YourGames.AddName}}. As coleções e bases de dados das contas são incluídas automaticamente; qualquer outra coleção ou base de dados da biblioteca pode ser ativada ou desativada como fonte. Uma partida conta como sua quando exatamente um dos jogadores corresponde a um dos seus nomes, e as partidas sem correspondência mostram um aviso para adicionar outro nome.
 

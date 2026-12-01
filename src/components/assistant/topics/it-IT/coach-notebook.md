@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: il tuo taccuino
 summary: Conserva i tuoi principi scacchistici, le lezioni con posizione, gli appunti di studio e le note di partita con il conteggio degli errori in Studio, con backup giornalieri ed esportazione in Markdown.
-source: 59d4e40c3080e7c3
+source: 5194e2f19faa667c
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) per tenere in un solo posto i tuoi principi scacchistici, le lezioni su posizione, gli appunti di studio e le note di partita. Il taccuino parte vuoto, resta su questo computer e funziona senza alcuna connessione AI.
@@ -42,6 +42,14 @@ Scrivi una nota di partita da una scacchiera di analisi senza modificare la part
 - Scrivi una {{label:Coach.Notebook.GameNote.ConclusionLabel}}, aggiungi {{label:Coach.Notebook.GameNote.TakeawaysLabel}} per mosse della linea principale o per l'intera partita con un tipo di errore, e valuta a mano i tuoi principi in evidenza come {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}} o {{label:Coach.Notebook.GameNote.NotRated}}.
 - Studio inizia con quattro tipi di errore predefiniti nella lingua dell'interfaccia: {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} e {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Scegli {{label:Coach.Notebook.GameNote.ManageCategories}} nella finestra della nota o accanto al conteggio per aggiungere, rinominare, riordinare o rimuovere categorie; rinominare conserva tutti i conteggi, mentre rimuovere conserva il testo dello spunto e ne cancella la categoria.
 - Una nota di partita appartiene alle mosse della partita, non a un file o a una voce del database. Due partite con le stesse mosse condividono la stessa nota. Se in seguito modifichi le mosse di una partita, la partita modificata inizia senza nota e la nota precedente resta in {{label:Coach.Notebook.Tab.GameNotes}}.
+
+Con una connessione IA, le partite che hai commentato tu stesso possono diventare note di partita senza riscriverle:
+- Nella scheda {{label:Coach.Notebook.Tab.GameNotes}}, fai clic su {{label:Coach.GameImport.Entry}} e scegli una fonte delle tue partite da {{label:Coach.Section.MyGames}}. Il Coach personale deve essere attivo per la connessione.
+- Studio esamina le 2.000 partite più recenti di quella fonte su questo computer. Legge una partita solo se è tua e contiene almeno 40 caratteri dei tuoi commenti. Una partita che ha già una nota di partita viene esclusa; di due partite con le stesse mosse si legge solo la più recente. Se la partita intera è troppo lunga da inviare, parte la sua linea principale con tutti i suoi commenti ma senza le varianti; una partita la cui linea principale è troppo lunga con i suoi commenti viene esclusa invece di essere inviata senza. La finestra mostra quante partite sono state esaminate e perché alcune sono state escluse.
+- Non viene inviato nulla prima che tu faccia clic sul pulsante che nomina la tua connessione. Poi ogni partita va a quel fornitore con le sue mosse, le intestazioni e i tuoi commenti, una partita alla volta, al massimo 200 partite per ciclo. Fai clic su {{label:Coach.GameImport.Stop}} per fermarti; le partite lette fin lì restano nella revisione.
+- Il modello usa solo ciò che hai scritto nei tuoi commenti. Scrive una conclusione e degli insegnamenti con le tue parole e non aggiunge valutazioni o consigli propri. Un insegnamento riceve uno dei tuoi tipi di errore solo quando il tuo commento lo rende chiaro. Le partite vecchie non ricevono valutazioni dei principi.
+- In {{label:Coach.GameImport.Review.Title}}, attiva o disattiva ogni nota proposta e modificane la conclusione e gli insegnamenti. Gli elenchi sotto mostrano quali partite non contenevano nulla da annotare e quali non è stato possibile leggere.
+- Il pulsante di salvataggio salva insieme tutte le note attive. Prima non viene salvato nulla, una nota di partita esistente non viene mai sovrascritta e chiudere la revisione chiede conferma una volta. Il ciclo successivo prosegue con le partite che non hanno ancora una nota di partita.
 
 Usa la scheda {{label:Coach.Notebook.Tab.GameNotes}} per rivedere le note e individuare schemi ricorrenti:
 - Cerca per nomi dei giocatori, conclusione e testo degli spunti, modifica o elimina note, oppure mostra la posizione di uno spunto su una piccola scacchiera.

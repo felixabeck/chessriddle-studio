@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: 59d4e40c3080e7c3
+source: 5194e2f19faa667c
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
@@ -42,6 +42,14 @@ Zapisuj notatkę z partii na szachownicy analizy bez zmieniania samej partii:
 - Napisz {{label:Coach.Notebook.GameNote.ConclusionLabel}}, dodaj {{label:Coach.Notebook.GameNote.TakeawaysLabel}} dla posunięć linii głównej lub całej partii wraz z rodzajem błędu i ręcznie oznacz zasady w priorytecie jako {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}} lub {{label:Coach.Notebook.GameNote.NotRated}}.
 - Studio zaczyna z czterema domyślnymi rodzajami błędów w języku interfejsu: {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} oraz {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Wybierz {{label:Coach.Notebook.GameNote.ManageCategories}} w oknie notatki lub obok zestawienia, aby dodawać, zmieniać nazwy, zmieniać kolejność lub usuwać kategorie; zmiana nazwy zachowuje wszystkie liczby, a usunięcie zachowuje treść wniosku i czyści jego kategorię.
 - Notatka z partii jest przypisana do posunięć partii, a nie do pliku czy miejsca w bazie danych. Dwie partie o tych samych posunięciach dzielą jedną notatkę. Jeśli później zmienisz posunięcia partii, zmieniona partia zaczyna bez notatki, a stara notatka zostaje na karcie {{label:Coach.Notebook.Tab.GameNotes}}.
+
+Z połączeniem AI partie, które sam skomentowałeś, mogą stać się notatkami do partii bez ponownego pisania:
+- Na karcie {{label:Coach.Notebook.Tab.GameNotes}} kliknij {{label:Coach.GameImport.Entry}} i wybierz źródło swoich partii z {{label:Coach.Section.MyGames}}. Osobisty Coach musi być włączony dla tego połączenia.
+- Studio przegląda 2000 najnowszych partii z tego źródła na tym komputerze. Czyta partię tylko wtedy, gdy jest twoja i zawiera co najmniej 40 znaków twoich własnych komentarzy. Partia, która ma już notatkę, jest pomijana; z dwóch partii z tymi samymi ruchami czytana jest tylko nowsza. Gdy cała partia jest zbyt długa do wysłania, idzie jej linia główna z każdym komentarzem w niej, ale bez wariantów; partia, której linia główna jest zbyt długa z komentarzami, jest pomijana, zamiast zostać wysłana bez nich. Okno pokazuje, ile partii przejrzano i dlaczego pominięto partie.
+- Nic nie jest wysyłane, zanim klikniesz przycisk z nazwą swojego połączenia. Potem każda partia trafia do tego dostawcy z ruchami, nagłówkami i twoimi komentarzami, jedna partia naraz, najwyżej 200 partii w jednym przebiegu. Kliknij {{label:Coach.GameImport.Stop}}, aby zatrzymać; partie przeczytane do tej pory zostają w przeglądzie.
+- Model używa tylko tego, co napisałeś w komentarzach. Pisze wniosek i lekcje twoimi słowami i nie dodaje własnej oceny ani rady. Lekcja dostaje jeden z twoich rodzajów błędów tylko wtedy, gdy twój komentarz jasno go wskazuje. Stare partie nie dostają ocen zasad.
+- W {{label:Coach.GameImport.Review.Title}} włącz lub wyłącz każdą proponowaną notatkę i edytuj jej wniosek oraz lekcje. Listy poniżej pokazują, które partie nie zawierały nic do zanotowania, a których nie udało się przeczytać.
+- Przycisk zapisu zapisuje naraz wszystkie włączone notatki. Wcześniej nic nie jest zapisywane, istniejąca notatka do partii nigdy nie jest nadpisywana, a zamknięcie przeglądu pyta raz o potwierdzenie. Następny przebieg kontynuuje z partiami, które nie mają jeszcze notatki.
 
 Korzystaj z karty {{label:Coach.Notebook.Tab.GameNotes}}, aby przeglądać notatki i wyłapywać powtarzające się błędy:
 - Szukaj po nazwiskach graczy, podsumowaniu i treści wniosków, edytuj lub usuwaj notatki albo pokaż pozycję wniosku na małej szachownicy.

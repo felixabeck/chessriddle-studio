@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: 59d4e40c3080e7c3
+source: 5194e2f19faa667c
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
@@ -42,6 +42,14 @@ Skriv et partinotat fra et analysebrett uten å endre partiet:
 - Skriv en {{label:Coach.Notebook.GameNote.ConclusionLabel}}, legg til {{label:Coach.Notebook.GameNote.TakeawaysLabel}} for hovedlinjetrekk eller hele partiet med en feiltype, og merk prinsippene i fokus for hånd som {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}} eller {{label:Coach.Notebook.GameNote.NotRated}}.
 - Studio starter med fire standard feiltyper på grensesnittspråket ditt: {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} og {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Velg {{label:Coach.Notebook.GameNote.ManageCategories}} i notatdialogen eller ved siden av tellingen for å legge til, gi nytt navn, endre rekkefølge eller fjerne kategorier; nytt navn beholder alle tall, mens fjerning beholder teksten i lærdommen og fjerner kategorien.
 - Et partinotat hører til partiets trekk, ikke til en fil eller en databaseplass. To partier med samme trekk deler ett notat. Endrer du trekkene i et parti senere, starter det endrede partiet uten notat og det gamle notatet blir liggende under {{label:Coach.Notebook.Tab.GameNotes}}.
+
+Med en KI-tilkobling kan partier du har kommentert selv, bli partinotater uten at du skriver dem på nytt:
+- I fanen {{label:Coach.Notebook.Tab.GameNotes}} klikker du på {{label:Coach.GameImport.Entry}} og velger en kilde for partiene dine fra {{label:Coach.Section.MyGames}}. Den personlige coachen må være slått på for tilkoblingen.
+- Studio går gjennom de nyeste 2000 partiene i den kilden på denne datamaskinen. Et parti leses bare når det er ditt og har minst 40 tegn med dine egne kommentarer. Et parti som allerede har et partinotat, utelates; av to partier med de samme trekkene leses bare det nyeste. Er hele partiet for langt til å sendes, går hovedvarianten med hver kommentar i den, men uten sidevariantene; et parti der hovedvarianten er for lang med kommentarene, utelates i stedet for å sendes uten dem. Dialogen viser hvor mange partier som ble gjennomgått og hvorfor partier ble utelatt.
+- Ingenting sendes før du klikker på knappen som navngir tilkoblingen din. Deretter går hvert parti til den leverandøren med trekk, hoder og kommentarene dine, ett parti om gangen, høyst 200 partier per runde. Klikk på {{label:Coach.GameImport.Stop}} for å stoppe; partiene som er lest så langt, blir værende i gjennomgangen.
+- Modellen bruker bare det du skrev i kommentarene dine. Den skriver en konklusjon og lærdommer med dine egne ord og legger ikke til egen vurdering eller egne råd. En lærdom får en av feiltypene dine bare når kommentaren din gjør det tydelig. Gamle partier får ingen prinsippvurderinger.
+- I {{label:Coach.GameImport.Review.Title}} slår du hvert foreslått notat på eller av og redigerer konklusjonen og lærdommene. Listene under viser hvilke partier som ikke hadde noe å notere, og hvilke som ikke kunne leses.
+- Lagre-knappen lagrer alle påslåtte notater på én gang. Ingenting lagres før det, et eksisterende partinotat overskrives aldri, og å lukke gjennomgangen spør én gang. Neste runde fortsetter med partiene som ennå ikke har et partinotat.
 
 Bruk fanen {{label:Coach.Notebook.Tab.GameNotes}} til å gå gjennom notater og se mønstre:
 - Søk etter spillernavn, konklusjon og tekst i lærdommer, rediger eller slett notater, eller vis stillingen for en lærdom på et lite brett.

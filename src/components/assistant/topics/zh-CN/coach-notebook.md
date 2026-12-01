@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教练：你的笔记本
 summary: 在 Studio 中记录你自己的国际象棋原则、局面课程、学习笔记和带有错误统计的对局笔记，支持每日自动备份与 Markdown 导出。
-source: 59d4e40c3080e7c3
+source: 5194e2f19faa667c
 ---
 
 打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可集中记录你自己的国际象棋原则、局面课程、学习笔记和对局笔记。笔记本初始为空，所有内容都保留在这台电脑上，无需 AI 连接即可使用。
@@ -42,6 +42,14 @@ source: 59d4e40c3080e7c3
 - 写下 {{label:Coach.Notebook.GameNote.ConclusionLabel}}，为主变着法或整局添加带有错误类型的 {{label:Coach.Notebook.GameNote.TakeawaysLabel}}，并手动将重点原则标记为 {{label:Coach.Notebook.GameNote.Kept}}、{{label:Coach.Notebook.GameNote.Broken}} 或 {{label:Coach.Notebook.GameNote.NotRated}}。
 - Studio 初始按界面语言提供四种默认错误类型：{{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}、{{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}、{{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} 与 {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}。在笔记窗口或统计表旁选择 {{label:Coach.Notebook.GameNote.ManageCategories}}，可添加、重命名、调整顺序或删除类别；重命名会保留全部计数，删除会保留心得文字并清除其类别。
 - 对局笔记归属于对局的着法，而不绑定某个文件或数据库位置。着法完全相同的两盘对局共享一条笔记。如果你之后改动了对局着法，改动后的对局会以无笔记状态开始，原笔记仍留在 {{label:Coach.Notebook.Tab.GameNotes}} 中。
+
+有了 AI 连接，你自己评注过的对局无需重写即可成为对局笔记：
+- 在 {{label:Coach.Notebook.Tab.GameNotes}} 标签页中，点击 {{label:Coach.GameImport.Entry}}，然后从 {{label:Coach.Section.MyGames}} 中选择一个对局来源。该连接必须开启个人 Coach。
+- Studio 会查看这台电脑上该来源最新的 2000 局对局。只有属于你、且包含至少 40 个字符你自己评注的对局才会被读取。已有对局笔记的对局会被跳过；着法相同的两局只读取较新的一局。整局过长时，只发送主线及其上的全部评注，不带变着；主线连同评注仍然过长的对局会被跳过，而不会去掉评注发送。对话框会显示查看了多少局以及跳过对局的原因。
+- 在你点击写有连接名称的按钮之前，不会发送任何内容。之后，每一局会连同着法、棋谱头信息和你的评注一次一局地发送给该提供方，每次最多 200 局。点击 {{label:Coach.GameImport.Stop}} 可停止；已读取的对局会留在审阅中。
+- 模型只使用你在评注中写下的内容。它用你自己的话写出结论和要点，不添加自己的评估或建议。只有当你的评注明确指出时，要点才会归入你的某个失误类型。旧对局不会得到原则评价。
+- 在 {{label:Coach.GameImport.Review.Title}} 中，开启或关闭每条建议的笔记，并编辑其结论和要点。下方列表显示哪些对局没有可记录的内容，哪些无法读取。
+- 保存按钮会一次保存所有已开启的笔记。在此之前不会保存任何内容，已有的对局笔记绝不会被覆盖，关闭审阅时会询问一次。下一次会继续处理还没有对局笔记的对局。
 
 使用 {{label:Coach.Notebook.Tab.GameNotes}} 标签页复盘笔记并发现规律：
 - 按棋手姓名、总结和心得文本搜索，编辑或删除笔记，或在迷你棋盘上显示某条心得的局面。

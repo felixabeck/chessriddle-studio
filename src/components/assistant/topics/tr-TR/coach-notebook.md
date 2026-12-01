@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: 59d4e40c3080e7c3
+source: 5194e2f19faa667c
 ---
 
 Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
@@ -42,6 +42,14 @@ Oyunu değiştirmeden analiz tahtasından oyun notu yazın:
 - Bir {{label:Coach.Notebook.GameNote.ConclusionLabel}} yazın, ana yol hamleleri veya oyunun tamamı için bir hata türüyle {{label:Coach.Notebook.GameNote.TakeawaysLabel}} ekleyin ve odaktaki ilkelerinizi el ile {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}} veya {{label:Coach.Notebook.GameNote.NotRated}} olarak işaretleyin.
 - Studio arayüz dilinizde dört varsayılan hata türüyle başlar: {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} ve {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Kategori eklemek, yeniden adlandırmak, sıralamak veya kaldırmak için not penceresinde ya da dökümün yanında {{label:Coach.Notebook.GameNote.ManageCategories}} seçeneğini kullanın; yeniden adlandırma tüm sayıları korur, kaldırma ise çıkarım metnini koruyup yalnızca kategorisini temizler.
 - Bir oyun notu dosyaya veya veritabanı kaydına değil, oyunun hamlelerine bağlıdır. Aynı hamlelere sahip iki oyun tek bir notu paylaşır. Bir oyunun hamlelerini sonradan değiştirirseniz değişen oyun notsuz başlar ve eski not {{label:Coach.Notebook.Tab.GameNotes}} sekmesinde kalır.
+
+Bir yapay zekâ bağlantısıyla, kendi yorumladığınız oyunlar yeniden yazmanıza gerek kalmadan oyun notlarına dönüşebilir:
+- {{label:Coach.Notebook.Tab.GameNotes}} sekmesinde {{label:Coach.GameImport.Entry}} öğesine tıklayın ve {{label:Coach.Section.MyGames}} içinden oyunlarınızın bir kaynağını seçin. Kişisel Coach bu bağlantı için açık olmalıdır.
+- Studio bu bilgisayardaki o kaynağın en yeni 2.000 oyununa bakar. Bir oyunu yalnızca sizin oyununuzsa ve kendi yorumlarınızdan en az 40 karakter içeriyorsa okur. Zaten oyun notu olan bir oyun dışarıda bırakılır; aynı hamlelere sahip iki oyundan yalnızca daha yeni olanı okunur. Oyunun tamamı gönderilemeyecek kadar uzunsa, ana varyantı üzerindeki tüm yorumlarla ama yan varyantlar olmadan gider; ana varyantı yorumlarıyla birlikte çok uzun olan bir oyun, yorumsuz gönderilmek yerine dışarıda bırakılır. İletişim kutusu kaç oyuna bakıldığını ve oyunların neden dışarıda bırakıldığını gösterir.
+- Bağlantınızın adını taşıyan düğmeye tıklamadan önce hiçbir şey gönderilmez. Sonra her oyun hamleleri, başlıkları ve yorumlarınızla birlikte o sağlayıcıya gider, her seferinde bir oyun, bir turda en fazla 200 oyun. Durdurmak için {{label:Coach.GameImport.Stop}} öğesine tıklayın; o ana kadar okunan oyunlar incelemede kalır.
+- Model yalnızca yorumlarınızda yazdıklarınızı kullanır. Kendi sözlerinizle bir sonuç ve çıkarımlar yazar, kendinden değerlendirme veya tavsiye eklemez. Bir çıkarım, hata türlerinizden birini yalnızca yorumunuz bunu açıkça belirttiğinde alır. Eski oyunlar ilke değerlendirmesi almaz.
+- {{label:Coach.GameImport.Review.Title}} içinde önerilen her notu açın veya kapatın, sonucunu ve çıkarımlarını düzenleyin. Alttaki listeler hangi oyunlarda not edilecek bir şey olmadığını ve hangilerinin okunamadığını gösterir.
+- Kaydet düğmesi açık olan tüm notları tek seferde kaydeder. Öncesinde hiçbir şey kaydedilmez, mevcut bir oyun notunun üzerine asla yazılmaz ve incelemeyi kapatmak bir kez onay ister. Sonraki tur henüz oyun notu olmayan oyunlarla devam eder.
 
 Notları gözden geçirmek ve örüntüleri görmek için {{label:Coach.Notebook.Tab.GameNotes}} sekmesini kullanın:
 - Oyuncu adları, sonuç ve çıkarım metnine göre arayın, notları düzenleyin veya silin ya da bir çıkarımın konumunu küçük bir tahtada gösterin.

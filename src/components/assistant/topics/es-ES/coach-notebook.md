@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Entrenador: tu cuaderno
 summary: Guarda tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida con recuento de errores en Studio, con copias de seguridad diarias y exportación a Markdown.
-source: 59d4e40c3080e7c3
+source: 5194e2f19faa667c
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) y cambia a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir en un solo lugar tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida. El cuaderno empieza vacío, permanece en este ordenador y funciona sin conexión de IA.
@@ -42,6 +42,14 @@ Escribe una nota de partida desde un tablero de análisis sin modificar la parti
 - Escribe una {{label:Coach.Notebook.GameNote.ConclusionLabel}}, añade {{label:Coach.Notebook.GameNote.TakeawaysLabel}} para jugadas de la línea principal o toda la partida con un tipo de error, y marca tus principios en foco a mano como {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}} o {{label:Coach.Notebook.GameNote.NotRated}}.
 - Studio empieza con cuatro tipos de error predeterminados en el idioma de tu interfaz: {{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}} y {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}}. Elige {{label:Coach.Notebook.GameNote.ManageCategories}} en el diálogo de nota o junto al recuento para añadir, renombrar, reordenar o eliminar categorías; al renombrar se conservan todos los conteos, mientras que al eliminar se conserva el texto del aprendizaje y se limpia su categoría.
 - Una nota de partida pertenece a las jugadas de la partida, no a un archivo ni a una entrada de base de datos. Dos partidas con las mismas jugadas comparten una sola nota. Si cambias las jugadas de una partida más adelante, la partida modificada empieza sin nota y la nota anterior permanece en {{label:Coach.Notebook.Tab.GameNotes}}.
+
+Con una conexión de IA, las partidas que has comentado tú mismo pueden convertirse en notas de partida sin volver a escribirlas:
+- En la pestaña {{label:Coach.Notebook.Tab.GameNotes}}, haz clic en {{label:Coach.GameImport.Entry}} y elige una fuente de tus partidas de {{label:Coach.Section.MyGames}}. El Coach personal debe estar activado para la conexión.
+- Studio revisa las 2000 partidas más recientes de esa fuente en este ordenador. Solo lee una partida cuando es tuya y contiene al menos 40 caracteres de tus propios comentarios. Una partida que ya tiene nota de partida se deja fuera; de dos partidas con las mismas jugadas, solo se lee la más reciente. Si la partida entera es demasiado larga para enviarla, va su línea principal con todos sus comentarios pero sin las variantes; una partida cuya línea principal es demasiado larga con sus comentarios se deja fuera en lugar de enviarse sin ellos. El diálogo muestra cuántas partidas se revisaron y por qué se dejaron partidas fuera.
+- No se envía nada antes de que hagas clic en el botón que nombra tu conexión. Después, cada partida va a ese proveedor con sus jugadas, sus encabezados y tus comentarios, una partida cada vez, como máximo 200 partidas por ronda. Haz clic en {{label:Coach.GameImport.Stop}} para detenerla; las partidas leídas hasta entonces quedan en la revisión.
+- El modelo usa solo lo que escribiste en tus comentarios. Escribe una conclusión y aprendizajes con tus propias palabras y no añade ninguna valoración ni consejo propio. Un aprendizaje recibe uno de tus tipos de error solo cuando tu comentario lo deja claro. Las partidas antiguas no reciben valoraciones de principios.
+- En {{label:Coach.GameImport.Review.Title}}, activa o desactiva cada nota propuesta y edita su conclusión y sus aprendizajes. Las listas de debajo muestran qué partidas no contenían nada que anotar y cuáles no pudieron leerse.
+- El botón de guardar guarda a la vez todas las notas activadas. Antes no se guarda nada, una nota de partida existente nunca se sobrescribe y cerrar la revisión pregunta una vez. La siguiente ronda continúa con las partidas que aún no tienen nota de partida.
 
 Usa la pestaña {{label:Coach.Notebook.Tab.GameNotes}} para revisar tus notas y detectar patrones:
 - Busca por nombres de jugadores, conclusión y texto de los aprendizajes, edita o borra notas, o muestra la posición de un aprendizaje en un tablero pequeño.

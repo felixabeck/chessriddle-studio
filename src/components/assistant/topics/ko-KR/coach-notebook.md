@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 코치: 내 노트북
 summary: 일일 백업과 Markdown 내보내기를 지원하며 나만의 체스 원칙, 포지션 레슨, 학습 메모, 실수 집계가 포함된 대국 노트를 Studio에 정리합니다.
-source: 59d4e40c3080e7c3
+source: 5194e2f19faa667c
 ---
 
 [[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})으로 전환하면 나만의 체스 원칙, 포지션 레슨, 학습 메모, 대국 노트를 한곳에 보관할 수 있습니다. 노트북은 빈 상태로 시작하며 이 컴퓨터에만 저장되고 AI 연결 없이도 동작합니다.
@@ -42,6 +42,14 @@ AI 연결이 있으면 훈련 문서처럼 다른 곳에 적어 둔 메모를 �
 - {{label:Coach.Notebook.GameNote.ConclusionLabel}}을 작성하고, 본선 수나 대국 전체에 대한 {{label:Coach.Notebook.GameNote.TakeawaysLabel}}을 실수 유형과 함께 추가한 뒤, 집중 원칙을 {{label:Coach.Notebook.GameNote.Kept}}, {{label:Coach.Notebook.GameNote.Broken}}, {{label:Coach.Notebook.GameNote.NotRated}} 중 하나로 직접 표시하세요.
 - Studio는 인터페이스 언어로 네 가지 기본 실수 유형({{label:Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed}}, {{label:Coach.Notebook.GameNote.DefaultCategory.CalculationError}}, {{label:Coach.Notebook.GameNote.DefaultCategory.EvaluationError}})을 제공합니다. 노트 대화상자나 집계표 옆의 {{label:Coach.Notebook.GameNote.ManageCategories}}에서 범주를 추가, 이름 변경, 순서 변경, 삭제할 수 있습니다. 이름을 바꾸면 모든 집계가 유지되며, 삭제하면 교훈 텍스트는 남고 범주만 비워집니다.
 - 대국 노트는 파일이나 데이터베이스 위치가 아니라 대국의 수순에 연결됩니다. 수순이 완전히 같은 두 대국은 하나의 노트를 공유합니다. 나중에 대국의 수순을 바꾸면 바뀐 대국은 노트 없이 시작하고 기존 노트는 {{label:Coach.Notebook.Tab.GameNotes}}에 그대로 남습니다.
+
+AI 연결이 있으면 직접 주석을 단 게임을 다시 쓰지 않고 게임 노트로 만들 수 있습니다.
+- {{label:Coach.Notebook.Tab.GameNotes}} 탭에서 {{label:Coach.GameImport.Entry}}을(를) 클릭하고 {{label:Coach.Section.MyGames}}에서 게임 소스를 선택하세요. 해당 연결에 개인 Coach가 켜져 있어야 합니다.
+- Studio는 이 컴퓨터에 있는 해당 소스의 최신 게임 2,000개를 살펴봅니다. 내 게임이고 내가 쓴 코멘트가 40자 이상인 게임만 읽습니다. 이미 게임 노트가 있는 게임은 제외되며, 수순이 같은 두 게임 중에서는 더 최근 게임만 읽습니다. 게임 전체가 보내기에 너무 길면 메인 라인을 그 안의 모든 코멘트와 함께 보내되 변화는 빼고 보냅니다. 메인 라인이 코멘트와 함께 너무 긴 게임은 코멘트 없이 보내지 않고 제외됩니다. 대화 상자에 살펴본 게임 수와 제외된 이유가 표시됩니다.
+- 연결 이름이 적힌 버튼을 클릭하기 전에는 아무것도 전송되지 않습니다. 그 후 각 게임이 수순, 헤더, 내 코멘트와 함께 한 번에 한 게임씩, 한 번 실행에 최대 200게임까지 해당 제공자에게 전송됩니다. 멈추려면 {{label:Coach.GameImport.Stop}}을(를) 클릭하세요. 그때까지 읽은 게임은 검토에 남습니다.
+- 모델은 내가 코멘트에 쓴 내용만 사용합니다. 내 말로 결론과 교훈을 쓰고, 자체 평가나 조언을 덧붙이지 않습니다. 교훈은 내 코멘트가 분명히 밝힐 때에만 내 실수 유형 중 하나를 받습니다. 오래된 게임에는 원칙 평가가 붙지 않습니다.
+- {{label:Coach.GameImport.Review.Title}}에서 제안된 각 노트를 켜거나 끄고 결론과 교훈을 편집하세요. 아래 목록에는 기록할 내용이 없던 게임과 읽지 못한 게임이 표시됩니다.
+- 저장 버튼은 켜진 노트를 모두 한 번에 저장합니다. 그 전에는 아무것도 저장되지 않으며, 기존 게임 노트는 절대 덮어쓰지 않고, 검토를 닫을 때 한 번 확인합니다. 다음 실행은 아직 게임 노트가 없는 게임부터 이어집니다.
 
 {{label:Coach.Notebook.Tab.GameNotes}} 탭에서 노트를 복기하고 패턴을 확인하세요:
 - 대국자 이름, 결론, 교훈 내용으로 검색하고 노트를 수정·삭제하거나 작은 보드에서 교훈의 포지션을 펼쳐 볼 수 있습니다.

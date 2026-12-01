@@ -1133,3 +1133,21 @@ finding ids and date.
 - **Felix's reason (verbatim):** feedback sheet row 25 (30.11.2026, Verbesserung, a user's words): "In der Datenbankübersicht, Reiter "Ereignisse" Wenn ich ein Turnier auswähle und rechts die Partien dazu sehe, will ich die Infos anpassen können und die Partien öffnen können, wie im Parten-Reiter. Außerdem würde ich den Reiter gerne "Turniere" nennen. Ereignisse ist sehr unüblich im Schachkontext." Felix: "Review the plan with anti-gravity and then give me a final recommendation of what you both agree on doing."; on the language question: "I think it's sensible to rename everything, right? All languages."; the tester's answer he forwarded: "Nein, ging mir schon um die Partien  wie F2 in chessbase"; "If not, then you can build everything now."; "Full auto on a separate Worktree."
 - **Agent decisions inside that frame (not Felix's wording):** the agy-reviewed plan (focus-scoped arrow keys that the outer tournament list yields to, the shared Edit game data hook, the tournament word chosen per language from the player card's existing Tournaments strings).
 - **Date:** 2026-11-30.
+
+## 2026-12-01 — Coach platform step 5b — game notes from the player's annotated games
+
+- **Question:** May the Coach turn the games a player annotated themselves over the years into game notes, so the mistake tally starts with the player's history in it?
+- **Choice:**
+  - "Notes from my annotated games…" on the Notebook's Game notes tab looks through one source of the player's games for their own games with comments and no game note yet. The model turns what the player wrote in each game into a conclusion and takeaways in the player's words and kinds of mistake.
+  - Before anything is saved, a review shows every proposed note; the player switches notes on or off, edits them and saves. An existing game note is never overwritten.
+  - Nothing is sent before the button that names the provider; each game is sent with its comments, one at a time. The personal coach's notice names this.
+- **Ruled out (for now):** games without comments; principle marks for old games; a background job; positions from pictures (step 5c).
+- **Felix's reason (MANDATE of the plan, 2026-11-28, verbatim):**
+  1. On how he annotates: "I thought that white is better… this sign for equality".
+  2. On his own material: "feel free to import them at the end."
+  3. "I just want to offer the platform to do this", not "preset how you should train".
+  4. Process: "decide everything that comes up on your own".
+- **The frame he accepted (the agent's words after reading his games, not his):** "Your mistake categories become the Coach's. … continue your tally automatically."
+- **Recorded as his decisions (the plan's MANDATE lines marked "as recorded", not his words):** history import of his existing annotated games, answered "yes definitely"; question 7 of 11, an import shows a review before anything is saved, answered "As you recommend."
+- **Agent decisions inside that frame (not Felix's wording):** D1–D7 of the plan as `d-20261201-04` (only what the player wrote, no principle marks for old games, one game per call and 200 per run, 40 characters of comments, the renderer drives the run, an existing note and the newer of two games with the same moves win, a game too long with its comments is left out); the bundle growth as `d-20261201-03`; the wording of the model's instructions, the notice sentence and the dialog's texts; the acceptance key `personal-coach-notice-accepted-v6`; plan `tasks/plans/2026-11-28-coach-5b-game-history.md`.
+- **Date:** 2026-12-01.
