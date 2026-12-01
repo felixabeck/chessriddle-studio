@@ -5,6 +5,7 @@ import {
     isSingleTreeRepertoire,
     nearestPositionName,
     repertoireLayoutOf,
+    withSingleTreeLayout,
 } from "./repertoireLayout";
 import { defaultTree } from "./treeReducer";
 
@@ -28,6 +29,20 @@ test("the tag is read from the unknown header tags", () => {
     expect(repertoireLayoutOf({ other: { Section: "Main", RepertoireLayout: "tree" } })).toBe(
         "tree",
     );
+});
+
+test("marking a game as the single tree keeps its other headers and tags", () => {
+    const headers = {
+        ...defaultTree().headers,
+        event: "Repertoire",
+        other: { Section: "Main", RepertoireLayout: "chapters" },
+    };
+    const marked = withSingleTreeLayout(headers);
+    expect(marked.event).toBe("Repertoire");
+    expect(marked.other).toEqual({ Section: "Main", RepertoireLayout: "tree" });
+    expect(repertoireLayoutOf(marked)).toBe("tree");
+    // The input is not changed.
+    expect(headers.other.RepertoireLayout).toBe("chapters");
 });
 
 /** root → e4 [King pawn] → (e5 [Open] → Nf3, Nc3) | c5 ; root → d4 */

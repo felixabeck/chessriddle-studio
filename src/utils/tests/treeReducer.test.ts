@@ -987,6 +987,33 @@ describe("double replies", () => {
         expect(nextDoubleReply(root, [], "white", [])).toBeNull();
     });
 
+    test("a reply without a move never counts as an answer or as a second reply", () => {
+        // After 1. e4 e5, 2. Bc4 turned into a move-less node beside 2. Nf3: no double reply,
+        // whichever of the two stands first.
+        const root = tree();
+        const position = root.children[0].children[0];
+        position.children[1] = { ...position.children[1], san: null };
+        expect(doubleReplyPaths(root, "white", [])).toEqual([]);
+        position.children.reverse();
+        expect(doubleReplyPaths(root, "white", [])).toEqual([]);
+        expect(nextDoubleReply(root, [], "white", [])).toBeNull();
+    });
+
+    test("nextInNotationOrder visits each move once and stops at the first match", () => {
+        // 1. e4 (1. d4 d5) e5: notation order e4, d4, d5, e5.
+        const root = openingLine(["e4", "e5"]);
+        root.children.push(...openingLine(["d4", "d5"]).children);
+        const matching = (...paths: number[][]) => {
+            const keys = new Set(paths.map((path) => path.join(",")));
+            return (_parent: TreeNode, _index: number, path: number[]) =>
+                keys.has(path.join(","));
+        };
+        // From a matching continuation move, the next match below it is found, not the move again.
+        expect(nextInNotationOrder(root, [0], matching([0], [0, 0]))).toEqual([0, 0]);
+        // The first match after the cursor wins over a later one below it.
+        expect(nextInNotationOrder(root, [0], matching([1], [1, 0]))).toEqual([1]);
+    });
+
     test("nextInNotationOrder still finds open variations in notation order", () => {
         const root = tree();
         // 1. d4 is printed right after 1. e4, before 1... e5 and 2. Bc4.

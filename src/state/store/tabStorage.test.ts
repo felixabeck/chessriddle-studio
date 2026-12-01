@@ -3925,6 +3925,14 @@ test("legacy migration lifts decodable node marks off non-root nodes and keeps r
     expect(once.root.children[0].commands).toBe("[%evp 0,1] [%crname B]");
     expect(migrateTreeForStorage(once)).toEqual(once);
 
+    // Stored commands holding a name and no other mark lift the name too.
+    const nameOnly = treeWithPaths({});
+    nameOnly.root.children[0].commands = "[%crname Open%20game] [%evp 0,1]";
+    const liftedName = migrateTreeForStorage(nameOnly) as ReturnType<typeof defaultTree>;
+    expect(liftedName.root.children[0].positionName).toBe("Open game");
+    expect(liftedName.root.children[0].keepBoth).toBeUndefined();
+    expect(liftedName.root.children[0].commands).toBe("[%evp 0,1]");
+
     // Root commands stored by a current tab stay where they are.
     const current = treeWithPaths({});
     current.root.commands = "[%crname Root] [%crkeep]";

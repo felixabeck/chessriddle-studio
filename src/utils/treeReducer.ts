@@ -521,7 +521,6 @@ export function nextDoubleReply(
     start: number[],
 ): number[] | null {
     const targets = new Set(doubleReplyPaths(root, color, start).map((path) => path.join(",")));
-    if (targets.size === 0) return null;
     return nextInNotationOrder(root, position, (_parent, _index, path) =>
         targets.has(path.join(",")),
     );
