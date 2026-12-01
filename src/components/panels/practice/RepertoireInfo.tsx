@@ -29,7 +29,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
-import { isTreeViewDeferred, useSettledTree } from "@/state/deferredTreeView";
+import { isTreeViewDeferred, useSettledTree, useTreeView } from "@/state/deferredTreeView";
 import { ResultBar } from "@/components/common/ResultBar";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { TreeStatsBar } from "@/components/common/TreeStatsBar";
@@ -106,12 +106,18 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
   const commonErrorRef = useRef(errorTitle);
   commonErrorRef.current = errorTitle;
   const store = useContext(TreeStateContext)!;
-  // The whole-tree figures follow the settled tree, so an edit paints first. The cursor path
-  // walked through that tree is deferred with it: React returns every deferred value of one
-  // render from the same committed render, so the path always belongs to `root`.
-  const { root, headers, pending } = useSettledTree(store);
-  const position = useDeferredValue(useStore(store, (s) => s.position));
-  const currentNode = useStore(store, (s) => s.currentNode());
+  // The whole-tree figures follow the settled tree, so an edit paints first. The cursor and its
+  // node are deferred with it: React returns every deferred value of one render from the same
+  // committed render, so they always belong to `root`, and an edit or a move to another position
+  // leaves this view's urgent render with nothing new to draw.
+  const { root, headers, pending: treePending } = useSettledTree(store);
+  // The cursor from the same view as the tree (the retained one while a file install defers it).
+  const view = useTreeView(store);
+  const livePosition = view.position;
+  const liveNode = useMemo(() => getNodeAtPath(view.root, livePosition), [view.root, livePosition]);
+  const position = useDeferredValue(livePosition);
+  const currentNode = useDeferredValue(liveNode);
+  const pending = treePending || position !== livePosition || currentNode !== liveNode;
   // Acts on a settled figure only while its tree and headers are the store's.
   const isSettledCurrent = useCallback(() => {
     const state = store.getState();
@@ -284,14 +290,17 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
 
   const handleMoveClick = useCallback(
     (move: PositionMove) => {
-      if (!isSettledCurrent()) return;
+      // The row belongs to the settled cursor; a move is added at the store's cursor.
+      const cursor = store.getState().position;
+      const sameCursor = cursor.length === position.length && isPrefix(cursor, position);
+      if (!isSettledCurrent() || !sameCursor) return;
       if (move.inRepertoire && move.path.length > 0) {
         goToMove(move.path);
       } else {
         makeMove({ payload: move.san });
       }
     },
-    [goToMove, makeMove, isSettledCurrent],
+    [goToMove, makeMove, isSettledCurrent, store, position],
   );
 
   const nextGap = useMemo(
@@ -413,7 +422,10 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
                   leftSection={<Flag size={16} />}
                   variant="light"
                   size="xs"
-                  onClick={() => setStart(store.getState().position)}
+                  onClick={() => {
+                    // The card belongs to the settled tree without a Start.
+                    if (isSettledCurrent()) setStart(store.getState().position);
+                  }}
                 >
                   {t("Board.Practice.Build.SetAsStart")}
                 </Button>
@@ -469,6 +481,8 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
                       size="xs"
                       justify="start"
                       onClick={() => {
+                        // The card belongs to the settled empty tree.
+                        if (!isSettledCurrent()) return;
                         const result = makeMoves({ payload: preset.moves });
                         if (!result.success) {
                           notifyUnlessCancelled(commonErrorRef.current, result.error);

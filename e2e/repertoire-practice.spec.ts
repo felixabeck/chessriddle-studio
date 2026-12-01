@@ -148,9 +148,15 @@ test("repertoire-practice: double replies, Keep both moves and a focused part in
     // The figures count the part's cards only.
     const figure = (label: string) =>
         page
-            .locator(".mantine-SimpleGrid-root .mantine-Paper-root")
+            .locator("[data-practice-counts] .mantine-Paper-root")
             .filter({ has: page.getByText(label, { exact: true }) });
     await expect(page.getByText("Learned 0 of 2", { exact: true })).toBeVisible();
+    // The counts stand in three equal columns.
+    expect(
+        await page
+            .locator("[data-practice-counts]")
+            .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ")),
+    ).toHaveLength(3);
     await expect(figure("New")).toContainText("2");
     await expect(figure("Due")).toContainText("0");
 

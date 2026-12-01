@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest"
 import { TreeStateProvider } from "@/components/common/TreeStateContext";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
+import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
 import { tabStorage } from "@/state/store/tabStorage";
 import {
   activeTabAtom,
@@ -197,7 +198,8 @@ async function renderRepertoireInfo(
 function CoverageCommitProbe({ onCommit }: { onCommit?: () => void }) {
   const store = useContext(TreeStateContext)!;
   const tree = useStore(store, (state) => state.root);
-  useLayoutEffect(() => onCommit?.(), [tree, onCommit]);
+  const position = useStore(store, (state) => state.position);
+  useLayoutEffect(() => onCommit?.(), [tree, position, onCommit]);
   return null;
 }
 
@@ -2247,4 +2249,125 @@ test("Go to Start is refused while only the headers changed", async () => {
     goToStart!.click();
   });
   expect(tree.getState().position).toEqual([]);
+});
+
+test("a database move is not added after the cursor moved on before the table follows it", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "settled-click-cursor", (value) => {
+    tree = value;
+  });
+  // After 1. d4 the reference database answers 1... d5, which the repertoire does not hold.
+  await act(async () => tree.getState().goToMove([1]));
+  const d5 = [...host.querySelectorAll("button")].find((button) =>
+    [...button.querySelectorAll("p")].some((label) => label.textContent === "1... d5"),
+  );
+  expect(d5).toBeDefined();
+  const before = tree.getState().root;
+  await act(async () => {
+    // The table still lists the moves after 1. d4; the store's cursor is already on 1. e4.
+    tree.getState().goToMove([0]);
+    d5!.click();
+  });
+  expect(tree.getState().root).toBe(before);
+  expect(tree.getState().position).toEqual([0]);
+});
+
+test("a move to another position commits the previous moves table marked busy, then the new one", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  const labels = () =>
+    [...host.querySelectorAll("button p")]
+      .map((label) => label.textContent ?? "")
+      .filter((text) => /^1\.(\.\.)? /.test(text));
+  const commits: { labels: string[]; busy: boolean }[] = [];
+  await renderRepertoireInfo(
+    fixture.initial,
+    "settled-navigation",
+    (value) => {
+      tree = value;
+    },
+    () => {
+      commits.push({
+        labels: labels(),
+        busy: host.querySelector('[aria-busy="true"]') !== null,
+      });
+    },
+  );
+  expect(labels()).toEqual(expect.arrayContaining(["1. e4", "1. d4"]));
+  await act(async () => tree.getState().goToMove([1]));
+  // The navigation's own commit still shows the moves at the start, marked busy.
+  expect(commits.at(-1)).toEqual({
+    labels: expect.arrayContaining(["1. e4", "1. d4"]),
+    busy: true,
+  });
+  expect(labels()).toContain("1... d5");
+  expect(host.querySelector('[aria-busy="true"]')).toBeNull();
+});
+
+test("a database move is added at the cursor the table belongs to", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "settled-add-move", (value) => {
+    tree = value;
+  });
+  await act(async () => tree.getState().goToMove([1]));
+  const d5 = [...host.querySelectorAll("button")].find((button) =>
+    [...button.querySelectorAll("p")].some((label) => label.textContent === "1... d5"),
+  );
+  await act(async () => d5!.click());
+  expect(tree.getState().position).toEqual([1, 0]);
+  expect(getNodeAtPath(tree.getState().root, [1, 0]).san).toBe("d5");
+});
+
+test("a preset is not added once the empty tree it belongs to has a move", async () => {
+  let tree!: TreeStore;
+  await renderRepertoireInfo(defaultTree(), "settled-preset", (value) => {
+    tree = value;
+  });
+  const italian = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Italian Game",
+  );
+  expect(italian).toBeDefined();
+  await act(async () => {
+    // The cursor stays on the start, where the preset's moves are legal.
+    tree.getState().makeMove({ payload: "c4", changePosition: false });
+    italian!.click();
+  });
+  expect(tree.getState().root.children.map((child) => child.san)).toEqual(["c4"]);
+  expect(tree.getState().headers.start).toBeUndefined();
+});
+
+test("Set as start is refused once the tree it belongs to has changed", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "settled-set-start-refused", (value) => {
+    tree = value;
+  });
+  const setAsStart = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Board.Practice.Build.SetAsStart",
+  );
+  await act(async () => {
+    tree.getState().promoteVariation([1]);
+    setAsStart!.click();
+  });
+  expect(tree.getState().headers.start).toBeUndefined();
+});
+
+test("while a file install defers the view, the moves table stays on the retained cursor", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "settled-retained-cursor", (value) => {
+    tree = value;
+  });
+  const labels = () =>
+    [...host.querySelectorAll("button p")]
+      .map((label) => label.textContent ?? "")
+      .filter((text) => /^1\.(\.\.)? /.test(text));
+  deferTreeView(tree);
+  await act(async () => tree.getState().goToMove([1]));
+  expect(labels()).toEqual(expect.arrayContaining(["1. e4", "1. d4"]));
+  expect(labels()).not.toContain("1... d5");
+  await act(async () => releaseTreeView(tree));
+  expect(labels()).toContain("1... d5");
 });
