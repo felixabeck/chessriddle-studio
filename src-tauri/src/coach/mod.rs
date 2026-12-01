@@ -51,10 +51,11 @@ pub(crate) mod stats;
 pub(crate) mod test_server;
 pub(crate) mod tools;
 pub(crate) mod turn;
+pub(crate) mod turn_usage;
 
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{atomic::AtomicBool, Arc, Mutex, PoisonError},
     time::Duration,
 };
 
@@ -186,6 +187,9 @@ pub(crate) struct Coach {
     grok_sign_in: Arc<PendingSignIn>,
     /// Per-window-label pending grants for dropped scoresheet photos.
     dropped_photos: DroppedPhotoSlots,
+    /// Set once the ChatGPT route refused `prompt_cache_key`; shared with every backend of that
+    /// route, so the field is not sent again while Studio runs (step 7, S6).
+    chatgpt_cache_key_refused: Arc<AtomicBool>,
 }
 
 /// Active turns, keyed by `K`: one per key, `MAX` overall.
@@ -597,6 +601,7 @@ impl Coach {
             sign_ins: Arc::default(),
             grok_sign_in: Arc::default(),
             dropped_photos: DroppedPhotoSlots::default(),
+            chatgpt_cache_key_refused: Arc::default(),
         }
     }
 
@@ -615,15 +620,18 @@ impl Coach {
                 if secret.refresh_token.is_none() {
                     return Err(CoachError::SignInAgain);
                 }
-                Ok(Box::new(Responses::new(
-                    self.chatgpt.http().clone(),
-                    self.chatgpt.api("responses"),
-                    ConnectionBearer {
-                        accounts: self.accounts.clone(),
-                        handle,
-                    },
-                    PlanProvider::ChatGpt,
-                )))
+                Ok(Box::new(
+                    Responses::new(
+                        self.chatgpt.http().clone(),
+                        self.chatgpt.api("responses"),
+                        ConnectionBearer {
+                            accounts: self.accounts.clone(),
+                            handle,
+                        },
+                        PlanProvider::ChatGpt,
+                    )
+                    .sharing_cache_key_refusal(Arc::clone(&self.chatgpt_cache_key_refused)),
+                ))
             }
             Secret::Grok(secret) => {
                 if secret.refresh_token.is_none() {
@@ -1846,6 +1854,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refused_cache_key_is_not_sent_again_by_any_later_backend_of_the_chatgpt_route() {
+        let provider = crate::coach::chatgpt::tests::Provider::start();
+        let (state, _store, _directory) = signed_in_coach(&provider);
+        let saved = start_chatgpt_sign_in(
+            "attempt-1",
+            &state,
+            "main",
+            provider.approving_browser(1, "oaiapp_issued"),
+        )
+        .await
+        .unwrap();
+        let handle = saved.connection.handle.clone();
+        let coach = the_coach(&state);
+        let key = personal::conversation_cache_key(personal::tests::TEST_CONVERSATION);
+        let ask = |backend: Box<dyn ModelBackend>| {
+            let key = key.clone();
+            async move {
+                backend
+                    .round(
+                        backend::RoundRequest {
+                            model: "gpt-plan",
+                            effort: None,
+                            system: "",
+                            messages: &[Message::User("Plan?".into())],
+                            tools: &tools::specs(false),
+                            namespace: backend::CHESS_TOOL_NAMESPACE,
+                            cache_key: Some(&key),
+                        },
+                        &mut |_| {},
+                        &CancellationToken::new(),
+                    )
+                    .await
+                    .unwrap()
+                    .text
+            }
+        };
+        let bodies = || provider.responses_bodies.lock().unwrap().clone();
+
+        // Accepted: every turn's backend sends the key.
+        assert_eq!(
+            ask(coach.backend(handle.clone()).await.unwrap()).await,
+            "Ok."
+        );
+        assert_eq!(bodies()[0]["prompt_cache_key"], key.as_str());
+        // Refused once: that round is repeated without it ...
+        provider
+            .refuse_cache_key
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            ask(coach.backend(handle.clone()).await.unwrap()).await,
+            "Ok."
+        );
+        assert_eq!(bodies()[1]["prompt_cache_key"], key.as_str());
+        assert!(bodies()[2].get("prompt_cache_key").is_none());
+        // ... and the next turn's backend, built afresh, does not send it at all.
+        assert_eq!(ask(coach.backend(handle).await.unwrap()).await, "Ok.");
+        assert_eq!(bodies().len(), 4);
+        assert!(bodies()[3].get("prompt_cache_key").is_none());
+    }
+
+    #[tokio::test]
     async fn a_chatgpt_connection_lists_its_models_and_answers_with_the_tokens_of_its_sign_in() {
         let provider = crate::coach::chatgpt::tests::Provider::start();
         let (state, _store, _directory) = signed_in_coach(&provider);
@@ -1883,6 +1952,7 @@ mod tests {
                     messages: &[Message::User("Plan?".into())],
                     tools: &tools::specs(false),
                     namespace: backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: None,
                 },
                 &mut |_| {},
                 &CancellationToken::new(),
@@ -2002,6 +2072,7 @@ mod tests {
                     messages: &[Message::User("Plan?".into())],
                     tools: &tools::specs(false),
                     namespace: backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: None,
                 },
                 &mut |_| {},
                 &CancellationToken::new(),
@@ -2890,6 +2961,7 @@ mod tests {
 
     fn personal_board_input(handle: CoachConnectionHandle, tab: &str) -> PersonalTurnInput {
         PersonalTurnInput {
+            conversation: personal::tests::TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
             connection: handle,
@@ -3132,6 +3204,7 @@ mod tests {
             .mount_events(&app);
 
         let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            conversation: personal::tests::TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
             board: None,
@@ -3301,6 +3374,7 @@ mod tests {
             .mount_events(&app);
 
         let sample_input = |handle: CoachConnectionHandle| PersonalTurnInput {
+            conversation: personal::tests::TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
             board: None,

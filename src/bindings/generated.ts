@@ -3798,7 +3798,12 @@ turn: string; update: PersonalTurnUpdate }
 /**
  * Everything the renderer supplies for one personal Coach turn (C5, Carried item 6).
  */
-export type PersonalTurnInput = { connection: CoachConnectionHandle; model: string; effort?: string | null; 
+export type PersonalTurnInput = { connection: CoachConnectionHandle; 
+/**
+ * The identifier of the window's conversation (a UUID), which the native side keys the
+ * conversation's transcript and the provider's cache key by (step 7, S2).
+ */
+conversation: string; model: string; effort?: string | null; 
 /**
  * Earlier completed user and assistant exchanges of this window's conversation, oldest first.
  */

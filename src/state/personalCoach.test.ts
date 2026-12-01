@@ -255,6 +255,40 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
         });
     });
 
+    test("the turn carries the conversation's id, and a new conversation sends a new one", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        mocks.personalTurn.mockResolvedValue({ type: "completed", text: "Answer." });
+        const send = (question: string) =>
+            sendPersonalCoachMessage(store, {
+                question,
+                connection: "conn-1",
+                model: "gpt-test",
+                effort: null,
+                language: "en-US",
+                page: "coach",
+            });
+
+        const first = store.get(personalConversationAtom).id;
+        await send("First?");
+        await send("Second?");
+        // Both questions of one conversation carry its id; the native side keys its transcript
+        // and the provider's cache key by it (step 7, S2).
+        expect(mocks.personalTurn.mock.calls[0][2].conversation).toBe(first);
+        expect(mocks.personalTurn.mock.calls[1][2].conversation).toBe(first);
+        expect(mocks.personalTurn.mock.calls[1][2].history).toEqual([
+            { role: "user", text: "First?" },
+            { role: "assistant", text: "Answer." },
+        ]);
+
+        startNewPersonalConversation(store);
+        const second = store.get(personalConversationAtom).id;
+        expect(second).not.toBe(first);
+        await send("Third?");
+        expect(mocks.personalTurn.mock.calls[2][2].conversation).toBe(second);
+        expect(mocks.personalTurn.mock.calls[2][2].history).toEqual([]);
+    });
+
     test("rejection keeps streamed text and ends as cancelled after Stop, failed otherwise", async () => {
         const store = createStore();
         store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);

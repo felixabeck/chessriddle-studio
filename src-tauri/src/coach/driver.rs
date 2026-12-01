@@ -107,6 +107,30 @@ where
     E: UpdateEmitter,
     T: DrivenTurn<E::Tool, E::Answer>,
 {
+    drive_with_flush(emitter, turn, cancellation, deadline, TEXT_FLUSH_INTERVAL)
+        .await
+        .update
+}
+
+/// The terminal update of a driven turn, and whether the driver ended it at its deadline.
+pub(crate) struct DrivenEnd<U> {
+    pub update: U,
+    /// The deadline ended the turn; a turn that failed on its own (`LimitExceeded` included)
+    /// is not past it.
+    pub past_deadline: bool,
+}
+
+/// [`drive`], also telling whether the deadline ended the turn.
+pub(crate) async fn drive_to_end<E, T>(
+    emitter: &E,
+    turn: T,
+    cancellation: &CancellationToken,
+    deadline: Duration,
+) -> DrivenEnd<E::Update>
+where
+    E: UpdateEmitter,
+    T: DrivenTurn<E::Tool, E::Answer>,
+{
     drive_with_flush(emitter, turn, cancellation, deadline, TEXT_FLUSH_INTERVAL).await
 }
 
@@ -116,7 +140,7 @@ async fn drive_with_flush<E, T>(
     cancellation: &CancellationToken,
     deadline: Duration,
     flush_interval: Duration,
-) -> E::Update
+) -> DrivenEnd<E::Update>
 where
     E: UpdateEmitter,
     T: DrivenTurn<E::Tool, E::Answer>,
@@ -124,6 +148,7 @@ where
     let mut sink = BufferedSink::new(emitter, flush_interval);
     let end = tokio::time::timeout(deadline, turn.run(&mut sink)).await;
     sink.flush();
+    let past_deadline = end.is_err();
     let update = match end {
         Ok(TurnOutcome::Completed(answer)) => emitter.completed(answer),
         Ok(TurnOutcome::Failed {
@@ -138,7 +163,10 @@ where
         }
     };
     emitter.emit(update.clone());
-    update
+    DrivenEnd {
+        update,
+        past_deadline,
+    }
 }
 
 #[cfg(test)]
@@ -218,7 +246,7 @@ mod tests {
     #[tokio::test]
     async fn batches_text_flushes_before_tool_and_emits_and_returns_one_terminal_update() {
         let emitter = RecordingEmitter::default();
-        let returned = drive_with_flush(
+        let driven = drive_with_flush(
             &emitter,
             ScriptedTurn(TurnOutcome::Completed("Final".into())),
             &CancellationToken::new(),
@@ -226,6 +254,8 @@ mod tests {
             Duration::from_secs(60),
         )
         .await;
+        let returned = driven.update;
+        assert!(!driven.past_deadline);
 
         let expected_terminal = Update::Completed("Final".into());
         assert_eq!(returned, expected_terminal);
@@ -322,7 +352,7 @@ mod tests {
         }
 
         let emitter = RecordingEmitter::default();
-        let returned = drive_with_flush(
+        let driven = drive_with_flush(
             &emitter,
             ResetThenComplete,
             &CancellationToken::new(),
@@ -330,6 +360,8 @@ mod tests {
             Duration::from_secs(60),
         )
         .await;
+        let returned = driven.update;
+        assert!(!driven.past_deadline);
         let expected = Update::Completed("Fresh".into());
         assert_eq!(returned, expected);
         assert_eq!(
@@ -351,7 +383,7 @@ mod tests {
 
         let emitter = RecordingEmitter::default();
         let cancellation = CancellationToken::new();
-        let returned = drive_with_flush(
+        let driven = drive_with_flush(
             &emitter,
             ResetThenStall,
             &cancellation,
@@ -359,6 +391,8 @@ mod tests {
             Duration::from_secs(60),
         )
         .await;
+        let returned = driven.update;
+        assert!(driven.past_deadline);
         let expected = Update::Failed(CoachError::LimitExceeded, "Fresh".into());
         assert_eq!(returned, expected);
         assert_eq!(
@@ -386,7 +420,7 @@ mod tests {
         }
 
         let emitter = RecordingEmitter::default();
-        let returned = drive_with_flush(
+        let driven = drive_with_flush(
             &emitter,
             SpacedText,
             &CancellationToken::new(),
@@ -394,6 +428,8 @@ mod tests {
             Duration::from_millis(200),
         )
         .await;
+        let returned = driven.update;
+        assert!(!driven.past_deadline);
         let expected = Update::Completed("done".into());
         assert_eq!(returned, expected);
         assert_eq!(

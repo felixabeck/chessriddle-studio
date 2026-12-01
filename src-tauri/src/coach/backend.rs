@@ -77,6 +77,9 @@ pub(crate) struct RoundRequest<'a> {
     pub messages: &'a [Message],
     pub tools: &'a [ToolSpec],
     pub namespace: ToolNamespace,
+    /// A one-way hash of the conversation, for a provider that caches request beginnings per key.
+    /// Only the personal Coach's turn sets it, and only the ChatGPT route sends it (step 7, S6).
+    pub cache_key: Option<&'a str>,
 }
 
 impl RoundRequest<'_> {
@@ -87,12 +90,37 @@ impl RoundRequest<'_> {
     }
 }
 
+/// The token counts a provider reported for one round; each is `None` when it was not reported.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Usage {
+    pub input: Option<u64>,
+    /// The part of `input` the provider read from its cache.
+    pub cached_input: Option<u64>,
+    pub output: Option<u64>,
+}
+
+impl Usage {
+    /// The counts of a provider's `usage` object at the given JSON pointers (`"/input_tokens"`),
+    /// when any of them is a well-formed count. Anything else is no usage, never an error.
+    pub(crate) fn read(usage: &Value, input: &str, cached: &str, output: &str) -> Option<Self> {
+        let count = |pointer: &str| usage.pointer(pointer).and_then(Value::as_u64);
+        let read = Self {
+            input: count(input),
+            cached_input: count(cached),
+            output: count(output),
+        };
+        (read != Self::default()).then_some(read)
+    }
+}
+
 /// One completed model round: its text, and the tool calls it asks for (none ends the loop).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Round {
     pub text: String,
     pub tool_calls: Vec<ToolCall>,
     pub extra: Map<String, Value>,
+    /// What the provider said the round cost, when it said so (step 7, S5).
+    pub usage: Option<Usage>,
 }
 
 impl Round {

@@ -146,6 +146,7 @@ pub(crate) async fn run_turn(
         system: prompt::SYSTEM_PROMPT,
         tools: &tools,
         namespace: super::backend::CHESS_TOOL_NAMESPACE,
+        cache_key: None,
         cancellation,
     };
     let mut executor = CoachTools {

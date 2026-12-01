@@ -578,6 +578,7 @@ pub(crate) async fn run_turn(
         system: prompt::ASSISTANT_SYSTEM_PROMPT,
         tools: &tools,
         namespace: super::backend::CHESS_TOOL_NAMESPACE,
+        cache_key: None,
         cancellation,
     };
     let mut executor = AssistantTools::new(&request.topics);

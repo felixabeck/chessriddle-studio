@@ -569,6 +569,10 @@ pub(crate) mod tests {
         pub api_calls: Arc<Mutex<Vec<(&'static str, String)>>>,
         /// Access tokens the API refuses as unauthorized.
         pub refused: Arc<Mutex<Vec<String>>>,
+        /// The body of every admitted Responses request.
+        pub responses_bodies: Arc<Mutex<Vec<Value>>>,
+        /// While set, a Responses request with `prompt_cache_key` is refused naming the field.
+        pub refuse_cache_key: Arc<std::sync::atomic::AtomicBool>,
     }
 
     /// The API's answer to a call with this authorization: `None` when its token is refused.
@@ -608,6 +612,8 @@ pub(crate) mod tests {
             let revoke_status = Arc::new(Mutex::new(StatusCode::OK));
             let api_calls = Arc::new(Mutex::new(Vec::new()));
             let refused = Arc::new(Mutex::new(Vec::new()));
+            let responses_bodies = Arc::new(Mutex::new(Vec::new()));
+            let refuse_cache_key = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let router = Router::new()
                 .route(
                     "/v1/models",
@@ -628,9 +634,22 @@ pub(crate) mod tests {
                     "/v1/responses",
                     post({
                         let (calls, refused) = (api_calls.clone(), refused.clone());
-                        move |headers: HeaderMap| async move {
+                        let (bodies, refuse_key) = (responses_bodies.clone(), refuse_cache_key.clone());
+                        move |headers: HeaderMap, Json(body): Json<Value>| async move {
                             if !admitted("responses", &headers, &calls, &refused) {
                                 return StatusCode::UNAUTHORIZED.into_response();
+                            }
+                            let keyed = body.get("prompt_cache_key").is_some();
+                            bodies.lock().unwrap().push(body);
+                            if keyed && refuse_key.load(std::sync::atomic::Ordering::SeqCst) {
+                                return (
+                                    StatusCode::BAD_REQUEST,
+                                    Json(serde_json::json!({ "error": {
+                                        "message": "Unknown parameter: 'prompt_cache_key'.",
+                                        "param": "prompt_cache_key",
+                                    } })),
+                                )
+                                    .into_response();
                             }
                             let stream = concat!(
                                 "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Ok.\"}\n\n",
@@ -693,6 +712,8 @@ pub(crate) mod tests {
                 revoke_status,
                 api_calls,
                 refused,
+                responses_bodies,
+                refuse_cache_key,
             }
         }
 

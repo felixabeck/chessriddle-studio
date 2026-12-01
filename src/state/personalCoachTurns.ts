@@ -290,11 +290,14 @@ const controller = createAiTurnController<
             prepared.digest.kind === "cancelled"
                 ? { kind: "unavailable" as const }
                 : prepared.digest;
+        const conversation = atoms.get(personalConversationAtom);
         const input: PersonalTurnInput = {
             connection: request.connection,
+            // The native side keys the conversation's transcript and cache key by this id (step 7).
+            conversation: conversation.id,
             model: request.model,
             effort: request.effort ?? undefined,
-            history: personalHistory(atoms.get(personalConversationAtom)),
+            history: personalHistory(conversation),
             question: request.question,
             language: request.language,
             digest,

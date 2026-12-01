@@ -15,6 +15,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{Local, NaiveDate};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use specta::Type;
 use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
@@ -40,7 +41,9 @@ use super::{
     review_cache::ReviewCache,
     stats::Statistics,
     tools::{self, ToolActivity, ToolSource},
-    turn, HistoryEntry, MAX_GAME_BYTES, MAX_MODEL_CHARS, MAX_QUESTION_CHARS, MAX_REPERTOIRE_BYTES,
+    turn,
+    turn_usage::{self, ConversationContext, MeteredBackend, TurnEnding, TurnUsage},
+    HistoryEntry, MAX_GAME_BYTES, MAX_MODEL_CHARS, MAX_QUESTION_CHARS, MAX_REPERTOIRE_BYTES,
     MAX_TAB_CHARS, MAX_TURN_PLIES,
 };
 use crate::{
@@ -182,6 +185,9 @@ impl HistoryEntry for PersonalHistoryMessage {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PersonalTurnInput {
     pub connection: CoachConnectionHandle,
+    /// The identifier of the window's conversation (a UUID), which the native side keys the
+    /// conversation's transcript and the provider's cache key by (step 7, S2).
+    pub conversation: String,
     pub model: String,
     #[specta(optional)]
     pub effort: Option<String>,
@@ -427,6 +433,8 @@ pub(crate) struct PersonalTurnEvent {
 
 /// Validated, bounded personal turn request ready for briefing + model loop.
 pub(crate) struct PersonalTurnRequest {
+    /// The conversation's identifier, validated as a UUID.
+    pub conversation: String,
     pub model: String,
     pub effort: Option<String>,
     pub history: Vec<Message>,
@@ -470,6 +478,27 @@ pub(crate) struct PersonalTurnParts {
     pub request: PersonalTurnRequest,
     /// Present exactly when the turn has a board part.
     pub board_claim: Option<PersonalBoardClaim>,
+}
+
+/// Whether `id` has the shape of a UUID as `crypto.randomUUID()` writes it: 36 characters, hex
+/// digits in five groups of 8, 4, 4, 4 and 12 separated by hyphens.
+fn is_uuid_shaped(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
+}
+
+/// The key a provider may cache a conversation's request beginnings by: a one-way hash of the
+/// conversation's identifier, so the provider receives no identifier Studio uses (step 7, S6).
+pub(crate) fn conversation_cache_key(conversation: &str) -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(format!(
+            "chessriddle-studio-coach-conversation:{conversation}"
+        ))
+    )
 }
 
 fn validate_question_and_model(
@@ -585,6 +614,9 @@ fn validate_board(
 
 impl PersonalTurnInput {
     pub(crate) fn into_parts(self) -> Result<PersonalTurnParts, CoachError> {
+        if !is_uuid_shaped(&self.conversation) {
+            return Err(CoachError::InvalidInput);
+        }
         let question =
             validate_question_and_model(&self.question, &self.model, self.effort.as_deref())?;
         let language = validate_language(&self.language)?;
@@ -603,6 +635,7 @@ impl PersonalTurnInput {
         Ok(PersonalTurnParts {
             connection: self.connection,
             request: PersonalTurnRequest {
+                conversation: self.conversation,
                 model: self.model,
                 effort: self.effort,
                 history,
@@ -789,7 +822,7 @@ pub(crate) fn format_board_part(
 /// The engine and the reference database of a personal turn with a board part, owned by the
 /// command for the turn's analysis reservation (K1).
 pub(crate) struct PersonalBoardTools<'a, 'b> {
-    pub analyst: &'a mut dyn Analyst,
+    pub analyst: &'a mut (dyn Analyst + 'b),
     pub statistics: Option<&'a mut (dyn Statistics + 'b)>,
 }
 
@@ -807,6 +840,8 @@ struct PersonalExecutor<'a, 'b> {
     /// `propose_game_note` is offered: the turn is a debrief (K4).
     debrief: bool,
     game_note_proposal: Option<PersonalGameNoteProposal>,
+    /// Counts the executed calls for the turn's log line (step 7, S5).
+    usage: Arc<TurnUsage>,
 }
 
 #[async_trait]
@@ -816,6 +851,7 @@ impl ToolExecutor<PersonalActivity> for PersonalExecutor<'_, '_> {
         call: &ToolCall,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
+        self.usage.tool_call();
         if self.debrief && call.name == PROPOSE_GAME_NOTE {
             on_activity(PersonalActivity {
                 source: PersonalActivitySource::GameNote,
@@ -886,6 +922,7 @@ pub(crate) async fn run_turn(
         request,
         None,
         today,
+        &Arc::default(),
         sink,
         cancellation,
     )
@@ -904,6 +941,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     request: &'a PersonalTurnRequest,
     board_tools: Option<PersonalBoardTools<'a, '_>>,
     today: NaiveDate,
+    usage: &Arc<TurnUsage>,
     sink: &mut dyn ProgressSink<PersonalActivity>,
     cancellation: &CancellationToken,
 ) -> TurnOutcome<PersonalAnswer> {
@@ -1020,6 +1058,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         }
     };
     let system = prompt::personal_system_prompt(board.is_some(), work);
+    let cache_key = conversation_cache_key(&request.conversation);
     let rounds = ModelRounds {
         backend,
         model: &request.model,
@@ -1031,6 +1070,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         } else {
             PERSONAL_TOOL_NAMESPACE
         },
+        cache_key: Some(&cache_key),
         cancellation,
     };
     let position = request.board.as_ref().map(|board| &board.position);
@@ -1055,6 +1095,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         board: board.map(|(board, tools)| (&board.position, tools)),
         debrief,
         game_note_proposal: None,
+        usage: Arc::clone(usage),
     };
 
     match model_loop::run(&rounds, messages, &mut executor, sink).await {
@@ -1176,6 +1217,8 @@ struct PersonalTurn<'a, 'b> {
     request: &'a PersonalTurnRequest,
     board_tools: Option<PersonalBoardTools<'a, 'b>>,
     today: NaiveDate,
+    /// The turn's counts, which the caller keeps beyond the deadline (step 7, S5).
+    usage: Arc<TurnUsage>,
     cancellation: &'a CancellationToken,
 }
 
@@ -1185,15 +1228,20 @@ impl DrivenTurn<PersonalActivity, PersonalAnswer> for PersonalTurn<'_, '_> {
         self,
         sink: &mut dyn ProgressSink<PersonalActivity>,
     ) -> TurnOutcome<PersonalAnswer> {
+        let backend = MeteredBackend {
+            inner: self.backend,
+            usage: Arc::clone(&self.usage),
+        };
         run_turn_with_board_tools(
             self.turn_id,
-            self.backend,
+            &backend,
             self.notebook,
             self.review_cache,
             self.material_files,
             self.request,
             self.board_tools,
             self.today,
+            &self.usage,
             sink,
             self.cancellation,
         )
@@ -1210,7 +1258,8 @@ pub(crate) async fn wait_for_store(notebook: &Arc<NotebookStore>, turn_id: &str)
 }
 
 /// Runs one personal Coach turn under `deadline`, emitting progress and terminal updates as
-/// [`PersonalTurnEvent`] and returning the same terminal update.
+/// [`PersonalTurnEvent`] and returning the same terminal update. After the turn has ended,
+/// whatever the outcome, one log line gives its rounds, tool calls and token counts (step 7, S5).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
     app: &'a tauri::AppHandle<R>,
@@ -1224,7 +1273,54 @@ pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
     cancellation: &'a CancellationToken,
     deadline: Duration,
 ) -> PersonalTurnUpdate {
+    let driven = drive_counted_turn(
+        app,
+        turn_id,
+        backend,
+        notebook,
+        review_cache,
+        material_files,
+        request,
+        board_tools,
+        cancellation,
+        deadline,
+    )
+    .await;
+    log::info!(
+        "{}",
+        turn_usage::format_line(
+            request.board.is_some(),
+            driven.ending,
+            ConversationContext::NewEpoch,
+            driven.counts
+        )
+    );
+    driven.update
+}
+
+/// A driven personal turn: its terminal update, how it ended and what it cost.
+struct DrivenPersonalTurn {
+    update: PersonalTurnUpdate,
+    ending: TurnEnding,
+    counts: turn_usage::TurnCounts,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn drive_counted_turn<'a, R: tauri::Runtime>(
+    app: &'a tauri::AppHandle<R>,
+    turn_id: &'a str,
+    backend: &'a dyn ModelBackend,
+    notebook: &'a Arc<NotebookStore>,
+    review_cache: &'a Arc<ReviewCache>,
+    material_files: &'a Arc<MaterialFileStore>,
+    request: &'a PersonalTurnRequest,
+    board_tools: Option<PersonalBoardTools<'a, '_>>,
+    cancellation: &'a CancellationToken,
+    deadline: Duration,
+) -> DrivenPersonalTurn {
     let emitter = AppEmitter { app, turn: turn_id };
+    // Owned here, outside the deadline, so a turn dropped at its deadline is still counted.
+    let usage = Arc::new(TurnUsage::default());
     let turn = PersonalTurn {
         turn_id,
         backend,
@@ -1234,13 +1330,24 @@ pub(crate) async fn drive_turn<'a, R: tauri::Runtime>(
         request,
         board_tools,
         today: Local::now().date_naive(),
+        usage: Arc::clone(&usage),
         cancellation,
     };
-    driver::drive(&emitter, turn, cancellation, deadline).await
+    let end = driver::drive_to_end(&emitter, turn, cancellation, deadline).await;
+    let error = match &end.update {
+        PersonalTurnUpdate::Failed { error, .. } => Some(*error),
+        PersonalTurnUpdate::Cancelled { .. } => Some(CoachError::Cancelled),
+        _ => None,
+    };
+    DrivenPersonalTurn {
+        update: end.update,
+        ending: TurnEnding::of(error, end.past_deadline),
+        counts: usage.counts(),
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::coach::{
         backend::{Round, RoundFailure, RoundRequest, TextSink, ToolCall},
@@ -1269,12 +1376,16 @@ mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
     use std::sync::Mutex;
 
+    /// A conversation identifier of the shape the renderer sends.
+    pub(crate) const TEST_CONVERSATION: &str = "00000000-0000-4000-8000-000000000001";
+
     struct ScriptedBackend {
         rounds: Mutex<VecDeque<Result<Round, RoundFailure>>>,
         seen_messages: Mutex<Vec<Vec<Message>>>,
         seen_systems: Mutex<Vec<String>>,
         seen_namespaces: Mutex<Vec<ToolNamespace>>,
         seen_tools: Mutex<Vec<Vec<&'static str>>>,
+        seen_cache_keys: Mutex<Vec<Option<String>>>,
     }
 
     impl ScriptedBackend {
@@ -1285,6 +1396,7 @@ mod tests {
                 seen_systems: Mutex::new(Vec::new()),
                 seen_namespaces: Mutex::new(Vec::new()),
                 seen_tools: Mutex::new(Vec::new()),
+                seen_cache_keys: Mutex::new(Vec::new()),
             }
         }
     }
@@ -1309,6 +1421,10 @@ mod tests {
                 .unwrap()
                 .push(request.system.to_owned());
             self.seen_namespaces.lock().unwrap().push(request.namespace);
+            self.seen_cache_keys
+                .lock()
+                .unwrap()
+                .push(request.cache_key.map(str::to_owned));
             self.seen_tools
                 .lock()
                 .unwrap()
@@ -1371,6 +1487,7 @@ mod tests {
 
     fn base_request(question: &str) -> PersonalTurnRequest {
         PersonalTurnRequest {
+            conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
             board: None,
@@ -1416,6 +1533,7 @@ mod tests {
 
         // Digest over 10 KiB refused.
         let over_digest = PersonalTurnInput {
+            conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
             board: None,
@@ -1440,6 +1558,7 @@ mod tests {
         // comes with a packet only (step 4, K5).
         let with =
             |digest: PersonalGamesDigest, work: Option<PersonalTurnWork>| PersonalTurnInput {
+                conversation: TEST_CONVERSATION.into(),
                 rules_version: 1,
                 work,
                 board: None,
@@ -1482,6 +1601,7 @@ mod tests {
 
         // Language over 32 chars refused.
         let over_lang = PersonalTurnInput {
+            conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
             board: None,
@@ -1509,6 +1629,7 @@ mod tests {
             })
             .collect();
         let valid = PersonalTurnInput {
+            conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
             board: None,
@@ -1529,6 +1650,7 @@ mod tests {
     #[test]
     fn page_text_validation_accepts_bound_and_lf_and_refuses_over_bound_tab_and_cr() {
         let make_input = |page_text: Option<String>| PersonalTurnInput {
+            conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
             board: None,
@@ -2230,6 +2352,7 @@ mod tests {
             &base_request("What went wrong against Elena?"),
             None,
             NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &Arc::default(),
             &mut sink,
             &CancellationToken::new(),
         )
@@ -2330,6 +2453,7 @@ mod tests {
             &base_request("What does my endgame book say about the Lucena position?"),
             None,
             NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &Arc::default(),
             &mut sink,
             &CancellationToken::new(),
         )
@@ -3551,6 +3675,7 @@ mod tests {
                         notebook: &store,
                         request: &request,
                         today,
+                        usage: Arc::default(),
                         cancellation: &cancellation,
                     };
                     let end =
@@ -3640,6 +3765,7 @@ mod tests {
                         notebook: &store,
                         request: &request,
                         today,
+                        usage: Arc::default(),
                         cancellation: &cancellation,
                     };
                     let end =
@@ -3701,6 +3827,7 @@ mod tests {
                 notebook: &store,
                 request: &request,
                 today,
+                usage: Arc::default(),
                 cancellation: &cancellation,
             };
             let end = driver::drive(&emitter, turn, &cancellation, Duration::from_secs(60)).await;
@@ -4212,6 +4339,7 @@ mod tests {
 
     fn board_turn_input(board: Option<PersonalBoardInput>) -> PersonalTurnInput {
         PersonalTurnInput {
+            conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
             work: None,
             connection: CoachConnectionHandle(uuid::Uuid::new_v4().to_string()),
@@ -4283,8 +4411,8 @@ mod tests {
 
         // Unknown fields in the board part are refused by the input's shape.
         let mut json = serde_json::to_value(serde_json::json!({
-            "connection": "c", "model": "m", "history": [], "question": "q", "language": "en",
-            "rulesVersion": 1,
+            "connection": "c", "conversation": TEST_CONVERSATION, "model": "m", "history": [],
+            "question": "q", "language": "en", "rulesVersion": 1,
             "digest": {"kind": "none"}, "page": "board",
             "board": {
                 "tab": "t", "startFen": BOARD_START, "moves": [], "game": "",
@@ -4572,6 +4700,7 @@ mod tests {
                 statistics: Some(&mut statistics),
             }),
             NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &Arc::default(),
             &mut sink,
             &CancellationToken::new(),
         )
@@ -4689,6 +4818,7 @@ mod tests {
                 statistics: None,
             }),
             NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &Arc::default(),
             &mut sink,
             &CancellationToken::new(),
         )
@@ -4791,6 +4921,7 @@ mod tests {
                 statistics: None,
             }),
             NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &Arc::default(),
             &mut sink,
             &token,
         )
@@ -4815,6 +4946,7 @@ mod tests {
                 statistics: None,
             }),
             NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &Arc::default(),
             &mut sink,
             &token,
         )
@@ -4988,6 +5120,7 @@ mod tests {
                 statistics: None,
             }),
             NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &Arc::default(),
             &mut sink,
             &CancellationToken::new(),
         )
@@ -5071,6 +5204,7 @@ mod tests {
                 ..Default::default()
             })]);
             let request = PersonalTurnRequest {
+                conversation: TEST_CONVERSATION.into(),
                 rules_version: 1,
                 work: Some(work),
                 digest: digest.clone(),
@@ -5143,6 +5277,7 @@ mod tests {
                 statistics: None,
             }),
             NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &Arc::default(),
             &mut sink,
             &CancellationToken::new(),
         )
@@ -5179,6 +5314,7 @@ mod tests {
                 statistics: None,
             }),
             NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &Arc::default(),
             &mut sink,
             &CancellationToken::new(),
         )
@@ -5895,5 +6031,416 @@ mod tests {
                 "prompt holds a rating-like number"
             );
         }
+    }
+
+    // ---- Step 7: the conversation's identifier, the token counts and the cache key ----
+
+    #[test]
+    fn the_conversation_must_be_a_uuid() {
+        let valid = board_turn_input(None);
+        assert!(valid.clone().into_parts().is_ok());
+        let upper = PersonalTurnInput {
+            conversation: TEST_CONVERSATION.to_uppercase(),
+            ..valid.clone()
+        };
+        assert!(upper.into_parts().is_ok());
+        for conversation in [
+            "",
+            "   ",
+            "conversation-1",
+            "00000000-0000-4000-8000-0000000000011",
+            "00000000-0000-4000-8000-00000000001",
+            "00000000000040008000000000000001",
+            "{00000000-0000-4000-8000-000000000001}",
+            "00000000-0000-4000-8000-00000000000g",
+            "00000000_0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-00000000000\u{e9}",
+        ] {
+            let input = PersonalTurnInput {
+                conversation: conversation.into(),
+                ..valid.clone()
+            };
+            assert_eq!(
+                input.into_parts().err(),
+                Some(CoachError::InvalidInput),
+                "{conversation:?}"
+            );
+        }
+        // An input without the field is refused before it is a turn.
+        let mut wire = json!({
+            "connection": "conn-1",
+            "model": "gpt-test",
+            "history": [],
+            "question": "Hi",
+            "language": "en-US",
+            "digest": { "kind": "none" },
+            "page": "coach",
+            "rulesVersion": 1,
+        });
+        assert!(serde_json::from_value::<PersonalTurnInput>(wire.clone()).is_err());
+        wire["conversation"] = TEST_CONVERSATION.into();
+        assert!(serde_json::from_value::<PersonalTurnInput>(wire).is_ok());
+    }
+
+    fn personal_app() -> tauri::App<tauri::test::MockRuntime> {
+        let app = tauri::test::mock_app();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(tauri_specta::collect_events!(PersonalTurnEvent))
+            .mount_events(&app);
+        app
+    }
+
+    fn reported(input: u64, cached: u64, output: u64) -> Option<crate::coach::backend::Usage> {
+        Some(crate::coach::backend::Usage {
+            input: Some(input),
+            cached_input: Some(cached),
+            output: Some(output),
+        })
+    }
+
+    fn search_call(id: &str) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            name: SEARCH_NOTEBOOK.into(),
+            arguments: r#"{"query": "endgame"}"#.into(),
+            extra_content: None,
+        }
+    }
+
+    /// Drives one personal turn for the counting test, with the turn's counts kept.
+    async fn count_turn(
+        app: &tauri::App<tauri::test::MockRuntime>,
+        store: &Arc<NotebookStore>,
+        backend: &dyn ModelBackend,
+        request: &PersonalTurnRequest,
+        board_tools: Option<PersonalBoardTools<'_, '_>>,
+        cancellation: CancellationToken,
+        deadline: Duration,
+    ) -> DrivenPersonalTurn {
+        drive_counted_turn(
+            app.handle(),
+            "turn-counted",
+            backend,
+            store,
+            &unavailable_review_cache(),
+            &unavailable_material_files(),
+            request,
+            board_tools,
+            &cancellation,
+            deadline,
+        )
+        .await
+    }
+
+    /// Answers its first round with one look-up and never answers the second.
+    struct StallingBackend;
+
+    #[async_trait]
+    impl ModelBackend for StallingBackend {
+        async fn round(
+            &self,
+            request: RoundRequest<'_>,
+            _on_text: &mut TextSink<'_>,
+            _cancellation: &CancellationToken,
+        ) -> Result<Round, RoundFailure> {
+            if request.messages.len() > 1 {
+                std::future::pending::<()>().await;
+            }
+            Ok(Round {
+                tool_calls: vec![search_call("s1")],
+                usage: reported(1000, 0, 10),
+                ..Round::default()
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn every_ending_of_a_turn_is_counted_with_its_rounds_tool_calls_and_tokens() {
+        let app = personal_app();
+        let (store, _dir) = test_notebook();
+        let request = base_request("How?");
+        let request = &request;
+
+        // Answered after one look-up: two rounds, one call, the sums of both rounds.
+        let answered = &ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![search_call("s1")],
+                usage: reported(1000, 800, 20),
+                ..Round::default()
+            }),
+            Ok(Round {
+                text: "Train endgames.".into(),
+                usage: reported(1300, 1000, 50),
+                ..Round::default()
+            }),
+        ]);
+        let driven = count_turn(
+            &app,
+            &store,
+            answered,
+            request,
+            None,
+            CancellationToken::new(),
+            Duration::from_secs(60),
+        )
+        .await;
+        assert!(matches!(
+            driven.update,
+            PersonalTurnUpdate::Completed { .. }
+        ));
+        assert_eq!(driven.ending, TurnEnding::Answered);
+        assert_eq!(driven.counts.rounds, 2);
+        assert_eq!(driven.counts.tool_calls, 1);
+        assert_eq!(driven.counts.input_tokens, Some(2300));
+        assert_eq!(driven.counts.cached_input_tokens, Some(1800));
+        assert_eq!(driven.counts.output_tokens, Some(70));
+        let first_bytes = driven.counts.first_request_bytes.unwrap();
+        let sent = answered.seen_messages.lock().unwrap()[0].clone();
+        assert_eq!(first_bytes, turn_usage::messages_bytes(&sent));
+        assert!(first_bytes > request.question.len());
+        // Every round carries the conversation's cache key, never its identifier.
+        let key = conversation_cache_key(TEST_CONVERSATION);
+        assert_eq!(
+            *answered.seen_cache_keys.lock().unwrap(),
+            vec![Some(key.clone()), Some(key)]
+        );
+
+        // Failed in its second round: both rounds counted, the first round's tokens kept.
+        let failed = &ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![search_call("s1")],
+                usage: reported(1000, 0, 20),
+                ..Round::default()
+            }),
+            Err(RoundFailure::new(CoachError::ProviderFailure)),
+        ]);
+        let driven = count_turn(
+            &app,
+            &store,
+            failed,
+            request,
+            None,
+            CancellationToken::new(),
+            Duration::from_secs(60),
+        )
+        .await;
+        assert!(matches!(
+            driven.update,
+            PersonalTurnUpdate::Failed {
+                error: CoachError::ProviderFailure,
+                ..
+            }
+        ));
+        assert_eq!(driven.ending, TurnEnding::Failed);
+        assert_eq!((driven.counts.rounds, driven.counts.tool_calls), (2, 1));
+        assert_eq!(driven.counts.input_tokens, Some(1000));
+
+        // Cancelled before anything was sent: no round, no token count.
+        let cancelled = &ScriptedBackend::new(vec![Ok(Round::default())]);
+        let token = CancellationToken::new();
+        token.cancel();
+        let driven = count_turn(
+            &app,
+            &store,
+            cancelled,
+            request,
+            None,
+            token,
+            Duration::from_secs(60),
+        )
+        .await;
+        assert!(matches!(
+            driven.update,
+            PersonalTurnUpdate::Cancelled { .. }
+        ));
+        assert_eq!(driven.ending, TurnEnding::Cancelled);
+        assert_eq!(driven.counts, turn_usage::TurnCounts::default());
+
+        // Past the deadline while the second round runs: the turn is dropped, its counts stay.
+        let driven = count_turn(
+            &app,
+            &store,
+            &StallingBackend,
+            request,
+            None,
+            CancellationToken::new(),
+            Duration::from_millis(300),
+        )
+        .await;
+        assert!(matches!(
+            driven.update,
+            PersonalTurnUpdate::Failed {
+                error: CoachError::LimitExceeded,
+                ..
+            }
+        ));
+        assert_eq!(driven.ending, TurnEnding::PastDeadline);
+        assert_eq!((driven.counts.rounds, driven.counts.tool_calls), (2, 1));
+        assert_eq!(driven.counts.input_tokens, Some(1000));
+        assert_eq!(driven.counts.output_tokens, Some(10));
+
+        // Out of rounds: `LimitExceeded` from the loop itself is a failure, not the deadline.
+        let looping = &ScriptedBackend::new(
+            (0..model_loop::MAX_ROUNDS)
+                .map(|round| {
+                    Ok(Round {
+                        tool_calls: vec![search_call(&format!("s{round}"))],
+                        ..Round::default()
+                    })
+                })
+                .collect(),
+        );
+        let driven = count_turn(
+            &app,
+            &store,
+            looping,
+            request,
+            None,
+            CancellationToken::new(),
+            Duration::from_secs(60),
+        )
+        .await;
+        assert!(matches!(
+            driven.update,
+            PersonalTurnUpdate::Failed {
+                error: CoachError::LimitExceeded,
+                ..
+            }
+        ));
+        assert_eq!(driven.ending, TurnEnding::Failed);
+        let rounds = u32::try_from(model_loop::MAX_ROUNDS).unwrap();
+        assert_eq!(
+            (driven.counts.rounds, driven.counts.tool_calls),
+            (rounds, rounds)
+        );
+        assert_eq!(driven.counts.input_tokens, None);
+
+        // A board turn whose answer needs the repair round: that round is counted too.
+        let board_request = board_request("Which plan?", None);
+        let repaired = &ScriptedBackend::new(vec![
+            Ok(Round {
+                text: "Play [[Qh5 Ke9]].".into(),
+                usage: reported(5000, 0, 30),
+                ..Round::default()
+            }),
+            Ok(Round {
+                text: "Play [[Nf3]].".into(),
+                usage: reported(5100, 4900, 12),
+                ..Round::default()
+            }),
+        ]);
+        let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+        let driven = count_turn(
+            &app,
+            &store,
+            repaired,
+            &board_request,
+            Some(PersonalBoardTools {
+                analyst: &mut analyst,
+                statistics: None,
+            }),
+            CancellationToken::new(),
+            Duration::from_secs(60),
+        )
+        .await;
+        let PersonalTurnUpdate::Completed { text, .. } = &driven.update else {
+            panic!("expected an answer, got {:?}", driven.update);
+        };
+        assert_eq!(text, "Play [[Nf3]].");
+        assert_eq!(driven.ending, TurnEnding::Answered);
+        assert_eq!((driven.counts.rounds, driven.counts.tool_calls), (2, 0));
+        assert_eq!(driven.counts.input_tokens, Some(10100));
+        assert_eq!(driven.counts.cached_input_tokens, Some(4900));
+        assert_eq!(driven.counts.output_tokens, Some(42));
+
+        // The line holds the kind, the ending, the context and numbers: no question, answer,
+        // tool result or identifier.
+        let line = turn_usage::format_line(
+            true,
+            driven.ending,
+            ConversationContext::NewEpoch,
+            driven.counts,
+        );
+        for secret in [
+            "Which plan?",
+            "Nf3",
+            "turn-counted",
+            TEST_CONVERSATION,
+            &conversation_cache_key(TEST_CONVERSATION),
+            "endgame",
+            "tab-1",
+        ] {
+            assert!(!line.contains(secret), "{line}");
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(words[..2], ["personal_coach:", "turn"]);
+        for word in &words[2..] {
+            let (name, value) = word.split_once('=').expect("name=value");
+            assert!(
+                name.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+                "{word}"
+            );
+            assert!(
+                value.chars().all(|c| c.is_ascii_digit())
+                    || [
+                        "board",
+                        "page",
+                        "answered",
+                        "failed",
+                        "cancelled",
+                        "past_deadline",
+                        "transcript",
+                        "new_epoch",
+                        "unknown"
+                    ]
+                    .contains(&value),
+                "{word}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn every_turn_writes_its_line_to_the_log() {
+        let app = personal_app();
+        let (store, _dir) = test_notebook();
+        let backend = ScriptedBackend::new(vec![Ok(Round {
+            text: "Rest on Sunday.".into(),
+            usage: reported(4000, 3500, 25),
+            ..Round::default()
+        })]);
+        let request = base_request("Should I rest?");
+        let capture = crate::error::LogCaptureScope::start();
+        let update = drive_turn(
+            app.handle(),
+            "turn-logged",
+            &backend,
+            &store,
+            &unavailable_review_cache(),
+            &unavailable_material_files(),
+            &request,
+            None,
+            &CancellationToken::new(),
+            Duration::from_secs(60),
+        )
+        .await;
+        assert!(matches!(update, PersonalTurnUpdate::Completed { .. }));
+        let lines: Vec<String> = capture
+            .records()
+            .into_iter()
+            .filter(|record| record.level == log::Level::Info)
+            .map(|record| record.message)
+            .filter(|message| message.starts_with("personal_coach: turn "))
+            .collect();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].starts_with(
+                "personal_coach: turn kind=page outcome=answered context=new_epoch rounds=1 \
+                 tool_calls=0 input_tokens=4000 cached_input_tokens=3500 output_tokens=25 \
+                 first_request_bytes="
+            ),
+            "{}",
+            lines[0]
+        );
+        assert!(!lines[0].contains("rest") && !lines[0].contains("Sunday"));
     }
 }

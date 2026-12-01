@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     address::Address,
     backend::{
-        Message, ModelBackend, Round, RoundFailure, RoundRequest, TextSink, ToolCall,
+        Message, ModelBackend, Round, RoundFailure, RoundRequest, TextSink, ToolCall, Usage,
         MAX_ROUND_TEXT_BYTES, MAX_STREAMED_TOOL_CALLS, MAX_TOOL_ARGUMENT_BYTES,
         MAX_TOOL_CALL_EXTRA_BYTES,
     },
@@ -138,6 +138,7 @@ struct Accumulator {
     reasoning: String,
     calls: Vec<PendingCall>,
     finish_reason: Option<String>,
+    usage: Option<Usage>,
 }
 
 impl Accumulator {
@@ -155,6 +156,18 @@ impl Accumulator {
                 .and_then(Value::as_str)
                 .map_or_else(|| error.to_string(), str::to_owned);
             return Err((CoachError::ProviderFailure, Some(message)));
+        }
+        // Studio does not ask for usage (`stream_options` is not sent: some runners refuse unknown
+        // fields), but a provider that reports it anyway is read (step 7, S5).
+        if let Some(usage) = event.get("usage").and_then(|usage| {
+            Usage::read(
+                usage,
+                "/prompt_tokens",
+                "/prompt_tokens_details/cached_tokens",
+                "/completion_tokens",
+            )
+        }) {
+            self.usage = Some(usage);
         }
         let Some(choice) = event.pointer("/choices/0") else {
             // Usage and keep-alive events carry no choice.
@@ -283,6 +296,7 @@ impl Accumulator {
             text: self.text,
             tool_calls,
             extra,
+            usage: self.usage,
         })
     }
 }
@@ -465,6 +479,7 @@ mod tests {
                     messages,
                     tools,
                     namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: None,
                 },
                 &mut |text| streamed.push_str(text),
                 &CancellationToken::new(),
@@ -475,6 +490,70 @@ mod tests {
 
     fn user() -> Vec<Message> {
         vec![Message::User("What is the plan?".into())]
+    }
+
+    #[tokio::test]
+    async fn usage_is_read_when_a_provider_reports_it_and_no_cache_field_is_ever_sent() {
+        let usage = |value: Value| event(json!({ "choices": [], "usage": value }));
+        let (server, seen) = provider(vec![
+            text_delta("Castle."),
+            finish("stop"),
+            // The usage chunk some providers send last, with no choice.
+            usage(json!({
+                "prompt_tokens": 1200,
+                "completion_tokens": 40,
+                "prompt_tokens_details": { "cached_tokens": 1024 },
+            })),
+        ]);
+        let mut streamed = String::new();
+        let round = backend(&server, None)
+            .round(
+                RoundRequest {
+                    model: "test-model",
+                    effort: None,
+                    system: "You are a coach.",
+                    messages: &user(),
+                    tools: &tools(),
+                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: Some("0123abcd"),
+                },
+                &mut |text| streamed.push_str(text),
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(round.text, "Castle.");
+        assert_eq!(
+            round.usage,
+            Some(Usage {
+                input: Some(1200),
+                cached_input: Some(1024),
+                output: Some(40),
+            })
+        );
+        // The cache key is a field of the ChatGPT route only; this route never sends one.
+        let (_, body) = seen.lock().unwrap()[0].clone();
+        let sent = body.to_string();
+        assert!(!sent.contains("0123abcd"), "{sent}");
+        assert!(body.get("prompt_cache_key").is_none());
+        assert!(body.get("stream_options").is_none());
+
+        // Missing or malformed usage is no usage, never an error.
+        for chunks in [
+            vec![text_delta("Castle."), finish("stop")],
+            vec![
+                text_delta("Castle."),
+                finish("stop"),
+                usage(json!({ "prompt_tokens": "many", "completion_tokens": -1 })),
+            ],
+            vec![text_delta("Castle."), finish("stop"), usage(json!("none"))],
+        ] {
+            let (server, _) = provider(chunks);
+            let (round, _) = run(&backend(&server, None), &user(), None, &tools()).await;
+            let round = round.unwrap();
+            assert_eq!(round.text, "Castle.");
+            assert_eq!(round.usage, None);
+        }
     }
 
     #[tokio::test]
@@ -930,6 +1009,7 @@ mod tests {
                     messages: &messages,
                     tools: &[],
                     namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: None,
                 },
                 &mut |_| {
                     let _ = seen_text.send(());
@@ -1007,6 +1087,7 @@ mod tests {
                     messages: &messages,
                     tools: &[],
                     namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: None,
                 },
                 &mut |_| {},
                 &CancellationToken::new(),

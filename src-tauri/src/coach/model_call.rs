@@ -77,6 +77,7 @@ where
         system: prompt.system,
         tools: &[],
         namespace: CHESS_TOOL_NAMESPACE,
+        cache_key: None,
         cancellation,
     };
     let messages = vec![first_message(prompt.user_text, prompt.images)];

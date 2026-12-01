@@ -49,6 +49,8 @@ pub(crate) struct ModelRounds<'a> {
     /// Declared in every round, because the history refers to them.
     pub tools: &'a [ToolSpec],
     pub namespace: ToolNamespace,
+    /// Sent with every round of the turn; see [`RoundRequest::cache_key`].
+    pub cache_key: Option<&'a str>,
     pub cancellation: &'a CancellationToken,
 }
 
@@ -67,6 +69,7 @@ impl ModelRounds<'_> {
                     messages,
                     tools: self.tools,
                     namespace: self.namespace,
+                    cache_key: self.cache_key,
                 },
                 on_text,
                 self.cancellation,
@@ -234,6 +237,7 @@ mod tests {
             system: "test system",
             tools: &[],
             namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+            cache_key: None,
             cancellation,
         }
     }
@@ -373,6 +377,7 @@ mod tests {
             system: "assistant system prompt",
             tools: &tools,
             namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+            cache_key: None,
             cancellation: &cancellation,
         };
         let mut executor = EchoExecutor::default();

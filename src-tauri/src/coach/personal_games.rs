@@ -991,6 +991,7 @@ mod tests {
         let input = |rules: Option<u32>| {
             let mut value = json!({
                 "connection": "conn-1",
+                "conversation": crate::coach::personal::tests::TEST_CONVERSATION,
                 "model": "gpt-test",
                 "history": [],
                 "question": "How were my last three games?",

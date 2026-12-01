@@ -9,6 +9,11 @@
 //! Where the providers of this format differ (how tools are declared, what a refusal means) is
 //! decided by [`PlanProvider`].
 
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
@@ -16,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     accounts::BearerSource,
     backend::{
-        Message, ModelBackend, Round, RoundFailure, RoundRequest, TextSink, ToolCall,
+        Message, ModelBackend, Round, RoundFailure, RoundRequest, TextSink, ToolCall, Usage,
         MAX_ROUND_TEXT_BYTES, MAX_STREAMED_TOOL_CALLS, MAX_TOOL_ARGUMENT_BYTES,
     },
     error::CoachError,
@@ -37,6 +42,8 @@ const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 const ENCRYPTED_REASONING: &str = "reasoning.encrypted_content";
 /// The line some providers end the stream with, after the events.
 const DONE: &str = "[DONE]";
+/// The field that names the conversation a request belongs to, for the provider's prompt cache.
+const PROMPT_CACHE_KEY: &str = "prompt_cache_key";
 
 /// The sign-in providers that speak this format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +59,9 @@ pub(crate) struct Responses<B> {
     url: String,
     tokens: B,
     provider: PlanProvider,
+    /// Set once the provider refused `prompt_cache_key`; shared by every backend of the provider,
+    /// so that no later request sends the field again while Studio runs (step 7, S6).
+    cache_key_refused: Arc<AtomicBool>,
 }
 
 impl<B: BearerSource> Responses<B> {
@@ -66,7 +76,14 @@ impl<B: BearerSource> Responses<B> {
             url,
             tokens,
             provider,
+            cache_key_refused: Arc::default(),
         }
+    }
+
+    /// Shares the refusal of `prompt_cache_key` with the other backends built for the provider.
+    pub(crate) fn sharing_cache_key_refusal(mut self, refused: Arc<AtomicBool>) -> Self {
+        self.cache_key_refused = refused;
+        self
     }
 }
 
@@ -125,7 +142,16 @@ fn resendable(items: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-fn request_body(request: &RoundRequest<'_>, provider: PlanProvider, with_reasoning: bool) -> Value {
+/// What one request of a round asks for besides the conversation: the retries take these back.
+#[derive(Clone, Copy)]
+struct Asks {
+    /// Encrypted reasoning, to be sent back in the next round of the turn.
+    reasoning: bool,
+    /// The conversation's cache key (ChatGPT route only).
+    cache_key: bool,
+}
+
+fn request_body(request: &RoundRequest<'_>, provider: PlanProvider, asks: Asks) -> Value {
     let mut input = Vec::new();
     for message in request.messages {
         match message {
@@ -177,11 +203,14 @@ fn request_body(request: &RoundRequest<'_>, provider: PlanProvider, with_reasoni
     if !request.tools.is_empty() {
         body.insert("tools".into(), tools(request, provider).into());
     }
-    if with_reasoning {
+    if asks.reasoning {
         body.insert("include".into(), json!([ENCRYPTED_REASONING]));
     }
     if let Some(effort) = request.effort {
         body.insert("reasoning".into(), json!({ "effort": effort }));
+    }
+    if let Some(key) = request.cache_key.filter(|_| asks.cache_key) {
+        body.insert(PROMPT_CACHE_KEY.into(), key.into());
     }
     Value::Object(body)
 }
@@ -244,14 +273,25 @@ pub(crate) fn classify_plan_refusal(
     (error, message)
 }
 
-/// Whether a refusal is about the request asking for encrypted reasoning.
-fn refuses_reasoning_include(status: u16, body: &[u8]) -> bool {
+/// Whether a refusal is about one optional field of the request: a 400 whose parameter starts
+/// with `param` or whose text names `named`.
+fn refuses_field(status: u16, body: &[u8], param: &str, named: &str) -> bool {
     if status != 400 {
         return false;
     }
     let value = serde_json::from_slice::<Value>(body).unwrap_or(Value::Null);
-    let (_, param) = value.get("error").map_or(("", ""), error_fields);
-    param.starts_with("include") || error_text(body).contains(ENCRYPTED_REASONING)
+    let (_, refused) = value.get("error").map_or(("", ""), error_fields);
+    refused.starts_with(param) || error_text(body).contains(named)
+}
+
+/// Whether a refusal is about the request asking for encrypted reasoning.
+fn refuses_reasoning_include(status: u16, body: &[u8]) -> bool {
+    refuses_field(status, body, "include", ENCRYPTED_REASONING)
+}
+
+/// Whether a refusal is about the request's `prompt_cache_key`.
+fn refuses_cache_key(status: u16, body: &[u8]) -> bool {
+    refuses_field(status, body, PROMPT_CACHE_KEY, PROMPT_CACHE_KEY)
 }
 
 /// Collects the events of one streamed round.
@@ -261,6 +301,7 @@ struct Accumulator {
     items: Vec<Value>,
     items_bytes: usize,
     completed: bool,
+    usage: Option<Usage>,
 }
 
 impl Accumulator {
@@ -328,6 +369,14 @@ impl Accumulator {
                         self.keep(item).map_err(|error| (error, None))?;
                     }
                 }
+                self.usage = event.pointer("/response/usage").and_then(|usage| {
+                    Usage::read(
+                        usage,
+                        "/input_tokens",
+                        "/input_tokens_details/cached_tokens",
+                        "/output_tokens",
+                    )
+                });
                 self.completed = true;
             }
             "response.failed" => {
@@ -420,6 +469,7 @@ impl Accumulator {
             text: self.text,
             tool_calls,
             extra,
+            usage: self.usage,
         })
     }
 }
@@ -464,9 +514,14 @@ impl<B: BearerSource> ModelBackend for Responses<B> {
         on_text: &mut TextSink<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Round, RoundFailure> {
-        let mut with_reasoning = true;
+        let mut asks = Asks {
+            reasoning: true,
+            cache_key: self.provider == PlanProvider::ChatGpt
+                && request.cache_key.is_some()
+                && !self.cache_key_refused.load(Ordering::Relaxed),
+        };
         let (response, token) = loop {
-            let body = request_body(&request, self.provider, with_reasoning);
+            let body = request_body(&request, self.provider, asks);
             let (response, token) = self
                 .send(&body, cancellation)
                 .await
@@ -481,8 +536,19 @@ impl<B: BearerSource> ModelBackend for Responses<B> {
                 body = read_bounded_body(response, MAX_ERROR_BODY_BYTES) => body.unwrap_or_default(),
             };
             // A provider that does not hand out encrypted reasoning is asked once more without.
-            if with_reasoning && refuses_reasoning_include(status.as_u16(), &refusal) {
-                with_reasoning = false;
+            if asks.reasoning && refuses_reasoning_include(status.as_u16(), &refusal) {
+                asks.reasoning = false;
+                continue;
+            }
+            // A refused cache key is asked once more without, and never sent again.
+            if asks.cache_key && refuses_cache_key(status.as_u16(), &refusal) {
+                if !self.cache_key_refused.swap(true, Ordering::Relaxed) {
+                    log::info!(
+                        "coach: the provider refused prompt_cache_key; it is not sent again while \
+                         Studio runs"
+                    );
+                }
+                asks.cache_key = false;
                 continue;
             }
             let (error, message) = classify_plan_refusal(
@@ -550,7 +616,7 @@ mod tests {
         Json, Router,
     };
     use std::sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     };
 
@@ -736,12 +802,211 @@ mod tests {
                     messages,
                     tools: &tools,
                     namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: None,
                 },
                 &mut |delta| streamed.push_str(delta),
                 &CancellationToken::new(),
             )
             .await;
         (result, streamed)
+    }
+
+    /// One round asked with the conversation's cache key `key`.
+    async fn ask_keyed(
+        backend: &Responses<Arc<Tokens>>,
+        key: Option<&str>,
+    ) -> Result<Round, RoundFailure> {
+        let tools = [tool()];
+        backend
+            .round(
+                RoundRequest {
+                    model: "gpt-test",
+                    effort: None,
+                    system: "You are the Coach.",
+                    messages: &question(),
+                    tools: &tools,
+                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: key,
+                },
+                &mut |_| {},
+                &CancellationToken::new(),
+            )
+            .await
+    }
+
+    fn completed_with_usage(usage: Value) -> String {
+        event(json!({
+            "type": "response.completed",
+            "response": { "status": "completed", "usage": usage },
+        }))
+    }
+
+    fn answered() -> Answer {
+        Answer::Stream(vec![text_delta("Castle."), completed()])
+    }
+
+    #[tokio::test]
+    async fn usage_is_read_from_the_terminal_event_and_absent_or_malformed_usage_is_no_error() {
+        let (server, _) = provider(vec![
+            Answer::Stream(vec![
+                text_delta("Castle."),
+                completed_with_usage(json!({
+                    "input_tokens": 31000,
+                    "input_tokens_details": { "cached_tokens": 28000 },
+                    "output_tokens": 420,
+                    "output_tokens_details": { "reasoning_tokens": 300 },
+                })),
+            ]),
+            // A provider without a cache reports no cached count; the others are still read.
+            Answer::Stream(vec![
+                text_delta("Castle."),
+                completed_with_usage(json!({ "input_tokens": 900, "output_tokens": 12 })),
+            ]),
+            answered(),
+            Answer::Stream(vec![
+                text_delta("Castle."),
+                completed_with_usage(json!({ "input_tokens": "lots", "output_tokens": null })),
+            ]),
+            Answer::Stream(vec![text_delta("Castle."), completed_with_usage(json!(17))]),
+        ]);
+        let backend = backend(&server, Arc::default());
+        let round = ask_keyed(&backend, None).await.unwrap();
+        assert_eq!(
+            round.usage,
+            Some(Usage {
+                input: Some(31000),
+                cached_input: Some(28000),
+                output: Some(420),
+            })
+        );
+        assert_eq!(
+            ask_keyed(&backend, None).await.unwrap().usage,
+            Some(Usage {
+                input: Some(900),
+                cached_input: None,
+                output: Some(12),
+            })
+        );
+        for _ in 0..3 {
+            let round = ask_keyed(&backend, None).await.unwrap();
+            assert_eq!(round.text, "Castle.");
+            assert_eq!(round.usage, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_cache_key_goes_only_to_the_chatgpt_route_and_a_refusal_turns_it_off_for_good() {
+        let conversation = "00000000-0000-4000-8000-000000000001";
+        let key = crate::coach::personal::conversation_cache_key(conversation);
+        let other =
+            crate::coach::personal::conversation_cache_key("00000000-0000-4000-8000-000000000002");
+        // A one-way hash: the same for every request of a conversation, another for another
+        // conversation, and never the identifier itself or a part of it.
+        assert_eq!(
+            key,
+            crate::coach::personal::conversation_cache_key(conversation)
+        );
+        assert_ne!(key, other);
+        assert_eq!(key.len(), 64);
+        assert!(!key.contains(conversation) && !key.contains("00000000"));
+
+        let (server, seen) = provider(vec![answered(), answered(), answered()]);
+        let chatgpt = backend(&server, Arc::default());
+        ask_keyed(&chatgpt, Some(&key)).await.unwrap();
+        ask_keyed(&chatgpt, Some(&key)).await.unwrap();
+        // A request without a key (an import, the board's own turn) sends none.
+        ask_keyed(&chatgpt, None).await.unwrap();
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen[0].1["prompt_cache_key"], key.as_str());
+            assert_eq!(seen[1].1["prompt_cache_key"], key.as_str());
+            assert!(seen[2].1.get("prompt_cache_key").is_none());
+            // Still stateless.
+            assert!(seen
+                .iter()
+                .all(|(_, body)| body["store"] == false
+                    && body.get("previous_response_id").is_none()));
+        }
+
+        // The Grok route never sends it.
+        let (server, seen) = provider(vec![answered()]);
+        let grok = Responses::new(
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+            server.url("/v1/responses"),
+            Arc::<Tokens>::default(),
+            PlanProvider::Grok,
+        );
+        ask_keyed(&grok, Some(&key)).await.unwrap();
+        assert!(seen.lock().unwrap()[0].1.get("prompt_cache_key").is_none());
+
+        // A 400 that names the field: one repeat without it, and the shared latch keeps a second
+        // backend of the route from sending it again.
+        let refusal = json!({
+            "error": {
+                "message": "Unknown parameter: 'prompt_cache_key'.",
+                "type": "invalid_request_error",
+                "param": "prompt_cache_key",
+                "code": "unknown_parameter",
+            }
+        });
+        let (server, seen) = provider(vec![
+            Answer::Refusal(StatusCode::BAD_REQUEST, refusal.clone()),
+            answered(),
+            answered(),
+        ]);
+        let latch = Arc::new(AtomicBool::new(false));
+        let first = backend(&server, Arc::default()).sharing_cache_key_refusal(Arc::clone(&latch));
+        assert_eq!(ask_keyed(&first, Some(&key)).await.unwrap().text, "Castle.");
+        assert!(latch.load(Ordering::Relaxed));
+        let second = backend(&server, Arc::default()).sharing_cache_key_refusal(Arc::clone(&latch));
+        ask_keyed(&second, Some(&key)).await.unwrap();
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 3);
+            assert_eq!(seen[0].1["prompt_cache_key"], key.as_str());
+            assert!(seen[1].1.get("prompt_cache_key").is_none());
+            assert!(seen[2].1.get("prompt_cache_key").is_none());
+            // The reasoning retry is independent: it was not used up by the key's refusal.
+            assert_eq!(seen[1].1["include"], json!(["reasoning.encrypted_content"]));
+        }
+
+        // Any other refusal of a request with the key is not about the key: it is not repeated
+        // and leaves the key on.
+        for (status, body) in [
+            (
+                StatusCode::BAD_REQUEST,
+                json!({ "error": { "message": "Unsupported model.", "param": "model" } }),
+            ),
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                json!({ "error": { "message": "prompt_cache_key is fine, slow down" } }),
+            ),
+        ] {
+            let (server, seen) = provider(vec![Answer::Refusal(status, body), answered()]);
+            let latch = Arc::new(AtomicBool::new(false));
+            let other =
+                backend(&server, Arc::default()).sharing_cache_key_refusal(Arc::clone(&latch));
+            assert!(ask_keyed(&other, Some(&key)).await.is_err());
+            assert_eq!(seen.lock().unwrap().len(), 1, "{status}");
+            assert!(!latch.load(Ordering::Relaxed), "{status}");
+        }
+
+        // A provider refusing both `include` and the key ends in at most three requests, the
+        // last without either.
+        let include_refusal = json!({
+            "error": { "message": "include is not supported", "param": "include" }
+        });
+        let (server, seen) = provider(vec![
+            Answer::Refusal(StatusCode::BAD_REQUEST, include_refusal),
+            Answer::Refusal(StatusCode::BAD_REQUEST, refusal),
+            answered(),
+        ]);
+        let both = backend(&server, Arc::default());
+        assert_eq!(ask_keyed(&both, Some(&key)).await.unwrap().text, "Castle.");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 3);
+        assert!(seen[2].1.get("include").is_none());
+        assert!(seen[2].1.get("prompt_cache_key").is_none());
     }
 
     fn question() -> Vec<Message> {
@@ -1234,6 +1499,7 @@ mod tests {
                     messages: &question(),
                     tools: &tools,
                     namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: None,
                 },
                 &mut |_| {},
                 &CancellationToken::new(),
@@ -1261,6 +1527,7 @@ mod tests {
                     messages: &question(),
                     tools: &tools,
                     namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: None,
                 },
                 &mut |_| {},
                 &cancellation,
@@ -1338,6 +1605,7 @@ mod tests {
                     messages: &question(),
                     tools: &tools,
                     namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: None,
                 },
                 &mut |_| {},
                 &CancellationToken::new(),
@@ -1355,6 +1623,7 @@ mod tests {
                     messages: &question(),
                     tools: &tools,
                     namespace: crate::coach::personal::PERSONAL_TOOL_NAMESPACE,
+                    cache_key: None,
                 },
                 &mut |_| {},
                 &CancellationToken::new(),
@@ -1377,6 +1646,7 @@ mod tests {
                 messages: &question(),
                 tools: &tools,
                 namespace: crate::coach::personal::PERSONAL_TOOL_NAMESPACE,
+                cache_key: None,
             },
             &mut |_| {},
             &CancellationToken::new(),
