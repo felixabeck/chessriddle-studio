@@ -18613,3 +18613,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** One display path; the board Coach stays as it is. Reversal path: drop the `Game` variant; the list then holds the same text and lines as before.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-9-game-links (agy review A2), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":71,"effect_sha256":"c4d37a467b4e890bb85572b76290e6bede0ce9c4078f0182805049e4310a771e","input_sha256":"a8175cdff0c47b0451ac098030c97c215037a8b0363181b51cdb1d27bca8db7f","kind":"mutation-receipt","operation":"3ac3cfecddefdd8b473987da119afae297f0adc295b94c62d13ad58d55927e29","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-36","d-20261202-37","d-20261202-38","d-20261202-39","d-20261202-40","d-20261202-41","d-20261202-42","d-20261202-43"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-54 — How large may a Word document be for the notes import and a training material, and is it still read into memory? (step 11a, D1)
+
+* **Question:** Felix's notes document (73,478,995 B, 168 pictures) was refused with "This document is too large to import." at the 32 MiB bound. What applies?
+* **Governs:** src-tauri/src/coach/document_text.rs
+* **Chosen:** `MAX_DOCX_FILE_BYTES` = 256 MiB for both paths; the file stays read into one buffer. Every bound on what is unpacked stays (`word/document.xml` 16 MiB, each picture 32 MiB through a counting reader, 200 pictures, 24 MiB of pictures kept, 2,000 entries, 512 KiB of text).
+* **Rejected:** Reading the archive from the file instead of memory (built only if the peak passed 1 GiB); a smaller bound such as 128 MiB.
+* **Reason:** The plan review measured the peak of picking a document at the new bound: 127 MB at today's bound, 361 MB for 252 MB with 200 pictures, 796 MB for 246 MB with 8 pictures of 3,200 x 3,200 px; under 1 GiB, and the decoding peak does not depend on the file bound. Reversal path: the constant.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"0a2a48434d4554deedee609b97ef4e58079510078aa3e890c77a77b651450125","input_sha256":"474ae899c0acfaa90bc91436e18d1c70ad6fcecd5543385cf6d8c18aef768786","kind":"mutation-receipt","operation":"1ca96bea0a3f94c711f6bea78d369286c553550d43104d66af446e9c00994ce3","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-54"],"target":"decisions-ledger","v":1} -->
