@@ -18806,3 +18806,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The tree is the source of truth and the PGN stays what the provider sees. Reversal path: resolve the main line from the PGN text natively.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7600ccd124284fcfa89d8aaab017536e8562cefb7b80c57c3b5ceb68ffe78dbc","input_sha256":"be1b3c0b66785862c0d0e38950d82ce6710e098d0731428dbd84331601bb1fdf","kind":"mutation-receipt","operation":"4975a0ca72a7fbc74472ce46836f437f2c953c283fdcfa0ef1ee6473c752655e","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-64"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-65 — Where does a debrief take its evaluations from? (step 11b, D4)
+
+* **Question:** Run 3 spent 145 s, six rounds and 107,853 input tokens re-checking moves the review had already evaluated.
+* **Governs:** src-tauri/src/coach/prompt.rs
+* **Chosen:** The debrief rules tell the Coach to use the review's figures and to check with `analyse` only a line the review does not hold, from the move in question with `at`.
+* **Rejected:** Keeping "Before you make a claim about a move, check it with `analyse`" (every claim costs an engine call).
+* **Reason:** The review already holds the engine's evaluation of every move. Reversal path: restore the sentence in `PERSONAL_DEBRIEF_RULES`.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"5df305ba37e41bb9f9e9fe6f81b75a9b1c3d4793fd4a1bb443d8f8cc85f7bef0","input_sha256":"053914ca0e6da2128dc7132c0e3a01fd4dce8cfe7c12e705b119a434cafeac8b","kind":"mutation-receipt","operation":"12886788a9bafc983c1a134774b5fd6ef44f0d2a94e96e031a9a09b7d36c37aa","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-65"],"target":"decisions-ledger","v":1} -->
