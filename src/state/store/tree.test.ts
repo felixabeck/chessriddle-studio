@@ -3555,3 +3555,24 @@ test("keepOpenReplies keeps the open replies of a part from the live tree in one
     expect(clean.getState().dirty).toBe(false);
     expect(clean.getState().history.past).toHaveLength(0);
 });
+
+test("keepOpenReplies keeps several open replies in one step that one undo takes back", () => {
+    const tree = practiceDrillTree();
+    const d4 = addMove(tree.root, "d2d4");
+    addMove(d4, "d7d5");
+    addMove(d4, "g8f6");
+    tree.headers = { ...tree.headers, orientation: "black" };
+    const store = createTreeStore(undefined, tree);
+
+    // 1... c5 after 1. e4 and 1... Nf6 after 1. d4 are both open.
+    store.getState().keepOpenReplies([]);
+    expect(store.getState().root.children[0].children[1].keepBoth).toBe(true);
+    expect(store.getState().root.children[1].children[1].keepBoth).toBe(true);
+    expect(store.getState().history.past).toHaveLength(1);
+    expect(store.getState().dirty).toBe(true);
+
+    store.getState().undo();
+    expect(store.getState().root.children[0].children[1].keepBoth).toBeUndefined();
+    expect(store.getState().root.children[1].children[1].keepBoth).toBeUndefined();
+    expect(store.getState().history.past).toHaveLength(0);
+});
