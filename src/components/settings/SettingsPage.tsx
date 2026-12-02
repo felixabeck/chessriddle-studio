@@ -913,6 +913,7 @@ export default function Page() {
       description={setting.description}
       highlight={highlight}
       nested={isLastMoveHighlightChild(setting.id)}
+      fullWidthControl={setting.id === "coach-personal"}
     >
       {settingControls[setting.id]()}
     </SettingRow>

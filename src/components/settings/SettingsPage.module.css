@@ -52,6 +52,17 @@
   padding: 4px;
 }
 
+/* A control that is a list of its own switch rows (the personal Coach's connections) takes the
+   row's full width below the text and never scrolls. The row's hover inset is sized for a row that
+   is one switch; the nested switch rows tint only their own box, so nothing paints outside it. */
+.settingControlFull {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow: visible;
+  padding: 0;
+  --switch-row-hover-inset: 0;
+}
+
 .settingControl:has(:global(.mantine-Slider-markLabel)) {
   overflow-x: visible;
   padding-inline: 1rem;

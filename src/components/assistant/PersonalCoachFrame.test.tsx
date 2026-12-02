@@ -238,7 +238,9 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     expect(noticeText).toMatch(/game notes/i);
     expect(noticeText).toMatch(/opponents/i);
     expect(noticeText).toMatch(/open page/i);
-    expect(noticeText).toMatch(/undone/i);
+    expect(noticeText).toMatch(/undo every change/i);
+    // Step 8: the notice is set in sections, each with a heading.
+    expect(dialog.querySelectorAll("h3")).toHaveLength(4);
 
     // Accept -> composer appears.
     const acceptBtn = Array.from(dialog.querySelectorAll("button")).find((b) =>
@@ -348,7 +350,7 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     await click(turnOnBtn ?? null);
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      "When you import notes into your notebook",
+      "Import notes: the text of your notes, part by part",
     );
     localStorage.removeItem("personal-coach-notice-accepted-v4");
   });
@@ -432,10 +434,27 @@ describe("CoachIntroCard (C6)", () => {
   });
 });
 
-describe("PersonalCoachSettingsRow (C1)", () => {
-  test("lists enabled connections with SwitchRow, turns off without touching notebook, and offers Show the introduction", async () => {
+describe("PersonalCoachSettingsRow (C1; step 8, R4)", () => {
+  /** The switch of the connection named `label` in the row. */
+  function switchOf(el: HTMLElement, label: string): HTMLInputElement {
+    const input = el.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+    if (!input) throw new Error(`no switch for ${label}`);
+    return input;
+  }
+
+  function dialogButton(name: RegExp): HTMLButtonElement | null {
+    const dialog = document.querySelector('[role="dialog"]');
+    return (
+      Array.from(dialog?.querySelectorAll("button") ?? []).find((b) =>
+        name.test((b.textContent ?? "").trim()),
+      ) ?? null
+    );
+  }
+
+  test("lists every connection, turns one off at once without touching the notebook, and offers Show the introduction", async () => {
     const store = createStore();
-    store.set(coachConnectionHandlesAtom, ["conn-1"]);
+    store.set(coachConnectionHandlesAtom, ["conn-1", "conn-2"]);
+    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
     await store.set(coachConnectionsAtom);
     store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
     store.set(personalCoachIntroDismissedAtom, true);
@@ -444,20 +463,78 @@ describe("PersonalCoachSettingsRow (C1)", () => {
     await vi.waitFor(() =>
       expect(el.querySelector('[data-testid="personal-coach-settings-list"]')).not.toBeNull(),
     );
+    expect(switchOf(el, "OpenAI").checked).toBe(true);
+    expect(switchOf(el, "ChatGPT").checked).toBe(false);
+    // While a connection is on, the introduction's button is not offered.
+    expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).toBeNull();
 
-    const input = el.querySelector('input[type="checkbox"]');
-    await click(input);
+    await click(switchOf(el, "OpenAI"));
     expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual([]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
 
+    // No connection is on: the text and the button stay reachable below the list.
     await vi.waitFor(() =>
       expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).not.toBeNull(),
     );
+    expect(el.querySelector('[data-testid="personal-coach-settings-list"]')).not.toBeNull();
     const showIntroBtn = Array.from(el.querySelectorAll("button")).find((b) =>
       /show the introduction/i.test(b.textContent ?? ""),
     );
     await click(showIntroBtn ?? null);
     expect(store.get(personalCoachIntroDismissedAtom)).toBe(false);
     expect(mocks.navigate).toHaveBeenCalledWith({ to: "/coach", search: { section: "games" } });
+  });
+
+  test("turning a connection on opens its notice: cancelling leaves it off, accepting turns it on", async () => {
+    const store = createStore();
+    store.set(coachConnectionHandlesAtom, ["conn-1", "conn-2"]);
+    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
+    await store.set(coachConnectionsAtom);
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+
+    const el = await mount(<PersonalCoachSettingsRow />, store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-settings-list"]')).not.toBeNull(),
+    );
+
+    await click(switchOf(el, "ChatGPT"));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "When the personal Coach is on for ChatGPT, your questions to it send the following to ChatGPT.",
+    );
+    // Nothing is turned on while the notice is open.
+    expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]);
+    expect(switchOf(el, "ChatGPT").checked).toBe(false);
+
+    await click(dialogButton(/^cancel$/i));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]);
+    expect(switchOf(el, "ChatGPT").checked).toBe(false);
+
+    await click(switchOf(el, "ChatGPT"));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    await click(dialogButton(/^turn on$/i));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1", "conn-2"]);
+    expect(switchOf(el, "ChatGPT").checked).toBe(true);
+  });
+
+  test("without any connection it shows only the text and Show the introduction", async () => {
+    const store = createStore();
+    store.set(coachConnectionHandlesAtom, []);
+    mocks.coachConnections.mockResolvedValue([]);
+    await store.set(coachConnectionsAtom);
+
+    const el = await mount(<PersonalCoachSettingsRow />, store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).not.toBeNull(),
+    );
+    expect(el.querySelector('[data-testid="personal-coach-settings-list"]')).toBeNull();
+    expect(
+      Array.from(el.querySelectorAll("button")).some((b) =>
+        /show the introduction/i.test(b.textContent ?? ""),
+      ),
+    ).toBe(true);
   });
 });
 

@@ -302,8 +302,8 @@ describe("choosing the games (H1)", () => {
 
   test("a connection accepted only under the earlier notice text keeps the personal coach off", async () => {
     // A fresh store reads the acceptances from storage: only the earlier key holds this one.
-    localStorage.removeItem("personal-coach-notice-accepted-v8");
-    localStorage.setItem("personal-coach-notice-accepted-v7", JSON.stringify(["conn-1"]));
+    localStorage.removeItem("personal-coach-notice-accepted-v9");
+    localStorage.setItem("personal-coach-notice-accepted-v8", JSON.stringify(["conn-1"]));
     store = createStore();
     markedSource();
     try {
@@ -313,7 +313,7 @@ describe("choosing the games (H1)", () => {
       );
       expect(called).toEqual([]);
     } finally {
-      localStorage.removeItem("personal-coach-notice-accepted-v7");
+      localStorage.removeItem("personal-coach-notice-accepted-v8");
     }
   });
 

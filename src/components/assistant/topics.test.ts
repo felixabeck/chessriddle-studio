@@ -487,11 +487,25 @@ describe("help topics", () => {
             "Of each training material it knows the title, kind, area, note, whether you finished it and the time you logged with it, never its location",
         );
         expect(aiConnections).toContain(
-            "your training materials with their notes, whether each is finished and the time logged with it",
+            "your training materials with their notes, whether each is finished, the time logged with it, and whether a file is attached and how many parts it has",
         );
         expect(aiConnections).toContain(
-            "both players' ratings and whether a game was played on Lichess, on Chess.com or elsewhere, with your newest rating for each site and time control",
+            "both players' ratings and the site, with your newest rating for each site and time control",
         );
+        // Step 8: the notice's sections and the notebook entries the notes import compares with.
+        for (const section of [
+            "With every question:",
+            "When the Coach looks something up for its answer:",
+            "When you ask from an analysis board, also:",
+            "Only when you start it yourself:",
+        ]) {
+            expect(aiConnections).toContain(section);
+        }
+        expect(aiConnections).toContain(
+            "the titles and beginnings of the principles, lessons and notes already in your notebook, to find doubles",
+        );
+        // Step 8, R4: the settings row turns the Coach on (through the notice) and off.
+        expect(aiConnections).toContain("turning a switch on shows the notice first");
     });
 
     test("the Guide names every way to start a game from a scoresheet photo", () => {

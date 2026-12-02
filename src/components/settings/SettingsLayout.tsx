@@ -8,6 +8,8 @@ export const SettingLabelContext = createContext<string | undefined>(undefined);
 /**
  * One setting: title and description, its control at the end. A row whose only control is a
  * `SettingsSwitch` becomes a switch row (`useSwitchRow`): a click anywhere on it flips the switch.
+ * `fullWidthControl` puts the control below the text at the row's full width, without the
+ * scrolling wrapper, for a control that is a list of its own switch rows.
  */
 export function SettingRow({
   id,
@@ -16,6 +18,7 @@ export function SettingRow({
   children,
   highlight = false,
   nested = false,
+  fullWidthControl = false,
 }: {
   id?: string;
   title: string;
@@ -23,6 +26,7 @@ export function SettingRow({
   children: ReactNode;
   highlight?: boolean;
   nested?: boolean;
+  fullWidthControl?: boolean;
 }) {
   const { register, rowClassName, rowProps } = useSwitchRow();
 
@@ -42,7 +46,14 @@ export function SettingRow({
           {description}
         </Text>
       </div>
-      <div className={classes.settingControl} aria-label={title}>
+      <div
+        className={
+          fullWidthControl
+            ? `${classes.settingControl} ${classes.settingControlFull}`
+            : classes.settingControl
+        }
+        aria-label={title}
+      >
         <SettingLabelContext.Provider value={title}>
           <SwitchRowProvider value={register}>{children}</SwitchRowProvider>
         </SettingLabelContext.Provider>
