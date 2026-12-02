@@ -31786,7 +31786,7 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 
 ### Three e2e screenshots red on master after the repertoire opening tree: snapshots not re-recorded
 
-* **ID:** f-20261203-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261203-01 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **CI run:** 46988057487
 * **First red:** Test run 46988057487 on `bb35021a6` (2026-12-02), jobs `e2e (1/3)` and `e2e (3/3)`; the run before it on `db08433a9` was not red on these tests.
@@ -31795,3 +31795,6 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 * **Fix:** re-record the three snapshots in the e2e container and check old against new: the only difference must be the opening tree.
 * **Proof:** the three specs pass in the container after the re-record (8 tests); the next Test run on master is green.
 * **Found by:** Claude Code (Opus 5.5), repertoire overview build, 2026-12-02, from the CI job logs.
+
+Handled 2026-12-03 in 90de172be: the three screenshots were re-recorded in the e2e container (`--update-snapshots=changed`, 8 tests passed); old against new differs only by the opening tree (and its "No moves here yet" line on the new-line dialog). The next Test run on master must be green.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"df74365c0585f0e77aefe0c91ab148c4ad2b9b13a3bb5cab74cb4224abbca9d6","header_sha256":"e3b53d885a85c7b02b4bfeb03c60f4aafec0b42433876af005fdf97216fc8296","header_status":"handled","input_sha256":"ca1f8f97f8303e35d582fe565082d2a3e279808f277ff4f08ae144ec132505f1","kind":"mutation-receipt","operation":"58d401083b647d699bb25820c9886c0f54440da136d0721ed7b8962f8c752443","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-01"],"target":"f-20261203-01","v":1} -->
