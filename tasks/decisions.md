@@ -18663,3 +18663,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Cuts the reading time roughly to a third without changing results, which do not depend on the order of the answers. Reversal path: `MAX_PARTS_AT_ONCE = 1` (native and renderer).
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"108b06fb553022bd6d5de52d732b13e4e5b96013bb7a712fdb1784dcd53d7b1a","input_sha256":"dbf7b4e6332186993219b52dc4550733af3a9b4410d7d328a0bdc4ea550612be","kind":"mutation-receipt","operation":"e183e459c755a183e40f84c41d8cc8e8afca73c7dc5a2ea0bf3abd959c841c63","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-58"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-59 — Is the comparison's own duration changed? (step 11a, D6)
+
+* **Question:** The comparison took 186 s for 275 proposals in the third real run. What applies?
+* **Governs:** src-tauri/src/coach/note_import.rs
+* **Chosen:** Not in this step beyond what fewer proposals bring; it can still be skipped.
+* **Rejected:** A cheaper model or a split comparison.
+* **Reason:** Fewer proposals (repeats and remark cells gone) already shorten it; a measurement on the installed application decides whether more is needed. Reversal path: none needed (no change).
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"cdef14d537b88d566267808238140abc552243b1496088b1d1d2b1293f76936e","input_sha256":"08abfbd959b2e331b9adf79f6996566b6e6bf6332004bf87d921d6318b037a8b","kind":"mutation-receipt","operation":"ac36d4f2cb7dbf42ec6ed61a73177d1af5218354ade51356628828017003a85b","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-59"],"target":"decisions-ledger","v":1} -->
