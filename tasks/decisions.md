@@ -18455,3 +18455,58 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The repairs address the causes. Reversal path: change the constants.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-7b-conversation-economy-repairs, recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":62,"effect_sha256":"a83edfd11e3a60a7210c8527c57e27ee2567cabed6d55e55d9e533a4e86dc576","input_sha256":"8b82772198b05718733732a14962b77b16fee1dbc27c5f19a94b371040f05d30","kind":"mutation-receipt","operation":"0891ff8e1560e8581ca63edc69789b5f9efa2d8b7a49076e6d5411a377bd237a","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-23","d-20261202-24","d-20261202-25","d-20261202-26","d-20261202-27","d-20261202-28","d-20261202-29"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-30 — Where does the notice's fixed button row live? (step 8b, D1)
+
+* **Question:** The personal Coach's notice is taller than the dialog; its buttons were only reached by scrolling. Fix it in that notice alone or in the shared notice dialog?
+* **Governs:** src/components/panels/coach/AiNoticeModal.tsx, src/components/panels/coach/AiNoticeModal.module.css
+* **Chosen:** In the shared AiNoticeModal: the button row is sticky at the bottom of the dialog's scrolling box and set apart by a line only while the content scrolls; one-paragraph notices look as before.
+* **Rejected:** A footer in PersonalCoachNoticeModal only.
+* **Reason:** One dialog, one behaviour. Reversal path: move the footer into PersonalCoachNoticeModal.
+* **Decided by:** Claude Code as the orchestrating session's decision under Felix's delegation for the Coach platform, plan 2026-12-02-coach-8b-notice-footer-card-tabs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-31 — Must the player scroll to the end before "Turn on"? (step 8b, D2)
+
+* **Question:** Should "Turn on" be enabled only after the notice's end was in view?
+* **Governs:** src/components/panels/coach/AiNoticeModal.tsx
+* **Chosen:** No forced scrolling: "Turn on" is enabled from the start.
+* **Rejected:** A button disabled until the end is reached.
+* **Reason:** The list is structured for reading; a forced scroll is a known annoyance and proves nothing. Reversal path: enable the button when the body's end has been in view.
+* **Decided by:** Claude Code as the orchestrating session's decision under Felix's delegation for the Coach platform, plan 2026-12-02-coach-8b-notice-footer-card-tabs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-32 — How does Studio know a connection "had the personal Coach on" before a notice change? (step 8b, D3)
+
+* **Question:** After the notice's acceptance key moves, which earlier record says a connection was on?
+* **Governs:** src/state/personalCoach.ts, src/state/utils.ts
+* **Chosen:** The newest earlier notice key holding a valid list decides (keys ordered unversioned, -v2 … -v9, the current key last in PERSONAL_COACH_NOTICE_KEYS); earlier keys are read only, never written or removed; a connection turned off by hand under the current key is recorded in personal-coach-notice-turned-off-v<version> (bounded like the acceptances) and no longer counts as changed.
+* **Rejected:** Any earlier key (a player who turned it off under an earlier text would be told to turn it on "again"); remembering per accepting call site.
+* **Reason:** Only the latest earlier choice reflects the player's intent, and the one removal place covers acceptances from every surface. Reversal path: drop the helper; the card falls back to the first-time form.
+* **Decided by:** Claude Code as the orchestrating session's decision under Felix's delegation for the Coach platform, plan 2026-12-02-coach-8b-notice-footer-card-tabs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-33 — What does the Coach page show a player whose personal Coach a notice change turned off? (step 8b, D4)
+
+* **Question:** The first-time card, or nothing when it was put away, hid what happened. What should show?
+* **Governs:** src/components/coach/CoachIntroCard.tsx, src/state/personalCoachIntro.ts, src/components/assistant/PersonalCoachPanel.tsx
+* **Chosen:** A "What your personal Coach sends has changed" form of the card, also when the first-time card was put away; its Dismiss holds for the current notice version only; it never falls back to the first-time form; with no connection chosen among several it speaks for the first changed one; the dock's gate shows the same text.
+* **Rejected:** Honouring the first-time dismissal for both forms; the first-time text for a changed connection.
+* **Reason:** Otherwise the Coach disappears without a word after an update. Reversal path: honour the first-time dismissal for both forms.
+* **Decided by:** Claude Code as the orchestrating session's decision under Felix's delegation for the Coach platform, plan 2026-12-02-coach-8b-notice-footer-card-tabs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-34 — Does the settings row say a notice change turned a connection off? (step 8b, D5)
+
+* **Question:** Players who look for the switch in Settings saw it off without a reason.
+* **Governs:** src/components/settings/coach/PersonalCoachSettingsRow.tsx
+* **Chosen:** One dimmed line under that connection's switch (SwitchRow description), independent of the card's dismissal; "Show the introduction" clears both card dismissals.
+* **Rejected:** No line in Settings.
+* **Reason:** The same information where the switch is. Reversal path: drop the description.
+* **Decided by:** Claude Code as the orchestrating session's decision under Felix's delegation for the Coach platform, plan 2026-12-02-coach-8b-notice-footer-card-tabs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-35 — Where does the training plan's setup card stand while there is no plan? (step 8b, D6)
+
+* **Question:** The setup card replaced the Training tabs and "Log a session" until "Not now". Keep that?
+* **Governs:** src/components/coach/TrainingSection.tsx
+* **Chosen:** The tabs and "Log a session" always show; the setup card sits above the week view in This week and in place of the plan view in Plan; Materials and Reviews work as after "Not now"; each view publishes its own page context.
+* **Rejected:** The either/or of card and tabs; the card alone in This week without the week view (a logged session would not show).
+* **Reason:** The platform offers the parts and does not prescribe the order. Reversal path: restore the either/or in TrainingSection.
+* **Decided by:** Claude Code as the orchestrating session's decision under Felix's delegation for the Coach platform, plan 2026-12-02-coach-8b-notice-footer-card-tabs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":53,"effect_sha256":"0c27821df6a29906bed4e2b9e3846accf00b79946148a99f60984fa8bb25cd75","input_sha256":"f62a43cf35d666dc53d340bff22f7d28389a89cd68b9ac0c8eb7498c055d7f7b","kind":"mutation-receipt","operation":"a1e255adf6d8c8b61f51c5482419f60a5033e28d9ca33d0cf601c2a08286e9b8","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-30","d-20261202-31","d-20261202-32","d-20261202-33","d-20261202-34","d-20261202-35"],"target":"decisions-ledger","v":1} -->
