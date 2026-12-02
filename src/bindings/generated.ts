@@ -3122,12 +3122,7 @@ export type DatabaseFolderHandleKind = "databaseFolder"
  */
 export type DatabaseHandle = { id: PathRef; kind: DatabaseHandleKind }
 export type DatabaseHandleKind = "database"
-export type DatabaseInfo = { title: string; description: string; player_count: number; event_count: number; game_count: number; storage_size: string; filename: string; indexed: boolean; 
-/**
- * The catalog release a downloaded catalog database was converted from (`Info` row
- * `CatalogRelease`, `YYYY-MM`); absent for every other database and for older catalog files.
- */
-catalog_release?: string | null }
+export type DatabaseInfo = { title: string; description: string; player_count: number; event_count: number; game_count: number; storage_size: string; filename: string; indexed: boolean; catalog_release?: string | null }
 export type DatabaseInfoResult = ({ status: "ready" } & DatabaseInfo) | { status: "upgrading"; filename: string; title: string | null } | { status: "busy"; filename: string } | { status: "upgrade-failed"; filename: string; message: string; reason: DatabaseUpgradeFailureReason }
 /**
  * The Databases root as a tree: every database and folder names its parent folder. A listing

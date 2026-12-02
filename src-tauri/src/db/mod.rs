@@ -1633,8 +1633,9 @@ pub struct DatabaseInfo {
     storage_size: String,
     filename: String,
     indexed: bool,
-    /// The catalog release a downloaded catalog database was converted from (`Info` row
-    /// `CatalogRelease`, `YYYY-MM`); absent for every other database and for older catalog files.
+    // The catalog release a downloaded catalog database was converted from (`Info` row
+    // `CatalogRelease`, `YYYY-MM`); absent for every other database and for older catalog files.
+    // A plain comment: Specta would copy a doc comment into the bindings with trailing spaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     catalog_release: Option<String>,
