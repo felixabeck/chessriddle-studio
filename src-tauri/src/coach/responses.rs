@@ -602,7 +602,7 @@ impl<B: BearerSource> ModelBackend for Responses<B> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         coach::{backend::ToolSpec, test_server},
@@ -620,11 +620,12 @@ mod tests {
         Arc, Mutex,
     };
 
-    type Seen = Arc<Mutex<Vec<(Option<String>, Value)>>>;
+    /// What the provider double was sent: each request's authorization header and JSON body.
+    pub(crate) type Seen = Arc<Mutex<Vec<(Option<String>, Value)>>>;
 
     /// A token source that counts how often a token was reported as refused.
     #[derive(Default)]
-    struct Tokens {
+    pub(crate) struct Tokens {
         generation: AtomicU64,
         rejected: Mutex<Vec<u64>>,
         fail_with: Option<CoachError>,
@@ -667,26 +668,26 @@ mod tests {
         )
     }
 
-    fn text_delta(text: &str) -> String {
+    pub(crate) fn text_delta(text: &str) -> String {
         event(json!({ "type": "response.output_text.delta", "delta": text }))
     }
 
-    fn item_done(item: Value) -> String {
+    pub(crate) fn item_done(item: Value) -> String {
         event(json!({ "type": "response.output_item.done", "item": item }))
     }
 
-    fn completed() -> String {
+    pub(crate) fn completed() -> String {
         event(json!({ "type": "response.completed", "response": { "status": "completed" } }))
     }
 
     /// What the provider double answers one request with.
-    enum Answer {
+    pub(crate) enum Answer {
         Stream(Vec<String>),
         Refusal(StatusCode, Value),
     }
 
     /// A provider double that answers the requests in order and records what it was sent.
-    fn provider(answers: Vec<Answer>) -> (test_server::TestServer, Seen) {
+    pub(crate) fn provider(answers: Vec<Answer>) -> (test_server::TestServer, Seen) {
         let seen = Seen::default();
         let record = seen.clone();
         let answers = Arc::new(Mutex::new(answers.into_iter().rev().collect::<Vec<_>>()));
@@ -711,7 +712,10 @@ mod tests {
         (test_server::serve(router), seen)
     }
 
-    fn backend(server: &test_server::TestServer, tokens: Arc<Tokens>) -> Responses<Arc<Tokens>> {
+    pub(crate) fn backend(
+        server: &test_server::TestServer,
+        tokens: Arc<Tokens>,
+    ) -> Responses<Arc<Tokens>> {
         Responses::new(
             reqwest::Client::builder().no_proxy().build().unwrap(),
             server.url("/v1/responses"),

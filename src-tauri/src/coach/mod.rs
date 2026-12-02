@@ -1874,7 +1874,8 @@ mod tests {
         let commit = || TurnCommit {
             exchange: Exchange {
                 question: "q".into(),
-                user_message: "briefing + q".into(),
+                lookups: None,
+                body: "briefing + q".into(),
                 answer: "a".into(),
             },
             seed: Vec::new(),

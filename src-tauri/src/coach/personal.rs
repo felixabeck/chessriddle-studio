@@ -718,15 +718,15 @@ const BOARD_HEADING: &str = "The board (the analysis board the player is asking 
 /// gathered again because its key is the one last sent.
 type TurnBlock = (Block, Option<String>);
 
-/// The user message of a question (step 7, S1): the record of the previous question's look-ups,
-/// the blocks that changed since they were last sent in the conversation (`last_sent`; `None` for
-/// a new epoch, where every block is new), one line naming the blocks that did not, and the
-/// question. Returns the message and the blocks it sent. With every block new and no record it
-/// reads as today's message ([`compose_user_message`]).
-fn compose_turn_message(
+/// The user message of a question after the record of the previous question's look-ups (step 7,
+/// S1; the record heads it through [`conversation::turn_message`]): the blocks that changed since
+/// they were last sent in the conversation (`last_sent`; `None` for a new epoch, where every block
+/// is new), one line naming the blocks that did not, and the question. Returns that body and the
+/// blocks it sent. With every block new and no record the message reads as today's message
+/// ([`compose_user_message`]).
+fn compose_turn_body(
     blocks: &[TurnBlock],
     last_sent: Option<&std::collections::HashMap<Block, String>>,
-    lookups: Option<&str>,
     question: &str,
 ) -> (String, Vec<(Block, String)>) {
     let mut sent = Vec::new();
@@ -741,7 +741,7 @@ fn compose_turn_message(
             _ => unchanged.push(block.name()),
         }
     }
-    let mut parts: Vec<String> = lookups.map(str::to_owned).into_iter().collect();
+    let mut parts: Vec<String> = Vec::new();
     let mut board = String::new();
     for (block, text) in &sent {
         match block {
@@ -1221,13 +1221,15 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         Some(transcript) => (
             transcript.messages(),
             Some(&transcript.blocks),
-            transcript.lookups.as_deref(),
+            transcript.lookups.clone(),
         ),
         None => (request.history.clone(), None, None),
     };
-    let (user_message, sent_blocks) =
-        compose_turn_message(&blocks, last_sent, lookups, &request.question);
-    messages.push(Message::User(user_message.clone()));
+    let (body, sent_blocks) = compose_turn_body(&blocks, last_sent, &request.question);
+    messages.push(Message::User(conversation::turn_message(
+        lookups.as_ref(),
+        &body,
+    )));
 
     let with_statistics = board
         .as_ref()
@@ -1299,7 +1301,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     };
     let game_note_proposal = executor.game_note_proposal.take();
     let plan_proposal = executor.notes.into_plan_proposal();
-    let lookups = executor.record.finish();
+    let pending_lookups = executor.record.finish();
     let answer = match position {
         None => PersonalAnswer {
             text,
@@ -1320,14 +1322,15 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     context.set_commit(TurnCommit {
         exchange: Exchange {
             question: request.question.clone(),
-            user_message,
+            lookups,
+            body,
             answer: answer.text.clone(),
         },
         seed: match transcript {
             Some(_) => Vec::new(),
             None => conversation::exchanges_of(&request.history).unwrap_or_default(),
         },
-        lookups,
+        lookups: pending_lookups,
         blocks: sent_blocks,
         evidence: evidence_state,
     });
@@ -7107,11 +7110,11 @@ pub(crate) mod tests {
         assert!(message.contains("Unchanged since earlier in this conversation: games, open page."));
     }
 
-    #[tokio::test]
-    async fn the_look_up_record_keeps_no_text_of_an_attached_file() {
+    /// Attaches a file to a new material of `talk`'s notebook: its part's label and text carry
+    /// the markers `FILE-LABEL-MARKER` and `FILE-TEXT-MARKER`. Returns the material's id.
+    async fn attach_marked_file(talk: &mut Talk) -> String {
         use crate::coach::material_file::{MaterialFileKind, MaterialPart, MaterialText};
         use crate::coach::notebook::CreateTrainingMaterialInput;
-        let mut talk = Talk::new();
         let material = talk
             .notebook
             .create_material(CreateTrainingMaterialInput {
@@ -7146,19 +7149,21 @@ pub(crate) mod tests {
             .await
             .unwrap();
         talk.files = files;
-        let call = |id: &str, name: &str, arguments: serde_json::Value| ToolCall {
-            id: id.into(),
-            name: name.into(),
-            arguments: arguments.to_string(),
-            extra_content: None,
-        };
+        material.id
+    }
+
+    #[tokio::test]
+    async fn the_look_up_record_keeps_no_text_of_an_attached_file() {
+        let mut talk = Talk::new();
+        let material_id = attach_marked_file(&mut talk).await;
+        let call = tool_call;
         let backend = ScriptedBackend::new(vec![
             Ok(Round {
                 tool_calls: vec![
                     call(
                         "c1",
                         personal_materials::MATERIAL_CONTENTS,
-                        json!({ "material": material.id }),
+                        json!({ "material": material_id }),
                     ),
                     call(
                         "c2",
@@ -7168,7 +7173,7 @@ pub(crate) mod tests {
                     call(
                         "c3",
                         personal_materials::READ_MATERIAL,
-                        json!({ "material": material.id, "part": 1 }),
+                        json!({ "material": material_id, "part": 1 }),
                     ),
                 ],
                 ..Round::default()
@@ -7198,15 +7203,295 @@ pub(crate) mod tests {
         for line in [
             format!(
                 "material_contents {{\"material\":\"{}\"}} → (the result is text",
-                material.id
+                material_id
             ),
             "search_materials {\"query\":\"bridge\"} → (the result is text".to_owned(),
             format!(
                 "read_material {{\"material\":\"{}\",\"part\":1}} → (the result is text",
-                material.id
+                material_id
             ),
         ] {
             assert!(message.contains(&line), "{line}\n{message}");
+        }
+    }
+
+    /// Notebook entries whose `read_notebook` result is about 8 KiB each, so a look-up record of
+    /// two of them is over half of `MAX_KEPT_LOOKUPS_BYTES`.
+    async fn large_entries(talk: &Talk, names: &[&str]) -> Vec<String> {
+        let mut ids = Vec::new();
+        for name in names {
+            let entry = talk
+                .notebook
+                .create_entry(CreateNotebookEntryInput {
+                    kind: NotebookEntryKind::Lesson,
+                    title: format!("Lesson {name}"),
+                    body: format!("ENTRY-{name} {}", "lesson text ".repeat(800)),
+                    group: None,
+                    source: None,
+                    in_focus: false,
+                    position_fen: None,
+                    orientation: None,
+                    line_san: vec![],
+                })
+                .await
+                .unwrap();
+            ids.push(entry.id);
+        }
+        ids
+    }
+
+    fn tool_call(call_id: &str, name: &str, arguments: serde_json::Value) -> ToolCall {
+        ToolCall {
+            id: call_id.into(),
+            name: name.into(),
+            arguments: arguments.to_string(),
+            extra_content: None,
+        }
+    }
+
+    fn read_call(call_id: &str, id: &str) -> ToolCall {
+        tool_call(
+            call_id,
+            personal_tools::READ_NOTEBOOK,
+            json!({ "ids": [id] }),
+        )
+    }
+
+    /// Step 7b, T2: what the provider receives keeps a stable prefix. A page conversation of
+    /// three turns through `Responses` against the recording provider double: turn 1 runs two
+    /// tool rounds (the attached file's tools, then a notebook entry), turn 2 one round whose
+    /// record makes its commit shorten turn 1's record, turn 3 answers.
+    #[tokio::test]
+    async fn a_conversation_sends_a_stable_prefix_on_the_wire() {
+        use crate::coach::responses::tests::{
+            backend as responses_backend, completed, item_done, provider, text_delta, Answer,
+        };
+        let mut talk = Talk::new();
+        let material_id = attach_marked_file(&mut talk).await;
+        let ids = large_entries(&talk, &["A", "B", "C"]).await;
+        let calls = |calls: Vec<ToolCall>| {
+            let mut chunks: Vec<String> = calls
+                .into_iter()
+                .map(|call| {
+                    item_done(json!({
+                        "type": "function_call", "call_id": call.id, "name": call.name,
+                        "arguments": call.arguments,
+                    }))
+                })
+                .collect();
+            chunks.push(completed());
+            Answer::Stream(chunks)
+        };
+        let answer = |text: &str| Answer::Stream(vec![text_delta(text), completed()]);
+        let (server, seen) = provider(vec![
+            // Turn 1: the file's parts, a search in it and one part, then entry A, then the answer.
+            calls(vec![
+                tool_call(
+                    "m1",
+                    personal_materials::MATERIAL_CONTENTS,
+                    json!({ "material": material_id }),
+                ),
+                tool_call(
+                    "m2",
+                    personal_materials::SEARCH_MATERIALS,
+                    json!({ "query": "bridge" }),
+                ),
+                tool_call(
+                    "m3",
+                    personal_materials::READ_MATERIAL,
+                    json!({ "material": material_id, "part": 1 }),
+                ),
+            ]),
+            calls(vec![read_call("r1", &ids[0])]),
+            answer("Answer one."),
+            // Turn 2: entries B and C in one round, then the answer.
+            calls(vec![read_call("r2", &ids[1]), read_call("r3", &ids[2])]),
+            answer("Answer two."),
+            // Turn 3: the answer.
+            answer("Answer three."),
+        ]);
+        let backend = responses_backend(&server, Arc::default());
+        let questions = [
+            "What does my book say?",
+            "And my lessons?",
+            "Thanks, and then?",
+        ];
+        let answers = ["Answer one.", "Answer two.", "Answer three."];
+        for turn in 0..3 {
+            let earlier: Vec<(&str, &str)> = questions[..turn]
+                .iter()
+                .copied()
+                .zip(answers[..turn].iter().copied())
+                .collect();
+            let request = with_history(page_request(questions[turn]), &earlier);
+            let outcome = talk.turn(&backend, &request, None).await;
+            assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        }
+        let bodies: Vec<serde_json::Value> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, body)| body.clone())
+            .collect();
+        assert_eq!(bodies.len(), 6);
+        let input = |n: usize| bodies[n]["input"].as_array().unwrap().clone();
+
+        // Every request: the same instructions, tools and cache key.
+        for body in &bodies {
+            assert_eq!(body["instructions"], bodies[0]["instructions"]);
+            assert_eq!(body["tools"], bodies[0]["tools"]);
+            assert_eq!(body["prompt_cache_key"], bodies[0]["prompt_cache_key"]);
+            assert_eq!(body["store"], false);
+            assert!(body.get("previous_response_id").is_none());
+        }
+        assert!(bodies[0]["prompt_cache_key"].is_string());
+
+        // Within a turn, each round's input starts with the complete input of the round before.
+        for (earlier, later) in [(0, 1), (1, 2), (3, 4)] {
+            let (earlier, later) = (input(earlier), input(later));
+            assert!(later.len() > earlier.len());
+            assert_eq!(later[..earlier.len()], earlier[..]);
+        }
+
+        // Turn 2 starts with the complete input of turn 1's first request: nothing was shortened
+        // when turn 1 committed.
+        let (turn1, turn2, turn3) = (input(0), input(3), input(5));
+        assert_eq!(turn1.len(), 1);
+        assert_eq!(turn2[..1], turn1[..]);
+        let content = |item: &serde_json::Value| item["content"].as_str().unwrap().to_owned();
+        let sent_q2 = content(&turn2[2]);
+        assert!(sent_q2.starts_with(crate::coach::lookup_record::LOOKUP_HEADING));
+        let (record_1, body_2) = sent_q2
+            .split_once("\n\nUnchanged since earlier in this conversation:")
+            .map(|(record, rest)| {
+                (
+                    record.to_owned(),
+                    format!("Unchanged since earlier in this conversation:{rest}"),
+                )
+            })
+            .unwrap();
+        assert!(record_1.contains("ENTRY-A"));
+
+        // Turn 3 is turn 2's input up to the message turn 1's record heads; that message is now
+        // the record's short form followed by the body sent at turn 2.
+        assert_eq!(turn3[..2], turn2[..2]);
+        let shortened = content(&turn3[2]);
+        let short = shortened
+            .strip_suffix(&format!("\n\n{body_2}"))
+            .expect("the body is kept as sent");
+        assert!(short.starts_with(crate::coach::lookup_record::SHORT_LOOKUP_HEADING));
+        assert!(short.contains(&format!(
+            "material_contents {{\"material\":\"{material_id}\"}}"
+        )));
+        assert!(short.contains("search_materials {\"query\":\"bridge\"}"));
+        assert!(short.contains(&format!(
+            "read_material {{\"material\":\"{material_id}\",\"part\":1}}"
+        )));
+        assert!(short.contains(&format!("read_notebook {{\"ids\":[\"{}\"]}}", ids[0])));
+        assert!(!short.contains("ENTRY-A"));
+        assert_eq!(
+            turn3[3],
+            json!({ "role": "assistant", "content": "Answer two." })
+        );
+        let sent_q3 = content(&turn3[4]);
+        assert!(sent_q3.starts_with(crate::coach::lookup_record::LOOKUP_HEADING));
+        assert!(sent_q3.contains("ENTRY-B") && sent_q3.contains("ENTRY-C"));
+
+        // The attached file's text reached the model only in turn 1's own rounds: never in a
+        // record, full or short, nor in a later turn's request.
+        let first_rounds = format!("{:?}", input(1));
+        assert!(
+            first_rounds.contains("FILE-TEXT-MARKER") && first_rounds.contains("FILE-LABEL-MARKER")
+        );
+        for later in [3, 4, 5] {
+            let text = format!("{:?}", input(later));
+            assert!(!text.contains("FILE-TEXT-MARKER"), "request {later}");
+            assert!(!text.contains("FILE-LABEL-MARKER"), "request {later}");
+        }
+        println!(
+            "step7b-size short form {} B beside its full form {} B",
+            short.len(),
+            record_1.len()
+        );
+    }
+
+    /// Step 7b, T1: the transcript's size over five look-up questions, each reading one entry of
+    /// about 8 KiB, with the budget of kept records and as it would be with every record kept in
+    /// full (step 7's behaviour).
+    #[tokio::test]
+    async fn five_look_up_questions_keep_the_transcript_within_the_records_budget() {
+        let talk = Talk::new();
+        let names = ["A", "B", "C", "D", "E"];
+        let ids = large_entries(&talk, &names).await;
+        let mut earlier: Vec<(String, String)> = Vec::new();
+        let mut sent_bytes_without_budget = 0;
+        for (turn, id) in ids.iter().enumerate() {
+            let question = format!("Question {turn}?");
+            let answer_text = format!("Answer {turn}.");
+            let request = with_history(
+                page_request(&question),
+                &earlier
+                    .iter()
+                    .map(|(q, a)| (q.as_str(), a.as_str()))
+                    .collect::<Vec<_>>(),
+            );
+            let backend = ScriptedBackend::new(vec![
+                Ok(Round {
+                    tool_calls: vec![read_call("a", id)],
+                    ..Round::default()
+                }),
+                answer(&answer_text),
+            ]);
+            let outcome = talk.turn(&backend, &request, None).await;
+            assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+            let sent = user_text(backend.seen_messages.lock().unwrap()[0].last().unwrap()).len();
+            sent_bytes_without_budget += sent + answer_text.len();
+            earlier.push((question, answer_text));
+            let pairs: Vec<(&str, &str)> = earlier
+                .iter()
+                .map(|(q, a)| (q.as_str(), a.as_str()))
+                .collect();
+            let start = talk.store.begin(
+                TEST_CONVERSATION,
+                &talk_connection(),
+                &with_history(page_request("x"), &pairs).history,
+            );
+            let transcript = start.transcript().expect("the conversation is kept");
+            let bytes: usize = transcript
+                .turns
+                .iter()
+                .map(|turn| turn.user_message().len() + turn.answer.len())
+                .sum();
+            let records: usize = transcript
+                .turns
+                .iter()
+                .filter_map(|turn| turn.lookups.as_ref())
+                .map(|record| record.text().len())
+                .sum();
+            let full_records: usize = transcript
+                .turns
+                .iter()
+                .filter_map(|turn| turn.lookups.as_ref())
+                .filter_map(|record| record.full_len())
+                .sum::<usize>()
+                + transcript
+                    .lookups
+                    .as_ref()
+                    .and_then(|record| record.full_len())
+                    .unwrap_or(0);
+            println!(
+                "step7b-size after question {}: transcript {bytes} B (records {records} B), \
+                 without the budget {sent_bytes_without_budget} B",
+                turn + 1
+            );
+            assert!(full_records <= crate::coach::conversation::MAX_KEPT_LOOKUPS_BYTES);
+            assert!(bytes <= sent_bytes_without_budget);
+            if turn >= 2 {
+                assert!(
+                    bytes < sent_bytes_without_budget,
+                    "older records are shortened"
+                );
+            }
         }
     }
 

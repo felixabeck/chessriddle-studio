@@ -5,6 +5,10 @@
 //! tools over attached files never leave their result: each carries text of the file, which exists
 //! only in the request of the turn that read it (step 6). Writing and proposing tools leave one
 //! line with the status they returned. Nothing is executed again: the record is text.
+//!
+//! Each record has a short form besides its full text (step 7b, T1): its heading and one line per
+//! call, without results. A conversation keeps only its newest records in full; an older one is
+//! replaced by its short form (`conversation.rs`).
 
 use super::{
     backend::ToolCall,
@@ -24,6 +28,13 @@ pub(crate) const MAX_KEPT_RESULT_BYTES: usize = 12 * 1024;
 pub(crate) const MAX_LOOKUP_RECORD_BYTES: usize = 24 * 1024;
 /// The arguments of a call as the record shows them, and a status line's text, are cut here.
 const MAX_LINE_PART_BYTES: usize = 512;
+/// The heading of a record's short form.
+pub(crate) const SHORT_LOOKUP_HEADING: &str = "What you looked up for an earlier question \
+(results no longer kept; look them up again if you need them):";
+/// A line of the short form is cut here.
+const MAX_SHORT_LINE_BYTES: usize = 256;
+/// The largest short form (1 KiB), heading included: at least three calls always fit.
+pub(crate) const MAX_SHORT_RECORD_BYTES: usize = 1024;
 const FILE_TEXT_NOT_KEPT: &str =
     "(the result is text of an attached file and is not kept; look it up again if you need it)";
 /// The fence the board tools' JSON results are put into.
@@ -36,10 +47,15 @@ fn one_line(text: &str) -> String {
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
-    if line.len() <= MAX_LINE_PART_BYTES {
+    cut(line, MAX_LINE_PART_BYTES)
+}
+
+/// `line` cut to at most `max` bytes at a character boundary, ending in "…" when it was cut.
+fn cut(line: String, max: usize) -> String {
+    if line.len() <= max {
         return line;
     }
-    let mut end = MAX_LINE_PART_BYTES - '…'.len_utf8();
+    let mut end = max - '…'.len_utf8();
     while !line.is_char_boundary(end) {
         end -= 1;
     }
@@ -64,14 +80,105 @@ struct Noted {
     result: Option<String>,
     /// The line that stands for the call when its result is not (or no longer) kept.
     line: String,
+    /// The line says what happened (a write's or a proposal's status, an error), so the short
+    /// form keeps it; for every other call the short form names the call alone.
+    keeps_status: bool,
 }
 
 impl Noted {
     fn text(&self) -> String {
         match &self.result {
             Some(result) => format!("{}:\n{result}", self.call),
-            None => format!("{} → {}", self.call, self.line),
+            None => self.without_result(),
         }
+    }
+
+    fn without_result(&self) -> String {
+        format!("{} → {}", self.call, self.line)
+    }
+
+    /// The call's line in the short form, cut to [`MAX_SHORT_LINE_BYTES`].
+    fn short(&self) -> String {
+        let line = if self.keeps_status {
+            self.without_result()
+        } else {
+            self.call.clone()
+        };
+        cut(line, MAX_SHORT_LINE_BYTES)
+    }
+}
+
+/// A finished record as a conversation keeps it: in full with its short form beside it, or, once
+/// shortened, the short form alone. Shortening drops the full text, so what is held is what is
+/// counted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum KeptRecord {
+    Full { full: String, short: String },
+    Short(String),
+}
+
+impl KeptRecord {
+    /// The record as it heads its message now.
+    pub(crate) fn text(&self) -> &str {
+        match self {
+            Self::Full { full, .. } => full,
+            Self::Short(short) => short,
+        }
+    }
+
+    /// The size of the full text, `None` once shortened.
+    pub(crate) fn full_len(&self) -> Option<usize> {
+        match self {
+            Self::Full { full, .. } => Some(full.len()),
+            Self::Short(_) => None,
+        }
+    }
+
+    /// Replaces the record by its short form for good.
+    pub(crate) fn shorten(&mut self) {
+        if let Self::Full { short, .. } = self {
+            *self = Self::Short(std::mem::take(short));
+        }
+    }
+}
+
+/// The short form of the calls `noted`, oldest first, within [`MAX_SHORT_RECORD_BYTES`]: the
+/// oldest calls are left out first, and one line says how many.
+fn short_form(noted: &[Noted]) -> String {
+    let lines: Vec<String> = noted.iter().map(Noted::short).collect();
+    let size = |left_out: usize| {
+        let more = if left_out > 0 {
+            left_out_line(left_out).len() + 1
+        } else {
+            0
+        };
+        SHORT_LOOKUP_HEADING.len()
+            + more
+            + lines[left_out..]
+                .iter()
+                .map(|line| line.len() + 1)
+                .sum::<usize>()
+    };
+    let mut left_out = 0;
+    while size(left_out) > MAX_SHORT_RECORD_BYTES {
+        left_out += 1;
+    }
+    let mut short = String::from(SHORT_LOOKUP_HEADING);
+    if left_out > 0 {
+        short.push('\n');
+        short.push_str(&left_out_line(left_out));
+    }
+    for line in &lines[left_out..] {
+        short.push('\n');
+        short.push_str(line);
+    }
+    short
+}
+
+fn left_out_line(left_out: usize) -> String {
+    match left_out {
+        1 => "… and 1 earlier call".to_owned(),
+        _ => format!("… and {left_out} earlier calls"),
     }
 }
 
@@ -89,6 +196,7 @@ impl LookupRecord {
                 call: call_text,
                 result: None,
                 line: FILE_TEXT_NOT_KEPT.to_owned(),
+                keeps_status: false,
             },
             // What was noted or proposed, by its status: the arguments may be long and are in the
             // answer's own words anyway.
@@ -96,35 +204,41 @@ impl LookupRecord {
                 call: name,
                 result: None,
                 line: one_line(result),
+                keeps_status: true,
             },
             _ if is_error_result(result) => Noted {
                 call: call_text,
                 result: None,
                 line: one_line(result),
+                keeps_status: true,
             },
             _ if result.len() > MAX_KEPT_RESULT_BYTES => Noted {
                 call: call_text,
                 result: None,
                 line: not_kept_line(result.len()),
+                keeps_status: false,
             },
             ANALYSE | OPENING_STATS => Noted {
                 call: call_text,
                 result: Some(prompt::fenced(BOARD_RESULT_TAG, result)),
                 line: not_kept_line(result.len()),
+                keeps_status: false,
             },
             _ => Noted {
                 call: call_text,
                 result: Some(result.to_owned()),
                 line: not_kept_line(result.len()),
+                keeps_status: false,
             },
         };
         self.0.push(noted);
     }
 
     /// The record for the head of the next question's message, within
-    /// [`MAX_LOOKUP_RECORD_BYTES`]: the oldest kept results give way to their lines first.
+    /// [`MAX_LOOKUP_RECORD_BYTES`]: the oldest kept results give way to their lines first. It
+    /// carries its short form, of the same calls, for when the conversation shortens it later.
     /// `None` when the turn looked nothing up.
-    pub(crate) fn finish(mut self) -> Option<String> {
+    pub(crate) fn finish(mut self) -> Option<KeptRecord> {
         if self.0.is_empty() {
             return None;
         }
@@ -147,7 +261,10 @@ impl LookupRecord {
             record.push('\n');
             record.push_str(&noted.text());
         }
-        Some(record)
+        Some(KeptRecord::Full {
+            full: record,
+            short: short_form(&self.0),
+        })
     }
 }
 
@@ -163,6 +280,128 @@ mod tests {
             arguments: arguments.into(),
             extra_content: None,
         }
+    }
+
+    /// The full text of a finished record.
+    fn full(record: LookupRecord) -> String {
+        record.finish().unwrap().text().to_owned()
+    }
+
+    /// Both forms of a finished record.
+    fn forms(record: LookupRecord) -> (String, String) {
+        match record.finish().unwrap() {
+            KeptRecord::Full { full, short } => (full, short),
+            KeptRecord::Short(_) => panic!("a finished record is full"),
+        }
+    }
+
+    #[test]
+    fn the_short_form_names_each_call_and_keeps_only_statuses_and_errors() {
+        let mut record = LookupRecord::default();
+        record.note(
+            &call(SEARCH_NOTEBOOK, r#"{"query": "endgame"}"#),
+            "<search_result>\nRESULT-MARKER Rook endings\n</search_result>",
+        );
+        record.note(
+            &call(READ_GAME, r#"{"id": "g1"}"#),
+            &format!(
+                "<game_result>\n{}\n</game_result>",
+                "x".repeat(MAX_KEPT_RESULT_BYTES)
+            ),
+        );
+        record.note(&call(ANALYSE, r#"{"line": "Nf3"}"#), r#"{"lines":[]}"#);
+        for name in [MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS] {
+            record.note(
+                &call(name, r#"{"material": "m1"}"#),
+                "<material_part>\nFILE-TEXT-MARKER\n</material_part>",
+            );
+        }
+        record.note(
+            &call(WRITE_NOTE, r#"{"title": "Goal", "body": "BODY-MARKER"}"#),
+            r#"{"status":"written","id":"n1"}"#,
+        );
+        record.note(
+            &call(SEARCH_NOTEBOOK, "{\"kind\": 3}"),
+            r#"{"error":"Invalid arguments."}"#,
+        );
+        let (full, short) = forms(record);
+        assert!(full.contains("RESULT-MARKER"));
+        assert_eq!(
+            short,
+            format!(
+                "{SHORT_LOOKUP_HEADING}\n\
+                 search_notebook {{\"query\": \"endgame\"}}\n\
+                 read_game {{\"id\": \"g1\"}}\n\
+                 analyse {{\"line\": \"Nf3\"}}\n\
+                 material_contents {{\"material\": \"m1\"}}\n\
+                 read_material {{\"material\": \"m1\"}}\n\
+                 search_materials {{\"material\": \"m1\"}}\n\
+                 write_note → {{\"status\":\"written\",\"id\":\"n1\"}}\n\
+                 search_notebook {{\"kind\": 3}} → {{\"error\":\"Invalid arguments.\"}}"
+            )
+        );
+        // Neither form holds a material tool's result or a note's body.
+        for text in [&full, &short] {
+            assert!(!text.contains("FILE-TEXT-MARKER"), "{text}");
+            assert!(!text.contains("BODY-MARKER"), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_short_form_keeps_its_bound_and_says_how_many_calls_it_left_out() {
+        // Three calls whose lines are at the line bound fit with the heading and the count line.
+        let long_error = format!("{{\"error\":\"{}\"}}", "e".repeat(600));
+        let note_calls = |record: &mut LookupRecord, count: usize| {
+            for n in 0..count {
+                let arguments = format!("{{\"query\": \"{n:02}{}\"}}", "q".repeat(600));
+                record.note(&call(SEARCH_NOTEBOOK, &arguments), &long_error);
+            }
+        };
+        let mut three = LookupRecord::default();
+        note_calls(&mut three, 3);
+        let (_, short) = forms(three);
+        assert!(short.len() <= MAX_SHORT_RECORD_BYTES, "{}", short.len());
+        let lines: Vec<&str> = short.lines().skip(1).collect();
+        assert_eq!(lines.len(), 3, "{short}");
+        for line in &lines {
+            assert!(line.len() <= MAX_SHORT_LINE_BYTES);
+            assert!(line.len() > MAX_SHORT_LINE_BYTES - 8);
+            assert!(line.ends_with('…'));
+        }
+
+        // More calls than fit: the oldest are left out, and one line says how many.
+        let mut many = LookupRecord::default();
+        note_calls(&mut many, 10);
+        let (_, short) = forms(many);
+        assert!(short.len() <= MAX_SHORT_RECORD_BYTES, "{}", short.len());
+        let mut lines = short.lines();
+        assert_eq!(lines.next(), Some(SHORT_LOOKUP_HEADING));
+        let left_out = 10 - (short.lines().count() - 2);
+        assert_eq!(
+            lines.next(),
+            Some(format!("… and {left_out} earlier calls").as_str())
+        );
+        assert!(short.contains("{\"query\": \"09q"), "the newest call stays");
+        assert!(
+            !short.contains("{\"query\": \"00q"),
+            "the oldest call gives way"
+        );
+        assert!(
+            short.lines().count() >= 2 + 3,
+            "at least three calls: {short}"
+        );
+
+        // A shortened record holds its short form alone.
+        let mut record = LookupRecord::default();
+        record.note(&call(READ_GAME, "{}"), "result");
+        let mut kept = record.finish().unwrap();
+        assert!(kept.full_len().is_some());
+        kept.shorten();
+        assert_eq!(kept.full_len(), None);
+        assert_eq!(
+            kept.text(),
+            format!("{SHORT_LOOKUP_HEADING}\nread_game {{}}")
+        );
     }
 
     #[test]
@@ -182,7 +421,7 @@ mod tests {
             &call(SEARCH_NOTEBOOK, "{}"),
             r#"{"error":"Invalid arguments: expected { query }."}"#,
         );
-        let text = record.finish().unwrap();
+        let text = full(record);
         assert_eq!(
             text,
             format!(
@@ -217,7 +456,7 @@ mod tests {
             &call(PROPOSE_GAME_NOTE, r#"{"conclusion": "c"}"#),
             r#"{"status":"proposed","takeaways":2,"principle_marks":0}"#,
         );
-        let text = record.finish().unwrap();
+        let text = full(record);
         assert!(!text.contains("FILE-TEXT-MARKER"), "{text}");
         assert!(!text.contains("isolani is weak"), "{text}");
         for name in [MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS] {
@@ -237,7 +476,7 @@ mod tests {
         let mut record = LookupRecord::default();
         let long = format!("{{\"query\": \"a\nb\t{}\"}}", "é".repeat(400));
         record.note(&call(MATERIAL_CONTENTS, &long), "text");
-        let text = record.finish().unwrap();
+        let text = full(record);
         let line = text.lines().nth(1).unwrap();
         assert!(line.starts_with("material_contents {\"query\": \"a b "));
         let shown = line
@@ -259,7 +498,7 @@ mod tests {
                 &result(n),
             );
         }
-        let text = record.finish().unwrap();
+        let text = full(record);
         assert!(text.len() <= MAX_LOOKUP_RECORD_BYTES);
         // The oldest result gave way to its line; the two newest are kept whole.
         assert!(text.contains("read_game {\"id\": \"g0\"} → (result not kept:"));
@@ -272,7 +511,7 @@ mod tests {
             let arguments = format!("{{\"query\": \"{n:02}{}\"}}", "q".repeat(600));
             lines.note(&call(SEARCH_NOTEBOOK, &arguments), &long_error);
         }
-        let text = lines.finish().unwrap();
+        let text = full(lines);
         assert!(text.len() <= MAX_LOOKUP_RECORD_BYTES);
         assert!(text.contains("{\"query\": \"23q"), "the newest call stays");
         assert!(
@@ -287,7 +526,7 @@ mod tests {
                 &result(n),
             );
         }
-        let text = many.finish().unwrap();
+        let text = full(many);
         assert!(text.len() <= MAX_LOOKUP_RECORD_BYTES);
         assert!(text.contains(&result(23)));
         assert!(!text.contains(&result(0)));

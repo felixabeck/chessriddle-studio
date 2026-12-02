@@ -1255,3 +1255,16 @@ finding ids and date.
   2. 2026-12-01, on the orchestrator's list of defects and recommendations from the real run: "Alright, yes, I'm fine with all those changes, but review them first with anti-gravity. I think it's the easiest from now on that you decide those things completely on your own because you already know. … always review them with anti-gravity the plan review with model neon effort medium and then when you both approve i'm fine with your decision … if i want to change something later i can still change it".
 - **The details are the orchestrating session's, not Felix's wording:** plan `tasks/plans/2026-12-01-coach-8-real-run-repairs.md` (agy-reviewed), its agent decisions D1–D14 as `d-20261202-04` to `d-20261202-17`, the orchestrator's decisions (a) to (d) as `d-20261202-18` to `d-20261202-21`, the bundle ceiling as `d-20261202-03`, the wording of the notice, the instructions and the views' texts, and the acceptance key `personal-coach-notice-accepted-v9`.
 - **Date:** 2026-12-02.
+
+## 2026-12-02 — Coach platform step 7b — repairs to the conversation economy after the real measurement
+
+- **Question:** The real run of step 7 (2026-12-02) showed that a small follow-up still cost about 30,000 input tokens because every question's look-ups stayed in the conversation in full, that "what is my worst opening by results?" failed after six rounds of paging through games, and that a board answer named its own short search's figures where the review held others. What changes?
+- **Choice:**
+  - Only the newest look-ups of a conversation stay in it in full (within 24 KiB); older ones keep only the names and arguments of their calls, and the Coach looks one up again when it needs it.
+  - The last step of a question tells the model to answer from what it has instead of looking up more; a question no longer fails only because the steps ran out while the model could have answered.
+  - `find_games` can count the player's reviewed games by opening and colour, with wins, draws and losses, in one call.
+  - At the board, the Coach names the review's figure for a move the review holds.
+  - Nothing visible changes, no token number is shown, nothing is stored at a provider, and the notice stays as step 8 left it.
+- **Felix's reason (verbatim):** the quotes are recorded under step 7 above (2026-12-01: "I just suspect that it uses much more quota. …", "… it would be completely fine for me to store everything within one conversation." and "I think it's the easiest from now on that you decide those things completely on your own … always review them with anti-gravity the plan review with model neon effort medium and then when you both approve i'm fine with your decision"). Felix said nothing about step 7b itself.
+- **The design is the orchestrating session's, not Felix's wording:** plan `tasks/plans/2026-12-02-coach-7b-conversation-economy-repairs.md` (agy-reviewed in two rounds, gemini-4-neon at effort medium), its agent decisions D1–D7 as `d-20261202-23` to `d-20261202-29`, and the wording of the instruction sentences and the last-step line.
+- **Date:** 2026-12-02.

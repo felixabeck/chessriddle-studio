@@ -1,10 +1,12 @@
 //! The personal Coach's conversations as the provider saw them (step 7, S2).
 //!
 //! For each conversation of a window the store keeps the transcript: every question's user message
-//! exactly as it was sent and the answer as it was shown, the record of what the Coach looked up
-//! for the newest question, the text of each context block as last sent, and what the evidence of
-//! the last board part depended on. A follow-up question is then sent as the transcript followed
-//! by a message with only what is new.
+//! as it was sent and the answer as it was shown, the record of what the Coach looked up for the
+//! newest question, the text of each context block as last sent, and what the evidence of the last
+//! board part depended on. A follow-up question is then sent as the transcript followed by a
+//! message with only what is new. A user message is kept as the look-up record at its head and
+//! the rest; only the newest records stay in full ([`MAX_KEPT_LOOKUPS_BYTES`], step 7b), an older
+//! one is replaced by its short form, so its message is then no longer the one that was sent.
 //!
 //! The store lives in memory only, owned by the Coach and dropped with it; nothing of it reaches
 //! the disk, web storage, an event or a command result. It holds what the provider of the
@@ -17,7 +19,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use super::backend::Message;
+use super::{backend::Message, lookup_record::KeptRecord};
 use crate::{
     credentials::CoachConnectionHandle,
     engine::EngineOption,
@@ -29,21 +31,43 @@ pub(crate) const MAX_CONVERSATIONS: usize = 8;
 /// The messages of one conversation together: the largest first message (a board turn with every
 /// part at its bound, 87 KiB) and follow-ups. A commit beyond it drops the conversation's entry.
 pub(crate) const MAX_TRANSCRIPT_BYTES: usize = 128 * 1024;
+/// The look-up records of one conversation kept in full together (24 KiB), newest first; the
+/// newest is always kept in full (it is within `MAX_LOOKUP_RECORD_BYTES`).
+pub(crate) const MAX_KEPT_LOOKUPS_BYTES: usize = 24 * 1024;
+
+/// A personal turn's user message: the look-up record at its head, if any, and the rest.
+pub(crate) fn turn_message(lookups: Option<&KeptRecord>, body: &str) -> String {
+    match lookups {
+        Some(record) => format!("{}\n\n{body}", record.text()),
+        None => body.to_owned(),
+    }
+}
 
 /// One question of a conversation as the provider saw it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Exchange {
     /// The question, trimmed: what the renderer's history is matched by.
     pub question: String,
-    /// The user message exactly as it was sent.
-    pub user_message: String,
+    /// The look-up record at the head of the user message, in its current form.
+    pub lookups: Option<KeptRecord>,
+    /// The user message after the record, exactly as it was sent.
+    pub body: String,
     /// The answer as the turn's `Completed` update carried it.
     pub answer: String,
 }
 
 impl Exchange {
+    /// The user message: as it was sent while its record is full.
+    pub(crate) fn user_message(&self) -> String {
+        turn_message(self.lookups.as_ref(), &self.body)
+    }
+
     fn bytes(&self) -> usize {
-        self.user_message.len() + self.answer.len()
+        let record = self
+            .lookups
+            .as_ref()
+            .map_or(0, |record| record.text().len() + "\n\n".len());
+        record + self.body.len() + self.answer.len()
     }
 }
 
@@ -59,7 +83,8 @@ pub(crate) fn exchanges_of(history: &[Message]) -> Option<Vec<Exchange>> {
                 text, tool_calls, ..
             }] if tool_calls.is_empty() => Some(Exchange {
                 question: question.trim().to_owned(),
-                user_message: question.clone(),
+                lookups: None,
+                body: question.clone(),
                 answer: text.clone(),
             }),
             _ => None,
@@ -125,7 +150,7 @@ pub(crate) struct EvidenceState {
 pub(crate) struct Transcript {
     pub turns: Vec<Exchange>,
     /// What the Coach looked up for the newest question, to head the next question's message.
-    pub lookups: Option<String>,
+    pub lookups: Option<KeptRecord>,
     /// Each block's text as last sent.
     pub blocks: HashMap<Block, String>,
     pub evidence: Option<EvidenceState>,
@@ -138,7 +163,7 @@ impl Transcript {
             .iter()
             .flat_map(|turn| {
                 [
-                    Message::User(turn.user_message.clone()),
+                    Message::User(turn.user_message()),
                     Message::Assistant {
                         text: turn.answer.clone(),
                         tool_calls: Vec::new(),
@@ -148,6 +173,34 @@ impl Transcript {
             })
             .collect()
     }
+
+    /// Keeps the conversation's look-up records within [`MAX_KEPT_LOOKUPS_BYTES`]: newest first,
+    /// the pending record (`lookups`, which the next question carries) before the records heading
+    /// the stored messages. From the first record that takes the sum over the bound on, every
+    /// older record is replaced by its short form; a shortened record is never restored.
+    fn keep_newest_lookups(&mut self) {
+        let mut kept = self
+            .lookups
+            .as_ref()
+            .and_then(KeptRecord::full_len)
+            .unwrap_or(0);
+        let mut over = false;
+        for record in self
+            .turns
+            .iter_mut()
+            .rev()
+            .filter_map(|turn| turn.lookups.as_mut())
+        {
+            let Some(len) = record.full_len() else {
+                continue;
+            };
+            kept += len;
+            over |= kept > MAX_KEPT_LOOKUPS_BYTES;
+            if over {
+                record.shorten();
+            }
+        }
+    }
 }
 
 /// What an answered turn leaves its conversation.
@@ -156,7 +209,8 @@ pub(crate) struct TurnCommit {
     pub exchange: Exchange,
     /// A new epoch's plain earlier exchanges, as its request carried them.
     pub seed: Vec<Exchange>,
-    pub lookups: Option<String>,
+    /// What the turn looked up, for the next question's message.
+    pub lookups: Option<KeptRecord>,
     /// The blocks the turn sent, with their text.
     pub blocks: Vec<(Block, String)>,
     /// The evidence state of the turn's board part, if it had one.
@@ -320,12 +374,15 @@ impl ConversationStore {
                     (true, Some(mut entry)) => {
                         let transcript = &mut entry.transcript;
                         transcript.turns.push(commit.exchange);
+                        transcript.lookups = commit.lookups;
+                        // Shortening comes first: a conversation that fits once its older records
+                        // are shortened is kept.
+                        transcript.keep_newest_lookups();
                         if transcript.turns.iter().map(Exchange::bytes).sum::<usize>()
                             > MAX_TRANSCRIPT_BYTES
                         {
                             return;
                         }
-                        transcript.lookups = commit.lookups;
                         transcript.blocks.extend(commit.blocks);
                         if commit.evidence.is_some() {
                             transcript.evidence = commit.evidence;
@@ -424,7 +481,8 @@ mod tests {
     fn exchange(question: &str, answer: &str) -> Exchange {
         Exchange {
             question: question.trim().into(),
-            user_message: question.into(),
+            lookups: None,
+            body: question.into(),
             answer: answer.into(),
         }
     }
@@ -450,7 +508,8 @@ mod tests {
         TurnCommit {
             exchange: Exchange {
                 question: question.into(),
-                user_message: user_message.into(),
+                lookups: None,
+                body: user_message.into(),
                 answer: answer.into(),
             },
             seed: Vec::new(),
@@ -458,6 +517,139 @@ mod tests {
             blocks: vec![(Block::Briefing, "briefing".into())],
             evidence: None,
         }
+    }
+
+    fn full_record(text: &str) -> KeptRecord {
+        KeptRecord::Full {
+            full: text.into(),
+            short: format!("short form of {}", &text[..text.len().min(8)]),
+        }
+    }
+
+    /// A record whose full text is `bytes` long.
+    fn sized_record(name: &str, bytes: usize) -> KeptRecord {
+        full_record(&format!("{name}{}", "r".repeat(bytes - name.len())))
+    }
+
+    /// Runs one answered follow-up as the personal turn does: its message carries the pending
+    /// record of the transcript it continues, and it leaves `pending` for the next question.
+    fn follow_up(
+        store: &ConversationStore,
+        pairs: &[(&str, &str)],
+        question: &str,
+        pending: Option<KeptRecord>,
+    ) {
+        let mut start = store.begin(CONVERSATION, &connection("a"), &history(pairs));
+        let transcript = start
+            .take_transcript()
+            .expect("the follow-up continues the transcript");
+        let mut turn = commit(question, &format!("body of {question}"), "a");
+        turn.exchange.lookups = transcript.lookups;
+        turn.lookups = pending;
+        store.finish(&start, TurnResult::Answered(Box::new(turn)));
+    }
+
+    fn current(store: &ConversationStore, pairs: &[(&str, &str)]) -> Transcript {
+        store
+            .begin(CONVERSATION, &connection("a"), &history(pairs))
+            .transcript()
+            .expect("the conversation is kept")
+            .clone()
+    }
+
+    #[test]
+    fn only_the_newest_look_up_records_stay_in_full() {
+        let store = ConversationStore::default();
+        let r1 = sized_record("R1", 10 * 1024);
+        let r2 = sized_record("R2", 10 * 1024);
+        let r3 = sized_record("R3", 10 * 1024);
+        let start = store.begin(CONVERSATION, &connection("a"), &[]);
+        let mut first = commit("q1", "body of q1", "a");
+        first.lookups = Some(r1.clone());
+        store.finish(&start, TurnResult::Answered(Box::new(first)));
+
+        // q2 carries R1 and leaves R2: 20 KiB together, both full.
+        follow_up(&store, &[("q1", "a")], "q2", Some(r2.clone()));
+        let after_q2 = current(&store, &[("q1", "a"), ("q2", "a")]);
+        assert_eq!(after_q2.turns[1].lookups.as_ref(), Some(&r1));
+        assert_eq!(after_q2.lookups.as_ref(), Some(&r2));
+        // While its record is full, the stored message is the message that was sent.
+        let sent_q2 = format!("{}\n\nbody of q2", r1.text());
+        assert_eq!(after_q2.turns[1].user_message(), sent_q2);
+        assert_eq!(after_q2.messages()[2], Message::User(sent_q2.clone()));
+
+        // q3 carries R2 and leaves R3. The pending R3 counts first: R3 + R2 is 20 KiB, R1 would
+        // take it to 30 KiB, so R1 is shortened (R2 + R1 alone would have fitted).
+        follow_up(&store, &[("q1", "a"), ("q2", "a")], "q3", Some(r3.clone()));
+        let pairs = [("q1", "a"), ("q2", "a"), ("q3", "a")];
+        let after_q3 = current(&store, &pairs);
+        assert_eq!(
+            after_q3.turns[1].lookups,
+            Some(KeptRecord::Short("short form of R1rrrrrr".into()))
+        );
+        assert_eq!(after_q3.turns[2].lookups.as_ref(), Some(&r2));
+        let shortened = "short form of R1rrrrrr\n\nbody of q2";
+        assert_eq!(after_q3.turns[1].user_message(), shortened);
+        // The transcript's size follows the current form.
+        for turn in &after_q3.turns {
+            assert_eq!(turn.bytes(), turn.user_message().len() + turn.answer.len());
+        }
+
+        // q4 carries R3 and leaves nothing: R3 + R2 fit, and R1 is never restored.
+        follow_up(&store, &pairs, "q4", None);
+        let after_q4 = current(
+            &store,
+            &[("q1", "a"), ("q2", "a"), ("q3", "a"), ("q4", "a")],
+        );
+        assert_eq!(after_q4.turns[1].user_message(), shortened);
+        assert_eq!(after_q4.turns[2].lookups.as_ref(), Some(&r2));
+        assert_eq!(after_q4.turns[3].lookups.as_ref(), Some(&r3));
+        assert_eq!(after_q4.lookups, None);
+    }
+
+    #[test]
+    fn a_conversation_that_fits_once_its_older_records_are_shortened_is_kept() {
+        // A large first message and three records of half the budget: at q3's commit the
+        // transcript holds the first message, R1 and R2 in full, about 134 KiB, over the
+        // transcript's bound; with R1 shortened (R3 pending and R2 fill the budget) it is about
+        // 122 KiB and fits.
+        let half = MAX_KEPT_LOOKUPS_BYTES / 2;
+        let (r1, r2, r3) = (
+            sized_record("R1", half),
+            sized_record("R2", half),
+            sized_record("R3", half),
+        );
+        let first_message = "m".repeat(110 * 1024);
+        let store = ConversationStore::default();
+        let start = store.begin(CONVERSATION, &connection("a"), &[]);
+        let mut first = commit("q1", &first_message, "a");
+        first.lookups = Some(r1.clone());
+        store.finish(&start, TurnResult::Answered(Box::new(first)));
+        follow_up(&store, &[("q1", "a")], "q2", Some(r2.clone()));
+        let pairs = [("q1", "a"), ("q2", "a")];
+        let held: usize = current(&store, &pairs)
+            .turns
+            .iter()
+            .map(|turn| turn.bytes())
+            .sum();
+        assert!(
+            held + half + "\n\nbody of q3a".len() > MAX_TRANSCRIPT_BYTES,
+            "with every record in full, q3's commit would be over the bound"
+        );
+        follow_up(&store, &pairs, "q3", Some(r3.clone()));
+        let transcript = current(&store, &[("q1", "a"), ("q2", "a"), ("q3", "a")]);
+        assert_eq!(transcript.turns.len(), 3);
+        assert_eq!(
+            transcript.turns[1]
+                .lookups
+                .as_ref()
+                .and_then(KeptRecord::full_len),
+            None
+        );
+        assert_eq!(transcript.turns[2].lookups.as_ref(), Some(&r2));
+        assert_eq!(transcript.lookups.as_ref(), Some(&r3));
+        let bytes: usize = transcript.turns.iter().map(Exchange::bytes).sum();
+        assert!(bytes <= MAX_TRANSCRIPT_BYTES, "{bytes}");
     }
 
     /// Runs one answered turn: begins it with `pairs` as the renderer's history and commits.
@@ -506,7 +698,7 @@ mod tests {
             vec![exchange("q1", "a1")]
                 .into_iter()
                 .map(|e| Exchange {
-                    user_message: "context + q1".into(),
+                    body: "context + q1".into(),
                     ..e
                 })
                 .collect::<Vec<_>>()
@@ -761,11 +953,14 @@ mod tests {
         let start = store.begin(CONVERSATION, &connection("a"), &[]);
         let mut first = commit("q1", "m1", "a1");
         first.blocks = vec![(Block::Briefing, "b1".into()), (Block::Games, "g1".into())];
-        first.lookups = Some("record 1".into());
+        first.lookups = Some(full_record("record 1"));
         store.finish(&start, TurnResult::Answered(Box::new(first)));
         let start = store.begin(CONVERSATION, &connection("b"), &history(&[("q1", "a1")]));
         let transcript = start.transcript().unwrap();
-        assert_eq!(transcript.lookups.as_deref(), Some("record 1"));
+        assert_eq!(
+            transcript.lookups.as_ref().map(KeptRecord::text),
+            Some("record 1")
+        );
         let mut second = commit("q2", "m2", "a2");
         second.blocks = vec![(Block::Briefing, "b2".into())];
         second.lookups = None;
