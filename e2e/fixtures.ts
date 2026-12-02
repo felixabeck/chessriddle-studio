@@ -1091,6 +1091,34 @@ export async function dragBoard(
     await page.mouse.move(0, 0);
 }
 
+/**
+ * Runs a page action that waits for animation frames while the page's clock is paused: steps the
+ * clock one frame at a time until the action settles, however long the action takes to reach its
+ * frame wait. A fixed number of steps could end first and leave the action waiting on a frozen
+ * clock until the test's timeout (f-20261202-04: 37.6 s in one board drag on CI). The stepping is
+ * bounded by wall-clock time.
+ */
+export async function settleWithPausedClock<T>(
+    page: Page,
+    action: Promise<T>,
+    timeoutMs = 10_000,
+): Promise<T> {
+    let settled = false;
+    const tracked = action.finally(() => {
+        settled = true;
+    });
+    // Awaited below; this only keeps an early rejection from being reported as unhandled.
+    tracked.catch(() => {});
+    const deadline = Date.now() + timeoutMs;
+    while (!settled) {
+        if (Date.now() > deadline) {
+            throw new Error(`action did not settle within ${timeoutMs} ms of stepping the clock`);
+        }
+        await page.clock.runFor(16);
+    }
+    return tracked;
+}
+
 export async function drawMark(page: Page, board: Locator, from: string, to = from) {
     await dragBoard(page, board, from, to, "right");
 }

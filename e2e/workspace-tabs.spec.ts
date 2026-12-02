@@ -14,6 +14,7 @@ import {
     newWorkspaceTabButton,
     playBoardMove,
     drawMark,
+    settleWithPausedClock,
     assertNothingClipped,
     assertButtonGlyphsUnclipped,
     seedBoardLayouts,
@@ -85,6 +86,35 @@ async function assertWordsUnbroken(label: Locator) {
     });
     expect(splitWords, `${await label.textContent()} wraps only between words`).toEqual([]);
 }
+
+test("workspace-tabs: a paused clock is stepped until a gesture passes its frame wait, however late it gets there (f-20261202-04)", async ({
+    page,
+}) => {
+    const now = new Date("2026-12-02T12:00:00Z");
+    await page.clock.install({ time: now });
+    await page.setContent("<div></div>");
+    await page.clock.pauseAt(now.getTime() + 1000);
+    // Reaches its frame wait only after 3 s of real time, as the board drag did on CI (8.6 s in).
+    const late = (async () => {
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+        await page.evaluate(
+            () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+        );
+        return "passed its frame";
+    })();
+    expect(await settleWithPausedClock(page, late)).toBe("passed its frame");
+
+    // An action that never settles fails within its bound instead of at the test timeout, and a
+    // failing action's error comes through.
+    const started = Date.now();
+    await expect(settleWithPausedClock(page, new Promise<never>(() => {}), 200)).rejects.toThrow(
+        "action did not settle within 200 ms of stepping the clock",
+    );
+    expect(Date.now() - started).toBeLessThan(10_000);
+    await expect(
+        settleWithPausedClock(page, Promise.reject(new Error("the drag failed"))),
+    ).rejects.toThrow("the drag failed");
+});
 
 test("workspace-tabs: home has compact actions and one reachable Library list", async ({
     page,
@@ -748,14 +778,8 @@ for (const surface of [
         // A right-dragged board arrow edits the root without changing FEN,
         // reference metadata, position-cache ownership or the mounted Practice/Build panel.
         const board = page.locator("cg-board").first();
-        let drawn = false;
-        const drawing = drawMark(page, board, "a3", "a5").finally(() => {
-            drawn = true;
-        });
-        for (let frame = 0; frame < 60 && !drawn; frame++) {
-            await page.clock.runFor(16);
-        }
-        await drawing;
+        // The clock is paused: keep stepping it until the drag has passed its frame wait.
+        await settleWithPausedClock(page, drawMark(page, board, "a3", "a5"));
         await page.clock.runFor(300);
         const raw = await page.evaluate(
             (key) => sessionStorage.getItem(key),
