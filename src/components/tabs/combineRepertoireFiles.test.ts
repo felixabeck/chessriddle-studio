@@ -119,10 +119,12 @@ const folder = { id: { id: "folder" }, kind: "fileWorkspace" } as const;
 const created = repertoire("combined", "Combined");
 const AFTER_E4_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
 
-function run(options: { sources?: FileMetadata[]; signal?: AbortSignal } = {}) {
+function run(
+    options: { sources?: FileMetadata[]; signal?: AbortSignal; color?: "white" | "black" } = {},
+) {
     return combineRepertoireFiles({
         name: "Combined",
-        color: "white",
+        color: options.color ?? "white",
         files: options.sources ?? [white, extra],
         parent: folder,
         listingCache: { mutate: vi.fn() } as never,
@@ -369,6 +371,27 @@ test("combining keeps a reply another file trained, marks nothing for review and
     const report = reportMessage();
     expect(report).toContain('Repertoire.Combine.Report.Kept {"number":1}');
     expect(report).toContain('Repertoire.Combine.Report.Several {"positions":1,"open":1}');
+});
+
+test("a Black combine keeps Black's trained replies and counts Black's several replies", async () => {
+    fakes.sources = {
+        white: ['[Orientation "black"]\n\n1. e4 c5 2. Nf3 (2. c3 e6) d6 *'],
+        extra: [
+            '[Orientation "black"]\n\n1. e4 e6 2. d4 d5 *',
+            '[Orientation "black"]\n\n1. d4 d5 *',
+        ],
+    };
+    const result = await run({ color: "black" });
+    expect(result).toMatchObject({
+        status: "opened",
+        // 1...e6 kept beside 1...c5; after 1. e4 c5 2. c3 Black's side line 2...e6 has no
+        // second reply; 1. d4 is White's move and never counted or kept.
+        combine: { keptTrained: 1, severalReplies: 1, openReplies: 0 },
+    });
+    const pgn = writtenPgn();
+    expect(pgn).toMatch(/e6 \{[^}]*\[%crkeep\]/);
+    expect(pgn).not.toMatch(/d4 \{[^}]*\[%crkeep\]/);
+    expect(pgn).not.toContain("[%crreview]");
 });
 
 test("the size check sees the keep marks the combine sets", async () => {

@@ -386,6 +386,58 @@ test("a chapter from another position keeps the reply it plays first; moves comp
     expect(afterE5.children[1].keepBoth).toBe(true);
 });
 
+test("Black's trained replies are kept at Black's card nodes; White's moves never", () => {
+    const { root, placed } = combine(
+        [
+            { file: 0, title: "Sicilian", pgn: "1. e4 c5 2. Nf3 d6 *" },
+            { file: 1, title: "French", pgn: "1. e4 e6 2. d4 d5 *" },
+            { file: 2, title: "QP", pgn: "1. d4 d5 *" },
+        ],
+        "black",
+    );
+    expect(keepTrainedReplies(root, placed, "black")).toBe(1);
+    const afterE4 = root.children[0];
+    expect(afterE4.children.map((reply) => reply.san)).toEqual(["c5", "e6"]);
+    expect(afterE4.children[0].keepBoth).toBeUndefined();
+    expect(afterE4.children[1].keepBoth).toBe(true);
+    // 1. d4 is White's move beside 1. e4: never kept in Black's repertoire.
+    expect(root.children[1].san).toBe("d4");
+    expect(root.children[1].keepBoth).toBeUndefined();
+});
+
+test("a transposed position counts once: its first occurrence trains and takes the keep mark", () => {
+    // 1. Nf3 Nc6 2. e4 e5 reaches the position after 1. e4 e5 2. Nf3 Nc6 a second time.
+    const transposing = "1. e4 (1. Nf3 Nc6 2. e4 e5 3. Bb5 (3. Bc4)) 1... e5 2. Nf3 Nc6 3. Bc4 *";
+    const position = getBoardState(
+        "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+    );
+    const atPosition = chapterMainReplies(game(transposing), "white").filter(
+        (reply) => reply.position === position,
+    );
+    // Only the first occurrence's reply, 3. Bc4; the later occurrence plays 3. Bb5 and does not count.
+    expect(atPosition).toEqual([
+        {
+            position,
+            reply: getBoardState(
+                "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+            ),
+        },
+    ]);
+
+    const { root, placed } = combine([
+        { file: 0, title: "Italian", pgn: transposing },
+        { file: 1, title: "Ruy Lopez", pgn: "1. e4 e5 2. Nf3 Nc6 3. Bb5 *" },
+    ]);
+    expect(keepTrainedReplies(root, placed, "white")).toBe(1);
+    const card = root.children[0].children[0].children[0].children[0];
+    expect(card.children.map((reply) => reply.san)).toEqual(["Bc4", "Bb5"]);
+    expect(card.children[1].keepBoth).toBe(true);
+    // The later occurrence is no card: its 3. Bc4 stays a plain side line.
+    const later = root.children[1].children[0].children[0].children[0];
+    expect(later.children.map((reply) => reply.san)).toEqual(["Bb5", "Bc4"]);
+    expect(later.children[1].keepBoth).toBeUndefined();
+});
+
 test("castling written another way is the same reply", () => {
     const opening = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4.";
     const { root, placed } = combine([
