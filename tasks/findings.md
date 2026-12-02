@@ -31717,10 +31717,12 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 
 ### The board ⋯ menu e2e helper repeats a click that already landed when the page is slow
 
-* **ID:** f-20261202-09 · **Status:** open · **Area:** e2e-gate · **Root:** none · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261202-09 · **Status:** handled · **Area:** e2e-gate · **Root:** none · **Entry:** inline · **Blocked:** none
 * **CI run:** 46907164350
 * **Repair owner:** a5da5f80-a0f7-4d5f-b61a-8abe4912451a on tuxedo-atlas, 2026-12-02T16:13:03+01:00
 * **Impact class:** tooling
 * **Failure scenario:** `e2e (3/3)` of Test run 46907164350 on `03a622af4` (records-only; the same code passed on runs 46900605158 and 46900641433, and 5/5 locally): `repertoire-single-tree.spec.ts:134` fails in `chooseBoardMoreAction` (`e2e/fixtures.ts`). The trace shows the first `item.click({ timeout: 2000 })` reaching "performing click action" and timing out after 2,041 ms while the page's main thread was busy; the "Add lines to a repertoire" dialog did open (failure screenshot). The `toPass` retry then found the closing menu, clicked again (2,017 ms timeout), and looped to its 10 s limit. The retry was added in `24d025367` for a menu closed by a board-bar remount, and it cannot tell that case from a click the page already received.
 * **Fix direction:** record in the page (one capture-phase document listener) that a menu item received a click, and stop retrying once it has; the remount case, where no click landed, still reopens the menu.
 * **Found by:** Claude Code (Opus 5.5), print polish push (CI wait)
+* **Handled (2026-12-02, Claude Code (Opus 5.5), print polish push):** `chooseBoardMoreAction` installs one capture-phase document listener that records a click on any `[role="menuitem"]`, resets it per call, and the `toPass` retry returns once a click landed; the remount case still reopens the menu. A temporary probe (menu item handler busy for 3 s, counting runs) failed with the old helper like CI and passed with exactly one run with the new one. All six specs using the helper pass in the e2e container (49 passed). Reviewed by agy tests, root-cause and correctness lenses (all APPROVED).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ca90a879d0208507b1b54305027bea3a2d20ef7d5926dcc77f299d3f2ff903e0","header_sha256":"77511a067669f04edc7a5cc63d01c5eaa1d95b5b2187e2511d6e60bb37406270","header_status":"handled","input_sha256":"ac708fc82ad2eca49106d6d85b45b9ce0c7db107e17b8acdcfaa4f1c7709e95c","kind":"mutation-receipt","operation":"14accd67ecd0257a1d0bbbc6e98ab89506bcddc14a035b0dcea08d39043ce66c","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-09"],"target":"f-20261202-09","v":1} -->
