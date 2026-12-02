@@ -38,7 +38,6 @@ import {
     getEffectiveTermination,
     getResolvedPathLength,
     normalizeFen,
-    REVIEW_MARK_COMMAND,
     sanitizeGameEndTermination,
     type GameHeaders,
     type TreeNode,
@@ -132,8 +131,8 @@ export function getMoveText(
             content += makePgnDrawings(tree.shapes);
         }
 
-        // The node's name and keep mark lead its verbatim commands, so a further `crname` kept
-        // there is read back as the further one again.
+        // The node's name leads its verbatim commands, so a further `crname` kept there is read
+        // back as the further one again.
         const nodeMarks = opt.comments ? nodeMarkCommands(tree) : [];
         if (nodeMarks.length > 0) {
             content += `${nodeMarks.join(" ")} `;
@@ -143,13 +142,6 @@ export function getMoveText(
         // comments: an "Update" from a PGN shown without extra markups must not drop them.
         if (opt.comments && tree.commands) {
             content += `${safeComment(tree.commands)} `;
-        }
-
-        if (opt.comments && tree.reviewMark) {
-            const separated = content.endsWith("{") || content.endsWith(" ");
-            content += `${separated ? "" : " "}[%${REVIEW_MARK_COMMAND}]${
-                tree.diagram || tree.comment !== "" ? " " : ""
-            }`;
         }
 
         // The marker leads the prose: the diagram is shown above its comment.
@@ -664,8 +656,6 @@ function innerParsePGN(
             }
 
             if (comment.diagram) node.diagram = true;
-            if (comment.reviewMark && node !== tree.root) node.reviewMark = true;
-            if (comment.keepBoth) node.keepBoth = true;
             if (comment.positionName !== undefined) node.positionName = comment.positionName;
 
             if (comment.text) {

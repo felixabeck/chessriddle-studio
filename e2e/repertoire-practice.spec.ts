@@ -5,6 +5,7 @@ import {
     expect,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
+    playBoardMove,
     scrollbarFreeScreenshot,
     seedBoardLayouts,
     selectFilesTreeRow,
@@ -22,12 +23,13 @@ const repertoireFile = {
     gameCount: 1,
 };
 
-// White's repertoire: 1. d4 d5 2. c4, and 1. e4 e5 ("Open game") 2. Nf3 (2. Bc4) Nc6 3. Bb5.
-// After 1... e5 White has two replies: practice does not accept 2. Bc4 until it is kept. The whole
-// repertoire's first card stands after 1... d5, the Open game part's after 1... e5.
+// White's repertoire: 1. d4 d5 2. c4 (2. e4?), and 1. e4 e5 ("Open game") 2. Nf3 (2. Bc4) Nc6
+// 3. Bb5. After 1... e5 White has two replies, and practice accepts either; 2. e4? is a "why not"
+// line practice refuses. The whole repertoire's first card stands after 1... d5, the Open game
+// part's after 1... e5.
 const pgn =
     '[Event "?"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "Repertoire"]\n[Black "?"]\n[Result "*"]\n\n' +
-    "1. d4 (1. e4 e5 {[%crname Open%20game]} 2. Nf3 (2. Bc4) 2... Nc6 3. Bb5) 1... d5 2. c4 *";
+    "1. d4 (1. e4 e5 {[%crname Open%20game]} 2. Nf3 (2. Bc4) 2... Nc6 3. Bb5) 1... d5 2. c4 (2. e4?) *";
 
 const tokens: Token[] = [
     { type: "Header", value: { tag: "White", value: "Repertoire" } },
@@ -46,6 +48,10 @@ const tokens: Token[] = [
     { type: "ParenClose" },
     { type: "San", value: "d5" },
     { type: "San", value: "c4" },
+    { type: "ParenOpen" },
+    { type: "San", value: "e4" },
+    { type: "Nag", value: "$2" },
+    { type: "ParenClose" },
     { type: "Outcome", value: "*" },
 ];
 
@@ -77,7 +83,7 @@ async function openBuildView(page: Page) {
     await page.getByRole("tab", { name: "Build", exact: true }).click();
 }
 
-test("repertoire-practice: several replies, Keep this move, Keep both moves and a focused part in Train", async ({
+test("repertoire-practice: several own replies all count, and a focused part in Train", async ({
     page,
     mockScenario,
 }) => {
@@ -89,29 +95,15 @@ test("repertoire-practice: several replies, Keep this move, Keep both moves and 
     await openBuildView(page);
     const notation = page.locator("#bottomRight");
 
-    // The stats line counts the position with two replies and jumps to the one not accepted.
-    const several = page.locator("[data-several-replies]");
-    await expect(several).toHaveAttribute("data-several-replies", "1");
-    await expect(several).toHaveText("Several replies: 1");
-    const notAccepted = page.locator("[data-open-replies]");
-    await expect(notAccepted).toHaveText("1 not accepted");
-    await notAccepted.click();
-    await expect(notation.locator('[data-notation-current="true"]')).toContainText("Bc4");
-
-    // With the cursor on it, "Keep this move" keeps 2. Bc4 beside 2. Nf3.
-    await page.getByRole("button", { name: "Keep this move", exact: true }).click();
-    await expect(notAccepted).toHaveCount(0);
-    await expect(several).toHaveAttribute("data-several-replies", "1");
+    // Two own replies after 1... e5 are normal (2026-12-02): no count, no jump, nothing to keep.
+    await expect(notation.getByRole("button", { name: "Bc4", exact: true })).toBeVisible();
+    await expect(page.locator("[data-several-replies], [data-open-replies]")).toHaveCount(0);
     await notation.getByRole("button", { name: "Bc4", exact: true }).click({ button: "right" });
     await expect(
-        page.getByRole("menuitem", { name: "Stop keeping both", exact: true }),
+        page.getByRole("menuitem", { name: "Show lines from here", exact: true }),
     ).toBeVisible();
-    // Stopping brings it back; the menu's "Keep both moves" keeps it again.
-    await page.getByRole("menuitem", { name: "Stop keeping both", exact: true }).click();
-    await expect(notAccepted).toHaveText("1 not accepted");
-    await notation.getByRole("button", { name: "Bc4", exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Keep both moves", exact: true }).click();
-    await expect(notAccepted).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: /Keep|review/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
     // The named-position list focuses its entry; Train then trains only that part.
     const entry = page.locator('[data-named-position="Open game"]');
@@ -175,6 +167,10 @@ test("repertoire-practice: several replies, Keep this move, Keep both moves and 
     // The full run asks for every card straight away, the part's two only.
     await expect(page.getByText("Make your move on the board...", { exact: true })).toBeVisible();
     await expect(left(2)).toBeVisible();
+    // The second own reply, 2. Bc4, counts as correct like 2. Nf3: the card is done.
+    await playBoardMove(page, page.locator("cg-board").first(), "f1", "c4");
+    await expect(page.getByText(/Not this move|marked this move as a mistake/)).toHaveCount(0);
+    await expect(left(1)).toBeVisible();
     await build.click();
     await train.click();
 
@@ -191,6 +187,21 @@ test("repertoire-practice: several replies, Keep this move, Keep both moves and 
     await page.getByRole("button", { name: /Start Practice/ }).click();
     await expect(newMove("2. c4")).toBeVisible();
     await expect(left(3)).toBeVisible();
+    await build.click();
+    // The full run asks after 1... d5 first: 2. e4?, marked as a mistake, is refused with its own
+    // line, never as a move of the repertoire.
+    await train.click();
+    await page.getByRole("button", { name: /Practice Full Repertoire/ }).click();
+    await expect(page.getByText("Make your move on the board...", { exact: true })).toBeVisible();
+    await playBoardMove(page, page.locator("cg-board").first(), "e2", "e4");
+    await expect(
+        page.getByText("You marked this move as a mistake in your repertoire. Play another move.", {
+            exact: true,
+        }),
+    ).toBeVisible();
+    await expect(page.getByText("That move is in your repertoire", { exact: false })).toHaveCount(
+        0,
+    );
     await build.click();
 
     // "Train this part" sets the focus, opens the Train view and starts the part's cards.

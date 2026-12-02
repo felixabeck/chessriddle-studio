@@ -1,8 +1,8 @@
 ---
 id: repertoires
 title: Repertuary debiutowe
-summary: Utwórz repertuar, prowadź go jako pliki lub jako jedno drzewo, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty, transpozycje i oznaczenia do sprawdzenia.
-source: 9f6c355cc196d048
+summary: Utwórz repertuar, prowadź go jako pliki lub jako jedno drzewo, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje.
+source: 22cc230018f8ff7e
 ---
 
 Repertuary to pliki PGN typu Repertuar, które dodają do tablicy analizy kartę {{label:Board.Tabs.Practice}}.
@@ -26,14 +26,9 @@ Buduj swój repertuar w {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.
 W notacji na tablicy analizy:
 - Odgałęzienie o długości zaledwie jednego ruchu ma przerywaną ramkę jako {{label:Notation.OpenVariation}}, co pomaga wychwycić niedokończone warianty. Naciśnij skrót {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}, aby przejść do kolejnego.
 - Gdy pozycja występuje w innej gałęzi tego samego repertuaru, obok ruchu pojawia się ikona {{label:Notation.Transposition}}; kliknij ją, aby przeskoczyć do tamtej gałęzi.
-- Gdy zaimportowany plik PGN zawiera inną odpowiedź po twojej stronie, zaimportowany ruch jest dopisywany jako wariant i oznaczany jako {{label:Notation.ReviewMove}}. Zachowaj go (zobacz niżej) albo kliknij ruch prawym przyciskiem i wybierz {{label:Menu.MarkAsReviewed}}, aby usunąć oznaczenie.
 
 Kilka własnych odpowiedzi:
-- Repertuar często zawiera więcej niż jedną twoją odpowiedź w danej pozycji, na przykład dwie przygotowane odpowiedzi, aby przeciwnicy nie mogli przygotować się pod jedną. To normalne. Trening pyta o ruch główny (pierwszy), a ponadto akceptuje każdy ruch, który zachowasz obok niego.
-- Wiersz statystyk drzewa pokazuje, w ilu pozycjach masz kilka swoich odpowiedzi i ilu z tych odpowiedzi trening jeszcze nie akceptuje. Kliknij tę liczbę, aby przejść do kolejnego takiego ruchu. Gdy kursor jest na nim ustawiony, {{label:TreeStats.KeepThisMove}} go zachowuje; „Zachowaj wszystkie” zachowuje każdy taki ruch w części, na którą patrzysz (części pokazanej przez {{label:Notation.Focus.ShowLinesFromHere}}, w przeciwnym razie w całym repertuarze), w jednym kroku, który możesz cofnąć.
-- Możesz także kliknąć odpowiedź prawym przyciskiem i wybrać {{label:Notation.KeepBoth}}; {{label:Notation.StopKeepingBoth}} cofa tę decyzję.
-- Odpowiedź oznaczona przez ciebie jako błąd (?, ?? lub ?!) to wariant typu „dlaczego nie ten ruch”: nigdy nie jest tu zliczana i nigdy nie jest dla ciebie zachowywana.
-- Trening pyta o pozycję tam, gdzie pojawia się ona w repertuarze po raz pierwszy. Odpowiedź znajdująca się wyłącznie tam, gdzie ta sama pozycja wraca po innych ruchach, nie jest zliczana, ponieważ trening nigdy tam nie pyta.
+Repertuar często zawiera więcej niż jedną własną odpowiedź w pozycji, na przykład dwie przygotowane odpowiedzi, żeby przeciwnik nie mógł przygotować się na jedną. To normalne: w treningu każda własna odpowiedź, którą repertuar zawiera w pozycji, liczy się jako poprawna, a trening idzie dalej od zagranego ruchu. Pozycja, którą widzisz pierwszy raz, uczy pierwszej odpowiedzi. Aby zachować ruch w repertuarze jako wariant, którego nie grasz, oznacz go jako błąd (?, ?? lub ?!): trening liczy go wtedy jako zły i nigdy o niego nie pyta.
 
 Repertuar jako jedno drzewo:
 - Repertuar można prowadzić na dwa sposoby: jako pliki z rozdziałami (jedna partia na rozdział) lub jako jedno drzewo w pojedynczym pliku zawierającym każdy wariant, komentarz i oznaczenie. Na szachownicy oba działają tak samo: ćwiczenia, pokrycie, przygotowanie pod przeciwnika i Coach czytają je jednakowo.
@@ -44,11 +39,11 @@ Repertuar jako jedno drzewo:
 - Tytuły rozdziałów i nazwy plików stają się nazwami pozycji (zobacz niżej). Tytuł rozdziału trafia na ruch, którym ten rozdział odłącza się od pozostałych rozdziałów, raz dla wszystkich rozdziałów o tym samym tytule. Nazwa pliku trafia na pozycję wspólną dla jego rozdziałów, ale nigdy na pozycję, przez którą przechodzą też rozdziały innego pliku, np. 1. e4; tekst, od którego zaczynają się wszystkie nazwy plików („Białe_”), jest pomijany. Nazwy to pierwsza propozycja: możesz je dowolnie zmienić lub usunąć.
 - Komentarz rozdziału sprzed jego pierwszego ruchu trafia na pozycję nazwaną od tego rozdziału, a nie na początek całego drzewa.
 - Postęp ćwiczeń jest przenoszony: każda pozycja zachowuje harmonogram kopii powtarzanej najpóźniej. Historia powtórek nie jest kopiowana. Dopóki istnieją też stare pliki, trening i przygotowanie liczą te pozycje podwójnie, aż sam usuniesz stare pliki.
-- Gdy dwa pliki zawierają różne twoje odpowiedzi w tej samej pozycji, obie zostają, a odpowiedź trenowana przez plik jest zachowywana, więc trening akceptuje każdą z nich jak dotąd. Odpowiedź, która w swoim pliku była tylko wariantem pobocznym, pozostaje wariantem pobocznym tak jak była. Łączenie niczego nie oznacza do przejrzenia.
-- Raport końcowy wymienia połączone rozdziały, warianty, zachowane odpowiedzi, pozycje z kilkoma odpowiedziami, utworzone nazwy, rozdziały pominięte lub nieumieszczone oraz przeniesiony postęp.
+- Gdy dwa pliki grają w tej samej pozycji różne własne odpowiedzi, zostają obie, a trening przyjmuje każdą z nich.
+- Raport na końcu podaje liczbę rozdziałów, wariantów i nazwanych pozycji, przeniesiony postęp treningu oraz pominięte lub nieumieszczone rozdziały, jeśli są.
 - Repertuar prowadzony jako jedno drzewo nie przyjmuje drugiej partii: jego szachownica nie oferuje {{label:Board.Action.AddGame}}, a {{label:Databases.NewGame}} lub {{label:Board.Database.Save}} do jego pliku są odrzucane. W [[page:library]] jego karta wymienia nazwane pozycje; kliknij jedną z nich, aby otworzyć drzewo w tym miejscu.
 
-Aby przenieść warianty do repertuaru z dowolnej szachownicy analizy, wybierz {{label:Repertoire.AddLines.Action}} z menu {{label:Board.Action.More}} szachownicy. Wybierz repertuar oraz — w przypadku repertuaru z rozdziałami — rozdział. Ruchy, komentarze i oznaczenia z szachownicy są scalane, a twoja odpowiedź różniąca się od repertuaru jest oznaczana do przejrzenia, ponieważ nie wskazałeś jeszcze, że tu należy; zachowaj ją za pomocą {{label:TreeStats.KeepThisMove}} lub {{label:Notation.KeepBoth}}. Nic nie zostaje zapisane, dopóki otwarta karta tej partii repertuaru ma niezapisane zmiany lub konflikt, gdy pozycja wyjściowa szachownicy nie występuje w repertuarze albo gdy nie ma nic nowego; jeśli repertuar zmieni się w trakcie dodawania wariantów, nic nie zostanie zapisane i możesz spróbować ponownie. Otwarta karta repertuaru bez niezapisanych zmian sama pokaże nowe warianty.
+Aby przenieść warianty do repertuaru z dowolnej szachownicy analizy, wybierz {{label:Repertoire.AddLines.Action}} z menu {{label:Board.Action.More}} szachownicy. Wybierz repertuar oraz — w przypadku repertuaru z rozdziałami — rozdział. Ruchy, komentarze i oznaczenia z szachownicy zostają scalone; własna odpowiedź, która różni się od tej z repertuaru, trafia obok niej, nigdy na jej miejsce, a trening przyjmuje obie. Nic nie zostaje zapisane, dopóki otwarta karta tej partii repertuaru ma niezapisane zmiany lub konflikt, gdy pozycja wyjściowa szachownicy nie występuje w repertuarze albo gdy nie ma nic nowego; jeśli repertuar zmieni się w trakcie dodawania wariantów, nic nie zostanie zapisane i możesz spróbować ponownie. Otwarta karta repertuaru bez niezapisanych zmian sama pokaże nowe warianty.
 
 Nazwane pozycje i jedna część drzewa:
 - Kliknij prawym przyciskiem ruch w notacji i wybierz {{label:Notation.Name.NamePosition}}, aby nazwać pozycję, do której prowadzi, na przykład „Najdorf”. {{label:Notation.Name.Rename}} i {{label:Notation.Name.Remove}} zmieniają lub usuwają nazwę.

@@ -1,8 +1,8 @@
 ---
 id: repertoires
 title: Repertórios de aberturas
-summary: Crie um repertório, mantenha-o em ficheiros ou como uma única árvore, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas, transposições e marcas de revisão.
-source: 9f6c355cc196d048
+summary: Crie um repertório, mantenha-o em ficheiros ou como uma única árvore, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições.
+source: 22cc230018f8ff7e
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que adicionam o separador {{label:Board.Tabs.Practice}} ao tabuleiro de análise.
@@ -26,14 +26,9 @@ Pratique o seu repertório em {{label:Board.Tabs.Practice}} -> {{label:Board.Pra
 Na notação do tabuleiro de análise:
 - Uma linha secundária com apenas um lance é destacada com uma moldura tracejada como {{label:Notation.OpenVariation}} para identificar ramos inacabados. Prima o atalho {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} para saltar para a próxima.
 - Quando uma posição aparece noutro ramo do mesmo repertório, surge um ícone {{label:Notation.Transposition}} junto ao lance; clique nele para saltar para o outro ramo.
-- Quando um PGN importado contém uma resposta diferente para o seu lado, o lance importado é acrescentado como variante e assinalado como {{label:Notation.ReviewMove}}. Mantenha-o (ver abaixo) ou clique com o botão direito no lance e escolha {{label:Menu.MarkAsReviewed}} para limpar a marca.
 
 Várias respostas suas:
-- Um repertório contém frequentemente mais do que uma resposta sua numa posição, por exemplo duas respostas preparadas para que os adversários não se possam preparar contra apenas uma. Isso é normal. O treino pede o lance principal (o primeiro) e também aceita cada lance que mantiver ao lado dele.
-- A linha de estatísticas da árvore mostra quantas posições têm várias respostas suas e quantas dessas respostas o treino ainda não aceita. Clique nesse número para ir para o próximo lance desse tipo. Com o cursor sobre ele, {{label:TreeStats.KeepThisMove}} mantém-no; «Manter todas» mantém todos esses lances na parte que está a ver (a parte mostrada com {{label:Notation.Focus.ShowLinesFromHere}}, caso contrário todo o repertório), num único passo que pode anular.
-- Também pode clicar com o botão direito numa resposta e escolher {{label:Notation.KeepBoth}}; {{label:Notation.StopKeepingBoth}} anula essa escolha.
-- Uma resposta que assinalou como erro (?, ?? ou ?!) é uma linha de «porque não este lance»: nunca é contada aqui e nunca é mantida para si.
-- O treino pergunta uma posição onde ela aparece pela primeira vez no repertório. Uma resposta que só aparece onde a mesma posição regressa após outros lances não é contada, porque o treino nunca pergunta aí.
+Um repertório tem muitas vezes mais de uma resposta sua numa posição, por exemplo duas respostas preparadas para que o adversário não se possa preparar contra uma só. É normal: no treino, cada resposta sua que o repertório tem numa posição conta como certa, e o treino continua a partir do lance jogado. Uma posição que vê pela primeira vez ensina a primeira resposta. Para manter um lance no repertório como uma linha que não joga, marque-o como erro (?, ?? ou ?!): o treino conta-o então como errado e nunca o pede.
 
 Um repertório como uma única árvore:
 - Um repertório pode ser mantido de duas formas: em ficheiros com capítulos (uma partida por capítulo) ou como uma única árvore num só ficheiro que guarda todas as linhas, comentários e marcas. Ambos funcionam da mesma maneira no tabuleiro: a prática, a cobertura, a preparação contra adversários e o Coach leem-nos por igual.
@@ -44,11 +39,11 @@ Um repertório como uma única árvore:
 - Os títulos dos capítulos e os nomes dos ficheiros tornam-se nomes de posições (ver abaixo). O título de um capítulo fica no lance em que esse capítulo se separa dos restantes capítulos, uma vez para todos os capítulos com o mesmo título. O nome de um ficheiro fica na posição partilhada pelos seus capítulos, mas nunca numa posição por onde também passem capítulos de outro ficheiro, como 1. e4; o texto com que todos os nomes de ficheiros começam («Brancas_») é omitido. Os nomes são uma primeira sugestão: mude o nome ou remova qualquer um deles.
 - O comentário de um capítulo antes do seu primeiro lance fica na posição com o nome desse capítulo, e não no início de toda a árvore.
 - O progresso de prática é transferido: cada posição mantém o agendamento da cópia que reviu mais recentemente. O histórico de revisões não é copiado. Enquanto os ficheiros antigos também existirem, o treino e a preparação contam essas posições duas vezes, até os remover por si.
-- Quando dois ficheiros jogam respostas suas diferentes na mesma posição, ambas ficam, e a resposta que um ficheiro treinava é mantida, para que o treino aceite cada uma delas como antes. Uma resposta que no respetivo ficheiro era apenas uma linha secundária continua a ser uma linha secundária, tal como estava. A combinação não assinala nada para rever.
-- Um relatório final lista os capítulos combinados, as linhas, as respostas mantidas, as posições com várias respostas, os nomes criados, os capítulos ignorados ou não colocados e o progresso transferido.
+- Quando dois ficheiros jogam respostas suas diferentes na mesma posição, ficam as duas, e o treino aceita cada uma delas.
+- Um relatório no fim indica o número de capítulos, linhas e posições com nome, o progresso de treino transferido e os capítulos ignorados ou não colocados, se houver.
 - Um repertório mantido como uma única árvore não aceita uma segunda partida: o respetivo tabuleiro não disponibiliza {{label:Board.Action.AddGame}}, e {{label:Databases.NewGame}} ou {{label:Board.Database.Save}} para o seu ficheiro é recusado. Em [[page:library]], o cartão lista as suas posições com nome; clique numa para abrir a árvore aí.
 
-Para trazer linhas para um repertório a partir de qualquer tabuleiro de análise, escolha {{label:Repertoire.AddLines.Action}} no menu {{label:Board.Action.More}} do tabuleiro. Escolha o repertório e, num repertório com capítulos, o capítulo. Os lances, comentários e marcas do tabuleiro são fundidos, e uma resposta sua que difira da do repertório é assinalada para rever, porque ainda não indicou que pertence aí; mantenha-a com {{label:TreeStats.KeepThisMove}} ou {{label:Notation.KeepBoth}}. Nada é escrito enquanto um separador aberto dessa partida do repertório tiver alterações por guardar ou um conflito, quando a posição inicial do tabuleiro não ocorrer no repertório ou quando não houver nada novo; se o repertório mudar enquanto as linhas estão a ser adicionadas, nada é escrito e pode tentar novamente. Um separador aberto do repertório sem alterações por guardar mostra as novas linhas por si só.
+Para trazer linhas para um repertório a partir de qualquer tabuleiro de análise, escolha {{label:Repertoire.AddLines.Action}} no menu {{label:Board.Action.More}} do tabuleiro. Escolha o repertório e, num repertório com capítulos, o capítulo. Os lances, comentários e marcas do tabuleiro são fundidos; uma resposta sua diferente da do repertório é adicionada ao lado, nunca no seu lugar, e o treino aceita as duas. Nada é escrito enquanto um separador aberto dessa partida do repertório tiver alterações por guardar ou um conflito, quando a posição inicial do tabuleiro não ocorrer no repertório ou quando não houver nada novo; se o repertório mudar enquanto as linhas estão a ser adicionadas, nada é escrito e pode tentar novamente. Um separador aberto do repertório sem alterações por guardar mostra as novas linhas por si só.
 
 Posições com nome e uma parte da árvore:
 - Clique com o botão direito num lance da notação e escolha {{label:Notation.Name.NamePosition}} para dar nome à posição que atinge, por exemplo «Najdorf». {{label:Notation.Name.Rename}} e {{label:Notation.Name.Remove}} mudam ou removem um nome.

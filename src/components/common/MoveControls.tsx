@@ -48,7 +48,7 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
   const previousBranch = useStore(store, (s) => s.previousBranch);
   const nextBranching = useStore(store, (s) => s.nextBranching);
   const previousBranching = useStore(store, (s) => s.previousBranching);
-  const goToNextOpenVariation = useVariationJump(store, "goToNextOpenVariation");
+  const goToNextOpenVariation = useVariationJump(store);
   const chooseVariation = useAtomValue(chooseVariationAtom);
 
   const { choice, open, select, close } = useVariationChooser();

@@ -1,7 +1,7 @@
 ---
 id: repertoires
 title: Opening repertoires
-summary: Create a repertoire, keep it as files or as one tree, import and add lines, name positions and work on one part, build coverage against a reference database, practise with spaced repetition, keep several replies of your own in one position, and track open variations, transpositions and review marks.
+summary: Create a repertoire, keep it as files or as one tree, import and add lines, name positions and work on one part, build coverage against a reference database, practise with spaced repetition, keep several replies of your own in one position, and track open variations and transpositions.
 ---
 
 Repertoires are PGN files with type Repertoire that add the {{label:Board.Tabs.Practice}} tab to the analysis board.
@@ -25,14 +25,9 @@ Practise your repertoire in {{label:Board.Tabs.Practice}} -> {{label:Board.Pract
 In the notation on the analysis board:
 - A side line that is only one move long is framed with a dashed border as an {{label:Notation.OpenVariation}} so you can spot unfinished branches. Press the {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} shortcut to jump to the next one.
 - When a position appears in another branch of the same repertoire, a {{label:Notation.Transposition}} icon appears beside the move; click it to jump to the other branch.
-- When an imported PGN contains a different reply for your side, the imported move is appended as a variation and flagged as {{label:Notation.ReviewMove}}. Keep it (see below), or right-click the move and choose {{label:Menu.MarkAsReviewed}} to clear the mark.
 
 Several replies of your own:
-- A repertoire often holds more than one reply of yours in a position, for example two prepared answers so opponents cannot prepare against one. That is normal. Practice asks for the main move (the first one) and also accepts every move you keep beside it.
-- The tree statistics line shows how many positions hold several of your replies, and how many of those replies practice does not accept yet. Click that number to go to the next such move. With the cursor on it, {{label:TreeStats.KeepThisMove}} keeps it; "Keep all" keeps every such move in the part you are looking at (the part shown with {{label:Notation.Focus.ShowLinesFromHere}}, otherwise the whole repertoire), in one step you can undo.
-- You can also right-click a reply and choose {{label:Notation.KeepBoth}}; {{label:Notation.StopKeepingBoth}} undoes it.
-- A reply you marked as a mistake (?, ?? or ?!) is a "why not this move" line: it is never counted here and never kept for you.
-- Practice asks a position where it first appears in the repertoire. A reply that stands only where the same position comes back after other moves is not counted, because practice never asks there.
+A repertoire often holds more than one reply of yours in a position, for example two prepared answers so opponents cannot prepare against one. That is normal: in practice every reply of yours that the repertoire holds in a position counts as correct, and practice goes on from the move you played. A position you see for the first time teaches the first reply. To keep a move in the repertoire as a line you do not play, mark it as a mistake (?, ?? or ?!): practice then counts it as wrong and never asks for it.
 
 A repertoire as one tree:
 - A repertoire can be kept in two ways: as files with chapters (one game per chapter), or as one tree in a single file that holds every line, comment and mark. Both work the same on the board: practice, coverage, opponent preparation and the Coach read them alike.
@@ -43,11 +38,11 @@ A repertoire as one tree:
 - Chapter titles and file names become position names (see below). A chapter title goes on the move where that chapter leaves the other chapters, once for all chapters with the same title. A file name goes on the position its chapters share, but never on a position another file's chapters pass through, such as 1. e4; text that all file names begin with ("White_") is left out. Names are a first guess: rename or remove any of them.
 - A chapter's comment before its first move goes on the position named after that chapter, not on the start of the whole tree.
 - Practice progress is carried over: each position keeps the schedule of the copy you reviewed most recently. The review history is not copied. While the old files exist too, practice and opponent preparation count those positions twice, until you remove the old files yourself.
-- Where two files play different replies of yours in the same position, both stay, and the reply a file trained is kept, so practice accepts each of them as before. A reply that was only a side line in its file stays a side line, as it was. Combining marks nothing for review.
-- A report at the end lists the chapters combined, the lines, the replies kept, the positions with several replies, the names created, the chapters skipped or not placed and the progress carried.
+- Where two files play different replies of yours in the same position, both stay, and practice accepts each of them.
+- A report at the end gives the number of chapters, lines and named positions, the practice progress carried, and any chapters skipped or not placed.
 - A repertoire kept as one tree takes no second game: its board does not offer {{label:Board.Action.AddGame}}, and {{label:Databases.NewGame}} or {{label:Board.Database.Save}} into its file is refused. In [[page:library]], its card lists its named positions; click one to open the tree there.
 
-To bring lines into a repertoire from any analysis board, choose {{label:Repertoire.AddLines.Action}} from the board's {{label:Board.Action.More}} menu. Pick the repertoire and, for a repertoire with chapters, the chapter. The board's moves, comments and marks are merged in, and a reply of yours that differs from the repertoire's is marked for review, because you have not yet said it belongs there; keep it with {{label:TreeStats.KeepThisMove}} or {{label:Notation.KeepBoth}}. Nothing is written while an open tab of that repertoire game has unsaved changes or a conflict, when the board's starting position does not occur in the repertoire, or when there is nothing new; if the repertoire changes while the lines are added, nothing is written and you can try again. An open tab of the repertoire without unsaved changes shows the new lines by itself.
+To bring lines into a repertoire from any analysis board, choose {{label:Repertoire.AddLines.Action}} from the board's {{label:Board.Action.More}} menu. Pick the repertoire and, for a repertoire with chapters, the chapter. The board's moves, comments and marks are merged in; a reply of yours that differs from the repertoire's is added beside it, never in its place, and practice accepts both. Nothing is written while an open tab of that repertoire game has unsaved changes or a conflict, when the board's starting position does not occur in the repertoire, or when there is nothing new; if the repertoire changes while the lines are added, nothing is written and you can try again. An open tab of the repertoire without unsaved changes shows the new lines by itself.
 
 Named positions and one part of the tree:
 - Right-click a move in the notation and choose {{label:Notation.Name.NamePosition}} to name the position it reaches, for example "Najdorf". {{label:Notation.Name.Rename}} and {{label:Notation.Name.Remove}} change or remove a name.

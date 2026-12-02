@@ -168,7 +168,6 @@ export default function AddLinesToRepertoireModal({
             message: t("Repertoire.AddLines.Success.Body", {
               target: file.name,
               added: outcome.added,
-              conflicts: outcome.conflicts,
             }),
           });
           if (isMounted()) onClose();

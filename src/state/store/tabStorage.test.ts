@@ -3787,30 +3787,28 @@ test("prepareTreeForStorage and seed strip unsure marks when scoresheetReview is
     expect(read.root.children[0].unsure).toBeUndefined();
 });
 
-test("tab storage keeps reviewMark and drops malformed reviewMark values without failing hydration", () => {
-    const tree = treeWithPaths({});
-    tree.root.children[0].reviewMark = true;
+const storedFields = (node: object) => node as unknown as Record<string, unknown>;
 
-    expect(canRehydrate(tree)).toBe(true);
-    const prepared = prepareTreeForStorage(tree);
-    expect(prepared.root.children[0].reviewMark).toBe(true);
-
-    storage.seed("review-mark-valid", tree);
-    const read = storage.read("review-mark-valid")?.state as ReturnType<typeof defaultTree>;
-    expect(read.root.children[0].reviewMark).toBe(true);
-
-    for (const invalid of [false, "yes", 1, null, {}]) {
-        const malformed = treeWithPaths({});
-        (malformed.root.children[0] as unknown as Record<string, unknown>).reviewMark = invalid;
-        expect(canRehydrate(malformed)).toBe(true);
-        const tabId = `review-mark-bad-${String(invalid)}`;
-        persistTree(tabId, malformed);
+// The retired review and keep marks (2026-12-02): a tab stored by an older build hydrates without
+// them, and nothing writes them again.
+test("tab storage drops the review and keep fields an older build stored, without failing hydration", () => {
+    for (const value of [true, false, "yes", 1, null, {}]) {
+        const stored = treeWithPaths({});
+        storedFields(stored.root.children[0]).reviewMark = value;
+        storedFields(stored.root.children[0]).keepBoth = value;
+        storedFields(stored.root).keepBoth = value;
+        expect(canRehydrate(stored)).toBe(true);
+        const tabId = `retired-marks-${JSON.stringify(value)}`;
+        persistTree(tabId, stored);
         const hydrated = storage.read(tabId)?.state as ReturnType<typeof defaultTree>;
-        expect(hydrated.root.children[0].reviewMark).toBeUndefined();
+        expect(storedFields(hydrated.root.children[0])).not.toHaveProperty("reviewMark");
+        expect(storedFields(hydrated.root.children[0])).not.toHaveProperty("keepBoth");
+        expect(storedFields(hydrated.root)).not.toHaveProperty("keepBoth");
+        expect(hydrated.root.children).toHaveLength(2);
     }
 });
 
-test("legacy node with [%crreview] in comment hydrates reviewMark on non-root nodes", () => {
+test("legacy [%crreview] in a comment is dropped on every node, the root included", () => {
     const legacy = treeWithPaths({});
     legacy.root.comment = "[%crreview] Root text";
     legacy.root.children[0].comment = "[%crreview] Legacy note";
@@ -3818,37 +3816,33 @@ test("legacy node with [%crreview] in comment hydrates reviewMark on non-root no
     delete legacy.root.children[0].commands;
 
     const migrated = migrateTreeForStorage(legacy) as ReturnType<typeof defaultTree>;
-    expect(migrated.root.reviewMark).toBeUndefined();
     expect(migrated.root.comment).toBe("Root text");
-    expect(migrated.root.children[0].reviewMark).toBe(true);
+    expect(migrated.root.commands ?? "").toBe("");
     expect(migrated.root.children[0].comment).toBe("Legacy note");
     expect(migrated.root.children[0].commands).toBeUndefined();
+    expect(JSON.stringify(migrated)).not.toMatch(/crreview|reviewMark/);
 });
 
-test("legacy node with [%crreview] in commands extracts reviewMark on non-root nodes and removes the command", () => {
+test("legacy [%crreview] in commands is removed and the other commands stay", () => {
     const legacy = treeWithPaths({});
     legacy.root.commands = "[%crreview]";
     legacy.root.children[0].commands = "[%evp 0,34] [%crreview]";
     legacy.root.children[1].commands = "[%cal Ge2e4] [%crreview]";
 
     const migrated = migrateTreeForStorage(legacy) as ReturnType<typeof defaultTree>;
-    expect(migrated.root.reviewMark).toBeUndefined();
     expect(migrated.root.commands).toBe("");
-    expect(migrated.root.children[0].reviewMark).toBe(true);
     expect(migrated.root.children[0].commands).toBe("[%evp 0,34]");
-    expect(migrated.root.children[1].reviewMark).toBe(true);
     expect(migrated.root.children[1].commands).toBe("");
     expect(migrated.root.children[1].shapes).toEqual([{ orig: "e2", dest: "e4", brush: "green" }]);
+    expect(JSON.stringify(migrated)).not.toMatch(/crreview|reviewMark/);
 });
 
-test("tab storage keeps position names and keep marks and reads malformed or root-placed ones as absent", () => {
+test("tab storage keeps position names and reads malformed or root-placed ones as absent", () => {
     const tree = treeWithPaths({});
     tree.root.children[0].positionName = "Open game";
-    tree.root.children[0].keepBoth = true;
     storage.seed("node-marks-valid", tree);
     const read = storage.read("node-marks-valid")?.state as ReturnType<typeof defaultTree>;
     expect(read.root.children[0].positionName).toBe("Open game");
-    expect(read.root.children[0].keepBoth).toBe(true);
 
     for (const invalid of [
         "",
@@ -3864,27 +3858,24 @@ test("tab storage keeps position names and keep marks and reads malformed or roo
         const malformed = treeWithPaths({});
         const child = malformed.root.children[0] as unknown as Record<string, unknown>;
         child.positionName = invalid;
-        child.keepBoth = invalid === "" ? "yes" : invalid;
         expect(canRehydrate(malformed)).toBe(true);
         const tabId = `node-marks-bad-${JSON.stringify(invalid)}`;
         persistTree(tabId, malformed);
         const hydrated = storage.read(tabId)?.state as ReturnType<typeof defaultTree>;
         expect(hydrated.root.children[0].positionName).toBeUndefined();
-        expect(hydrated.root.children[0].keepBoth).toBeUndefined();
         expect(hydrated.root.children).toHaveLength(2);
     }
 
     const onRoot = treeWithPaths({});
     onRoot.root.positionName = "Root";
-    onRoot.root.keepBoth = true;
     persistTree("node-marks-root", onRoot);
     const hydratedRoot = storage.read("node-marks-root")?.state as ReturnType<typeof defaultTree>;
     expect(hydratedRoot.root.positionName).toBeUndefined();
-    expect(hydratedRoot.root.keepBoth).toBeUndefined();
     expect(hydratedRoot.root.children).toHaveLength(2);
 });
 
-test("legacy migration lifts decodable node marks off non-root nodes and keeps root and undecodable ones verbatim", () => {
+// A move's bare [%crkeep] (never released) is dropped; the root keeps it verbatim like any command.
+test("legacy migration lifts names off non-root nodes, drops a move's keep mark, and keeps root and undecodable ones verbatim", () => {
     const legacy = treeWithPaths({});
     legacy.root.comment = "[%crname Root] [%crkeep] Root text";
     legacy.root.children[0].comment = "[%crname Open%20game] [%crkeep] Note";
@@ -3894,16 +3885,14 @@ test("legacy migration lifts decodable node marks off non-root nodes and keeps r
 
     const migrated = migrateTreeForStorage(legacy) as ReturnType<typeof defaultTree>;
     expect(migrated.root.positionName).toBeUndefined();
-    expect(migrated.root.keepBoth).toBeUndefined();
     expect(migrated.root.commands).toBe("[%crname Root] [%crkeep]");
     expect(migrated.root.comment).toBe("Root text");
     expect(migrated.root.children[0].positionName).toBe("Open game");
-    expect(migrated.root.children[0].keepBoth).toBe(true);
     expect(migrated.root.children[0].comment).toBe("Note");
     expect(migrated.root.children[0].commands).toBeUndefined();
     expect(migrated.root.children[1].positionName).toBe("B");
-    expect(migrated.root.children[1].keepBoth).toBe(true);
     expect(migrated.root.children[1].commands).toBe("[%crname a%41] [%evp 0,1]");
+    expect(JSON.stringify(migrated.root.children)).not.toMatch(/crkeep|keepBoth/);
 
     // Idempotent: a second pass changes nothing.
     expect(migrateTreeForStorage(migrated)).toEqual(migrated);
@@ -3914,7 +3903,6 @@ test("legacy migration lifts decodable node marks off non-root nodes and keeps r
     named.root.children[0].commands = "[%evp 0,1] [%crname B] [%crkeep]";
     const keptName = migrateTreeForStorage(named) as ReturnType<typeof defaultTree>;
     expect(keptName.root.children[0].positionName).toBe("A");
-    expect(keptName.root.children[0].keepBoth).toBe(true);
     expect(keptName.root.children[0].commands).toBe("[%evp 0,1] [%crname B]");
     expect(migrateTreeForStorage(keptName)).toEqual(keptName);
     const legacyNamed = treeWithPaths({});
@@ -3930,7 +3918,6 @@ test("legacy migration lifts decodable node marks off non-root nodes and keeps r
     nameOnly.root.children[0].commands = "[%crname Open%20game] [%evp 0,1]";
     const liftedName = migrateTreeForStorage(nameOnly) as ReturnType<typeof defaultTree>;
     expect(liftedName.root.children[0].positionName).toBe("Open game");
-    expect(liftedName.root.children[0].keepBoth).toBeUndefined();
     expect(liftedName.root.children[0].commands).toBe("[%evp 0,1]");
 
     // Root commands stored by a current tab stay where they are.

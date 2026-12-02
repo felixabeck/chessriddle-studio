@@ -8,7 +8,6 @@ import type { ReviewFact, ReviewJudgementEntry } from "@/utils/gameReview";
 import type { PuzzleSession } from "@/state/puzzleSession";
 import { dropInvalidEpSquare, positionFromFen } from "@/utils/chessops";
 import { hasMistakeNag } from "@/utils/annotation";
-import { isPrefix } from "@/utils/misc";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 
 export interface ScoresheetReviewStop {
@@ -56,10 +55,17 @@ const boardStateMapCache = new WeakMap<TreeNode, Map<string, BoardStateMap>>();
 
 export const GAME_END_COMMAND = "gameend";
 export const GAME_END_PROSE = "Game ended here";
+/**
+ * Retired Studio mark of an imported own reply that differed from the repertoire (`[%crreview]`,
+ * released in 1.4.0). Read and dropped: it sets nothing, and a save no longer writes it.
+ */
 export const REVIEW_MARK_COMMAND = "crreview";
 /** Studio comment command naming a position: `[%crname <encoded text>]`. */
 export const POSITION_NAME_COMMAND = "crname";
-/** Studio comment command keeping an own reply beside the main one in training: `[%crkeep]`. */
+/**
+ * Retired Studio mark that kept an own reply beside the main one in training (`[%crkeep]`, never
+ * released). Practice accepts every own reply now, so a bare one on a move is read and dropped.
+ */
 export const KEEP_BOTH_COMMAND = "crkeep";
 /** Longest position name, in characters (code points). */
 export const MAX_POSITION_NAME_LENGTH = 80;
@@ -117,21 +123,10 @@ export interface TreeNode {
      */
     unsure?: true;
     /**
-     * Imported repertoire move that conflicts with an existing reply for the repertoire's side.
-     * Persisted as `[%crreview]` in PGN and in tab storage until cleared.
-     */
-    reviewMark?: true;
-    /**
      * Name of this position (never on the root): normalised plain text, at most
      * `MAX_POSITION_NAME_LENGTH` characters. Persisted as `[%crname …]` in PGN and in tab storage.
      */
     positionName?: string;
-    /**
-     * This own reply is kept beside the other replies at its position (never on the root): it
-     * counts as correct in training at the card's own node and is no longer one practice "does not accept
-     * yet" (`ownReplySummary`). Persisted as `[%crkeep]`.
-     */
-    keepBoth?: true;
 }
 
 export type ListNode = {
@@ -453,26 +448,6 @@ export function nextInNotationOrder(
 }
 
 /**
- * The replies kept at each position (board state → SANs): a reply is kept when any node inside
- * the practice scope that holds that move at that position carries the keep-both mark. Read by
- * the several-own-replies count (`ownReplySummary`); practice no longer reads it.
- */
-export function keptReplies(root: TreeNode, start: number[]): Map<string, Set<string>> {
-    const kept = new Map<string, Set<string>>();
-    for (const { node, position } of treeIterator(root)) {
-        if (!isInPracticeScope(position, start)) continue;
-        for (const child of node.children) {
-            if (!child.keepBoth || !child.san) continue;
-            const boardState = getBoardState(node.fen);
-            const sans = kept.get(boardState) ?? new Set<string>();
-            sans.add(child.san);
-            kept.set(boardState, sans);
-        }
-    }
-    return kept;
-}
-
-/**
  * The move practice asks for at a node: its first reply that is not marked as a mistake (`?`, `??`
  * or `?!`, `hasMistakeNag`). A reply marked as a mistake is a "why not this move" line, never the
  * answer; a node whose replies are all mistakes asks for nothing.
@@ -484,8 +459,7 @@ function practiceAnswer(node: TreeNode): string | undefined {
 /**
  * The card nodes of a tree, in tree order: the first occurrence of each position inside the
  * practice scope with the repertoire's side to move and a reply to play (`practiceAnswer`). The one
- * definition of where practice asks; the deck (`firstPracticeCards`), several own replies and
- * combining read it.
+ * definition of where practice asks; the deck (`firstPracticeCards`) and part counts read it.
  */
 export function* practiceCardNodes(
     root: TreeNode,
@@ -507,60 +481,6 @@ export function* practiceCardNodes(
         seen.add(boardState);
         yield { node, position, boardState, answer };
     }
-}
-
-/** Several own replies at the card nodes of a tree (`ownReplySummary`). */
-export type OwnReplySummary = {
-    /** Card nodes holding at least one second reply. */
-    severalReplies: number;
-    /** Paths of the open replies (second replies that are not kept), in tree order. */
-    openReplies: number[][];
-};
-
-/**
- * Several own replies, stated on the card nodes: the first occurrence in tree order of a position
- * inside the practice scope with the repertoire's side to move (the node practice asks at, as
- * `firstPracticeCards` builds the deck; never the root). A second reply is a child of a card node
- * that is not the card's answer (`practiceAnswer`, never a mistake) and not a mistake
- * (`hasMistakeNag`); an open reply is a second reply that is not kept (`keptReplies`), so practice
- * does not accept it yet. Replies held only at a later occurrence are not counted: practice never
- * asks there. With `part`, only card nodes at or below that path count.
- */
-export function ownReplySummary(
-    root: TreeNode,
-    color: "white" | "black",
-    start: number[],
-    part: number[] = [],
-): OwnReplySummary {
-    const kept = keptReplies(root, start);
-    let severalReplies = 0;
-    const openReplies: number[][] = [];
-    for (const { node, position, boardState, answer } of practiceCardNodes(root, color, start)) {
-        if (!isPrefix(part, position)) continue;
-        let several = false;
-        node.children.forEach((child, index) => {
-            if (child.san === answer || !child.san || hasMistakeNag(child.nags)) return;
-            several = true;
-            if (!kept.get(boardState)?.has(child.san)) openReplies.push([...position, index]);
-        });
-        if (several) severalReplies += 1;
-    }
-    return { severalReplies, openReplies };
-}
-
-/** The first open reply (`ownReplySummary`) after the cursor in notation order, wrapping. */
-export function nextOpenReply(
-    root: TreeNode,
-    position: number[],
-    color: "white" | "black",
-    start: number[],
-): number[] | null {
-    const targets = new Set(
-        ownReplySummary(root, color, start).openReplies.map((path) => path.join(",")),
-    );
-    return nextInNotationOrder(root, position, (_parent, _index, path) =>
-        targets.has(path.join(",")),
-    );
 }
 
 /**

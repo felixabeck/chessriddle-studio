@@ -12410,7 +12410,7 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
     "Open games":
       "\uFEFF" +
       [
-        // 3. Nc3 is a side line practice does not accept; 3. h3? is a "why not" line.
+        // 3. Nc3 is a side line; 3. h3? is a "why not" line.
         combineChapterPgn(
           "Ruy Lopez",
           "1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Nc3) (3. h3?) a6 4. Ba4",
@@ -12420,8 +12420,8 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
       ]
         .join("\n")
         .replace(/\n/g, "\r\n"),
-    // 2. Bc4 after 1. e4 e5 is the Bishop's Opening's main move beside Open games' 2. Nf3: kept.
-    // 2. c4 is a side line of the London.
+    // 2. Bc4 after 1. e4 e5 is the Bishop's Opening's main move beside Open games' 2. Nf3: both
+    // stay. 2. c4 is a side line of the London.
     "Queen pawn": [
       combineChapterPgn("London", "1. d4 d5 2. Bf4 (2. c4) Nf6 3. e3"),
       combineChapterPgn("Bishop's Opening", "1. e4 e5 2. Bc4 Nf6 3. d3"),
@@ -12596,10 +12596,10 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
           standardRoot: !pgn.includes("[FEN "),
           scotchAttached: pgn.includes("Nxd4"),
           otherColourSkipped: !/(^|[\s.])c5\b/.test(pgn),
-          // Several own replies are no conflict: combining marks nothing for review and keeps
-          // the replies the files trained (2. Bc4, 3. Bc4, the Scotch's 3. d4).
-          nothingMarked: !pgn.includes("[%crreview]"),
-          trainedKept: (pgn.match(/\[%crkeep\]/g) ?? []).length === 3,
+          // Several own replies are normal (2026-12-02): the files' differing replies (2. Nf3 and
+          // 2. Bc4 after 1. e4 e5) both stay, and nothing is marked for review or kept.
+          bothReplies: /2\. Nf3/.test(pgn) && /2\. Bc4/.test(pgn),
+          nothingMarked: !/\[%cr(review|keep)\]/.test(pgn),
           names: (pgn.match(/\[%crname /g) ?? []).length >= 4,
         };
         const failed = Object.entries(checks).filter(([, ok]) => !ok);
@@ -12663,19 +12663,20 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
           `),
         { timeoutMs: COMBINE_TIMEOUT_MS },
       );
+      // Plain counts (2026-12-02): sizes, the progress carried, what was skipped, the originals.
+      if (!/^5 chapters · \d+ lines · \d+ named positions$/m.test(report)) {
+        throw new Error(`the report lacks the sizes line:\n${report}`);
+      }
       for (const expected of [
-        "Chapters combined: 5",
-        // 2. Bc4, 3. Bc4 and the Scotch's 3. d4 were main moves of their files: kept. After
-        // 1...e5, 2...Nc6 and 1...d5 the player has several replies; 3. Nc3 and 2. c4 were side
-        // lines (not accepted yet), 3. h3? is a mistake and not counted.
-        "Replies your files trained, kept so practice accepts them: 3",
-        "Positions with several replies: 3 · replies practice does not accept yet: 2",
+        "Practice progress carried for 1 position.",
         "Chapters of the other color skipped: 1",
-        "Cards whose practice progress was carried: 1",
         "Your original files are unchanged.",
       ]) {
         if (!report.includes(expected))
           throw new Error(`the report lacks "${expected}":\n${report}`);
+      }
+      if (/review|kept|accept/i.test(report)) {
+        throw new Error(`the report still speaks of review or kept replies:\n${report}`);
       }
       console.log(`  .. repertoire-combine report:\n${report}`);
       await writeFlowScreenshot(
@@ -12707,7 +12708,7 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
       );
     });
     await rc(
-      "RC7 Keep this move and Keep all keep the replies practice does not accept",
+      "RC7 the combined tree's differing own replies need no step: Build shows no reply counts",
       async () => {
         if (!combined) throw new Error("RC2 the combine did not finish");
         // Back to the combined tree's board tab, Practice → Build.
@@ -12729,95 +12730,37 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
           );
           await clickAt(session, control.x, control.y);
         }
-        const counts = () =>
-          session.execute(`
-          const several = document.querySelector('[data-several-replies]');
-          const open = document.querySelector('[data-open-replies]');
-          return several ? { several: several.dataset.severalReplies, open: open ? open.dataset.openReplies : '0' } : false;
-        `);
-        const expectOpen = (label, open) =>
-          waitFor(
-            label,
-            async () => {
-              const now = await counts();
-              if (now && now.several !== "3") {
-                throw new Error(
-                  `keeping changed the several-replies count: ${JSON.stringify(now)}`,
-                );
-              }
-              return now?.open === open;
-            },
-            { timeoutMs: COMBINE_TIMEOUT_MS },
+        const line = await waitFor(
+          "the Build view's stats line",
+          () =>
+            session.execute(`
+            const total = [...document.querySelectorAll('p')].find((p) => p.textContent.startsWith('Total moves'));
+            if (!total) return false;
+            return {
+              text: total.parentElement.closest('div')?.innerText ?? '',
+              several: !!document.querySelector('[data-several-replies]'),
+              open: !!document.querySelector('[data-open-replies]'),
+              keep: [...document.querySelectorAll('button')].some((button) => /^Keep /.test(button.textContent.trim())),
+            };
+          `),
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        if (line.several || line.open || line.keep) {
+          throw new Error(
+            `the Build view still offers reply counts or keep: ${JSON.stringify(line)}`,
           );
-        const before = await waitFor("the reply counts", counts, { timeoutMs: COMBINE_TIMEOUT_MS });
-        if (before.several !== "3" || before.open !== "2") {
-          throw new Error(`the stats line shows ${JSON.stringify(before)}`);
         }
-        const clickButtonText = async (label) => {
-          const button = await reachableStableCoordinates(
-            session,
-            label,
-            `[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === arguments[0] && !button.disabled)`,
-            [label],
-            { timeoutMs: COMBINE_TIMEOUT_MS },
-          );
-          await clickAt(session, button.x, button.y);
-        };
-        const jumpToOpenReply = async () => {
-          const jump = await reachableStableCoordinates(
-            session,
-            "the not-accepted jump",
-            "document.querySelector('[data-open-replies]')",
-          );
-          await clickAt(session, jump.x, jump.y);
-        };
-        // "Keep all" keeps both replies in one step: one undo brings both back.
-        await jumpToOpenReply();
-        await clickButtonText("Keep all (2)");
-        await expectOpen("no reply left", "0");
-        await pressKeys(session, [
-          { type: "keyDown", value: WEBDRIVER_KEY.control },
-          { type: "keyDown", value: "z" },
-          { type: "keyUp", value: "z" },
-          { type: "keyUp", value: WEBDRIVER_KEY.control },
-        ]);
-        await expectOpen("both replies back after one undo", "2");
-        await jumpToOpenReply();
-        await clickButtonText("Keep this move");
-        await expectOpen("one reply left", "1");
         await writeFlowScreenshot(
           "repertoire-combine",
           screenshotDirectory,
-          "keep-this-move.png",
+          "build-without-reply-counts.png",
           session,
         );
-        // Saving writes the kept reply as a keep mark: the three trained replies and this one.
-        const unsaved = await readFile(combinedPath, "utf8");
-        await session.execute("document.activeElement?.blur(); return true;");
-        await pressKeys(session, [
-          { type: "keyDown", value: WEBDRIVER_KEY.control },
-          { type: "keyDown", value: "s" },
-          { type: "keyUp", value: "s" },
-          { type: "keyUp", value: WEBDRIVER_KEY.control },
-        ]);
-        const saved = await waitFor(
-          "the saved combined file",
-          async () => {
-            const text = await readFile(combinedPath, "utf8");
-            return text !== unsaved ? text : false;
-          },
-          { timeoutMs: COMBINE_TIMEOUT_MS, everyMs: 50 },
-        );
-        const keepMarks = (saved.match(/\[%crkeep\]/g) ?? []).length;
-        if (keepMarks !== 4)
-          throw new Error(`the saved file holds ${keepMarks} keep marks, expected 4`);
-        console.log(
-          "  .. repertoire-combine keep: 2 -> 0 (Keep all) -> 2 (one undo) -> 1 (Keep this move), saved with 4 keep marks",
-        );
+        console.log(`  .. repertoire-combine build line: ${line.text.replace(/\s+/g, " ")}`);
       },
     );
     await rc(
-      "RC8 Add lines to a repertoire merges another board's game and marks its reply",
+      "RC8 Add lines to a repertoire merges another board's game and adds its reply unmarked",
       async () => {
         if (!combined) throw new Error("RC2 the combine did not finish");
         const openGamesPath = join(filesWorkspace, "Open games.pgn");
@@ -12886,12 +12829,16 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
           `),
           { timeoutMs: COMBINE_TIMEOUT_MS },
         );
-        if (!notice.includes("Own replies marked for review: 1")) {
+        if (!/Added to “Open games”\. New moves: \d+/.test(notice) || /review/i.test(notice)) {
           throw new Error(`the notice reads: ${notice}`);
         }
         const written = await readFile(openGamesPath, "utf8");
         const [ruyLopez] = written.split(/\r?\n(?=\[Event )/);
-        if (!/2\. Bc4 \{\[%crreview\]\}/.test(ruyLopez) || !ruyLopez.includes("d3")) {
+        if (
+          !/2\. Bc4/.test(ruyLopez) ||
+          !ruyLopez.includes("d3") ||
+          /\[%cr(review|keep)\]/.test(ruyLopez)
+        ) {
           throw new Error(`Open games' first chapter after the merge:\n${ruyLopez}`);
         }
         console.log(`  .. repertoire-combine add lines: ${notice.replace(/\s+/g, " ")}`);

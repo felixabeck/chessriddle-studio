@@ -33,14 +33,16 @@ test("splitPgnComment reports the marker apart from prose, commands and drawings
         text: "Plan",
         commands: "[%evp 0,34]",
         diagram: true,
-        reviewMark: false,
+        droppedMarks: false,
         shapes: [{ color: "green" }],
     });
     expect(splitPgnComment("Plan").diagram).toBe(false);
-    expect(splitPgnComment("Plan").reviewMark).toBe(false);
+    expect(splitPgnComment("Plan").droppedMarks).toBe(false);
 });
 
-test("splitPgnComment extracts [%crreview] into reviewMark and never keeps it in commands", () => {
+// The retired "for review" mark (released in 1.4.0 and 1.5.0) is dropped wherever it is read,
+// so the next save no longer writes it.
+test("splitPgnComment drops the retired [%crreview] and never keeps it in commands", () => {
     expect(splitPgnComment("[%crreview]")).toEqual({
         text: "",
         commands: "",
@@ -49,8 +51,7 @@ test("splitPgnComment extracts [%crreview] into reviewMark and never keeps it in
         clock: undefined,
         gameEnds: [],
         diagram: false,
-        reviewMark: true,
-        keepBoth: false,
+        droppedMarks: true,
     });
     expect(
         splitPgnComment("[%cal Ge2e4] [%crreview] [#] Check this [%evp 0,34] [%crreview]"),
@@ -58,8 +59,14 @@ test("splitPgnComment extracts [%crreview] into reviewMark and never keeps it in
         text: "Check this",
         commands: "[%evp 0,34]",
         diagram: true,
-        reviewMark: true,
+        droppedMarks: true,
         shapes: [{ color: "green" }],
+    });
+    // The root (no node marks modeled) drops it too.
+    expect(splitPgnComment("[%crreview] Root", { modelGameEnd: true })).toMatchObject({
+        text: "Root",
+        commands: "",
+        droppedMarks: true,
     });
 });
 
@@ -136,23 +143,25 @@ test.each([
 });
 
 test("node marks are lifted only when modeled; anything undecodable stays verbatim", () => {
+    // A move's bare [%crkeep] (never released) is dropped: every own reply already counts.
     const comment = "[%crname Najdorf] [%crkeep] Main";
     const modeled = splitPgnComment(comment, MOVE);
     expect(modeled).toMatchObject({
         text: "Main",
         commands: "",
         positionName: "Najdorf",
-        keepBoth: true,
+        droppedMarks: true,
     });
+    // The root models no node marks, so its [%crkeep] stays verbatim like any foreign command.
     const unmodeled = splitPgnComment(comment);
     expect(unmodeled.positionName).toBeUndefined();
-    expect(unmodeled.keepBoth).toBe(false);
+    expect(unmodeled.droppedMarks).toBe(false);
     expect(unmodeled.commands).toBe("[%crname Najdorf] [%crkeep]");
     expect(unmodeled.text).toBe("Main");
 
     const odd = splitPgnComment("[%crname a%41] [%crname] [%crkeep yes] [%crname B]", MOVE);
     expect(odd.positionName).toBe("B");
-    expect(odd.keepBoth).toBe(false);
+    expect(odd.droppedMarks).toBe(false);
     expect(odd.commands).toBe("[%crname a%41] [%crname] [%crkeep yes]");
 
     const twice = splitPgnComment("[%crname A] [%evp 0,1] [%crname B]", MOVE);
@@ -162,15 +171,12 @@ test("node marks are lifted only when modeled; anything undecodable stays verbat
     // A node that already holds a name lifts none; every crname stays in source order.
     const named = splitPgnComment("[%evp 0,1] [%crname B] [%crkeep]", { ...MOVE, named: true });
     expect(named.positionName).toBeUndefined();
-    expect(named.keepBoth).toBe(true);
+    expect(named.droppedMarks).toBe(true);
     expect(named.commands).toBe("[%evp 0,1] [%crname B]");
 });
 
-test("nodeMarkCommands writes name then keep and skips an invalid name", () => {
-    expect(nodeMarkCommands({ positionName: "A B", keepBoth: true })).toEqual([
-        "[%crname A%20B]",
-        "[%crkeep]",
-    ]);
+test("nodeMarkCommands writes the name only and skips an invalid name", () => {
+    expect(nodeMarkCommands({ positionName: "A B" })).toEqual(["[%crname A%20B]"]);
     expect(nodeMarkCommands({ positionName: " bad " })).toEqual([]);
     expect(nodeMarkCommands({})).toEqual([]);
 });

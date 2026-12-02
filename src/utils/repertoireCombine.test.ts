@@ -6,8 +6,6 @@ import type { Position } from "./practicePosition";
 import {
     carryPracticeProgress,
     chapterMainLine,
-    chapterMainReplies,
-    keepTrainedReplies,
     nameCombinedTree,
     type PlacedChapter,
     placeChapterComments,
@@ -23,14 +21,8 @@ function game(pgn: string): TreeState {
 }
 
 /** Merges `chapters` (title, file, pgn) into a fixed standard root, as the combine does. */
-function combine(
-    chapters: { file: number; title?: string; pgn: string; comment?: string }[],
-    color: "white" | "black" = "white",
-) {
-    const merger = createRepertoireMerger(defaultTree(), color, {
-        fixedRoot: true,
-        markConflicts: false,
-    });
+function combine(chapters: { file: number; title?: string; pgn: string; comment?: string }[]) {
+    const merger = createRepertoireMerger(defaultTree(), { fixedRoot: true });
     const placed: PlacedChapter[] = [];
     for (const chapter of chapters) {
         const source = game(chapter.pgn);
@@ -41,7 +33,6 @@ function combine(
                 mainLine: chapterMainLine(source),
                 anchor,
                 ...(chapter.comment !== undefined ? { comment: chapter.comment } : {}),
-                mainReplies: chapterMainReplies(source, color),
             }),
         );
     }
@@ -320,135 +311,32 @@ test("a chapter wholly inside another chapter gives its comment to its last posi
     expect(root.comment).toBe("");
 });
 
-test("a reply another file trained is kept at the card node; side lines and mistakes are not", () => {
-    const { root, placed } = combine([
-        // File 0 trains 2. Nc3 after 1. e4 c6 and has 2. d4 as a side line.
+// Every own reply counts in practice (2026-12-02): the combine keeps each file's reply in file
+// order and marks none of them.
+test("differing own replies of several files all stay, in file order, without a mark", () => {
+    const { root } = combine([
+        // File 0 plays 2. Nc3 after 1. e4 c6 and has 2. d4 as a side line.
         { file: 0, title: "Main", pgn: "1. e4 c6 2. Nc3 (2. d4) d5 *" },
-        // File 1 trains 2. Nf3 there, and has 2. f3? as a mistake line.
+        // File 1 plays 2. Nf3 there, and has 2. f3? as a mistake line.
         { file: 1, title: "Special", pgn: "1. e4 c6 2. Nf3 (2. f3?) d5 *" },
-        // File 2 trains 1. f4 at the root.
         { file: 2, title: "Bird", pgn: "1. f4 d5 *" },
     ]);
-    const kept = keepTrainedReplies(root, placed, "white");
     const replies = root.children[0].children[0].children;
     expect(replies.map((reply) => reply.san)).toEqual(["Nc3", "d4", "Nf3", "f3"]);
-    expect(replies[0].keepBoth).toBeUndefined();
-    // A side line stays a plain variation, as in its file.
-    expect(replies[1].keepBoth).toBeUndefined();
-    expect(replies[2].keepBoth).toBe(true);
-    // A mistake is never kept.
-    expect(replies[3].keepBoth).toBeUndefined();
-    // The root is never a card: 1. f4 takes no mark of either kind.
-    expect(root.children[1].san).toBe("f4");
-    expect(root.children[1].keepBoth).toBeUndefined();
-    expect(root.children[1].reviewMark).toBeUndefined();
-    expect(kept).toBe(1);
-    expect(replies.every((reply) => !reply.reviewMark)).toBe(true);
+    expect(replies[3].nags).toEqual([2]);
+    expect(root.children.map((move) => move.san)).toEqual(["e4", "f4"]);
+    expect(JSON.stringify(root)).not.toMatch(/keep|review/i);
 });
 
-test("a file's main reply marked as a mistake is never kept", () => {
-    for (const mark of ["?", "??", "?!"]) {
-        const { root, placed } = combine([
-            { file: 0, title: "Main", pgn: "1. e4 c6 2. Nc3 d5 *" },
-            // File 1 plays 2. f3 as its main move, but marks it as a mistake.
-            { file: 1, title: "Why not", pgn: `1. e4 c6 2. f3${mark} d5 *` },
-        ]);
-        expect(keepTrainedReplies(root, placed, "white")).toBe(0);
-        expect(root.children[0].children[0].children[1].san).toBe("f3");
-        expect(root.children[0].children[0].children[1].keepBoth).toBeUndefined();
-    }
-});
-
-test("a kept reply loses a review mark it brought from its file", () => {
-    const { root, placed } = combine([
-        { file: 0, title: "A", pgn: "1. e4 e5 2. Nf3 *" },
-        { file: 1, title: "B", pgn: "1. e4 e5 2. Bc4 *" },
-    ]);
-    root.children[0].children[0].children[1].reviewMark = true;
-    expect(keepTrainedReplies(root, placed, "white")).toBe(1);
-    expect(root.children[0].children[0].children[1].keepBoth).toBe(true);
-    expect(root.children[0].children[0].children[1].reviewMark).toBeUndefined();
-});
-
-test("a chapter from another position keeps the reply it plays first; moves compare by position", () => {
-    const { root, placed } = combine([
-        { file: 0, title: "Main", pgn: "1. e4 e5 2. Nf3 Nc6 3. Bb5 *" },
-        {
-            file: 1,
-            title: "From e5",
-            // Its root is the position after 1. e4 e5, where it plays 2. Bc4.
-            pgn: '[FEN "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"]\n\n2. Bc4 *',
-        },
-    ]);
-    expect(keepTrainedReplies(root, placed, "white")).toBe(1);
-    const afterE5 = root.children[0].children[0];
-    expect(afterE5.children.map((reply) => reply.san)).toEqual(["Nf3", "Bc4"]);
-    expect(afterE5.children[1].keepBoth).toBe(true);
-});
-
-test("Black's trained replies are kept at Black's card nodes; White's moves never", () => {
-    const { root, placed } = combine(
-        [
-            { file: 0, title: "Sicilian", pgn: "1. e4 c5 2. Nf3 d6 *" },
-            { file: 1, title: "French", pgn: "1. e4 e6 2. d4 d5 *" },
-            { file: 2, title: "QP", pgn: "1. d4 d5 *" },
-        ],
-        "black",
-    );
-    expect(keepTrainedReplies(root, placed, "black")).toBe(1);
-    const afterE4 = root.children[0];
-    expect(afterE4.children.map((reply) => reply.san)).toEqual(["c5", "e6"]);
-    expect(afterE4.children[0].keepBoth).toBeUndefined();
-    expect(afterE4.children[1].keepBoth).toBe(true);
-    // 1. d4 is White's move beside 1. e4: never kept in Black's repertoire.
-    expect(root.children[1].san).toBe("d4");
-    expect(root.children[1].keepBoth).toBeUndefined();
-});
-
-test("a transposed position counts once: its first occurrence trains and takes the keep mark", () => {
-    // 1. Nf3 Nc6 2. e4 e5 reaches the position after 1. e4 e5 2. Nf3 Nc6 a second time.
-    const transposing = "1. e4 (1. Nf3 Nc6 2. e4 e5 3. Bb5 (3. Bc4)) 1... e5 2. Nf3 Nc6 3. Bc4 *";
-    const position = getBoardState(
-        "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
-    );
-    const atPosition = chapterMainReplies(game(transposing), "white").filter(
-        (reply) => reply.position === position,
-    );
-    // Only the first occurrence's reply, 3. Bc4; the later occurrence plays 3. Bb5 and does not count.
-    expect(atPosition).toEqual([
-        {
-            position,
-            reply: getBoardState(
-                "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
-            ),
-        },
-    ]);
-
-    const { root, placed } = combine([
-        { file: 0, title: "Italian", pgn: transposing },
-        { file: 1, title: "Ruy Lopez", pgn: "1. e4 e5 2. Nf3 Nc6 3. Bb5 *" },
-    ]);
-    expect(keepTrainedReplies(root, placed, "white")).toBe(1);
-    const card = root.children[0].children[0].children[0].children[0];
-    expect(card.children.map((reply) => reply.san)).toEqual(["Bc4", "Bb5"]);
-    expect(card.children[1].keepBoth).toBe(true);
-    // The later occurrence is no card: its 3. Bc4 stays a plain side line.
-    const later = root.children[1].children[0].children[0].children[0];
-    expect(later.children.map((reply) => reply.san)).toEqual(["Bb5", "Bc4"]);
-    expect(later.children[1].keepBoth).toBeUndefined();
-});
-
-test("castling written another way is the same reply", () => {
+test("castling written another way merges into one reply", () => {
     const opening = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4.";
-    const { root, placed } = combine([
+    const { root } = combine([
         { file: 0, title: "A", pgn: `${opening} c3 *` },
         { file: 1, title: "B", pgn: `${opening} e1g1 *` },
         { file: 2, title: "C", pgn: `${opening} O-O *` },
     ]);
-    expect(keepTrainedReplies(root, placed, "white")).toBe(1);
-    const card = root.children[0].children[0].children[0].children[0].children[0].children[0];
-    expect(card.children.map((reply) => reply.san)).toEqual(["c3", "O-O"]);
-    expect(card.children[1].keepBoth).toBe(true);
+    const position = root.children[0].children[0].children[0].children[0].children[0].children[0];
+    expect(position.children.map((reply) => reply.san)).toEqual(["c3", "O-O"]);
 });
 
 function card(lastReview: string | undefined, reps: number): Card {

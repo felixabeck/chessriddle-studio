@@ -1,8 +1,8 @@
 ---
 id: repertoires
 title: Açılış repertuvarları
-summary: Repertuvar oluşturma, dosya olarak veya tek bir ağaç halinde tutma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir bölüm üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları, transpozisyonları ve inceleme işaretlerini takip etme.
-source: 9f6c355cc196d048
+summary: Repertuvar oluşturma, dosya olarak veya tek bir ağaç halinde tutma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir bölüm üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme.
+source: 22cc230018f8ff7e
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Practice}} sekmesini ekleyen Repertuvar türündeki PGN dosyalarıdır.
@@ -26,14 +26,9 @@ Repertuvarınızı {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train
 Analiz tahtasındaki notasyonda:
 - Yalnızca bir hamle uzunluğundaki bir yan varyant, tamamlanmamış dalları fark edebilmeniz için {{label:Notation.OpenVariation}} olarak kesikli çerçeveyle gösterilir. Bir sonrakine atlamak için {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} kısayoluna basın.
 - Bir konum aynı repertuvarın başka bir dalında da ortaya çıktığında hamlenin yanında bir {{label:Notation.Transposition}} simgesi görünür; diğer dala atlamak için bu simgeye tıklayın.
-- İçe aktarılan bir PGN kendi tarafınız için farklı bir yanıt içerdiğinde, içe aktarılan hamle bir varyant olarak eklenir ve {{label:Notation.ReviewMove}} şeklinde işaretlenir. Onu tutun (aşağıya bakın) veya işareti kaldırmak için hamleye sağ tıklayıp {{label:Menu.MarkAsReviewed}} seçeneğini seçin.
 
 Kendi birkaç yanıtınız:
-- Bir repertuvar çoğu zaman bir konumda birden fazla kendi yanıtınızı içerir; örneğin rakiplerin tek bir hamleye hazırlanmasını önlemek için iki hazırlanmış yanıt bulunabilir. Bu normaldir. Çalışma ana hamleyi (ilkini) sorar ve yanında tuttuğunuz her hamleyi de kabul eder.
-- Ağaç istatistikleri satırı, kaç konumda birden fazla kendi yanıtınızın bulunduğunu ve bu yanıtlardan kaç tanesini çalışmanın henüz kabul etmediğini gösterir. Bu tür bir sonraki hamleye gitmek için o sayıya tıklayın. İmleç üzerindeyken {{label:TreeStats.KeepThisMove}} onu tutar; "Tümünü tut" baktığınız bölümdeki ({{label:Notation.Focus.ShowLinesFromHere}} ile gösterilen bölüm, aksi halde tüm repertuvar) bu tür her hamleyi geri alabileceğiniz tek bir adımda tutar.
-- Ayrıca bir yanıta sağ tıklayıp {{label:Notation.KeepBoth}} seçeneğini de seçebilirsiniz; {{label:Notation.StopKeepingBoth}} bunu geri alır.
-- Hata (?, ?? veya ?!) olarak işaretlediğiniz bir yanıt "neden bu hamle değil" varyantıdır: burada hiçbir zaman sayılmaz ve sizin için hiçbir zaman tutulmaz.
-- Çalışma bir konumu repertuvarda ilk geçtiği yerde sorar. Yalnızca aynı konumun başka hamlelerden sonra geri döndüğü yerde duran bir yanıt sayılmaz, çünkü çalışma orada hiçbir zaman sormaz.
+Bir repertuvar bir konumda çoğu zaman kendi birden fazla yanıtınızı içerir, örneğin rakip tek birine hazırlanamasın diye hazırlanmış iki yanıt. Bu normaldir: antrenmanda repertuvarın bir konumda içerdiği kendi her yanıtınız doğru sayılır ve antrenman oynadığınız hamleden devam eder. İlk kez gördüğünüz bir konum ilk yanıtı öğretir. Bir hamleyi repertuvarda oynamadığınız bir varyant olarak tutmak için onu hata olarak işaretleyin (?, ?? veya ?!): antrenman onu o zaman yanlış sayar ve hiç sormaz.
 
 Tek bir ağaç olarak repertuvar:
 - Bir repertuvar iki şekilde tutulabilir: bölümleri olan dosyalar (bölüm başına bir oyun) olarak veya her varyantı, yorumu ve işareti tutan tek bir dosyadaki tek bir ağaç olarak. Tahtada ikisi de aynı çalışır: çalışma, kapsam, rakip hazırlığı ve Coach ikisini de aynı şekilde okur.
@@ -44,11 +39,11 @@ Tek bir ağaç olarak repertuvar:
 - Bölüm başlıkları ve dosya adları konum adlarına dönüşür (aşağıya bakın). Bir bölüm başlığı, o bölümün diğer bölümlerden ayrıldığı hamleye, aynı başlığa sahip tüm bölümler için bir kez konur. Bir dosya adı, kendi bölümlerinin ortak olduğu konuma konur; ancak 1. e4 gibi başka bir dosyanın bölümlerinin de içinden geçtiği bir konuma asla konmaz; tüm dosya adlarının başında ortak olan metin ("Beyaz_") dışarıda bırakılır. Adlar ilk öneridir: dilediğinizi yeniden adlandırın veya kaldırın.
 - Bir bölümün ilk hamlesinden önceki yorumu, tüm ağacın başlangıcına değil o bölümün adını taşıyan konuma konur.
 - Çalışma ilerlemesi aktarılır: her konum en son tekrarladığınız kopyanın takvimini korur. Tekrar geçmişi kopyalanmaz. Eski dosyalar da durduğu sürece, siz eski dosyaları kendiniz kaldırana kadar çalışma ve hazırlık bu konumları iki kez sayar.
-- İki dosya aynı konumda kendi farklı yanıtlarınızı oynuyorsa, ikisi de kalır ve bir dosyanın çalıştığı yanıt tutulur; böylece çalışma eskisi gibi her birini kabul eder. Kendi dosyasında yalnızca yan varyant olan bir yanıt olduğu gibi yan varyant kalır. Birleştirme hiçbir şeyi inceleme için işaretlemez.
-- Sondaki bir rapor birleştirilen bölümleri, varyantları, tutulan yanıtları, birden fazla yanıtlı konumları, oluşturulan adları, atlanan veya yerleştirilemeyen bölümleri ve aktarılan ilerlemeyi listeler.
+- İki dosya aynı konumda kendi farklı yanıtlarınızı oynuyorsa ikisi de kalır ve antrenman her birini kabul eder.
+- Sonda bir rapor bölüm, varyant ve adlandırılmış konum sayısını, aktarılan antrenman ilerlemesini ve varsa atlanan ya da yerleştirilemeyen bölümleri verir.
 - Tek bir ağaç olarak tutulan bir repertuvar ikinci bir oyun almaz: tahtası {{label:Board.Action.AddGame}} seçeneğini sunmaz ve dosyasına {{label:Databases.NewGame}} veya {{label:Board.Database.Save}} işlemi reddedilir. [[page:library]] içinde kartı adlandırılmış konumlarını listeler; ağacı oradan açmak için birine tıklayın.
 
-Herhangi bir analiz tahtasından bir repertuvara varyant aktarmak için tahtanın {{label:Board.Action.More}} menüsünden {{label:Repertoire.AddLines.Action}} öğesini seçin. Repertuvarı ve bölümleri olan bir repertuvarsa bölümü seçin. Tahtanın hamleleri, yorumları ve işaretleri içeri birleştirilir; repertuvardan farklı olan kendi yanıtınız, oraya ait olduğunu henüz belirtmediğiniz için inceleme için işaretlenir; onu {{label:TreeStats.KeepThisMove}} veya {{label:Notation.KeepBoth}} ile tutun. Bu repertuvar oyununun açık bir sekmesinde kaydedilmemiş değişiklikler veya bir çakışma olduğu sürece, tahtanın başlangıç konumu repertuvarda geçmediğinde ya da yeni bir şey olmadığında hiçbir şey yazılmaz; varyantlar eklenirken repertuvar değişirse hiçbir şey yazılmaz ve yeniden deneyebilirsiniz. Kaydedilmemiş değişikliği olmayan açık bir repertuvar sekmesi yeni varyantları kendiliğinden gösterir.
+Herhangi bir analiz tahtasından bir repertuvara varyant aktarmak için tahtanın {{label:Board.Action.More}} menüsünden {{label:Repertoire.AddLines.Action}} öğesini seçin. Repertuvarı ve bölümleri olan bir repertuvarsa bölümü seçin. Tahtanın hamleleri, yorumları ve işaretleri birleştirilir; repertuvardakinden farklı olan kendi yanıtınız onun yerine değil yanına eklenir ve antrenman ikisini de kabul eder. Bu repertuvar oyununun açık bir sekmesinde kaydedilmemiş değişiklikler veya bir çakışma olduğu sürece, tahtanın başlangıç konumu repertuvarda geçmediğinde ya da yeni bir şey olmadığında hiçbir şey yazılmaz; varyantlar eklenirken repertuvar değişirse hiçbir şey yazılmaz ve yeniden deneyebilirsiniz. Kaydedilmemiş değişikliği olmayan açık bir repertuvar sekmesi yeni varyantları kendiliğinden gösterir.
 
 Adlandırılmış konumlar ve ağacın bir bölümü:
 - Notasyondaki bir hamleye sağ tıklayıp {{label:Notation.Name.NamePosition}} seçeneğini seçerek ulaştığı konuma ad verin, örneğin "Najdorf". {{label:Notation.Name.Rename}} ve {{label:Notation.Name.Remove}} bir adı değiştirir veya kaldırır.

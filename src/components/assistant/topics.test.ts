@@ -533,10 +533,8 @@ describe("help topics", () => {
         for (const label of [
             "Repertoire.Combine.Action",
             "Repertoire.AddLines.Action",
-            "Notation.KeepBoth",
             "Notation.Focus.ShowLinesFromHere",
             "Notation.Name.NamePosition",
-            "TreeStats.KeepThisMove",
             "Board.Practice.Build.TrainPart",
         ]) {
             expect(topic).toContain(`{{label:${label}}}`);
@@ -553,7 +551,10 @@ describe("help topics", () => {
             "(or select nothing, for the files in the Library itself)",
             // Several replies of your own are normal (Felix, 2026-12-02).
             "A repertoire often holds more than one reply of yours in a position",
-            "Combining marks nothing for review.",
+            "in practice every reply of yours that the repertoire holds in a position counts as correct",
+            // A move marked as a mistake is the one way to keep a line you do not play.
+            "mark it as a mistake (?, ?? or ?!): practice then counts it as wrong and never asks for it.",
+            "Where two files play different replies of yours in the same position, both stay, and practice accepts each of them.",
         ]) {
             expect(topic).toContain(sentence);
         }

@@ -136,7 +136,7 @@ export type AddLinesOutcome =
     | { status: "stale" }
     /** The write ran, but its result could not be confirmed. */
     | { status: "uncertain" }
-    | { status: "added"; added: number; conflicts: number };
+    | { status: "added"; added: number };
 
 /**
  * Merges the tree `source` into game `gameNumber` of the repertoire file `handle` and writes it
@@ -191,7 +191,7 @@ export async function addLinesToFileGame({
     if (parsed.losses.length > 0) return { status: "lossy" };
 
     const target = parsed.tree;
-    const merger = createRepertoireMerger(target, target.headers.orientation || "white");
+    const merger = createRepertoireMerger(target);
     const bound = merger.add(source);
     if (bound !== null) return { status: "refused", reason: bound };
     const merged = merger.finish();
@@ -221,5 +221,5 @@ export async function addLinesToFileGame({
         throw cause;
     }
     if (certainWriteIdentity(written) === null) return { status: "uncertain" };
-    return { status: "added", added: merged.report.added, conflicts: merged.report.conflicts };
+    return { status: "added", added: merged.report.added };
 }

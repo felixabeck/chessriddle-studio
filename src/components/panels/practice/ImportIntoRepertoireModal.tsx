@@ -42,7 +42,6 @@ export function ImportIntoRepertoireModal({
     const submittedDocumentId = snapshot.documentId;
     const submittedRoot = snapshot.root;
     const submittedHeaders = snapshot.headers;
-    const submittedOrientation = snapshot.headers.orientation || "white";
     const source: RepertoireImportSource = file ? { kind: "file", file } : { kind: "text", pgn };
     const isStale = () => {
       const live = store.getState();
@@ -56,7 +55,7 @@ export function ImportIntoRepertoireModal({
     await run(() =>
       runAbortable(async (signal) => {
         setError("");
-        const merger = createRepertoireMerger(snapshot, submittedOrientation);
+        const merger = createRepertoireMerger(snapshot);
         let readResult;
         try {
           readResult = await readRepertoireSource(source, {

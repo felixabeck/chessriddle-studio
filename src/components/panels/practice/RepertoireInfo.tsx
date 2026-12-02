@@ -379,7 +379,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
           aria-busy={pending || undefined}
         >
           {colorNotice}
-          <TreeStatsBar store={store} repertoire />
+          <TreeStatsBar store={store} />
           <Alert icon={<Info />} color={selectedReference ? "warning" : undefined}>
             {selectedReference
               ? t("Collections.Unavailable", {
@@ -530,7 +530,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
           />
 
           <Divider pb="sm" />
-          <TreeStatsBar store={store} repertoire />
+          <TreeStatsBar store={store} />
           {!isEmptyTree && <Box mt="xs">{importPgnButton}</Box>}
         </Stack>
       )}

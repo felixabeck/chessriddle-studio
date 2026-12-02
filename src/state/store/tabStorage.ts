@@ -347,11 +347,10 @@ function createPersistedTreeSchema() {
         // Absent in tabs stored before 2026-11-29: no override, as before.
         reportMarkOverridden: z.literal(true).optional().catch(undefined),
         unsure: z.literal(true).optional().catch(undefined),
-        reviewMark: z.literal(true).optional().catch(undefined),
-        // A missing, malformed or over-long name, or a malformed keep mark, reads as absent; on
-        // the root both are dropped in `validatePersistedTree`.
+        // A missing, malformed or over-long name reads as absent; on the root it is dropped in
+        // `validatePersistedTree`. The retired `reviewMark` and `keepBoth` fields of earlier
+        // builds are not in the schema, so a stored one is stripped on read.
         positionName: z.string().refine(isValidPositionName).optional().catch(undefined),
-        keepBoth: z.literal(true).optional().catch(undefined),
     });
 
     return {
@@ -478,14 +477,6 @@ function migrateLegacyNode(
         named: isValidPositionName(migrated.positionName),
     });
 
-    const liftNodeMarks = (
-        migrated: Record<string, unknown>,
-        split: ReturnType<typeof splitPgnComment>,
-    ): void => {
-        if (split.keepBoth) migrated.keepBoth = true;
-        if (split.positionName !== undefined) migrated.positionName = split.positionName;
-    };
-
     const finishNode = (
         node: Record<string, unknown>,
         migrated: Record<string, unknown>,
@@ -496,12 +487,11 @@ function migrateLegacyNode(
             typeof node.comment === "string"
         ) {
             const split = splitPgnComment(node.comment, nodeMarkOptions(migrated, isRoot));
-            const { text, commands, shapes, diagram, reviewMark } = split;
+            const { text, commands, shapes, diagram, positionName } = split;
             migrated.comment = text;
-            liftNodeMarks(migrated, split);
+            if (positionName !== undefined) migrated.positionName = positionName;
             if (commands.length > 0) migrated.commands = commands;
             if (diagram) migrated.diagram = true;
-            if (!isRoot && reviewMark) migrated.reviewMark = true;
             retainHydratedDrawings(migrated, shapes);
         } else if (typeof node.commands === "string") {
             const { text, shapes } = extractPgnDrawings(node.commands);
@@ -512,9 +502,9 @@ function migrateLegacyNode(
                 retainHydratedDrawings(migrated, shapes);
             }
             const split = splitPgnComment(nextCommands, nodeMarkOptions(migrated, isRoot));
-            if (split.reviewMark || split.keepBoth || split.positionName !== undefined) {
-                if (!isRoot && split.reviewMark) migrated.reviewMark = true;
-                liftNodeMarks(migrated, split);
+            // A retired mark is dropped from the stored commands, a name lifted out of them.
+            if (split.droppedMarks || split.positionName !== undefined) {
+                if (split.positionName !== undefined) migrated.positionName = split.positionName;
                 migrated.commands = split.commands;
             }
         }
@@ -657,7 +647,6 @@ function validatePersistedTree(
         else {
             // Node marks never belong to the root: a stored one reads as absent.
             delete node.positionName;
-            delete node.keepBoth;
             validatedRoot = node;
         }
         for (let index = parsed.data.children.length - 1; index >= 0; index--) {

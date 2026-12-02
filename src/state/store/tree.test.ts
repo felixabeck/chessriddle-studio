@@ -3237,32 +3237,6 @@ test("continueScoresheet preserves clocks on after-stop and rescues clocks on af
     expect(getNodeAtPath(keptStore.getState().root, [0, 1]).clock).toBe(5340);
 });
 
-test("clearReviewMark clears the mark as one undoable edit and is a no-op when absent", () => {
-    const initial = defaultTree();
-    const e4 = addMove(initial.root, "e2e4");
-    e4.reviewMark = true;
-    const store = createTreeStore(undefined, initial);
-
-    store.getState().clearReviewMark([]);
-    expect(store.getState().dirty).toBe(false);
-    expect(store.getState().history.past).toHaveLength(0);
-
-    store.getState().clearReviewMark([0]);
-    expect(store.getState().root.children[0].reviewMark).toBeUndefined();
-    expect(store.getState().dirty).toBe(true);
-    expect(store.getState().history.past).toHaveLength(1);
-
-    // Clearing again is a no-op (no second undo entry).
-    store.getState().clearReviewMark([0]);
-    expect(store.getState().history.past).toHaveLength(1);
-
-    store.getState().undo();
-    expect(store.getState().root.children[0].reviewMark).toBe(true);
-
-    store.getState().redo();
-    expect(store.getState().root.children[0].reviewMark).toBeUndefined();
-});
-
 test("applyRepertoireImport applies a finished merge as one undo step, marks dirty, and keeps cursor valid", () => {
     const initial = defaultTree();
     const e4 = addMove(initial.root, "e2e4");
@@ -3279,7 +3253,7 @@ test("applyRepertoireImport applies a finished merge as one undo step, marks dir
     addMove(g2d4, "d7d5");
 
     const snapshot = store.getState();
-    const merged = mergeIntoRepertoire(snapshot, [game1, game2], "white");
+    const merged = mergeIntoRepertoire(snapshot, [game1, game2]);
     expect(merged.ok).toBe(true);
     if (!merged.ok) throw new Error("Expected merge to succeed");
 
@@ -3287,12 +3261,13 @@ test("applyRepertoireImport applies a finished merge as one undo step, marks dir
         .getState()
         .applyRepertoireImport(snapshot.documentId, snapshot.root, snapshot.headers, merged);
     expect(applied).toBe(true);
-    expect(merged.report).toEqual({ added: 3, conflicts: 1, unplaced: 0 });
+    expect(merged.report).toEqual({ added: 3, unplaced: 0 });
     expect(store.getState().dirty).toBe(true);
     expect(store.getState().history.past).toHaveLength(1);
     expect(store.getState().position).toEqual([0, 0]);
     expect(getNodeAtPath(store.getState().root, [0, 0]).san).toBe("e5");
-    expect(getNodeAtPath(store.getState().root, [1]).reviewMark).toBe(true);
+    // 1. d4 is added beside 1. e4 with no "for review" mark (2026-12-02).
+    expect(JSON.stringify(getNodeAtPath(store.getState().root, [1]))).not.toMatch(/review/i);
 
     // One undo restores the entire pre-import tree.
     store.getState().undo();
@@ -3312,7 +3287,7 @@ test("applyRepertoireImport no-op and stale snapshot change nothing (no history,
     const de4 = addMove(duplicate.root, "e2e4");
     addMove(de4, "e7e5");
     const snap1 = store.getState();
-    const noopMerged = mergeIntoRepertoire(snap1, [duplicate], "white");
+    const noopMerged = mergeIntoRepertoire(snap1, [duplicate]);
     expect(noopMerged.ok).toBe(true);
     if (!noopMerged.ok) throw new Error("Expected no-op merge to succeed");
     expect(
@@ -3326,7 +3301,7 @@ test("applyRepertoireImport no-op and stale snapshot change nothing (no history,
     // Prepare a real merge against snap1, then mutate the store before applying.
     const extra = defaultTree();
     addMove(extra.root, "d2d4");
-    const realMerged = mergeIntoRepertoire(snap1, [extra], "white");
+    const realMerged = mergeIntoRepertoire(snap1, [extra]);
     expect(realMerged.ok).toBe(true);
     if (!realMerged.ok) throw new Error("Expected merge to succeed");
 
@@ -3355,7 +3330,7 @@ test("applyRepertoireImport no-op and stale snapshot change nothing (no history,
     const snap2 = store.getState();
     const extra2 = defaultTree();
     addMove(extra2.root, "f2f4");
-    const merged2 = mergeIntoRepertoire(snap2, [extra2], "white");
+    const merged2 = mergeIntoRepertoire(snap2, [extra2]);
     expect(merged2.ok).toBe(true);
     if (!merged2.ok) throw new Error("Expected merge to succeed");
     store.getState().setHeaders({ ...snap2.headers, white: "Carlsen" });
@@ -3443,136 +3418,4 @@ test("setPositionName names, renames and removes as undoable edits and never nam
     expect(store.getState().root.children[0].positionName).toBe("King's pawn");
     store.getState().setPositionName([5], "Missing");
     expect(store.getState().history.past).toHaveLength(1);
-});
-
-test("setKeepBoth sets the mark and clears the review mark in one undo step", () => {
-    const initial = defaultTree();
-    addMove(initial.root, "e2e4");
-    const d4 = addMove(initial.root, "d2d4");
-    d4.reviewMark = true;
-    const store = createTreeStore(undefined, initial);
-
-    store.getState().setKeepBoth([], true);
-    expect(store.getState().root.keepBoth).toBeUndefined();
-
-    expect(store.getState().dirty).toBe(false);
-    store.getState().setKeepBoth([1], true);
-    expect(store.getState().root.children[1].keepBoth).toBe(true);
-    expect(store.getState().root.children[1].reviewMark).toBeUndefined();
-    expect(store.getState().dirty).toBe(true);
-    expect(store.getState().history.past).toHaveLength(1);
-
-    store.getState().undo();
-    expect(store.getState().root.children[1].keepBoth).toBeUndefined();
-    expect(store.getState().root.children[1].reviewMark).toBe(true);
-    store.getState().redo();
-
-    store.getState().setKeepBoth([1], true);
-    expect(store.getState().history.past).toHaveLength(1);
-    store.getState().setKeepBoth([1], false);
-    expect(store.getState().root.children[1].keepBoth).toBeUndefined();
-    expect(store.getState().history.past).toHaveLength(2);
-    store.getState().setKeepBoth([1], false);
-    expect(store.getState().history.past).toHaveLength(2);
-});
-
-test("goToNextOpenReply goes to a reply practice does not accept and stays on the drill line", () => {
-    // Black's repertoire: after 1. e4 both 1... e5 and 1... c5, after 1. d4 both 1... d5 and 1... Nf6.
-    const tree = practiceDrillTree();
-    const d4 = addMove(tree.root, "d2d4");
-    addMove(d4, "d7d5");
-    addMove(d4, "g8f6");
-    tree.headers = { ...tree.headers, orientation: "black" };
-    tree.position = [];
-    const store = createTreeStore(undefined, tree);
-
-    // The jump lands on the reply itself, not on the position before it, in notation order:
-    // 1. e4 (1. d4 d5 (1... Nf6)) e5 (1... c5).
-    store.getState().goToNextOpenReply();
-    expect(store.getState().position).toEqual([1, 1]);
-    store.getState().goToNextOpenReply();
-    expect(store.getState().position).toEqual([0, 1]);
-    store.getState().goToNextOpenReply();
-    expect(store.getState().position).toEqual([1, 1]);
-
-    // During a drill on 1. e4 e5 neither target lies on the drill line: the cursor stays.
-    store.getState().goToMove([0, 0]);
-    store.getState().setPracticePath([0, 0]);
-    store.getState().goToNextOpenReply();
-    expect(store.getState().position).toEqual([0, 0]);
-
-    // White's repertoire has no second reply here: nothing moves.
-    store.getState().setPracticePath(null);
-    store.getState().setHeaders({ ...store.getState().headers, orientation: "white" });
-    store.getState().goToMove([0, 0]);
-    store.getState().goToNextOpenReply();
-    expect(store.getState().position).toEqual([0, 0]);
-});
-
-test("keepOpenReplies keeps the open replies of a part from the live tree in one undo step", () => {
-    const tree = practiceDrillTree();
-    const d4 = addMove(tree.root, "d2d4");
-    addMove(d4, "d7d5");
-    addMove(d4, "g8f6");
-    // A mistake beside them is a "why not" line and never kept.
-    addMove(d4, "g7g5").nags = [4];
-    tree.root.children[0].children[1].reviewMark = true;
-    tree.headers = { ...tree.headers, orientation: "black" };
-    const store = createTreeStore(undefined, tree);
-
-    // The part below 1. d4 only.
-    store.getState().keepOpenReplies([1]);
-    expect(store.getState().root.children[1].children[1].keepBoth).toBe(true);
-    expect(store.getState().root.children[1].children[2].keepBoth).toBeUndefined();
-    expect(store.getState().root.children[0].children[1].keepBoth).toBeUndefined();
-    expect(store.getState().history.past).toHaveLength(1);
-
-    // The whole tree: 1... c5 is kept and loses its review mark, in one more step.
-    store.getState().keepOpenReplies([]);
-    expect(store.getState().root.children[0].children[1].keepBoth).toBe(true);
-    expect(store.getState().root.children[0].children[1].reviewMark).toBeUndefined();
-    expect(store.getState().history.past).toHaveLength(2);
-    store.getState().undo();
-    expect(store.getState().root.children[0].children[1].keepBoth).toBeUndefined();
-    expect(store.getState().root.children[0].children[1].reviewMark).toBe(true);
-    expect(store.getState().root.children[1].children[1].keepBoth).toBe(true);
-    store.getState().redo();
-
-    // Nothing left to keep, or a part that no longer resolves: no change and no step.
-    const before = store.getState();
-    store.getState().keepOpenReplies([]);
-    store.getState().keepOpenReplies([7]);
-    store.getState().keepOpenReplies([1, 9]);
-    expect(store.getState().root).toBe(before.root);
-    expect(store.getState().history.past).toHaveLength(2);
-
-    // A tree with nothing to keep is not made dirty.
-    const clean = createTreeStore(undefined, {
-        ...practiceDrillTree(),
-        headers: { ...practiceDrillTree().headers, orientation: "white" },
-    });
-    clean.getState().keepOpenReplies([]);
-    expect(clean.getState().dirty).toBe(false);
-    expect(clean.getState().history.past).toHaveLength(0);
-});
-
-test("keepOpenReplies keeps several open replies in one step that one undo takes back", () => {
-    const tree = practiceDrillTree();
-    const d4 = addMove(tree.root, "d2d4");
-    addMove(d4, "d7d5");
-    addMove(d4, "g8f6");
-    tree.headers = { ...tree.headers, orientation: "black" };
-    const store = createTreeStore(undefined, tree);
-
-    // 1... c5 after 1. e4 and 1... Nf6 after 1. d4 are both open.
-    store.getState().keepOpenReplies([]);
-    expect(store.getState().root.children[0].children[1].keepBoth).toBe(true);
-    expect(store.getState().root.children[1].children[1].keepBoth).toBe(true);
-    expect(store.getState().history.past).toHaveLength(1);
-    expect(store.getState().dirty).toBe(true);
-
-    store.getState().undo();
-    expect(store.getState().root.children[0].children[1].keepBoth).toBeUndefined();
-    expect(store.getState().root.children[1].children[1].keepBoth).toBeUndefined();
-    expect(store.getState().history.past).toHaveLength(0);
 });

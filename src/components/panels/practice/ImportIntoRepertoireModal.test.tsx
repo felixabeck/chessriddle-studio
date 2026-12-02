@@ -143,7 +143,8 @@ test("merges pasted PGN into open repertoire using its orientation, notifies cou
 
   const children = store.getState().root.children[0].children;
   expect(children.map((c) => c.san)).toEqual(["c5", "e5"]);
-  expect(children[1].reviewMark).toBe(true);
+  // A differing own reply is added beside the existing one without any "for review" mark.
+  expect(JSON.stringify(children[1])).not.toMatch(/review/i);
   expect(mocks.notificationsShow).toHaveBeenCalledWith(
     expect.objectContaining({
       color: "success",

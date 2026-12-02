@@ -214,7 +214,7 @@ describe("addLinesToFileGame", () => {
 
     test("success merges the source and writes with the stamp and revision it read", async () => {
         const outcome = await run(line(["e4", "c5", "Nf3"]));
-        expect(outcome).toEqual({ status: "added", added: 2, conflicts: 0 });
+        expect(outcome).toEqual({ status: "added", added: 2 });
         expect(mocks.readFileGame).toHaveBeenCalledWith(handle, 2, undefined);
         expect(mocks.writeFileGame).toHaveBeenCalledExactlyOnceWith(
             handle,
@@ -224,10 +224,12 @@ describe("addLinesToFileGame", () => {
         );
     });
 
-    test("an own reply that differs is added and counted as marked for review", async () => {
+    // No "for review" marks on add-lines (2026-12-02): every own reply counts in practice.
+    test("an own reply that differs is added beside the existing one without a mark", async () => {
         const outcome = await run(line(["e4", "e5", "Bc4"]));
-        expect(outcome).toEqual({ status: "added", added: 1, conflicts: 1 });
-        expect(mocks.writeFileGame.mock.calls[0][2]).toContain("[%crreview]");
+        expect(outcome).toEqual({ status: "added", added: 1 });
+        expect(mocks.writeFileGame.mock.calls[0][2]).toMatch(/2\. Nf3\s+\(2\. Bc4\s*\)/);
+        expect(mocks.writeFileGame.mock.calls[0][2]).not.toContain("[%crreview]");
     });
 
     test("an open tab of the target that blocks refuses before anything is read", async () => {
@@ -330,7 +332,6 @@ describe("addLinesToFileGame", () => {
         expect(await run(line(["c5"], afterE4))).toEqual({
             status: "added",
             added: 1,
-            conflicts: 0,
         });
     });
 
@@ -381,13 +382,13 @@ describe("addLinesToFileGame", () => {
         expect(await run(line(["e4", "c5"]))).toEqual({ status: "refused", reason: "max-bytes" });
     });
 
-    test("a Black repertoire marks a differing Black reply, not a new White move", async () => {
+    test("a Black repertoire adds a differing Black reply and a new White move alike, unmarked", async () => {
         target = line(["e4", "e5", "Nf3"]);
         target.headers = { ...target.headers, orientation: "black" };
-        expect(await run(line(["e4", "c5"]))).toEqual({ status: "added", added: 1, conflicts: 1 });
-        expect(mocks.writeFileGame.mock.calls[0][2]).toMatch(/c5 \{\[%crreview\]\}/);
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "added", added: 1 });
+        expect(mocks.writeFileGame.mock.calls[0][2]).toMatch(/\(1\.\.\. c5\s*\)/);
         mocks.writeFileGame.mockClear();
-        expect(await run(line(["d4"]))).toEqual({ status: "added", added: 1, conflicts: 0 });
+        expect(await run(line(["d4"]))).toEqual({ status: "added", added: 1 });
         expect(mocks.writeFileGame.mock.calls[0][2]).not.toContain("[%crreview]");
     });
 

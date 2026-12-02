@@ -44,21 +44,22 @@ export type SplitComment = {
     gameEnds: NonNullable<TreeNode["gameEnd"]>[];
     /** The comment carried a diagram marker, which is not part of `text`. */
     diagram: boolean;
-    /** The comment carried a Studio review mark (`[%crreview]`), never kept in `commands`. */
-    reviewMark: boolean;
+    /**
+     * The comment carried a retired Studio mark that was lifted and dropped: `[%crreview]`
+     * anywhere, or a bare `[%crkeep]` where node marks are modeled. Neither sets anything.
+     */
+    droppedMarks: boolean;
     /**
      * The first decodable `[%crname …]` of the comment, only when node marks are modeled and the
      * node has no name yet. Any other `crname` stays verbatim in `commands`, in source order.
      */
     positionName?: string;
-    /** The comment carried `[%crkeep]`, only when node marks are modeled. */
-    keepBoth: boolean;
 };
 
 export type SplitCommentOptions = {
     /** Lift `[%gameend …]` into `gameEnds` (a move, never the root). */
     modelGameEnd?: boolean;
-    /** Lift `[%crname …]` and `[%crkeep]` (a move, never the root). */
+    /** Lift `[%crname …]` and drop a bare `[%crkeep]` (a move, never the root). */
     modelNodeMarks?: boolean;
     /** The node already holds a name: no `crname` is lifted, every one stays in `commands`. */
     named?: boolean;
@@ -118,12 +119,11 @@ export function decodePositionName(body: string): string | undefined {
  * commands, so a second `crname` kept there is read back as the second one again. A name that is
  * not valid is not written.
  */
-export function nodeMarkCommands(node: Pick<TreeNode, "positionName" | "keepBoth">): string[] {
+export function nodeMarkCommands(node: Pick<TreeNode, "positionName">): string[] {
     const marks: string[] = [];
     if (isValidPositionName(node.positionName)) {
         marks.push(`[%${POSITION_NAME_COMMAND} ${encodePositionName(node.positionName)}]`);
     }
-    if (node.keepBoth) marks.push(`[%${KEEP_BOTH_COMMAND}]`);
     return marks;
 }
 
@@ -138,9 +138,10 @@ function isWellFormedModeled(command: string): boolean {
  * command chessops refuses as malformed is kept the same way rather than shown as prose. One pass
  * in source order, so the kept commands keep their order.
  *
- * `modelNodeMarks` lifts a decodable `[%crname …]` (unless the node is already `named`) and a
- * bare `[%crkeep]` out of the commands; without it (the root, or a reader that does not know the
- * node), both stay verbatim in `commands`, unlike `[%crreview]`, which is always lifted.
+ * `modelNodeMarks` lifts a decodable `[%crname …]` (unless the node is already `named`) and drops
+ * a bare `[%crkeep]`; without it (the root, or a reader that does not know the node), both stay
+ * verbatim in `commands`. The retired `[%crreview]` is always dropped. Dropped marks set nothing
+ * (`droppedMarks` only tells a migration that the commands changed).
  */
 export function splitPgnComment(
     comment: string,
@@ -149,9 +150,8 @@ export function splitPgnComment(
     const drawings = extractPgnDrawings(comment);
     const commands: string[] = [];
     const gameEnds: SplitComment["gameEnds"] = [];
-    let reviewMark = false;
+    let droppedMarks = false;
     let positionName: string | undefined;
-    let keepBoth = false;
     const marker = extractDiagramMarker(drawings.text);
     const rest = marker.text.replace(PGN_COMMENT_COMMAND, (match, name: string, body?: string) => {
         if (modelGameEnd && name === GAME_END_COMMAND) {
@@ -159,12 +159,11 @@ export function splitPgnComment(
             gameEnds.push(termination ? { termination } : {});
             return " ";
         }
-        if (name === REVIEW_MARK_COMMAND) {
-            reviewMark = true;
-            return " ";
-        }
-        if (modelNodeMarks && name === KEEP_BOTH_COMMAND && body === undefined) {
-            keepBoth = true;
+        if (
+            name === REVIEW_MARK_COMMAND ||
+            (modelNodeMarks && name === KEEP_BOTH_COMMAND && body === undefined)
+        ) {
+            droppedMarks = true;
             return " ";
         }
         if (
@@ -193,9 +192,8 @@ export function splitPgnComment(
         clock: parsed.clock,
         gameEnds,
         diagram: marker.diagram,
-        reviewMark,
+        droppedMarks,
         ...(positionName !== undefined ? { positionName } : {}),
-        keepBoth,
     };
 }
 

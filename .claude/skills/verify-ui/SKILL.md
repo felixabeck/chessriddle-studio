@@ -109,8 +109,9 @@ now does (proof 2 below).
    (overlapping chapters, a conflicting own reply, a chapter of the other color, one from another
    start position, CRLF and a byte-order mark, one reviewed practice card) through the Library's
    "Combine into one repertoire…" dialog and checks the new file (one game, the RepertoireLayout
-   tag, names, review marks), the byte-identical originals, the carried deck, the closing report
-   and the new file's Library card (`RC1`–`RC6`).
+   tag, names, both differing own replies with no review or keep mark), the byte-identical
+   originals, the carried deck, the plain closing report, the new file's Library card, a Build
+   view without reply counts, and Add lines adding an own reply unmarked (`RC1`–`RC8`).
 
    Prerequisites, both one-off and named in the failure message if missing:
    `sudo apt install webkit2gtk-driver` (must match the installed

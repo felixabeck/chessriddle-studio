@@ -52,6 +52,8 @@ test("de-DE catalogue never says Spiel or Position for a chess game or position"
             "Ein Bericht braucht Züge. Spiele oder lade zuerst eine Partie.",
         "Board.Database.Local.PlaysAs": "Spielt mit",
         "Board.Practice.Alternative": "Der Zug gehört zu deinem Repertoire. Spiele den Hauptzug.",
+        "Board.Practice.MistakeMove":
+            "Diesen Zug hast du in deinem Repertoire als Fehler markiert. Spiele einen anderen Zug.",
         "Board.Practice.MarkStart":
             "Spiele einige Züge und markiere Start, sobald du die Ausgangsstellung der gewünschten Eröffnung erreichst.",
         "Board.Practice.PlayRevealedMove":

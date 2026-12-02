@@ -515,7 +515,9 @@ test("creating a repertoire from pasted multi-game PGN as Black writes Orientati
     }),
   );
   const writtenPgn = fixtures.createFile.mock.calls[0][0].content.pgn as string;
-  expect(writtenPgn).toContain("[%crreview]");
+  // Both own replies (1...c5 and 1...e5) are written, neither marked for review.
+  expect(writtenPgn).toContain("1. e4 c5  (1... e5  ) *");
+  expect(writtenPgn).not.toContain("[%crreview]");
   expect(fixtures.openFile).toHaveBeenCalledOnce();
   expect(fixtures.notificationsShow).toHaveBeenCalledWith(
     expect.objectContaining({

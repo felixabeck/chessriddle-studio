@@ -67,7 +67,7 @@ export function repertoireMergeRefusalMessage(
     }
 }
 
-/** Shows the post-import summary notification with read, skipped, unplaced and conflict counts. */
+/** Shows the post-import summary notification with read, skipped and unplaced counts. */
 export function notifyRepertoireImportSuccess(
     t: TFunction,
     counts: { read: number; skipped: number; report: RepertoireMergeReport },
@@ -79,7 +79,6 @@ export function notifyRepertoireImportSuccess(
             read: counts.read,
             skipped: counts.skipped,
             unplaced: counts.report.unplaced,
-            conflicts: counts.report.conflicts,
         }),
     });
 }
@@ -205,8 +204,6 @@ export type RepertoireCreationOptions = {
 export type RepertoireCreationStage = {
     /** The folder the new file is created in; the Library root when `null`. */
     parent: FileWorkspaceHandle | null;
-    /** Whether the merger marks a differing own reply for review (`markConflicts`). */
-    markConflicts: boolean;
     /** Runs before any source is read; a message refuses the run. */
     prepare: () => Promise<string | null>;
     /** Takes each game of source `index` instead of a plain merge. */
@@ -263,10 +260,7 @@ export async function runRepertoireCreation({
     const base = defaultTree();
     base.headers = { ...base.headers, event: name, orientation: color };
     // A stage merges into a fixed standard root; a single source may set the root position.
-    const merger = createRepertoireMerger(base, color, {
-        fixedRoot: stage !== undefined,
-        markConflicts: stage?.markConflicts ?? true,
-    });
+    const merger = createRepertoireMerger(base, { fixedRoot: stage !== undefined });
 
     let read = 0;
     let skipped = 0;

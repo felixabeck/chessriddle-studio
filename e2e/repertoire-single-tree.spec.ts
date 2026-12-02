@@ -187,9 +187,9 @@ test("repertoire-single-tree: Add lines to a repertoire merges a board into the 
 
     await submit.click();
     await expect(page.getByText("Lines added", { exact: true })).toBeVisible();
-    await expect(
-        page.getByText("Own replies marked for review: 1", { exact: false }),
-    ).toBeVisible();
+    // A plain count: the differing own reply is added, not marked for review (2026-12-02).
+    await expect(page.getByText(/New moves: 1$/)).toBeVisible();
+    await expect(page.getByText(/review/i)).toHaveCount(0);
     await expect(dialog).toHaveCount(0);
 
     const writes = await page.evaluate(() =>
@@ -203,14 +203,14 @@ test("repertoire-single-tree: Add lines to a repertoire merges a board into the 
     });
     const written = (writes[0].args as { pgn: string }).pgn;
     expect(written).toContain('[RepertoireLayout "tree"]');
-    expect(written).toMatch(/1\. e4\s+\(1\. d4 \{\[%crreview\]\}\s*\)/);
+    expect(written).toMatch(/1\. e4\s+\(1\. d4\s*\)/);
+    expect(written).not.toContain("[%crreview]");
 
     // The file now holds the merged tree: the unedited tree tab reloads it through the poll.
     const writtenTokens: Token[] = [
         ...tokens.slice(0, 5),
         { type: "ParenOpen" },
         { type: "San", value: "d4" },
-        { type: "Comment", value: "[%crreview]" },
         { type: "ParenClose" },
         ...tokens.slice(5),
     ];
@@ -237,9 +237,10 @@ test("repertoire-single-tree: Add lines to a repertoire merges a board into the 
         .locator("header [role='tablist'] [role='tab']")
         .filter({ hasText: treeTabName })
         .click();
-    // The notation shows the added side line with its review mark.
+    // The notation shows the added side line as a plain move.
     await expect(
-        page.locator("#bottomRight").getByRole("button", { name: /^d4, imported move/ }),
+        page.locator("#bottomRight").getByRole("button", { name: "d4", exact: true }),
     ).toHaveCount(1, { timeout: 10_000 });
+    await expect(page.locator("#bottomRight [data-notation-review-mark]")).toHaveCount(0);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

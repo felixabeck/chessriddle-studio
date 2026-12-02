@@ -11,14 +11,14 @@ import {
 
 const REVISION = "e2e-repertoire-pgn-import-rev-1";
 
-test("create repertoire from pasted multi-game PGN as Black marks conflicting move for review", async ({
+test("create repertoire from pasted multi-game PGN as Black keeps both own replies without a review mark", async ({
     page,
     mockScenario,
     assertAccessible,
     assertNoHorizontalOverflow,
 }) => {
     const mergedPgn =
-        '[Event "Sicilian Defense"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "?"]\n[Black "?"]\n[Result "*"]\n[Orientation "black"]\n\n1. e4 c5 2. Nf3 d6 (2... Nc6 { [%crreview] }) *';
+        '[Event "Sicilian Defense"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "?"]\n[Black "?"]\n[Result "*"]\n[Orientation "black"]\n\n1. e4 c5 2. Nf3 d6 (2... Nc6) *';
     const mergedTokens: Token[] = [
         { type: "Header", value: { tag: "Event", value: "Sicilian Defense" } },
         { type: "Header", value: { tag: "Result", value: "*" } },
@@ -29,7 +29,6 @@ test("create repertoire from pasted multi-game PGN as Black marks conflicting mo
         { type: "San", value: "d6" },
         { type: "ParenOpen" },
         { type: "San", value: "Nc6" },
-        { type: "Comment", value: " [%crreview] " },
         { type: "ParenClose" },
         { type: "Outcome", value: "*" },
     ];
@@ -107,17 +106,14 @@ test("create repertoire from pasted multi-game PGN as Black marks conflicting mo
 
     await expect(dialog).toHaveCount(0);
     await expect(page.locator(".mantine-Notification-root")).toContainText(
-        "Games read: 2 · Skipped: 0 · Not placed: 0 · Conflicts marked: 1",
+        "Games read: 2 · Skipped: 0 · Not placed: 0",
     );
     await expect(page.locator(".cg-wrap.orientation-black").first()).toBeVisible();
 
+    await expect(page.locator(".mantine-Notification-root")).not.toContainText("Conflicts");
     const notation = page.locator("#bottomRight");
-    const markedMove = notation.locator('[data-notation-review-mark="true"]');
-    await expect(markedMove).toHaveCount(1);
-    await expect(markedMove).toHaveAttribute(
-        "aria-label",
-        /^(?:Nc6|♘c6), imported move, differs from your repertoire — review$/,
-    );
+    await expect(notation.getByText(/^(?:Nc6|♘c6)$/)).toHaveCount(1);
+    await expect(notation.locator("[data-notation-review-mark]")).toHaveCount(0);
 
     const createCalls = await page.evaluate(() =>
         window.__E2E_TAURI__
@@ -127,7 +123,8 @@ test("create repertoire from pasted multi-game PGN as Black marks conflicting mo
     expect(createCalls).toHaveLength(1);
     const writtenPgn = (createCalls[0].args as { content: { pgn: string } }).content.pgn;
     expect(writtenPgn).toContain('[Orientation "black"]');
-    expect(writtenPgn).toContain("[%crreview]");
+    expect(writtenPgn).toContain("Nc6");
+    expect(writtenPgn).not.toContain("[%crreview]");
 });
 
 test("Import dialog Save to collection as Repertoire sets chosen colour without preflighting game 0", async ({
@@ -209,7 +206,7 @@ test("Import dialog Save to collection as Repertoire sets chosen colour without 
 
     await expect(dialog).toHaveCount(0);
     await expect(page.locator(".mantine-Notification-root")).toContainText(
-        "Games read: 1 · Skipped: 0 · Not placed: 0 · Conflicts marked: 0",
+        "Games read: 1 · Skipped: 0 · Not placed: 0",
     );
     await expect(page.locator(".cg-wrap.orientation-black").first()).toBeVisible();
 
@@ -222,7 +219,7 @@ test("Import dialog Save to collection as Repertoire sets chosen colour without 
     expect(writtenPgn).toContain('[Orientation "black"]');
 });
 
-test("import PGN into open repertoire without reference DB shows review mark, Mark as reviewed clears it, and undo restores it", async ({
+test("import PGN into open repertoire without reference DB adds a differing own reply as a plain move", async ({
     page,
     mockScenario,
     assertAccessible,
@@ -299,34 +296,24 @@ test("import PGN into open repertoire without reference DB shows review mark, Ma
 
     await expect(dialog).toHaveCount(0);
     const notification = page.locator(".mantine-Notification-root");
-    await expect(notification).toContainText(
-        "Games read: 1 · Skipped: 0 · Not placed: 0 · Conflicts marked: 1",
-    );
+    await expect(notification).toContainText("Games read: 1 · Skipped: 0 · Not placed: 0");
+    await expect(notification).not.toContainText("Conflicts");
     await notification.locator(".mantine-Notification-closeButton").click();
     await expect(notification).toHaveCount(0);
 
+    // 1. d4 is added beside 1. e4 as a plain move: no review mark, no Mark as reviewed.
     const notation = page.locator("#bottomRight");
-    const markedMove = notation.locator('[data-notation-review-mark="true"]');
-    await expect(markedMove).toHaveCount(1);
-    await expect(markedMove).toHaveAttribute(
-        "aria-label",
-        "d4, imported move, differs from your repertoire — review",
-    );
-    const unmarkedMove = notation.getByRole("button", { name: "e5", exact: true });
-    const [markedBg, unmarkedBg] = await Promise.all([
-        markedMove.evaluate((el) => getComputedStyle(el).backgroundColor),
-        unmarkedMove.evaluate((el) => getComputedStyle(el).backgroundColor),
-    ]);
-    expect(markedBg).not.toBe(unmarkedBg);
+    const added = notation.getByRole("button", { name: "d4", exact: true });
+    await expect(added).toHaveCount(1);
+    await expect(notation.locator("[data-notation-review-mark]")).toHaveCount(0);
 
     await assertNoHorizontalOverflow();
     await assertNothingClipped(notation);
     await assertAccessible();
 
-    await markedMove.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Mark as reviewed", exact: true }).click();
-    await expect(notation.locator('[data-notation-review-mark="true"]')).toHaveCount(0);
-
-    await page.keyboard.press("Control+z");
-    await expect(notation.locator('[data-notation-review-mark="true"]')).toHaveCount(1);
+    await added.click({ button: "right" });
+    await expect(
+        page.getByRole("menuitem", { name: "Show lines from here", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /review|Keep/ })).toHaveCount(0);
 });

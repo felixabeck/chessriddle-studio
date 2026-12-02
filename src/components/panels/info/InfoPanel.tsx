@@ -75,7 +75,7 @@ function InfoPanel({ addGame }: { addGame?: () => void }) {
           <FenSearch />
           <PgnInput />
 
-          <TreeStatsBar store={store} repertoire={isRepertoire} />
+          <TreeStatsBar store={store} />
         </Stack>
       </ScrollArea>
     </Stack>

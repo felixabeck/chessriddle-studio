@@ -3,10 +3,7 @@ import { Box, Menu, Text } from "@mantine/core";
 import {
   Merge,
   ArrowUpRight,
-  Check,
   Copy,
-  CopyCheck,
-  CopyX,
   FileText,
   Flag,
   Grid2x2,
@@ -59,8 +56,6 @@ import {
   type TreeNode,
 } from "@/utils/treeReducer";
 import { variationStartPath } from "@/state/store/tree";
-import { resolvePracticeCard } from "@/components/files/opening";
-import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import type { NotationNodeIndex } from "./notationRows";
 import { pathForNotationNode } from "./notationRows";
 import MoveCell, { releasePointerFocus } from "./MoveCell";
@@ -95,8 +90,6 @@ type CompleteMoveCellProps = {
   openVariation?: boolean;
   /** Flagged as unsure during an active scoresheet photo review. */
   unsure?: boolean;
-  /** Imported repertoire conflict move awaiting review. */
-  reviewMark?: boolean;
   /** The position name shown beside the move. */
   positionName?: string;
   isStart?: boolean;
@@ -128,7 +121,6 @@ function CompleteMoveCell({
   analysis,
   openVariation,
   unsure,
-  reviewMark,
   positionName,
   isStart: providedIsStart,
   isCurrentVariation: providedIsCurrentVariation,
@@ -203,7 +195,6 @@ function CompleteMoveCell({
       </Text>
     ) : undefined;
 
-  const hasReviewMark = reviewMark ?? node.reviewMark === true;
   const clockTime = move && showClockTimes ? recordedClockText(node.clock) : undefined;
   // Outside the move button: neither its accessible name nor its click target.
   const clockElement =
@@ -233,7 +224,6 @@ function CompleteMoveCell({
       analysis={analysis}
       openVariation={openVariation}
       unsure={unsure}
-      reviewMark={hasReviewMark}
     />
   ) : null;
   // Outside the move button, like the clock: not part of the move's accessible name.
@@ -296,7 +286,6 @@ function CompleteMoveCell({
             analysis={analysis}
             openVariation={openVariation}
             unsure={unsure}
-            reviewMark={hasReviewMark}
             onClose={() => setOpen(false)}
           />
         ) : (
@@ -363,8 +352,6 @@ function TranspositionAction({
 
 type MoveMenuActions = {
   showLinesFromHere?: () => void;
-  keepBoth?: () => void;
-  stopKeepingBoth?: () => void;
   namePosition?: () => void;
   renamePosition?: () => void;
   removeName?: () => void;
@@ -373,7 +360,6 @@ type MoveMenuActions = {
   toggleDiagram?: () => void;
   markGameEnd?: () => void;
   markStart?: () => void;
-  markReviewed?: () => void;
   promoteToMainline?: () => void;
   promote: () => void;
   copy?: () => void;
@@ -402,22 +388,6 @@ function MoveActionItems({
           onClick={() => onAction(actions.showLinesFromHere!)}
         >
           {t("Notation.Focus.ShowLinesFromHere")}
-        </Menu.Item>
-      )}
-      {actions.keepBoth && (
-        <Menu.Item
-          leftSection={<CopyCheck size="0.875rem" />}
-          onClick={() => onAction(actions.keepBoth!)}
-        >
-          {t("Notation.KeepBoth")}
-        </Menu.Item>
-      )}
-      {actions.stopKeepingBoth && (
-        <Menu.Item
-          leftSection={<CopyX size="0.875rem" />}
-          onClick={() => onAction(actions.stopKeepingBoth!)}
-        >
-          {t("Notation.StopKeepingBoth")}
         </Menu.Item>
       )}
       {actions.namePosition && (
@@ -484,14 +454,6 @@ function MoveActionItems({
           {t("Menu.MarkAsStart")}
         </Menu.Item>
       )}
-      {actions.markReviewed && (
-        <Menu.Item
-          leftSection={<Check size="0.875rem" />}
-          onClick={() => onAction(actions.markReviewed!)}
-        >
-          {t("Menu.MarkAsReviewed")}
-        </Menu.Item>
-      )}
       {actions.promoteToMainline && (
         <Menu.Item
           leftSection={<ArrowUpRight size="0.875rem" />}
@@ -556,7 +518,6 @@ function OpenMoveMenu({
   analysis,
   openVariation,
   unsure,
-  reviewMark,
   onClose,
 }: {
   store: NonNullable<React.ContextType<typeof TreeStateContext>>;
@@ -572,29 +533,12 @@ function OpenMoveMenu({
   analysis?: boolean;
   openVariation?: boolean;
   unsure?: boolean;
-  reviewMark?: boolean;
   onClose: () => void;
 }) {
   const [currentTab] = useOwnerTab();
   const repertoireView = useContext(RepertoireNotationContext);
   const menuNode = getNodeAtPath(root, path);
   const positionName = menuNode.positionName;
-  // "Keep both moves" for an own reply that is not the card's answer at its position;
-  // "Stop keeping both" wherever the mark is set.
-  const keepBothOffer = useMemo(() => {
-    if (!repertoireView) return null;
-    if (menuNode.keepBoth) return "stop" as const;
-    const { headers } = store.getState();
-    const color = headers.orientation ?? "white";
-    const parentPath = path.slice(0, -1);
-    const start = headers.start ?? [];
-    // Only inside the practice scope, where the mark counts (keptReplies).
-    if (!isInPracticeScope(parentPath, start)) return null;
-    const parent = getNodeAtPath(root, parentPath);
-    if (!isUserToMove(parent.halfMoves, color)) return null;
-    const card = resolvePracticeCard(root, getBoardState(parent.fen), color, start);
-    return card && card.answer !== menuNode.san ? ("keep" as const) : null;
-  }, [menuNode, path, repertoireView, root, store]);
   const setGameNoteRequest = useSetAtom(useTabAtom(gameNoteRequestFamily));
   const deletion = useContext(MoveDeletionContext);
   const playFromHere = usePlayFromHere();
@@ -622,16 +566,12 @@ function OpenMoveMenu({
           analysis={analysis}
           openVariation={openVariation}
           unsure={unsure}
-          reviewMark={reviewMark}
         />
       </Menu.Target>
       <Menu.Dropdown>
         <MoveActionItems
           actions={{
             showLinesFromHere: repertoireView ? () => repertoireView.focusAt(path) : undefined,
-            keepBoth: keepBothOffer === "keep" ? () => actions.setKeepBoth(path, true) : undefined,
-            stopKeepingBoth:
-              keepBothOffer === "stop" ? () => actions.setKeepBoth(path, false) : undefined,
             namePosition:
               repertoireView && positionName === undefined
                 ? () => repertoireView.editName(path)
@@ -670,7 +610,6 @@ function OpenMoveMenu({
                   }
                 : undefined,
             markStart: isRepertoireTab(currentTab) ? () => actions.setStart(path) : undefined,
-            markReviewed: reviewMark ? () => actions.clearReviewMark(path) : undefined,
             promoteToMainline: () => actions.promoteToMainline(path),
             promote: () => actions.promoteVariation(path),
             copy: () => actions.copyVariationPgn(path),
@@ -720,7 +659,6 @@ export default memo(CompleteMoveCell, (prev, next) => {
     prev.analysis === next.analysis &&
     prev.openVariation === next.openVariation &&
     prev.unsure === next.unsure &&
-    prev.reviewMark === next.reviewMark &&
     prev.positionName === next.positionName &&
     prev.isStart === next.isStart &&
     prev.isCurrentVariation === next.isCurrentVariation

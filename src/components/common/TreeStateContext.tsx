@@ -20,20 +20,16 @@ export function useVariationChooser() {
 }
 
 /**
- * Jumps to the next open variation or the next open reply (a reply of the player's that practice
- * does not accept yet, `ownReplySummary`) and, when the cursor moved, turns the tab's variations on:
- * the target may lie in a side line, which "hide variations" would keep out of the notation.
+ * Jumps to the next open variation and, when the cursor moved, turns the tab's variations on: the
+ * target may lie in a side line, which "hide variations" would keep out of the notation.
  */
-export function useVariationJump(
-  store: TreeStore,
-  jump: "goToNextOpenVariation" | "goToNextOpenReply",
-): () => void {
+export function useVariationJump(store: TreeStore): () => void {
   const setShowVariations = useSetAtom(useTabAtom(showVariationsFamily));
   return useCallback(() => {
     const before = store.getState().position;
-    store.getState()[jump]();
+    store.getState().goToNextOpenVariation();
     if (store.getState().position !== before) setShowVariations(true);
-  }, [store, jump, setShowVariations]);
+  }, [store, setShowVariations]);
 }
 
 export function TreeStateProvider({

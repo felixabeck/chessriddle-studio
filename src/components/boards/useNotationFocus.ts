@@ -115,7 +115,6 @@ export type RepertoireNotationActions = {
 
 /**
  * Present only inside the repertoire view of a board's notation. Database previews and other
- * notations in the same tab have none, so their move menus offer no focus, naming or "Keep both
- * moves".
+ * notations in the same tab have none, so their move menus offer no focus or naming.
  */
 export const RepertoireNotationContext = createContext<RepertoireNotationActions | null>(null);

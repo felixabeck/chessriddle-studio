@@ -2360,33 +2360,35 @@ test("getOpening sends exactly the opening line's FENs", async () => {
     expect(mocks.getOpeningFromFens).toHaveBeenCalledExactlyOnceWith(openingLineFens(root, [0, 0]));
 });
 
-test("reviewMark round-trips through [%crreview] once, never in commands, and disappears when cleared", async () => {
+// The retired marks: [%crreview] (released in 1.4.0 and 1.5.0) and a move's [%crkeep] are read
+// without effect and gone after the next save; the root's [%crkeep] stays verbatim.
+test("old review and keep marks are dropped on read and never written again", async () => {
     mockCommentLexer();
     const parsed = await parsePGN(
-        "1. e4 {[%evp 0,34] [%crreview] Check} (1. d4 {[%crreview] [%crreview]}) e5 *",
+        "{[%crreview] [%crkeep] Start} 1. e4 {[%evp 0,34] [%crreview] [%crkeep] Check} (1. d4 {[%crreview] [%crreview]}) e5 *",
     );
-    const [e4, d4] = parsed.root.children;
-    expect(e4.reviewMark).toBe(true);
+    const root = parsed.root;
+    const [e4, d4] = root.children;
+    expect(root.commands).toBe("[%crkeep]");
+    expect(root.comment).toBe("Start");
     expect(e4.commands).toBe("[%evp 0,34]");
     expect(e4.comment).toBe("Check");
-    expect(d4.reviewMark).toBe(true);
     expect(d4.commands).toBeUndefined();
     expect(d4.comment).toBe("");
+    for (const node of [root, e4, d4]) {
+        expect(Object.keys(node)).not.toEqual(
+            expect.arrayContaining([expect.stringMatching(/review|keep/i)]),
+        );
+    }
 
-    const saved = getPGN(parsed.root, { ...ALL_MARKUPS, headers: parsed.headers });
-    expect(saved.match(/\[%crreview\]/g)).toHaveLength(2);
-    expect((await parsePGN(saved)).root).toEqual(parsed.root);
-
-    delete e4.reviewMark;
-    delete d4.reviewMark;
-    const savedCleared = getPGN(parsed.root, { ...ALL_MARKUPS, headers: parsed.headers });
-    expect(savedCleared).not.toContain("[%crreview]");
-    const reparsedCleared = await parsePGN(savedCleared);
-    expect(reparsedCleared.root.children[0].reviewMark).toBeUndefined();
-    expect(reparsedCleared.root.children[1].reviewMark).toBeUndefined();
+    const saved = getPGN(root, { ...ALL_MARKUPS, headers: parsed.headers });
+    expect(saved).not.toContain("[%crreview]");
+    expect(saved.match(/\[%crkeep\]/g)).toHaveLength(1);
+    expect(saved).toContain("{[%crkeep] Start}");
+    expect((await parsePGN(saved)).root).toEqual(root);
 });
 
-test("position names and keep marks round-trip through a save; root and undecodable commands stay verbatim", async () => {
+test("position names round-trip through a save; root and undecodable commands stay verbatim", async () => {
     mockCommentLexer();
     const parsed = await parsePGN(
         "{[%crname Root%20name] [%crkeep] Start} 1. e4 {[%crname Open%20%7Bgame%7D%20%5D%25] [%crkeep] [%evp 0,34] Main} (1. d4 {[%crname a%41] [%crreview] Queen}) e5 {[%crname A] [%crname B]} Nf3 {[%crname C]} {[%evp 0,1] [%crname D]} *",
@@ -2394,14 +2396,11 @@ test("position names and keep marks round-trip through a save; root and undecoda
     const root = parsed.root;
     const [e4, d4] = root.children;
     expect(root.positionName).toBeUndefined();
-    expect(root.keepBoth).toBeUndefined();
     expect(root.commands).toBe("[%crname Root%20name] [%crkeep]");
     expect(e4.positionName).toBe("Open {game} ]%");
-    expect(e4.keepBoth).toBe(true);
     expect(e4.commands).toBe("[%evp 0,34]");
     expect(e4.comment).toBe("Main");
     expect(d4.positionName).toBeUndefined();
-    expect(d4.reviewMark).toBe(true);
     expect(d4.commands).toBe("[%crname a%41]");
     const e5 = e4.children[0];
     expect(e5.positionName).toBe("A");
@@ -2419,13 +2418,12 @@ test("position names and keep marks round-trip through a save; root and undecoda
     // A name set in the app is written and read back the same way.
     e5.positionName = "} ] [ { % \\ end";
     delete e5.commands;
-    d4.keepBoth = true;
     const edited = getPGN(root, { ...ALL_MARKUPS, headers: parsed.headers });
     expect((await parsePGN(edited)).root).toEqual(root);
 
-    // Without comments nothing of the marks is written.
+    // Without comments no name is written.
     expect(getPGN(root, { ...ALL_MARKUPS, comments: false, headers: parsed.headers })).not.toMatch(
-        /crname|crkeep/,
+        /crname/,
     );
 });
 

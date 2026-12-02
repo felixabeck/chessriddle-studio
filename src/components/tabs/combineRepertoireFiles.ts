@@ -20,8 +20,6 @@ import type { Position } from "@/utils/practicePosition";
 import {
     carryPracticeProgress,
     chapterMainLine,
-    chapterMainReplies,
-    keepTrainedReplies,
     nameCombinedTree,
     type PlacedChapter,
     placeChapterComments,
@@ -35,7 +33,7 @@ import {
 } from "@/utils/repertoireImport";
 import { withSingleTreeLayout } from "@/utils/repertoireLayout";
 import { getTreeStats } from "@/utils/repertoire";
-import { getBoardState, ownReplySummary, type TreeNode, type TreeState } from "@/utils/treeReducer";
+import { getBoardState, type TreeNode, type TreeState } from "@/utils/treeReducer";
 import {
     type CreateRepertoireFromPgnResult,
     type RepertoireCreationOptions,
@@ -47,12 +45,6 @@ import {
 export type CombineReport = {
     chaptersMerged: number;
     lines: number;
-    /** Replies a file played beside the tree's answer, kept so practice accepts them. */
-    keptTrained: number;
-    /** Positions where the player has several replies (`ownReplySummary`). */
-    severalReplies: number;
-    /** Of those replies, the ones practice does not accept yet (side lines in the files). */
-    openReplies: number;
     /** Chapters that could not be placed, as "file › chapter". */
     unplaced: string[];
     skippedForColor: number;
@@ -129,7 +121,6 @@ export async function combineRepertoireFiles({
                 mainLine: chapterMainLine(game),
                 anchor,
                 comment,
-                mainReplies: chapterMainReplies(game, color),
             });
         } else unplaced.push(label);
         return null;
@@ -140,8 +131,6 @@ export async function combineRepertoireFiles({
         sources: files.map((file) => ({ kind: "file" as const, file })),
         stage: {
             parent,
-            // The player's own files: a side line of theirs is no conflict (several own replies).
-            markConflicts: false,
             prepare: async () => {
                 // A source open with unsaved work, a conflict or an uninspectable state refuses.
                 const tabs = atoms.get(tabsAtom);
@@ -198,23 +187,17 @@ export async function combineRepertoireFiles({
                 }
                 const namesCreated = nameCombinedTree(merged.root, placed, nameLabels);
                 placeChapterComments(merged.root, placed, nameLabels);
-                const keptTrained = keepTrainedReplies(merged.root, placed, color);
                 const tree = { ...merged, headers: withSingleTreeLayout(merged.headers) };
                 // Names, comments and the tag were added after the merger's checks: it must still fit.
                 const sizeRefusal = repertoireSizeRefusal(tree);
                 if (sizeRefusal !== null) {
                     return { refusal: repertoireMergeRefusalMessage(sizeRefusal, t) };
                 }
-                // Several own replies of the finished tree, as the tree statistics line counts them.
-                const replies = ownReplySummary(tree.root, color, []);
                 const carry = await carriedDeck(tree.root);
                 deck = carry.deck;
                 report = {
                     chaptersMerged: placed.length,
                     lines: getTreeStats(tree.root).leafs,
-                    keptTrained,
-                    severalReplies: replies.severalReplies,
-                    openReplies: replies.openReplies.length,
                     unplaced,
                     skippedForColor,
                     namesCreated,
@@ -284,19 +267,33 @@ export async function combineRepertoireFiles({
     }
 }
 
-/** The closing report of a combine, kept on screen until it is dismissed. */
-function notifyCombineReport(t: TFunction, report: CombineReport): void {
-    const lines = [
-        t("Repertoire.Combine.Report.Merged", {
-            chapters: report.chaptersMerged,
-            lines: report.lines,
-        }),
-        t("Repertoire.Combine.Report.Kept", { number: report.keptTrained }),
-        t("Repertoire.Combine.Report.Several", {
-            positions: report.severalReplies,
-            open: report.openReplies,
-        }),
-        t("Repertoire.Combine.Report.Names", { number: report.namesCreated }),
+/**
+ * The lines of a combine's closing report, in plain words: the sizes; the practice progress only
+ * when some was carried, or the warning when it could not be; skipped and unplaced chapters only
+ * when there are any; and that the original files are unchanged.
+ */
+export function combineReportLines(t: TFunction, report: CombineReport): string[] {
+    const sizes = [
+        t("Repertoire.Combine.Report.Chapters", { count: report.chaptersMerged }),
+        t("Repertoire.Combine.Report.Lines", { count: report.lines }),
+        ...(report.namesCreated > 0
+            ? [t("Repertoire.Combine.Report.NamedPositions", { count: report.namesCreated })]
+            : []),
+    ];
+    return [
+        sizes.join(" · "),
+        ...(report.progressBlocked
+            ? [t("Repertoire.Combine.Report.NoProgress")]
+            : report.cardsCarried > 0
+              ? [t("Repertoire.Combine.Report.Progress", { count: report.cardsCarried })]
+              : []),
+        ...(!report.progressBlocked && report.progressNotCarried.length > 0
+            ? [
+                  t("Repertoire.Combine.Report.NotCarried", {
+                      list: report.progressNotCarried.join(", "),
+                  }),
+              ]
+            : []),
         ...(report.skippedForColor > 0
             ? [t("Repertoire.Combine.Report.SkippedColor", { number: report.skippedForColor })]
             : []),
@@ -308,18 +305,13 @@ function notifyCombineReport(t: TFunction, report: CombineReport): void {
                   }),
               ]
             : []),
-        report.progressBlocked
-            ? t("Repertoire.Combine.Report.NoProgress")
-            : t("Repertoire.Combine.Report.Carried", { number: report.cardsCarried }),
-        ...(!report.progressBlocked && report.progressNotCarried.length > 0
-            ? [
-                  t("Repertoire.Combine.Report.NotCarried", {
-                      list: report.progressNotCarried.join(", "),
-                  }),
-              ]
-            : []),
         t("Repertoire.Combine.Report.Originals"),
     ];
+}
+
+/** The closing report of a combine, kept on screen until it is dismissed. */
+function notifyCombineReport(t: TFunction, report: CombineReport): void {
+    const lines = combineReportLines(t, report);
     const degraded =
         report.progressBlocked ||
         report.progressNotCarried.length > 0 ||

@@ -67,9 +67,7 @@ import {
     getMainlineEndNode,
     getNodeAtPath,
     type ListNode,
-    nextOpenReply,
     nextOpenVariation,
-    ownReplySummary,
     stripUnsureMarks,
     type TreeNode,
     type TreeState,
@@ -161,12 +159,6 @@ export interface TreeStoreState extends TreeState {
      * the first one. During a practice drill, does nothing unless its target is on practicePath up to and including the card (a prefix of practicePath; d-20260923-04/-05).
      */
     goToNextOpenVariation: () => void;
-    /**
-     * Goes to the next open reply (`ownReplySummary` for the tab's orientation and Start: a reply
-     * of the player's that practice does not accept yet) in notation order, wrapping to the first
-     * one. During a practice drill, does nothing unless its target is on practicePath up to and including the card (a prefix of practicePath; d-20260923-04/-05).
-     */
-    goToNextOpenReply: () => void;
 
     /**
      * Jumps forward (wrapping) to the next move of `color` matching `annotation`, or—when
@@ -233,25 +225,11 @@ export interface TreeStoreState extends TreeState {
     clearUnsureMark: () => void;
     /** Drops the scoresheet review's photo layout only. Not undoable, leaves `dirty` unchanged. */
     clearScoresheetLayout: () => void;
-    /** Clears the repertoire import review mark on the node at `path`. One undo step. */
-    clearReviewMark: (path: number[]) => void;
     /**
      * Names the position at `path` (never the root). The name is normalised; an empty result
      * removes the name, an over-long one is refused. One undo step.
      */
     setPositionName: (path: number[], name: string) => void;
-    /**
-     * Sets or removes the keep-both mark of the move at `path` (never the root). Setting it also
-     * clears the move's review mark, in the same undo step.
-     */
-    setKeepBoth: (path: number[], keep: boolean) => void;
-    /**
-     * Keeps every open reply (`ownReplySummary` for the tab's orientation and Start) of the card
-     * nodes at or below `part` (the whole tree for `[]`) in one undo step, clearing their review
-     * marks. The replies are derived from the live tree; a `part` that no longer resolves, or a
-     * tree without open replies there, changes nothing (no dirty flag, no undo entry).
-     */
-    keepOpenReplies: (part: number[]) => void;
     /**
      * Applies a finished repertoire merge as one undoable edit if the store's `documentId`,
      * `root`, and `headers` still match the snapshot the merge was built on. Returns `false` when
@@ -603,7 +581,6 @@ type TreeNavigationActions = Pick<
     | "nextBranching"
     | "previousBranching"
     | "goToNextOpenVariation"
-    | "goToNextOpenReply"
 >;
 
 type TreeMutationActions = Pick<
@@ -645,10 +622,7 @@ type TreeMarkupActions = Pick<
     | "clearShapes"
     | "clearUnsureMark"
     | "clearScoresheetLayout"
-    | "clearReviewMark"
     | "setPositionName"
-    | "setKeepBoth"
-    | "keepOpenReplies"
 >;
 
 /**
@@ -861,21 +835,6 @@ function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationAction
             // Walked outside the recipe: inside it, the walk would wrap every node in a draft.
             const { root, position } = get();
             const target = nextOpenVariation(root, position);
-            if (target === null) return;
-            set(
-                produce((state) => {
-                    moveCursorWithinDrill(state, target);
-                }),
-            );
-        },
-        goToNextOpenReply: () => {
-            const { root, position, headers } = get();
-            const target = nextOpenReply(
-                root,
-                position,
-                headers.orientation ?? "white",
-                headers.start ?? [],
-            );
             if (target === null) return;
             set(
                 produce((state) => {
@@ -1369,23 +1328,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                 }),
             ),
 
-        clearReviewMark: (path) =>
-            set(
-                produce((state) => {
-                    if (
-                        !Array.isArray(path) ||
-                        path.length === 0 ||
-                        getResolvedPathLength(state.root, path) !== path.length
-                    ) {
-                        return;
-                    }
-                    const node = getNodeAtPath(state.root, path);
-                    if (!node.reviewMark) return;
-                    delete node.reviewMark;
-                    state.dirty = true;
-                }),
-            ),
-
         setPositionName: (path, name) =>
             set(
                 produce((state) => {
@@ -1405,54 +1347,6 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     if (node.positionName === next) return;
                     if (next === undefined) delete node.positionName;
                     else node.positionName = next;
-                    state.dirty = true;
-                }),
-            ),
-
-        setKeepBoth: (path, keep) =>
-            set(
-                produce((state) => {
-                    if (
-                        !Array.isArray(path) ||
-                        path.length === 0 ||
-                        getResolvedPathLength(state.root, path) !== path.length
-                    ) {
-                        return;
-                    }
-                    const node = getNodeAtPath(state.root, path);
-                    if (keep) {
-                        if (node.keepBoth && !node.reviewMark) return;
-                        node.keepBoth = true;
-                        delete node.reviewMark;
-                    } else {
-                        if (!node.keepBoth) return;
-                        delete node.keepBoth;
-                    }
-                    state.dirty = true;
-                }),
-            ),
-
-        keepOpenReplies: (part) =>
-            set(
-                produce((state) => {
-                    if (
-                        !Array.isArray(part) ||
-                        getResolvedPathLength(state.root, part) !== part.length
-                    ) {
-                        return;
-                    }
-                    const { openReplies } = ownReplySummary(
-                        state.root,
-                        state.headers.orientation ?? "white",
-                        state.headers.start ?? [],
-                        part,
-                    );
-                    if (openReplies.length === 0) return;
-                    for (const path of openReplies) {
-                        const node = getNodeAtPath(state.root, path);
-                        node.keepBoth = true;
-                        delete node.reviewMark;
-                    }
                     state.dirty = true;
                 }),
             ),
@@ -1490,10 +1384,7 @@ const UNDOABLE_EDITS = [
     "applyReport",
     "applyStoredReview",
     "clearShapes",
-    "clearReviewMark",
     "setPositionName",
-    "setKeepBoth",
-    "keepOpenReplies",
 ] as const;
 
 /** Clipboard export, the engine's view-only score, report bookkeeping and scoresheet review controls are not edits. */

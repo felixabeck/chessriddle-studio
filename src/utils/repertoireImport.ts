@@ -16,7 +16,6 @@ import {
     readPgnGamePages,
     utf8ByteLength,
 } from "./chess";
-import { hasMistakeNag } from "./annotation";
 import { isSameMove, parseSanOrUci, positionFromFen } from "./chessops";
 import {
     createNode,
@@ -66,7 +65,6 @@ export class RepertoireImportError extends Error {
 
 export type RepertoireMergeReport = {
     added: number;
-    conflicts: number;
     unplaced: number;
 };
 
@@ -297,12 +295,6 @@ function copyAnnotationsToNewNode(target: TreeNode, source: TreeNode): void {
     if (source.positionName !== undefined) {
         target.positionName = source.positionName;
     }
-    if (source.keepBoth) {
-        target.keepBoth = true;
-    } else if (source.reviewMark) {
-        // A kept reply is never also up for review.
-        target.reviewMark = true;
-    }
 }
 
 function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): boolean {
@@ -311,11 +303,10 @@ function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): b
         source.shapes.length === 0 &&
         source.comment === "" &&
         source.startingComment === undefined &&
-        source.commands === undefined &&
+        !source.commands &&
         source.score === null &&
         !source.diagram &&
-        source.positionName === undefined &&
-        !source.keepBoth
+        source.positionName === undefined
     ) {
         return false;
     }
@@ -358,7 +349,8 @@ function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): b
         changed = true;
     }
 
-    if (target.commands === undefined && source.commands !== undefined) {
+    // Empty commands ("" from a migrated tab) count as none on either side.
+    if (!target.commands && source.commands) {
         target.commands = source.commands;
         changed = true;
     }
@@ -377,12 +369,6 @@ function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): b
     // An existing name wins; the source names only an unnamed node.
     if (target.positionName === undefined && source.positionName !== undefined) {
         target.positionName = source.positionName;
-        changed = true;
-    }
-
-    if (!target.keepBoth && source.keepBoth) {
-        target.keepBoth = true;
-        delete target.reviewMark;
         changed = true;
     }
 
@@ -486,36 +472,29 @@ export function repertoireSizeRefusal(
 }
 
 /**
- * Creates an incremental repertoire merger over a clone of `target` for `orientation`.
+ * Creates an incremental repertoire merger over a clone of `target`.
  *
- * Clones `target` once, grafts each `add(game)` call with identical anchoring, replay, conflict
- * marking, annotation rules, and node/depth bounds, and runs serialized byte and line-length
- * checks once in `finish()`.
+ * Clones `target` once, grafts each `add(game)` call with identical anchoring, replay, annotation
+ * rules, and node/depth bounds, and runs serialized byte and line-length checks once in
+ * `finish()`. A reply that differs from the replies already there is appended beside them and
+ * never overwrites them; several replies of the player's own are a normal part of a repertoire, so
+ * nothing marks them.
  */
 export function createRepertoireMerger(
     target: TreeState,
-    orientation: "white" | "black",
     options?: {
         /**
          * Keep `target`'s root position even when it is empty: a game from another start position
          * then attaches where that position occurs or is unplaced, instead of becoming the root.
          */
         fixedRoot?: boolean;
-        /**
-         * Mark a new reply of `orientation`'s side that differs from the replies already there for
-         * review (default). Combining the player's own files passes `false`: their side lines are
-         * not conflicts (several own replies are a normal part of a repertoire).
-         */
-        markConflicts?: boolean;
     },
 ): RepertoireMerger {
     const merged = cloneTreeState(target);
     let added = 0;
-    let conflicts = 0;
     let unplaced = 0;
     let changed = false;
     let rootSeeded = options?.fixedRoot === true || merged.root.children.length > 0;
-    const markConflicts = options?.markConflicts ?? true;
     let refusal: RepertoireMergeRefusalReason | null = null;
     let nodeCount = 0;
     let rootBoardState = getBoardState(merged.root.fen);
@@ -633,7 +612,6 @@ export function createRepertoireMerger(
                     parentPos = getPosition(targetParent);
                 }
                 if (!parentPos) break;
-                const turn = parentPos.turn;
 
                 let move =
                     sourceChild.move && parentPos.isLegal(sourceChild.move)
@@ -682,20 +660,6 @@ export function createRepertoireMerger(
                 posCache.set(newNode, nextPos);
                 copyAnnotationsToNewNode(newNode, sourceChild);
 
-                // A reply the source keeps beside the others is no conflict, and neither is a reply
-                // marked as a mistake (?, ??, ?!: a "why not this move" line) nor one beside
-                // mistakes only.
-                if (
-                    markConflicts &&
-                    turn === orientation &&
-                    !newNode.keepBoth &&
-                    !hasMistakeNag(newNode.nags) &&
-                    targetParent.children.some((child) => !hasMistakeNag(child.nags))
-                ) {
-                    newNode.reviewMark = true;
-                    conflicts++;
-                }
-
                 targetParent.children.push(newNode);
                 nodeCount++;
                 added++;
@@ -731,7 +695,7 @@ export function createRepertoireMerger(
         return {
             ok: true,
             tree: merged,
-            report: { added, conflicts, unplaced },
+            report: { added, unplaced },
             changed,
         };
     };
@@ -743,19 +707,18 @@ export function createRepertoireMerger(
 }
 
 /**
- * Purely merges `games` into a clone of `target` for a repertoire of `orientation`.
+ * Purely merges `games` into a clone of `target`.
  *
  * The input `target` and `games` are never mutated. Existing move order and main line never
- * change; a conflicting reply for `orientation` is appended with `reviewMark = true`.
+ * change; a reply that differs from the existing ones is appended beside them.
  * Refuses without applying if the merged tree exceeds `MAX_TREE_NODES`, `MAX_TREE_DEPTH`,
  * `PGN_TEXT_MAX` serialized UTF-8 bytes, or `MAX_PGN_SCANNER_LINE_BYTES` on any physical line.
  */
 export function mergeIntoRepertoire(
     target: TreeState,
     games: readonly TreeState[],
-    orientation: "white" | "black",
 ): RepertoireMergeResult {
-    const merger = createRepertoireMerger(target, orientation);
+    const merger = createRepertoireMerger(target);
     for (const game of games) {
         if (merger.add(game) !== null) {
             return merger.finish();

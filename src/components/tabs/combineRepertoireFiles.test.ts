@@ -1,12 +1,13 @@
 import { Result } from "@badrap/result";
 import { createStore } from "jotai";
-import type { TFunction } from "i18next";
+import { createInstance, type TFunction } from "i18next";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { FileMetadata } from "@/components/files/file";
 import { lex } from "@/state/tests/lexPgn";
 import { parseValidGameTokens } from "@/utils/chess";
 import type { Position } from "@/utils/practicePosition";
 import type { TreeState } from "@/utils/treeReducer";
+import type { CombineReport } from "./combineRepertoireFiles";
 
 const fakes = vi.hoisted(() => ({
     /** Chapters per file id; an Error entry makes the read of that file throw it. */
@@ -17,8 +18,6 @@ const fakes = vi.hoisted(() => ({
     refuseNamedTree: false,
     /** The post-naming check refuses a tree whose non-root node carries this comment. */
     refuseNodeComment: undefined as string | undefined,
-    /** The post-naming check refuses a tree that carries a keep mark. */
-    refuseKeptTree: false,
     sizeChecked: [] as TreeState[],
     createFile: vi.fn(),
     openFile: vi.fn(),
@@ -63,12 +62,6 @@ vi.mock("@/utils/repertoireImport", async (original) => {
         repertoireSizeRefusal: (tree: TreeState) => {
             fakes.sizeChecked.push(tree);
             const named = [...treeIterator(tree.root)].some(({ node }) => node.positionName);
-            if (
-                fakes.refuseKeptTree &&
-                [...treeIterator(tree.root)].some(({ node }) => node.keepBoth)
-            ) {
-                return "max-bytes";
-            }
             const marker = fakes.refuseNodeComment;
             if (
                 marker !== undefined &&
@@ -98,7 +91,7 @@ vi.mock("@/state/practiceStorage", () => ({
 }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: fakes.notify } }));
 
-const { combineRepertoireFiles } = await import("./combineRepertoireFiles");
+const { combineRepertoireFiles, combineReportLines } = await import("./combineRepertoireFiles");
 
 const t = ((key: string, options?: Record<string, unknown>) =>
     options ? `${key} ${JSON.stringify(options)}` : key) as unknown as TFunction;
@@ -159,7 +152,6 @@ beforeEach(() => {
     fakes.onRead = undefined;
     fakes.refuseNamedTree = false;
     fakes.refuseNodeComment = undefined;
-    fakes.refuseKeptTree = false;
     fakes.sizeChecked = [];
     fakes.createFile.mockResolvedValue(Result.ok(created));
     fakes.openFile.mockResolvedValue("tab-1");
@@ -351,58 +343,114 @@ test("comments of a chapter from another position or without moves stay where th
     expect(pgn).toMatch(/e5 \{after 1\.\.\.e5\}/);
 });
 
-test("combining keeps a reply another file trained, marks nothing for review and reports it", async () => {
+// Every own reply counts in practice (2026-12-02): differing replies of two files both stay, with
+// no keep or review mark, and the report is plain counts.
+test("combining keeps each file's own reply without a mark and reports plain counts", async () => {
     fakes.sources = {
         // White's 2. Nc3 against 1...c6, with 2. d4 as a side line.
         white: ['[White "Main"]\n\n1. e4 c6 2. Nc3 (2. d4) d5 *'],
-        // Extra trains 2. Nf3 there, and 1. d4 at the root.
+        // Extra plays 2. Nf3 there, and 1. d4 at the root.
         extra: ['[White "Special"]\n\n1. e4 c6 2. Nf3 d5 *', '[White "QP"]\n\n1. d4 d5 *'],
     };
     const result = await run();
-    expect(result).toMatchObject({
-        status: "opened",
-        // 2. Nf3 kept; one position (after 1...c6) with several replies; 2. d4 not accepted yet.
-        combine: { keptTrained: 1, severalReplies: 1, openReplies: 1 },
-    });
+    expect(result).toMatchObject({ status: "opened", combine: { chaptersMerged: 3 } });
     const pgn = writtenPgn();
-    expect(pgn).not.toContain("[%crreview]");
-    expect(pgn).toMatch(/Nf3 \{[^}]*\[%crkeep\]/);
-    expect(pgn).not.toMatch(/d4 \{[^}]*\[%crkeep\]/);
-    const report = reportMessage();
-    expect(report).toContain('Repertoire.Combine.Report.Kept {"number":1}');
-    expect(report).toContain('Repertoire.Combine.Report.Several {"positions":1,"open":1}');
+    expect(pgn).toMatch(/2\. Nc3/);
+    expect(pgn).toMatch(/2\. Nf3/);
+    expect(pgn).not.toMatch(/crkeep|crreview/);
+    if (result.status !== "opened") throw new Error("not opened");
+    expect(reportMessage().split("\n")).toEqual(combineReportLines(t, result.combine!));
 });
 
-test("a Black combine keeps Black's trained replies and counts Black's several replies", async () => {
-    fakes.sources = {
-        white: ['[Orientation "black"]\n\n1. e4 c5 2. Nf3 (2. c3 e6) d6 *'],
-        extra: [
-            '[Orientation "black"]\n\n1. e4 e6 2. d4 d5 *',
-            '[Orientation "black"]\n\n1. d4 d5 *',
-        ],
-    };
-    const result = await run({ color: "black" });
-    expect(result).toMatchObject({
-        status: "opened",
-        // 1...e6 kept beside 1...c5; after 1. e4 c5 2. c3 Black's side line 2...e6 has no
-        // second reply; 1. d4 is White's move and never counted or kept.
-        combine: { keptTrained: 1, severalReplies: 1, openReplies: 0 },
-    });
-    const pgn = writtenPgn();
-    expect(pgn).toMatch(/e6 \{[^}]*\[%crkeep\]/);
-    expect(pgn).not.toMatch(/d4 \{[^}]*\[%crkeep\]/);
-    expect(pgn).not.toContain("[%crreview]");
-});
+const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
+    "../../translation/{en-US,de-DE}.json",
+    { eager: true, import: "default" },
+);
 
-test("the size check sees the keep marks the combine sets", async () => {
-    fakes.sources = {
-        white: ['[White "Main"]\n\n1. e4 c6 2. Nc3 d5 *'],
-        extra: ['[White "Special"]\n\n1. e4 c6 2. Nf3 d5 *'],
-    };
-    fakes.refuseKeptTree = true;
-    const result = await run();
-    expect(result).toMatchObject({ status: "refused" });
-    expect(fakes.createFile).not.toHaveBeenCalled();
+async function catalogueT(locale: "en-US" | "de-DE"): Promise<TFunction> {
+    const instance = createInstance();
+    await instance.init({
+        lng: locale,
+        fallbackLng: false,
+        keySeparator: false,
+        resources: { [locale]: catalogues[`../../translation/${locale}.json`] },
+    });
+    return instance.t;
+}
+
+const REPORT: CombineReport = {
+    chaptersMerged: 12,
+    lines: 340,
+    unplaced: [],
+    skippedForColor: 0,
+    namesCreated: 9,
+    cardsCarried: 128,
+    progressNotCarried: [],
+    progressBlocked: false,
+};
+
+test("the report reads as plain sentences in English and German, singular and plural", async () => {
+    const en = await catalogueT("en-US");
+    expect(combineReportLines(en, REPORT)).toEqual([
+        "12 chapters · 340 lines · 9 named positions",
+        "Practice progress carried for 128 positions.",
+        "Your original files are unchanged.",
+    ]);
+    const one = { ...REPORT, chaptersMerged: 1, lines: 1, namesCreated: 1, cardsCarried: 1 };
+    expect(combineReportLines(en, one)).toEqual([
+        "1 chapter · 1 line · 1 named position",
+        "Practice progress carried for 1 position.",
+        "Your original files are unchanged.",
+    ]);
+    // No names and nothing carried: neither is mentioned.
+    expect(combineReportLines(en, { ...REPORT, namesCreated: 0, cardsCarried: 0 })).toEqual([
+        "12 chapters · 340 lines",
+        "Your original files are unchanged.",
+    ]);
+    expect(
+        combineReportLines(en, {
+            ...REPORT,
+            progressBlocked: true,
+            progressNotCarried: ["White"],
+            skippedForColor: 2,
+            unplaced: ["White › Vienna"],
+        }),
+    ).toEqual([
+        "12 chapters · 340 lines · 9 named positions",
+        "No practice progress was carried.",
+        "Chapters of the other color skipped: 2",
+        "Not placed (1): White › Vienna",
+        "Your original files are unchanged.",
+    ]);
+    // Some files failed while the deck was written: progress from the others, those named, then
+    // what was skipped or not placed, in that order.
+    expect(
+        combineReportLines(en, {
+            ...REPORT,
+            cardsCarried: 3,
+            progressNotCarried: ["Gambits", "QP"],
+            skippedForColor: 1,
+            unplaced: ["Gambits › Scotch"],
+        }),
+    ).toEqual([
+        "12 chapters · 340 lines · 9 named positions",
+        "Practice progress carried for 3 positions.",
+        "Progress not carried from: Gambits, QP",
+        "Chapters of the other color skipped: 1",
+        "Not placed (1): Gambits › Scotch",
+        "Your original files are unchanged.",
+    ]);
+    const de = await catalogueT("de-DE");
+    expect(combineReportLines(de, REPORT)).toEqual([
+        "12 Kapitel · 340 Varianten · 9 benannte Stellungen",
+        "Der Trainingsstand von 128 Stellungen ist übernommen.",
+        "Deine ursprünglichen Dateien sind unverändert.",
+    ]);
+    expect(combineReportLines(de, one)).toEqual([
+        "1 Kapitel · 1 Variante · 1 benannte Stellung",
+        "Der Trainingsstand von 1 Stellung ist übernommen.",
+        "Deine ursprünglichen Dateien sind unverändert.",
+    ]);
 });
 
 test("cancel before the create creates nothing", async () => {

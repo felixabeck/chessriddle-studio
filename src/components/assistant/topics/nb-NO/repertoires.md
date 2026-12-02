@@ -1,8 +1,8 @@
 ---
 id: repertoires
 title: Åpningsrepertoarer
-summary: Opprett et repertoar, før det som filer eller som ett tre, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter, transponeringer og gjennomgangsmerker.
-source: 9f6c355cc196d048
+summary: Opprett et repertoar, før det som filer eller som ett tre, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer.
+source: 22cc230018f8ff7e
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger til fanen {{label:Board.Tabs.Practice}} på analysebrettet.
@@ -26,14 +26,9 @@ Bygg repertoaret ditt i {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.
 I notasjonen på analysebrettet:
 - En sidevariant som bare er ett trekk lang får en stiplet ramme som {{label:Notation.OpenVariation}} slik at du ser uferdige grener. Trykk hurtigtasten {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} for å hoppe til den neste.
 - Når en stilling dukker opp i en annen gren av det samme repertoaret, vises et {{label:Notation.Transposition}}-ikon ved siden av trekket; klikk på det for å hoppe til den andre grenen.
-- Når en importert PGN inneholder et annet svar for din side, legges det importerte trekket til som en variant og merkes som {{label:Notation.ReviewMove}}. Behold det (se nedenfor), eller høyreklikk trekket og velg {{label:Menu.MarkAsReviewed}} for å fjerne merket.
 
 Flere egne svar:
-- Et repertoar inneholder ofte mer enn ett svar fra deg i en stilling, for eksempel to forberedte svar slik at motstandere ikke kan forberede seg mot ett enkelt. Det er normalt. Treningen spør etter hovedtrekket (det første) og godtar også hvert trekk du beholder ved siden av.
-- Trestatistikklinjen viser hvor mange stillinger som har flere av dine svar, og hvor mange av disse svarene treningen ikke godtar ennå. Klikk på det tallet for å gå til neste slike trekk. Når markøren står på det, beholder {{label:TreeStats.KeepThisMove}} det; «Behold alle» beholder hvert slikt trekk i delen du ser på (delen som vises med {{label:Notation.Focus.ShowLinesFromHere}}, ellers hele repertoaret), i ett steg du kan angre.
-- Du kan også høyreklikke et svar og velge {{label:Notation.KeepBoth}}; {{label:Notation.StopKeepingBoth}} angrer det.
-- Et svar du har merket som en feil (?, ?? eller ?!) er en «hvorfor ikke dette trekket»-linje: det telles aldri her og beholdes aldri for deg.
-- Treningen spør etter en stilling der den først opptrer i repertoaret. Et svar som bare står der den samme stillingen kommer tilbake etter andre trekk, telles ikke, fordi treningen aldri spør der.
+Et repertoar har ofte mer enn ett eget svar i en stilling, for eksempel to forberedte svar så motstanderen ikke kan forberede seg mot ett. Det er normalt: på trening teller hvert eget svar som repertoaret har i en stilling som riktig, og treningen går videre fra trekket du spilte. En stilling du ser for første gang, lærer det første svaret. Vil du beholde et trekk i repertoaret som en linje du ikke spiller, merk det som en feil (?, ?? eller ?!): treningen teller det da som feil og spør aldri om det.
 
 Et repertoar som ett tre:
 - Et repertoar kan holdes på to måter: som filer med kapitler (ett parti per kapittel), eller som ett tre i én enkelt fil som inneholder hver linje, kommentar og markering. Begge fungerer likt på brettet: trening, dekning, motstanderforberedelse og Coach leser dem likt.
@@ -44,11 +39,11 @@ Et repertoar som ett tre:
 - Kapitteltitler og filnavn blir stillingsnavn (se nedenfor). En kapitteltittel havner på trekket der kapittelet skiller lag med de andre kapitlene, én gang for alle kapitler med samme tittel. Et filnavn havner på stillingen kapitlene deler, men aldri på en stilling kapitlene fra en annen fil også passerer gjennom, slik som 1. e4; tekst som alle filnavn begynner med («Hvit_») utelates. Navnene er et første forslag: gi dem nytt navn eller fjern dem som du vil.
 - En kapittelkommentar før det første trekket legges på stillingen som er navngitt etter det kapittelet, ikke i starten av hele treet.
 - Treningsfremgang føres over: hver stilling beholder tidsplanen til den kopien du repeterte sist. Repetisjonshistorikken kopieres ikke. Så lenge de gamle filene også finnes, teller trening og forberedelse disse stillingene to ganger til du fjerner de gamle filene selv.
-- Der to filer spiller ulike svar fra deg i samme stilling, blir begge stående, og svaret en fil trente på blir beholdt, slik at treningen godtar hvert av dem som før. Et svar som bare var en sidelinje i filen sin forblir en sidelinje, slik det var. Sammenslåing merker ingenting for gjennomgang.
-- En rapport til slutt lister opp sammenslåtte kapitler, linjer, beholdte svar, stillinger med flere svar, opprettede navn, kapitler som ble hoppet over eller ikke plassert, og overført fremgang.
+- Når to filer spiller ulike egne svar i samme stilling, blir begge stående, og treningen godtar hvert av dem.
+- En rapport til slutt oppgir antall kapitler, linjer og navngitte stillinger, den overførte treningsfremgangen og eventuelle kapitler som ble hoppet over eller ikke plassert.
 - Et repertoar som holdes som ett tre tar ikke imot et parti nummer to: brettet tilbyr ikke {{label:Board.Action.AddGame}}, og {{label:Databases.NewGame}} eller {{label:Board.Database.Save}} til filen blir avvist. I [[page:library]] viser kortet de navngitte stillingene; klikk én for å åpne treet der.
 
-For å hente linjer inn i et repertoar fra et hvilket som helst analysebrett velger du {{label:Repertoire.AddLines.Action}} fra brettets {{label:Board.Action.More}}-meny. Velg repertoaret og, for et repertoar med kapitler, kapittelet. Brettets trekk, kommentarer og merker flettes inn, og et svar fra deg som skiller seg fra repertoarets merkes for gjennomgang, fordi du ennå ikke har sagt at det hører hjemme der; behold det med {{label:TreeStats.KeepThisMove}} eller {{label:Notation.KeepBoth}}. Ingenting blir skrevet mens en åpen fane av det repertoarpartiet har ulagrede endringer eller en konflikt, når brettets startstilling ikke forekommer i repertoaret, eller når det ikke er noe nytt; hvis repertoaret endres mens linjene legges til, blir ingenting skrevet og du kan prøve igjen. En åpen fane av repertoaret uten ulagrede endringer viser de nye linjene av seg selv.
+For å hente linjer inn i et repertoar fra et hvilket som helst analysebrett velger du {{label:Repertoire.AddLines.Action}} fra brettets {{label:Board.Action.More}}-meny. Velg repertoaret og, for et repertoar med kapitler, kapittelet. Brettets trekk, kommentarer og merker slås sammen; et eget svar som avviker fra repertoarets, legges ved siden av, aldri i stedet, og treningen godtar begge. Ingenting blir skrevet mens en åpen fane av det repertoarpartiet har ulagrede endringer eller en konflikt, når brettets startstilling ikke forekommer i repertoaret, eller når det ikke er noe nytt; hvis repertoaret endres mens linjene legges til, blir ingenting skrevet og du kan prøve igjen. En åpen fane av repertoaret uten ulagrede endringer viser de nye linjene av seg selv.
 
 Navngitte stillinger og én del av treet:
 - Høyreklikk et trekk i notasjonen og velg {{label:Notation.Name.NamePosition}} for å navngi stillingen det når, for eksempel «Najdorf». {{label:Notation.Name.Rename}} og {{label:Notation.Name.Remove}} endrer eller fjerner et navn.

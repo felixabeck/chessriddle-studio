@@ -165,7 +165,7 @@ test("offers readable repertoire files with games only, never one whose only gam
 });
 
 test("a chapter repertoire offers its chapters except this board's own and writes to the picked one", async () => {
-  mocks.addLines.mockResolvedValue({ status: "added", added: 3, conflicts: 1 });
+  mocks.addLines.mockResolvedValue({ status: "added", added: 3 });
   await render(chapterTab);
   expect(submit().disabled).toBe(true);
   await pick("Repertoire", "Black chapters");
@@ -180,7 +180,7 @@ test("a chapter repertoire offers its chapters except this board's own and write
   expect(mocks.notify).toHaveBeenCalledWith(
     expect.objectContaining({
       title: "Lines added",
-      message: "Added to “Black chapters”. New moves: 3 · Own replies marked for review: 1",
+      message: "Added to “Black chapters”. New moves: 3",
     }),
   );
   expect(onClose).toHaveBeenCalledOnce();
