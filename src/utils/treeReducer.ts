@@ -454,8 +454,8 @@ export function nextInNotationOrder(
 
 /**
  * The replies kept at each position (board state → SANs): a reply is kept when any node inside
- * the practice scope that holds that move at that position carries the keep-both mark. The one
- * definition training and several own replies (`ownReplySummary`) read.
+ * the practice scope that holds that move at that position carries the keep-both mark. Read by
+ * the several-own-replies count (`ownReplySummary`); practice no longer reads it.
  */
 export function keptReplies(root: TreeNode, start: number[]): Map<string, Set<string>> {
     const kept = new Map<string, Set<string>>();
@@ -473,9 +473,19 @@ export function keptReplies(root: TreeNode, start: number[]): Map<string, Set<st
 }
 
 /**
+ * The move practice asks for at a node: its first reply that is not marked as a mistake (`?`, `??`
+ * or `?!`, `hasMistakeNag`). A reply marked as a mistake is a "why not this move" line, never the
+ * answer; a node whose replies are all mistakes asks for nothing.
+ */
+function practiceAnswer(node: TreeNode): string | undefined {
+    return node.children.find((child) => child.san && !hasMistakeNag(child.nags))?.san ?? undefined;
+}
+
+/**
  * The card nodes of a tree, in tree order: the first occurrence of each position inside the
- * practice scope with the repertoire's side to move and a reply to play. The one definition of
- * where practice asks; the deck (`firstPracticeCards`), several own replies and combining read it.
+ * practice scope with the repertoire's side to move and a reply to play (`practiceAnswer`). The one
+ * definition of where practice asks; the deck (`firstPracticeCards`), several own replies and
+ * combining read it.
  */
 export function* practiceCardNodes(
     root: TreeNode,
@@ -484,7 +494,7 @@ export function* practiceCardNodes(
 ): Generator<ListNode & { boardState: string; answer: string }> {
     const seen = new Set<string>();
     for (const { node, position } of treeIterator(root)) {
-        const answer = node.children[0]?.san;
+        const answer = practiceAnswer(node);
         if (
             !answer ||
             !isInPracticeScope(position, start) ||
@@ -511,7 +521,7 @@ export type OwnReplySummary = {
  * Several own replies, stated on the card nodes: the first occurrence in tree order of a position
  * inside the practice scope with the repertoire's side to move (the node practice asks at, as
  * `firstPracticeCards` builds the deck; never the root). A second reply is a child of a card node
- * that is not the card's answer (`children[0]`, whatever its NAG) and not a mistake
+ * that is not the card's answer (`practiceAnswer`, never a mistake) and not a mistake
  * (`hasMistakeNag`); an open reply is a second reply that is not kept (`keptReplies`), so practice
  * does not accept it yet. Replies held only at a later occurrence are not counted: practice never
  * asks there. With `part`, only card nodes at or below that path count.
@@ -525,11 +535,11 @@ export function ownReplySummary(
     const kept = keptReplies(root, start);
     let severalReplies = 0;
     const openReplies: number[][] = [];
-    for (const { node, position, boardState } of practiceCardNodes(root, color, start)) {
+    for (const { node, position, boardState, answer } of practiceCardNodes(root, color, start)) {
         if (!isPrefix(part, position)) continue;
         let several = false;
         node.children.forEach((child, index) => {
-            if (index === 0 || !child.san || hasMistakeNag(child.nags)) return;
+            if (child.san === answer || !child.san || hasMistakeNag(child.nags)) return;
             several = true;
             if (!kept.get(boardState)?.has(child.san)) openReplies.push([...position, index]);
         });

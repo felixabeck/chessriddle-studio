@@ -476,6 +476,7 @@
     "Board.Practice.MigrationScanFailed": "Kunne ikke undersøke lagrede øvingsdata; øvingsendringer er skrivebeskyttet i denne økten.",
     "Board.Practice.MigrationValueInvalid": "Dette lagrede øvingskortsettet er ugyldig.",
     "Board.Practice.MigrationValueMissing": "Dette lagrede øvingskortsettet forsvant under migreringen.",
+    "Board.Practice.MistakeMove": "Du har merket dette trekket som en feil i repertoaret ditt. Spill et annet trekk.",
     "Board.Practice.New": "Nye",
     "Board.Practice.NextDue": "Neste repetisjon: {{date}}",
     "Board.Practice.NoLogsYet": "Ingen logg ennå",

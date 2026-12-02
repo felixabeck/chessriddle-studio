@@ -472,6 +472,7 @@
     "Board.Practice.MigrationScanFailed": "無法檢查已儲存的練習資料；本次工作階段中的練習變更為唯讀。",
     "Board.Practice.MigrationValueInvalid": "儲存的練習牌組格式無效。",
     "Board.Practice.MigrationValueMissing": "儲存的練習牌組在移轉期間消失。",
+    "Board.Practice.MistakeMove": "你在開局庫中把這步棋標為錯誤。請走另一步。",
     "Board.Practice.New": "新著法",
     "Board.Practice.NextDue": "下次複習：{{date}}",
     "Board.Practice.NoLogsYet": "暂无日志",

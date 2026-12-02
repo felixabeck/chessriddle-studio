@@ -480,6 +480,7 @@
     "Board.Practice.MigrationScanFailed": "Impossible d’inspecter les données d’entraînement enregistrées ; les modifications sont en lecture seule pour cette session.",
     "Board.Practice.MigrationValueInvalid": "Ce paquet d’entraînement enregistré est malformé.",
     "Board.Practice.MigrationValueMissing": "Ce paquet d’entraînement enregistré a disparu pendant la migration.",
+    "Board.Practice.MistakeMove": "Vous avez marqué ce coup comme une erreur dans votre répertoire. Jouez un autre coup.",
     "Board.Practice.New": "Nouveaux",
     "Board.Practice.NextDue": "Prochaine révision : {{date}}",
     "Board.Practice.NoLogsYet": "Pas encore de journaux",

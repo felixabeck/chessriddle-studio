@@ -484,6 +484,7 @@
     "Board.Practice.MigrationScanFailed": "Не удалось проверить сохранённые данные тренировки; изменения доступны только для чтения в этом сеансе.",
     "Board.Practice.MigrationValueInvalid": "Сохранённая колода тренировки повреждена.",
     "Board.Practice.MigrationValueMissing": "Сохранённая колода тренировки исчезла во время миграции.",
+    "Board.Practice.MistakeMove": "Вы отметили этот ход в репертуаре как ошибку. Сделайте другой ход.",
     "Board.Practice.New": "Новые",
     "Board.Practice.NextDue": "Следующее повторение: {{date}}",
     "Board.Practice.NoLogsYet": "Журнала пока нет",

@@ -472,6 +472,7 @@
     "Board.Practice.MigrationScanFailed": "无法检查已保存的练习数据；本次会话中的练习更改为只读。",
     "Board.Practice.MigrationValueInvalid": "保存的练习牌组格式无效。",
     "Board.Practice.MigrationValueMissing": "保存的练习牌组在迁移期间消失。",
+    "Board.Practice.MistakeMove": "你在开局库中把这步棋标为错误。请走另一步。",
     "Board.Practice.New": "新着法",
     "Board.Practice.NextDue": "下次复习：{{date}}",
     "Board.Practice.NoLogsYet": "暂无日志",

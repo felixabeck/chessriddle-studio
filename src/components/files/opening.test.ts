@@ -722,18 +722,53 @@ test("learned statistics include due reviews and keep the existing status counts
     expect(positions).toEqual(before);
 });
 
-test("classifies the main answer, local alternatives and moves outside the repertoire", () => {
+test("every own reply at the card's node counts, a reply marked as a mistake does not", () => {
     const root = openingLine(["e4", "e5", "Nf3"]);
     const frame = root.children[0].children[0];
     frame.children.push(...openingLine(["e4", "e5", "Bc4"]).children[0].children[0].children);
-    const [built] = buildFromTree(root, "white", []);
+    frame.children.push(...openingLine(["e4", "e5", "d4"]).children[0].children[0].children);
+    frame.children[2].nags = [6];
+    const built = buildFromTree(root, "white", []).find(({ answer }) => answer === "Nf3")!;
     const card = { ...built, node: frame };
     const before = structuredClone(root);
 
     expect(classifyPracticeAnswer(card, "Nf3", root, [])).toBe("answer");
-    expect(classifyPracticeAnswer(card, "Bc4", root, [])).toBe("alternative");
-    expect(classifyPracticeAnswer(card, "d4", root, [])).toBe("wrong");
+    expect(classifyPracticeAnswer(card, "Bc4", root, [])).toBe("own");
+    expect(classifyPracticeAnswer(card, "d4", root, [])).toBe("mistake");
+    expect(classifyPracticeAnswer(card, "c3", root, [])).toBe("wrong");
     expect(root).toEqual(before);
+});
+
+test("a first reply marked as a mistake is never the card's answer; all mistakes ask nothing", () => {
+    const root = openingLine(["e4", "e5", "Bc4"]);
+    const frame = root.children[0].children[0];
+    frame.children[0].nags = [2];
+    frame.children.push(...openingLine(["e4", "e5", "Nf3"]).children[0].children[0].children);
+    const answers = buildFromTree(root, "white", []).map(({ answer }) => answer);
+    expect(answers).toContain("Nf3");
+    expect(answers).not.toContain("Bc4");
+    const card = resolvePracticeCard(root, getBoardState(frame.fen), "white", [])!;
+    expect(card.answer).toBe("Nf3");
+    expect(classifyPracticeAnswer({ ...card, node: card.frame.node }, "Bc4", root, [])).toBe(
+        "mistake",
+    );
+
+    frame.children[1].nags = [4];
+    expect(resolvePracticeCard(root, getBoardState(frame.fen), "white", [])).toBeUndefined();
+    expect(buildFromTree(root, "white", [])).toEqual([]);
+});
+
+test("a move held elsewhere only as a mistake is a mistake, not the alternative hint", () => {
+    const root = openingLine(["Nf3", "Nf6", "g3", "g6", "Bg2"]);
+    root.children.push(...openingLine(["g3", "g6", "Nf3", "Nf6", "d4"]).children);
+    const transposed = root.children[1].children[0].children[0].children[0];
+    transposed.children[0].nags = [2];
+    const built = buildFromTree(root, "white", []).find(({ answer }) => answer === "Bg2")!;
+    const card = {
+        ...built,
+        node: resolvePracticeCard(root, getBoardState(built.fen), "white", [])!.frame.node,
+    };
+    expect(classifyPracticeAnswer(card, "d4", root, [])).toBe("mistake");
 });
 
 test("accepts alternative moves from in-scope transposed branches with different clocks", () => {
@@ -750,8 +785,14 @@ test("accepts alternative moves from in-scope transposed branches with different
     expect(classifyPracticeAnswer(card, "d4", root, [1])).toBe("alternative");
     expect(classifyPracticeAnswer(card, "Nf3", root, [])).toBe("wrong");
     // An identical SAN at the root is outside the empty-Start practice scope.
+    const rootPosition = defaultTree().root;
     expect(
-        classifyPracticeAnswer({ fen: root.fen, answer: "e4", node: root }, "Nf3", root, []),
+        classifyPracticeAnswer(
+            { fen: root.fen, answer: "e4", node: rootPosition },
+            "Nf3",
+            root,
+            [],
+        ),
     ).toBe("wrong");
 });
 
@@ -788,34 +829,28 @@ function transposed() {
     return { root, first, second, card: { ...built, node: first } };
 }
 
-test("a kept reply at the card's own node counts as kept, an unmarked one as an alternative", () => {
+test("another reply at the card's own node counts as the player's own, with no mark", () => {
     const { root, first, card } = transposed();
     first.children.push(
         ...openingLine(["e4", "e5", "Nf3", "Nc6", "d4"]).children[0].children[0].children[0]
             .children[0].children,
     );
-    expect(classifyPracticeAnswer(card, "d4", root, [])).toBe("alternative");
-    first.children[1].keepBoth = true;
-    expect(classifyPracticeAnswer(card, "d4", root, [])).toBe("kept");
+    expect(classifyPracticeAnswer(card, "d4", root, [])).toBe("own");
     expect(classifyPracticeAnswer(card, "Bc4", root, [])).toBe("answer");
     expect(classifyPracticeAnswer(card, "h4", root, [])).toBe("wrong");
-    // Outside the practice scope the mark keeps nothing.
-    expect(classifyPracticeAnswer(card, "d4", root, [1])).toBe("wrong");
 });
 
-test("a mark at another occurrence keeps the same reply at the card's node", () => {
-    const { root, first, second, card } = transposed();
-    // Both occurrences hold Bb5; only the second one carries the mark.
-    first.children.push(
-        ...openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5"]).children[0].children[0].children[0]
-            .children[0].children,
-    );
-    second.children[0].keepBoth = true;
-    expect(classifyPracticeAnswer(card, "Bb5", root, [])).toBe("kept");
+test("a reply the card's own node does not hold stays an alternative (d-20261201-16)", () => {
+    const { root, card } = transposed();
+    expect(classifyPracticeAnswer(card, "Bb5", root, [])).toBe("alternative");
 });
 
-test("a kept reply the card's own node does not hold stays an alternative", () => {
+test("a move held as a mistake in one branch and plainly in a later one is the alternative", () => {
     const { root, second, card } = transposed();
-    second.children[0].keepBoth = true;
+    second.children[0].nags = [2];
+    // 1. Nf3 e5 2. e4 Nc6 reaches the same position after 1. Nf3 Nc6 2. e4 e5, later in tree order.
+    root.children[1].children.push(
+        ...openingLine(["Nf3", "e5", "e4", "Nc6", "Bb5"]).children[0].children,
+    );
     expect(classifyPracticeAnswer(card, "Bb5", root, [])).toBe("alternative");
 });

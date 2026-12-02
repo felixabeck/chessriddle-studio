@@ -98,6 +98,9 @@ export function usePracticeSession({
     deckRef.current = deck;
     const presentationRef = useRef({ failed: false, learning: false, rated: false, startedAt: 0 });
     const [alternative, setAlternative] = useState(false);
+    // The last wrong move was one the repertoire marks as a mistake (`?`, `??`, `?!`). Shown only in
+    // the retry phase, and every move that leads there sets it, so a new card needs no reset.
+    const [mistake, setMistake] = useState(false);
     const navigationTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
     const endPracticeSessionRef = useRef<(reason: PracticeSessionEndReason) => void>(
         () => undefined,
@@ -245,11 +248,13 @@ export function usePracticeSession({
         headers.start || [],
     );
     const answerFrame = liveCard?.frame;
-    // After a kept reply the move played is shown, with its own comment.
-    const answerNode =
-        (practiceState.phase === "correct" || practiceState.phase === "advancing"
-            ? answerFrame?.node.children.find((child) => child.san === practiceState.answer)
-            : undefined) ?? answerFrame?.node.children[0];
+    // After another reply of the player's the move played is shown, with its own comment;
+    // otherwise the card's answer, which is never a reply marked as a mistake.
+    const shownAnswer =
+        practiceState.phase === "correct" || practiceState.phase === "advancing"
+            ? (practiceState.answer ?? liveCard?.answer)
+            : liveCard?.answer;
+    const answerNode = answerFrame?.node.children.find((child) => child.san === shownAnswer);
     const answerComment = answerNode?.comment?.trim() || "";
     const manualPrompt =
         practiceState.phase === "correct" &&
@@ -439,13 +444,16 @@ export function usePracticeSession({
                 return;
             if (classification === "alternative") {
                 setAlternative(true);
+                setMistake(false);
                 return;
             }
             setAlternative(false);
+            setMistake(classification === "mistake");
             const timeTaken = Date.now() - presentationRef.current.startedAt;
-            if (classification === "answer" || classification === "kept") {
-                // A kept reply is rated like the answer, shown as the move played, and the session
-                // continues from it; in the learning and revealed phases it never got this far.
+            if (classification === "answer" || classification === "own") {
+                // Another reply of the player's at the card's node is rated like the answer, shown
+                // as the move played, and the session continues from it; in the learning and
+                // revealed phases it never got this far. A reply marked as a mistake is wrong.
                 const playedIndex = frame.node.children.findIndex((child) => child.san === san);
                 if (playedIndex < 0) return;
                 live.goToMove([...frame.position, playedIndex]);
@@ -507,6 +515,7 @@ export function usePracticeSession({
         const session = sessionRef.current;
         if (session.phase !== "retry" || !session.answer) return;
         setAlternative(false);
+        setMistake(false);
         setSession(
             practiceSessionReducer(session, {
                 type: "reveal",
@@ -716,8 +725,8 @@ export function usePracticeSession({
             card.fen !== session.currentFen ||
             (session.answer !== undefined &&
                 card.answer !== session.answer &&
-                // A kept reply played in the correct or advancing phase stays the session's answer
-                // for as long as it is still kept at the card's node.
+                // Another reply played in the correct or advancing phase stays the session's answer
+                // for as long as the card's node still holds it as a reply of the player's.
                 !(
                     (session.phase === "correct" || session.phase === "advancing") &&
                     classifyPracticeAnswer(
@@ -725,7 +734,7 @@ export function usePracticeSession({
                         session.answer,
                         root,
                         headers.start || [],
-                    ) === "kept"
+                    ) === "own"
                 ))
         ) {
             setSession(
@@ -764,6 +773,7 @@ export function usePracticeSession({
         completedSummary,
         newPerSession,
         alternative,
+        mistake,
         currentCard,
         liveCard,
         answerFrame,

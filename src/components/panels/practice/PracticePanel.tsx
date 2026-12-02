@@ -150,6 +150,7 @@ function PracticePanel() {
     completedSummary,
     newPerSession,
     alternative,
+    mistake,
     currentCard,
     liveCard,
     answerFrame,
@@ -523,7 +524,11 @@ function PracticePanel() {
                                   <Text fz="sm">{t("Board.Practice.MakeYourMove")}</Text>
                                 )}
                                 {practiceState.phase === "retry" && (
-                                  <Text fz="sm">{t("Board.Practice.TryAgain")}</Text>
+                                  <Text fz="sm">
+                                    {mistake
+                                      ? t("Board.Practice.MistakeMove")
+                                      : t("Board.Practice.TryAgain")}
+                                  </Text>
                                 )}
                                 {practiceState.phase === "learning" && (
                                   <Text fz="sm">

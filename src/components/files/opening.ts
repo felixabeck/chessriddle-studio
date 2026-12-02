@@ -10,13 +10,8 @@ import {
 import type { Position } from "@/utils/practicePosition";
 import { validWeight } from "@/utils/practicePosition";
 import { isInPracticeScope } from "@/utils/practiceScope";
-import {
-    getBoardState,
-    keptReplies,
-    practiceCardNodes,
-    type TreeNode,
-    treeIterator,
-} from "@/utils/treeReducer";
+import { hasMistakeNag } from "@/utils/annotation";
+import { getBoardState, practiceCardNodes, type TreeNode, treeIterator } from "@/utils/treeReducer";
 
 const DEFAULT_RETENTION = 0.9;
 const MIN_RETENTION = 0.85;
@@ -151,11 +146,14 @@ export function getStats(positions: Position[], now: Date = new Date()) {
 }
 
 /**
- * How a move played at a card's position counts: the card's answer; a reply kept beside it
- * (`keptReplies`) that the card's own node holds, which counts like the answer; another reply the
- * repertoire has at that position; or a wrong move.
+ * How a move played at a card's position counts. At the card's own node: the card's answer; any
+ * other reply of the player held there (`"own"`), which counts like the answer; or a reply marked
+ * as a mistake (`?`, `??`, `?!`), which counts as wrong. Elsewhere at the same position in the
+ * practice scope (another branch, d-20261201-16): a reply held there that is not a mistake is an
+ * `"alternative"` the session cannot continue from; one held only as a mistake is a `"mistake"`.
+ * Anything else is wrong.
  */
-export type PracticeAnswer = "answer" | "kept" | "alternative" | "wrong";
+export type PracticeAnswer = "answer" | "own" | "mistake" | "alternative" | "wrong";
 
 export function classifyPracticeAnswer(
     card: Pick<Position, "fen" | "answer"> & { node: TreeNode },
@@ -164,25 +162,22 @@ export function classifyPracticeAnswer(
     start: number[],
 ): PracticeAnswer {
     if (san === card.answer) return "answer";
+    const played = card.node.children.find((child) => child.san === san);
+    if (played) return hasMistakeNag(played.nags) ? "mistake" : "own";
     const boardState = getBoardState(card.fen);
-    // Only a reply at the card's own node can be played on: one kept in another branch stays an
-    // alternative there (d-20261201-16).
-    if (
-        card.node.children.some((child) => child.san === san) &&
-        keptReplies(root, start).get(boardState)?.has(san)
-    ) {
-        return "kept";
-    }
+    let mistake = false;
     for (const frame of treeIterator(root)) {
         if (
-            isInPracticeScope(frame.position, start) &&
-            getBoardState(frame.node.fen) === boardState &&
-            frame.node.children.some((child) => child.san === san)
-        ) {
-            return "alternative";
-        }
+            !isInPracticeScope(frame.position, start) ||
+            getBoardState(frame.node.fen) !== boardState
+        )
+            continue;
+        const held = frame.node.children.find((child) => child.san === san);
+        if (!held) continue;
+        if (!hasMistakeNag(held.nags)) return "alternative";
+        mistake = true;
     }
-    return "wrong";
+    return mistake ? "mistake" : "wrong";
 }
 
 export function updateCardPerformance(

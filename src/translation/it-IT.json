@@ -480,6 +480,7 @@
     "Board.Practice.MigrationScanFailed": "Non è stato possibile esaminare i dati di pratica salvati; le modifiche sono di sola lettura per questa sessione.",
     "Board.Practice.MigrationValueInvalid": "Questo mazzo di pratica salvato non è valido.",
     "Board.Practice.MigrationValueMissing": "Questo mazzo di pratica salvato è scomparso durante la migrazione.",
+    "Board.Practice.MistakeMove": "Hai segnato questa mossa come errore nel tuo repertorio. Gioca un'altra mossa.",
     "Board.Practice.New": "Nuove",
     "Board.Practice.NextDue": "Prossimo ripasso: {{date}}",
     "Board.Practice.NoLogsYet": "Nessun log disponibile",

@@ -484,6 +484,7 @@
     "Board.Practice.MigrationScanFailed": "Nie można było sprawdzić zapisanych danych ćwiczeń; zmiany ćwiczeń są tylko do odczytu w tej sesji.",
     "Board.Practice.MigrationValueInvalid": "Ten zapisany zestaw ćwiczeń jest nieprawidłowy.",
     "Board.Practice.MigrationValueMissing": "Ten zapisany zestaw ćwiczeń zniknął podczas migracji.",
+    "Board.Practice.MistakeMove": "Ten ruch oznaczyłeś w repertuarze jako błąd. Zagraj inny ruch.",
     "Board.Practice.New": "Nowe",
     "Board.Practice.NextDue": "Następna powtórka: {{date}}",
     "Board.Practice.NoLogsYet": "Brak dzienników",

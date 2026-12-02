@@ -480,6 +480,7 @@
     "Board.Practice.MigrationScanFailed": "Não foi possível verificar os dados de prática guardados; as alterações estão em modo só de leitura nesta sessão.",
     "Board.Practice.MigrationValueInvalid": "Este baralho de prática guardado está malformado.",
     "Board.Practice.MigrationValueMissing": "Este baralho de prática guardado desapareceu durante a migração.",
+    "Board.Practice.MistakeMove": "Marcaste este lance como um erro no teu repertório. Joga outro lance.",
     "Board.Practice.New": "Novos",
     "Board.Practice.NextDue": "Próxima revisão: {{date}}",
     "Board.Practice.NoLogsYet": "Ainda não há registos",

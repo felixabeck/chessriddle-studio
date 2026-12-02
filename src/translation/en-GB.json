@@ -476,6 +476,7 @@
     "Board.Practice.MigrationScanFailed": "Practice migration could not inspect saved data; practice changes are read-only for this session.",
     "Board.Practice.MigrationValueInvalid": "This saved practice deck is malformed.",
     "Board.Practice.MigrationValueMissing": "This saved practice deck disappeared during migration.",
+    "Board.Practice.MistakeMove": "You marked this move as a mistake in your repertoire. Play another move.",
     "Board.Practice.New": "New",
     "Board.Practice.NextDue": "Next review: {{date}}",
     "Board.Practice.NoLogsYet": "No logs yet",

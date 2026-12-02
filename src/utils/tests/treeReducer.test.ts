@@ -994,7 +994,7 @@ describe("several own replies", () => {
         expect(ownReplySummary(root, "white", [], [0, 0, 1]).openReplies).toEqual([]);
     });
 
-    test("a reply marked ?, ?? or ?! is never a second reply; a mistake as the answer still is the answer", () => {
+    test("a reply marked ?, ?? or ?! is never a second reply, nor the answer", () => {
         for (const nag of [2, 4, 6]) {
             const root = tree();
             root.children[0].children[0].children[1].nags = [nag];
@@ -1007,12 +1007,13 @@ describe("several own replies", () => {
         const interesting = tree();
         interesting.children[0].children[0].children[1].nags = [5];
         expect(ownReplySummary(interesting, "white", []).openReplies).toEqual([[0, 0, 1]]);
-        // Practice asks for children[0] whatever its mark: the plain reply beside it is open.
+        // A first reply marked as a mistake is no answer: practice asks for the plain reply beside
+        // it, and neither is a second reply.
         const answerMistake = tree();
         answerMistake.children[0].children[0].children[0].nags = [2];
         expect(ownReplySummary(answerMistake, "white", [])).toEqual({
-            severalReplies: 1,
-            openReplies: [[0, 0, 1]],
+            severalReplies: 0,
+            openReplies: [],
         });
     });
 

@@ -71,12 +71,13 @@ async function mountSession(options?: {
 
   // Keep only the deeper card (after 1. e4 e5 2. Nf3 Nc6) so replay takes multiple timed steps.
   const allCards = buildFromTree(tree.getState().root, "white", []);
-  const deepCard = allCards.find(({ answer }) => answer === "Bb5")!;
-  deepCard.card = { ...deepCard.card, reps: 1, due: new Date(Date.now() - 1_000) };
+  // A test that marks 3. Bb5 as a mistake has no such card and chooses its own deck.
+  const deepCard = allCards.find(({ answer }) => answer === "Bb5");
+  if (deepCard) deepCard.card = { ...deepCard.card, reps: 1, due: new Date(Date.now() - 1_000) };
 
   let deck: UseDeckSyncResult["deck"] = {
     status: options?.deckStatus ?? "ready",
-    positions: options?.positions ? options.positions(allCards) : [deepCard],
+    positions: options?.positions ? options.positions(allCards) : deepCard ? [deepCard] : [],
     revision: 1,
     generation: 0,
     epoch: "no-map",
@@ -359,24 +360,23 @@ test("a deadline after the current card ends the session once the card completes
   });
 });
 
-/** 3. Bc4 beside 3. Bb5 at the deep card's node, kept. */
-function keepBc4(tree: TreeStore) {
+/** 3. Bc4 beside 3. Bb5 at the deep card's node: a second reply of the player's, no mark. */
+function addBc4(tree: TreeStore) {
   tree.getState().goToMove([0, 0, 0, 0]);
   tree.getState().makeMove({ payload: "Bc4" });
-  tree.getState().setKeepBoth([0, 0, 0, 0, 1], true);
 }
 
-/** keepBc4, with a comment on each of the two replies. */
-function keepBc4WithComments(tree: TreeStore) {
-  keepBc4(tree);
+/** addBc4, with a comment on each of the two replies. */
+function addBc4WithComments(tree: TreeStore) {
+  addBc4(tree);
   tree.getState().goToMove([0, 0, 0, 0, 0]);
   tree.getState().setComment("Bb5 idea");
   tree.getState().goToMove([0, 0, 0, 0, 1]);
   tree.getState().setComment("Bc4 idea");
 }
 
-test("a played kept reply stays the answer, with its comment, when the rating changes the deck", async () => {
-  const session = await mountSession({ extend: keepBc4WithComments });
+test("a played second reply stays the answer, with its comment, when the rating changes the deck", async () => {
+  const session = await mountSession({ extend: addBc4WithComments });
   await act(async () => session.getLatest().startPractice());
   await act(async () => {
     await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
@@ -399,13 +399,13 @@ test("a played kept reply stays the answer, with its comment, when the rating ch
   expect(session.getLatest().answerComment).toBe("Bc4 idea");
   expect(session.tree.getState().position).toEqual([0, 0, 0, 0, 1]);
 
-  // Once the mark is gone, the answer is the card's own again.
-  await act(async () => session.tree.getState().setKeepBoth([0, 0, 0, 0, 1], false));
+  // Once the reply is marked as a mistake, the answer is the card's own again.
+  await act(async () => session.tree.getState().setAnnotation("?"));
   expect(session.getLatest().practiceState.answer).toBe("Bb5");
 });
 
-test("a kept reply does not advance once the answer is revealed", async () => {
-  const session = await mountSession({ extend: keepBc4 });
+test("a second reply does not advance once the answer is revealed", async () => {
+  const session = await mountSession({ extend: addBc4 });
   await act(async () => session.getLatest().startPractice());
   await act(async () => {
     await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
@@ -420,8 +420,8 @@ test("a kept reply does not advance once the answer is revealed", async () => {
   expect(session.tree.getState().position).toEqual([0, 0, 0, 0]);
 });
 
-test("a kept reply is rated like the answer and the session continues from it", async () => {
-  const session = await mountSession({ extend: keepBc4 });
+test("a second reply is rated like the answer and the session continues from it", async () => {
+  const session = await mountSession({ extend: addBc4 });
   await act(async () => session.getLatest().startPractice());
   await act(async () => {
     await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
@@ -433,37 +433,53 @@ test("a kept reply is rated like the answer and the session continues from it", 
   expect(session.getLatest().alternative).toBe(false);
   expect(session.getLatest().practiceState).toMatchObject({ phase: "correct", answer: "Bc4" });
   expect(session.getLatest().sessionStats.correct).toBe(1);
-  // The session stands on the kept move, not on the card's answer.
+  // The session stands on the move played, not on the card's answer.
   expect(session.tree.getState().position).toEqual([0, 0, 0, 0, 1]);
   expect(getNodeAtPath(session.tree.getState().root, [0, 0, 0, 0, 1]).san).toBe("Bc4");
   // Rated like the answer (automatic grading).
   expect(session.setDeck).toHaveBeenCalledWith(expect.objectContaining({ type: "rating" }));
 });
 
-test("an unmarked second reply stays an alternative, and a kept one never advances while learning", async () => {
-  const unmarked = await mountSession({
+test("a reply marked as a mistake is refused and rated; while learning only the answer advances", async () => {
+  const marked = await mountSession({
     extend: (tree) => {
-      tree.getState().goToMove([0, 0, 0, 0]);
-      tree.getState().makeMove({ payload: "Bc4" });
+      addBc4(tree);
+      tree.getState().goToMove([0, 0, 0, 0, 1]);
+      tree.getState().setAnnotation("?!");
     },
   });
-  await act(async () => unmarked.getLatest().startPractice());
+  await act(async () => marked.getLatest().startPractice());
   await act(async () => {
     await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
   });
+  expect(marked.getLatest().practiceState.phase).toBe("waiting");
   await act(async () =>
-    unmarked.atoms.get(practiceMoveControllerFamily(unmarked.tabId))?.submitMove("Bc4"),
+    marked.atoms.get(practiceMoveControllerFamily(marked.tabId))?.submitMove("Bc4"),
   );
-  expect(unmarked.getLatest().alternative).toBe(true);
-  expect(unmarked.getLatest().practiceState.phase).toBe("waiting");
+  expect(marked.getLatest().practiceState.phase).toBe("retry");
+  expect(marked.getLatest().mistake).toBe(true);
+  expect(marked.getLatest().alternative).toBe(false);
+  expect(marked.getLatest().sessionStats.incorrect).toBe(1);
+  expect(marked.tree.getState().position).toEqual([0, 0, 0, 0]);
+  // Rated like a wrong move (automatic grading), and Show move clears the mistake line.
+  expect(marked.setDeck).toHaveBeenCalledWith(expect.objectContaining({ type: "rating" }));
+  await act(async () => marked.getLatest().showMove());
+  expect(marked.getLatest().mistake).toBe(false);
+  // Revealed: the mistake move does nothing, and no mistake line comes back.
+  expect(marked.getLatest().practiceState.phase).toBe("revealed");
+  await act(async () =>
+    marked.atoms.get(practiceMoveControllerFamily(marked.tabId))?.submitMove("Bc4"),
+  );
+  expect(marked.getLatest().practiceState.phase).toBe("revealed");
+  expect(marked.getLatest().mistake).toBe(false);
   mounted = false;
   await act(async () => root.unmount());
   root = createRoot(host);
   mounted = true;
 
-  // A new card is learned first: only its answer advances, a kept reply does not.
+  // A new card is learned first: only its answer advances, a second reply does not.
   const learning = await mountSession({
-    extend: keepBc4,
+    extend: addBc4,
     positions: (cards) =>
       cards
         .filter(({ answer }) => answer === "Bb5")
@@ -479,6 +495,70 @@ test("an unmarked second reply stays an alternative, and a kept one never advanc
   );
   expect(learning.getLatest().practiceState.phase).toBe("learning");
   expect(learning.tree.getState().position).toEqual([0, 0, 0, 0]);
+});
+
+test("a move held only in another branch keeps the alternative hint and rates nothing", async () => {
+  const session = await mountSession({
+    extend: (tree) => {
+      // 1. Nf3 Nc6 2. e4 e5 3. d4 reaches the card's position (after 2... Nc6) in another branch.
+      tree.getState().goToMove([]);
+      tree.getState().makeMoves({ payload: ["Nf3", "Nc6", "e4", "e5", "d4"] });
+      // 3. Bc4?! at the card's own node: a move marked as a mistake.
+      addBc4(tree);
+      tree.getState().setAnnotation("?!");
+    },
+  });
+  await act(async () => session.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("waiting");
+  const submit = (san: string) =>
+    session.atoms.get(practiceMoveControllerFamily(session.tabId))?.submitMove(san);
+  await act(async () => submit("d4"));
+  expect(session.getLatest().alternative).toBe(true);
+  expect(session.getLatest().mistake).toBe(false);
+  expect(session.getLatest().practiceState.phase).toBe("waiting");
+  expect(session.getLatest().sessionStats).toMatchObject({ correct: 0, incorrect: 0 });
+  // After the mistake line, the alternative hint replaces it.
+  await act(async () => submit("Bc4"));
+  expect(session.getLatest().practiceState.phase).toBe("retry");
+  expect(session.getLatest().mistake).toBe(true);
+  await act(async () => submit("d4"));
+  expect(session.getLatest().alternative).toBe(true);
+  expect(session.getLatest().mistake).toBe(false);
+});
+
+test("a first reply marked as a mistake is never taught: the card teaches the next reply", async () => {
+  const session = await mountSession({
+    extend: (tree) => {
+      tree.getState().goToMove([0, 0, 0, 0, 0]);
+      tree.getState().setAnnotation("?");
+      tree.getState().setComment("Refuted");
+      addBc4(tree);
+      tree.getState().goToMove([0, 0, 0, 0, 1]);
+      tree.getState().setComment("Plays Bc4");
+    },
+    positions: (cards) =>
+      cards
+        .filter(({ answer }) => answer === "Bc4")
+        .map((position) => ({ ...position, card: createEmptyCard() })),
+  });
+  await act(async () => session.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("learning");
+  expect(session.getLatest().liveCard?.answer).toBe("Bc4");
+  expect(session.getLatest().answerComment).toBe("Plays Bc4");
+  const controller = () => session.atoms.get(practiceMoveControllerFamily(session.tabId));
+  await act(async () => controller()?.submitMove("Bb5"));
+  expect(session.getLatest().practiceState.phase).toBe("learning");
+  expect(session.getLatest().mistake).toBe(false);
+  expect(session.tree.getState().position).toEqual([0, 0, 0, 0]);
+  await act(async () => controller()?.submitMove("Bc4"));
+  expect(session.getLatest().practiceState.phase).not.toBe("learning");
+  expect(session.tree.getState().position).toEqual([0, 0, 0, 0, 1]);
 });
 
 test("a part session offers only the part's cards and keeps the cursor inside the part", async () => {

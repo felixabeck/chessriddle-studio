@@ -476,6 +476,7 @@
     "Board.Practice.MigrationScanFailed": "Gespeicherte Trainingsdaten konnten nicht geprüft werden; Änderungen sind für diese Sitzung schreibgeschützt.",
     "Board.Practice.MigrationValueInvalid": "Dieses gespeicherte Trainingsdeck ist fehlerhaft.",
     "Board.Practice.MigrationValueMissing": "Dieses gespeicherte Trainingsdeck ist während der Migration verschwunden.",
+    "Board.Practice.MistakeMove": "Diesen Zug hast du in deinem Repertoire als Fehler markiert. Spiel einen anderen Zug.",
     "Board.Practice.New": "Neu",
     "Board.Practice.NextDue": "Nächste Wiederholung: {{date}}",
     "Board.Practice.NoLogsYet": "Noch keine Protokolle",

@@ -163,6 +163,7 @@ async function mountStudy(
     settle?: boolean;
     comment?: string;
     comments?: { path: number[]; text: string }[];
+    annotations?: { path: number[]; annotation: "?" | "??" | "?!" }[];
     newLimit?: number;
     practicePath?: number[];
   } = {},
@@ -176,6 +177,10 @@ async function mountStudy(
   for (const { path, text } of options.comments ?? []) {
     tree.getState().goToMove(path);
     tree.getState().setComment(text);
+  }
+  for (const { path, annotation } of options.annotations ?? []) {
+    tree.getState().goToMove(path);
+    tree.getState().setAnnotation(annotation);
   }
   tree.getState().setHeaders({
     ...tree.getState().headers,
@@ -1195,18 +1200,53 @@ test("full mode retries and advances without persisting a rating or repeating ca
   expect(reviews).toHaveLength(0);
 });
 
-test("repertoire alternatives keep the quiz phase and persist nothing", async () => {
+test("a second reply of the player's at the card's position counts as correct", async () => {
   await mountStudy(cases[0], ["e4", "e5", "Bc4"]);
   await answer("Bc4");
+  expect(phase()).toBe("correct");
+  expect(host.textContent).not.toContain("Board.Practice.Alternative");
+  expect(stats()).toMatchObject({ correct: 1, incorrect: 0 });
+  expect(tree.getState().currentNode().san).toBe("Bc4");
+});
+
+test("a move held only in another branch shows the alternative hint and rates nothing", async () => {
+  // Only the card after 1. e4 e5 2. Nf3 Nc6 is due; 1. Nf3 Nc6 2. e4 e5 3. d4 reaches it later.
+  const later = new Date(Date.now() + 86_400_000);
+  await mountStudy(
+    { ...cases[0], moves: ["e4", "e5", "Nf3", "Nc6", "Bb5"] },
+    ["Nf3", "Nc6", "e4", "e5", "d4"],
+    false,
+    { reviewedDues: [later, undefined, later] },
+  );
+  expect(phase()).toBe("waiting");
+  await answer("d4");
   expect(phase()).toBe("waiting");
   expect(host.textContent).toContain("Board.Practice.Alternative");
   expect(stats()).toMatchObject({ correct: 0, incorrect: 0 });
   expect(reviews).toHaveLength(0);
+});
+
+test("a plain wrong move asks to try again without the mistake line", async () => {
+  await mountStudy(cases[0], ["e4", "e5", "Bc4"], false, {
+    annotations: [{ path: [0, 0, 1], annotation: "?" }],
+  });
   await answer("Nc3");
+  expect(phase()).toBe("retry");
+  expect(host.textContent).toContain("Board.Practice.TryAgain");
+  expect(host.textContent).not.toContain("Board.Practice.MistakeMove");
+});
+
+test("a reply marked as a mistake says so, never that it is in the repertoire, and counts as wrong", async () => {
+  await mountStudy(cases[0], ["e4", "e5", "Bc4"], false, {
+    annotations: [{ path: [0, 0, 1], annotation: "?" }],
+  });
   await answer("Bc4");
   expect(phase()).toBe("retry");
-  expect(reviews).toHaveLength(1);
+  expect(host.textContent).toContain("Board.Practice.MistakeMove");
+  expect(host.textContent).not.toContain("Board.Practice.Alternative");
+  expect(host.textContent).not.toContain("Board.Practice.TryAgain");
   expect(stats().incorrect).toBe(1);
+  expect(reviews).toHaveLength(1);
 });
 
 test("learning publishes the hint, refuses other moves and repeats the card as an unrated quiz", async () => {

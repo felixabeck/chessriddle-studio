@@ -484,6 +484,7 @@
     "Board.Practice.MigrationScanFailed": "Не ўдалося праверыць захаваныя даныя трэніроўкі; змены даступныя толькі для чытання ў гэтым сеансе.",
     "Board.Practice.MigrationValueInvalid": "Захаваная калода трэніроўкі пашкоджана.",
     "Board.Practice.MigrationValueMissing": "Захаваная калода трэніроўкі знікла падчас міграцыі.",
+    "Board.Practice.MistakeMove": "Вы адзначылі гэты ход у рэпертуары як памылку. Зрабіце іншы ход.",
     "Board.Practice.New": "Новыя",
     "Board.Practice.NextDue": "Наступны паўтор: {{date}}",
     "Board.Practice.NoLogsYet": "Журналаў яшчэ няма",

@@ -476,6 +476,7 @@
     "Board.Practice.MigrationScanFailed": "Kaydedilmiş çalışma verileri incelenemedi; bu oturumda çalışma değişiklikleri salt okunur.",
     "Board.Practice.MigrationValueInvalid": "Bu kaydedilmiş çalışma destesi hatalı.",
     "Board.Practice.MigrationValueMissing": "Bu kaydedilmiş çalışma destesi aktarım sırasında kayboldu.",
+    "Board.Practice.MistakeMove": "Bu hamleyi repertuvarında hata olarak işaretledin. Başka bir hamle oyna.",
     "Board.Practice.New": "Yeni",
     "Board.Practice.NextDue": "Sonraki tekrar: {{date}}",
     "Board.Practice.NoLogsYet": "Henüz kayıt yok",
