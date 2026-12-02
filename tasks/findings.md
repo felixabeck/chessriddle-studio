@@ -31618,3 +31618,21 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 * **Fix:** a missing or unreadable registered PGN file skips that file (counted and logged once) and the sweep goes on; only a failure that makes the result unsafe (cancellation, a limit) aborts. Decide whether a skipped file must keep its photos (it cannot be read, so the photos it may refer to are kept).
 * **Proof:** a sweep test with one registered PGN file deleted before the sweep removes the unreferenced photos of the other locations and keeps every photo that file could refer to.
 * **Found by:** the orchestrating session (Claude Code), Coach platform real run, 2026-12-01; filed by Claude Code (Opus 5.5), Coach step 8 build, 2026-12-02
+
+---
+
+## 2026-12-02 — filed through the inbox spool
+
+### The e2e board-drag helper waits on an animation frame without a bound, and one hosted run hung there for 37.6 s
+
+* **ID:** f-20261202-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 46794049954
+* **First red:** `7a7739d04` (Test run 46794049954, job e2e (1/3); a records-only build-ledger commit). The previous Test runs 46792686400 on `53d2e832f` (the same code) and 46793187084 on `50455755c` passed every e2e shard.
+* **Spotted outside diff:** yes (Coach step 8 build, CI wait after pushing its build-ledger repair)
+* **Where:** `e2e/fixtures.ts:1087` `dragBoard` (used by `drawMark`), `await board.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))`, reached from `e2e/workspace-tabs.spec.ts:758` in "workspace-tabs: repertoire coverage failure stays unknown and explicit Retry recovers at desktop".
+* **Defect:** the test takes 9.8-12.9 s on hosted runners (runs 46792627113, 46792686400, 46793187084; 11.2 s for its sibling project in the red run itself). In run 46794049954 it failed at the 45,000 ms timeout (46.1 s): the trace (artifact `frontend-browser-audit-1`, `test-results/workspace-tabs-workspace-t-48d4f-t-Retry-recovers-at-desktop-workspace-tabs/trace.zip`) shows one `Evaluate locator('cg-board').first()` starting at 8.6 s and running 37.6 s, the animation-frame wait above; the page produced no frame in that time. Not a budget problem, so a longer timeout would not fix it.
+* **Failure scenario:** any push whose e2e shard runs a board drag while the hosted browser stops painting frames is red; the push skill withholds the install and `pnpm ci:remote:check` refuses later code pushes.
+* **Fix:** bound the frame wait in `dragBoard` the way `e2e/notation-follow-scroll.spec.ts:143-146` already caps its settle frame (`SETTLE_FRAME_CAP_MS = 100`, f-20261128-05: "a stalled hosted-WebKit rAF"), ideally through one shared helper for both, or wait for the observable result of the gesture instead of a frame.
+* **Proof:** the e2e specs that use `dragBoard`/`drawMark` pass in the container; a test of the helper with frames suspended (a page whose `requestAnimationFrame` never fires) completes the drag within the bound.
+* **Found by:** Claude Code (Opus 5.5), Coach step 8 build session, 2026-12-02; durations read from the job logs of the four runs named above, the hang from the red run's trace.
