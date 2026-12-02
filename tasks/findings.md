@@ -31575,13 +31575,16 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 
 ### "Combine into one repertoire…" for the Library root is unreachable in the live Library page
 
-* **ID:** f-20261202-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261202-01 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Failure scenario:** A player keeps repertoire files directly in the Library root (no folder) and wants to combine them. Plan obligation O7 (`tasks/plans/2026-12-01-repertoire-single-tree.md`) offers "Combine into one repertoire…" "for a folder and for the Library root". `FileWorkspaceDetail` renders the root's button only in its `selected === null` branch (`src/components/files/FileWorkspaceDetail.tsx`, `combineButton(files.data ?? [], null, "")`), but `LibraryPage` mounts `FileWorkspaceDetail` only while a file or folder is selected (`fileSelection ? … : … "Library.NoSelection"`, `src/components/library/LibraryPage.tsx`), and the Files heading in `DirectoryTree` has no selection action. With nothing selected the page shows "Select a library item", so the root's files cannot be combined; the unit test `FileWorkspaceDetail.test.tsx` passes because it mounts the detail without the page.
 * **Spotted outside diff:** yes, by the agy correctness lens over phase 8 (the Guide topic) of the single-tree build, 2026-12-02; phase 6 (`507f28ad4`) built the button.
 * **Fix:** give the Library root a reachable entry (for example a root row or the empty-selection pane offering the root's combine), with a component test on `LibraryPage` that fails today; then restore "(or the Library itself)" in the Guide topic `repertoires` and its 14 translations.
 * **Proof:** a `LibraryPage` test (or `verify:app --repertoire-combine` with the fixture at the root) reaches the dialog for root files.
 * **Found by:** Claude Code (Opus 5.5), single-tree repertoire phases 7-8 build, 2026-12-02
+
+Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers the Library root's "Combine into one repertoire…" (hidden while a conversion is selected), and the Guide topic `repertoires` names the Library root again in English and its 14 translations (`4c98034fc`). Proof: `LibraryPage.test.tsx` reaches the combine dialog for root files with nothing selected (fails on the base, where the pane only says "Select a library item"); `node scripts/verify-app.mjs --repertoire-combine` RC1 "with nothing selected the Library root offers Combine and the dialog lists its files" passes on the release build with the fixture in the Library root, and RC2-RC8 combine those files.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"4bce278b72800af47ada88ee21b9041f25163ba500c0ad8ea107cd3889047f6e","header_sha256":"81c19bde731734dd3346e02c066869b6c42019d8f86738fe714479cfa64bcbc0","header_status":"handled","input_sha256":"59c03fe5aad55bca02192b7732b46ea79e49686ea8087a1c6feeee1441f7c1fc","kind":"mutation-receipt","operation":"715ce96495b59e05e288a4849908e5fd901eb5b77e289b08d6874cb985b4239e","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-01"],"target":"f-20261202-01","v":1} -->
 
 ---
 
