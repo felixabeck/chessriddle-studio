@@ -9,8 +9,14 @@ import {
 } from "ts-fsrs";
 import type { Position } from "@/utils/practicePosition";
 import { validWeight } from "@/utils/practicePosition";
-import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
-import { getBoardState, keptReplies, type TreeNode, treeIterator } from "@/utils/treeReducer";
+import { isInPracticeScope } from "@/utils/practiceScope";
+import {
+    getBoardState,
+    keptReplies,
+    practiceCardNodes,
+    type TreeNode,
+    treeIterator,
+} from "@/utils/treeReducer";
 
 const DEFAULT_RETENTION = 0.9;
 const MIN_RETENTION = 0.85;
@@ -60,20 +66,6 @@ export function inScopeCards(positions: readonly Position[]): Position[] {
     return positions.filter((position) => !position.outOfScope);
 }
 
-function* practiceCardsFromTree(tree: TreeNode, color: "white" | "black", start: number[]) {
-    for (const frame of treeIterator(tree)) {
-        const answer = frame.node.children[0]?.san;
-        if (
-            !isInPracticeScope(frame.position, start) ||
-            !answer ||
-            !isUserToMove(frame.node.halfMoves, color)
-        ) {
-            continue;
-        }
-        yield { frame, fen: frame.node.fen, answer };
-    }
-}
-
 /** The live representative uses exactly the same selection and tree order as deck construction. */
 export function resolvePracticeCard(
     tree: TreeNode,
@@ -83,8 +75,8 @@ export function resolvePracticeCard(
 ) {
     // No position matches an empty key; callers without a session pass one on every render.
     if (!positionKey) return undefined;
-    for (const card of practiceCardsFromTree(tree, color, start)) {
-        if (getBoardState(card.fen) === positionKey) return card;
+    for (const card of firstPracticeCards(tree, color, start)) {
+        if (card.boardState === positionKey) return card;
     }
     return undefined;
 }
@@ -95,12 +87,8 @@ export function resolvePracticeCard(
  * belongs (counts per part and training a part read it too).
  */
 export function* firstPracticeCards(tree: TreeNode, color: "white" | "black", start: number[]) {
-    const seenBoardStates = new Set<string>();
-    for (const card of practiceCardsFromTree(tree, color, start)) {
-        const boardState = getBoardState(card.fen);
-        if (seenBoardStates.has(boardState)) continue;
-        seenBoardStates.add(boardState);
-        yield { ...card, boardState };
+    for (const { node, position, boardState, answer } of practiceCardNodes(tree, color, start)) {
+        yield { frame: { node, position }, fen: node.fen, answer, boardState };
     }
 }
 

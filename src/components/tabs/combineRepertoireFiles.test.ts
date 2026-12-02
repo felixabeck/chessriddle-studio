@@ -17,6 +17,8 @@ const fakes = vi.hoisted(() => ({
     refuseNamedTree: false,
     /** The post-naming check refuses a tree whose non-root node carries this comment. */
     refuseNodeComment: undefined as string | undefined,
+    /** The post-naming check refuses a tree that carries a keep mark. */
+    refuseKeptTree: false,
     sizeChecked: [] as TreeState[],
     createFile: vi.fn(),
     openFile: vi.fn(),
@@ -61,6 +63,12 @@ vi.mock("@/utils/repertoireImport", async (original) => {
         repertoireSizeRefusal: (tree: TreeState) => {
             fakes.sizeChecked.push(tree);
             const named = [...treeIterator(tree.root)].some(({ node }) => node.positionName);
+            if (
+                fakes.refuseKeptTree &&
+                [...treeIterator(tree.root)].some(({ node }) => node.keepBoth)
+            ) {
+                return "max-bytes";
+            }
             const marker = fakes.refuseNodeComment;
             if (
                 marker !== undefined &&
@@ -149,6 +157,7 @@ beforeEach(() => {
     fakes.onRead = undefined;
     fakes.refuseNamedTree = false;
     fakes.refuseNodeComment = undefined;
+    fakes.refuseKeptTree = false;
     fakes.sizeChecked = [];
     fakes.createFile.mockResolvedValue(Result.ok(created));
     fakes.openFile.mockResolvedValue("tab-1");
@@ -338,6 +347,39 @@ test("comments of a chapter from another position or without moves stay where th
     expect(pgn).toMatch(/\{nothing to play\}\s*1\. e4/);
     // A chapter from 1. e4 e5 keeps its comment on the position it was attached to.
     expect(pgn).toMatch(/e5 \{after 1\.\.\.e5\}/);
+});
+
+test("combining keeps a reply another file trained, marks nothing for review and reports it", async () => {
+    fakes.sources = {
+        // White's 2. Nc3 against 1...c6, with 2. d4 as a side line.
+        white: ['[White "Main"]\n\n1. e4 c6 2. Nc3 (2. d4) d5 *'],
+        // Extra trains 2. Nf3 there, and 1. d4 at the root.
+        extra: ['[White "Special"]\n\n1. e4 c6 2. Nf3 d5 *', '[White "QP"]\n\n1. d4 d5 *'],
+    };
+    const result = await run();
+    expect(result).toMatchObject({
+        status: "opened",
+        // 2. Nf3 kept; one position (after 1...c6) with several replies; 2. d4 not accepted yet.
+        combine: { keptTrained: 1, severalReplies: 1, openReplies: 1 },
+    });
+    const pgn = writtenPgn();
+    expect(pgn).not.toContain("[%crreview]");
+    expect(pgn).toMatch(/Nf3 \{[^}]*\[%crkeep\]/);
+    expect(pgn).not.toMatch(/d4 \{[^}]*\[%crkeep\]/);
+    const report = reportMessage();
+    expect(report).toContain('Repertoire.Combine.Report.Kept {"number":1}');
+    expect(report).toContain('Repertoire.Combine.Report.Several {"positions":1,"open":1}');
+});
+
+test("the size check sees the keep marks the combine sets", async () => {
+    fakes.sources = {
+        white: ['[White "Main"]\n\n1. e4 c6 2. Nc3 d5 *'],
+        extra: ['[White "Special"]\n\n1. e4 c6 2. Nf3 d5 *'],
+    };
+    fakes.refuseKeptTree = true;
+    const result = await run();
+    expect(result).toMatchObject({ status: "refused" });
+    expect(fakes.createFile).not.toHaveBeenCalled();
 });
 
 test("cancel before the create creates nothing", async () => {

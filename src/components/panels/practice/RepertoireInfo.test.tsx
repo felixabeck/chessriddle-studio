@@ -599,7 +599,7 @@ test("renders the shared tree-stats row with and without a reference database", 
     "TreeStats.MaxDepth: 2",
     "TreeStats.TotalMoves: 2",
     "TreeStats.OpenVariations: 0",
-    "TreeStats.DoubleReplies: 0",
+    "TreeStats.SeveralReplies",
   ];
   expect(stats()).toEqual(expected);
 

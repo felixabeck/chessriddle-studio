@@ -758,6 +758,45 @@ describe("mergeIntoRepertoire (O2)", () => {
         expect(result.tree.root.children[0].children[1].reviewMark).toBeUndefined();
     });
 
+    test("a reply marked as a mistake, or standing beside mistakes only, is not marked for review", () => {
+        for (const nag of [2, 4, 6]) {
+            const target = buildGame(["e4", "e5", "Nf3"]);
+            const mistake = buildGame(["e4", "e5", "Qh5"]);
+            mistake.root.children[0].children[0].children[0].nags = [nag];
+            const result = mergeIntoRepertoire(target, [mistake], "white");
+            if (!result.ok) throw new Error(result.message);
+            const replies = result.tree.root.children[0].children[0].children;
+            expect(replies.map((reply) => reply.san)).toEqual(["Nf3", "Qh5"]);
+            expect(replies[1].reviewMark).toBeUndefined();
+            expect(result.report.conflicts).toBe(0);
+        }
+        // The repertoire holds only 2. Qh5?; a plain 2. Nf3 is no second reply beside it.
+        const onlyMistake = buildGame(["e4", "e5", "Qh5"]);
+        onlyMistake.root.children[0].children[0].children[0].nags = [2];
+        const plain = mergeIntoRepertoire(onlyMistake, [buildGame(["e4", "e5", "Nf3"])], "white");
+        if (!plain.ok) throw new Error(plain.message);
+        expect(plain.tree.root.children[0].children[0].children[1].reviewMark).toBeUndefined();
+        // !? is no mistake: still marked.
+        const interesting = buildGame(["e4", "e5", "Bc4"]);
+        interesting.root.children[0].children[0].children[0].nags = [5];
+        const marked = mergeIntoRepertoire(buildGame(["e4", "e5", "Nf3"]), [interesting], "white");
+        if (!marked.ok) throw new Error(marked.message);
+        expect(marked.tree.root.children[0].children[0].children[1].reviewMark).toBe(true);
+    });
+
+    test("combining the player's own files marks no differing reply for review", () => {
+        const merger = createRepertoireMerger(buildGame(["e4", "e5", "Nf3"]), "white", {
+            markConflicts: false,
+        });
+        merger.add(buildGame(["d4", "d5"]));
+        merger.add(buildGame(["e4", "e5", "Bc4"]));
+        const result = merger.finish();
+        if (!result.ok) throw new Error(result.message);
+        expect(result.tree.root.children[1].reviewMark).toBeUndefined();
+        expect(result.tree.root.children[0].children[0].children[1].reviewMark).toBeUndefined();
+        expect(result.report.conflicts).toBe(0);
+    });
+
     test("names and keep marks merge: new nodes take the source's, existing names win, keep from either side", () => {
         const target = buildGame(["e4", "e5", "Nf3"]);
         target.root.children[0].positionName = "King's pawn";

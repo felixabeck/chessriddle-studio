@@ -23,7 +23,7 @@ const repertoireFile = {
 };
 
 // White's repertoire: 1. d4 d5 2. c4, and 1. e4 e5 ("Open game") 2. Nf3 (2. Bc4) Nc6 3. Bb5.
-// After 1... e5 White has two replies: 2. Bc4 is a double reply until it is kept. The whole
+// After 1... e5 White has two replies: practice does not accept 2. Bc4 until it is kept. The whole
 // repertoire's first card stands after 1... d5, the Open game part's after 1... e5.
 const pgn =
     '[Event "?"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "Repertoire"]\n[Black "?"]\n[Result "*"]\n\n' +
@@ -77,7 +77,7 @@ async function openBuildView(page: Page) {
     await page.getByRole("tab", { name: "Build", exact: true }).click();
 }
 
-test("repertoire-practice: double replies, Keep both moves and a focused part in Train", async ({
+test("repertoire-practice: several replies, Keep this move, Keep both moves and a focused part in Train", async ({
     page,
     mockScenario,
 }) => {
@@ -89,25 +89,29 @@ test("repertoire-practice: double replies, Keep both moves and a focused part in
     await openBuildView(page);
     const notation = page.locator("#bottomRight");
 
-    // The stats line counts the double reply and jumps to it.
-    const doubleReplies = page.locator("[data-double-replies]");
-    await expect(doubleReplies).toHaveAttribute("data-double-replies", "1");
-    await expect(doubleReplies).toHaveText("Double replies: 1");
-    await doubleReplies.click();
-    await expect(notation.locator('[data-notation-current="true"]')).toContainText("e5");
+    // The stats line counts the position with two replies and jumps to the one not accepted.
+    const several = page.locator("[data-several-replies]");
+    await expect(several).toHaveAttribute("data-several-replies", "1");
+    await expect(several).toHaveText("Several replies: 1");
+    const notAccepted = page.locator("[data-open-replies]");
+    await expect(notAccepted).toHaveText("1 not accepted");
+    await notAccepted.click();
+    await expect(notation.locator('[data-notation-current="true"]')).toContainText("Bc4");
 
-    // Keeping 2. Bc4 beside 2. Nf3 takes it out of the count.
-    await notation.getByRole("button", { name: "Bc4", exact: true }).click({ button: "right" });
-    await expect(
-        page.getByRole("menuitem", { name: "Keep both moves", exact: true }),
-    ).toBeVisible();
-    await page.getByRole("menuitem", { name: "Keep both moves", exact: true }).click();
-    await expect(doubleReplies).toHaveAttribute("data-double-replies", "0");
+    // With the cursor on it, "Keep this move" keeps 2. Bc4 beside 2. Nf3.
+    await page.getByRole("button", { name: "Keep this move", exact: true }).click();
+    await expect(notAccepted).toHaveCount(0);
+    await expect(several).toHaveAttribute("data-several-replies", "1");
     await notation.getByRole("button", { name: "Bc4", exact: true }).click({ button: "right" });
     await expect(
         page.getByRole("menuitem", { name: "Stop keeping both", exact: true }),
     ).toBeVisible();
-    await page.keyboard.press("Escape");
+    // Stopping brings it back; the menu's "Keep both moves" keeps it again.
+    await page.getByRole("menuitem", { name: "Stop keeping both", exact: true }).click();
+    await expect(notAccepted).toHaveText("1 not accepted");
+    await notation.getByRole("button", { name: "Bc4", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Keep both moves", exact: true }).click();
+    await expect(notAccepted).toHaveCount(0);
 
     // The named-position list focuses its entry; Train then trains only that part.
     const entry = page.locator('[data-named-position="Open game"]');

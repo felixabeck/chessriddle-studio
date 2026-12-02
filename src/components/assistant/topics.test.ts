@@ -532,7 +532,7 @@ describe("help topics", () => {
             "Notation.KeepBoth",
             "Notation.Focus.ShowLinesFromHere",
             "Notation.Name.NamePosition",
-            "TreeStats.DoubleReplies",
+            "TreeStats.KeepThisMove",
             "Board.Practice.Build.TrainPart",
         ]) {
             expect(topic).toContain(`{{label:${label}}}`);
@@ -545,6 +545,11 @@ describe("help topics", () => {
             "The Coach reads at most about 8 KB of the repertoire below the position you ask about. Near the start of a large tree that is only a part, and the Coach is told so.",
             "An open tree is kept in the app's session storage as well. A tree close to 100,000 moves can exceed that storage; the app then warns, and the file itself stays saved.",
             "When more than 400 moves are in view, a named position opens folded",
+            // The Library root combines too (f-20261202-01).
+            "(or select nothing, for the files in the Library itself)",
+            // Several replies of your own are normal (Felix, 2026-12-02).
+            "A repertoire often holds more than one reply of yours in a position",
+            "Combining marks nothing for review.",
         ]) {
             expect(topic).toContain(sentence);
         }

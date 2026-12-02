@@ -67,8 +67,9 @@ import {
     getMainlineEndNode,
     getNodeAtPath,
     type ListNode,
-    nextDoubleReply,
+    nextOpenReply,
     nextOpenVariation,
+    ownReplySummary,
     stripUnsureMarks,
     type TreeNode,
     type TreeState,
@@ -161,10 +162,11 @@ export interface TreeStoreState extends TreeState {
      */
     goToNextOpenVariation: () => void;
     /**
-     * Goes to the next double reply (`doubleReplyPaths` for the tab's orientation and Start) in
-     * notation order, wrapping to the first one. During a practice drill, does nothing unless its target is on practicePath up to and including the card (a prefix of practicePath; d-20260923-04/-05).
+     * Goes to the next open reply (`ownReplySummary` for the tab's orientation and Start: a reply
+     * of the player's that practice does not accept yet) in notation order, wrapping to the first
+     * one. During a practice drill, does nothing unless its target is on practicePath up to and including the card (a prefix of practicePath; d-20260923-04/-05).
      */
-    goToNextDoubleReply: () => void;
+    goToNextOpenReply: () => void;
 
     /**
      * Jumps forward (wrapping) to the next move of `color` matching `annotation`, or—when
@@ -243,6 +245,13 @@ export interface TreeStoreState extends TreeState {
      * clears the move's review mark, in the same undo step.
      */
     setKeepBoth: (path: number[], keep: boolean) => void;
+    /**
+     * Keeps every open reply (`ownReplySummary` for the tab's orientation and Start) of the card
+     * nodes at or below `part` (the whole tree for `[]`) in one undo step, clearing their review
+     * marks. The replies are derived from the live tree; a `part` that no longer resolves, or a
+     * tree without open replies there, changes nothing (no dirty flag, no undo entry).
+     */
+    keepOpenReplies: (part: number[]) => void;
     /**
      * Applies a finished repertoire merge as one undoable edit if the store's `documentId`,
      * `root`, and `headers` still match the snapshot the merge was built on. Returns `false` when
@@ -594,7 +603,7 @@ type TreeNavigationActions = Pick<
     | "nextBranching"
     | "previousBranching"
     | "goToNextOpenVariation"
-    | "goToNextDoubleReply"
+    | "goToNextOpenReply"
 >;
 
 type TreeMutationActions = Pick<
@@ -639,6 +648,7 @@ type TreeMarkupActions = Pick<
     | "clearReviewMark"
     | "setPositionName"
     | "setKeepBoth"
+    | "keepOpenReplies"
 >;
 
 /**
@@ -858,9 +868,9 @@ function treeNavigationActions(set: TreeSet, get: TreeGet): TreeNavigationAction
                 }),
             );
         },
-        goToNextDoubleReply: () => {
+        goToNextOpenReply: () => {
             const { root, position, headers } = get();
-            const target = nextDoubleReply(
+            const target = nextOpenReply(
                 root,
                 position,
                 headers.orientation ?? "white",
@@ -1421,6 +1431,31 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     state.dirty = true;
                 }),
             ),
+
+        keepOpenReplies: (part) =>
+            set(
+                produce((state) => {
+                    if (
+                        !Array.isArray(part) ||
+                        getResolvedPathLength(state.root, part) !== part.length
+                    ) {
+                        return;
+                    }
+                    const { openReplies } = ownReplySummary(
+                        state.root,
+                        state.headers.orientation ?? "white",
+                        state.headers.start ?? [],
+                        part,
+                    );
+                    if (openReplies.length === 0) return;
+                    for (const path of openReplies) {
+                        const node = getNodeAtPath(state.root, path);
+                        node.keepBoth = true;
+                        delete node.reviewMark;
+                    }
+                    state.dirty = true;
+                }),
+            ),
     };
 }
 
@@ -1458,6 +1493,7 @@ const UNDOABLE_EDITS = [
     "clearReviewMark",
     "setPositionName",
     "setKeepBoth",
+    "keepOpenReplies",
 ] as const;
 
 /** Clipboard export, the engine's view-only score, report bookkeeping and scoresheet review controls are not edits. */

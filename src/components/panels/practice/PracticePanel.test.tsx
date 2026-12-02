@@ -176,6 +176,20 @@ vi.mock("@/utils/pathCapabilities", async (importOriginal) => ({
 }));
 vi.mock("@/utils/treeReducer", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/utils/treeReducer")>();
+  // The isolated harness supplies card frames. Gameplay tests use the real tree.
+  const harnessFrames = function* () {
+    for (const card of [
+      ...fixtures.deck.positions,
+      { fen: fixtures.tree.currentNode().fen, answer: "e4" },
+    ]) {
+      if (card.fen === "gone" || card.fen === "root") continue;
+      yield {
+        position: [0],
+        node: { ...fixtures.node, fen: card.fen, children: [{ san: card.answer }] },
+        answer: card.answer,
+      };
+    }
+  };
   return {
     ...actual,
     treeIterator: function* (root: TreeNode) {
@@ -183,16 +197,19 @@ vi.mock("@/utils/treeReducer", async (importOriginal) => {
         yield* actual.treeIterator(root);
         return;
       }
-      // The isolated harness supplies card frames. Gameplay tests use the real tree iterator.
-      for (const card of [
-        ...fixtures.deck.positions,
-        { fen: fixtures.tree.currentNode().fen, answer: "e4" },
-      ]) {
-        if (card.fen === "gone" || card.fen === "root") continue;
-        yield {
-          position: [0],
-          node: { ...fixtures.node, fen: card.fen, children: [{ san: card.answer }] },
-        };
+      for (const { position, node } of harnessFrames()) yield { position, node };
+    },
+    practiceCardNodes: function* (root: TreeNode, color: "white" | "black", start: number[]) {
+      if (Array.isArray(root.children)) {
+        yield* actual.practiceCardNodes(root, color, start);
+        return;
+      }
+      const seen = new Set<string>();
+      for (const frame of harnessFrames()) {
+        const boardState = actual.getBoardState(frame.node.fen);
+        if (seen.has(boardState)) continue;
+        seen.add(boardState);
+        yield { ...frame, boardState };
       }
     },
   };

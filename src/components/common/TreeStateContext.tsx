@@ -20,13 +20,13 @@ export function useVariationChooser() {
 }
 
 /**
- * Jumps to the next open variation or the next double reply (a position with an own reply that is
- * neither the card's answer nor kept) and, when the cursor moved, turns the tab's variations on:
+ * Jumps to the next open variation or the next open reply (a reply of the player's that practice
+ * does not accept yet, `ownReplySummary`) and, when the cursor moved, turns the tab's variations on:
  * the target may lie in a side line, which "hide variations" would keep out of the notation.
  */
 export function useVariationJump(
   store: TreeStore,
-  jump: "goToNextOpenVariation" | "goToNextDoubleReply",
+  jump: "goToNextOpenVariation" | "goToNextOpenReply",
 ): () => void {
   const setShowVariations = useSetAtom(useTabAtom(showVariationsFamily));
   return useCallback(() => {

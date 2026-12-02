@@ -16,6 +16,7 @@ import {
     readPgnGamePages,
     utf8ByteLength,
 } from "./chess";
+import { hasMistakeNag } from "./annotation";
 import { isSameMove, parseSanOrUci, positionFromFen } from "./chessops";
 import {
     createNode,
@@ -500,6 +501,12 @@ export function createRepertoireMerger(
          * then attaches where that position occurs or is unplaced, instead of becoming the root.
          */
         fixedRoot?: boolean;
+        /**
+         * Mark a new reply of `orientation`'s side that differs from the replies already there for
+         * review (default). Combining the player's own files passes `false`: their side lines are
+         * not conflicts (several own replies are a normal part of a repertoire).
+         */
+        markConflicts?: boolean;
     },
 ): RepertoireMerger {
     const merged = cloneTreeState(target);
@@ -508,6 +515,7 @@ export function createRepertoireMerger(
     let unplaced = 0;
     let changed = false;
     let rootSeeded = options?.fixedRoot === true || merged.root.children.length > 0;
+    const markConflicts = options?.markConflicts ?? true;
     let refusal: RepertoireMergeRefusalReason | null = null;
     let nodeCount = 0;
     let rootBoardState = getBoardState(merged.root.fen);
@@ -674,8 +682,16 @@ export function createRepertoireMerger(
                 posCache.set(newNode, nextPos);
                 copyAnnotationsToNewNode(newNode, sourceChild);
 
-                // A reply the source keeps beside the others is no conflict.
-                if (turn === orientation && targetParent.children.length > 0 && !newNode.keepBoth) {
+                // A reply the source keeps beside the others is no conflict, and neither is a reply
+                // marked as a mistake (?, ??, ?!: a "why not this move" line) nor one beside
+                // mistakes only.
+                if (
+                    markConflicts &&
+                    turn === orientation &&
+                    !newNode.keepBoth &&
+                    !hasMistakeNag(newNode.nags) &&
+                    targetParent.children.some((child) => !hasMistakeNag(child.nags))
+                ) {
                     newNode.reviewMark = true;
                     conflicts++;
                 }

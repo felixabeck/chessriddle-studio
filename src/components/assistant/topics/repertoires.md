@@ -1,7 +1,7 @@
 ---
 id: repertoires
 title: Opening repertoires
-summary: Create a repertoire, keep it as files or as one tree, import and add lines, name positions and work on one part, build coverage against a reference database, practise with spaced repetition, and track open variations, double replies, transpositions and review marks.
+summary: Create a repertoire, keep it as files or as one tree, import and add lines, name positions and work on one part, build coverage against a reference database, practise with spaced repetition, keep several replies of your own in one position, and track open variations, transpositions and review marks.
 ---
 
 Repertoires are PGN files with type Repertoire that add the {{label:Board.Tabs.Practice}} tab to the analysis board.
@@ -12,7 +12,7 @@ Build your repertoire in {{label:Board.Tabs.Practice}} -> {{label:Board.Practice
 - Click {{label:Board.Practice.Build.ImportPgn}} to merge a PGN file or pasted games into the open repertoire (works with or without a reference database).
 - Set a {{label:Databases.Settings.ReferenceDatabase}} in [[page:library]] so the builder can show move frequencies and coverage.
 - On an empty repertoire, you can start from one of the built-in {{label:Board.Practice.Build.Presets}} or enter moves on the board.
-- Mark the starting position of your repertoire using {{label:Board.Practice.Build.SetAsStart}} (or right-click a move in the notation and choose {{label:Menu.MarkAsStart}}).
+- Mark the starting position of your repertoire using {{label:Board.Practice.Build.SetAsStart}} (or right-click a move in the notation and choose {{label:Menu.MarkAsStart}}). Practice then covers only the lines below that position. A repertoire kept as one tree does not ask for a Start: it holds your whole repertoire, and {{label:Board.Practice.Build.TrainPart}} trains one part of it instead.
 - Click moves in {{label:Board.Practice.Build.OpponentMoves}} or {{label:Board.Practice.Build.YourResponse}} to add or follow lines. Use {{label:Board.Practice.Build.NextGap}} and {{label:Board.Practice.Build.BiggestGap}} to jump to uncovered opponent replies above the minimum game count set in [[setting:repertoire-depth]].
 
 Practise your repertoire in {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Train}}:
@@ -25,22 +25,29 @@ Practise your repertoire in {{label:Board.Tabs.Practice}} -> {{label:Board.Pract
 In the notation on the analysis board:
 - A side line that is only one move long is framed with a dashed border as an {{label:Notation.OpenVariation}} so you can spot unfinished branches. Press the {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} shortcut to jump to the next one.
 - When a position appears in another branch of the same repertoire, a {{label:Notation.Transposition}} icon appears beside the move; click it to jump to the other branch.
-- When an imported PGN contains a different reply for your side, the imported move is appended as a variation and flagged as {{label:Notation.ReviewMove}}. Right-click the move and choose {{label:Menu.MarkAsReviewed}} to clear the mark.
-- When the same position holds two different replies of yours and the second is not kept, the tree statistics line counts it under {{label:TreeStats.DoubleReplies}}; click the count to jump to the next one. Right-click the second reply and choose {{label:Notation.KeepBoth}} to keep both moves: the position leaves the count, and where both replies follow the same move, practice accepts either of them as correct. {{label:Notation.StopKeepingBoth}} undoes it.
+- When an imported PGN contains a different reply for your side, the imported move is appended as a variation and flagged as {{label:Notation.ReviewMove}}. Keep it (see below), or right-click the move and choose {{label:Menu.MarkAsReviewed}} to clear the mark.
+
+Several replies of your own:
+- A repertoire often holds more than one reply of yours in a position, for example two prepared answers so opponents cannot prepare against one. That is normal. Practice asks for the main move (the first one) and also accepts every move you keep beside it.
+- The tree statistics line shows how many positions hold several of your replies, and how many of those replies practice does not accept yet. Click that number to go to the next such move. With the cursor on it, {{label:TreeStats.KeepThisMove}} keeps it; "Keep all" keeps every such move in the part you are looking at (the part shown with {{label:Notation.Focus.ShowLinesFromHere}}, otherwise the whole repertoire), in one step you can undo.
+- You can also right-click a reply and choose {{label:Notation.KeepBoth}}; {{label:Notation.StopKeepingBoth}} undoes it.
+- A reply you marked as a mistake (?, ?? or ?!) is a "why not this move" line: it is never counted here and never kept for you.
+- Practice asks a position where it first appears in the repertoire. A reply that stands only where the same position comes back after other moves is not counted, because practice never asks there.
 
 A repertoire as one tree:
 - A repertoire can be kept in two ways: as files with chapters (one game per chapter), or as one tree in a single file that holds every line, comment and mark. Both work the same on the board: practice, coverage, opponent preparation and the Coach read them alike.
-- To make one tree from your files, open [[page:library]], select the folder that holds them and click {{label:Repertoire.Combine.Action}}. Tick the files, give the new repertoire a name and a colour, and click {{label:Repertoire.Combine.Submit}}.
+- To make one tree from your files, open [[page:library]], select the folder that holds them (or select nothing, for the files in the Library itself) and click {{label:Repertoire.Combine.Action}}. Tick the files, give the new repertoire a name and a colour, and click {{label:Repertoire.Combine.Submit}}.
 - Combining creates a new file. Your original files are not changed, moved or deleted, and both kinds exist side by side.
 - Nothing keeps them in step: an edit in the combined repertoire does not reach the files, and an edit in a file does not reach the combined repertoire. A combined repertoire cannot be split back into files.
 - The tree starts from the standard position. Chapters of the other colour are skipped; a chapter that starts from another position is attached where that position occurs, or reported as not placed.
-- Chapter titles and file names become position names (see below). They are a first guess: rename or remove any of them.
+- Chapter titles and file names become position names (see below). A chapter title goes on the move where that chapter leaves the other chapters, once for all chapters with the same title. A file name goes on the position its chapters share, but never on a position another file's chapters pass through, such as 1. e4; text that all file names begin with ("White_") is left out. Names are a first guess: rename or remove any of them.
+- A chapter's comment before its first move goes on the position named after that chapter, not on the start of the whole tree.
 - Practice progress is carried over: each position keeps the schedule of the copy you reviewed most recently. The review history is not copied. While the old files exist too, practice and opponent preparation count those positions twice, until you remove the old files yourself.
-- Where two files play different replies of yours in the same position, the reply that came second is marked for review. Resolve it with {{label:Notation.KeepBoth}} or by deleting one of the lines; {{label:Menu.MarkAsReviewed}} only clears the mark.
-- A report at the end lists the chapters combined, the lines, the replies marked for review, the names created, the chapters skipped or not placed and the progress carried.
+- Where two files play different replies of yours in the same position, both stay, and the reply a file trained is kept, so practice accepts each of them as before. A reply that was only a side line in its file stays a side line, as it was. Combining marks nothing for review.
+- A report at the end lists the chapters combined, the lines, the replies kept, the positions with several replies, the names created, the chapters skipped or not placed and the progress carried.
 - A repertoire kept as one tree takes no second game: its board does not offer {{label:Board.Action.AddGame}}, and {{label:Databases.NewGame}} or {{label:Board.Database.Save}} into its file is refused. In [[page:library]], its card lists its named positions; click one to open the tree there.
 
-To bring lines into a repertoire from any analysis board, choose {{label:Repertoire.AddLines.Action}} from the board's {{label:Board.Action.More}} menu. Pick the repertoire and, for a repertoire with chapters, the chapter. The board's moves, comments and marks are merged in, and a reply of yours that differs from the repertoire's is marked for review. Nothing is written while an open tab of that repertoire game has unsaved changes or a conflict, when the board's starting position does not occur in the repertoire, or when there is nothing new; if the repertoire changes while the lines are added, nothing is written and you can try again. An open tab of the repertoire without unsaved changes shows the new lines by itself.
+To bring lines into a repertoire from any analysis board, choose {{label:Repertoire.AddLines.Action}} from the board's {{label:Board.Action.More}} menu. Pick the repertoire and, for a repertoire with chapters, the chapter. The board's moves, comments and marks are merged in, and a reply of yours that differs from the repertoire's is marked for review, because you have not yet said it belongs there; keep it with {{label:TreeStats.KeepThisMove}} or {{label:Notation.KeepBoth}}. Nothing is written while an open tab of that repertoire game has unsaved changes or a conflict, when the board's starting position does not occur in the repertoire, or when there is nothing new; if the repertoire changes while the lines are added, nothing is written and you can try again. An open tab of the repertoire without unsaved changes shows the new lines by itself.
 
 Named positions and one part of the tree:
 - Right-click a move in the notation and choose {{label:Notation.Name.NamePosition}} to name the position it reaches, for example "Najdorf". {{label:Notation.Name.Rename}} and {{label:Notation.Name.Remove}} change or remove a name.

@@ -205,6 +205,8 @@ export type RepertoireCreationOptions = {
 export type RepertoireCreationStage = {
     /** The folder the new file is created in; the Library root when `null`. */
     parent: FileWorkspaceHandle | null;
+    /** Whether the merger marks a differing own reply for review (`markConflicts`). */
+    markConflicts: boolean;
     /** Runs before any source is read; a message refuses the run. */
     prepare: () => Promise<string | null>;
     /** Takes each game of source `index` instead of a plain merge. */
@@ -223,10 +225,7 @@ export type RepertoireCreationStage = {
      */
     mergeHeldBack: (merger: RepertoireMerger) => void;
     /** The merge passed its bounds: the tree to write, or a refusal message. Cancel follows it. */
-    complete: (
-        tree: TreeState,
-        report: RepertoireMergeReport,
-    ) => Promise<TreeState | { refusal: string }>;
+    complete: (tree: TreeState) => Promise<TreeState | { refusal: string }>;
     /** The file was created; runs before its tab opens. */
     created: (file: FileMetadata) => Promise<void>;
     /** Shows the run's closing report in place of the import summary. */
@@ -264,7 +263,10 @@ export async function runRepertoireCreation({
     const base = defaultTree();
     base.headers = { ...base.headers, event: name, orientation: color };
     // A stage merges into a fixed standard root; a single source may set the root position.
-    const merger = createRepertoireMerger(base, color, { fixedRoot: stage !== undefined });
+    const merger = createRepertoireMerger(base, color, {
+        fixedRoot: stage !== undefined,
+        markConflicts: stage?.markConflicts ?? true,
+    });
 
     let read = 0;
     let skipped = 0;
@@ -299,7 +301,7 @@ export async function runRepertoireCreation({
     }
     let tree = merged.tree;
     if (stage) {
-        const completed = await stage.complete(tree, merged.report);
+        const completed = await stage.complete(tree);
         if ("refusal" in completed) {
             return { status: "refused", stage: "source", message: completed.refusal };
         }

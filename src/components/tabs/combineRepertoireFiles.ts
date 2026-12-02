@@ -20,6 +20,8 @@ import type { Position } from "@/utils/practicePosition";
 import {
     carryPracticeProgress,
     chapterMainLine,
+    chapterMainReplies,
+    keepTrainedReplies,
     nameCombinedTree,
     type PlacedChapter,
     placeChapterComments,
@@ -33,7 +35,7 @@ import {
 } from "@/utils/repertoireImport";
 import { withSingleTreeLayout } from "@/utils/repertoireLayout";
 import { getTreeStats } from "@/utils/repertoire";
-import { getBoardState, type TreeNode, type TreeState } from "@/utils/treeReducer";
+import { getBoardState, ownReplySummary, type TreeNode, type TreeState } from "@/utils/treeReducer";
 import {
     type CreateRepertoireFromPgnResult,
     type RepertoireCreationOptions,
@@ -45,8 +47,12 @@ import {
 export type CombineReport = {
     chaptersMerged: number;
     lines: number;
-    /** Own replies that differ from one already there, marked for review. */
-    markedForReview: number;
+    /** Replies a file played beside the tree's answer, kept so practice accepts them. */
+    keptTrained: number;
+    /** Positions where the player has several replies (`ownReplySummary`). */
+    severalReplies: number;
+    /** Of those replies, the ones practice does not accept yet (side lines in the files). */
+    openReplies: number;
     /** Chapters that could not be placed, as "file › chapter". */
     unplaced: string[];
     skippedForColor: number;
@@ -116,8 +122,16 @@ export async function combineRepertoireFiles({
             anchor = node;
         });
         if (refusal !== null) return refusal;
-        if (anchor) placed.push({ file, title, mainLine: chapterMainLine(game), anchor, comment });
-        else unplaced.push(label);
+        if (anchor) {
+            placed.push({
+                file,
+                title,
+                mainLine: chapterMainLine(game),
+                anchor,
+                comment,
+                mainReplies: chapterMainReplies(game, color),
+            });
+        } else unplaced.push(label);
         return null;
     };
 
@@ -126,6 +140,8 @@ export async function combineRepertoireFiles({
         sources: files.map((file) => ({ kind: "file" as const, file })),
         stage: {
             parent,
+            // The player's own files: a side line of theirs is no conflict (several own replies).
+            markConflicts: false,
             prepare: async () => {
                 // A source open with unsaved work, a conflict or an uninspectable state refuses.
                 const tabs = atoms.get(tabsAtom);
@@ -176,24 +192,29 @@ export async function combineRepertoireFiles({
                     if (refusal !== null) return;
                 }
             },
-            complete: async (merged, mergeReport) => {
+            complete: async (merged) => {
                 if (placed.length === 0) {
                     return { refusal: t("Repertoire.Combine.Error.NothingMerged") };
                 }
                 const namesCreated = nameCombinedTree(merged.root, placed, nameLabels);
                 placeChapterComments(merged.root, placed, nameLabels);
+                const keptTrained = keepTrainedReplies(merged.root, placed, color);
                 const tree = { ...merged, headers: withSingleTreeLayout(merged.headers) };
                 // Names, comments and the tag were added after the merger's checks: it must still fit.
                 const sizeRefusal = repertoireSizeRefusal(tree);
                 if (sizeRefusal !== null) {
                     return { refusal: repertoireMergeRefusalMessage(sizeRefusal, t) };
                 }
+                // Several own replies of the finished tree, as the tree statistics line counts them.
+                const replies = ownReplySummary(tree.root, color, []);
                 const carry = await carriedDeck(tree.root);
                 deck = carry.deck;
                 report = {
                     chaptersMerged: placed.length,
                     lines: getTreeStats(tree.root).leafs,
-                    markedForReview: mergeReport.conflicts,
+                    keptTrained,
+                    severalReplies: replies.severalReplies,
+                    openReplies: replies.openReplies.length,
                     unplaced,
                     skippedForColor,
                     namesCreated,
@@ -270,7 +291,11 @@ function notifyCombineReport(t: TFunction, report: CombineReport): void {
             chapters: report.chaptersMerged,
             lines: report.lines,
         }),
-        t("Repertoire.Combine.Report.Marked", { number: report.markedForReview }),
+        t("Repertoire.Combine.Report.Kept", { number: report.keptTrained }),
+        t("Repertoire.Combine.Report.Several", {
+            positions: report.severalReplies,
+            open: report.openReplies,
+        }),
         t("Repertoire.Combine.Report.Names", { number: report.namesCreated }),
         ...(report.skippedForColor > 0
             ? [t("Repertoire.Combine.Report.SkippedColor", { number: report.skippedForColor })]

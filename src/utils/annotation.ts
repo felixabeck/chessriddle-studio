@@ -252,6 +252,14 @@ export function isMistakeAnnotation(
     );
 }
 
+/**
+ * Whether a move carries a mistake mark (`?`, `??` or `?!`, NAG 2, 4 or 6). In a repertoire such a
+ * reply of the player's side is a "why not this move" line, never a second reply to keep.
+ */
+export function hasMistakeNag(nags: readonly number[]): boolean {
+    return nags.some((nag) => isMistakeAnnotation(NAG_INFO.get(nag)));
+}
+
 /** Mistake or blunder move-quality marks (`?`, `??`). */
 export function isMajorMistakeAnnotation(
     annotation: string | null | undefined,

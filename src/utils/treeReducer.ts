@@ -7,6 +7,8 @@ import type { BoundedGoMode } from "@/utils/engines";
 import type { ReviewFact, ReviewJudgementEntry } from "@/utils/gameReview";
 import type { PuzzleSession } from "@/state/puzzleSession";
 import { dropInvalidEpSquare, positionFromFen } from "@/utils/chessops";
+import { hasMistakeNag } from "@/utils/annotation";
+import { isPrefix } from "@/utils/misc";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 
 export interface ScoresheetReviewStop {
@@ -126,7 +128,8 @@ export interface TreeNode {
     positionName?: string;
     /**
      * This own reply is kept beside the other replies at its position (never on the root): it
-     * counts as correct in training and leaves the double-reply count. Persisted as `[%crkeep]`.
+     * counts as correct in training at the card's own node and is no longer one practice "does not accept
+     * yet" (`ownReplySummary`). Persisted as `[%crkeep]`.
      */
     keepBoth?: true;
 }
@@ -452,7 +455,7 @@ export function nextInNotationOrder(
 /**
  * The replies kept at each position (board state → SANs): a reply is kept when any node inside
  * the practice scope that holds that move at that position carries the keep-both mark. The one
- * definition training and the double-reply count read.
+ * definition training and several own replies (`ownReplySummary`) read.
  */
 export function keptReplies(root: TreeNode, start: number[]): Map<string, Set<string>> {
     const kept = new Map<string, Set<string>>();
@@ -470,57 +473,81 @@ export function keptReplies(root: TreeNode, start: number[]): Map<string, Set<st
 }
 
 /**
- * Positions inside the practice scope where the repertoire's side has a reply too many: their
- * occurrences together hold at least two different own replies, and one that is not the card's
- * answer (the first reply at the first occurrence, `firstPracticeCards`) is not kept. Each is
- * given by the path of its first occurrence, in tree order.
+ * The card nodes of a tree, in tree order: the first occurrence of each position inside the
+ * practice scope with the repertoire's side to move and a reply to play. The one definition of
+ * where practice asks; the deck (`firstPracticeCards`), several own replies and combining read it.
  */
-export function doubleReplyPaths(
+export function* practiceCardNodes(
     root: TreeNode,
     color: "white" | "black",
     start: number[],
-): number[][] {
-    const kept = keptReplies(root, start);
-    const positions = new Map<string, { path: number[]; answer: string; replies: Set<string> }>();
+): Generator<ListNode & { boardState: string; answer: string }> {
+    const seen = new Set<string>();
     for (const { node, position } of treeIterator(root)) {
+        const answer = node.children[0]?.san;
         if (
-            node.children.length === 0 ||
+            !answer ||
             !isInPracticeScope(position, start) ||
             !isUserToMove(node.halfMoves, color)
         ) {
             continue;
         }
         const boardState = getBoardState(node.fen);
-        let entry = positions.get(boardState);
-        if (!entry) {
-            const answer = node.children[0].san;
-            if (!answer) continue;
-            entry = { path: position, answer, replies: new Set() };
-            positions.set(boardState, entry);
-        }
-        for (const child of node.children) if (child.san) entry.replies.add(child.san);
+        if (seen.has(boardState)) continue;
+        seen.add(boardState);
+        yield { node, position, boardState, answer };
     }
-    const doubles: number[][] = [];
-    for (const [boardState, { path, answer, replies }] of positions) {
-        const keptHere = kept.get(boardState);
-        for (const reply of replies) {
-            if (reply !== answer && !keptHere?.has(reply)) {
-                doubles.push(path);
-                break;
-            }
-        }
-    }
-    return doubles;
 }
 
-/** The first double reply (`doubleReplyPaths`) after the cursor in notation order, wrapping. */
-export function nextDoubleReply(
+/** Several own replies at the card nodes of a tree (`ownReplySummary`). */
+export type OwnReplySummary = {
+    /** Card nodes holding at least one second reply. */
+    severalReplies: number;
+    /** Paths of the open replies (second replies that are not kept), in tree order. */
+    openReplies: number[][];
+};
+
+/**
+ * Several own replies, stated on the card nodes: the first occurrence in tree order of a position
+ * inside the practice scope with the repertoire's side to move (the node practice asks at, as
+ * `firstPracticeCards` builds the deck; never the root). A second reply is a child of a card node
+ * that is not the card's answer (`children[0]`, whatever its NAG) and not a mistake
+ * (`hasMistakeNag`); an open reply is a second reply that is not kept (`keptReplies`), so practice
+ * does not accept it yet. Replies held only at a later occurrence are not counted: practice never
+ * asks there. With `part`, only card nodes at or below that path count.
+ */
+export function ownReplySummary(
+    root: TreeNode,
+    color: "white" | "black",
+    start: number[],
+    part: number[] = [],
+): OwnReplySummary {
+    const kept = keptReplies(root, start);
+    let severalReplies = 0;
+    const openReplies: number[][] = [];
+    for (const { node, position, boardState } of practiceCardNodes(root, color, start)) {
+        if (!isPrefix(part, position)) continue;
+        let several = false;
+        node.children.forEach((child, index) => {
+            if (index === 0 || !child.san || hasMistakeNag(child.nags)) return;
+            several = true;
+            if (!kept.get(boardState)?.has(child.san)) openReplies.push([...position, index]);
+        });
+        if (several) severalReplies += 1;
+    }
+    return { severalReplies, openReplies };
+}
+
+/** The first open reply (`ownReplySummary`) after the cursor in notation order, wrapping. */
+export function nextOpenReply(
     root: TreeNode,
     position: number[],
     color: "white" | "black",
     start: number[],
 ): number[] | null {
-    const targets = new Set(doubleReplyPaths(root, color, start).map((path) => path.join(",")));
+    const targets = new Set(
+        ownReplySummary(root, color, start).openReplies.map((path) => path.join(",")),
+    );
     return nextInNotationOrder(root, position, (_parent, _index, path) =>
         targets.has(path.join(",")),
     );

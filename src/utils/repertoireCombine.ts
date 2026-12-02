@@ -1,10 +1,14 @@
 import type { Position } from "./practicePosition";
 import { isValidPositionName, normalizePositionName } from "./pgnComment";
+import { hasMistakeNag } from "./annotation";
+import { isUserToMove } from "./practiceScope";
 import {
     getBoardState,
     MAX_POSITION_NAME_LENGTH,
+    practiceCardNodes,
     type TreeNode,
     type TreeState,
+    treeIterator,
 } from "./treeReducer";
 
 /**
@@ -31,7 +35,65 @@ export type PlacedChapter = {
      * (`placeChapterComments`); absent when it has none or it stayed on its anchor.
      */
     comment?: string;
+    /** The replies the chapter itself plays (`chapterMainReplies`), for `keepTrainedReplies`. */
+    mainReplies?: readonly MainReply[];
 };
+
+/** A reply a chapter plays at one of its positions, both by board state. */
+export type MainReply = { position: string; reply: string };
+
+/**
+ * The replies `game` plays for `color`: at the first occurrence in tree order of each position
+ * with `color` to move, its first reply. The game's root counts (a chapter from another start
+ * position anchors below the combined root); the game's Start is ignored.
+ */
+export function chapterMainReplies(game: TreeState, color: "white" | "black"): MainReply[] {
+    const replies: MainReply[] = [];
+    const seen = new Set<string>();
+    for (const { node } of treeIterator(game.root)) {
+        const reply = node.children[0];
+        if (!reply || !isUserToMove(node.halfMoves, color)) continue;
+        const position = getBoardState(node.fen);
+        if (seen.has(position)) continue;
+        seen.add(position);
+        replies.push({ position, reply: getBoardState(reply.fen) });
+    }
+    return replies;
+}
+
+/**
+ * Keeps, in the combined tree, every reply some chapter played (`PlacedChapter.mainReplies`) that
+ * stands beside the tree's answer at a card node (`practiceCardNodes`, never the root): it gets the
+ * keep mark and loses a review mark, so practice accepts it as it did in its file. A mistake
+ * (`hasMistakeNag`) is never kept. Returns how many replies it kept.
+ */
+export function keepTrainedReplies(
+    root: TreeNode,
+    chapters: readonly PlacedChapter[],
+    color: "white" | "black",
+): number {
+    const trained = new Map<string, Set<string>>();
+    for (const chapter of chapters) {
+        for (const { position, reply } of chapter.mainReplies ?? []) {
+            const replies = trained.get(position) ?? new Set<string>();
+            replies.add(reply);
+            trained.set(position, replies);
+        }
+    }
+    let kept = 0;
+    for (const { node, boardState } of practiceCardNodes(root, color, [])) {
+        const replies = trained.get(boardState);
+        if (!replies) continue;
+        node.children.forEach((child, index) => {
+            if (index === 0 || child.keepBoth || hasMistakeNag(child.nags)) return;
+            if (!replies.has(getBoardState(child.fen))) return;
+            child.keepBoth = true;
+            delete child.reviewMark;
+            kept += 1;
+        });
+    }
+    return kept;
+}
 
 /** The main line of `game` from its root, for `PlacedChapter.mainLine`. */
 export function chapterMainLine(game: TreeState): MainLineMove[] {

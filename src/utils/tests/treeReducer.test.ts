@@ -11,7 +11,6 @@ import {
     countMainPly,
     createNode,
     defaultTree,
-    doubleReplyPaths,
     findMainlinePath,
     BOARD_STATE_CACHE_LIMIT,
     getBoardState,
@@ -23,9 +22,10 @@ import {
     isOpenVariation,
     keptReplies,
     lineToTree,
-    nextDoubleReply,
+    nextOpenReply,
     nextInNotationOrder,
     nextOpenVariation,
+    ownReplySummary,
     normalizeTreeHalfMoves,
     rootHalfMoves,
     treeIterator,
@@ -944,7 +944,7 @@ test("the only open variation is its own next one, and a tree without any has no
     expect(nextOpenVariation(root, [0, 0])).toEqual([1]);
 });
 
-describe("double replies", () => {
+describe("several own replies", () => {
     // 1. e4 e5 2. Nf3 (alternative 2. Bc4) and 1. d4: the position after 1. e4 e5 holds two White
     // replies; Nf3 is the card's answer.
     function tree() {
@@ -956,47 +956,92 @@ describe("double replies", () => {
         return root;
     }
 
-    test("a position with an own reply that is neither the answer nor kept is a double reply", () => {
+    test("a second reply that is not kept is open; kept, practice accepts it", () => {
         const root = tree();
-        expect(doubleReplyPaths(root, "white", [])).toEqual([[0, 0]]);
-        // Black has no double reply: 1. e4 and 1. d4 are White's.
-        expect(doubleReplyPaths(root, "black", [])).toEqual([]);
-        // Kept, the second reply leaves the count.
+        expect(ownReplySummary(root, "white", [])).toEqual({
+            severalReplies: 1,
+            openReplies: [[0, 0, 1]],
+        });
+        // 1. e4 and 1. d4 at the root are no card: never counted.
+        expect(ownReplySummary(root, "black", [])).toEqual({ severalReplies: 0, openReplies: [] });
         root.children[0].children[0].children[1].keepBoth = true;
-        expect(doubleReplyPaths(root, "white", [])).toEqual([]);
+        expect(ownReplySummary(root, "white", [])).toEqual({ severalReplies: 1, openReplies: [] });
         expect(keptReplies(root, []).get(getBoardState(root.children[0].children[0].fen))).toEqual(
             new Set(["Bc4"]),
         );
         // Outside the Start the mark keeps nothing, and the position is no card either.
         expect(keptReplies(root, [1]).size).toBe(0);
-        expect(doubleReplyPaths(root, "white", [1])).toEqual([]);
+        expect(ownReplySummary(root, "white", [1])).toEqual({ severalReplies: 0, openReplies: [] });
     });
 
-    test("occurrences of one position count together and the jump wraps in notation order", () => {
-        // 1. e4 e5 2. Nf3 Nc6 3. Bc4 and 1. Nf3 Nc6 2. e4 e5 3. Bb5 reach one position with two
-        // different White replies, one at each occurrence; the first occurrence stands for it.
+    test("three replies count one position and two open replies; a part counts its own", () => {
+        const root = tree();
+        root.children[0].children[0].children.push(
+            ...openingLine(["e4", "e5", "Qh5"]).children[0].children[0].children,
+        );
+        expect(ownReplySummary(root, "white", [])).toEqual({
+            severalReplies: 1,
+            openReplies: [
+                [0, 0, 1],
+                [0, 0, 2],
+            ],
+        });
+        // The part below 1. d4 holds none; the part below 1. e4 holds both.
+        expect(ownReplySummary(root, "white", [], [1]).openReplies).toEqual([]);
+        expect(ownReplySummary(root, "white", [], [0]).openReplies).toHaveLength(2);
+        // The card node itself belongs to the part that starts there.
+        expect(ownReplySummary(root, "white", [], [0, 0]).openReplies).toHaveLength(2);
+        expect(ownReplySummary(root, "white", [], [0, 0, 1]).openReplies).toEqual([]);
+    });
+
+    test("a reply marked ?, ?? or ?! is never a second reply; a mistake as the answer still is the answer", () => {
+        for (const nag of [2, 4, 6]) {
+            const root = tree();
+            root.children[0].children[0].children[1].nags = [nag];
+            expect(ownReplySummary(root, "white", [])).toEqual({
+                severalReplies: 0,
+                openReplies: [],
+            });
+        }
+        // !? is no mistake.
+        const interesting = tree();
+        interesting.children[0].children[0].children[1].nags = [5];
+        expect(ownReplySummary(interesting, "white", []).openReplies).toEqual([[0, 0, 1]]);
+        // Practice asks for children[0] whatever its mark: the plain reply beside it is open.
+        const answerMistake = tree();
+        answerMistake.children[0].children[0].children[0].nags = [2];
+        expect(ownReplySummary(answerMistake, "white", [])).toEqual({
+            severalReplies: 1,
+            openReplies: [[0, 0, 1]],
+        });
+    });
+
+    test("a reply only at a later occurrence of the position is not counted; the jump wraps", () => {
+        // 1. e4 e5 2. Nf3 Nc6 3. Bc4 and 1. Nf3 Nc6 2. e4 e5 3. Bb5 reach one position; practice
+        // asks only at the first occurrence, which holds one reply.
         const root = openingLine(["e4", "e5", "Nf3", "Nc6", "Bc4"]);
         root.children.push(...openingLine(["Nf3", "Nc6", "e4", "e5", "Bb5"]).children);
-        expect(doubleReplyPaths(root, "white", [])).toEqual([[0, 0, 0, 0]]);
-        expect(nextDoubleReply(root, [], "white", [])).toEqual([0, 0, 0, 0]);
-        expect(nextDoubleReply(root, [0, 0, 0, 0], "white", [])).toEqual([0, 0, 0, 0]);
-        expect(nextDoubleReply(root, [1, 0], "white", [])).toEqual([0, 0, 0, 0]);
-        // Bb5 kept at its own occurrence: no double reply is left.
-        root.children[1].children[0].children[0].children[0].children[0].keepBoth = true;
-        expect(doubleReplyPaths(root, "white", [])).toEqual([]);
-        expect(nextDoubleReply(root, [], "white", [])).toBeNull();
+        expect(ownReplySummary(root, "white", [])).toEqual({ severalReplies: 0, openReplies: [] });
+        expect(nextOpenReply(root, [], "white", [])).toBeNull();
+        // A second reply at the first occurrence is open, and the jump lands on the reply.
+        const card = root.children[0].children[0].children[0].children[0];
+        card.children.push(
+            ...openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5"]).children[0].children[0].children[0]
+                .children[0].children,
+        );
+        expect(nextOpenReply(root, [], "white", [])).toEqual([0, 0, 0, 0, 1]);
+        expect(nextOpenReply(root, [0, 0, 0, 0, 1], "white", [])).toEqual([0, 0, 0, 0, 1]);
+        expect(nextOpenReply(root, [1, 0], "white", [])).toEqual([0, 0, 0, 0, 1]);
     });
 
     test("a reply without a move never counts as an answer or as a second reply", () => {
-        // After 1. e4 e5, 2. Bc4 turned into a move-less node beside 2. Nf3: no double reply,
-        // whichever of the two stands first.
         const root = tree();
         const position = root.children[0].children[0];
         position.children[1] = { ...position.children[1], san: null };
-        expect(doubleReplyPaths(root, "white", [])).toEqual([]);
+        expect(ownReplySummary(root, "white", [])).toEqual({ severalReplies: 0, openReplies: [] });
         position.children.reverse();
-        expect(doubleReplyPaths(root, "white", [])).toEqual([]);
-        expect(nextDoubleReply(root, [], "white", [])).toBeNull();
+        expect(ownReplySummary(root, "white", [])).toEqual({ severalReplies: 0, openReplies: [] });
+        expect(nextOpenReply(root, [], "white", [])).toBeNull();
     });
 
     test("nextInNotationOrder visits each move once and stops at the first match", () => {

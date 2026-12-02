@@ -5,6 +5,7 @@ import { formatNumberedMove, numberMoves } from "@/utils/format";
 import type { TreeNode } from "@/utils/treeReducer";
 import { useStore } from "zustand";
 import { notationFocusFamily } from "@/state/atoms";
+import type { TreeStore } from "@/state/store/tree";
 import { useTabAtom } from "@/state/tabScope";
 import { focusTokens, resolveFocusPath } from "../common/notationRows";
 import { TreeStateContext } from "../common/TreeStateContext";
@@ -12,6 +13,12 @@ import { TreeStateContext } from "../common/TreeStateContext";
 export type NotationFocusControl = {
     /** The resolved focus; empty when there is none. */
     path: number[];
+    /**
+     * What `path` was resolved for: the store's document and the move tokens of `path` itself
+     * (not the stored focus, which may name more moves or another document). An action that
+     * acts on the part later checks both against the live store.
+     */
+    resolved: { documentId: number; tokens: string[] };
     /** Moves the cursor to `path`, then focuses the notation there (the root clears the focus). */
     focusAt: (path: number[]) => void;
     /** Replaces the focus without moving the cursor (the root clears it). */
@@ -22,10 +29,15 @@ export type NotationFocusControl = {
 /**
  * The focus of the owner tab's repertoire notation, resolved against the tab's current tree, or
  * against `resolveIn` (a settled tree whose figures use the path). A focus stored for another
- * document of the tab resolves to none.
+ * document of the tab resolves to none. `explicitStore` serves a component that is handed its
+ * store instead of reading the context.
  */
-export function useNotationFocus(resolveIn?: TreeNode): NotationFocusControl {
-    const store = useContext(TreeStateContext)!;
+export function useNotationFocus(
+    resolveIn?: TreeNode,
+    explicitStore?: TreeStore,
+): NotationFocusControl {
+    const contextStore = useContext(TreeStateContext);
+    const store = (explicitStore ?? contextStore)!;
     const currentRoot = useStore(store, (state) => state.root);
     const root = resolveIn ?? currentRoot;
     const documentId = useStore(store, (state) => state.documentId);
@@ -58,7 +70,12 @@ export function useNotationFocus(resolveIn?: TreeNode): NotationFocusControl {
 
     const clearFocus = useCallback(() => setFocus(null), [setFocus]);
 
-    return { path, focusAt, setFocusPath, clearFocus };
+    const resolved = useMemo(
+        () => ({ documentId, tokens: focusTokens(root, path) }),
+        [documentId, path, root],
+    );
+
+    return { path, resolved, focusAt, setFocusPath, clearFocus };
 }
 
 /**
