@@ -31686,9 +31686,11 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 
 ### The compact title-bar menu snapshot still shows the File menu without Print
 
-* **ID:** f-20261202-07 · **Status:** open · **Area:** e2e-gate · **Root:** none · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261202-07 · **Status:** handled · **Area:** e2e-gate · **Root:** none · **Entry:** inline · **Blocked:** none
 * **CI run:** 46872941525
 * **Repair owner:** a5da5f80-a0f7-4d5f-b61a-8abe4912451a on tuxedo-atlas, 2026-12-02T13:44:25+01:00
 * **Impact class:** tooling
 * **Failure scenario:** `e2e (2/3)` of Test run 46872941525 on `a4ef921cc`: `async-errors.spec.ts:690` "compact title-bar: mouse actions and German popup geometry at 320px / 200%" fails `toHaveScreenshot(compact-menu-root.png)` with 754 pixels different. Print (`8df5c1433`) added "Drucken…" to the shared File menu list, so the in-app menu root grew one row; the build re-recorded the ⋯ menu snapshots but missed this spec.
 * **Fix direction:** re-record `compact-menu-root.png` in the e2e container after checking the new row is the only difference, then push through the ordinary route.
+* **Handled (2026-12-02, Claude Code (Opus 5.5), Print build):** the snapshot `compact-menu-root-async-errors.png` is re-recorded in the e2e container (the whole `async-errors.spec.ts`, 58 passed, only this snapshot regenerated); the only difference is the menu's scrolled end moving by the added Print row. Reviewed by an agy tests lens (APPROVED).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d3d572d0053e8b69c4d8dda667b185279aeab12b2aac45d2b1da6705759f4233","header_sha256":"cae41456079228bd73c0036dde60d0c3e2741650c17a0b39473b9a743c617292","header_status":"handled","input_sha256":"75178095e1967bca0a89f6796c41462e61ebe5be6c62c3bc217d9409668bbf6c","kind":"mutation-receipt","operation":"6ede15d074ca8fb54725d5cfde96a9b943523ca3fdbe8cd0feb4c357cbe31274","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-07"],"target":"f-20261202-07","v":1} -->
