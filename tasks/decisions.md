@@ -18826,3 +18826,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Out of scope for this repair; the existing rule stays true. Reversal path: a later step adds a starting move to a line segment.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a3b5f075f4a7a803b46cb98738d7f9154410ff96b31443a8c91df6dcda33db57","input_sha256":"2b5f64f44b71ea630f0d88139622a55de8b65867f037f385896cb3b784523b11","kind":"mutation-receipt","operation":"0cf7d2e7f24c73036e435aa9670fa5e1d586221f203cffcb10b551ba4cc86aff","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-66"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-67 — How are a proposed takeaway and the player's takeaway on the same move combined? (step 11b, D6)
+
+* **Question:** Run 3: the dialog held two takeaways on 22.b4 and the Notebook's mistake tally counted that mistake twice.
+* **Governs:** src-tauri/src/coach/game_note_proposal.rs, src/utils/coach/gameNoteProposal.ts
+* **Chosen:** One takeaway per move and side: the player's words first, the Coach's on a new line unless they are contained in them, cut at the takeaway bound (only the added text is ever cut); the player's kind of mistake wins, the Coach's only fills an empty one. The same rule (`merge_takeaway`) inside one proposal and when it is laid over the note.
+* **Rejected:** Appending every proposed takeaway (two rows on one move), or replacing the player's text.
+* **Reason:** The player's words are never changed and the tally counts a mistake once. Reversal path: the merge rule in `merge_takeaway` and `mergeProposal`.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"1e91233659efa028f2ca7b4098b88b30ce23e6084be0d00e45c1b4d0cd3aa24b","input_sha256":"aefce4bc48eb90623e3d66cad44fe1077d26539ef09e456ba744c8f63724c566","kind":"mutation-receipt","operation":"a3e47866c77165ae8ec438a675c23b1962ffd274b8a1d4a3b3a39b69e64cca9b","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-67"],"target":"decisions-ledger","v":1} -->
