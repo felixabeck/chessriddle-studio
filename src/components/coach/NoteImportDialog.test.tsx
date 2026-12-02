@@ -427,12 +427,13 @@ describe("reading the parts (I3) and the review (I5)", () => {
     ...fields,
   });
 
-  test("each part is asked in order with its number, heading and the interface language", async () => {
+  test("each part is asked with its number, heading and the interface language, up to three at once", async () => {
     await startReading();
+    // Step 11a, R5: both parts are read at the same time.
     expect(query("note-import-progress")?.textContent).toBe(
-      'Coach.Import.Progress:{"number":1,"total":2}',
+      'Coach.Import.ProgressParts:{"first":1,"last":2,"total":2}',
     );
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
     expect(calls[0].input).toMatchObject({
       connection: "conn-1",
       model: "gpt-test",
@@ -445,23 +446,65 @@ describe("reading the parts (I3) and the review (I5)", () => {
     const parts = splitIntoParts(twoParts);
     expect(parts).toHaveLength(2);
     expect(calls[0].input.part).toBe(parts[0].text);
-    await answer(0, reply([{ kind: "note", title: "A", body: "", group: null, shortened: false }]));
-    expect(calls).toHaveLength(2);
     expect(calls[1].input).toMatchObject({ number: 2, total: 2, heading: "Openings" });
     expect(calls[1].input.part).toBe(parts[1].text);
+    await answer(0, reply([{ kind: "note", title: "A", body: "", group: null, shortened: false }]));
+    expect(calls).toHaveLength(2);
+    // One part is left in flight: the line names it alone.
+    expect(query("note-import-progress")?.textContent).toBe(
+      'Coach.Import.Progress:{"number":2,"total":2}',
+    );
     expect(query("note-import-found")?.textContent).toBe('Coach.Import.Found:{"count":1}');
+  });
+
+  test("answers out of order are committed in the document's order, and a fourth part waits for a place", async () => {
+    const fourParts = ["a", "b", "c", "d"].map((letter) => letter.repeat(8_000)).join("\n");
+    expect(splitIntoParts(fourParts)).toHaveLength(4);
+    await startReading(fourParts);
+    expect(calls.map((call) => call.input.number)).toEqual([1, 2, 3]);
+    expect(query("note-import-progress")?.textContent).toBe(
+      'Coach.Import.ProgressParts:{"first":1,"last":3,"total":4}',
+    );
+    await answer(2, reply([note("Third")]));
+    expect(calls.map((call) => call.input.number)).toEqual([1, 2, 3, 4]);
+    // Nothing is committed before part 1.
+    expect(query("note-import-found")?.textContent).toBe('Coach.Import.Found:{"count":0}');
+    await answer(1, reply([note("Second")]));
+    await answer(3, reply([note("Fourth")]));
+    await answer(0, reply([note("First")]));
+    expect(query("note-import-review")).not.toBeNull();
+    const titles = Array.from(
+      document.querySelectorAll('[data-testid="note-import-proposal"]'),
+    ).map((proposal) => proposal.querySelector("p")?.textContent);
+    expect(titles).toEqual(["First", "Second", "Third", "Fourth"]);
   });
 
   test("a failed part shows its error with both choices; try again asks the part once more", async () => {
     await startReading();
-    await act(async () => calls[0].reject(new CoachCommandError("rateLimited")));
+    await act(async () => calls[0].reject(new CoachCommandError("network")));
     await act(async () => {});
     const failed = query("note-import-part-failed");
     expect(failed?.textContent).toContain('Coach.Import.PartFailed:{"number":1}');
-    expect(failed?.textContent).toContain("Coach.Error.RateLimited");
+    expect(failed?.textContent).toContain("Coach.Error.Network");
     await click("note-import-retry");
+    expect(calls).toHaveLength(3);
+    expect(calls[2].input.number).toBe(1);
+  });
+
+  test("a rate refusal reads the rest one part at a time after the calls in flight settled", async () => {
+    await startReading();
+    await act(async () => calls[0].reject(new CoachCommandError("rateLimited")));
+    await act(async () => {});
+    // No failure is shown and nothing is sent while part 2 is in flight.
+    expect(query("note-import-part-failed")).toBeNull();
     expect(calls).toHaveLength(2);
-    expect(calls[1].input.number).toBe(1);
+    await answer(1, reply([note("Second")]));
+    // Then part 1 is asked once more, alone.
+    expect(calls).toHaveLength(3);
+    expect(calls[2].input.number).toBe(1);
+    await act(async () => calls[2].reject(new CoachCommandError("rateLimited")));
+    await act(async () => {});
+    expect(query("note-import-part-failed")?.textContent).toContain("Coach.Error.RateLimited");
   });
 
   test("go on without a failed part names it as not read in the review", async () => {
@@ -479,15 +522,17 @@ describe("reading the parts (I3) and the review (I5)", () => {
     );
   });
 
-  test("cancel ends the running call through its reservation and asks once before discarding", async () => {
+  test("cancel ends the running calls through their reservations and asks once before discarding", async () => {
     await startReading();
     await click("note-import-cancel");
     expect(calls[0].signal.aborted).toBe(true);
+    expect(calls[1].signal.aborted).toBe(true);
     expect(query("note-import-discard")).not.toBeNull();
-    // Keep importing asks the part again.
+    // Keep importing asks both parts again.
     await click("note-import-discard-keep");
-    expect(calls).toHaveLength(2);
-    expect(calls[1].input.number).toBe(1);
+    expect(calls).toHaveLength(4);
+    expect(calls[2].input.number).toBe(1);
+    expect(calls[3].input.number).toBe(2);
     // A late answer of the ended call changes nothing.
     await answer(
       0,
@@ -496,7 +541,8 @@ describe("reading the parts (I3) and the review (I5)", () => {
     expect(query("note-import-found")?.textContent).toBe('Coach.Import.Found:{"count":0}');
 
     await click("note-import-cancel");
-    expect(calls[1].signal.aborted).toBe(true);
+    expect(calls[2].signal.aborted).toBe(true);
+    expect(calls[3].signal.aborted).toBe(true);
     await click("note-import-discard-confirm");
     expect(store.get(noteImportOpenAtom)).toBe(false);
   });
@@ -505,6 +551,7 @@ describe("reading the parts (I3) and the review (I5)", () => {
     await startReading();
     await act(async () => store.set(noteImportOpenAtom, false));
     expect(calls[0].signal.aborted).toBe(true);
+    expect(calls[1].signal.aborted).toBe(true);
     await answer(0, reply([]));
     expect(query("note-import-review")).toBeNull();
   });
@@ -707,14 +754,33 @@ describe("reading the parts (I3) and the review (I5)", () => {
   });
 
   test("keep after closing on a part that failed on its own does not call the model again", async () => {
-    await startReading();
-    await act(async () => calls[0].reject(new CoachCommandError("rateLimited")));
+    await startReading("notes");
+    await act(async () => calls[0].reject(new CoachCommandError("network")));
     await act(async () => {});
     const close = document.querySelector<HTMLButtonElement>(".mantine-Modal-close");
     await act(async () => close!.click());
     await click("note-import-discard-keep");
     expect(calls).toHaveLength(1);
     expect(query("note-import-part-failed")).not.toBeNull();
+  });
+
+  test("closing on a shown failure ends the later part still in flight; it is asked again after Try again", async () => {
+    await startReading();
+    await act(async () => calls[0].reject(new CoachCommandError("network")));
+    await act(async () => {});
+    expect(query("note-import-part-failed")).not.toBeNull();
+    expect(calls[1].signal.aborted).toBe(false);
+    const close = document.querySelector<HTMLButtonElement>(".mantine-Modal-close");
+    await act(async () => close!.click());
+    expect(calls[1].signal.aborted).toBe(true);
+    expect(query("note-import-discard")).not.toBeNull();
+    expect(calls).toHaveLength(2);
+    // Keep: the failure stays shown, and no later part is sent while it shows.
+    await click("note-import-discard-keep");
+    expect(calls).toHaveLength(2);
+    expect(query("note-import-part-failed")).not.toBeNull();
+    await click("note-import-retry");
+    expect(calls.map((call) => call.input.number)).toEqual([1, 2, 1, 2]);
   });
 
   test("the review shows every mark with its links and reasons, and each switch's start", async () => {
@@ -790,7 +856,39 @@ describe("reading the parts (I3) and the review (I5)", () => {
     expect(query("note-import-review")).not.toBeNull();
     expect(query("note-import-unusable")).toBeNull();
     expect(query("note-import-beyond-limit")).toBeNull();
+    expect(query("note-import-repeats")).toBeNull();
     expect(query("note-import-not-imported")).toBeNull();
+  });
+
+  test("exact repeats are left out and counted, and the comparison sees each group (step 11a)", async () => {
+    await startReading("short notes");
+    await answer(
+      0,
+      reply([
+        { ...note("Against stronger opponents: keep it closed."), group: "Stronger" },
+        note("Time management: medium."),
+        note("time management:  MEDIUM."),
+        note("Time management: medium."),
+      ]),
+    );
+    expect(query("note-import-review")).not.toBeNull();
+    expect(document.querySelectorAll('[data-testid="note-import-proposal"]')).toHaveLength(2);
+    expect(query("note-import-repeats")?.textContent).toBe(
+      'Coach.Import.Review.Repeats:{"count":2}',
+    );
+    const { proposals } = mocks.coachImportCompare.mock.calls[0][0] as {
+      proposals: Record<string, unknown>[];
+    };
+    expect(proposals).toEqual([
+      {
+        number: 0,
+        kind: "note",
+        title: "Against stronger opponents: keep it closed.",
+        body: "",
+        group: "Stronger",
+      },
+      { number: 1, kind: "note", title: "Time management: medium.", body: "" },
+    ]);
   });
 
   test("a notebook entry of the same meaning marks the proposal and leaves it on; an exact match shows only its own mark", async () => {
@@ -883,6 +981,31 @@ describe("reading the parts (I3) and the review (I5)", () => {
     expect(query("note-import-compare-missing")?.textContent).toBe(
       "Coach.Import.Review.CompareSkipped",
     );
+  });
+
+  test("a dialog opened again after a skipped comparison sends its first part once that comparison settled", async () => {
+    // The skipped command keeps the window's native place until it returns, whatever the abort did.
+    let settleCompare: (cause: unknown) => void = () => {};
+    mocks.coachImportCompare.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          settleCompare = reject;
+        }),
+    );
+    await startReading("short notes");
+    await answer(0, reply([note("A"), note("B")]));
+    await click("note-import-compare-skip");
+    expect(query("note-import-review")).not.toBeNull();
+    const close = document.querySelector<HTMLButtonElement>(".mantine-Modal-close");
+    await act(async () => close!.click());
+    await click("note-import-discard-confirm");
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+    await startReading("other notes");
+    expect(calls).toHaveLength(1);
+    await act(async () => settleCompare(new CoachCommandError("cancelled")));
+    await act(async () => {});
+    expect(calls).toHaveLength(2);
+    expect(calls[1].input.number).toBe(1);
   });
 
   test("a failed comparison opens the review and says so", async () => {
@@ -1067,9 +1190,9 @@ describe("the shortened plan line and the wait for an ended call", () => {
     expect(query("note-import-plan-shortened")).not.toBeNull();
   });
 
-  test("after cancel, the part is asked again only once the ended call has settled", async () => {
+  test("after cancel, the parts are asked again only as the ended calls settle, three at a time", async () => {
     const pending: Array<{ reject: (cause: unknown) => void }> = [];
-    // The ended command keeps the window's native slot until it returns, whatever the abort did.
+    // The ended command keeps the window's native place until it returns, whatever the abort did.
     mocks.coachImportPart.mockImplementation(
       () =>
         new Promise((_resolve, reject) => {
@@ -1077,7 +1200,7 @@ describe("the shortened plan line and the wait for an ended call", () => {
         }),
     );
     mocks.coachPickDocument.mockResolvedValue({
-      text: "notes",
+      text: ["a", "b", "c", "d"].map((letter) => letter.repeat(8_000)).join("\n"),
       name: "n.txt",
       cut: false,
       pictures: [],
@@ -1086,23 +1209,33 @@ describe("the shortened plan line and the wait for an ended call", () => {
     await show();
     await click("note-import-choose-file");
     await click("note-import-read");
-    expect(pending).toHaveLength(1);
+    expect(pending).toHaveLength(3);
     await click("note-import-cancel");
     await click("note-import-discard-keep");
-    expect(pending).toHaveLength(1);
+    // The three ended calls have not settled: no part is sent beside them.
+    expect(pending).toHaveLength(3);
     await act(async () => pending[0].reject(new CoachCommandError("cancelled")));
     await act(async () => {});
-    expect(pending).toHaveLength(2);
-    // Closing ends the second call; a dialog opened again waits for it too.
+    expect(pending).toHaveLength(4);
+    // Closing ends the calls; a dialog opened again waits for them too.
     await act(async () => store.set(noteImportOpenAtom, false));
     await show();
     await click("note-import-choose-file");
     await click("note-import-read");
-    expect(pending).toHaveLength(2);
+    expect(pending).toHaveLength(4);
     await act(async () => pending[1].reject(new CoachCommandError("cancelled")));
     await act(async () => {});
-    expect(pending).toHaveLength(3);
-    await act(async () => pending[2].reject(new CoachCommandError("cancelled")));
+    expect(pending).toHaveLength(5);
+    for (const index of [2, 3]) {
+      await act(async () => pending[index].reject(new CoachCommandError("cancelled")));
+      await act(async () => {});
+    }
+    // The new run's three parts run now, and no more.
+    expect(pending).toHaveLength(7);
+    await act(async () => store.set(noteImportOpenAtom, false));
+    for (const call of pending.slice(4)) {
+      await act(async () => call.reject(new CoachCommandError("cancelled")));
+    }
   });
 });
 
@@ -1570,8 +1703,12 @@ describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", (
     await show();
     await click("note-import-choose-file");
     await click("note-import-read");
+    // Step 11a, R5: the three parts are read at the same time.
+    expect(calls).toHaveLength(3);
     await answer(0, reply(notes(590, 0)));
     await answer(1, reply(notes(11, 590)));
+    // Part 3's call is ended through its reservation when the bound is reached.
+    expect(calls[2].signal.aborted).toBe(true);
     expect(query("note-import-review")).not.toBeNull();
     expect(query("note-import-not-read-limit")?.textContent).toBe(
       'Coach.Import.Review.NotReadLimit:{"count":2,"parts":"2, 3"}',
@@ -1592,20 +1729,20 @@ describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", (
       'Coach.Import.End.ReadRest:{"count":2}',
     );
     await click("note-import-continue");
-    expect(calls).toHaveLength(3);
-    expect(calls[2].input).toMatchObject({
+    expect(calls).toHaveLength(5);
+    expect(calls[3].input).toMatchObject({
       connection: "conn-1",
       model: "gpt-test",
       part: "b".repeat(8_000),
       number: 2,
       total: 3,
     });
+    expect(calls[4].input).toMatchObject({ part: "c".repeat(8_000), number: 3, total: 3 });
     expect(query("note-import-progress")?.textContent).toBe(
-      'Coach.Import.Progress:{"number":2,"total":3}',
+      'Coach.Import.ProgressParts:{"first":2,"last":3,"total":3}',
     );
-    await answer(2, reply(notes(1, 0)));
-    expect(calls[3].input).toMatchObject({ part: "c".repeat(8_000), number: 3, total: 3 });
-    await answer(3, reply(notes(1, 1)));
+    await answer(3, reply(notes(1, 0)));
+    await answer(4, reply(notes(1, 1)));
     // The continuation's own review: its proposals only, everything read.
     expect(document.querySelectorAll('[data-testid="note-import-proposal"]')).toHaveLength(2);
     expect(query("note-import-not-read-limit")).toBeNull();
@@ -1650,7 +1787,7 @@ describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", (
     // A removed connection shows the text for no connection.
     await act(async () => store.set(coachConnectionHandlesAtom, []));
     expect(query("note-import-end-gate")?.textContent).toBe("Coach.Import.NoConnection");
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
 
   test("parts skipped after a failure are listed as not read but never offered", async () => {

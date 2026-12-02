@@ -14,6 +14,7 @@ import type {
 import { batchFailure, itemErrors } from "@/utils/coach/batchRuns";
 import type { ImportPart } from "@/utils/coach/importParts";
 import {
+    NOTEBOOK_MAX_GROUP_CHARS,
     NOTEBOOK_MAX_SOURCE_CHARS,
     utf8ByteLength,
     validateLessonPosition,
@@ -28,6 +29,19 @@ export const noteImportOpenAtom = atom(false);
 
 /** An import holds at most this many proposals; the parts from the one that would pass it are not read. */
 export const MAX_IMPORT_PROPOSALS = 600;
+
+/**
+ * Parts of one import read at the same time (step 11a, R5); the native pool admits as many part
+ * calls of one window (`MAX_PARTS_AT_ONCE`).
+ */
+export const MAX_PARTS_AT_ONCE = 3;
+
+/**
+ * The codes after which the run reads one part at a time (step 11a, R5): the provider refuses more
+ * calls at a time or limits the rate, or the window's native pool is full. Account limits
+ * (`usageLimitReached`, `creditsExhausted`) are not lifted by fewer calls and fail the part.
+ */
+const ONE_AT_A_TIME_CODES: ReadonlySet<CoachError> = new Set(["rateLimited", "busy"]);
 
 /**
  * What the import reads: a picked file's text or pasted text. A Word document also carries the
@@ -136,11 +150,29 @@ export type ImportStage =
 export type ImportComparisonOutcome = "done" | "skipped" | "failed" | null;
 
 /**
+ * Where one part of a run stands (step 11a, R5): not sent yet (also a refused part waiting for its
+ * one retry), its call in flight (`alone`: sent while the run reads one part at a time), its answer
+ * kept until every earlier part is settled, a failure kept (`cancelled` after Cancel or closing),
+ * or settled (committed, skipped, or left by the 600 bound).
+ */
+export type ImportPartRead =
+    | { status: "waiting" }
+    | { status: "reading"; alone: boolean }
+    | { status: "answered"; result: ImportPartProposals }
+    | { status: "failed"; error: CoachError }
+    | { status: "done" };
+
+/** Which run and which of its parts a call belongs to. */
+export type ImportPartCall = { run: number; part: number };
+
+/**
  * One import from the button that names the provider to the save (I3 to I5). The renderer drives
- * the parts, the notebook query and the comparison in order, one native call at a time; this record
- * is the whole state between the calls.
+ * the parts (up to three at a time, committed in the document's order), the notebook query and the
+ * comparison; this record is the whole state between the calls.
  */
 export type ImportRun = {
+    /** The run's identity: an answer or failure of another run changes nothing. */
+    id: number;
     source: ImportSource;
     parts: ImportPart[];
     /**
@@ -149,8 +181,12 @@ export type ImportRun = {
      * sent is `partOffset + index + 1` out of `partOffset + parts.length`.
      */
     partOffset: number;
-    /** The part read next (or that failed), from 0. */
+    /** The first part not settled yet (or the one whose failure is shown), from 0. */
     next: number;
+    /** Each part's state, by index. */
+    reads: ImportPartRead[];
+    /** After a refusal (`ONE_AT_A_TIME_CODES`) the rest of the run reads one part at a time. */
+    oneAtATime: boolean;
     stage: ImportStage;
     failure: { part: number; error: CoachError } | null;
     proposals: ImportProposal[];
@@ -170,6 +206,8 @@ export type ImportRun = {
     unusable: number;
     /** Usable entries beyond the limit of one part, left out (step 8, R1.2). */
     beyondLimit: number;
+    /** Proposals left out as exact repeats of an earlier one (step 11a, R3). */
+    repeats: number;
     /** Why the notebook query failed, while the stage is `checkFailed`. */
     checkError: NotebookError | null;
     /** How many entries the notebook can still take, from the query. */
@@ -177,16 +215,23 @@ export type ImportRun = {
     comparison: ImportComparisonOutcome;
 };
 
+/** The identity the next run gets. */
+let lastRunId = 0;
+
 export function startImportRun(
     source: ImportSource,
     parts: ImportPart[],
     partOffset = 0,
 ): ImportRun {
+    lastRunId += 1;
     return {
+        id: lastRunId,
         source,
         parts,
         partOffset,
         next: 0,
+        reads: parts.map(() => ({ status: "waiting" })),
+        oneAtATime: false,
         stage: parts.length === 0 ? "review" : "reading",
         failure: null,
         proposals: [],
@@ -197,6 +242,7 @@ export function startImportRun(
         leftByBound: [],
         unusable: 0,
         beyondLimit: 0,
+        repeats: 0,
         checkError: null,
         free: null,
         comparison: null,
@@ -208,44 +254,81 @@ function afterReading(run: ImportRun): ImportStage {
     return run.proposals.length > 0 ? "checking" : "review";
 }
 
-function advance(run: ImportRun): ImportRun {
-    const next = run.next + 1;
-    const done = next >= run.parts.length;
-    return { ...run, next, stage: done ? afterReading(run) : "reading", failure: null };
+/** Whether a part's state is a kept failure (a cancel included). */
+function keptFailure(read: ImportPartRead): boolean {
+    return read.status === "failed";
 }
 
-/** The answer for `part`; an answer for any other part than the one being read changes nothing. */
-export function importPartAnswered(
-    run: ImportRun,
-    part: number,
-    result: ImportPartProposals,
-): ImportRun {
-    if (run.stage !== "reading" || part !== run.next) return run;
-    const { entries } = result;
-    if (run.proposals.length + entries.length > MAX_IMPORT_PROPOSALS) {
-        const rest = run.parts.map((_, index) => index).filter((index) => index >= part);
-        return {
-            ...run,
-            next: run.parts.length,
-            stage: afterReading(run),
-            failure: null,
-            leftByBound: rest,
-        };
-    }
+/** The parts whose call is in flight, in the document's order. */
+export function importPartsInFlight(run: ImportRun): number[] {
+    return run.reads.flatMap((read, index) => (read.status === "reading" ? [index] : []));
+}
+
+/**
+ * The parts to send now, in the document's order: none outside the reading, and never a part after
+ * a kept failure; the first parts not sent yet, up to three in flight, or one once the run reads
+ * one part at a time (so nothing is sent until every call in flight has settled).
+ */
+export function importPartsToSend(run: ImportRun): number[] {
+    if (run.stage !== "reading") return [];
+    const blocked = run.reads.findIndex(keptFailure);
+    const sendable = (index: number) => blocked === -1 || index < blocked;
+    const limit = run.oneAtATime ? 1 : MAX_PARTS_AT_ONCE;
+    return run.reads
+        .flatMap((read, index) => (read.status === "waiting" && sendable(index) ? [index] : []))
+        .slice(0, Math.max(0, limit - importPartsInFlight(run).length));
+}
+
+/** `parts` were sent: their calls are in flight. Only parts not sent yet change. */
+export function importPartsSent(run: ImportRun, parts: number[]): ImportRun {
+    const reads = run.reads.map(
+        (read, index): ImportPartRead =>
+            parts.includes(index) && read.status === "waiting"
+                ? { status: "reading", alone: run.oneAtATime }
+                : read,
+    );
+    return { ...run, reads };
+}
+
+/** The identity of an exact repeat: kind, normalised title and body, and the picture's number. */
+function repeatKey(kind: ImportKind, title: string, body: string, picture: number | null): string {
+    return JSON.stringify([kind, importComparisonText(title), importComparisonText(body), picture]);
+}
+
+/**
+ * Commits the answer of part `part`, the first one not settled: its proposals without exact
+ * repeats (of the run's proposals or of an earlier one of the same answer), numbered on from the
+ * run's. `null` when the proposals it adds would pass the 600 bound; then nothing of it counts.
+ */
+function commitPart(run: ImportRun, part: number, result: ImportPartProposals): ImportRun | null {
+    const seen = new Set(
+        run.proposals.map((proposal) =>
+            repeatKey(proposal.kind, proposal.title, proposal.body, proposal.picture),
+        ),
+    );
     const start = run.proposals.length;
-    const proposals = entries.map(
-        (entry, index): ImportProposal => ({
-            id: start + index,
+    const proposals: ImportProposal[] = [];
+    let repeats = 0;
+    for (const entry of result.entries) {
+        const picture =
+            entry.picture !== null && importPicture(run.source, entry.picture)
+                ? entry.picture
+                : null;
+        const key = repeatKey(entry.kind, entry.title, entry.body, picture);
+        if (seen.has(key)) {
+            repeats += 1;
+            continue;
+        }
+        seen.add(key);
+        proposals.push({
+            id: start + proposals.length,
             part,
             kind: entry.kind,
             title: entry.title,
             body: entry.body,
             group: entry.group,
             shortened: entry.shortened,
-            picture:
-                entry.picture !== null && importPicture(run.source, entry.picture)
-                    ? entry.picture
-                    : null,
+            picture,
             read: null,
             position: null,
             include: true,
@@ -254,9 +337,10 @@ export function importPartAnswered(
             same: [],
             contradicts: [],
             known: [],
-        }),
-    );
-    return advance({
+        });
+    }
+    if (start + proposals.length > MAX_IMPORT_PROPOSALS) return null;
+    return {
         ...run,
         proposals: [...run.proposals, ...proposals],
         plans: result.plan ? [...run.plans, result.plan.proposal] : run.plans,
@@ -267,35 +351,140 @@ export function importPartAnswered(
                 : run.leftOut,
         unusable: run.unusable + result.unusable,
         beyondLimit: run.beyondLimit + result.beyondLimit,
-    });
-}
-
-/** `part` failed with `error`: the run stops there with its two choices. */
-export function importPartFailed(run: ImportRun, part: number, error: CoachError): ImportRun {
-    if (run.stage !== "reading" || part !== run.next) return run;
-    return { ...run, stage: "failed", failure: { part, error } };
-}
-
-/** Try the failed part again. */
-export function retryImportPart(run: ImportRun): ImportRun {
-    if (run.stage !== "failed") return run;
-    return { ...run, stage: "reading", failure: null };
+        repeats: run.repeats + repeats,
+    };
 }
 
 /**
- * "Keep importing" after Cancel or closing: a part that the cancel ended is read again; any other
- * stage (a part that failed on its own, the notebook query, the comparison) stays as it is.
+ * Commits every kept answer from `next` on, strictly in the document's order, and sets the stage:
+ * the failure of the first part not settled is shown; after the last part the notebook query (or
+ * the review) follows. The part whose answer would pass the 600 bound and every later one are
+ * left (`leftByBound`): calls still in flight end, answers kept for them are dropped.
  */
-export function keepImporting(run: ImportRun): ImportRun {
-    return run.stage === "failed" && run.failure?.error === "cancelled"
-        ? retryImportPart(run)
-        : run;
+function settle(run: ImportRun): ImportRun {
+    if (run.stage !== "reading" && run.stage !== "failed") return run;
+    let current: ImportRun = { ...run, reads: [...run.reads] };
+    while (current.next < current.parts.length) {
+        const index = current.next;
+        const read = current.reads[index];
+        if (read.status === "answered") {
+            const committed = commitPart(current, index, read.result);
+            if (!committed) {
+                const reads = current.reads.map(
+                    (each, at): ImportPartRead => (at >= index ? { status: "done" } : each),
+                );
+                const rest = current.parts.map((_, at) => at).filter((at) => at >= index);
+                return {
+                    ...current,
+                    reads,
+                    next: current.parts.length,
+                    stage: afterReading(current),
+                    failure: null,
+                    leftByBound: rest,
+                };
+            }
+            committed.reads[index] = { status: "done" };
+            current = { ...committed, next: index + 1 };
+            continue;
+        }
+        if (read.status === "done") {
+            current = { ...current, next: index + 1 };
+            continue;
+        }
+        if (read.status === "failed") {
+            return { ...current, stage: "failed", failure: { part: index, error: read.error } };
+        }
+        return { ...current, stage: "reading", failure: null };
+    }
+    return { ...current, stage: afterReading(current), failure: null };
 }
 
-/** Go on without the failed part: the review names it as not read. */
+/** Whether `call` belongs to this run and a part of it that is in flight. */
+function inFlight(run: ImportRun, call: ImportPartCall): boolean {
+    return (
+        (run.stage === "reading" || run.stage === "failed") &&
+        call.run === run.id &&
+        run.reads[call.part]?.status === "reading"
+    );
+}
+
+/** The answer of `call`; one of another run, or of a part not in flight, changes nothing. */
+export function importPartAnswered(
+    run: ImportRun,
+    call: ImportPartCall,
+    result: ImportPartProposals,
+): ImportRun {
+    if (!inFlight(run, call)) return run;
+    const reads = [...run.reads];
+    reads[call.part] = { status: "answered", result };
+    return settle({ ...run, reads });
+}
+
+/**
+ * `call` failed with `error`. A refusal (`ONE_AT_A_TIME_CODES`) of a part sent while the run read
+ * in parallel makes the part wait for its one retry and the run read one part at a time from now
+ * on; any other
+ * failure, or a refusal of a part sent alone, is kept and shown once every earlier part is
+ * settled, with its two choices.
+ */
+export function importPartFailed(
+    run: ImportRun,
+    call: ImportPartCall,
+    error: CoachError,
+): ImportRun {
+    if (!inFlight(run, call)) return run;
+    const read = run.reads[call.part];
+    const retry = ONE_AT_A_TIME_CODES.has(error) && read.status === "reading" && !read.alone;
+    const reads = [...run.reads];
+    reads[call.part] = retry ? { status: "waiting" } : { status: "failed", error };
+    return settle({ ...run, reads, oneAtATime: run.oneAtATime || retry });
+}
+
+/** Try the failed part again: only that part is read once more. */
+export function retryImportPart(run: ImportRun): ImportRun {
+    if (run.stage !== "failed") return run;
+    const reads = [...run.reads];
+    reads[run.next] = { status: "waiting" };
+    return settle({ ...run, reads, stage: "reading", failure: null });
+}
+
+/**
+ * Cancel or closing while parts are read: every call in flight is ended (the dialog aborts every
+ * call whose part is no longer in flight), and every part not sent yet (a refused one included) is
+ * held the same way, so nothing is sent while the question is open. Answers already received stay
+ * kept.
+ */
+export function cancelImportParts(run: ImportRun): ImportRun {
+    if (run.stage !== "reading" && run.stage !== "failed") return run;
+    const reads = run.reads.map(
+        (read): ImportPartRead =>
+            read.status === "reading" || read.status === "waiting"
+                ? { status: "failed", error: "cancelled" }
+                : read,
+    );
+    return settle({ ...run, reads });
+}
+
+/**
+ * "Keep importing" after Cancel or closing: every part the cancel ended or held is read again, in
+ * the document's order (one at a time once the run reads one at a time); a part that failed on its
+ * own keeps its failure, and any other stage (the notebook query, the comparison) stays as it is.
+ */
+export function keepImporting(run: ImportRun): ImportRun {
+    if (run.stage !== "reading" && run.stage !== "failed") return run;
+    const reads = run.reads.map(
+        (read): ImportPartRead =>
+            read.status === "failed" && read.error === "cancelled" ? { status: "waiting" } : read,
+    );
+    return settle({ ...run, reads, stage: "reading", failure: null });
+}
+
+/** Go on without the failed part: the review names it as not read; kept answers after it follow. */
 export function skipImportPart(run: ImportRun): ImportRun {
     if (run.stage !== "failed") return run;
-    return advance({ ...run, notRead: [...run.notRead, run.next] });
+    const reads = [...run.reads];
+    reads[run.next] = { status: "done" };
+    return settle({ ...run, reads, notRead: [...run.notRead, run.next], failure: null });
 }
 
 /** Changes one proposal (the review's editor or its switch). */
@@ -376,31 +565,41 @@ export function retryImportCheck(run: ImportRun): ImportRun {
     return { ...run, stage: "checking", checkError: null };
 }
 
-/** The proposals as the comparison call sees them, within its byte bound. */
+/**
+ * The proposals as the comparison call sees them, within its byte bound. Each carries its group
+ * (step 11a, R4), left out when it has none.
+ */
 export function comparedProposals(run: ImportRun): ComparedProposal[] {
     const cut = (text: string, chars: number) => Array.from(text).slice(0, chars).join("");
     // Two-byte (or wider) scripts can pass the byte bound with whole excerpts: first the bodies
-    // get shorter, ten characters at a time, then the titles, until the list fits.
-    const sizes: [number, number][] = [];
+    // get shorter, ten characters at a time, then the titles, then the groups, until the list fits.
+    const sizes: [number, number, number][] = [];
     for (let body = COMPARED_BODY_CHARS; body >= 0; body -= COMPARED_EXCERPT_STEP) {
-        sizes.push([COMPARED_TITLE_CHARS, body]);
+        sizes.push([COMPARED_TITLE_CHARS, body, NOTEBOOK_MAX_GROUP_CHARS]);
     }
+    let title = COMPARED_TITLE_CHARS - COMPARED_EXCERPT_STEP;
+    for (; title > 0; title -= COMPARED_EXCERPT_STEP) {
+        sizes.push([title, 0, NOTEBOOK_MAX_GROUP_CHARS]);
+    }
+    const shortestTitle = title + COMPARED_EXCERPT_STEP;
     for (
-        let title = COMPARED_TITLE_CHARS - COMPARED_EXCERPT_STEP;
-        title > 0;
-        title -= COMPARED_EXCERPT_STEP
+        let group = NOTEBOOK_MAX_GROUP_CHARS - COMPARED_EXCERPT_STEP;
+        group > -COMPARED_EXCERPT_STEP;
+        group -= COMPARED_EXCERPT_STEP
     ) {
-        sizes.push([title, 0]);
+        sizes.push([shortestTitle, 0, Math.max(0, group)]);
     }
-    for (const [titleChars, bodyChars] of sizes) {
-        const proposals = run.proposals.map(
-            (proposal): ComparedProposal => ({
+    for (const [titleChars, bodyChars, groupChars] of sizes) {
+        const proposals = run.proposals.map((proposal): ComparedProposal => {
+            const compared: ComparedProposal = {
                 number: proposal.id,
                 kind: proposal.kind,
                 title: cut(proposal.title, titleChars),
                 body: cut(proposal.body, bodyChars),
-            }),
-        );
+            };
+            const group = cut(proposal.group ?? "", groupChars);
+            return group === "" ? compared : { ...compared, group };
+        });
         const bytes = proposals.reduce(
             (sum, proposal) =>
                 sum + utf8ByteLength(JSON.stringify(proposal)) + COMPARED_LINE_END_BYTES,

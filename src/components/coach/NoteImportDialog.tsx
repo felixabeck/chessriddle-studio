@@ -16,6 +16,7 @@ import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { coachConnectionHandlesAtom } from "@/state/coachAvailability";
 import {
+  cancelImportParts,
   comparedProposals,
   confirmAllPictureReads,
   confirmPictureRead,
@@ -32,10 +33,15 @@ import {
   entriesToSave,
   importPartFailed,
   importPartAnswered,
+  type ImportPartCall,
   importPartNumber,
+  importPartsInFlight,
+  importPartsSent,
+  importPartsToSend,
   importPartTotal,
   importSourceText,
   keepImporting,
+  MAX_PARTS_AT_ONCE,
   nextReadAllTarget,
   noteImportOpenAtom,
   pictureReadAnswered,
@@ -63,8 +69,11 @@ import type { ReviewPictureReads } from "./NoteImportPictures";
 import { NoteImportReview } from "./NoteImportReview";
 import { trackPositionRead, usePositionReadUnsettled } from "./positionReads";
 
-/** The import's model calls, one after another (see `createCoachCallQueue`). */
-const queueImportCall = createCoachCallQueue();
+/**
+ * The import's model calls: up to three part calls at a time, or the comparison alone (step 11a,
+ * R5; see `createCoachCallQueue`).
+ */
+const queueImportCall = createCoachCallQueue(MAX_PARTS_AT_ONCE);
 
 /**
  * The connection, model and effort an import reads with, fixed when the reading starts, and the
@@ -90,10 +99,10 @@ const PICK_CODES: ReadonlySet<CoachError> = new Set([
 /**
  * "Import notes…" (Coach step 5a): the dialog with the states of a place that needs a connection,
  * the two ways in (a file or pasted text), the size and the number of parts, and the one button
- * that names the provider (I1). Nothing is sent before that button. Then the parts are read one by
- * one (I3), checked against the notebook and compared (I4), and the dialog becomes the review with
+ * that names the provider (I1). Nothing is sent before that button. Then the parts are read, up
+ * to three at a time and committed in the document's order (I3, step 11a), checked against the notebook and compared (I4), and the dialog becomes the review with
  * its save (I5). The import's state, the document's pictures included, lives only in this
- * component: closing the dialog ends the running call or picture read and drops the import. Only
+ * component: closing the dialog ends the running calls or picture read and drops the import. Only
  * the waits for those calls to settle outlive it (`queueImportCall`, `positionReads`).
  */
 export function NoteImportDialog() {
@@ -106,7 +115,7 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const errors = useImportErrorMessages();
   const [run, setRun] = useState<ImportRun | null>(null);
-  const [runId, setRunId] = useState(0);
+  const runId = run?.id ?? 0;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<NotebookError | null>(null);
@@ -122,18 +131,33 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
     };
   }, []);
   const targetRef = useRef<ImportTarget | null>(null);
-  const controllerRef = useRef<AbortController | null>(null);
+  /** The comparison's call, while it runs. */
+  const compareControllerRef = useRef<AbortController | null>(null);
+  /** The part calls not settled yet, each with the run and part it belongs to. */
+  const partCallsRef = useRef(new Set<{ call: ImportPartCall; controller: AbortController }>());
 
-  /** Ends the running call through its reservation; its late answer or rejection changes nothing. */
-  const endCall = useCallback(() => {
-    controllerRef.current?.abort();
-    controllerRef.current = null;
+  /**
+   * Ends the part calls through their reservations: all of them, or those `ended` names. A late
+   * answer or rejection of an ended call changes nothing.
+   */
+  const endPartCalls = useCallback((ended: (call: ImportPartCall) => boolean = () => true) => {
+    for (const entry of partCallsRef.current) {
+      if (!ended(entry.call)) continue;
+      entry.controller.abort();
+      partCallsRef.current.delete(entry);
+    }
   }, []);
+
+  /** Ends every running call of the import through its reservation. */
+  const endCall = useCallback(() => {
+    compareControllerRef.current?.abort();
+    compareControllerRef.current = null;
+    endPartCalls();
+  }, [endPartCalls]);
 
   useEffect(() => endCall, [endCall]);
 
-  // The effect reads the run through a ref: only a new run, its stage and its next part start a
-  // call, never an edit of the run's proposals.
+  // The effects read the run through a ref: an edit of the run's proposals starts no call.
   const runRef = useRef(run);
   runRef.current = run;
 
@@ -236,36 +260,45 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
   }, [windowReadUnsettled, pictureRead, readAll, setReadAll, startPictureRead]);
 
   const stage = run?.stage;
-  const next = run?.next ?? 0;
+  // Step 11a, R5: after every change of the run, the part calls the run no longer has in flight
+  // (another run, the 600 bound, a cancel) end, and the parts the run asks for now are sent.
   useEffect(() => {
-    const run = runRef.current;
-    if (!run || stage !== "reading") return;
-    const target = targetRef.current;
-    const part = run.parts[next];
-    if (!target || !part) return;
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    const input = {
-      connection: target.connection,
-      model: target.model,
-      effort: target.effort ?? undefined,
-      language: i18n?.language ?? "en-US",
-      part: part.text,
-      heading: part.heading ?? undefined,
-      number: importPartNumber(run, next),
-      total: importPartTotal(run),
-    };
-    queueImportCall(
-      controller,
-      (signal) => tauri.coachImportPart(input, { signal }),
-      (result) => setRun((current) => current && importPartAnswered(current, next, result)),
-      (error) => setRun((current) => current && importPartFailed(current, next, error)),
-      () => {
-        if (controllerRef.current === controller) controllerRef.current = null;
-      },
+    endPartCalls(
+      (call) => !run || call.run !== run.id || run.reads[call.part]?.status !== "reading",
     );
-    return () => controller.abort();
-  }, [i18n?.language, runId, stage, next]);
+    const target = targetRef.current;
+    // The ref moves to the run with these parts in flight before the state does, so a second run
+    // of this effect for the same render (React's development double run) sends nothing again.
+    if (!run || run !== runRef.current || !target) return;
+    const parts = importPartsToSend(run);
+    if (parts.length === 0) return;
+    const sent = importPartsSent(run, parts);
+    runRef.current = sent;
+    setRun((current) => (current?.id === run.id ? importPartsSent(current, parts) : current));
+    for (const index of parts) {
+      const part = run.parts[index];
+      const call: ImportPartCall = { run: run.id, part: index };
+      const entry = { call, controller: new AbortController() };
+      partCallsRef.current.add(entry);
+      const input = {
+        connection: target.connection,
+        model: target.model,
+        effort: target.effort ?? undefined,
+        language: i18n?.language ?? "en-US",
+        part: part.text,
+        heading: part.heading ?? undefined,
+        number: importPartNumber(run, index),
+        total: importPartTotal(run),
+      };
+      queueImportCall(
+        entry.controller,
+        (signal) => tauri.coachImportPart(input, { signal }),
+        (result) => setRun((current) => current && importPartAnswered(current, call, result)),
+        (error) => setRun((current) => current && importPartFailed(current, call, error)),
+        () => partCallsRef.current.delete(entry),
+      );
+    }
+  }, [endPartCalls, i18n?.language, run]);
 
   // I4: the notebook query in pages of at most 50; one failing page fails the whole check.
   useEffect(() => {
@@ -310,7 +343,7 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
       return;
     }
     const controller = new AbortController();
-    controllerRef.current = controller;
+    compareControllerRef.current = controller;
     const input = {
       connection: target.connection,
       model: target.model,
@@ -324,8 +357,9 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
       (result) => setRun((current) => current && importCompared(current, result)),
       () => setRun((current) => current && importCompareEnded(current, "failed")),
       () => {
-        if (controllerRef.current === controller) controllerRef.current = null;
+        if (compareControllerRef.current === controller) compareControllerRef.current = null;
       },
+      "exclusive",
     );
     return () => controller.abort();
   }, [i18n?.language, runId, stage]);
@@ -364,7 +398,6 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
 
   const start = (source: ImportSource, parts: ImportPart[], target: ImportTarget) => {
     targetRef.current = target;
-    setRunId((id) => id + 1);
     setRun(startImportRun(source, parts));
   };
 
@@ -386,13 +419,13 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
     setSaveError(null);
     setReadAll(null);
     setReadAllEnd(null);
-    setRunId((id) => id + 1);
     setRun(next);
   };
 
   /**
-   * Cancel and closing ask once before discarding. A running part is ended first and asked again
-   * on Keep; the notebook query and the comparison go on while the question is open.
+   * Cancel and closing ask once before discarding. Every part call in flight is ended first and
+   * those parts are asked again on Keep; answers already received stay. The notebook query and the
+   * comparison go on while the question is open.
    */
   const requestDiscard = () => {
     stopPictureRead();
@@ -400,9 +433,9 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
       onClose();
       return;
     }
-    if (run.stage === "reading") {
-      endCall();
-      setRun((current) => current && importPartFailed(current, current.next, "cancelled"));
+    if (run.stage === "reading" || run.stage === "failed") {
+      endPartCalls();
+      setRun((current) => current && cancelImportParts(current));
     }
     setConfirmDiscard(true);
   };
@@ -617,14 +650,24 @@ function ReadingStep({
 }) {
   const { t } = useTranslation();
   const total = importPartTotal(run);
-  const number = importPartNumber(run, Math.min(run.next, run.parts.length - 1));
+  const flying = importPartsInFlight(run);
+  const number = importPartNumber(
+    run,
+    flying.length === 1 ? flying[0] : Math.min(run.next, run.parts.length - 1),
+  );
   const failure = run.stage === "failed" && run.failure?.error !== "cancelled" ? run.failure : null;
   return (
     <Stack gap="md" data-testid="note-import-reading">
       <Group gap="xs" wrap="nowrap">
         {!failure && <Loader size="xs" aria-hidden />}
         <Text size="sm" role="status" data-testid="note-import-progress">
-          {t("Coach.Import.Progress", { number, total })}
+          {flying.length > 1
+            ? t("Coach.Import.ProgressParts", {
+                first: importPartNumber(run, flying[0]),
+                last: importPartNumber(run, flying[flying.length - 1]),
+                total,
+              })
+            : t("Coach.Import.Progress", { number, total })}
         </Text>
       </Group>
       <Progress value={((run.partOffset + run.next) / total) * 100} size="sm" aria-hidden />

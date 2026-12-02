@@ -2092,7 +2092,8 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         sessionStorage.setItem(completionKey, JSON.stringify(records));
     // Delayed workflow replies belong to their prepared download ticket until settlement.
     const pendingInstalls = new Map<string, () => void>();
-    const pendingHolds = new Map<string, () => void>();
+    // Held calls by command, oldest first: several calls of one command can wait at a time.
+    const pendingHolds = new Map<string, (() => void)[]>();
     const accountCompletionKey = "__E2E_ACCOUNT_COMPLETIONS__";
     const readAccountCompletions = (): { id?: string; deletionPending?: boolean }[] =>
         JSON.parse(sessionStorage.getItem(accountCompletionKey) ?? "[]");
@@ -2171,7 +2172,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         }
         if (response.hold) {
             await new Promise<void>((resolve) => {
-                pendingHolds.set(command, resolve);
+                pendingHolds.set(command, [...(pendingHolds.get(command) ?? []), resolve]);
             });
         } else if (response.delay) {
             if (command === "install_engine_workflow") {
@@ -2366,10 +2367,13 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             configure(scenario: MockScenario) {
                 state.commands = scenario.commands ?? {};
             },
-            release(command: string) {
-                const resolve = pendingHolds.get(command);
+            /** Releases the held call `index` of `command` (by default the oldest). */
+            release(command: string, index = 0) {
+                const held = pendingHolds.get(command) ?? [];
+                const resolve = held[index];
                 if (!resolve) return false;
-                pendingHolds.delete(command);
+                held.splice(index, 1);
+                if (held.length === 0) pendingHolds.delete(command);
                 resolve();
                 return true;
             },
@@ -2601,7 +2605,7 @@ declare global {
         };
         __E2E_TAURI__: {
             configure(scenario: MockScenario): void;
-            release(command: string): boolean;
+            release(command: string, index?: number): boolean;
             emit(event: string, payload: unknown): void;
             invocations(): { command: string; args: unknown }[];
             retainAccountCompletion(record: { id?: string; deletionPending?: boolean }): void;

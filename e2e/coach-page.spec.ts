@@ -4851,14 +4851,16 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
 
     await read.click();
     const progress = dialog.getByTestId("note-import-progress");
-    await expect(progress).toHaveText("Reading part 1 of 2…");
+    // Step 11a, R5: both parts are read at the same time.
+    await expect(progress).toHaveText("Reading parts 1 to 2 of 2…");
     const sent = await modelCommands();
-    expect(sent.map(({ command }) => command)).toEqual(["coach_import_part"]);
+    expect(sent.map(({ command }) => command)).toEqual(["coach_import_part", "coach_import_part"]);
     const input = (sent[0].args as { input: { number: number; total: number; part: string } })
         .input;
     expect(input.number).toBe(1);
     expect(input.total).toBe(2);
     expect(input.part.startsWith("# Openings")).toBe(true);
+    expect((sent[1].args as { input: { number: number } }).input.number).toBe(2);
     // One part of at most 12 KiB, never the whole document.
     expect(new TextEncoder().encode(input.part).length).toBeLessThanOrEqual(12 * 1024);
     expect(input.part.length).toBeLessThan(IMPORT_DOCUMENT.length);
@@ -4924,7 +4926,8 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
     await expect(page.getByTestId("note-import-save-count")).toHaveText(
         "5 of 7 proposals will be saved.",
     );
-    // What the comparison was sent: number, kind and the starts of title and body, nothing else.
+    // What the comparison was sent: number, kind, the starts of title and body, and the group
+    // (step 11a, R4), nothing else.
     const compared = (await modelCommands()).filter(
         ({ command }) => command === "coach_import_compare",
     );
@@ -4934,10 +4937,14 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
     expect(comparedInput.proposals).toHaveLength(7);
     expect(Object.keys(comparedInput.proposals[0]).sort()).toEqual([
         "body",
+        "group",
         "kind",
         "number",
         "title",
     ]);
+    expect(comparedInput.proposals[0].group).toBe("Openings");
+    // A proposal without a group carries no group key.
+    expect(Object.keys(comparedInput.proposals[3])).not.toContain("group");
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
@@ -5032,12 +5039,14 @@ test("Coach Notebook import reads a long text to its end: the 600 bound leaves p
                     picturesLeftOut: 0,
                 },
             },
-            // Part 1 brings 300 proposals and part 2 would pass 600, so parts 2 and 3 are left;
-            // the continuation then reads parts 2 and 3.
+            // Part 1 brings 300 proposals and part 2 would pass 600, so parts 2 and 3 are left
+            // (part 3, read at the same time, is ended and its answer dropped); the continuation
+            // then reads parts 2 and 3.
             coach_import_part: {
                 results: [
                     longImportPart(300, 0),
                     longImportPart(301, 300),
+                    longImportPart(5, 900),
                     longImportPart(2, 300),
                     longImportPart(1, 302),
                 ],
@@ -5089,16 +5098,138 @@ test("Coach Notebook import reads a long text to its end: the 600 bound leaves p
             .filter(({ command }) => command === "coach_import_part")
             .map(({ args }) => (args as { input: { number: number; total: number } }).input),
     );
-    // The continuation numbers its parts on over the whole text.
+    // The continuation numbers its parts on over the whole text; part 3 started in the first
+    // burst (step 11a, R5).
     expect(parts.map(({ number, total }) => `${number}/${total}`)).toEqual([
         "1/3",
         "2/3",
+        "3/3",
         "2/3",
         "3/3",
     ]);
     await expect(review.getByTestId("note-import-not-read-limit")).toHaveCount(0);
     await page.getByTestId("note-import-save").click();
     await expect(page.getByTestId("note-import-dialog")).toHaveCount(0);
+});
+
+// -- Coach step 11a: three parts at the same time, answered out of order ------------------------
+
+const THREE_PART_DOCUMENT = Array.from(
+    { length: 400 },
+    (_, i) => `Idea ${i + 1}: improve the worst piece before you open the position.`,
+).join("\n");
+
+const threePartAnswer = (titles: string[]) => ({
+    entries: titles.map((title) => ({
+        kind: "note",
+        title,
+        body: "",
+        group: null,
+        shortened: false,
+    })),
+    plan: null,
+    leftOut: [],
+    unusable: 0,
+    beyondLimit: 0,
+});
+
+test("Coach Notebook import reads three parts at the same time, keeps the document's order and leaves out exact repeats", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}, testInfo) => {
+    test.skip(testInfo.project.name !== "coach-page", "The repeats line is pinned wide");
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+        localStorage.setItem("personal-coach-notice-accepted-v9", JSON.stringify(["conn-1"]));
+    });
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            coach_pick_document: {
+                result: {
+                    text: THREE_PART_DOCUMENT,
+                    name: "Ideas.txt",
+                    cut: false,
+                    pictures: [],
+                    picturesLeftOut: 0,
+                },
+            },
+            // Held calls are answered in the order released: part 3 first, then 2, then 1.
+            coach_import_part: {
+                hold: true,
+                results: [
+                    threePartAnswer(["Third idea", "Time management: medium."]),
+                    threePartAnswer(["Second idea", "time management:  MEDIUM."]),
+                    threePartAnswer(["First idea", "Time management: medium."]),
+                ],
+            },
+            notebook_import_check: {
+                result: { inNotebook: [false, false, false, false], free: 4000 },
+            },
+            coach_import_compare: { result: { same: [], contradict: [], known: [] } },
+        },
+    });
+    await page.goto("/coach?section=notebook");
+    await page.getByTestId("notebook-menu-trigger").click();
+    await page.getByTestId("notebook-menu-import").click();
+    const dialog = page.getByRole("dialog", { name: "Import notes", exact: true });
+    await dialog.getByTestId("note-import-choose-file").click();
+    await expect(dialog.getByTestId("note-import-summary")).toContainText("read in 3 parts.");
+    await dialog.getByTestId("note-import-read").click();
+    const progress = dialog.getByTestId("note-import-progress");
+    await expect(progress).toHaveText("Reading parts 1 to 3 of 3…");
+    const parts = () =>
+        page.evaluate(() =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter(({ command }) => command === "coach_import_part")
+                .map(({ args }) => (args as { input: { number: number } }).input.number),
+        );
+    expect(await parts()).toEqual([1, 2, 3]);
+    const release = (index: number) =>
+        expect
+            .poll(() =>
+                page.evaluate((at) => window.__E2E_TAURI__.release("coach_import_part", at), index),
+            )
+            .toBe(true);
+    // Part 3 answers first, then part 2: nothing is shown as found before part 1.
+    await release(2);
+    await expect(progress).toHaveText("Reading parts 1 to 2 of 3…");
+    await release(1);
+    await expect(progress).toHaveText("Reading part 1 of 3…");
+    await expect(dialog.getByTestId("note-import-found")).toHaveText("0 proposals so far");
+    await release(0);
+    const review = page.getByTestId("note-import-review");
+    await expect(review).toBeVisible();
+    await expect(review.getByTestId("note-import-proposal")).toHaveCount(4);
+    const compared = await page.evaluate(
+        () =>
+            (
+                window.__E2E_TAURI__
+                    .invocations()
+                    .find(({ command }) => command === "coach_import_compare")!.args as {
+                    input: { proposals: { number: number; title: string }[] };
+                }
+            ).input.proposals,
+    );
+    expect(compared.map(({ number, title }) => `${number} ${title}`)).toEqual([
+        "0 First idea",
+        "1 Time management: medium.",
+        "2 Second idea",
+        "3 Third idea",
+    ]);
+    const repeats = review.getByTestId("note-import-repeats");
+    await expect(repeats).toHaveText("2 repeated proposals were left out.");
+    const notImported = review.getByTestId("note-import-not-imported");
+    await notImported.scrollIntoViewIfNeeded();
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(notImported).toHaveScreenshot("note-import-repeats.png");
 });
 
 // -- Coach 5c: positions from the pictures of an imported Word document ------------------------

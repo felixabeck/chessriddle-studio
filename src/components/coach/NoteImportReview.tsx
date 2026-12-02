@@ -434,6 +434,7 @@ function NotImported({ run }: { run: ImportRun }) {
     run.leftByBound.length === 0 &&
     run.unusable === 0 &&
     run.beyondLimit === 0 &&
+    run.repeats === 0 &&
     picturesLeftOut === 0
   ) {
     return null;
@@ -476,6 +477,11 @@ function NotImported({ run }: { run: ImportRun }) {
         {run.unusable > 0 && (
           <Text size="sm" data-testid="note-import-unusable">
             {t("Coach.Import.Review.Unusable", { count: run.unusable })}
+          </Text>
+        )}
+        {run.repeats > 0 && (
+          <Text size="sm" data-testid="note-import-repeats">
+            {t("Coach.Import.Review.Repeats", { count: run.repeats })}
           </Text>
         )}
         {run.beyondLimit > 0 && (
