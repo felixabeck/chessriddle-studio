@@ -13,8 +13,10 @@ import {
 } from "./fixtures";
 
 const REVISION = "e2e-repertoire-focus-rev-1";
-// Opening centres the current move and re-checks it for a few frames; scrolling starts after it.
-const OPEN_SETTLE_MS = 800;
+// Opening centres the current move and re-checks it at most 10 times, two animation frames apart
+// (NOTATION_INDEX_SCROLL_MAX_ATTEMPTS in GameNotation.tsx), resetting any scroll made meanwhile.
+// Waiting frames rather than milliseconds holds on a slow runner too.
+const CENTRING_FRAMES = 24;
 // A toggle, a scroll or a fold has re-rendered and been measured.
 const LAYOUT_SETTLE_MS = 300;
 // Searching the virtual list for a row: one step, the pause after it, and the most steps.
@@ -167,6 +169,19 @@ function repertoireScenario(body: Token[]) {
 
 const san = (value: string): Token => ({ type: "San", value });
 
+/** Lets the page run CENTRING_FRAMES animation frames, past opening's centring checks. */
+async function waitForCentring(page: Page) {
+    await page.evaluate(
+        (frames) =>
+            new Promise<void>((resolve) => {
+                let left = frames;
+                const step = () => (--left <= 0 ? resolve() : requestAnimationFrame(step));
+                requestAnimationFrame(step);
+            }),
+        CENTRING_FRAMES,
+    );
+}
+
 test("repertoire-focus: a heading toggle and a side-line toggle far from the current move keep the view", async ({
     page,
     mockScenario,
@@ -196,9 +211,9 @@ test("repertoire-focus: a heading toggle and a side-line toggle far from the cur
     const notation = page.locator("#bottomRight");
     const viewport = notation.locator(".mantine-ScrollArea-viewport:has([data-index])");
     const heading = notation.locator("[data-notation-fold]").filter({ hasText: "Late heading" });
-    // The list is virtual: once opening has settled, scroll down until the heading's row is
-    // mounted.
-    await page.waitForTimeout(OPEN_SETTLE_MS);
+    // The list is virtual: once opening has centred the current move, scroll down until the
+    // heading's row is mounted.
+    await waitForCentring(page);
     for (let step = 0; step < SEARCH_MAX_STEPS && (await heading.count()) === 0; step += 1) {
         await viewport.evaluate((element, px) => (element.scrollTop += px), SEARCH_STEP_PX);
         await page.waitForTimeout(SEARCH_STEP_MS);
@@ -279,15 +294,24 @@ test("repertoire-focus: one guide line per block, also between sibling side line
             .locator("xpath=..")
             .locator('[data-notation-guide="0"]'),
     ).toHaveCount(1);
-    // Scroll to the end (after opening has settled): the diagram's comment, the two sibling side
-    // lines and 1...c5.
+    // Scroll to the end, once opening has centred the current move and the fonts have settled:
+    // the diagram's comment, the two sibling side lines and 1...c5.
     const viewport = notation.locator(".mantine-ScrollArea-viewport:has([data-index])");
-    await page.waitForTimeout(OPEN_SETTLE_MS);
-    await viewport.evaluate((element) => (element.scrollTop = element.scrollHeight));
-    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-    await page.waitForTimeout(LAYOUT_SETTLE_MS);
     await page.mouse.move(0, 0);
     await waitForFontsSettled(page);
+    // A centring that a late re-render starts again takes the scroll back; scroll once more then.
+    await expect
+        .poll(async () => {
+            await waitForCentring(page);
+            await viewport.evaluate((element) => (element.scrollTop = element.scrollHeight));
+            await waitForCentring(page);
+            return viewport.evaluate(
+                (element) =>
+                    element.scrollTop > 0 &&
+                    element.scrollTop + element.clientHeight >= element.scrollHeight - 1,
+            );
+        })
+        .toBe(true);
     await expect(notation).toHaveScreenshot("repertoire-focus-guides.png", {
         stylePath: scrollbarFreeScreenshot,
     });
