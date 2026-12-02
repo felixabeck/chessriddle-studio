@@ -18673,3 +18673,67 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Fewer proposals (repeats and remark cells gone) already shorten it; a measurement on the installed application decides whether more is needed. Reversal path: none needed (no change).
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"cdef14d537b88d566267808238140abc552243b1496088b1d1d2b1293f76936e","input_sha256":"08abfbd959b2e331b9adf79f6996566b6e6bf6332004bf87d921d6318b037a8b","kind":"mutation-receipt","operation":"ac36d4f2cb7dbf42ec6ed61a73177d1af5218354ade51356628828017003a85b","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-59"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-47 — What form does the Coach's onboarding take? (step 10, D1)
+
+* **Question:** Felix asked for an onboarding that tells a first-time player what to do with the Coach and lets the Coach ask about their goal and training plan. A dialog, a wizard with form fields, or something in the conversation?
+* **Governs:** src/components/assistant/PersonalCoachPanel.tsx, src/components/assistant/PersonalCoachSetupCard.tsx
+* **Chosen:** A start card in the Coach panel's empty conversation ("Let the Coach get to know you", "Start", "Not now"); the questions are asked by the Coach in the conversation.
+* **Rejected:** A modal dialog or a wizard with fixed form fields (answers would not land in the Coach's notes, and every model asks in its own words anyway).
+* **Reason:** The answers land in the Coach's own notes and the player can skip any question in plain words. Reversal path: replace the card by the earlier "Set up the Coach" button (one component).
+* **Decided by:** the orchestrating session (Claude Code) under Felix's delegation of 2026-12-01, plan 2026-12-02-coach-10-onboarding (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-48 — Where does the start card show? (step 10, D2)
+
+* **Question:** The personal Coach's conversation shows in the dock and in the board's Coach tab.
+* **Governs:** src/components/assistant/PersonalCoachPanel.tsx
+* **Chosen:** In the dock only; the board's Coach tab keeps today's filled small "Set up the Coach" button and gets no card.
+* **Rejected:** The card in both places.
+* **Reason:** At a board the player came to ask about the position, and a setup conversation started there would carry the board part with every turn. Reversal path: drop the `board` condition in the panel's empty state.
+* **Decided by:** the orchestrating session (Claude Code) under Felix's delegation of 2026-12-01, plan 2026-12-02-coach-10-onboarding (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-49 — Is "Not now" on the start card remembered? (step 10, D3)
+
+* **Question:** How long does "Not now" put the card away?
+* **Governs:** src/state/personalCoachIntro.ts
+* **Chosen:** For good, per profile, in local storage (`personal-coach-setup-card-dismissed`, a schema-validated boolean like the introduction card's dismissal); the small "Set up the Coach" button, now in the default variant, stays the way back while the Coach has no note.
+* **Rejected:** Asking again after a time; a native setting.
+* **Reason:** A player who said no is not asked again, and the setup stays findable. Reversal path: remove the key's reader (the card then shows again in every empty conversation without a note).
+* **Decided by:** the orchestrating session (Claude Code) under Felix's delegation of 2026-12-01, plan 2026-12-02-coach-10-onboarding (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-50 — When does the start card disappear for good? (step 10, D4)
+
+* **Question:** What ends the offer apart from "Not now"?
+* **Governs:** src/components/assistant/PersonalCoachPanel.tsx, src/state/personalCoachTurns.ts
+* **Chosen:** As soon as the Coach holds one non-archived note about the player (today's `needsSetup` rule, unchanged). A player who skipped every question and got no note sees the card again in the next empty conversation and can put it away with "Not now".
+* **Rejected:** A separate "setup done" mark.
+* **Reason:** One rule for the card and the button; no second state that can disagree with the notebook. Reversal path: add a stored "setup done" mark beside the dismissal.
+* **Decided by:** the orchestrating session (Claude Code) under Felix's delegation of 2026-12-01, plan 2026-12-02-coach-10-onboarding (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-51 — How does the Coach know a setup was asked for? (step 10, D5)
+
+* **Question:** Does the setup start need a marker, a field or a mode?
+* **Governs:** src-tauri/src/coach/prompt.rs, src/translation/*.json
+* **Chosen:** The first message stays the fixed sentence `PersonalCoach.Setup.FirstMessage` in the interface language; no hidden marker, no new request field, no setup mode in the native code. The instructions recognise the request by its words ("When the player asks you to set up or to get to know them …").
+* **Rejected:** A hidden marker or a `setup` field in the turn request (changes what is sent and the notice).
+* **Reason:** What is sent stays as it is; only fixed instruction text differs. Reversal path: add a request field and a native setup rule.
+* **Decided by:** the orchestrating session (Claude Code) under Felix's delegation of 2026-12-01, plan 2026-12-02-coach-10-onboarding (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-52 — How does the setup conversation end? (step 10, D6)
+
+* **Question:** After the questions, does the Coach propose a plan by itself?
+* **Governs:** src-tauri/src/coach/prompt.rs
+* **Chosen:** A short summary of what the Coach now knows, then one offer to propose a training plan when no plan is saved and the player neither follows one nor declined; otherwise one sentence on what they can ask next. Never a proposal made unasked.
+* **Rejected:** Ending with a proposal made unasked.
+* **Reason:** The plan belongs to the player (the plan rule), and a proposal costs a longer answer. Reversal path: change the rule's last sentence.
+* **Decided by:** the orchestrating session (Claude Code) under Felix's delegation of 2026-12-01, plan 2026-12-02-coach-10-onboarding (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-53 — Does the empty conversation show example questions? (step 10, D7)
+
+* **Question:** Should the empty state list questions the player can ask?
+* **Governs:** src/components/assistant/PersonalCoachPanel.tsx
+* **Chosen:** No example questions in this step (the Assistant's panel has none either); the Coach's closing sentence and the Guide say what can be asked.
+* **Rejected:** A list of example questions under the card.
+* **Reason:** Keeps the empty state to one offer. Reversal path: add example questions to the empty state.
+* **Decided by:** the orchestrating session (Claude Code) under Felix's delegation of 2026-12-01, plan 2026-12-02-coach-10-onboarding (agy-reviewed), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":62,"effect_sha256":"fd9f689f4e9caba1367649b0313e5889fc07d72fba46f95b25a837e8b81d92c4","input_sha256":"ae47a47a4055c5c55eec5a27e9858066edd31644f935586560c9a539ded212c8","kind":"mutation-receipt","operation":"a7681cf75d21a9c0b44dbc8301cf53bf2dceefbe68ae1913b47497e6d77f8dd0","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-47","d-20261202-48","d-20261202-49","d-20261202-50","d-20261202-51","d-20261202-52","d-20261202-53"],"target":"decisions-ledger","v":1} -->
