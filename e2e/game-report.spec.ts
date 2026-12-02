@@ -1046,6 +1046,9 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
     assertAccessible,
     assertNoHorizontalOverflow,
 }) => {
+    // Six states, each with an axe scan and a snapshot: 10-12 s locally, but 30-46 s on CI runners
+    // before it timed out at 48-53 s on slower ones (f-20261202-08).
+    test.setTimeout(120_000);
     const projectName = test.info().project.name;
     await page.addInitScript(() => {
         localStorage.setItem("personal-coach-notice-accepted-v9", JSON.stringify(["conn-1"]));
