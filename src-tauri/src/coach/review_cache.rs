@@ -227,6 +227,14 @@ impl ReviewUserSide {
             Self::Black => "black",
         }
     }
+
+    fn from_stored(value: &str) -> Option<Self> {
+        match value {
+            "white" => Some(Self::White),
+            "black" => Some(Self::Black),
+            _ => None,
+        }
+    }
 }
 
 /// Where a game was played, derived by the renderer from the game's `Site` header. The raw `Site`
@@ -341,6 +349,16 @@ impl SheetUserResult {
             Self::Unknown => "unknown",
         }
     }
+
+    fn from_stored(value: &str) -> Option<Self> {
+        match value {
+            "win" => Some(Self::Win),
+            "draw" => Some(Self::Draw),
+            "loss" => Some(Self::Loss),
+            "unknown" => Some(Self::Unknown),
+            _ => None,
+        }
+    }
 }
 
 /// One game's sheet as the reviewer writes it (step 4b L1): the text the Coach reads and the few
@@ -445,10 +463,11 @@ pub(crate) const GAME_ID_LENGTH: usize = 12;
 /// The most games one `find_games` call answers.
 pub(crate) const MAX_FOUND_GAMES: u32 = 20;
 
-/// A search of the games the Coach's tools may see (step 4b L5). Every text is already folded to
-/// lower case with `to_lowercase` by the caller; no character is a pattern.
+/// Which of the games the Coach's tools may see a search takes (step 4b L5), shared by the game
+/// list and the counts by opening (step 7b). Every text is already folded to lower case with
+/// `to_lowercase` by the caller; no character is a pattern.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct GameSheetQuery {
+pub(crate) struct GameSheetFilter {
     pub(crate) rules_version: u32,
     /// Inclusive `YYYYMMDD` bounds; a game without a date key matches no date bound.
     pub(crate) start_date_key: Option<String>,
@@ -463,8 +482,34 @@ pub(crate) struct GameSheetQuery {
     pub(crate) opening_lower: Option<String>,
     /// Found as the start of the ECO code (upper case), when the opening text has its form.
     pub(crate) eco_prefix: Option<String>,
+}
+
+/// A search of the games the Coach's tools may see, answered as a list (step 4b L5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GameSheetQuery {
+    pub(crate) filter: GameSheetFilter,
     /// 1 to [`MAX_FOUND_GAMES`].
     pub(crate) limit: u32,
+}
+
+/// The games of one opening and colour among the games a filter takes (step 7b, T4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OpeningGroup {
+    /// The stored opening name before its first colon, trimmed; `None` for a game without a name
+    /// or with nothing before the colon.
+    pub(crate) opening: Option<String>,
+    /// The player's colour; `None` when the stored side is neither colour.
+    pub(crate) side: Option<ReviewUserSide>,
+    pub(crate) games: u32,
+    pub(crate) wins: u32,
+    pub(crate) draws: u32,
+    pub(crate) losses: u32,
+}
+
+/// The opening of a stored (lower-case) opening name: its part before the first colon, trimmed.
+fn opening_family(opening_lower: Option<&str>) -> Option<String> {
+    let family = opening_lower?.split(':').next()?.trim();
+    (!family.is_empty()).then(|| family.to_owned())
 }
 
 /// One game `find_games` answers: its identifier and its stored line.
@@ -498,6 +543,17 @@ const VISIBLE_SHEETS_SQL: &str = "FROM GameSummaries g \
      JOIN GameSheets s ON s.SourceId = g.SourceId AND s.ContentId = g.ContentId \
      WHERE g.State = 'reviewed' AND g.RulesVersion = ?1 AND g.UnseenPasses = 0 \
        AND s.Sheet IS NOT NULL";
+/// The conditions of a [`GameSheetFilter`] over [`VISIBLE_SHEETS_SQL`], with the parameters
+/// [`for_each_filtered_sheet`] binds.
+const SHEET_FILTER_SQL: &str = "AND (?2 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey >= ?2)) \
+     AND (?3 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey <= ?3)) \
+     AND (?4 IS NULL OR INSTR(s.OpponentLower, ?4) > 0) \
+     AND (?5 IS NULL OR g.UserSide = ?5) \
+     AND (?6 IS NULL OR s.UserResult = ?6) \
+     AND (?7 = 0 OR g.TimeClass IN (?8, ?9, ?10, ?11)) \
+     AND (?12 IS NULL \
+          OR INSTR(COALESCE(s.OpeningLower, ''), ?12) > 0 \
+          OR (?13 IS NOT NULL AND s.Eco IS NOT NULL AND substr(s.Eco, 1, length(?13)) = ?13))";
 /// Newest by date, then by source: the order of the reviewed window and of the Coach's tools.
 const NEWEST_FIRST_SQL: &str = "ORDER BY (g.DateKey IS NULL) ASC, g.DateKey DESC, \
      (g.GameTime IS NULL) ASC, g.GameTime DESC, g.SourceId ASC, g.ContentId ASC";
@@ -1220,71 +1276,96 @@ impl ReviewCache {
         self: &Arc<Self>,
         query: GameSheetQuery,
     ) -> Result<FoundGames, ReviewCacheError> {
-        validate_rules_version(query.rules_version)?;
-        if !(1..=MAX_FOUND_GAMES).contains(&query.limit)
-            || query
-                .start_date_key
-                .iter()
-                .chain(query.end_date_key.iter())
-                .any(|key| !is_valid_date_key(key))
-        {
+        validate_sheet_filter(&query.filter)?;
+        if !(1..=MAX_FOUND_GAMES).contains(&query.limit) {
             return Err(ReviewCacheError::InvalidInput);
         }
         self.run_db("find_game_sheets", move |open, _bounds, cancel| {
-            let (tc, tc_filtered) = time_class_slots(&query.time_classes);
-            let filter = "AND (?2 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey >= ?2)) \
-                 AND (?3 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey <= ?3)) \
-                 AND (?4 IS NULL OR INSTR(s.OpponentLower, ?4) > 0) \
-                 AND (?5 IS NULL OR g.UserSide = ?5) \
-                 AND (?6 IS NULL OR s.UserResult = ?6) \
-                 AND (?7 = 0 OR g.TimeClass IN (?8, ?9, ?10, ?11)) \
-                 AND (?12 IS NULL \
-                      OR INSTR(COALESCE(s.OpeningLower, ''), ?12) > 0 \
-                      OR (?13 IS NOT NULL AND s.Eco IS NOT NULL AND substr(s.Eco, 1, length(?13)) = ?13))";
-            let mut stmt = open.connection.prepare(&format!(
-                "SELECT g.ContentId, s.Line {VISIBLE_SHEETS_SQL} {filter} {NEWEST_FIRST_SQL}"
-            ))?;
-            let rows = stmt.query_map(
-                params![
-                    query.rules_version,
-                    query.start_date_key,
-                    query.end_date_key,
-                    query.opponent_lower,
-                    query.user_side.map(ReviewUserSide::as_str),
-                    query.user_result.map(SheetUserResult::as_str),
-                    tc_filtered,
-                    tc[0],
-                    tc[1],
-                    tc[2],
-                    tc[3],
-                    query.opening_lower,
-                    query.eco_prefix,
-                ],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-            )?;
-            // The same game in two sources is one game: the newest row of each content counts.
-            let mut seen: HashSet<String> = HashSet::new();
             let mut games = Vec::new();
-            for row in rows {
-                if cancel.is_cancelled() {
-                    return Err(DbOpError::Cancelled);
-                }
-                let (content_id, line) = row?;
-                if !seen.insert(content_id.clone()) {
-                    continue;
-                }
-                if games.len() < query.limit as usize {
-                    games.push(FoundGame {
-                        id: content_id.get(..GAME_ID_LENGTH).unwrap_or(&content_id).to_owned(),
-                        line,
-                    });
-                }
-            }
+            let total = for_each_filtered_sheet(
+                &open.connection,
+                &query.filter,
+                "s.Line",
+                |row| row.get::<_, String>(1),
+                cancel,
+                |content_id, line| {
+                    if games.len() < query.limit as usize {
+                        games.push(FoundGame {
+                            id: content_id
+                                .get(..GAME_ID_LENGTH)
+                                .unwrap_or(content_id)
+                                .to_owned(),
+                            line,
+                        });
+                    }
+                },
+            )?;
             Ok(FoundGames {
                 games,
-                total: u32::try_from(seen.len()).unwrap_or(u32::MAX),
+                total: u32::try_from(total).unwrap_or(u32::MAX),
             })
         })
+        .await
+    }
+
+    /// The games the Coach's tools see that match `filter`, one per content as
+    /// [`Self::find_game_sheets`] counts them, counted by opening and the player's colour (step
+    /// 7b, T4), in no particular order. A result that is not a win, a draw or a loss counts in
+    /// `games` only.
+    pub(crate) async fn count_game_sheets_by_opening(
+        self: &Arc<Self>,
+        filter: GameSheetFilter,
+    ) -> Result<Vec<OpeningGroup>, ReviewCacheError> {
+        validate_sheet_filter(&filter)?;
+        self.run_db(
+            "count_game_sheets_by_opening",
+            move |open, _bounds, cancel| {
+                let mut groups: Vec<OpeningGroup> = Vec::new();
+                for_each_filtered_sheet(
+                    &open.connection,
+                    &filter,
+                    "g.UserSide, s.UserResult, s.OpeningLower",
+                    |row| {
+                        Ok((
+                            row.get::<_, Option<String>>(1)?,
+                            row.get::<_, Option<String>>(2)?,
+                            row.get::<_, Option<String>>(3)?,
+                        ))
+                    },
+                    cancel,
+                    |_content_id, (side, result, opening)| {
+                        let opening = opening_family(opening.as_deref());
+                        let side = side.as_deref().and_then(ReviewUserSide::from_stored);
+                        let index = match groups
+                            .iter()
+                            .position(|group| group.opening == opening && group.side == side)
+                        {
+                            Some(index) => index,
+                            None => {
+                                groups.push(OpeningGroup {
+                                    opening,
+                                    side,
+                                    games: 0,
+                                    wins: 0,
+                                    draws: 0,
+                                    losses: 0,
+                                });
+                                groups.len() - 1
+                            }
+                        };
+                        let group = &mut groups[index];
+                        group.games += 1;
+                        match result.as_deref().and_then(SheetUserResult::from_stored) {
+                            Some(SheetUserResult::Win) => group.wins += 1,
+                            Some(SheetUserResult::Draw) => group.draws += 1,
+                            Some(SheetUserResult::Loss) => group.losses += 1,
+                            Some(SheetUserResult::Unknown) | None => {}
+                        }
+                    },
+                )?;
+                Ok(groups)
+            },
+        )
         .await
     }
 
@@ -1484,6 +1565,68 @@ fn validate_source_id(source_id: &str) -> Result<(), ReviewCacheError> {
         return Err(ReviewCacheError::InvalidInput);
     }
     Ok(())
+}
+
+/// The checks a [`GameSheetFilter`] needs before it reaches the store: a rules version and valid
+/// date keys.
+fn validate_sheet_filter(filter: &GameSheetFilter) -> Result<(), ReviewCacheError> {
+    validate_rules_version(filter.rules_version)?;
+    if filter
+        .start_date_key
+        .iter()
+        .chain(filter.end_date_key.iter())
+        .any(|key| !is_valid_date_key(key))
+    {
+        return Err(ReviewCacheError::InvalidInput);
+    }
+    Ok(())
+}
+
+/// Runs the search of `filter` over the sheets the Coach's tools see, newest first, selecting
+/// `columns` after `g.ContentId`, and hands `each` the newest row of every content (the same game
+/// in two sources is one game), read by `read`. Checks `cancel` before every row. Returns how many
+/// contents matched.
+fn for_each_filtered_sheet<T>(
+    connection: &Connection,
+    filter: &GameSheetFilter,
+    columns: &str,
+    mut read: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    cancel: &CancellationToken,
+    mut each: impl FnMut(&str, T),
+) -> Result<usize, DbOpError> {
+    let (tc, tc_filtered) = time_class_slots(&filter.time_classes);
+    let mut stmt = connection.prepare(&format!(
+        "SELECT g.ContentId, {columns} {VISIBLE_SHEETS_SQL} {SHEET_FILTER_SQL} {NEWEST_FIRST_SQL}"
+    ))?;
+    let rows = stmt.query_map(
+        params![
+            filter.rules_version,
+            filter.start_date_key,
+            filter.end_date_key,
+            filter.opponent_lower,
+            filter.user_side.map(ReviewUserSide::as_str),
+            filter.user_result.map(SheetUserResult::as_str),
+            tc_filtered,
+            tc[0],
+            tc[1],
+            tc[2],
+            tc[3],
+            filter.opening_lower,
+            filter.eco_prefix,
+        ],
+        |row| Ok((row.get::<_, String>(0)?, read(row)?)),
+    )?;
+    let mut seen: HashSet<String> = HashSet::new();
+    for row in rows {
+        if cancel.is_cancelled() {
+            return Err(DbOpError::Cancelled);
+        }
+        let (content_id, value) = row?;
+        if seen.insert(content_id.clone()) {
+            each(&content_id, value);
+        }
+    }
+    Ok(seen.len())
 }
 
 fn validate_rules_version(rules_version: u32) -> Result<(), ReviewCacheError> {

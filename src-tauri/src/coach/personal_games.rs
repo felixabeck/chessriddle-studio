@@ -1,7 +1,8 @@
 //! The personal Coach's look-ups of the player's own reviewed games (step 4b L5).
 //!
 //! `find_games` searches the reviewed games by date, opponent, colour, result, time class and
-//! opening; `read_game` reads one game's sheet and the player's game note for it. Both only read:
+//! opening, and with `group_by` counts their results by opening and colour (step 7b, T4);
+//! `read_game` reads one game's sheet and the player's game note for it. Both only read:
 //! the review cache through [`ReviewCache`] and the notebook through [`NotebookStore`]. They reach
 //! no database file, no path and no network, and run no engine. A game is seen when its sheet is
 //! present and its summary is reviewed, of the turn's rules version and not left out by a complete
@@ -19,8 +20,9 @@ use super::{
     personal::{read_game_note_text, GameNoteRead, PersonalActivity, NO_GAME_NOTE_LINE},
     personal_tools::{bound_tool_result, error_result},
     review_cache::{
-        is_valid_game_id, GameSheetQuery, ReviewCache, ReviewCacheError, ReviewTimeClass,
-        ReviewUserSide, SheetUserResult, GAME_ID_LENGTH, MAX_FOUND_GAMES,
+        is_valid_game_id, GameSheetFilter, GameSheetQuery, OpeningGroup, ReviewCache,
+        ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetUserResult, GAME_ID_LENGTH,
+        MAX_FOUND_GAMES,
     },
 };
 
@@ -31,6 +33,11 @@ pub(crate) const READ_GAME: &str = "read_game";
 const MAX_GAME_SEARCH_CHARS: usize = 64;
 /// How many games `find_games` answers when the call names no count.
 const DEFAULT_FOUND_GAMES: u32 = 10;
+/// How many lines of openings `find_games` answers with `group_by`; the rest are summed up in one
+/// line.
+const MAX_OPENING_GROUPS: usize = 40;
+const INVALID_FIND_GAMES_ARGUMENTS: &str = "Invalid arguments: expected { start_date?, \
+end_date?, opponent?, color?, result?, time_classes?, opening?, limit?, group_by?: \"opening\" }.";
 
 const NOTHING_FOUND_LINE: &str = "No reviewed game matches. Only reviewed games can be found: \
 the player's own games from the chosen sources that are long enough, not too long and inside the \
@@ -45,7 +52,10 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             name: FIND_GAMES,
             description: "Search the player's own reviewed games. Every argument is optional. \
                           Returns up to 20 games, newest first, one line each with the game's \
-                          identifier in brackets, and how many matched in all.",
+                          identifier in brackets, and how many matched in all. With group_by \
+                          set to opening it counts all matching games instead, by opening (the \
+                          name before the first colon, in lower case) and the player's colour, \
+                          with their wins, draws and losses.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -86,6 +96,12 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                         "minimum": 1,
                         "maximum": MAX_FOUND_GAMES,
                         "description": "How many games to answer (1 to 20, default 10)."
+                    },
+                    "group_by": {
+                        "type": "string",
+                        "enum": ["opening"],
+                        "description": "Count the results of all matching games by opening and \
+                                        colour instead of listing games."
                     }
                 },
                 "additionalProperties": false
@@ -132,6 +148,16 @@ struct FindGamesArgs {
     opening: Option<String>,
     #[serde(default)]
     limit: Option<u32>,
+    #[serde(default)]
+    group_by: Option<String>,
+}
+
+/// What a valid `find_games` call asks for.
+#[derive(Debug, PartialEq)]
+enum FindGames {
+    List(GameSheetQuery),
+    /// `group_by` set to `opening`: the counts by opening and colour (step 7b, T4).
+    ByOpening(GameSheetFilter),
 }
 
 #[derive(Deserialize)]
@@ -162,14 +188,16 @@ fn eco_prefix(raw: &str) -> Option<String> {
     is_eco.then_some(upper)
 }
 
-/// Checks `find_games`' arguments; an error result names what was wrong.
-fn parse_find_games(arguments: &str, rules_version: u32) -> Result<GameSheetQuery, String> {
-    let args: FindGamesArgs = serde_json::from_str(arguments).map_err(|_| {
-        error_result(
-            "Invalid arguments: expected { start_date?, end_date?, opponent?, color?, result?, \
-             time_classes?, opening?, limit? }.",
-        )
-    })?;
+/// Checks `find_games`' arguments; an error result names what was wrong. With `group_by`,
+/// `limit` is neither checked nor used.
+fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, String> {
+    let args: FindGamesArgs =
+        serde_json::from_str(arguments).map_err(|_| error_result(INVALID_FIND_GAMES_ARGUMENTS))?;
+    let by_opening = match args.group_by.as_deref() {
+        None => false,
+        Some("opening") => true,
+        Some(_) => return Err(error_result(INVALID_FIND_GAMES_ARGUMENTS)),
+    };
     let start_date_key = match args.start_date.as_deref() {
         None => None,
         Some(raw) => Some(date_key(raw).ok_or_else(|| {
@@ -239,13 +267,7 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<GameSheetQuer
             eco_prefix(raw),
         ),
     };
-    let limit = args.limit.unwrap_or(DEFAULT_FOUND_GAMES);
-    if !(1..=MAX_FOUND_GAMES).contains(&limit) {
-        return Err(error_result(
-            "Invalid arguments: limit must be between 1 and 20.",
-        ));
-    }
-    Ok(GameSheetQuery {
+    let filter = GameSheetFilter {
         rules_version,
         start_date_key,
         end_date_key,
@@ -255,8 +277,69 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<GameSheetQuer
         time_classes,
         opening_lower,
         eco_prefix: eco,
-        limit,
-    })
+    };
+    if by_opening {
+        return Ok(FindGames::ByOpening(filter));
+    }
+    let limit = args.limit.unwrap_or(DEFAULT_FOUND_GAMES);
+    if !(1..=MAX_FOUND_GAMES).contains(&limit) {
+        return Err(error_result(
+            "Invalid arguments: limit must be between 1 and 20.",
+        ));
+    }
+    Ok(FindGames::List(GameSheetQuery { filter, limit }))
+}
+
+/// `count` followed by `one` when it is one, otherwise by `many`.
+fn counted(count: u32, one: &str, many: &str) -> String {
+    match count {
+        1 => format!("1 {one}"),
+        _ => format!("{count} {many}"),
+    }
+}
+
+/// The answer of `find_games` with `group_by`: the number of games counted, then one line per
+/// opening and colour, the most games first, at most [`MAX_OPENING_GROUPS`] lines and one line for
+/// the rest.
+fn opening_lines(mut groups: Vec<OpeningGroup>) -> String {
+    let side_order = |side: Option<ReviewUserSide>| match side {
+        Some(ReviewUserSide::White) => 0,
+        Some(ReviewUserSide::Black) => 1,
+        None => 2,
+    };
+    groups.sort_by(|a, b| {
+        b.games
+            .cmp(&a.games)
+            .then_with(|| a.opening.is_none().cmp(&b.opening.is_none()))
+            .then_with(|| a.opening.cmp(&b.opening))
+            .then_with(|| side_order(a.side).cmp(&side_order(b.side)))
+    });
+    let total: u32 = groups.iter().map(|group| group.games).sum();
+    let mut lines = vec![format!("{} counted.", counted(total, "game", "games"))];
+    for group in groups.iter().take(MAX_OPENING_GROUPS) {
+        let side = match group.side {
+            Some(ReviewUserSide::White) => "as white",
+            Some(ReviewUserSide::Black) => "as black",
+            None => "colour unknown",
+        };
+        lines.push(format!(
+            "- {} ({side}): {}, {}, {}, {}",
+            group.opening.as_deref().unwrap_or("unknown opening"),
+            counted(group.games, "game", "games"),
+            counted(group.wins, "win", "wins"),
+            counted(group.draws, "draw", "draws"),
+            counted(group.losses, "loss", "losses"),
+        ));
+    }
+    let rest = &groups[groups.len().min(MAX_OPENING_GROUPS)..];
+    if !rest.is_empty() {
+        lines.push(format!(
+            "{} more openings with {} are not listed.",
+            rest.len(),
+            counted(rest.iter().map(|group| group.games).sum(), "game", "games")
+        ));
+    }
+    lines.join("\n")
 }
 
 /// A cache error as a tool result: a cancellation ends the turn, anything else is one line to the
@@ -320,7 +403,20 @@ impl GameTools {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         let query = match parse_find_games(arguments, self.rules_version) {
-            Ok(query) => query,
+            Ok(FindGames::List(query)) => query,
+            Ok(FindGames::ByOpening(filter)) => {
+                on_activity(PersonalActivity::finding_games());
+                return match self.cache.count_game_sheets_by_opening(filter).await {
+                    Ok(groups) if groups.is_empty() => {
+                        Ok(bound_tool_result("find_games_result", NOTHING_FOUND_LINE))
+                    }
+                    Ok(groups) => Ok(bound_tool_result(
+                        "find_games_result",
+                        &opening_lines(groups),
+                    )),
+                    Err(err) => map_cache_error(err, &self.turn_id, FIND_GAMES),
+                };
+            }
             Err(error) => return Ok(error),
         };
         on_activity(PersonalActivity::finding_games());
@@ -433,7 +529,7 @@ mod tests {
         class: ReviewTimeClass,
         opponent: &'static str,
         result: SheetUserResult,
-        opening: Option<&'static str>,
+        opening: Option<String>,
         eco: Option<&'static str>,
         sheet: String,
         rules_version: u32,
@@ -449,7 +545,7 @@ mod tests {
             class: ReviewTimeClass::Blitz,
             opponent,
             result: SheetUserResult::Win,
-            opening: Some("Sicilian Defense: Najdorf Variation"),
+            opening: Some("Sicilian Defense: Najdorf Variation".into()),
             eco: Some("B90"),
             sheet: format!("SHEET-{ch}"),
             rules_version: RULES,
@@ -481,7 +577,7 @@ mod tests {
                         players: format!("Me – {}", g.opponent),
                         opponent: g.opponent.into(),
                         user_result: g.result,
-                        opening: g.opening.map(str::to_owned),
+                        opening: g.opening.clone(),
                         eco: g.eco.map(str::to_owned),
                         line: format!("{} | Me vs {}", g.date_key.unwrap_or("undated"), g.opponent),
                         text: g.sheet.clone(),
@@ -558,12 +654,12 @@ mod tests {
         games[1].side = ReviewUserSide::Black;
         games[1].result = SheetUserResult::Loss;
         games[1].class = ReviewTimeClass::Rapid;
-        games[1].opening = Some("Grünfeld Defense");
+        games[1].opening = Some("Grünfeld Defense".into());
         games[1].eco = Some("D85");
         games[2].result = SheetUserResult::Draw;
         games[2].opening = None;
         games[2].eco = Some("C84");
-        games[3].opening = Some("Queen's Gambit 50%_off \\ line");
+        games[3].opening = Some("Queen's Gambit 50%_off \\ line".into());
         games[3].eco = None;
         for g in &games {
             put(&cache, g).await;
@@ -679,6 +775,209 @@ mod tests {
             assert!(res.contains("\"error\""), "{args}: {res}");
             assert!(activities.is_empty(), "{args}");
         }
+    }
+
+    #[tokio::test]
+    async fn find_games_counts_results_by_opening_and_colour() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test_default(AppDataDir::for_test(dir.path()));
+        let (nb, _nb_dir) = notebook();
+        let mut games = vec![
+            game('1', "20261120", "Anna"),
+            game('2', "20261119", "Bert"),
+            game('3', "20261118", "Carl"),
+            game('4', "20261117", "Dora"),
+            game('5', "20261116", "Emil"),
+            game('6', "20261115", "Fritz"),
+            game('7', "20261114", "Gina"),
+            game('8', "20261113", "Hugo"),
+        ];
+        // Two Sicilians as white (a win and a loss), one as black (a draw).
+        games[1].opening = Some("Sicilian Defense: Dragon Variation".into());
+        games[1].result = SheetUserResult::Loss;
+        games[2].side = ReviewUserSide::Black;
+        games[2].result = SheetUserResult::Draw;
+        // A result that is none of the three counts in the games only.
+        games[3].opening = Some("French Defense".into());
+        games[3].result = SheetUserResult::Unknown;
+        // No name, and nothing before the colon: unknown opening.
+        games[4].opening = None;
+        games[5].opening = Some(": Exchange Variation".into());
+        // A side and a result stored as NULL (below).
+        games[6].opening = Some("Caro-Kann Defense".into());
+        games[7].opening = Some("Caro-Kann Defense: Advance Variation".into());
+        for g in &games {
+            put(&cache, g).await;
+        }
+        // The same game in another source is one game.
+        let mut copy = game('1', "20261120", "Anna");
+        copy.source = "src2";
+        put(&cache, &copy).await;
+        {
+            let conn =
+                rusqlite::Connection::open(dir.path().join("coach").join("reviews.db3")).unwrap();
+            conn.execute(
+                "UPDATE GameSummaries SET UserSide = NULL WHERE ContentId = ?1",
+                [hex_key('7')],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE GameSheets SET UserResult = NULL WHERE ContentId = ?1",
+                [hex_key('8')],
+            )
+            .unwrap();
+        }
+        let tools = tools_for(&cache, &nb);
+        let (res, activities) = call(&tools, FIND_GAMES, json!({ "group_by": "opening" })).await;
+        assert_eq!(activities.len(), 1);
+        assert_eq!(activities[0].source, PersonalActivitySource::FindingGames);
+        let res = res.unwrap();
+        assert_eq!(
+            res,
+            "<find_games_result>\n\
+             8 games counted.\n\
+             - sicilian defense (as white): 2 games, 1 win, 0 draws, 1 loss\n\
+             - unknown opening (as white): 2 games, 2 wins, 0 draws, 0 losses\n\
+             - caro-kann defense (as white): 1 game, 0 wins, 0 draws, 0 losses\n\
+             - caro-kann defense (colour unknown): 1 game, 1 win, 0 draws, 0 losses\n\
+             - french defense (as white): 1 game, 0 wins, 0 draws, 0 losses\n\
+             - sicilian defense (as black): 1 game, 0 wins, 1 draw, 0 losses\n\
+             </find_games_result>"
+        );
+
+        // The other arguments filter, and `limit` is neither checked nor used.
+        for args in [
+            json!({ "group_by": "opening", "color": "black" }),
+            json!({ "group_by": "opening", "color": "black", "limit": 0 }),
+            json!({ "group_by": "opening", "color": "black", "limit": 50 }),
+        ] {
+            let res = call(&tools, FIND_GAMES, args.clone()).await.0.unwrap();
+            assert!(res.contains("1 game counted.\n"), "{args}: {res}");
+            assert!(res.contains("- sicilian defense (as black): 1 game, 0 wins, 1 draw"));
+            assert!(!res.contains("as white"), "{args}");
+        }
+        // No match is today's answer.
+        let res = call(
+            &tools,
+            FIND_GAMES,
+            json!({ "group_by": "opening", "opponent": "nobody" }),
+        )
+        .await
+        .0
+        .unwrap();
+        assert_eq!(
+            res,
+            bound_tool_result("find_games_result", NOTHING_FOUND_LINE)
+        );
+        // An unknown grouping is the invalid-arguments answer naming group_by, with no activity.
+        for args in [
+            json!({ "group_by": "eco" }),
+            json!({ "group_by": 1 }),
+            json!({ "group_by": "opening", "limit": "x" }),
+        ] {
+            let (res, activities) = call(&tools, FIND_GAMES, args.clone()).await;
+            let res = res.unwrap();
+            assert!(res.contains("\"error\""), "{args}: {res}");
+            assert!(res.contains("group_by?: \\\"opening\\\""), "{args}: {res}");
+            assert!(activities.is_empty(), "{args}");
+        }
+        // The list and the counts take the same filter and count the same games.
+        for filter in [
+            json!({}),
+            json!({ "color": "white" }),
+            json!({ "opening": "sicilian" }),
+            json!({ "start_date": "2026-11-15", "end_date": "2026-11-19" }),
+        ] {
+            let FindGames::List(query) = parse_find_games(&filter.to_string(), RULES).unwrap()
+            else {
+                panic!("a list");
+            };
+            let mut grouped = filter.clone();
+            grouped["group_by"] = json!("opening");
+            let FindGames::ByOpening(by_opening) =
+                parse_find_games(&grouped.to_string(), RULES).unwrap()
+            else {
+                panic!("counts");
+            };
+            assert_eq!(query.filter, by_opening);
+            let listed_total = cache.find_game_sheets(query).await.unwrap().total;
+            let counted_total: u32 = cache
+                .count_game_sheets_by_opening(by_opening)
+                .await
+                .unwrap()
+                .iter()
+                .map(|group| group.games)
+                .sum();
+            assert_eq!(listed_total, counted_total, "{filter}");
+        }
+
+        // More than 40 groups: the rest in one line.
+        let many_dir = tempfile::tempdir().unwrap();
+        let many = ReviewCache::for_test_default(AppDataDir::for_test(many_dir.path()));
+        let names: Vec<String> = (0..43).map(|n| format!("Opening {n:02}")).collect();
+        for (n, name) in names.iter().enumerate() {
+            let mut g = game('1', "20261101", "Opp");
+            g.content = format!("{:064x}", n + 1);
+            g.opening = Some(name.clone());
+            put(&many, &g).await;
+            if n == 0 {
+                // One opening with a second game comes first.
+                g.content = format!("{:064x}", 100);
+                put(&many, &g).await;
+            }
+        }
+        let res = call(
+            &tools_for(&many, &nb),
+            FIND_GAMES,
+            json!({ "group_by": "opening" }),
+        )
+        .await
+        .0
+        .unwrap();
+        let lines: Vec<&str> = res.lines().collect();
+        assert_eq!(lines[1], "44 games counted.");
+        assert_eq!(
+            lines[2],
+            "- opening 00 (as white): 2 games, 2 wins, 0 draws, 0 losses"
+        );
+        assert_eq!(
+            lines.iter().filter(|line| line.starts_with("- ")).count(),
+            40
+        );
+        assert_eq!(
+            lines[3],
+            "- opening 01 (as white): 1 game, 1 win, 0 draws, 0 losses"
+        );
+        assert_eq!(lines[42], "3 more openings with 3 games are not listed.");
+
+        // A cache shut down under the call ends the turn as cancelled.
+        many.shutdown().await;
+        assert_eq!(
+            call(
+                &tools_for(&many, &nb),
+                FIND_GAMES,
+                json!({ "group_by": "opening" })
+            )
+            .await
+            .0
+            .unwrap_err(),
+            CoachError::Cancelled
+        );
+    }
+
+    #[test]
+    fn the_find_games_description_names_the_counts_by_opening() {
+        let specs = tool_specs();
+        let find = specs.iter().find(|spec| spec.name == FIND_GAMES).unwrap();
+        assert!(find.description.contains(
+            "With group_by set to opening it counts all matching games instead, by opening (the \
+             name before the first colon, in lower case) and the player's colour, with their \
+             wins, draws and losses."
+        ));
+        assert_eq!(
+            find.parameters["properties"]["group_by"]["enum"],
+            json!(["opening"])
+        );
     }
 
     #[tokio::test]
