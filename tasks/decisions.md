@@ -18776,3 +18776,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** An ordinary question is answered in full, at most one get-to-know question follows, and an ignored question is not repeated in that conversation. Only fixed instruction text changes; nothing new is sent. Reversal path: remove the sentence and its pin in `prompt.rs`.
 * **Decided by:** the orchestrating session (Claude Code) under Felix's delegation of 2026-12-01, recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"55020a13421ca4d01363ab236b13f9ba6a7469343a411d2aede2e609b556338e","input_sha256":"7d016eab33b94b2ad5318421a81112dc2c3d07239abf07bb8935c2680ed2a9ee","kind":"mutation-receipt","operation":"65e3c65f3f4a667de9c7d021f1c5c3edde9edd784bcc9bd905130eacc5cf7f1e","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-70"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-62 — How can a Coach tool call at the board reach a late move of the game? (step 11b, D1)
+
+* **Question:** In run 3 every engine check of a debrief was written as a line from move 1 (up to 40 moves of SAN per call), and nothing after move 20 could be reached from the game's first position. How does a call start from a move of the game?
+* **Governs:** src-tauri/src/coach/tools.rs, src-tauri/src/coach/lines.rs, src-tauri/src/coach/personal.rs
+* **Chosen:** An optional parameter `at` of the two existing board tools, `analyse` and `opening_stats`, on personal board turns.
+* **Rejected:** A third tool, or a board that moves by itself during a debrief (more surface for the model and the player for the same reach).
+* **Reason:** One parameter keeps the tool list small and stable. Reversal path: remove the parameter from the personal board specs and `tools::execute`.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"fdf374ddd5893509d9561c2a97bcd56f6133f30fb42da6685007d63807dec5f4","input_sha256":"a4d8d43552312fd81e428f7dd4e8ff05f1a8dea48c73f955d923590d9b117b7c","kind":"mutation-receipt","operation":"7895fbee9777f9e6ad08640b72daddd46f1022c919e7e1ffacb7c2846d8c793a","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-62"],"target":"decisions-ledger","v":1} -->
