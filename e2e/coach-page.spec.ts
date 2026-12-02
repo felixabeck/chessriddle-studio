@@ -2875,7 +2875,7 @@ test("Personal Coach notice names the ratings and training materials it sends", 
         await expect(notice).toBeVisible();
     }
 
-    // Accepting stores the connection under the new key; the earlier keys stay as they were, unread.
+    // Accepting stores the connection under the new key; the earlier keys stay as they were (read, never written).
     await notice.getByRole("button", { name: "Turn on", exact: true }).click();
     await expect(notice).toHaveCount(0);
     const stored = await page.evaluate(() => ({
