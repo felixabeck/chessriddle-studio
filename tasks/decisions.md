@@ -18218,3 +18218,166 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the approved feature, almost all of it text: the sectioned notice in 16 catalogues and the rewritten Guide paragraphs in the 14 lazily loaded topic chunks; the Entry growth is the eagerly loaded en-US fallback catalogue. No library was added. Reversal path: tighten the total against a future smaller production measurement.
 * **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-12-01-coach-8-real-run-repairs, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"291eaa4ec8d1044cd6ea43e5757400e73f62da61ebd2df187d929bd9f96db7ec","input_sha256":"7d35a8a52a30f18ac7f10ce7a1dce93ced3a7bcee935e9395cb4c4ebb16f0bd1","kind":"mutation-receipt","operation":"86c294d7f67c672514ee4662f16121014cae3e3636459a053b29a9bfa0063c79","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-03"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-04 — How many entries may one part of a notes import propose? (step 8, D1)
+
+* **Question:** The first real run lost proposals because a part's answer was cut at its entry limit. Smaller parts or a higher limit?
+* **Governs:** src-tauri/src/coach/note_import.rs, src/utils/coach/importParts.ts
+* **Chosen:** A part may propose 150 entries (`MAX_PART_ENTRIES`); the part size stays.
+* **Rejected:** Smaller parts (the part size is shared by the native side and the renderer and drives the progress display).
+* **Reason:** The entry limit is one number; the part size decides more. Reversal path: the constant.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-05 — What happens when a long text passes the review limit of 600? (step 8, D2)
+
+* **Question:** A long document gives more than 600 proposals. Raise the review limit, or continue in a second run?
+* **Governs:** src-tauri/src/coach/note_import.rs, src/state/noteImport.ts, src/components/coach/NoteImportDialog.tsx, src/components/coach/NoteImportReview.tsx
+* **Chosen:** The 600 limit stays. The parts it leaves are offered after the save or the discard on an end view and read in a continuation run with the same text, pictures, connection and model; part numbers go on.
+* **Rejected:** A larger review and comparison.
+* **Reason:** One comparison call and one review stay within sizes tested with a real provider. Reversal path: raise both limits and split the comparison.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-06 — How are entries that are not imported reported? (step 8, D3)
+
+* **Question:** An answer's entries can be unusable or beyond the limit. One count or two?
+* **Governs:** src-tauri/src/coach/note_import.rs, src/state/noteImport.ts, src/components/coach/NoteImportDialog.tsx, src/components/coach/NoteImportReview.tsx
+* **Chosen:** Two counts (`unusable`, `beyondLimit`) and one line for each in the review's "Not imported" box, shown only above zero.
+* **Rejected:** One "dropped" count.
+* **Reason:** The player sees the cause. Reversal path: merge the counters.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-07 — How are tables of results and bare moves kept out of an import? (step 8, D4)
+
+* **Question:** The real run proposed rows of a tournament table and bare moves as entries. A filter in code or the instructions?
+* **Governs:** src-tauri/src/coach/note_import.rs
+* **Chosen:** Two sentences in the part instructions: leave out rows of tables and lists that hold only names, dates, results, ratings or numbers; an entry needs words that carry a thought.
+* **Rejected:** A filter in code.
+* **Reason:** Whether a line is a thought is a judgement only the model can make from the text. Reversal path: the sentences.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-08 — Is a proposal that matches a notebook entry switched off? (step 8, D5)
+
+* **Question:** The comparison now finds proposals that say the same as an entry already in the notebook. Mark them, or start them switched off?
+* **Governs:** src-tauri/src/coach/note_import.rs, src/state/noteImport.ts, src/components/coach/NoteImportDialog.tsx, src/components/coach/NoteImportReview.tsx
+* **Chosen:** Marked "Same meaning as an entry in your notebook" with the entry's title, and left switched on; "Already in the notebook" (exact) wins where both apply.
+* **Rejected:** Starting them switched off.
+* **Reason:** Meaning is the model's judgement; the player decides. Reversal path: start it switched off.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-09 — Which notebook entries does the import's comparison send? (step 8, D6)
+
+* **Question:** The comparison call needs the notebook's entries to find doubles. Which and how many?
+* **Governs:** src-tauri/src/coach/note_import.rs, src-tauri/src/coach/notebook.rs
+* **Chosen:** Principles, lessons and notes that are not archived, never the Coach's notes: newest first, at most 300 entries and 48 KiB, title cut to 100 and body to 120 characters, inside `<notebook>` and only in that call; numbers never leave the native side.
+* **Rejected:** The whole notebook; full bodies.
+* **Reason:** Enough to recognise a double, bounded so the call stays small. Reversal path: the constants.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-10 — Where are Lichess's analysis sentences removed? (step 8, D7)
+
+* **Question:** Lichess writes judgement sentences into comments, which the annotated-games import took for the player's words. Where are they removed?
+* **Governs:** src/utils/coach/gameHistory.ts
+* **Chosen:** Only for the annotated-games import, by the exact English forms of lila's `Advice.scala` and `Info.scala`; the counted and the sent text are the same cleaned text. The board Coach and the game look-up keep them as evidence.
+* **Rejected:** Removing them everywhere; fuzzy or translated forms.
+* **Reason:** There they are not presented as the player's words. Reversal path: extend the forms, or apply it to other texts.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-11 — What conclusion gets a game without a summary? (step 8, D8)
+
+* **Question:** The reading built a conclusion from the comments at moves when the player wrote no summary. Keep that?
+* **Governs:** src-tauri/src/coach/game_note_import.rs
+* **Chosen:** An empty conclusion; the conclusion is the player's own summary where the game has one.
+* **Rejected:** A conclusion built from the comments at moves.
+* **Reason:** Only the player's own words count as their conclusion. Reversal path: the sentence.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-12 — Which source does the annotated-games dialog open on? (step 8, D9)
+
+* **Question:** The dialog always opened on the first source, which often had nothing to read. How does it choose?
+* **Governs:** src/state/gameNoteImport.ts, src/components/coach/GameNoteImportDialog.tsx
+* **Chosen:** The source last read from (`coach-game-import-last-source`, a validated identifier; one no longer listed means the first); "Choose another source above." when the chosen source has nothing to read and another is listed.
+* **Rejected:** Examining every source for its number of readable games.
+* **Reason:** Examining is slow with many sources. Reversal path: examine in the background.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-13 — What does the personal Coach note? (step 8, D10)
+
+* **Question:** The real run's Coach wrote many notes, mostly figures it can look up again. What is a note for?
+* **Governs:** src-tauri/src/coach/prompt.rs
+* **Chosen:** What cannot be looked up again (what the player says about themselves, an agreement, a conclusion of the conversation); a pattern over several games without counts, percentages or lists of games; at most one new note per answer unless the player asks for more; the pattern review follows the same rule.
+* **Rejected:** Leaving the rule as it was; a native cap below six changes per turn.
+* **Reason:** This narrows Felix's "he should maintain this memory system by himself" (2026-11-28) in how much is written, not in who writes. Reversal path: the sentences.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-14 — Does the Coach ask before it proposes a plan? (step 8, D11)
+
+* **Question:** The real run's Coach proposed a plan without knowing the player's time or goal. Ask first?
+* **Governs:** src-tauri/src/coach/prompt.rs
+* **Chosen:** Before `propose_plan` the Coach needs the player's weekly time and goal; when notes, saved plan and conversation do not say, it asks, one question at a time.
+* **Rejected:** A fixed questionnaire; a method.
+* **Reason:** It asks for the player's own frame and prescribes no method. Reversal path: the sentence.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-15 — Does "Plan it with the Coach" ask about a new conversation? (step 8, D12)
+
+* **Question:** The button sent its question into the current conversation through its own send. Same as the other starts?
+* **Governs:** src/components/coach/TrainingPlanSetupCard.tsx, src/components/assistant/personalCoachStart.tsx, src/state/personalCoach.ts
+* **Chosen:** A `planWithCoach` start request through `startPersonalCoachWork` and `CoachPageStartRequests`: a conversation with messages first asks "Start a new conversation?"; while the Coach cannot send, the question waits in an empty composer, never over a typed draft.
+* **Rejected:** The button's own send; a second start-question host.
+* **Reason:** One start procedure for every start. Reversal path: the button's own send wiring.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-16 — Can the settings row turn the personal Coach on? (step 8, D13)
+
+* **Question:** The settings row only showed and turned off connections. Turn one on there?
+* **Governs:** src/components/settings/coach/PersonalCoachSettingsRow.tsx, src/components/settings/SettingsPage.tsx
+* **Chosen:** Every connection with its switch; on through the personal Coach's notice, off at once; "Show the introduction" while no connection is on.
+* **Rejected:** Turning on only from the Coach page.
+* **Reason:** The setting is where a player looks for it. Reversal path: the row's switch shows state only.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-17 — How is the personal Coach's notice set, and does its key move? (step 8, D14)
+
+* **Question:** Felix found the notice narrow and asked for it wider and structured; the import now sends notebook titles. New keys and a new acceptance key?
+* **Governs:** src/components/coach/PersonalCoachNoticeModal.tsx, src/components/panels/coach/AiNoticeModal.tsx, src/state/personalCoach.ts
+* **Chosen:** Sections at size lg under keys of their own (`PersonalCoach.Notice.<Section>.<Item>`), and the acceptance key moves to `personal-coach-notice-accepted-v9` because the comparison newly sends notebook titles and beginnings.
+* **Rejected:** One paragraph; keeping the v8 key.
+* **Reason:** Every player accepts what is newly sent. Reversal path: the key and the keys of the notice.
+* **Decided by:** Claude Code (Opus 5.5) as the orchestrating session's decision, plan 2026-12-01-coach-8-real-run-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-18 — Which conversation does "Plan it with the Coach" start in? (step 8, orchestrator decision a)
+
+* **Question:** With the start procedure, does a plan start a new conversation, and with which work value?
+* **Governs:** src/components/assistant/personalCoachStart.tsx
+* **Chosen:** "Start a new conversation" starts one through the start route with a new id (`startNewPersonalConversation`); the turn carries no work value.
+* **Rejected:** A work value of its own for planning.
+* **Reason:** Planning is an ordinary conversation under the plan rule. Reversal path: a `PersonalTurnWork` variant.
+* **Decided by:** the orchestrating session (Claude Code), handed to the build of plan 2026-12-01-coach-8-real-run-repairs, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-19 — What does the notice say about earlier look-ups and files? (step 8, orchestrator decision b)
+
+* **Question:** Step 7 resends a conversation with the previous question's look-ups; step 6 sends file parts. How does the notice word it?
+* **Governs:** src/components/coach/PersonalCoachNoticeModal.tsx
+* **Chosen:** "Your question and your conversation with the Coach so far, including what the Coach looked up for your previous question"; for files their name, the titles of their parts and the parts read. No claim that nothing is kept (`store:false` holds only on the sign-in routes).
+* **Rejected:** "Stateless" or "nothing is kept" wording.
+* **Reason:** Accurate for every route. Reversal path: the item texts.
+* **Decided by:** the orchestrating session (Claude Code), handed to the build of plan 2026-12-01-coach-8-real-run-repairs, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-20 — Does listing the notebook without a query need a notice change? (step 8, orchestrator decision c)
+
+* **Question:** `search_notebook` without a query now lists the newest entries. Does the notice change?
+* **Governs:** src-tauri/src/coach/personal_tools.rs
+* **Chosen:** No: the notice already names notebook entries and game notes as looked up.
+* **Rejected:** A new notice item.
+* **Reason:** Nothing new in kind is sent. Reversal path: a notice item.
+* **Decided by:** the orchestrating session (Claude Code), handed to the build of plan 2026-12-01-coach-8-real-run-repairs, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-21 — Does the Guide's sentence about the conversation not being kept stay? (step 8, orchestrator decision d)
+
+* **Question:** The Guide says "Your conversation is not kept after the window closes". Still true after step 7?
+* **Governs:** src/components/assistant/topics/coach.md
+* **Chosen:** It stays: the native transcript lives in memory only and is gone when the window's conversation ends or Studio exits.
+* **Rejected:** Rewording it.
+* **Reason:** Still accurate. Reversal path: the sentence.
+* **Decided by:** the orchestrating session (Claude Code), handed to the build of plan 2026-12-01-coach-8-real-run-repairs, recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":161,"effect_sha256":"700c3f863502cb9a5c75c3a5756ad6978d5d8d7d77b9c2f7704478e84c7c495f","input_sha256":"962d5307794deb848a620b0b83fc16d2059959902fb453296809973104f565de","kind":"mutation-receipt","operation":"7a69c97bf533faa7d062b71b1f4c01276be18b3e627402a184fdd2c33f218cb3","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-04","d-20261202-05","d-20261202-06","d-20261202-07","d-20261202-08","d-20261202-09","d-20261202-10","d-20261202-11","d-20261202-12","d-20261202-13","d-20261202-14","d-20261202-15","d-20261202-16","d-20261202-17","d-20261202-18","d-20261202-19","d-20261202-20","d-20261202-21"],"target":"decisions-ledger","v":1} -->
