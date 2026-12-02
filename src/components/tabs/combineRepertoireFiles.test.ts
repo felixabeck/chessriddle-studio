@@ -15,6 +15,8 @@ const fakes = vi.hoisted(() => ({
     onRead: undefined as (() => void) | undefined,
     /** The post-naming check refuses a tree that carries names and the tag. */
     refuseNamedTree: false,
+    /** The post-naming check refuses a tree whose non-root node carries this comment. */
+    refuseNodeComment: undefined as string | undefined,
     sizeChecked: [] as TreeState[],
     createFile: vi.fn(),
     openFile: vi.fn(),
@@ -59,6 +61,15 @@ vi.mock("@/utils/repertoireImport", async (original) => {
         repertoireSizeRefusal: (tree: TreeState) => {
             fakes.sizeChecked.push(tree);
             const named = [...treeIterator(tree.root)].some(({ node }) => node.positionName);
+            const marker = fakes.refuseNodeComment;
+            if (
+                marker !== undefined &&
+                [...treeIterator(tree.root)].some(
+                    ({ node, position }) => position.length > 0 && node.comment.includes(marker),
+                )
+            ) {
+                return "max-bytes";
+            }
             return fakes.refuseNamedTree && named && tree.headers.other?.RepertoireLayout === "tree"
                 ? "max-line-bytes"
                 : actual.repertoireSizeRefusal(tree);
@@ -137,6 +148,7 @@ beforeEach(() => {
     fakes.readsStarted = [];
     fakes.onRead = undefined;
     fakes.refuseNamedTree = false;
+    fakes.refuseNodeComment = undefined;
     fakes.sizeChecked = [];
     fakes.createFile.mockResolvedValue(Result.ok(created));
     fakes.openFile.mockResolvedValue("tab-1");
@@ -273,6 +285,59 @@ test("skipped and unplaced chapters take no part in naming", async () => {
     expect(pgn).toMatch(/d4 \{\[%crname Gamma\]/);
     expect(pgn).not.toContain("crname White");
     expect(pgn).not.toContain("crname Extra");
+});
+
+test("names use the file names without their shared prefix; chapter comments leave the root", async () => {
+    const left = repertoire("left", "Weiß_Königsgambit");
+    const right = repertoire("right", "Weiß_Bird");
+    fakes.sources = {
+        left: [
+            '[White "2...exf4"]\n\n{[%cal Ge2e4] Gambit angenommen} 1. e4 e5 2. f4 exf4 3. Nf3 *',
+            '[White "2...d5"]\n\n1. e4 e5 2. f4 d5 *',
+        ],
+        right: ['[White "Leningrad"]\n\n1. f4 g6 *', '[White "From"]\n\n1. f4 e5 *'],
+    };
+    const result = await run({ sources: [left, right] });
+    expect(result).toMatchObject({ status: "opened" });
+    const pgn = writtenPgn();
+    expect(pgn).toContain("[%crname Königsgambit]");
+    expect(pgn).toContain("[%crname Bird]");
+    expect(pgn).not.toContain("Weiß_");
+    // The comment before the chapter's first move is on 2...exf4, not before 1. e4.
+    expect(pgn).toMatch(/exf4 \{\[%crname 2\.\.\.exf4\] ?Gambit angenommen/);
+    expect(pgn).not.toMatch(/\{Gambit angenommen\}\s*1\. e4/);
+    // The arrow belongs to the start position and stays on the root.
+    expect(pgn).toMatch(/\{\[%cal Ge2e4\]\s*\}\s*1\. e4/);
+});
+
+test("the size check sees the chapter comments where they were placed", async () => {
+    fakes.sources = {
+        white: ['[White "A"]\n\n{REFUSE-ME} 1. e4 e5 *', '[White "B"]\n\n1. d4 *'],
+    };
+    fakes.refuseNodeComment = "REFUSE-ME";
+    const result = await run({ sources: [white] });
+    expect(result).toMatchObject({ status: "refused" });
+    expect(fakes.createFile).not.toHaveBeenCalled();
+});
+
+test("comments of a chapter from another position or without moves stay where they were", async () => {
+    const left = repertoire("left", "Rep_Main");
+    const right = repertoire("right", "Rep_Side");
+    fakes.sources = {
+        left: ['[White "Main"]\n\n1. e4 e5 2. Nf3 *', '[White "Empty"]\n\n{nothing to play} *'],
+        right: [
+            `[FEN "${AFTER_E4_E5}"]\n[White "Vienna"]\n\n{after 1...e5} 2. Nc3 *`,
+            '[FEN "4k3/8/8/8/8/8/8/4K3 w - - 0 1"]\n[SetUp "1"]\n[White "Lost"]\n\n1. Kd2 *',
+        ],
+    };
+    const result = await run({ sources: [left, right] });
+    // The report names files as they are called, not shortened.
+    expect(result).toMatchObject({ combine: { unplaced: ["Rep_Side › Lost"] } });
+    const pgn = writtenPgn();
+    // A chapter without moves keeps its comment on the root, as before.
+    expect(pgn).toMatch(/\{nothing to play\}\s*1\. e4/);
+    // A chapter from 1. e4 e5 keeps its comment on the position it was attached to.
+    expect(pgn).toMatch(/e5 \{after 1\.\.\.e5\}/);
 });
 
 test("cancel before the create creates nothing", async () => {

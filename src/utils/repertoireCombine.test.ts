@@ -8,6 +8,8 @@ import {
     chapterMainLine,
     nameCombinedTree,
     type PlacedChapter,
+    placeChapterComments,
+    shortenFileLabels,
 } from "./repertoireCombine";
 import { createRepertoireMerger } from "./repertoireImport";
 import { defaultTree, getBoardState, type TreeNode, type TreeState } from "./treeReducer";
@@ -19,7 +21,7 @@ function game(pgn: string): TreeState {
 }
 
 /** Merges `chapters` (title, file, pgn) into a fixed standard root, as the combine does. */
-function combine(chapters: { file: number; title?: string; pgn: string }[]) {
+function combine(chapters: { file: number; title?: string; pgn: string; comment?: string }[]) {
     const merger = createRepertoireMerger(defaultTree(), "white", { fixedRoot: true });
     const placed: PlacedChapter[] = [];
     for (const chapter of chapters) {
@@ -30,6 +32,7 @@ function combine(chapters: { file: number; title?: string; pgn: string }[]) {
                 title: chapter.title,
                 mainLine: chapterMainLine(source),
                 anchor,
+                ...(chapter.comment !== undefined ? { comment: chapter.comment } : {}),
             }),
         );
     }
@@ -149,6 +152,163 @@ test("names are normalised and cut to the name length", () => {
     const name = root.children[0].positionName!;
     expect(name.startsWith("Long name x")).toBe(true);
     expect([...name]).toHaveLength(80);
+});
+
+test("a title several chapters carry goes once on the move where they leave all other chapters", () => {
+    const { root, placed } = combine([
+        { file: 0, title: "2...exf4", pgn: "1. e4 e5 2. f4 exf4 3. Nf3 g5 *" },
+        { file: 0, title: "2...exf4", pgn: "1. e4 e5 2. f4 exf4 3. Nf3 Be7 *" },
+        { file: 0, title: "2...exf4", pgn: "1. e4 e5 2. f4 exf4 3. Nf3 Nf6 *" },
+        { file: 0, title: "2...d5", pgn: "1. e4 e5 2. f4 d5 3. exd5 *" },
+    ]);
+    nameCombinedTree(root, placed, ["Königsgambit"]);
+    expect(names(root)).toEqual([
+        // The file's chapters share 1. e4 e5 2. f4, which no other file passes.
+        "e4 e5 f4: Königsgambit",
+        // Not on 3...g5, 3...Be7 and 3...Nf6, nor on 3. Nf3 (the deepest shared position).
+        "e4 e5 f4 exf4: 2...exf4",
+        "e4 e5 f4 d5: 2...d5",
+    ]);
+});
+
+test("a title whose chapters leave the others at two places names both places", () => {
+    const { root, placed } = combine([
+        { file: 0, title: "Vorstoß", pgn: "1. e4 c6 2. d4 d5 3. e5 Bf5 4. Nf3 *" },
+        { file: 0, title: "Vorstoß", pgn: "1. e4 c6 2. d4 d5 3. e5 Bf5 4. h4 *" },
+        { file: 0, title: "Abtausch", pgn: "1. e4 c6 2. d4 d5 3. exd5 *" },
+        { file: 0, title: "Vorstoß", pgn: "1. e4 c6 2. Nf3 d5 3. e5 *" },
+        { file: 0, title: "Abtausch", pgn: "1. e4 c6 2. Nf3 d5 3. exd5 *" },
+    ]);
+    nameCombinedTree(root, placed, ["Caro Kann"]);
+    expect(names(root)).toEqual([
+        "e4 c6: Caro Kann",
+        "e4 c6 d4 d5 e5: Vorstoß",
+        "e4 c6 d4 d5 exd5: Abtausch",
+        "e4 c6 Nf3 d5 e5: Vorstoß",
+        "e4 c6 Nf3 d5 exd5: Abtausch",
+    ]);
+});
+
+test("a file whose chapters share only a position another file passes takes no name there", () => {
+    const { root, placed } = combine([
+        { file: 0, title: "Aljechin", pgn: "1. e4 Nf6 2. e5 *" },
+        { file: 0, title: "1...Sc6", pgn: "1. e4 Nc6 2. d4 *" },
+        { file: 1, title: "Main", pgn: "1. e4 c6 2. d4 *" },
+        { file: 1, title: "Other", pgn: "1. e4 c6 2. Nc3 *" },
+    ]);
+    nameCombinedTree(root, placed, ["Aljechin file", "Caro"]);
+    expect(names(root)).toEqual([
+        // 1. e4 is passed by both files: no file name on it, and each of file 0's chapters is a
+        // group of one inside the file, which adds no file name.
+        "e4 Nf6: Aljechin",
+        "e4 Nc6: 1...Sc6",
+        "e4 c6: Caro",
+        "e4 c6 d4: Main",
+        "e4 c6 Nc3: Other",
+    ]);
+});
+
+test("one outlier chapter does not take a file's name away from its other chapters", () => {
+    const { root, placed } = combine([
+        { file: 0, title: "Hauptvariante", pgn: "1. e4 c6 2. d4 d5 3. Nc3 *" },
+        { file: 0, title: "Vorstoß", pgn: "1. e4 c6 2. d4 d5 3. e5 *" },
+        { file: 0, title: "1.b3", pgn: "1. b3 e5 *" },
+        { file: 1, title: "Sicilian", pgn: "1. e4 c5 *" },
+    ]);
+    nameCombinedTree(root, placed, ["Caro Kann", "Sizilianisch"]);
+    expect(names(root)).toContain("e4 c6 d4 d5: Caro Kann");
+    expect(names(root)).toContain("b3: 1.b3");
+    expect(names(root).filter((entry) => entry.endsWith(": Caro Kann"))).toHaveLength(1);
+});
+
+test("an untitled chapter of a file with several chapters keeps its position from other titles", () => {
+    const { root, placed } = combine([
+        { file: 0, title: "Najdorf", pgn: "1. e4 c5 2. Nf3 d6 3. d4 *" },
+        { file: 0, pgn: "1. e4 c5 2. Nf3 d6 3. Bb5+ *" },
+        { file: 0, title: "Najdorf", pgn: "1. e4 c5 2. Nf3 d6 3. c3 *" },
+    ]);
+    nameCombinedTree(root, placed, ["Sicilian"]);
+    // 3. Bb5+ is untitled: "Najdorf" cannot claim 2...d6, which that chapter passes too.
+    expect(names(root)).toEqual([
+        "e4 c5 Nf3 d6: Sicilian",
+        "e4 c5 Nf3 d6 d4: Najdorf",
+        "e4 c5 Nf3 d6 c3: Najdorf",
+    ]);
+});
+
+test("file names lose the text all of them share, cut only after a separator", () => {
+    expect(shortenFileLabels(["Weiß_Caro Kann", "Weiß_Bird", "Weiß_Aljechin"])).toEqual([
+        "Caro Kann",
+        "Bird",
+        "Aljechin",
+    ]);
+    expect(shortenFileLabels(["White - Ruy", "White - Italian"])).toEqual(["Ruy", "Italian"]);
+    // One file: nothing is removed.
+    expect(shortenFileLabels(["Weiß_Caro Kann"])).toEqual(["Weiß_Caro Kann"]);
+    // No separator ends the shared text: a cut at a space would leave "Kann".
+    expect(shortenFileLabels(["Caro Kann", "Caro Advance"])).toEqual(["Caro Kann", "Caro Advance"]);
+    // A name would become empty.
+    expect(shortenFileLabels(["Rep_", "Rep_Black"])).toEqual(["Rep_", "Rep_Black"]);
+});
+
+test("a chapter's comment goes on the position named after it, once per group", () => {
+    const { root, placed } = combine([
+        { file: 0, title: "Main", pgn: "1. e4 c6 2. Nc3 d5 *" },
+        {
+            file: 0,
+            title: "2...g6",
+            pgn: "1. e4 c6 2. Nf3 {own note} g6 *",
+            comment: "spezielle Vorbereitung",
+        },
+        { file: 1, title: "Twice", pgn: "1. d4 d5 2. c4 *", comment: "same" },
+        { file: 1, title: "Twice", pgn: "1. d4 d5 2. Nf3 *", comment: "same" },
+    ]);
+    nameCombinedTree(root, placed, ["Caro", "QP"]);
+    placeChapterComments(root, placed, ["Caro", "QP"]);
+    expect(root.comment).toBe("");
+    const nf3 = root.children[0].children[0].children[1];
+    expect(nf3.positionName).toBe("2...g6");
+    // Before the node's own comment.
+    expect(nf3.comment).toBe("spezielle Vorbereitung own note");
+    // Only the two "Twice" chapters pass 1. d4: the title goes there, the file name on 1...d5.
+    const d4 = root.children[1];
+    expect(d4.positionName).toBe("Twice");
+    expect(d4.children[0].positionName).toBe("QP");
+    expect(d4.comment).toBe("same");
+});
+
+test("a chapter whose name went elsewhere keeps its comment on its own position", () => {
+    const { root, placed } = combine([
+        { file: 0, title: "Second", pgn: "1. e4 e5 2. Nf3 *", comment: "kept" },
+        { file: 0, title: "Second", pgn: "1. e4 e5 2. Bc4 *" },
+        { file: 1, pgn: "1. e4 c5 2. Nf3 *", comment: "untitled" },
+        { file: 1, title: "Third", pgn: "1. d4 *" },
+    ]);
+    // The "Second" chapters leave every other chapter at 1...e5, which already has a name.
+    const e5 = root.children[0].children[0];
+    e5.positionName = "Taken";
+    nameCombinedTree(root, placed, ["A", "B"]);
+    placeChapterComments(root, placed, ["A", "B"]);
+    expect(e5.comment).toBe("");
+    // So the comment goes to the first position only its own chapter reaches: 2. Nf3.
+    expect(e5.children[0].san).toBe("Nf3");
+    expect(e5.children[0].comment).toBe("kept");
+    // An untitled chapter of a file with several chapters names nothing: its own first position.
+    expect(root.children[0].children[1].comment).toBe("untitled");
+    expect(root.comment).toBe("");
+});
+
+test("a chapter wholly inside another chapter gives its comment to its last position", () => {
+    const { root, placed } = combine([
+        { file: 0, pgn: "1. e4 e5 *", comment: "short line" },
+        { file: 0, title: "Longer", pgn: "1. e4 e5 2. Nf3 *" },
+        { file: 1, title: "Other", pgn: "1. d4 *" },
+    ]);
+    nameCombinedTree(root, placed, ["A", "B"]);
+    placeChapterComments(root, placed, ["A", "B"]);
+    // Untitled in a file with two chapters, and no position of its own: its last move, 1...e5.
+    expect(root.children[0].children[0].comment).toBe("short line");
+    expect(root.comment).toBe("");
 });
 
 function card(lastReview: string | undefined, reps: number): Card {

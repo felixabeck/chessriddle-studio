@@ -26,6 +26,11 @@ export type PlacedChapter = {
     mainLine: readonly MainLineMove[];
     /** The merged node the chapter's start position was anchored to. */
     anchor: TreeNode;
+    /**
+     * The chapter's comment before its first move, held back from the combined root
+     * (`placeChapterComments`); absent when it has none or it stayed on its anchor.
+     */
+    comment?: string;
 };
 
 /** The main line of `game` from its root, for `PlacedChapter.mainLine`. */
@@ -35,6 +40,35 @@ export function chapterMainLine(game: TreeState): MainLineMove[] {
         line.push({ fen: node.fen });
     }
     return line;
+}
+
+/** Characters after which a prefix shared by every file name may be cut. */
+const LABEL_PREFIX_END = /^(.*[_\-–:.]\s*)/u;
+
+/**
+ * File labels without the leading text all of them share ("Weiß_Caro Kann", "Weiß_Bird" →
+ * "Caro Kann", "Bird"). Cut only after `_ - – : .` (a cut at a space would turn "Caro Kann" and
+ * "Caro Advance" into "Kann" and "Advance"), and only when every label keeps some text. One label
+ * is returned unchanged.
+ */
+export function shortenFileLabels(labels: readonly string[]): string[] {
+    if (labels.length < 2) return [...labels];
+    let shared = labels[0];
+    for (const label of labels) {
+        let length = 0;
+        while (
+            length < shared.length &&
+            length < label.length &&
+            shared[length] === label[length]
+        ) {
+            length += 1;
+        }
+        shared = shared.slice(0, length);
+    }
+    const cut = LABEL_PREFIX_END.exec(shared)?.[1];
+    if (!cut) return [...labels];
+    const shortened = labels.map((label) => label.slice(cut.length).trim());
+    return shortened.some((label) => label === "") ? [...labels] : shortened;
 }
 
 /** Every node's parent in `root`, without recursion. */
@@ -87,32 +121,95 @@ function positionNameOf(text: string | undefined): string | undefined {
     return isValidPositionName(name) ? name : undefined;
 }
 
-/**
- * Names the combined tree from the chapters that were merged into it, in merge order, and
- * returns how many names it set. A node that already has a name keeps it; the root is never
- * named.
- *
- * - A chapter names the first node of its main line after the longest prefix its line (from the
- *   root) shares with the line of any other merged chapter; when its line is wholly a prefix of
- *   another, its last node. When it is the only merged chapter of the run, nothing.
- * - The name is the chapter title; a chapter without a title names nothing, except that the single
- *   merged chapter of a file takes the file's name.
- * - A file with two or more merged chapters also names the deepest position their lines share,
- *   when that is not the root, with the file's name.
- */
-export function nameCombinedTree(
+/** Where the chapters of a run lie in the merged tree, and which name each chapter carries. */
+type ChapterLayout = {
+    paths: TreeNode[][];
+    /** For every node on a chapter's path, the chapters whose paths pass through it. */
+    passing: Map<TreeNode, number[]>;
+    /** The chapter's group name (`nameCombinedTree`), absent for a chapter that names nothing. */
+    groupNames: (string | undefined)[];
+    /** The indexes of each file's merged chapters, in merge order. */
+    chaptersOfFile: Map<number, number[]>;
+};
+
+function chapterLayout(
     root: TreeNode,
     chapters: readonly PlacedChapter[],
     fileNames: readonly string[],
-): number {
+): ChapterLayout {
     const parents = parentMap(root);
     const paths = chapters.map((chapter) => chapterPath(chapter, parents));
+    const passing = new Map<TreeNode, number[]>();
+    paths.forEach((path, index) => {
+        for (const node of path) {
+            const list = passing.get(node) ?? [];
+            list.push(index);
+            passing.set(node, list);
+        }
+    });
     const chaptersOfFile = new Map<number, number[]>();
     chapters.forEach((chapter, index) => {
         const list = chaptersOfFile.get(chapter.file) ?? [];
         list.push(index);
         chaptersOfFile.set(chapter.file, list);
     });
+    const groupNames = chapters.map((chapter) =>
+        positionNameOf(
+            chapter.title ??
+                (chaptersOfFile.get(chapter.file)!.length === 1
+                    ? fileNames[chapter.file]
+                    : undefined),
+        ),
+    );
+    return { paths, passing, groupNames, chaptersOfFile };
+}
+
+/** The first node of `path` that only chapters accepted by `belongs` pass through. */
+function firstOwnNode(
+    layout: ChapterLayout,
+    path: readonly TreeNode[],
+    belongs: (chapter: number) => boolean,
+): TreeNode | undefined {
+    return path.find((node) => layout.passing.get(node)!.every(belongs));
+}
+
+/**
+ * The node `chapter`'s group name goes on: the first node of its main line that only chapters of
+ * its group pass through, else its last node; `undefined` for a chapter without moves or without
+ * a group name.
+ */
+function groupNode(layout: ChapterLayout, chapter: number): TreeNode | undefined {
+    const name = layout.groupNames[chapter];
+    const path = layout.paths[chapter];
+    if (name === undefined || path.length === 0) return undefined;
+    return (
+        firstOwnNode(layout, path, (other) => layout.groupNames[other] === name) ??
+        path[path.length - 1]
+    );
+}
+
+/**
+ * Names the combined tree from the chapters that were merged into it, in merge order, and
+ * returns how many names it set. A node that already has a name keeps it; the root is never
+ * named. `fileNames` are the labels as shown (`shortenFileLabels`).
+ *
+ * - Chapters carrying the same title form one group; an untitled chapter that is its file's only
+ *   merged chapter belongs to the group of its file's name; any other untitled chapter is a group
+ *   of its own that names nothing. A group's title goes once on each node where one of its
+ *   chapters first leaves every chapter of another group (the first node of its main line that
+ *   only its group's chapters pass through); a chapter wholly shared with other groups names its
+ *   last node. With one merged chapter in the run nothing is named.
+ * - A file with two or more merged chapters: its chapters are grouped by the first node of their
+ *   main line that only the file's chapters pass through; every such group of two or more chapters
+ *   names the deepest node they all share with the file's name. A node another file's chapter
+ *   passes through never takes a file's name.
+ */
+export function nameCombinedTree(
+    root: TreeNode,
+    chapters: readonly PlacedChapter[],
+    fileNames: readonly string[],
+): number {
+    const layout = chapterLayout(root, chapters, fileNames);
     let created = 0;
     const name = (node: TreeNode | undefined, text: string | undefined) => {
         const value = positionNameOf(text);
@@ -124,28 +221,63 @@ export function nameCombinedTree(
     };
 
     if (chapters.length >= 2) {
-        chapters.forEach((chapter, index) => {
-            const path = paths[index];
-            if (path.length === 0) return;
-            let shared = 0;
-            paths.forEach((other, otherIndex) => {
-                if (otherIndex !== index) shared = Math.max(shared, sharedPrefix(path, other));
-            });
-            const target = shared < path.length ? path[shared] : path[path.length - 1];
-            const single = chaptersOfFile.get(chapter.file)?.length === 1;
-            name(target, chapter.title ?? (single ? fileNames[chapter.file] : undefined));
-        });
+        chapters.forEach((_, index) => name(groupNode(layout, index), layout.groupNames[index]));
     }
 
-    for (const [file, indexes] of chaptersOfFile) {
+    for (const [file, indexes] of layout.chaptersOfFile) {
         if (indexes.length < 2) continue;
-        let common = paths[indexes[0]];
-        for (const index of indexes.slice(1)) {
-            common = common.slice(0, sharedPrefix(common, paths[index]));
+        const entries = new Map<TreeNode, number[]>();
+        for (const index of indexes) {
+            const entry = firstOwnNode(
+                layout,
+                layout.paths[index],
+                (other) => chapters[other].file === file,
+            );
+            if (!entry) continue;
+            const group = entries.get(entry) ?? [];
+            group.push(index);
+            entries.set(entry, group);
         }
-        if (common.length > 0) name(common[common.length - 1], fileNames[file]);
+        for (const group of entries.values()) {
+            if (group.length < 2) continue;
+            let common = layout.paths[group[0]];
+            for (const index of group.slice(1)) {
+                common = common.slice(0, sharedPrefix(common, layout.paths[index]));
+            }
+            name(common[common.length - 1], fileNames[file]);
+        }
     }
     return created;
+}
+
+/**
+ * Puts each chapter's held-back comment (`PlacedChapter.comment`) on the position named after the
+ * chapter, after `nameCombinedTree`: the node that carries its group's name; when that node took
+ * another name or the chapter names nothing, the first node of its main line no other chapter
+ * passes through, else its last node; a chapter without moves gives it to the root. The text goes
+ * before the node's own comment, joined by a space and left out where the node already contains
+ * it, so chapters of one group that carry the same comment add it once. No text is dropped.
+ */
+export function placeChapterComments(
+    root: TreeNode,
+    chapters: readonly PlacedChapter[],
+    fileNames: readonly string[],
+): void {
+    const layout = chapterLayout(root, chapters, fileNames);
+    chapters.forEach((chapter, index) => {
+        const text = chapter.comment?.trim();
+        if (!text) return;
+        const named = groupNode(layout, index);
+        const path = layout.paths[index];
+        const target =
+            (named && named.positionName === layout.groupNames[index] ? named : undefined) ??
+            firstOwnNode(layout, path, (other) => other === index) ??
+            path[path.length - 1] ??
+            root;
+        const existing = target.comment.trim();
+        if (existing.includes(text)) return;
+        target.comment = existing === "" ? text : `${text} ${existing}`;
+    });
 }
 
 function reviewTime(position: Position): number | null {

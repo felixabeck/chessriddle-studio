@@ -22,6 +22,8 @@ import {
     chapterMainLine,
     nameCombinedTree,
     type PlacedChapter,
+    placeChapterComments,
+    shortenFileLabels,
 } from "@/utils/repertoireCombine";
 import {
     RepertoireImportError,
@@ -80,6 +82,8 @@ export async function combineRepertoireFiles({
     const { color, t } = options;
     const atoms = options.store ?? getDefaultStore();
     const labels = files.map(fileLabel);
+    // Position names leave out the leading text every file name shares ("Weiß_").
+    const nameLabels = shortenFileLabels(labels);
     const placed: PlacedChapter[] = [];
     const deferred: { game: TreeState; file: number; label: string; title: string | undefined }[] =
         [];
@@ -98,12 +102,21 @@ export async function combineRepertoireFiles({
         label: string,
         title: string | undefined,
     ): RepertoireMergeRefusalReason | null => {
+        // A chapter from the standard position anchors at the combined root: its comment before
+        // the first move describes the chapter, so it goes on the chapter's position afterwards
+        // (`placeChapterComments`) instead of onto the root. The root's other annotations stay.
+        const comment =
+            getBoardState(game.root.fen) === STANDARD_BOARD_STATE && game.root.comment.trim() !== ""
+                ? game.root.comment
+                : undefined;
+        const source =
+            comment === undefined ? game : { ...game, root: { ...game.root, comment: "" } };
         let anchor: TreeNode | null = null;
-        const refusal = merger.add(game, (node) => {
+        const refusal = merger.add(source, (node) => {
             anchor = node;
         });
         if (refusal !== null) return refusal;
-        if (anchor) placed.push({ file, title, mainLine: chapterMainLine(game), anchor });
+        if (anchor) placed.push({ file, title, mainLine: chapterMainLine(game), anchor, comment });
         else unplaced.push(label);
         return null;
     };
@@ -167,9 +180,10 @@ export async function combineRepertoireFiles({
                 if (placed.length === 0) {
                     return { refusal: t("Repertoire.Combine.Error.NothingMerged") };
                 }
-                const namesCreated = nameCombinedTree(merged.root, placed, labels);
+                const namesCreated = nameCombinedTree(merged.root, placed, nameLabels);
+                placeChapterComments(merged.root, placed, nameLabels);
                 const tree = { ...merged, headers: withSingleTreeLayout(merged.headers) };
-                // The names and the tag were added after the merger's checks: it must still fit.
+                // Names, comments and the tag were added after the merger's checks: it must still fit.
                 const sizeRefusal = repertoireSizeRefusal(tree);
                 if (sizeRefusal !== null) {
                     return { refusal: repertoireMergeRefusalMessage(sizeRefusal, t) };
