@@ -31779,3 +31779,19 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 
 * **CI confirmation (2026-12-02, Test run 46984119544 on `1811ffdea`, all jobs green):** "Build Rust tests" 22:22:30–22:29:53Z (dependencies plus the crate, 6m 59s compile), "Run Rust tests" 22:30:20–22:46:10Z: the test step still recompiled `chessriddle-studio` once (6m 31s) before 544 s of tests, so it used 15m 50s of its 24-minute bound instead of the full test step of the failing runs. Cause, measured locally on Linux (`CARGO_LOG=cargo::core::compiler::fingerprint=info`): Tauri's `generate_context!` writes `out/tauri-codegen-assets/*.js` while compiling, newer than the crate's dep-info, so the second cargo invocation after a build finds the crate stale and recompiles it once; a third invocation is fresh. d-20261202-85's "the test step measures the tests alone" therefore holds for dependencies only: the uncached dependency compile (13m 26s in run 46972892680) left the test step, one crate recompile stays in it. A test step that runs no cargo build at all would need `cargo nextest archive` plus `run --archive-file`; not adopted while the measured margin is 8 minutes.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"c31515388b4bb518ff8b9e4830ac080ffb055d4fc9b54ff34d9b11d5f4c54a83","input_sha256":"6b78d1a98d99dede5df80c464c26f0269359e029a510b7c2faf6751a2bab9092","kind":"mutation-receipt","operation":"cf335888d9458f1c63b8aa4c95c6e08642c0f7263342bc7a71d707eb8955b89c","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-11"],"target":"f-20261202-11","v":1} -->
+
+---
+
+## 2026-12-03 — filed through the inbox spool
+
+### Three e2e screenshots red on master after the repertoire opening tree: snapshots not re-recorded
+
+* **ID:** f-20261203-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **CI run:** 46988057487
+* **First red:** Test run 46988057487 on `bb35021a6` (2026-12-02), jobs `e2e (1/3)` and `e2e (3/3)`; the run before it on `db08433a9` was not red on these tests.
+* **Failure scenario:** the repertoire overview build (a28ef3635..bb35021a6) adds the opening tree above a repertoire's moves (default on). Three screenshots that show a repertoire's Notation panel were not re-recorded: `e2e/saved-layouts.spec.ts:164` (`saved-layouts-repertoire-preset`), `e2e/new-game-to-file.spec.ts:128` (`file-new-game-name-dialog`), `e2e/file-wide-transpositions.spec.ts:122` (`file-wide-transpositions-notation`); each fails `toHaveScreenshot` because the table now stands between the header and the moves.
+* **Spotted outside diff:** no; the build ran only the repertoire-focus spec locally and leaves the full e2e suite to CI.
+* **Fix:** re-record the three snapshots in the e2e container and check old against new: the only difference must be the opening tree.
+* **Proof:** the three specs pass in the container after the re-record (8 tests); the next Test run on master is green.
+* **Found by:** Claude Code (Opus 5.5), repertoire overview build, 2026-12-02, from the CI job logs.
