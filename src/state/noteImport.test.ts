@@ -19,6 +19,7 @@ import {
     COMPARED_BODY_CHARS,
     COMPARED_TITLE_CHARS,
     comparedProposals,
+    continueImportRun,
     type ImportRun,
     type ImportSource,
     importCheckFailed,
@@ -30,6 +31,8 @@ import {
     entriesToSave,
     importPartFailed,
     importPartAnswered,
+    importPartNumber,
+    importPartTotal,
     importPicture,
     importSourceText,
     keepImporting,
@@ -62,7 +65,7 @@ function entry(title: string, fields: Partial<ProposedEntry> = {}): ProposedEntr
 }
 
 function result(fields: Partial<ImportPartProposals> = {}): ImportPartProposals {
-    return { entries: [], plan: null, leftOut: [], dropped: 0, ...fields };
+    return { entries: [], plan: null, leftOut: [], unusable: 0, beyondLimit: 0, ...fields };
 }
 
 describe("an import run", () => {
@@ -72,7 +75,7 @@ describe("an import run", () => {
         run = importPartAnswered(
             run,
             0,
-            result({ entries: [entry("A")], leftOut: ["Hello"], dropped: 2 }),
+            result({ entries: [entry("A")], leftOut: ["Hello"], unusable: 2, beyondLimit: 3 }),
         );
         run = importPartAnswered(
             run,
@@ -104,8 +107,11 @@ describe("an import run", () => {
         expect(run.leftOut).toEqual([{ part: 0, lines: ["Hello"] }]);
         expect(run.plans).toHaveLength(1);
         expect(run.planShortened).toBe(true);
-        expect(run.dropped).toBe(2);
+        // The two counters stay apart (step 8, R1.2).
+        expect(run.unusable).toBe(2);
+        expect(run.beyondLimit).toBe(3);
         expect(run.notRead).toEqual([]);
+        expect(run.leftByBound).toEqual([]);
     });
 
     test("an answer for another part than the one being read changes nothing", () => {
@@ -148,7 +154,9 @@ describe("an import run", () => {
         run = importPartAnswered(run, 1, result({ entries: many(11, 590), leftOut: ["kept out"] }));
         expect(run.stage).toBe("checking");
         expect(run.proposals).toHaveLength(590);
-        expect(run.notRead).toEqual([1, 2]);
+        // The parts the bound left are kept apart from parts skipped after a failure (A6).
+        expect(run.leftByBound).toEqual([1, 2]);
+        expect(run.notRead).toEqual([]);
         expect(run.leftOut).toEqual([]);
         expect(run.proposals.length).toBeLessThanOrEqual(MAX_IMPORT_PROPOSALS);
 
@@ -158,6 +166,52 @@ describe("an import run", () => {
         full = importPartAnswered(full, 1, result({ entries: many(10, 590) }));
         expect(full.proposals).toHaveLength(MAX_IMPORT_PROPOSALS);
         expect(full.notRead).toEqual([]);
+        expect(full.leftByBound).toEqual([]);
+        expect(continueImportRun(full)).toBeNull();
+    });
+
+    test("a continuation reads only the parts the bound left, with the same text, numbered on (step 8, R1.3)", () => {
+        const many = (count: number, from: number) =>
+            Array.from({ length: count }, (_, i) => entry(`E${from + i}`));
+        const parts = [...PARTS, { text: "four", heading: null }];
+        let run = startImportRun(SOURCE, parts);
+        // Part 2 fails and is skipped: listed as not read, never offered again.
+        run = importPartAnswered(run, 0, result({ entries: many(300, 0) }));
+        run = importPartFailed(run, 1, "network");
+        run = skipImportPart(run);
+        run = importPartAnswered(run, 2, result({ entries: many(301, 300) }));
+        expect(run.notRead).toEqual([1]);
+        expect(run.leftByBound).toEqual([2, 3]);
+
+        const next = continueImportRun(run);
+        expect(next).not.toBeNull();
+        expect(next!.source).toBe(run.source);
+        expect(next!.parts).toEqual(parts.slice(2));
+        expect(next!.partOffset).toBe(2);
+        expect(next!.stage).toBe("reading");
+        expect(next!.proposals).toEqual([]);
+        expect(next!.notRead).toEqual([]);
+        expect(next!.leftByBound).toEqual([]);
+        // Part numbers go on over the whole text: "Part 3 of 4", then "Part 4 of 4".
+        expect(importPartNumber(next!, 0)).toBe(3);
+        expect(importPartNumber(next!, 1)).toBe(4);
+        expect(importPartTotal(next!)).toBe(4);
+        expect(importPartNumber(run, 0)).toBe(1);
+        expect(importPartTotal(run)).toBe(4);
+
+        // A continuation that the bound stops again continues from where it stopped.
+        let again = importPartAnswered(next!, 0, result({ entries: many(600, 0) }));
+        again = importPartAnswered(again, 1, result({ entries: many(1, 600) }));
+        expect(again.leftByBound).toEqual([1]);
+        const third = continueImportRun(again)!;
+        expect(third.parts).toEqual(parts.slice(3));
+        expect(importPartNumber(third, 0)).toBe(4);
+
+        // A run that only skipped parts after failures offers nothing.
+        let skipped = startImportRun(SOURCE, PARTS);
+        skipped = importPartFailed(skipped, 0, "network");
+        skipped = skipImportPart(skipped);
+        expect(continueImportRun(skipped)).toBeNull();
     });
 
     test("the editor and the switch change one proposal", () => {
@@ -240,12 +294,13 @@ describe("the marks and the save of an import (I4, I5)", () => {
         expect(run.proposals.map((p) => p.doubleOf)).toEqual([null, null, null, 2]);
     });
 
-    test("an answer of another length changes nothing, and one proposal is not compared", () => {
+    test("an answer of another length changes nothing, and one proposal is compared with the notebook", () => {
         const run = checkingRun([entry("A"), entry("B")]);
         expect(importChecked(run, [false], 5)).toBe(run);
+        // Step 8, A3: one proposal goes on to the comparison, which also compares with the notebook.
         const single = importChecked(checkingRun([entry("A")]), [false], 5);
-        expect(single.stage).toBe("review");
-        expect(single.comparison).toBeNull();
+        expect(single.stage).toBe("comparing");
+        expect(comparedProposals(single)).toHaveLength(1);
     });
 
     test("a failed notebook query stops before the review until it is asked again", () => {
@@ -326,6 +381,7 @@ describe("the marks and the save of an import (I4, I5)", () => {
         const compared = importCompared(run, {
             same: [{ a: 0, b: 1, reason: "Both say: develop." }],
             contradict: [{ a: 1, b: 2, reason: "Early or late castling." }],
+            known: [],
         });
         expect(compared.stage).toBe("review");
         expect(compared.comparison).toBe("done");
@@ -348,8 +404,39 @@ describe("the marks and the save of an import (I4, I5)", () => {
         // A late answer after the review opened changes nothing.
         const skipped = importCompareEnded(run, "skipped");
         expect(
-            importCompared(skipped, { same: [{ a: 0, b: 1, reason: "late" }], contradict: [] }),
+            importCompared(skipped, {
+                same: [{ a: 0, b: 1, reason: "late" }],
+                contradict: [],
+                known: [],
+            }),
         ).toBe(skipped);
+    });
+
+    test("a notebook entry the model named marks its proposal and leaves the switch as it is (step 8, R1.5)", () => {
+        const run = importChecked(
+            checkingRun([entry("A"), entry("B"), entry("C")]),
+            // B is already in the notebook by the exact check and starts switched off.
+            [false, true, false],
+            9,
+        );
+        const compared = importCompared(run, {
+            same: [],
+            contradict: [],
+            known: [
+                { a: 0, title: "Rooks behind passed pawns", reason: "Same idea." },
+                { a: 0, title: "Activate the rook", reason: "" },
+                { a: 1, title: "B in the notebook", reason: "Same words." },
+            ],
+        });
+        expect(compared.proposals[0].known).toEqual([
+            { title: "Rooks behind passed pawns", reason: "Same idea." },
+            { title: "Activate the rook", reason: "" },
+        ]);
+        expect(compared.proposals[0].include).toBe(true);
+        // The exact match keeps its switch off; the review shows only its mark (NoteImportReview).
+        expect(compared.proposals[1].inNotebook).toBe(true);
+        expect(compared.proposals[1].include).toBe(false);
+        expect(compared.proposals[2].known).toEqual([]);
     });
 
     test("the source cuts a file name of 255 characters so that it fits the notebook's bound", () => {

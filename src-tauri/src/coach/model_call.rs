@@ -5,7 +5,9 @@
 //! `InvalidInput`); the window's place in the caller's slot pool (`Busy` when taken); the read
 //! reservation under the caller's command name; the backend of the connection; and the run under
 //! `run_native_operation` and the deadline (`LimitExceeded`, or `Cancelled` when the call was
-//! cancelled). The slot is a guard, so it is free again on every way the call ends.
+//! cancelled). The slot is a guard, so it is free again on every way the call ends. A caller that
+//! has work of its own between the claim and the call (the notes import's comparison reads the
+//! notebook first, step 8) uses the two parts, [`claim_model_call`] and [`ClaimedModelCall::run`].
 //!
 //! The first message is plain text without pictures and text with pictures otherwise, so a
 //! text-only call never sends a list of content parts. Every round runs without tools; a round
@@ -25,7 +27,7 @@ use super::{
     driver::TURN_DEADLINE,
     error::CoachError,
     model_loop::ModelRounds,
-    Coach, TurnSlots,
+    Coach, TurnSlot, TurnSlots,
 };
 use crate::credentials::CoachConnectionHandle;
 
@@ -109,7 +111,8 @@ pub(crate) async fn ask_round(
 }
 
 /// Runs one model call outside a conversation for the calling window (see the module comment).
-/// `slots` names the caller's pool in the Coach; `command` is the read reservation's label.
+/// `slots` names the caller's pool in the Coach; `command` is the read reservation's label. It is
+/// [`claim_model_call`] followed by [`ClaimedModelCall::run`]: one claim, then the call.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_model_call<const MAX: usize, T, B>(
     state: &crate::AppState,
@@ -127,6 +130,30 @@ where
         + Send
         + 'static,
 {
+    let claimed = claim_model_call(state, window, ticket, command, slots)?;
+    claimed.run(state, target, prompt, body).await
+}
+
+/// A model call whose window place and read reservation are held: the claimed ticket's lease and
+/// the caller's slot. Dropping it frees both, so every way a caller ends (an answer without the
+/// model, an error, a cancelled read) releases the reservation it claimed.
+pub(crate) struct ClaimedModelCall<const MAX: usize> {
+    slot: TurnSlot<String, MAX>,
+    operation: crate::infra::operations::OperationLease,
+    command: &'static str,
+}
+
+/// The first part of [`run_model_call`]: the Coach check, the read ticket (missing or blank is
+/// `InvalidInput`), the window's place in `slots` (`Busy` when taken) and the claim of the read
+/// reservation under `command` (a cancelled reservation answers `Cancelled`; an unknown, foreign or
+/// already ended ticket answers `InvalidInput`). A command claims at most once.
+pub(crate) fn claim_model_call<const MAX: usize>(
+    state: &crate::AppState,
+    window: &str,
+    ticket: Option<String>,
+    command: &'static str,
+    slots: fn(&Coach) -> &Arc<TurnSlots<String, MAX>>,
+) -> Result<ClaimedModelCall<MAX>, CoachError> {
     let coach = coach(state)?;
     let ticket = ticket
         .filter(|value| !value.trim().is_empty())
@@ -139,29 +166,65 @@ where
             crate::error::Error::Cancellation => CoachError::Cancelled,
             _ => CoachError::InvalidInput,
         })?;
-    let backend = coach.backend(target.connection).await?;
-    let cancellation = operation.token();
-    let CallTarget { model, effort, .. } = target;
+    Ok(ClaimedModelCall {
+        slot,
+        operation,
+        command,
+    })
+}
 
-    let workflow = async move {
-        let _slot = slot;
-        Ok(run_call_under_deadline(
-            backend.as_ref(),
-            &model,
-            effort.as_deref(),
-            prompt,
-            &cancellation,
-            TURN_DEADLINE,
-            body,
-        )
-        .await)
-    };
-    crate::infra::operations::run_native_operation(operation, command, workflow)
-        .await
-        .map_err(|error| match error {
-            crate::error::Error::Cancellation => CoachError::Cancelled,
-            _ => CoachError::ProviderFailure,
-        })?
+impl<const MAX: usize> ClaimedModelCall<MAX> {
+    /// Whether the claimed reservation was cancelled meanwhile.
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.operation.token().is_cancelled()
+    }
+
+    /// The second part of [`run_model_call`]: the backend of the connection, then the call under
+    /// `run_native_operation` and the deadline (`LimitExceeded`, or `Cancelled` when the call was
+    /// cancelled). The slot and the lease are released when the call has ended.
+    pub(crate) async fn run<T, B>(
+        self,
+        state: &crate::AppState,
+        target: CallTarget,
+        prompt: CallPrompt,
+        body: B,
+    ) -> Result<T, CoachError>
+    where
+        T: Send + 'static,
+        B: for<'a> FnOnce(ModelRounds<'a>, Vec<Message>) -> BoxFuture<'a, Result<T, CoachError>>
+            + Send
+            + 'static,
+    {
+        let ClaimedModelCall {
+            slot,
+            operation,
+            command,
+        } = self;
+        let coach = coach(state)?;
+        let backend = coach.backend(target.connection).await?;
+        let cancellation = operation.token();
+        let CallTarget { model, effort, .. } = target;
+
+        let workflow = async move {
+            let _slot = slot;
+            Ok(run_call_under_deadline(
+                backend.as_ref(),
+                &model,
+                effort.as_deref(),
+                prompt,
+                &cancellation,
+                TURN_DEADLINE,
+                body,
+            )
+            .await)
+        };
+        crate::infra::operations::run_native_operation(operation, command, workflow)
+            .await
+            .map_err(|error| match error {
+                crate::error::Error::Cancellation => CoachError::Cancelled,
+                _ => CoachError::ProviderFailure,
+            })?
+    }
 }
 
 /// Extracts the first balanced JSON object `{ ... }` from `text`, tolerating surrounding prose or

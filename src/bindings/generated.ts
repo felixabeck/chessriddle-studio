@@ -502,7 +502,8 @@ async coachImportPart(input: ImportPartInput, ticket: string | null) : Promise<R
 }
 },
 /**
- * Asks which proposals of an import say the same or contradict each other (Coach 5a, I4).
+ * Asks which proposals of an import say the same or contradict each other (Coach 5a, I4), and
+ * which say the same as an entry already in the notebook (step 8, R1.5).
  */
 async coachImportCompare(input: ImportCompareInput, ticket: string | null) : Promise<Result<ImportComparison, CoachError>> {
     try {
@@ -3396,13 +3397,14 @@ effort?: string | null;
  */
 language: string; 
 /**
- * Two to [`MAX_COMPARED_PROPOSALS`] proposals with distinct numbers.
+ * One to [`MAX_COMPARED_PROPOSALS`] proposals with distinct numbers.
  */
 proposals: ComparedProposal[] }
 /**
- * The pairs that say the same and the pairs that contradict each other.
+ * The pairs that say the same, the pairs that contradict each other, and the proposals that say
+ * what a notebook entry says.
  */
-export type ImportComparison = { same: ComparedPair[]; contradict: ComparedPair[] }
+export type ImportComparison = { same: ComparedPair[]; contradict: ComparedPair[]; known: KnownPair[] }
 /**
  * The kinds an import proposes: the notebook's kinds a player writes, never the Coach's notes.
  */
@@ -3444,9 +3446,13 @@ export type ImportPartProposals = { entries: ProposedEntry[]; plan: ImportPlanPr
  */
 leftOut: string[]; 
 /**
- * Entries dropped: another kind, no title, a title or group over its bound, or beyond 40.
+ * Entries that could not be used: another kind, no title, a title or group over its bound.
  */
-dropped: number }
+unusable: number; 
+/**
+ * Usable entries beyond [`MAX_PART_ENTRIES`], left out (step 8, R1.2).
+ */
+beyondLimit: number }
 /**
  * A training plan proposed from a part, within the plan's bounds.
  */
@@ -3499,6 +3505,16 @@ picturesLeftOut: number }
 export type InsertedDbGame = { id: number; stamp: string }
 export type InstalledEngineResult = { handle: EngineHandle; config: EngineConfig; filename: string }
 export type InvalidDocumentKind = "analysis" | "gameSummary"
+/**
+ * A proposal that says what an entry already in the notebook says, by meaning (step 8, R1.5):
+ * the proposal's number, the notebook entry's full title, and why the model paired them. The
+ * entry's number in the call and its identifier never leave the native side.
+ */
+export type KnownPair = { a: number; title: string; 
+/**
+ * At most [`MAX_PAIR_REASON_CHARS`]; empty when the model gave none.
+ */
+reason: string }
 export type LatestRatingData = { time_control: string; date: string; time: string | null; game_id: number; player_elo: number }
 export type LexPgnGamesOutcome = { status: "games"; games: LexedPgnGame[] } | { status: "tooManyGames"; count: number }
 export type LexedPgnGame = { status: "ok"; tokens: Token[] } | { status: "failed"; message: string }

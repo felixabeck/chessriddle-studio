@@ -22,9 +22,11 @@ import {
   type ImportKind,
   type ImportProposal,
   type ImportRun,
+  importPartNumber,
   importPicture,
   updateImportProposal,
 } from "@/state/noteImport";
+import { MAX_PART_ENTRIES } from "@/utils/coach/importParts";
 import { mergeImportPlans } from "@/utils/coach/importPlan";
 import { hasNotebookDraftErrors, prepareNotebookDraft } from "@/utils/coach/notebook";
 import { openPlanProposalReview } from "./coachPageState";
@@ -176,10 +178,13 @@ function ProposalCard({
       reason,
     })),
   ];
+  // "Already in the notebook" wins over a known mark: the exact match says more (step 8, A8).
+  const known = proposal.inNotebook ? [] : proposal.known;
   const hasBadges =
     proposal.group ||
     proposal.shortened ||
     proposal.inNotebook ||
+    known.length > 0 ||
     proposal.doubleOf !== null ||
     proposal.same.length > 0 ||
     proposal.contradicts.length > 0;
@@ -220,6 +225,11 @@ function ProposalCard({
                 {t("Coach.Import.Mark.InNotebook")}
               </Badge>
             )}
+            {known.length > 0 && (
+              <Badge variant="light" color="gray" data-testid="note-import-mark-known">
+                {t("Coach.Import.Mark.Known")}
+              </Badge>
+            )}
             {proposal.doubleOf !== null && (
               <Badge variant="light" color="gray" data-testid="note-import-mark-double">
                 {t("Coach.Import.Mark.Double")}
@@ -242,6 +252,21 @@ function ProposalCard({
             )}
           </Group>
         )}
+        {known.map(({ title, reason }, index) => (
+          <Stack key={`known-${index}`} gap={2} data-testid="note-import-known">
+            <Text size="xs" style={{ overflowWrap: "anywhere" }}>
+              {t("Coach.Import.Mark.KnownAs")}{" "}
+              <Text span size="xs" fw={500}>
+                {title}
+              </Text>
+            </Text>
+            {reason && (
+              <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                {reason}
+              </Text>
+            )}
+          </Stack>
+        ))}
         {links.map(({ kind, label, other, reason }) => (
           <Stack key={`${kind}-${other}`} gap={2} data-testid={`note-import-link-${kind}`}>
             <Text size="xs" style={{ overflowWrap: "anywhere" }}>
@@ -406,11 +431,14 @@ function NotImported({ run }: { run: ImportRun }) {
   if (
     run.leftOut.length === 0 &&
     run.notRead.length === 0 &&
-    run.dropped === 0 &&
+    run.leftByBound.length === 0 &&
+    run.unusable === 0 &&
+    run.beyondLimit === 0 &&
     picturesLeftOut === 0
   ) {
     return null;
   }
+  const partList = (parts: number[]) => parts.map((part) => importPartNumber(run, part)).join(", ");
   return (
     <Paper variant="inset" withBorder radius="lg" p="sm" data-testid="note-import-not-imported">
       <Stack gap="xs">
@@ -420,7 +448,7 @@ function NotImported({ run }: { run: ImportRun }) {
         {run.leftOut.map(({ part, lines }) => (
           <Stack key={part} gap={2} data-testid="note-import-left-out">
             <Text size="xs" fw={500}>
-              {t("Coach.Import.Review.PartLabel", { number: part + 1 })}
+              {t("Coach.Import.Review.PartLabel", { number: importPartNumber(run, part) })}
             </Text>
             {lines.map((line, index) => (
               <Text key={index} size="sm" style={{ overflowWrap: "anywhere" }}>
@@ -433,13 +461,29 @@ function NotImported({ run }: { run: ImportRun }) {
           <Text size="sm" data-testid="note-import-not-read">
             {t("Coach.Import.Review.NotRead", {
               count: run.notRead.length,
-              parts: run.notRead.map((part) => part + 1).join(", "),
+              parts: partList(run.notRead),
             })}
           </Text>
         )}
-        {run.dropped > 0 && (
-          <Text size="sm" data-testid="note-import-dropped">
-            {t("Coach.Import.Review.Dropped", { count: run.dropped })}
+        {run.leftByBound.length > 0 && (
+          <Text size="sm" data-testid="note-import-not-read-limit">
+            {t("Coach.Import.Review.NotReadLimit", {
+              count: run.leftByBound.length,
+              parts: partList(run.leftByBound),
+            })}
+          </Text>
+        )}
+        {run.unusable > 0 && (
+          <Text size="sm" data-testid="note-import-unusable">
+            {t("Coach.Import.Review.Unusable", { count: run.unusable })}
+          </Text>
+        )}
+        {run.beyondLimit > 0 && (
+          <Text size="sm" data-testid="note-import-beyond-limit">
+            {t("Coach.Import.Review.BeyondLimit", {
+              count: run.beyondLimit,
+              max: MAX_PART_ENTRIES,
+            })}
           </Text>
         )}
         {picturesLeftOut > 0 && (

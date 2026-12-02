@@ -142,6 +142,8 @@ pub(crate) const MAX_LINE_MOVE_CHARS: usize = 12;
 pub(crate) const MAX_FOCUS_PRINCIPLES: usize = 5;
 /// Maximum entries returned in a single list page (N2).
 pub(crate) const MAX_PAGE_LIMIT: u32 = 200;
+/// Entries of the notebook the notes import's comparison reads at most (step 8, R1.5, D6).
+pub(crate) const MAX_IMPORT_COMPARE_ENTRIES: u32 = 300;
 /// Maximum game notes returned in a single list page (G1).
 pub(crate) const MAX_GAME_NOTES_PAGE_LIMIT: u32 = 50;
 /// Maximum analysis keys one query for existing game notes takes (Coach 5b, H1).
@@ -4437,6 +4439,38 @@ impl NotebookStore {
             tx.commit()?;
             Ok(())
         })
+        .await
+    }
+
+    /// The titles and bodies the notes import's comparison sends of the notebook (step 8, R1.5):
+    /// entries of the kinds principle, lesson and note that are not archived, by either writer,
+    /// newest updated first, at most [`MAX_IMPORT_COMPARE_ENTRIES`]. The Coach's notes about the player (`coachNote`) and
+    /// archived entries are never read here.
+    pub(crate) async fn import_compare_entries(
+        self: &Arc<Self>,
+    ) -> Result<Vec<(String, String)>, NotebookError> {
+        self.run_db(
+            "import_compare_entries",
+            move |open, _max_entries, cancel| {
+                let mut stmt = open.connection.prepare(
+                    "SELECT Title, Body FROM Entries \
+                 WHERE Kind IN ('principle', 'lesson', 'note') AND Archived = 0 \
+                 ORDER BY UpdatedAt DESC, Id ASC \
+                 LIMIT ?1",
+                )?;
+                let rows = stmt.query_map(params![MAX_IMPORT_COMPARE_ENTRIES], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                let mut entries = Vec::new();
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    entries.push(row?);
+                }
+                Ok(entries)
+            },
+        )
         .await
     }
 

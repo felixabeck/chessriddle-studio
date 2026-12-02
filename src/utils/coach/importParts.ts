@@ -12,6 +12,8 @@ import { utf8ByteLength } from "./notebook";
 
 /** The bound of one part (UTF-8 bytes), the native bound of a part sent to the model. */
 export const MAX_IMPORT_PART_BYTES = 12 * 1024;
+/** Entries the native side takes from one part's answer (`MAX_PART_ENTRIES`, step 8, R1.1). */
+export const MAX_PART_ENTRIES = 150;
 /** The native bound of a part's heading (characters). */
 export const MAX_IMPORT_PART_HEADING_CHARS = 300;
 /** The most text an import works on (UTF-8 bytes), as the native reader cuts a file. */

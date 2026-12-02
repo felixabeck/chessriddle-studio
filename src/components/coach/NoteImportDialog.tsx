@@ -1,5 +1,5 @@
 import { Button, Group, Loader, Paper, Progress, Stack, Text, Textarea } from "@mantine/core";
-import { useAtom, useStore } from "jotai";
+import { useAtom, useAtomValue, useStore } from "jotai";
 import { ClipboardPaste, FileText, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +14,7 @@ import { AiSelectionHint } from "@/components/panels/coach/AiSelectionHint";
 import { useImportErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { coachConnectionHandlesAtom } from "@/state/coachAvailability";
 import {
   comparedProposals,
   confirmAllPictureReads,
@@ -27,9 +28,12 @@ import {
   importCheckPages,
   importCompareEnded,
   importCompared,
+  continueImportRun,
   entriesToSave,
   importPartFailed,
   importPartAnswered,
+  importPartNumber,
+  importPartTotal,
   importSourceText,
   keepImporting,
   nextReadAllTarget,
@@ -47,6 +51,7 @@ import {
   startImportRun,
   startReadAll,
 } from "@/state/noteImport";
+import { personalCoachNoticeAcceptedAtom } from "@/state/personalCoach";
 import { type ImportPart, MAX_IMPORT_TEXT_BYTES, splitIntoParts } from "@/utils/coach/importParts";
 import { utf8ByteLength } from "@/utils/coach/notebook";
 import { CoachCallGate, DiscardQuestion } from "./CoachCallGate";
@@ -105,6 +110,9 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<NotebookError | null>(null);
+  // Step 8, R1.3: after a run the 600 bound stopped is saved or discarded, the dialog stays open on
+  // a short end view that offers the parts left (`saved` is null after a discard).
+  const [end, setEnd] = useState<{ run: ImportRun; saved: number | null } | null>(null);
   const store = useStore();
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -237,7 +245,6 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
     if (!target || !part) return;
     const controller = new AbortController();
     controllerRef.current = controller;
-    const total = run.parts.length;
     const input = {
       connection: target.connection,
       model: target.model,
@@ -245,8 +252,8 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
       language: i18n?.language ?? "en-US",
       part: part.text,
       heading: part.heading ?? undefined,
-      number: next + 1,
-      total,
+      number: importPartNumber(run, next),
+      total: importPartTotal(run),
     };
     queueImportCall(
       controller,
@@ -291,13 +298,14 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
     };
   }, [runId, stage]);
 
-  // I4: the same-or-contradictory call; "Skip" ends it through its reservation.
+  // I4: the comparison call, among the proposals and with the notebook (step 8, R1.5); "Skip"
+  // ends it through its reservation.
   useEffect(() => {
     const run = runRef.current;
     if (!run || stage !== "comparing") return;
     const target = targetRef.current;
     const proposals = comparedProposals(run);
-    if (!target || proposals.length < 2) {
+    if (!target || proposals.length === 0) {
       setRun((current) => current && importCompareEnded(current, "failed"));
       return;
     }
@@ -341,11 +349,12 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
     );
     setSaving(true);
     setSaveError(null);
+    const entries = entriesToSave(run);
     try {
-      await tauri.notebookImportSave(entriesToSave(run), source);
+      await tauri.notebookImportSave(entries, source);
       if (!mountedRef.current) return;
       store.set(coachNotebookRevisionAtom, (revision) => revision + 1);
-      onClose();
+      finishRun(run, entries.length);
     } catch (cause) {
       if (mountedRef.current) setSaveError(notebookErrorCode(cause));
     } finally {
@@ -357,6 +366,28 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
     targetRef.current = target;
     setRunId((id) => id + 1);
     setRun(startImportRun(source, parts));
+  };
+
+  /** A saved or discarded run: the end view when the 600 bound left parts, else the dialog closes. */
+  const finishRun = (finished: ImportRun, saved: number | null) => {
+    if (finished.leftByBound.length === 0) {
+      onClose();
+      return;
+    }
+    setRun(null);
+    setEnd({ run: finished, saved });
+  };
+
+  /** The continuation over the parts the bound left, with the same connection, model and text. */
+  const continueReading = () => {
+    const next = end && continueImportRun(end.run);
+    if (!next) return;
+    setEnd(null);
+    setSaveError(null);
+    setReadAll(null);
+    setReadAllEnd(null);
+    setRunId((id) => id + 1);
+    setRun(next);
   };
 
   /**
@@ -412,7 +443,15 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
         centered
         data-testid="note-import-dialog"
       >
-        {!run ? (
+        {end ? (
+          <EndStep
+            run={end.run}
+            saved={end.saved}
+            target={targetRef.current}
+            onContinue={continueReading}
+            onClose={onClose}
+          />
+        ) : !run ? (
           <NoteImportBody onClose={onClose} onStart={start} />
         ) : run.stage === "review" ? (
           <div className={classes.importReviewColumn} data-testid="note-import-review-column">
@@ -450,14 +489,15 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
         onDiscard={() => {
           endCall();
           setConfirmDiscard(false);
-          onClose();
+          if (run) finishRun(run, null);
+          else onClose();
         }}
       />
     </>
   );
 }
 
-/** The notebook query and the same-or-contradictory call, between the reading and the review. */
+/** The notebook query and the comparison call, between the reading and the review. */
 function CheckAndCompareStep({
   run,
   onCancel,
@@ -576,8 +616,8 @@ function ReadingStep({
   onSkip: () => void;
 }) {
   const { t } = useTranslation();
-  const total = run.parts.length;
-  const number = Math.min(run.next + 1, total);
+  const total = importPartTotal(run);
+  const number = importPartNumber(run, Math.min(run.next, run.parts.length - 1));
   const failure = run.stage === "failed" && run.failure?.error !== "cancelled" ? run.failure : null;
   return (
     <Stack gap="md" data-testid="note-import-reading">
@@ -587,14 +627,15 @@ function ReadingStep({
           {t("Coach.Import.Progress", { number, total })}
         </Text>
       </Group>
-      <Progress value={(run.next / total) * 100} size="sm" aria-hidden />
+      <Progress value={((run.partOffset + run.next) / total) * 100} size="sm" aria-hidden />
       <Text size="xs" c="dimmed" data-testid="note-import-found">
         {t("Coach.Import.Found", { count: run.proposals.length })}
       </Text>
       {failure ? (
         <Stack gap="sm" data-testid="note-import-part-failed">
           <Text size="sm" c="danger" role="alert">
-            {t("Coach.Import.PartFailed", { number: failure.part + 1 })} {errors[failure.error]}
+            {t("Coach.Import.PartFailed", { number: importPartNumber(run, failure.part) })}{" "}
+            {errors[failure.error]}
           </Text>
           <Group gap="xs" wrap="wrap">
             <Button variant="default" onClick={onRetry} data-testid="note-import-retry">
@@ -612,6 +653,61 @@ function ReadingStep({
           </Button>
         </Group>
       )}
+    </Stack>
+  );
+}
+
+/**
+ * After a run the 600 bound stopped is saved or discarded (step 8, R1.3): what happened, the parts
+ * not read yet, and the offer to read them with the same connection and model. The offer stands
+ * only while the personal Coach is still on for that connection; otherwise the gate's text does.
+ */
+function EndStep({
+  run,
+  saved,
+  target,
+  onContinue,
+  onClose,
+}: {
+  run: ImportRun;
+  saved: number | null;
+  target: ImportTarget | null;
+  onContinue: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const accepted = useAtomValue(personalCoachNoticeAcceptedAtom);
+  const handles = useAtomValue(coachConnectionHandlesAtom);
+  const remaining = run.leftByBound.length;
+  const connected = target !== null && (handles ?? []).includes(target.connection);
+  const on = connected && accepted.includes(target.connection);
+  return (
+    <Stack gap="md" data-testid="note-import-end">
+      {saved !== null && (
+        <Text size="sm" data-testid="note-import-end-saved">
+          {t("Coach.Import.End.Saved", { count: saved })}
+        </Text>
+      )}
+      <Text size="sm" data-testid="note-import-end-remaining">
+        {t("Coach.Import.End.Remaining", { count: remaining })}
+      </Text>
+      {!on && target && (
+        <Text size="sm" c="dimmed" data-testid="note-import-end-gate">
+          {connected
+            ? t("Coach.Import.CoachOff", { provider: target.provider })
+            : t("Coach.Import.NoConnection")}
+        </Text>
+      )}
+      <Group gap="xs" justify="flex-end" wrap="wrap">
+        <Button variant="default" onClick={onClose} data-testid="note-import-end-close">
+          {t("Coach.Import.End.Close")}
+        </Button>
+        {on && (
+          <Button onClick={onContinue} data-testid="note-import-continue">
+            {t("Coach.Import.End.ReadRest", { count: remaining })}
+          </Button>
+        )}
+      </Group>
     </Stack>
   );
 }

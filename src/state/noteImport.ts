@@ -62,7 +62,7 @@ export const IMPORT_CHECK_PAGE = 50;
  * `MIN_IMPORT_COMPARED_BODY_CHARS`.
  */
 export const MIN_MATCHED_BODY_CHARS = 20;
-/** Characters of a title the same-or-contradictory call sees at most; fewer when the list would pass its byte bound. */
+/** Characters of a title the comparison call sees at most; fewer when the list would pass its byte bound. */
 export const COMPARED_TITLE_CHARS = 100;
 /** Characters of a body that call sees at most; fewer when the list would pass its byte bound. */
 export const COMPARED_BODY_CHARS = 120;
@@ -107,14 +107,22 @@ export type ImportProposal = {
     same: ImportPairMark[];
     /** Proposals the model called contradictory, with its reason. */
     contradicts: ImportPairMark[];
+    /**
+     * Entries already in the notebook the model called the same by meaning (step 8, R1.5), with
+     * the entry's full title and the model's reason. Shown only when `inNotebook` is false.
+     */
+    known: ImportKnownMark[];
 };
 
 /** Another proposal a mark points to, and the model's reason. */
 export type ImportPairMark = { other: number; reason: string };
 
+/** A notebook entry a proposal says the same as, by its title, and the model's reason. */
+export type ImportKnownMark = { title: string; reason: string };
+
 /**
  * `reading` → (`failed` ↔ `reading`) → `checking` (the notebook query) → (`checkFailed` ↔
- * `checking`) → `comparing` (the same-or-contradictory call) → `review`.
+ * `checking`) → `comparing` (the comparison call) → `review`.
  */
 export type ImportStage =
     | "reading"
@@ -124,7 +132,7 @@ export type ImportStage =
     | "comparing"
     | "review";
 
-/** How the same-or-contradictory call ended; `null` when it was not asked (under two proposals). */
+/** How the comparison call ended; `null` when it was not asked (no proposals). */
 export type ImportComparisonOutcome = "done" | "skipped" | "failed" | null;
 
 /**
@@ -135,6 +143,12 @@ export type ImportComparisonOutcome = "done" | "skipped" | "failed" | null;
 export type ImportRun = {
     source: ImportSource;
     parts: ImportPart[];
+    /**
+     * How many parts of the text come before `parts[0]`: 0 for an import, the parts already read
+     * for a continuation over the rest of the text (step 8, R1.3). Every part number shown and
+     * sent is `partOffset + index + 1` out of `partOffset + parts.length`.
+     */
+    partOffset: number;
     /** The part read next (or that failed), from 0. */
     next: number;
     stage: ImportStage;
@@ -145,10 +159,17 @@ export type ImportRun = {
     planShortened: boolean;
     /** The left-out lines by part. */
     leftOut: { part: number; lines: string[] }[];
-    /** Parts that were not read: skipped after a failure, or from the one that would pass 600. */
+    /** Parts skipped after a failure: listed as not read, never offered again. */
     notRead: number[];
-    /** Entries the model proposed that did not fit the notebook's bounds. */
-    dropped: number;
+    /**
+     * Parts not read because the one whose answer would pass 600 proposals and every later one
+     * were left (step 8, R1.3): a tail of `parts`, offered for a continuation after the review.
+     */
+    leftByBound: number[];
+    /** Entries the model proposed that could not be used (another kind, no title, a bound passed). */
+    unusable: number;
+    /** Usable entries beyond the limit of one part, left out (step 8, R1.2). */
+    beyondLimit: number;
     /** Why the notebook query failed, while the stage is `checkFailed`. */
     checkError: NotebookError | null;
     /** How many entries the notebook can still take, from the query. */
@@ -156,10 +177,15 @@ export type ImportRun = {
     comparison: ImportComparisonOutcome;
 };
 
-export function startImportRun(source: ImportSource, parts: ImportPart[]): ImportRun {
+export function startImportRun(
+    source: ImportSource,
+    parts: ImportPart[],
+    partOffset = 0,
+): ImportRun {
     return {
         source,
         parts,
+        partOffset,
         next: 0,
         stage: parts.length === 0 ? "review" : "reading",
         failure: null,
@@ -168,7 +194,9 @@ export function startImportRun(source: ImportSource, parts: ImportPart[]): Impor
         planShortened: false,
         leftOut: [],
         notRead: [],
-        dropped: 0,
+        leftByBound: [],
+        unusable: 0,
+        beyondLimit: 0,
         checkError: null,
         free: null,
         comparison: null,
@@ -201,7 +229,7 @@ export function importPartAnswered(
             next: run.parts.length,
             stage: afterReading(run),
             failure: null,
-            notRead: [...run.notRead, ...rest],
+            leftByBound: rest,
         };
     }
     const start = run.proposals.length;
@@ -225,6 +253,7 @@ export function importPartAnswered(
             doubleOf: null,
             same: [],
             contradicts: [],
+            known: [],
         }),
     );
     return advance({
@@ -236,7 +265,8 @@ export function importPartAnswered(
             result.leftOut.length > 0
                 ? [...run.leftOut, { part, lines: result.leftOut }]
                 : run.leftOut,
-        dropped: run.dropped + result.dropped,
+        unusable: run.unusable + result.unusable,
+        beyondLimit: run.beyondLimit + result.beyondLimit,
     });
 }
 
@@ -304,8 +334,8 @@ export function importCheckPages(run: ImportRun): { title: string; body: string 
  * The notebook's answer for every proposal (`inNotebook` in the proposals' order) and its free
  * capacity: marks what is already in the notebook and the doubles among the proposals (the first
  * of equal proposals is the original and stays on; the later ones are doubles) and switches the
- * known ones and the doubles off. The stage moves on to the same-or-contradictory call when there
- * are two proposals to compare, else to the review.
+ * known ones and the doubles off. The stage moves on to the comparison call, which also compares
+ * one proposal with the notebook (step 8, A3).
  */
 export function importChecked(run: ImportRun, inNotebook: boolean[], free: number): ImportRun {
     if (run.stage !== "checking" || inNotebook.length !== run.proposals.length) return run;
@@ -330,7 +360,7 @@ export function importChecked(run: ImportRun, inNotebook: boolean[], free: numbe
         proposals,
         free,
         checkError: null,
-        stage: proposals.length >= 2 ? "comparing" : "review",
+        stage: proposals.length >= 1 ? "comparing" : "review",
     };
 }
 
@@ -346,7 +376,7 @@ export function retryImportCheck(run: ImportRun): ImportRun {
     return { ...run, stage: "checking", checkError: null };
 }
 
-/** The proposals as the same-or-contradictory call sees them, within its byte bound. */
+/** The proposals as the comparison call sees them, within its byte bound. */
 export function comparedProposals(run: ImportRun): ComparedProposal[] {
     const cut = (text: string, chars: number) => Array.from(text).slice(0, chars).join("");
     // Two-byte (or wider) scripts can pass the byte bound with whole excerpts: first the bodies
@@ -382,7 +412,10 @@ export function comparedProposals(run: ImportRun): ComparedProposal[] {
     return [];
 }
 
-/** The pairs the model named, as marks on both proposals of each pair; then the review. */
+/**
+ * The pairs the model named, as marks on both proposals of each pair, and the notebook entries a
+ * proposal says the same as; then the review. A known mark leaves the proposal's switch as it is.
+ */
 export function importCompared(run: ImportRun, comparison: ImportComparison): ImportRun {
     if (run.stage !== "comparing") return run;
     const marks = (pairs: ImportComparison["same"], id: number): ImportPairMark[] =>
@@ -397,14 +430,37 @@ export function importCompared(run: ImportRun, comparison: ImportComparison): Im
             ...proposal,
             same: marks(comparison.same, proposal.id),
             contradicts: marks(comparison.contradict, proposal.id),
+            known: comparison.known
+                .filter(({ a }) => a === proposal.id)
+                .map(({ title, reason }) => ({ title, reason })),
         })),
     };
 }
 
-/** The same-or-contradictory call was skipped or failed: the review opens without its marks. */
+/** The comparison call was skipped or failed: the review opens without its marks. */
 export function importCompareEnded(run: ImportRun, outcome: "skipped" | "failed"): ImportRun {
     if (run.stage !== "comparing") return run;
     return { ...run, stage: "review", comparison: outcome };
+}
+
+/** A part's number as shown and sent, from 1, counted over the whole text. */
+export function importPartNumber(run: ImportRun, part: number): number {
+    return run.partOffset + part + 1;
+}
+
+/** How many parts the whole text has. */
+export function importPartTotal(run: ImportRun): number {
+    return run.partOffset + run.parts.length;
+}
+
+/**
+ * The run over the parts the 600 bound left (step 8, R1.3): the same text and pictures, those
+ * parts only, numbered on from where the run stopped; `null` when the bound left none.
+ */
+export function continueImportRun(run: ImportRun): ImportRun | null {
+    if (run.leftByBound.length === 0) return null;
+    const first = run.leftByBound[0];
+    return startImportRun(run.source, run.parts.slice(first), run.partOffset + first);
 }
 
 /**

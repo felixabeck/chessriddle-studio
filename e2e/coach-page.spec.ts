@@ -4322,7 +4322,8 @@ const IMPORT_PART_ONE = {
     ],
     plan: null,
     leftOut: ["Sixty numbered lines that repeat the same idea"],
-    dropped: 0,
+    unusable: 0,
+    beyondLimit: 0,
 };
 
 const IMPORT_PART_TWO = {
@@ -4374,16 +4375,24 @@ const IMPORT_PART_TWO = {
         shortened: false,
     },
     leftOut: [],
-    dropped: 1,
+    unusable: 1,
+    beyondLimit: 2,
 };
 
 // The proposals in the document's order: 0 and 1 from part one, 2 to 6 from part two. The note
 // "Endgame study plan" (3) is in the notebook already, 4 doubles 0, the model calls 2 and 5 the
-// same and 6 a contradiction of 0.
+// same and 6 a contradiction of 0, and says that 1 means what a notebook entry says (step 8).
 const IMPORT_CHECK = { inNotebook: [false, false, false, true, false, false, false], free: 4990 };
 const IMPORT_COMPARISON = {
     same: [{ a: 2, b: 5, reason: "Both put the rook behind the passed pawn." }],
     contradict: [{ a: 0, b: 6, reason: "One says castle early, the other castle late." }],
+    known: [
+        {
+            a: 1,
+            title: "In the Najdorf, the two bishops are worth more than a pawn",
+            reason: "Both say to keep the bishop pair in the Najdorf.",
+        },
+    ],
 };
 
 test("Coach Notebook imports notes: the dialog sends nothing before the button, then reads the parts into a review", async ({
@@ -4502,6 +4511,18 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
     await expect(review.getByTestId("note-import-not-imported")).toContainText(
         "Sixty numbered lines that repeat the same idea",
     );
+    // Step 8, R1.2: the two causes of a proposal left out, each with its own line.
+    await expect(review.getByTestId("note-import-unusable")).toHaveText(
+        "1 proposal could not be used: it had no title, or a title or topic that is too long.",
+    );
+    await expect(review.getByTestId("note-import-beyond-limit")).toHaveText(
+        "2 proposals were left out: a part held more entries than Studio takes from one part (150).",
+    );
+    // Step 8, R1.5: the proposal that says what a notebook entry says, by that entry's title.
+    await expect(review.getByTestId("note-import-mark-known")).toHaveCount(1);
+    await expect(review.getByTestId("note-import-known")).toContainText(
+        "In the Najdorf, the two bishops are worth more than a pawn",
+    );
     // I4: every kind of mark, and the switches of the double and the known entry start off.
     await expect(review.getByTestId("note-import-mark-in-notebook")).toHaveCount(1);
     await expect(review.getByTestId("note-import-mark-double")).toHaveCount(1);
@@ -4552,7 +4573,8 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
     await waitForTransitionsSettled(page);
     await expect(page).toHaveScreenshot("note-import-review-end.png");
 
-    // I5: the save stores what is switched on, with the import's source, and closes the dialog.
+    // I5: the save stores what is switched on, with the import's source, and closes the dialog:
+    // everything was read, so there is nothing to offer (step 8, R1.3).
     await page.getByTestId("note-import-save").click();
     await expect(page.getByTestId("note-import-dialog")).toHaveCount(0);
     const saves = await page.evaluate(() =>
@@ -4570,6 +4592,126 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
         "Castle late in the Najdorf",
     ]);
     expect(saves[0].source).toMatch(/^Import, Schach-Training\.docx, /);
+});
+
+// -- Coach step 8, R1.3: a long text is read to its end ------------------------------------------
+
+const LONG_IMPORT_DOCUMENT = Array.from(
+    { length: 450 },
+    (_, i) => `Thought ${i + 1}: a rook behind a passed pawn belongs there in every rook ending.`,
+).join("\n");
+
+const longImportPart = (count: number, from: number) => ({
+    entries: Array.from({ length: count }, (_, i) => ({
+        kind: "note",
+        title: `Thought ${from + i + 1}`,
+        body: "",
+        group: null,
+        shortened: false,
+    })),
+    plan: null,
+    leftOut: [],
+    unusable: 0,
+    beyondLimit: 0,
+});
+
+test("Coach Notebook import reads a long text to its end: the 600 bound leaves parts, offered after the save", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        !["coach-page", "coach-page-320"].includes(testInfo.project.name),
+        "The end view is pinned wide and at 320 px",
+    );
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+        localStorage.setItem("personal-coach-notice-accepted-v9", JSON.stringify(["conn-1"]));
+    });
+    const page50 = { inNotebook: Array.from({ length: 50 }, () => false), free: 4000 };
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            coach_pick_document: {
+                result: {
+                    text: LONG_IMPORT_DOCUMENT,
+                    name: "Long notes.txt",
+                    cut: false,
+                    pictures: [],
+                    picturesLeftOut: 0,
+                },
+            },
+            // Part 1 brings 300 proposals and part 2 would pass 600, so parts 2 and 3 are left;
+            // the continuation then reads parts 2 and 3.
+            coach_import_part: {
+                results: [
+                    longImportPart(300, 0),
+                    longImportPart(301, 300),
+                    longImportPart(2, 300),
+                    longImportPart(1, 302),
+                ],
+            },
+            notebook_import_check: {
+                results: [
+                    ...Array.from({ length: 6 }, () => page50),
+                    { inNotebook: [false, false, false], free: 3700 },
+                ],
+            },
+            coach_import_compare: { result: { same: [], contradict: [], known: [] } },
+            notebook_import_save: { result: 300 },
+        },
+    });
+    await page.goto("/coach?section=notebook");
+    await page.getByTestId("notebook-menu-trigger").click();
+    await page.getByTestId("notebook-menu-import").click();
+    const dialog = page.getByRole("dialog", { name: "Import notes", exact: true });
+    await dialog.getByTestId("note-import-choose-file").click();
+    await expect(dialog.getByTestId("note-import-summary")).toContainText("read in 3 parts.");
+    await dialog.getByTestId("note-import-read").click();
+    const review = page.getByTestId("note-import-review");
+    await expect(review).toBeVisible();
+    await expect(review.getByTestId("note-import-proposal")).toHaveCount(300);
+    await expect(review.getByTestId("note-import-not-read-limit")).toHaveText(
+        "Parts 2, 3 were not read, because one review takes at most 600 proposals. You can read them after you save or discard this review.",
+    );
+
+    await page.getByTestId("note-import-save").click();
+    const end = page.getByTestId("note-import-end");
+    await expect(end).toBeVisible();
+    await expect(end.getByTestId("note-import-end-saved")).toHaveText("300 entries saved.");
+    await expect(end.getByTestId("note-import-end-remaining")).toHaveText(
+        "2 parts of the text are not read yet, because one review takes at most 600 proposals.",
+    );
+    const offer = end.getByTestId("note-import-continue");
+    await expect(offer).toHaveText("Read the remaining parts (2)");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("note-import-end.png");
+
+    await offer.click();
+    await expect(review.getByTestId("note-import-proposal")).toHaveCount(3);
+    const parts = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) => command === "coach_import_part")
+            .map(({ args }) => (args as { input: { number: number; total: number } }).input),
+    );
+    // The continuation numbers its parts on over the whole text.
+    expect(parts.map(({ number, total }) => `${number}/${total}`)).toEqual([
+        "1/3",
+        "2/3",
+        "2/3",
+        "3/3",
+    ]);
+    await expect(review.getByTestId("note-import-not-read-limit")).toHaveCount(0);
+    await page.getByTestId("note-import-save").click();
+    await expect(page.getByTestId("note-import-dialog")).toHaveCount(0);
 });
 
 // -- Coach 5c: positions from the pictures of an imported Word document ------------------------
@@ -4610,7 +4752,8 @@ const PICTURE_PART = {
     ],
     plan: null,
     leftOut: [],
-    dropped: 0,
+    unusable: 0,
+    beyondLimit: 0,
 };
 
 /** The import's mocks up to the review of a document with two pictures, one of them readable. */
@@ -4631,7 +4774,7 @@ function pictureImportCommands() {
         },
         coach_import_part: { result: PICTURE_PART },
         notebook_import_check: { result: { inNotebook: [false, false, false], free: 4990 } },
-        coach_import_compare: { result: { same: [], contradict: [] } },
+        coach_import_compare: { result: { same: [], contradict: [], known: [] } },
         notebook_import_save: { result: 3 },
     };
 }

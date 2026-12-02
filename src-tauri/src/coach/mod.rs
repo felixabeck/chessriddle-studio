@@ -1077,7 +1077,8 @@ pub(crate) async fn coach_read_game_note(
     game_note_import::read_game_note(input, ticket, &state, window.label()).await
 }
 
-/// Asks which proposals of an import say the same or contradict each other (Coach 5a, I4).
+/// Asks which proposals of an import say the same or contradict each other (Coach 5a, I4), and
+/// which say the same as an entry already in the notebook (step 8, R1.5).
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_import_compare(
@@ -3881,8 +3882,12 @@ mod tests {
                 "leftOut": [],
             })
             .to_string(),
-            json!({ "same": [{ "a": 2, "b": 1, "reason": "Both: develop." }], "contradict": [] })
-                .to_string(),
+            json!({
+                "same": [{ "a": 2, "b": 1, "reason": "Both: develop." }],
+                "contradict": [],
+                "known": [{ "a": 2, "n": "N1", "reason": "Same idea as your principle." }],
+            })
+            .to_string(),
         ])));
         let seen = Arc::new(Mutex::new(Vec::<Value>::new()));
         let (record, script) = (seen.clone(), replies.clone());
@@ -3905,8 +3910,56 @@ mod tests {
         ));
         let (coach, _directory) = test_coach(true);
         let connection = local_connection(&coach, &server.url("/v1"), None).await;
-        let state = crate::AppState::default();
+        let mut state = crate::AppState::default();
         assert!(state.coach.set(coach).is_ok());
+        // Step 8, R1.5: the comparison reads the notebook; the Coach's own note about the player
+        // and an archived entry are never sent.
+        let notebook_dir = tempfile::tempdir().unwrap();
+        let notebook = notebook::NotebookStore::for_test(
+            crate::infra::path_authority::AppDataDir::for_test(notebook_dir.path()),
+            true,
+            notebook::MAX_ENTRIES,
+            {
+                let clock = Arc::new(std::sync::atomic::AtomicI64::new(1_700_000_000_000));
+                Arc::new(move || clock.fetch_add(1_000, std::sync::atomic::Ordering::SeqCst))
+            },
+        );
+        let entry = |kind, title: &str| notebook::CreateNotebookEntryInput {
+            kind,
+            title: title.into(),
+            body: "Archived body".into(),
+            group: None,
+            source: None,
+            in_focus: false,
+            position_fen: None,
+            orientation: None,
+            line_san: Vec::new(),
+        };
+        let archived = notebook
+            .create_entry(entry(notebook::NotebookEntryKind::Note, "Archived thought"))
+            .await
+            .unwrap();
+        notebook
+            .set_entry_archived(archived.id, true)
+            .await
+            .unwrap();
+        notebook
+            .coach_write_entry(notebook::CoachWriteEntryInput {
+                turn_id: uuid::Uuid::new_v4().to_string(),
+                kind: notebook::NotebookEntryKind::CoachNote,
+                title: "The player has five hours a week".into(),
+                body: String::new(),
+                group: None,
+            })
+            .await
+            .unwrap();
+        let mut principle = entry(
+            notebook::NotebookEntryKind::Principle,
+            "Bring every minor piece out before the queen",
+        );
+        principle.body = "Then castle.".into();
+        notebook.create_entry(principle).await.unwrap();
+        state.notebook = notebook;
 
         let part: note_import::ImportPartInput = serde_json::from_value(json!({
             "connection": connection.clone(), "model": "m", "language": "de-DE",
@@ -3934,6 +3987,13 @@ mod tests {
         assert_eq!(pairs.same.len(), 1);
         assert_eq!((pairs.same[0].a, pairs.same[0].b), (1, 2));
         assert!(pairs.contradict.is_empty());
+        // The known pair reaches the renderer with the entry's full title, never its number.
+        assert_eq!(pairs.known.len(), 1);
+        assert_eq!(pairs.known[0].a, 2);
+        assert_eq!(
+            pairs.known[0].title,
+            "Bring every minor piece out before the queen"
+        );
 
         // Each call sent its own instructions, and the comparison only the starts of the
         // proposals it was given.
@@ -3945,6 +4005,13 @@ mod tests {
         assert!(text(&bodies[1]).contains("You compare the entries a chess player"));
         assert!(text(&bodies[1]).contains("Pieces out early"));
         assert!(!text(&bodies[1]).contains("then castle"));
+        // The notebook's principle went in its own fence, with its title and the start of its
+        // body; nothing of the Coach's note about the player or of the archived entry.
+        assert!(text(&bodies[1]).contains("<notebook"));
+        assert!(text(&bodies[1]).contains("Bring every minor piece out before the queen"));
+        assert!(text(&bodies[1]).contains("Then castle."));
+        assert!(!text(&bodies[1]).contains("five hours a week"));
+        assert!(!text(&bodies[1]).contains("Archived thought"));
         assert_eq!(the_coach(&state).note_imports.0.lock().unwrap().len(), 0);
     }
 
