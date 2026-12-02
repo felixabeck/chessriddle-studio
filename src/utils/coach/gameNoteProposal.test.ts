@@ -3,6 +3,7 @@ import type { PersonalGameNoteProposal } from "@/bindings";
 import {
     GAME_NOTE_MAX_CONCLUSION_BYTES,
     GAME_NOTE_MAX_PRINCIPLE_MARKS,
+    GAME_NOTE_MAX_TAKEAWAY_TEXT_BYTES,
     GAME_NOTE_MAX_TAKEAWAYS,
 } from "./notebook";
 import {
@@ -11,6 +12,8 @@ import {
     proposalMoveIndex,
     resolveProposal,
 } from "./gameNoteProposal";
+// The cases the native `merge_takeaway` test reads as well (step 11b, T5).
+import mergeCases from "./gameNoteMergeCases.json";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 // Black to move at move 12.
@@ -82,6 +85,14 @@ function merge(
     });
 }
 
+const atMove = (movesBefore: number, text: string, categoryName: string | null = null) => ({
+    move: option(movesBefore),
+    categoryName,
+    text,
+});
+
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+
 describe("mergeProposal (K4)", () => {
     test("puts the proposed conclusion below an existing one", () => {
         const merged = merge({ conclusion: "New." }, { conclusion: "Old." });
@@ -101,7 +112,7 @@ describe("mergeProposal (K4)", () => {
         expect(merged.cut).toBe(true);
     });
 
-    test("adds takeaways after the existing ones up to the bound and matches categories by name", () => {
+    test("adds whole-game takeaways after the existing ones up to the bound and matches categories by name", () => {
         const existing = Array.from({ length: GAME_NOTE_MAX_TAKEAWAYS - 1 }, () => ({
             text: "x",
             categoryId: null,
@@ -129,6 +140,118 @@ describe("mergeProposal (K4)", () => {
         });
         expect(unmatched.takeaways[0].categoryId).toBeNull();
         expect(unmatched.cut).toBe(false);
+    });
+
+    test("merges a proposed takeaway into the note's takeaway of the same move by the shared cases", () => {
+        expect(mergeCases.length).toBeGreaterThanOrEqual(9);
+        for (const sample of mergeCases) {
+            // The note's takeaway at 22.b4 and the Coach's for the same move; categories are
+            // named alike in the player's list so the kind of mistake maps to an id.
+            const categories = [sample.first.category, sample.later.category].filter(
+                (name): name is string => name !== null,
+            );
+            const merged = mergeProposal<Draft, "kept">({
+                existingConclusion: "",
+                existingTakeaways: [
+                    { text: sample.first.text, categoryId: sample.first.category, movesBefore: 42 },
+                ],
+                existingRatings: {},
+                proposal: {
+                    conclusion: "",
+                    takeaways: [atMove(42, sample.later.text, sample.later.category)],
+                    principleMarks: [],
+                },
+                categories: categories.map((name) => ({ id: name, name })),
+                focusedPrincipleIds: new Set(),
+                makeTakeaway: () => {
+                    throw new Error(`${sample.name}: a takeaway of the same move is never added`);
+                },
+            });
+            // The case's name goes with each comparison, so a failure names its case.
+            expect({ name: sample.name, takeaways: merged.takeaways, cut: merged.cut }).toEqual({
+                name: sample.name,
+                takeaways: [
+                    {
+                        text: sample.merged.text,
+                        categoryId: sample.merged.category,
+                        movesBefore: 42,
+                    },
+                ],
+                cut: sample.merged.cut,
+            });
+            // The player's words come first and are never changed.
+            const text = merged.takeaways[0].text;
+            expect({
+                name: sample.name,
+                playersWordsFirst: text.startsWith(sample.first.text),
+                withinBound: bytes(text) <= GAME_NOTE_MAX_TAKEAWAY_TEXT_BYTES,
+            }).toEqual({ name: sample.name, playersWordsFirst: true, withinBound: true });
+        }
+    });
+
+    test("keeps the note's kind of mistake, takes the proposal's for a takeaway without one, and keeps other moves apart", () => {
+        const merged = merge(
+            {
+                takeaways: [
+                    atMove(42, "Bh6 was the answer.", "Calculation"),
+                    atMove(43, "Black's reply.", "Calculation"),
+                    atMove(10, "An early idea.", "Calculation"),
+                ],
+            },
+            {
+                takeaways: [
+                    { text: "Candidate move missed.", categoryId: "cat-own", movesBefore: 42 },
+                    { text: "Black's move.", categoryId: null, movesBefore: 43 },
+                ],
+            },
+        );
+        expect(merged.takeaways).toEqual([
+            {
+                text: "Candidate move missed.\nBh6 was the answer.",
+                categoryId: "cat-own",
+                movesBefore: 42,
+            },
+            { text: "Black's move.\nBlack's reply.", categoryId: "cat-calc", movesBefore: 43 },
+            { text: "An early idea.", categoryId: "cat-calc", movesBefore: 10 },
+        ]);
+        expect(merged.cut).toBe(false);
+    });
+
+    test("never merges whole-game takeaways", () => {
+        const merged = merge(
+            { takeaways: [{ move: null, categoryName: null, text: "About the game." }] },
+            { takeaways: [{ text: "About the game too.", categoryId: null, movesBefore: null }] },
+        );
+        expect(merged.takeaways.map((takeaway) => takeaway.text)).toEqual([
+            "About the game too.",
+            "About the game.",
+        ]);
+    });
+
+    test("merges into a note that already holds the most takeaways, and cuts only the added text", () => {
+        const full: Draft[] = Array.from({ length: GAME_NOTE_MAX_TAKEAWAYS }, (_, index) => ({
+            text: index === 7 ? "p".repeat(GAME_NOTE_MAX_TAKEAWAY_TEXT_BYTES - 5) : `Move ${index}`,
+            categoryId: null,
+            movesBefore: index,
+        }));
+        const merged = merge(
+            {
+                takeaways: [
+                    atMove(3, "More about move 3."),
+                    // A new move does not fit, and the merges after it still happen.
+                    atMove(99, "A new move does not fit."),
+                    atMove(7, "This does not fit after the player's long text."),
+                ],
+            },
+            { takeaways: full },
+        );
+        expect(merged.takeaways).toHaveLength(GAME_NOTE_MAX_TAKEAWAYS);
+        expect(merged.takeaways[3].text).toBe("Move 3\nMore about move 3.");
+        // The player's text at the bound stays whole; only the Coach's words are cut.
+        expect(merged.takeaways[7].text.startsWith(full[7].text)).toBe(true);
+        expect(merged.takeaways[7].text).toBe(`${full[7].text}\nThis`);
+        expect(merged.takeaways.some((takeaway) => takeaway.movesBefore === 99)).toBe(false);
+        expect(merged.cut).toBe(true);
     });
 
     test("marks fill only principles in focus the note does not mark yet", () => {

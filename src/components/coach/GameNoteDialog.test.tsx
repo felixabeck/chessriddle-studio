@@ -14,6 +14,11 @@ import {
   type GameNoteBoardSnapshot,
 } from "@/utils/coach/notebook";
 import { getDefaultStore } from "jotai";
+import {
+  newPersonalConversation,
+  type PersonalConversation,
+  personalConversationAtom,
+} from "@/state/personalCoach";
 import { moveNotationTypeAtom } from "@/state/atoms";
 
 const mocks = vi.hoisted(() => ({
@@ -1616,7 +1621,47 @@ describe("MistakeCategoriesDialog", () => {
       ],
     };
 
-    async function openWithProposal(analysisKey: string) {
+    const SOURCE = { conversationId: "conversation-1", messageId: "answer-1" };
+
+    /** The window's conversation with the debrief's answer that carries the proposal (T6). */
+    function seedConversation(id = SOURCE.conversationId): PersonalConversation {
+      const conversation: PersonalConversation = {
+        ...newPersonalConversation(),
+        id,
+        messages: [
+          { id: "question-1", role: "user", text: "Go through this game with me." },
+          {
+            id: SOURCE.messageId,
+            role: "assistant",
+            state: "completed",
+            text: "Review the note below.",
+            gameNoteProposal: {
+              note: PROPOSAL,
+              analysisKey: KEY_1,
+              game: { white: "Beck", black: "Boos", date: "2026.11.15" },
+            },
+          },
+        ],
+      };
+      getDefaultStore().set(personalConversationAtom, conversation);
+      return conversation;
+    }
+
+    function proposalSaved(): boolean {
+      const answer = getDefaultStore()
+        .get(personalConversationAtom)
+        .messages.find((message) => message.id === SOURCE.messageId);
+      return answer?.role === "assistant" && answer.gameNoteProposal?.saved === true;
+    }
+
+    async function save() {
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>('[data-testid="game-note-save"]')!.click();
+      });
+      await flushMicrotasks();
+    }
+
+    async function openModal(proposalAnalysisKey?: string) {
       const tree = buildLessonAnalysisTree({
         positionFen: START_FEN,
         orientation: "white",
@@ -1631,7 +1676,14 @@ describe("MistakeCategoriesDialog", () => {
             <TreeStateContext.Provider value={treeStore}>
               <GameNoteModal
                 opened
-                request={{ id: "req-proposal", proposal: { analysisKey, note: PROPOSAL } }}
+                request={
+                  proposalAnalysisKey
+                    ? {
+                        id: "req-proposal",
+                        proposal: { analysisKey: proposalAnalysisKey, note: PROPOSAL, ...SOURCE },
+                      }
+                    : { id: "req-plain" }
+                }
                 onClose={vi.fn()}
               />
             </TreeStateContext.Provider>
@@ -1647,7 +1699,7 @@ describe("MistakeCategoriesDialog", () => {
 
     test("is laid over the existing note: conclusion below, takeaways after, marks only where unmarked", async () => {
       mocks.notebookGetGameNote.mockResolvedValue(makeExistingNote());
-      const treeStore = await openWithProposal(KEY_1);
+      const treeStore = await openModal(KEY_1);
 
       const conclusion = document.querySelector<HTMLTextAreaElement>(
         '[data-testid="game-note-conclusion"]',
@@ -1670,19 +1722,99 @@ describe("MistakeCategoriesDialog", () => {
       expect(treeStore.getState().dirty).toBe(false);
     });
 
+    test("merges a proposed takeaway into the note's takeaway of the same move, the player's words first", async () => {
+      // The note's takeaway on 1... e5 has no kind of mistake: the proposal's fills it.
+      mocks.notebookGetGameNote.mockResolvedValue(
+        makeExistingNote({
+          takeaways: [
+            {
+              id: "tk-e5",
+              movesBefore: 1,
+              positionFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+              moveSan: "e5",
+              moveLabel: "1... e5",
+              categoryId: null,
+              text: "My own thought on e5",
+            },
+          ],
+        }),
+      );
+      await openModal(KEY_1);
+      const texts = [
+        ...document.querySelectorAll<HTMLTextAreaElement>(
+          '[data-testid^="game-note-takeaway-text-"]',
+        ),
+      ].map((el) => el.value);
+      expect(texts).toEqual(["My own thought on e5\nProposed at e5", "Proposed overall"]);
+      expect(
+        document.querySelector<HTMLInputElement>('[data-testid="game-note-takeaway-category-0"]')
+          ?.value,
+      ).toBe("Calculation error");
+      expect(mocks.notebookSaveGameNote).not.toHaveBeenCalled();
+    });
+
     test("says so above the fields when something did not fit", async () => {
       mocks.notebookGetGameNote.mockResolvedValue(
         makeExistingNote({ conclusion: "x".repeat(GAME_NOTE_MAX_CONCLUSION_BYTES - 4) }),
       );
-      await openWithProposal(KEY_1);
+      await openModal(KEY_1);
       expect(
         document.querySelector('[data-testid="game-note-proposal-cut"]')?.textContent,
       ).toContain("Coach.Notebook.GameNote.ProposalCut");
     });
 
+    test("a save of the note the proposal was laid over marks the proposal's message as saved", async () => {
+      seedConversation();
+      mocks.notebookGetGameNote.mockResolvedValue(makeExistingNote());
+      mocks.notebookSaveGameNote.mockResolvedValueOnce(makeExistingNote());
+      await openModal(KEY_1);
+      expect(proposalSaved()).toBe(false);
+      await save();
+      expect(mocks.notebookSaveGameNote).toHaveBeenCalledTimes(1);
+      expect(proposalSaved()).toBe(true);
+    });
+
+    test("closing without saving marks nothing", async () => {
+      seedConversation();
+      mocks.notebookGetGameNote.mockResolvedValue(makeExistingNote());
+      await openModal(KEY_1);
+      await act(async () => root.render(<></>));
+      expect(mocks.notebookSaveGameNote).not.toHaveBeenCalled();
+      expect(proposalSaved()).toBe(false);
+    });
+
+    test("a save marks nothing when the conversation was replaced in between", async () => {
+      seedConversation();
+      mocks.notebookGetGameNote.mockResolvedValue(makeExistingNote());
+      mocks.notebookSaveGameNote.mockResolvedValueOnce(makeExistingNote());
+      await openModal(KEY_1);
+      // A new conversation started while the dialog was open.
+      const replaced = seedConversation("conversation-2");
+      await save();
+      expect(mocks.notebookSaveGameNote).toHaveBeenCalledTimes(1);
+      expect(getDefaultStore().get(personalConversationAtom)).toBe(replaced);
+      expect(proposalSaved()).toBe(false);
+    });
+
+    test("a save of the game's note not opened from the proposal marks nothing", async () => {
+      seedConversation();
+      mocks.notebookGetGameNote.mockResolvedValue(makeExistingNote());
+      mocks.notebookSaveGameNote.mockResolvedValueOnce(makeExistingNote());
+      await openModal();
+      const conclusion = document.querySelector<HTMLTextAreaElement>(
+        '[data-testid="game-note-conclusion"]',
+      )!;
+      await act(async () => {
+        setInputValue(conclusion, "Edited by hand");
+      });
+      await save();
+      expect(mocks.notebookSaveGameNote).toHaveBeenCalledTimes(1);
+      expect(proposalSaved()).toBe(false);
+    });
+
     test("is not laid over the note when the game's moves are no longer the proposal's", async () => {
       mocks.notebookGetGameNote.mockResolvedValue(makeExistingNote());
-      await openWithProposal("b".repeat(64));
+      await openModal("b".repeat(64));
       const conclusion = document.querySelector<HTMLTextAreaElement>(
         '[data-testid="game-note-conclusion"]',
       )!;
@@ -1690,6 +1822,15 @@ describe("MistakeCategoriesDialog", () => {
       expect(document.querySelectorAll('[data-testid^="game-note-takeaway-text-"]')).toHaveLength(
         1,
       );
+      // Its save marks nothing: the proposal was not laid over the note (T6).
+      seedConversation();
+      mocks.notebookSaveGameNote.mockResolvedValueOnce(makeExistingNote());
+      await act(async () => {
+        setInputValue(conclusion, "Edited by hand");
+      });
+      await save();
+      expect(mocks.notebookSaveGameNote).toHaveBeenCalledTimes(1);
+      expect(proposalSaved()).toBe(false);
     });
   });
 });

@@ -164,19 +164,21 @@ pub(crate) struct ProposalLimits {
     pub allow_empty: bool,
 }
 
-/// How a proposal's takeaways are held to `max_takeaways`.
+/// How a proposal's takeaways are held to `max_takeaways`. Either way a takeaway for a move
+/// number and side that already has one is merged into the first ([`merge_takeaway`]), so a
+/// proposal holds one takeaway per move (step 8, R2.2; step 11b, T5).
 pub(crate) enum ExtraTakeaways {
-    /// More takeaways than the bound refuse the proposal, and every takeaway is kept as given.
-    Refuse,
-    /// A takeaway for a move number and side that already has one is merged into the first, and a
-    /// takeaway for a new move once the bound is reached is dropped unread (step 8, R2.2).
+    /// A takeaway for a new move once the bound is reached refuses the proposal, so the model can
+    /// correct itself.
+    MergeSameMoveThenRefuse,
+    /// A takeaway for a new move once the bound is reached is dropped unread.
     MergeSameMoveThenDrop,
 }
 
 /// The board Coach's `propose_game_note` (step 4, K4).
 pub(crate) const BOARD_LIMITS: ProposalLimits = ProposalLimits {
     max_takeaways: MAX_TAKEAWAYS_PER_NOTE,
-    extra_takeaways: ExtraTakeaways::Refuse,
+    extra_takeaways: ExtraTakeaways::MergeSameMoveThenRefuse,
     principle_marks: true,
     cut_long_texts: false,
     allow_empty: false,
@@ -198,7 +200,9 @@ pub(crate) const HISTORY_LIMITS: ProposalLimits = ProposalLimits {
 
 /// Merges `later` into `first`, a takeaway for the same move and side (step 8, R2.2): the later
 /// text goes on a new line unless it equals or is contained in the first's, cut at the takeaway's
-/// bound; the first's kind of mistake stays, or the later one's when the first has none.
+/// bound; the first's kind of mistake stays, or the later one's when the first has none. The
+/// renderer's `mergeProposal` applies the same rule when a proposal is laid over the player's
+/// note; `src/utils/coach/gameNoteMergeCases.json` pins both (step 11b, T5).
 fn merge_takeaway(first: &mut ProposedTakeaway, later: ProposedTakeaway) {
     if !first.text.contains(later.text.as_str()) {
         first.text = cut_to_bytes(
@@ -268,29 +272,23 @@ pub(crate) fn parse_with(
             "Invalid arguments: conclusion must be at most 4 KiB of plain text.",
         ));
     }
-    let merge_same_move = match limits.extra_takeaways {
-        ExtraTakeaways::Refuse if raw_takeaways.len() > limits.max_takeaways => {
-            return Err(error(&format!(
-                "Invalid arguments: at most {} takeaways are allowed.",
-                limits.max_takeaways
-            )));
-        }
-        ExtraTakeaways::Refuse => false,
-        ExtraTakeaways::MergeSameMoveThenDrop => true,
-    };
     let mut takeaways: Vec<ProposedTakeaway> = Vec::with_capacity(limits.max_takeaways);
     for takeaway in raw_takeaways {
-        // The takeaway already given for this move and side, when takeaways are merged.
-        let earlier = if merge_same_move {
-            takeaways.iter().position(|seen| {
-                seen.move_number == takeaway.move_number && seen.side == takeaway.side
-            })
-        } else {
-            None
-        };
-        // A takeaway for a new move once the bound is reached is dropped unread.
+        // The takeaway already given for this move and side.
+        let earlier = takeaways.iter().position(|seen| {
+            seen.move_number == takeaway.move_number && seen.side == takeaway.side
+        });
+        // A takeaway for a new move once the bound is reached.
         if earlier.is_none() && takeaways.len() == limits.max_takeaways {
-            continue;
+            match limits.extra_takeaways {
+                ExtraTakeaways::MergeSameMoveThenRefuse => {
+                    return Err(error(&format!(
+                        "Invalid arguments: at most {} takeaways for different moves are allowed.",
+                        limits.max_takeaways
+                    )));
+                }
+                ExtraTakeaways::MergeSameMoveThenDrop => continue,
+            }
         }
         let mut text = takeaway.text.trim().to_owned();
         if limits.cut_long_texts {
@@ -440,7 +438,18 @@ mod tests {
 
     #[test]
     fn every_bound_of_the_game_note_holds_and_one_beyond_is_an_error() {
-        let takeaways = |count: usize, text: &str| Value::Array(vec![takeaway(text); count]);
+        // One takeaway per move: takeaways of one move would merge into one (step 11b, T5).
+        let takeaways = |count: usize, text: &str| {
+            Value::Array(
+                (1..=count)
+                    .map(|move_number| {
+                        let mut value = takeaway(text);
+                        value["move_number"] = json!(move_number);
+                        value
+                    })
+                    .collect(),
+            )
+        };
         let marks = |count: usize| {
             Value::Array(
                 (0..count)
@@ -652,13 +661,82 @@ mod tests {
     }
 
     #[test]
-    fn the_board_limits_keep_two_takeaways_at_one_move_apart() {
+    fn the_board_limits_merge_takeaways_at_one_move_and_refuse_more_moves_than_the_bound() {
+        // Two takeaways of one move and side become one (step 11b, T5); the other side of the
+        // same move number stays apart.
         let proposal = parse(
-            &json!({ "conclusion": "c", "takeaways": [at_move(4, "white", "a"), at_move(4, "white", "b")] })
-                .to_string(),
+            &json!({ "conclusion": "c", "takeaways": [
+                at_move(22, "white", "Opponent's candidate move missed."),
+                at_move(22, "black", "Bh6 was the answer."),
+                at_move(22, "white", "Check the opponent's checks first."),
+            ] })
+            .to_string(),
         )
         .unwrap();
         assert_eq!(proposal.takeaways.len(), 2);
+        assert_eq!(
+            proposal.takeaways[0].text,
+            "Opponent's candidate move missed.\nCheck the opponent's checks first."
+        );
+        assert_eq!(proposal.takeaways[1].side, ProposedSide::Black);
+        // More takeaways than the bound at one move are merged, not refused.
+        let mut many: Vec<Value> = (1..=MAX_TAKEAWAYS_PER_NOTE as u32)
+            .map(|n| at_move(n, "white", &format!("Move {n}")))
+            .collect();
+        many.push(at_move(3, "white", "More about move 3"));
+        let kept = parse(&json!({ "conclusion": "c", "takeaways": many }).to_string()).unwrap();
+        assert_eq!(kept.takeaways.len(), MAX_TAKEAWAYS_PER_NOTE);
+        assert_eq!(kept.takeaways[2].text, "Move 3\nMore about move 3");
+        // A takeaway for one more move than the bound still refuses the proposal.
+        let mut beyond: Vec<Value> = (1..=MAX_TAKEAWAYS_PER_NOTE as u32 + 1)
+            .map(|n| at_move(n, "white", "t"))
+            .collect();
+        assert!(
+            parse(&json!({ "conclusion": "c", "takeaways": beyond.clone() }).to_string())
+                .unwrap_err()
+                .contains("at most 30 takeaways")
+        );
+        beyond.pop();
+        assert!(parse(&json!({ "conclusion": "c", "takeaways": beyond }).to_string()).is_ok());
+    }
+
+    /// One case of `src/utils/coach/gameNoteMergeCases.json`, the file the renderer's
+    /// `mergeProposal` test reads as well (step 11b, T5).
+    #[derive(serde::Deserialize)]
+    struct MergeCase {
+        name: String,
+        first: CaseTakeaway,
+        later: CaseTakeaway,
+        merged: CaseTakeaway,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct CaseTakeaway {
+        text: String,
+        category: Option<String>,
+    }
+
+    #[test]
+    fn merge_takeaway_follows_the_cases_the_renderer_shares() {
+        let cases: Vec<MergeCase> = serde_json::from_str(include_str!(
+            "../../../src/utils/coach/gameNoteMergeCases.json"
+        ))
+        .unwrap();
+        assert!(cases.len() >= 9);
+        let takeaway = |case: &CaseTakeaway| ProposedTakeaway {
+            move_number: 22,
+            side: ProposedSide::White,
+            category: case.category.clone(),
+            text: case.text.clone(),
+        };
+        for case in &cases {
+            let mut first = takeaway(&case.first);
+            merge_takeaway(&mut first, takeaway(&case.later));
+            assert_eq!(first.text, case.merged.text, "{}", case.name);
+            assert_eq!(first.category, case.merged.category, "{}", case.name);
+            assert!(first.text.len() <= MAX_TAKEAWAY_TEXT_BYTES, "{}", case.name);
+            assert!(first.text.starts_with(&case.first.text), "{}", case.name);
+        }
     }
 
     #[test]
@@ -667,7 +745,9 @@ mod tests {
         for value in [
             json!({ "conclusion": "", "takeaways": [] }),
             json!({ "conclusion": "x" }),
-            json!({ "conclusion": "x", "takeaways": vec![takeaway("t"); MAX_TAKEAWAYS_PER_NOTE + 1] }),
+            json!({ "conclusion": "x", "takeaways": (1..=MAX_TAKEAWAYS_PER_NOTE as u32 + 1)
+                .map(|n| at_move(n, "black", "t"))
+                .collect::<Vec<_>>() }),
         ] {
             assert!(parse(&value.to_string()).is_err());
             assert!(parse_with(&value.to_string(), &BOARD_LIMITS).is_err());

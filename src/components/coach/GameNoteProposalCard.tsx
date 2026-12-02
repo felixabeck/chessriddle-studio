@@ -12,6 +12,8 @@ export type GameNoteProposalActions = {
   goToMove: (index: number) => void;
   /** Opens the game note dialog with the proposal laid over the game's note. */
   review: () => void;
+  /** Opens the game note dialog with the saved note as it is (step 11b, T6). */
+  openNote: () => void;
 };
 
 function takeawayLabel(takeaway: ProposedTakeaway): string {
@@ -22,7 +24,9 @@ function takeawayLabel(takeaway: ProposedTakeaway): string {
  * The game note a debrief proposed, under its answer (step 4, K4). With `actions` (the body in a
  * board panel beside the same game) a takeaway whose move is on the main line moves the board
  * there and "Review this note" opens the game note dialog; everywhere else the card shows the
- * note as text, names its game and says where it can be reviewed. Nothing is stored here.
+ * note as text, names its game and says where it can be reviewed. Once the player saved the note
+ * with it (step 11b, T6), every surface says so, and a board panel opens the saved note instead.
+ * Nothing is stored here.
  */
 export function GameNoteProposalCard({
   proposal,
@@ -127,7 +131,23 @@ export function GameNoteProposalCard({
             {wholeGame.map((item, key) => takeawayRow(item.takeaway, null, key))}
           </Stack>
         )}
-        {actions ? (
+        {proposal.saved ? (
+          <Group gap="xs" align="center" wrap="wrap">
+            <Text size="xs" fw={600} data-testid="game-note-proposal-saved">
+              {t("PersonalCoach.GameNoteProposal.Saved")}
+            </Text>
+            {actions && (
+              <Button
+                size="xs"
+                variant="default"
+                onClick={actions.openNote}
+                data-testid="game-note-proposal-open-note"
+              >
+                {t("PersonalCoach.GameNoteProposal.OpenNote")}
+              </Button>
+            )}
+          </Group>
+        ) : actions ? (
           <Group gap="xs">
             <Button
               size="xs"

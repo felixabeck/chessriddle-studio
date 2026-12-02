@@ -39,7 +39,9 @@ vi.mock("@/platform/tauri", () => ({
 
 const {
     boundPersonalConversation,
+    markGameNoteProposalSaved,
     MAX_PERSONAL_MESSAGES,
+    newPersonalConversation,
     personalCoachNoticeAcceptedAtom,
     personalConversationAtom,
     personalHistory,
@@ -273,6 +275,57 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
             // 134 texts and 133 lines alternate with 134 links, which add nothing.
             text: `${"a Nf3 Nc6".repeat(133)}a `,
         });
+    });
+});
+
+describe("the saved mark of a proposed game note (step 11b, T6)", () => {
+    const proposal = {
+        note: { conclusion: "c", takeaways: [], principleMarks: [] },
+        analysisKey: null,
+        game: { white: "Beck", black: "Boos", date: "2026.11.15" },
+    };
+    function conversation(id: string) {
+        return {
+            ...newPersonalConversation(),
+            id,
+            messages: [
+                { id: "q", role: "user" as const, text: "Debrief" },
+                {
+                    id: "a",
+                    role: "assistant" as const,
+                    state: "completed" as const,
+                    text: "Here is the note.",
+                    gameNoteProposal: proposal,
+                },
+                {
+                    id: "b",
+                    role: "assistant" as const,
+                    state: "completed" as const,
+                    text: "No note.",
+                },
+            ],
+        };
+    }
+
+    test("marks the proposal of the named message in the named conversation only", () => {
+        const before = conversation("c-1");
+        const marked = markGameNoteProposalSaved(before, "c-1", "a");
+        const answer = marked.messages[1];
+        expect(answer.role === "assistant" && answer.gameNoteProposal?.saved).toBe(true);
+        // The conversation it was given is left as it was.
+        expect(before.messages).toEqual(conversation("c-1").messages);
+        // Marking it again changes nothing.
+        expect(markGameNoteProposalSaved(marked, "c-1", "a")).toBe(marked);
+    });
+
+    test("a new conversation, another message or a message without a proposal is not marked", () => {
+        const current = conversation("c-2");
+        expect(markGameNoteProposalSaved(current, "c-1", "a")).toBe(current);
+        expect(markGameNoteProposalSaved(current, "c-2", "missing")).toBe(current);
+        expect(markGameNoteProposalSaved(current, "c-2", "b")).toBe(current);
+        expect(markGameNoteProposalSaved(current, "c-2", "q")).toBe(current);
+        // A fresh conversation has no saved state.
+        expect(newPersonalConversation().messages).toEqual([]);
     });
 });
 

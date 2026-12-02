@@ -170,6 +170,7 @@ function formatSetupError(t: ReturnType<typeof useTranslation>["t"], code: Noteb
 
 const Answer = memo(function Answer({
   message,
+  conversationId,
   boardStore,
   renderGame,
   onOpenChange,
@@ -178,6 +179,8 @@ const Answer = memo(function Answer({
   onReviewProposal,
 }: {
   message: PersonalAnswerMessage;
+  /** The conversation the message belongs to. */
+  conversationId: string;
   /** The tab's tree store when the body is shown in a board panel; `null` in the dock. */
   boardStore: TreeStore | null;
   renderGame: RenderGameLink;
@@ -253,7 +256,12 @@ const Answer = memo(function Answer({
       )}
       {message.gameNoteProposal &&
         (boardStore ? (
-          <BoardGameNoteProposal proposal={message.gameNoteProposal} store={boardStore} />
+          <BoardGameNoteProposal
+            proposal={message.gameNoteProposal}
+            conversationId={conversationId}
+            messageId={message.id}
+            store={boardStore}
+          />
         ) : (
           <GameNoteProposalCard proposal={message.gameNoteProposal} actions={null} />
         ))}
@@ -328,6 +336,7 @@ function Running({ turn }: { turn: PersonalRunningTurn }) {
 }
 
 function PersonalTranscript({
+  conversationId,
   messages,
   running,
   boardStore,
@@ -337,6 +346,7 @@ function PersonalTranscript({
   onRetryChanges,
   onReviewProposal,
 }: {
+  conversationId: string;
   messages: readonly PersonalMessage[];
   running: PersonalRunningTurn | null;
   boardStore: TreeStore | null;
@@ -361,6 +371,7 @@ function PersonalTranscript({
           <Answer
             key={message.id}
             message={message}
+            conversationId={conversationId}
             boardStore={boardStore}
             renderGame={renderGame}
             onOpenChange={onOpenChange}
@@ -563,6 +574,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
               scrollKey={`${messages.length}:${shownTurn?.text.length ?? 0}:${shownTurn?.activity?.source ?? ""}:${shownTurn?.activity?.text ?? ""}`}
             >
               <PersonalTranscript
+                conversationId={conversation.id}
                 messages={messages}
                 running={shownTurn}
                 boardStore={board?.tree ?? null}

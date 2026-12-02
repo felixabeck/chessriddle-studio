@@ -4,6 +4,7 @@ import { truncateUtf8CodePoints } from "./reviewDocuments";
 import {
     GAME_NOTE_MAX_CONCLUSION_BYTES,
     GAME_NOTE_MAX_PRINCIPLE_MARKS,
+    GAME_NOTE_MAX_TAKEAWAY_TEXT_BYTES,
     GAME_NOTE_MAX_TAKEAWAYS,
 } from "./notebook";
 
@@ -81,6 +82,32 @@ export function resolveProposal(
 
 export type ProposalRating = "kept" | "broken";
 
+/** A takeaway's text and kind of mistake, as one merge of a later takeaway reads and writes them. */
+type TakeawayTextAndKind = { text: string; categoryId: string | null };
+
+/**
+ * Merges a later takeaway for the same move into `first` (step 11b, T5), the rule of the native
+ * `merge_takeaway`: the later text goes on a new line unless it equals or is contained in the
+ * first's, the result is cut at the takeaway's bound with the trailing white space removed, and
+ * the first's kind of mistake stays, or the later one's when the first has none. The first text is
+ * never longer than the bound, so only the added text is ever cut. `cut` says that some of the
+ * later text did not fit. `gameNoteMergeCases.json` pins both sides.
+ */
+function mergeTakeaway(
+    first: TakeawayTextAndKind,
+    later: TakeawayTextAndKind,
+): TakeawayTextAndKind & { cut: boolean } {
+    const categoryId = first.categoryId ?? later.categoryId;
+    if (first.text.includes(later.text)) return { text: first.text, categoryId, cut: false };
+    const joined = `${first.text}\n${later.text}`;
+    const fitted = truncateUtf8CodePoints(joined, GAME_NOTE_MAX_TAKEAWAY_TEXT_BYTES);
+    const text = fitted === joined ? joined : fitted.trimEnd();
+    return { text, categoryId, cut: text !== joined };
+}
+
+/** What `mergeProposal` reads of a takeaway: its main-line move (`null` for the whole game). */
+type MergeableTakeaway = TakeawayTextAndKind & { movesBefore: number | null };
+
 /** The note the dialog starts from once the proposal is laid over the existing note. */
 export type MergedGameNoteDraft<TTakeaway, TRating extends string> = {
     conclusion: string;
@@ -92,14 +119,19 @@ export type MergedGameNoteDraft<TTakeaway, TRating extends string> = {
 
 /**
  * Lays a proposal over the note that exists for the game (K4): the proposed conclusion goes below
- * an existing one and the result is cut to the conclusion's bound; proposed takeaways follow the
- * existing ones up to the takeaways' bound, each kind of mistake matched to the player's
+ * an existing one and the result is cut to the conclusion's bound; a proposed takeaway for a move
+ * the note already has a takeaway for is merged into it by `mergeTakeaway` (step 11b, T5;
+ * whole-game takeaways are never merged), any other follows the existing ones up to the takeaways'
+ * bound, each kind of mistake matched to the player's
  * categories by name without regard to case (otherwise none); proposed marks fill only principles
  * in focus that the note does not mark yet (a rating other than kept or broken is no mark), up to
  * the marks' bound. A mark for a principle that is
  * not in focus is dropped without counting as cut.
  */
-export function mergeProposal<TTakeaway, TRating extends string = ProposalRating>({
+export function mergeProposal<
+    TTakeaway extends MergeableTakeaway,
+    TRating extends string = ProposalRating,
+>({
     existingConclusion,
     existingTakeaways,
     existingRatings,
@@ -132,13 +164,28 @@ export function mergeProposal<TTakeaway, TRating extends string = ProposalRating
     );
     const takeaways = [...existingTakeaways];
     for (const takeaway of proposal.takeaways) {
-        if (takeaways.length >= GAME_NOTE_MAX_TAKEAWAYS) {
-            cut = true;
-            break;
-        }
         const categoryId = takeaway.categoryName
             ? (categoryByName.get(takeaway.categoryName.toLowerCase()) ?? null)
             : null;
+        // The takeaway this move already has is looked for before the bound applies, so a merge
+        // into a full note is not lost.
+        const movesBefore = takeaway.move?.movesBefore ?? null;
+        const index =
+            movesBefore === null
+                ? -1
+                : takeaways.findIndex((existing) => existing.movesBefore === movesBefore);
+        if (index >= 0) {
+            const existing = takeaways[index];
+            const merged = mergeTakeaway(existing, { text: takeaway.text, categoryId });
+            if (merged.cut) cut = true;
+            // The row keeps its identity; only its text and kind of mistake change.
+            takeaways[index] = { ...existing, text: merged.text, categoryId: merged.categoryId };
+            continue;
+        }
+        if (takeaways.length >= GAME_NOTE_MAX_TAKEAWAYS) {
+            cut = true;
+            continue;
+        }
         takeaways.push(makeTakeaway(takeaway, categoryId));
     }
 

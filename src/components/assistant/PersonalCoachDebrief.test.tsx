@@ -7,6 +7,7 @@ import type { ConnectionSummary, TrainingPlanState } from "@/bindings";
 import { resetPlanProposalRequestTimerForTests } from "@/components/coach/coachPageState";
 import { coachConnectionsAtom, coachSelectionAtom } from "@/state/coach";
 import {
+  markGameNoteProposalSaved,
   personalCoachNoticeAcceptedAtom,
   personalConversationAtom,
   personalDraftAtom,
@@ -520,10 +521,49 @@ describe("the proposed game note (step 4, K4)", () => {
     // The position before 1... e5.
     expect(tree.getState().position).toEqual([0]);
     await click(el.querySelector('[data-testid="game-note-proposal-review"]'));
+    // The request names the conversation and the message, so a save can mark it (step 11b, T6).
     expect(store.get(gameNoteRequestFamily(tab))?.proposal).toEqual({
       analysisKey: KEY,
       note: PROPOSAL.note,
+      conversationId: "c",
+      messageId: "a1",
     });
+  });
+
+  /** The conversation after the player saved the note with the proposal (step 11b, T6). */
+  function withSavedProposal() {
+    const conversation = withProposal();
+    return markGameNoteProposalSaved(conversation, "c", "a1");
+  }
+
+  test("after its note was saved the card says so and Open the note opens the saved note without the proposal", async () => {
+    const store = await readyStore();
+    const { tab, tree } = boardTab(["e4", "e5", "Nf3"]);
+    store.set(personalConversationAtom, withSavedProposal());
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="game-note-proposal-open-note"]')).not.toBeNull(),
+    );
+    expect(el.querySelector('[data-testid="game-note-proposal-saved"]')?.textContent).toBe(
+      translations["PersonalCoach.GameNoteProposal.Saved"],
+    );
+    expect(el.querySelector('[data-testid="game-note-proposal-review"]')).toBeNull();
+    await click(el.querySelector('[data-testid="game-note-proposal-open-note"]'));
+    const request = store.get(gameNoteRequestFamily(tab));
+    expect(request).not.toBeNull();
+    expect(request?.proposal).toBeUndefined();
+  });
+
+  test("after its note was saved the card in the dock says so instead of where it can be reviewed", async () => {
+    const store = await readyStore();
+    store.set(personalConversationAtom, withSavedProposal());
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="game-note-proposal-saved"]')).not.toBeNull(),
+    );
+    expect(el.querySelector('[data-testid="game-note-proposal-elsewhere"]')).toBeNull();
+    expect(el.querySelector('[data-testid="game-note-proposal-open-note"]')).toBeNull();
+    expect(el.textContent).toContain("Me – Them, 2026.11.20");
   });
 
   test("beside another game the card shows the note as text and says where it can be reviewed", async () => {

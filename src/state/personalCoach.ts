@@ -226,6 +226,11 @@ export type PersonalGameNoteProposalMessage = {
     note: PersonalGameNoteProposal;
     analysisKey: string | null;
     game: { white: string; black: string; date: string };
+    /**
+     * The player saved the game note with this proposal laid over it (step 11b, T6). Lives with
+     * the conversation in memory, like the proposal itself.
+     */
+    saved?: true;
 };
 
 /** Result of checking whether the Coach has any non-archived note about the player (C6). */
@@ -269,6 +274,36 @@ export function newPersonalConversation(): PersonalConversation {
 
 /** In-memory personal Coach conversation of this window. Never persisted to web storage. */
 export const personalConversationAtom = atom<PersonalConversation>(newPersonalConversation());
+
+/**
+ * Marks the proposal of message `messageId` in conversation `conversationId` as saved (step 11b,
+ * T6). Nothing happens when the window's conversation is another one by now (a new or cleared
+ * conversation, a restart) or the message has no proposal.
+ */
+export function markGameNoteProposalSaved(
+    conversation: PersonalConversation,
+    conversationId: string,
+    messageId: string,
+): PersonalConversation {
+    if (conversation.id !== conversationId) return conversation;
+    let marked = false;
+    const messages = conversation.messages.map((message) => {
+        if (
+            message.id !== messageId ||
+            message.role !== "assistant" ||
+            !message.gameNoteProposal ||
+            message.gameNoteProposal.saved
+        ) {
+            return message;
+        }
+        marked = true;
+        return {
+            ...message,
+            gameNoteProposal: { ...message.gameNoteProposal, saved: true as const },
+        };
+    });
+    return marked ? { ...conversation, messages } : conversation;
+}
 
 /** The currently running personal Coach turn in this window, if any. */
 export const personalRunningTurnAtom = atom<PersonalRunningTurn | null>(null);

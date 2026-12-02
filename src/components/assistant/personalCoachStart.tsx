@@ -391,9 +391,14 @@ export function BoardCoachRequests({
  */
 export function BoardGameNoteProposal({
   proposal,
+  conversationId,
+  messageId,
   store,
 }: {
   proposal: PersonalGameNoteProposalMessage;
+  /** The conversation and message the proposal belongs to, marked when its note is saved (T6). */
+  conversationId: string;
+  messageId: string;
   store: TreeStore;
 }) {
   const atoms = useAtomStore();
@@ -432,10 +437,17 @@ export function BoardGameNoteProposal({
       review: () =>
         atoms.set(requestAtom, {
           id: crypto.randomUUID(),
-          proposal: { analysisKey: proposal.analysisKey!, note: proposal.note },
+          proposal: {
+            analysisKey: proposal.analysisKey!,
+            note: proposal.note,
+            conversationId,
+            messageId,
+          },
         }),
+      // The saved note as it is, without the proposal laid over it again.
+      openNote: () => atoms.set(requestAtom, { id: crypto.randomUUID() }),
     };
-  }, [atoms, currentKey, proposal, requestAtom, root, store]);
+  }, [atoms, conversationId, currentKey, messageId, proposal, requestAtom, root, store]);
 
   return <GameNoteProposalCard proposal={proposal} actions={actions} />;
 }
