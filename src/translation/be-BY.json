@@ -652,6 +652,7 @@
     "Coach.GameImport.AllLeftOut_other": "Ніводная нататка не захавана: гэтыя партыі ўжо маюць нататку ({{count}}).",
     "Coach.GameImport.CategoriesFailed": "Не ўдалося загрузіць вашы віды памылак.",
     "Coach.GameImport.CategoriesLoading": "Загрузка вашых відаў памылак…",
+    "Coach.GameImport.ChooseOther": "Выберыце іншую крыніцу вышэй.",
     "Coach.GameImport.Close": "Закрыць",
     "Coach.GameImport.CoachOff": "Асабісты трэнер выключаны для {{provider}}. Уключыце яго ў раздзеле «Трэнер», каб чытаць з ім свае партыі.",
     "Coach.GameImport.Discard.Body": "Прачытаныя нататкі нідзе не захаваны і будуць страчаны.",

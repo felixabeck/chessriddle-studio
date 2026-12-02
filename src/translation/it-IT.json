@@ -644,6 +644,7 @@
     "Coach.GameImport.AllLeftOut_other": "Nessuna nota di partita salvata: queste partite ora hanno una nota ({{count}}).",
     "Coach.GameImport.CategoriesFailed": "Non è stato possibile caricare i tuoi tipi di errore.",
     "Coach.GameImport.CategoriesLoading": "Caricamento dei tuoi tipi di errore…",
+    "Coach.GameImport.ChooseOther": "Scegli un'altra fonte qui sopra.",
     "Coach.GameImport.Close": "Chiudi",
     "Coach.GameImport.CoachOff": "Il Coach personale è disattivato per {{provider}}. Attivalo nel Coach per leggere le tue partite con esso.",
     "Coach.GameImport.Discard.Body": "Le note lette finora non sono salvate da nessuna parte e andranno perse.",

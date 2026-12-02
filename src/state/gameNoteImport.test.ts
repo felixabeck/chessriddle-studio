@@ -1,4 +1,11 @@
-import { describe, expect, test } from "vitest";
+import { createStore } from "jotai";
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+// A stored value that does not pass its check is logged through the native log.
+vi.mock("@/platform/native", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/platform/native")>()),
+    warn: vi.fn().mockResolvedValue(undefined),
+}));
 import type { CoachError, PersonalGameNoteProposal } from "@/bindings";
 import { EMPTY_HISTORY_COUNTS, type HistoryGame } from "@/utils/coach/gameHistory";
 import { GAME_NOTE_MAX_CONCLUSION_BYTES } from "@/utils/coach/notebook";
@@ -6,7 +13,10 @@ import {
     type GameNoteRun,
     gameNoteAnswered,
     gameNoteFailed,
+    GAME_IMPORT_LAST_SOURCE_KEY,
+    gameImportLastSourceAtom,
     gameNotesToSave,
+    initialGameImportSource,
     PER_GAME_ERRORS,
     startGameNoteRun,
     stopGameNoteRun,
@@ -227,5 +237,51 @@ describe("the save of a run", () => {
             conclusion: "c".repeat(GAME_NOTE_MAX_CONCLUSION_BYTES + 1),
         });
         expect(gameNotesToSave(state, categories)).toBeNull();
+    });
+});
+
+describe("initialGameImportSource (step 8, R2.4)", () => {
+    const listed = ["collection:col-1", "collection:col-2"];
+
+    test("the remembered source while it is listed", () => {
+        expect(initialGameImportSource(listed, "collection:col-2")).toBe("collection:col-2");
+    });
+
+    test("the first source when none is remembered or the remembered one is gone", () => {
+        expect(initialGameImportSource(listed, null)).toBe("collection:col-1");
+        expect(initialGameImportSource(listed, "collection:gone")).toBe("collection:col-1");
+    });
+
+    test("none when nothing is listed", () => {
+        expect(initialGameImportSource([], "collection:col-2")).toBeNull();
+    });
+});
+
+describe("gameImportLastSourceAtom (step 8, R2.4)", () => {
+    afterEach(() => localStorage.removeItem(GAME_IMPORT_LAST_SOURCE_KEY));
+
+    /** The atom as a new start of the app reads it: the module loaded again, a new store. */
+    async function afterRestart() {
+        vi.resetModules();
+        const reloaded = await import("./gameNoteImport");
+        return createStore().get(reloaded.gameImportLastSourceAtom);
+    }
+
+    test("a stored source is written to the storage and read again after a restart", async () => {
+        createStore().set(gameImportLastSourceAtom, "collection:col-2");
+        expect(JSON.parse(localStorage.getItem(GAME_IMPORT_LAST_SOURCE_KEY) ?? "null")).toBe(
+            "collection:col-2",
+        );
+        // Read without a component subscribed, as the dialog's listing reads it.
+        expect(await afterRestart()).toBe("collection:col-2");
+    });
+
+    test.each([
+        ["not JSON", "{"],
+        ["not a string", "42"],
+        ["over its bound", JSON.stringify("x".repeat(513))],
+    ])("a stored value that is %s reads as none", async (_case, raw) => {
+        localStorage.setItem(GAME_IMPORT_LAST_SOURCE_KEY, raw);
+        expect(await afterRestart()).toBeNull();
     });
 });

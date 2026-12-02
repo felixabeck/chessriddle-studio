@@ -1,4 +1,6 @@
 import { atom } from "jotai";
+import { atomWithStorage } from "jotai/utils";
+import { z } from "zod";
 import type {
     CoachError,
     MistakeCategory,
@@ -8,6 +10,7 @@ import type {
 import { batchFailure, itemErrors } from "@/utils/coach/batchRuns";
 import type { HistoryCounts, HistoryGame, HistoryReadError } from "@/utils/coach/gameHistory";
 import { resolveProposal } from "@/utils/coach/gameNoteProposal";
+import { createZodStorage } from "./utils";
 import {
     type GameNoteMainlineMoveOption,
     type GameNoteTakeawayDraft,
@@ -20,6 +23,32 @@ import {
  * notes tab opens it; the Coach page mounts the dialog.
  */
 export const gameNoteImportOpenAtom = atom(false);
+
+/** Storage key of the source the player last read annotated games from (step 8, R2.4). */
+export const GAME_IMPORT_LAST_SOURCE_KEY = "coach-game-import-last-source";
+/** A source's identifier is a prefix and a database file name or a collection id. */
+const MAX_GAME_IMPORT_SOURCE_ID_CHARS = 512;
+
+/**
+ * The source the player last read annotated games from, by its identifier, or `null`. The dialog
+ * opens on it while it is still listed; an unknown or no longer listed value means none, and the
+ * dialog falls back to the first source without rewriting the stored value.
+ */
+export const gameImportLastSourceAtom = atomWithStorage<string | null>(
+    GAME_IMPORT_LAST_SOURCE_KEY,
+    null,
+    createZodStorage(z.string().max(MAX_GAME_IMPORT_SOURCE_ID_CHARS).nullable(), localStorage),
+    { getOnInit: true },
+);
+
+/** The source the dialog opens on: the remembered one while listed, else the first, else none. */
+export function initialGameImportSource(
+    listed: readonly string[],
+    remembered: string | null,
+): string | null {
+    if (remembered !== null && listed.includes(remembered)) return remembered;
+    return listed[0] ?? null;
+}
 
 /**
  * Failures that belong to one game (H2): the game is listed as not read and the run goes on.

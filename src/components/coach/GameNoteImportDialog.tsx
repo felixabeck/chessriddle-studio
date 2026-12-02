@@ -27,7 +27,9 @@ import {
   gameNotesToSave,
   gameNoteAnswered,
   gameNoteFailed,
+  gameImportLastSourceAtom,
   gameNoteImportOpenAtom,
+  initialGameImportSource,
   startGameNoteRun,
   stopGameNoteRun,
 } from "@/state/gameNoteImport";
@@ -513,10 +515,14 @@ function SourceStep({
             : [],
         );
         setSources({ status: "ready", sources: ready });
+        // Step 8, R2.4: open on the source the player last read from while it is still listed.
         setChosenSource((current) =>
           current && ready.some((source) => source.sourceId === current)
             ? current
-            : (ready[0]?.sourceId ?? null),
+            : initialGameImportSource(
+                ready.map((source) => source.sourceId),
+                store.get(gameImportLastSourceAtom),
+              ),
         );
       })
       .catch((error) => {
@@ -525,7 +531,7 @@ function SourceStep({
     return () => {
       ended = true;
     };
-  }, [identity, sessions, sourcesAttempt]);
+  }, [identity, sessions, sourcesAttempt, store]);
 
   // Memoised so the listing below starts again only for a new choice or a new load.
   const source = useMemo(
@@ -673,6 +679,11 @@ function SourceStep({
               ? t("Coach.GameImport.NoneQualify")
               : t("Coach.GameImport.Qualify", { count: scan.outcome.games.length })}
           </Text>
+          {scan.outcome.games.length === 0 && sources.sources.length > 1 && (
+            <Text size="sm" data-testid="game-import-choose-other">
+              {t("Coach.GameImport.ChooseOther")}
+            </Text>
+          )}
           {scan.outcome.games.length >= MAX_QUALIFYING_GAMES && (
             <Text size="xs" c="dimmed" data-testid="game-import-max-reached">
               {t("Coach.GameImport.MaxReached", { max: MAX_QUALIFYING_GAMES })}
@@ -689,6 +700,7 @@ function SourceStep({
               disabled={scan.outcome.games.length === 0 || !chosen.connection || !chosen.model}
               onClick={() => {
                 if (scan.outcome.status !== "done" || !chosen.connection || !chosen.model) return;
+                if (chosenSource) store.set(gameImportLastSourceAtom, chosenSource);
                 onStart(scan.outcome, categories, {
                   connection: chosen.connection.handle,
                   model: chosen.model.id,

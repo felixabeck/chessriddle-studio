@@ -652,6 +652,7 @@
     "Coach.GameImport.AllLeftOut_other": "Жодну нотатку не збережено: ці партії вже мають нотатку ({{count}}).",
     "Coach.GameImport.CategoriesFailed": "Не вдалося завантажити ваші види помилок.",
     "Coach.GameImport.CategoriesLoading": "Завантаження ваших видів помилок…",
+    "Coach.GameImport.ChooseOther": "Виберіть інше джерело вище.",
     "Coach.GameImport.Close": "Закрити",
     "Coach.GameImport.CoachOff": "Особистий тренер вимкнений для {{provider}}. Увімкніть його в розділі «Тренер», щоб читати з ним свої партії.",
     "Coach.GameImport.Discard.Body": "Прочитані нотатки ніде не збережено, і їх буде втрачено.",

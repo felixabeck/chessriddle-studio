@@ -636,6 +636,7 @@
     "Coach.GameImport.AllLeftOut_other": "Ingen partinotater ble lagret: alle {{count}} partier har nå et partinotat.",
     "Coach.GameImport.CategoriesFailed": "Feiltypene dine kunne ikke lastes inn.",
     "Coach.GameImport.CategoriesLoading": "Laster inn feiltypene dine…",
+    "Coach.GameImport.ChooseOther": "Velg en annen kilde ovenfor.",
     "Coach.GameImport.Close": "Lukk",
     "Coach.GameImport.CoachOff": "Den personlige coachen er av for {{provider}}. Slå den på i Coach for å lese partiene dine med den.",
     "Coach.GameImport.Discard.Body": "Notatene som er lest så langt, er ikke lagret noe sted og går tapt.",

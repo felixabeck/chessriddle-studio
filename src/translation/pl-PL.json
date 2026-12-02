@@ -652,6 +652,7 @@
     "Coach.GameImport.AllLeftOut_other": "Nie zapisano żadnej notatki: te partie mają już notatkę ({{count}}).",
     "Coach.GameImport.CategoriesFailed": "Nie udało się wczytać twoich rodzajów błędów.",
     "Coach.GameImport.CategoriesLoading": "Wczytywanie twoich rodzajów błędów…",
+    "Coach.GameImport.ChooseOther": "Wybierz inne źródło powyżej.",
     "Coach.GameImport.Close": "Zamknij",
     "Coach.GameImport.CoachOff": "Osobisty Coach jest wyłączony dla {{provider}}. Włącz go w Coachu, aby czytać z nim swoje partie.",
     "Coach.GameImport.Discard.Body": "Notatki przeczytane do tej pory nie są nigdzie zapisane i zostaną utracone.",

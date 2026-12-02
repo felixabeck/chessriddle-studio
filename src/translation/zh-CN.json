@@ -628,6 +628,7 @@
     "Coach.GameImport.AllLeftOut_other": "没有保存任何对局笔记：这些对局现在都已有笔记（{{count}} 局）。",
     "Coach.GameImport.CategoriesFailed": "无法加载你的错误类型。",
     "Coach.GameImport.CategoriesLoading": "正在加载你的错误类型…",
+    "Coach.GameImport.ChooseOther": "请在上方选择其他来源。",
     "Coach.GameImport.Close": "关闭",
     "Coach.GameImport.CoachOff": "{{provider}} 的个人教练已关闭。请在教练中开启，才能用它读取你的对局。",
     "Coach.GameImport.Discard.Body": "目前读取的笔记没有保存在任何地方，将会丢失。",

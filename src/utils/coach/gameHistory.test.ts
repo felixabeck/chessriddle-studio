@@ -10,6 +10,7 @@ import {
     MAX_QUALIFYING_GAMES,
     MIN_COMMENT_CHARS,
     scanGameHistory,
+    withoutComputerAnalysis,
 } from "./gameHistory";
 
 const mocks = vi.hoisted(() => ({ lexPgn: vi.fn() }));
@@ -105,6 +106,74 @@ function deps(
         },
     };
 }
+
+describe("the sentences of Lichess's computer analysis (step 8, R2.1)", () => {
+    // The forms lila writes (modules/tree/src/main/Advice.scala, makeComment; Info.scala,
+    // evalComment): optional "(<eval> → <eval>) ", the judgement or mate description and ".",
+    // optional " <SAN> was best.".
+    test.each([
+        ["(0.15 → 0.83) Inaccuracy. Nf3 was best.", ""],
+        ["(-0.35 → 2.07) Mistake. Qe2 was best.", ""],
+        ["(1.20 → -3.40) Blunder. exd5 was best.", ""],
+        ["(-0.80 → Mate in 3) Checkmate is now unavoidable. Kh1 was best.", ""],
+        ["(Mate in 4 → 1.50) Lost forced checkmate sequence. Qxf7+ was best.", ""],
+        ["(0.40) Inaccuracy.", ""],
+        ["Mistake. f4 was best.", ""],
+        ["Blunder. O-O was best.", ""],
+        ["(0.12 → 1.45) Mistake. Rd1 was best. I saw the pin too late.", "I saw the pin too late."],
+        ["Inaccuracy. e8=Q+ was best.\nMy plan was wrong.", "My plan was wrong."],
+    ])("%j becomes %j", (comment, kept) => {
+        expect(withoutComputerAnalysis(comment)).toBe(kept);
+    });
+
+    test.each([
+        // The player's own words that only resemble a judgement stay.
+        "Mistake. I should have castled.",
+        "Blunder!",
+        "A mistake. f4 was best.",
+        "I think (0.15 → 0.83) Inaccuracy. Nf3 was best.",
+        // Another language or shape is left alone.
+        "Fehler. f4 war besser.",
+        "(0,15 → 0,83) Ungenauigkeit. Sf3 war besser.",
+        "",
+    ])("%j stays as it is", (comment) => {
+        expect(withoutComputerAnalysis(comment)).toBe(comment);
+    });
+
+    test("the same cleaned text is counted and sent: a game with only analysis sentences does not qualify", async () => {
+        const analysis = "(0.15 → 0.83) Inaccuracy. Nf3 was best.";
+        // 40 characters of analysis sentence alone: not the player's words, not counted.
+        const onlyAnalysis = `e4 {${analysis}} e5 {(0.10 → 1.20) Mistake. Nc3 was best.}`;
+        const mine = words(MIN_COMMENT_CHARS);
+        const withMine = `Nf3 Nf6 Ng1 Ng8 e4 {${analysis} ${mine}} e5`;
+        const outcome = done(
+            await scanGameHistory(
+                DATABASE,
+                ME,
+                deps([
+                    { id: 1, moves: onlyAnalysis },
+                    { id: 2, moves: withMine },
+                ]),
+            ),
+        );
+        expect(outcome.counts.noComments).toBe(1);
+        expect(outcome.games.map((game) => game.gameId)).toEqual([2]);
+        const text = outcome.games[0].text;
+        expect(text).toContain(mine);
+        expect(text).not.toContain("Inaccuracy");
+        expect(text).not.toContain("was best");
+        expect(text).not.toContain("→");
+    });
+
+    test("a game whose side lines are dropped for size counts the main line's cleaned comments", async () => {
+        // The side line's comment makes the whole game too long, so the sent text has the main
+        // line only: 39 characters of the player's words beside an analysis sentence.
+        const moves = `e4 (d4 {${words(30 * 1024)}}) e5 {(0.10 → 1.20) Mistake. Nc3 was best. ${words(MIN_COMMENT_CHARS - 1)}}`;
+        const outcome = done(await scanGameHistory(DATABASE, ME, deps([{ id: 1, moves }])));
+        expect(outcome.games).toEqual([]);
+        expect(outcome.counts.noComments).toBe(1);
+    });
+});
 
 describe("the qualifying rule", () => {
     test("comment characters count every comment and starting comment, the variations only when asked", async () => {

@@ -644,6 +644,7 @@
     "Coach.GameImport.AllLeftOut_other": "No se guardó ninguna nota de partida: estas partidas ya tienen una nota ({{count}}).",
     "Coach.GameImport.CategoriesFailed": "No se pudieron cargar tus tipos de error.",
     "Coach.GameImport.CategoriesLoading": "Cargando tus tipos de error…",
+    "Coach.GameImport.ChooseOther": "Elige otra fuente arriba.",
     "Coach.GameImport.Close": "Cerrar",
     "Coach.GameImport.CoachOff": "El Coach personal está desactivado para {{provider}}. Actívalo en el Coach para leer tus partidas con él.",
     "Coach.GameImport.Discard.Body": "Las notas leídas hasta ahora no se guardan en ningún sitio y se perderán.",

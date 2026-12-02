@@ -636,6 +636,7 @@
     "Coach.GameImport.AllLeftOut_other": "No game note was saved: all {{count}} games have a game note now.",
     "Coach.GameImport.CategoriesFailed": "Your kinds of mistake could not be loaded.",
     "Coach.GameImport.CategoriesLoading": "Loading your kinds of mistake…",
+    "Coach.GameImport.ChooseOther": "Choose another source above.",
     "Coach.GameImport.Close": "Close",
     "Coach.GameImport.CoachOff": "The personal Coach is off for {{provider}}. Turn it on in the Coach to read your games with it.",
     "Coach.GameImport.Discard.Body": "The notes read so far are not saved anywhere and will be lost.",

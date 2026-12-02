@@ -652,6 +652,7 @@
     "Coach.GameImport.AllLeftOut_other": "Ни одна заметка не сохранена: у этих партий уже есть заметка ({{count}}).",
     "Coach.GameImport.CategoriesFailed": "Не удалось загрузить ваши виды ошибок.",
     "Coach.GameImport.CategoriesLoading": "Загрузка ваших видов ошибок…",
+    "Coach.GameImport.ChooseOther": "Выберите другой источник выше.",
     "Coach.GameImport.Close": "Закрыть",
     "Coach.GameImport.CoachOff": "Личный тренер выключен для {{provider}}. Включите его в разделе «Тренер», чтобы читать с ним свои партии.",
     "Coach.GameImport.Discard.Body": "Прочитанные заметки нигде не сохранены и будут потеряны.",

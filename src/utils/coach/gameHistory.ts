@@ -24,10 +24,50 @@ export const MAX_UNREADABLE_IN_A_ROW = 10;
 /** Analysis keys one query for existing notes takes (`MAX_GAME_NOTE_EXISTS_KEYS` natively). */
 export const MAX_EXISTS_QUERY_KEYS = 200;
 
+/** One evaluation as Lichess writes it into its sentence: pawns with two decimals, or a mate. */
+const LICHESS_EVAL = String.raw`(?:-?\d+\.\d{2}|Mate in \d+)`;
+
+/**
+ * The sentence Lichess's computer analysis writes at the start of a move's comment (lila
+ * `modules/tree/src/main/Advice.scala`, `makeComment`; `Info.scala`, `evalComment`): optionally the
+ * evaluation before and after the move in round brackets, joined by an arrow, then one of the
+ * judgements or mate descriptions and a full stop, then optionally "<move> was best.".
+ */
+const LICHESS_ANALYSIS_SENTENCE = new RegExp(
+    String.raw`^\s*(\(${LICHESS_EVAL}(?:\s*→\s*${LICHESS_EVAL})?\)\s*)?` +
+        String.raw`(?:Inaccuracy|Mistake|Blunder|Checkmate is now unavoidable|Lost forced checkmate sequence)\.` +
+        String.raw`(\s+\S+ was best\.)?`,
+    "u",
+);
+
+/**
+ * `comment` without a leading sentence of Lichess's computer analysis (step 8, R2.1); whatever
+ * follows is the player's and stays. Only the exact English forms count, and only with the
+ * evaluation in brackets or the "was best." part, so a player's own "Mistake." alone stays.
+ */
+export function withoutComputerAnalysis(comment: string): string {
+    const match = LICHESS_ANALYSIS_SENTENCE.exec(comment);
+    if (!match || (match[1] === undefined && match[2] === undefined)) return comment;
+    return comment.slice(match[0].length).trim();
+}
+
+/** A copy of the tree whose comments hold only the player's words (no analysis sentences). */
+function playerCommentsTree(node: TreeNode): TreeNode {
+    return {
+        ...node,
+        comment: withoutComputerAnalysis(node.comment),
+        startingComment:
+            node.startingComment === undefined
+                ? undefined
+                : withoutComputerAnalysis(node.startingComment),
+        children: node.children.map(playerCommentsTree),
+    };
+}
+
 /**
  * Characters of the player's comments in a game: every move's comment and every starting
  * comment, on the main line only or in the variations too. The parser has already taken engine
- * and clock markup out of them.
+ * and clock markup out of them; the caller passes a tree without analysis sentences.
  */
 export function commentChars(root: TreeNode, variations: boolean): number {
     let count = 0;
@@ -141,13 +181,16 @@ async function examine(
     if (signal?.aborted) return { kind: "cancelled" };
     const headers = { ...databaseGameHeaders(loaded.game), orientation: userSide };
     tree.headers = headers;
+    // The same comments are counted and sent: the player's words, without the sentences of
+    // Lichess's computer analysis (step 8, R2.1). The snapshot keeps the game as it is.
+    const playerRoot = playerCommentsTree(tree.root);
     // Fewer comments in the whole game than the bound: the shorter text has no more.
-    if (commentChars(tree.root, true) < MIN_COMMENT_CHARS) {
+    if (commentChars(playerRoot, true) < MIN_COMMENT_CHARS) {
         return { kind: "left", reason: "noComments" };
     }
-    const written = commentedGameText(tree.root, headers);
+    const written = commentedGameText(playerRoot, headers);
     if (!written) return { kind: "left", reason: "tooLong" };
-    if (!written.variations && commentChars(tree.root, false) < MIN_COMMENT_CHARS) {
+    if (!written.variations && commentChars(playerRoot, false) < MIN_COMMENT_CHARS) {
         return { kind: "left", reason: "noComments" };
     }
     const snapshot = await buildGameNoteSnapshotFromTree({ root: tree.root, headers });

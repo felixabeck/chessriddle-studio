@@ -153,8 +153,8 @@ struct ProposeGameNoteArgs {
 pub(crate) struct ProposalLimits {
     /// Takeaways a proposal may carry.
     pub max_takeaways: usize,
-    /// `true` drops the takeaways beyond `max_takeaways`; `false` refuses the proposal.
-    pub drop_extra_takeaways: bool,
+    /// What happens to takeaways beyond `max_takeaways`.
+    pub extra_takeaways: ExtraTakeaways,
     /// `false` drops every principle mark without checking it.
     pub principle_marks: bool,
     /// `true` cuts a conclusion or a takeaway's text at its bound and drops a kind of mistake
@@ -164,10 +164,19 @@ pub(crate) struct ProposalLimits {
     pub allow_empty: bool,
 }
 
+/// How a proposal's takeaways are held to `max_takeaways`.
+pub(crate) enum ExtraTakeaways {
+    /// More takeaways than the bound refuse the proposal, and every takeaway is kept as given.
+    Refuse,
+    /// A takeaway for a move number and side that already has one is merged into the first, and a
+    /// takeaway for a new move once the bound is reached is dropped unread (step 8, R2.2).
+    MergeSameMoveThenDrop,
+}
+
 /// The board Coach's `propose_game_note` (step 4, K4).
 pub(crate) const BOARD_LIMITS: ProposalLimits = ProposalLimits {
     max_takeaways: MAX_TAKEAWAYS_PER_NOTE,
-    drop_extra_takeaways: false,
+    extra_takeaways: ExtraTakeaways::Refuse,
     principle_marks: true,
     cut_long_texts: false,
     allow_empty: false,
@@ -176,15 +185,31 @@ pub(crate) const BOARD_LIMITS: ProposalLimits = ProposalLimits {
 /// Takeaways one game of an import of annotated games keeps (Coach 5b, H2).
 pub(crate) const MAX_HISTORY_TAKEAWAYS: usize = 8;
 
-/// The import of annotated games (Coach 5b, H2): no marks, at most eight takeaways, long texts
-/// cut, and "nothing to note" accepted.
+/// The import of annotated games (Coach 5b, H2): no marks, at most eight takeaways for eight
+/// different moves (step 8, R2.2: one takeaway per move), long texts cut, and "nothing to note"
+/// accepted.
 pub(crate) const HISTORY_LIMITS: ProposalLimits = ProposalLimits {
     max_takeaways: MAX_HISTORY_TAKEAWAYS,
-    drop_extra_takeaways: true,
+    extra_takeaways: ExtraTakeaways::MergeSameMoveThenDrop,
     principle_marks: false,
     cut_long_texts: true,
     allow_empty: true,
 };
+
+/// Merges `later` into `first`, a takeaway for the same move and side (step 8, R2.2): the later
+/// text goes on a new line unless it equals or is contained in the first's, cut at the takeaway's
+/// bound; the first's kind of mistake stays, or the later one's when the first has none.
+fn merge_takeaway(first: &mut ProposedTakeaway, later: ProposedTakeaway) {
+    if !first.text.contains(later.text.as_str()) {
+        first.text = cut_to_bytes(
+            &format!("{}\n{}", first.text, later.text),
+            MAX_TAKEAWAY_TEXT_BYTES,
+        );
+    }
+    if first.category.is_none() {
+        first.category = later.category;
+    }
+}
 
 fn error(message: &str) -> String {
     json!({ "error": message }).to_string()
@@ -243,18 +268,30 @@ pub(crate) fn parse_with(
             "Invalid arguments: conclusion must be at most 4 KiB of plain text.",
         ));
     }
-    let mut raw_takeaways = raw_takeaways;
-    if raw_takeaways.len() > limits.max_takeaways {
-        if !limits.drop_extra_takeaways {
+    let merge_same_move = match limits.extra_takeaways {
+        ExtraTakeaways::Refuse if raw_takeaways.len() > limits.max_takeaways => {
             return Err(error(&format!(
                 "Invalid arguments: at most {} takeaways are allowed.",
                 limits.max_takeaways
             )));
         }
-        raw_takeaways.truncate(limits.max_takeaways);
-    }
-    let mut takeaways = Vec::with_capacity(raw_takeaways.len());
+        ExtraTakeaways::Refuse => false,
+        ExtraTakeaways::MergeSameMoveThenDrop => true,
+    };
+    let mut takeaways: Vec<ProposedTakeaway> = Vec::with_capacity(limits.max_takeaways);
     for takeaway in raw_takeaways {
+        // The takeaway already given for this move and side, when takeaways are merged.
+        let earlier = if merge_same_move {
+            takeaways.iter().position(|seen| {
+                seen.move_number == takeaway.move_number && seen.side == takeaway.side
+            })
+        } else {
+            None
+        };
+        // A takeaway for a new move once the bound is reached is dropped unread.
+        if earlier.is_none() && takeaways.len() == limits.max_takeaways {
+            continue;
+        }
         let mut text = takeaway.text.trim().to_owned();
         if limits.cut_long_texts {
             text = cut_to_bytes(&text, MAX_TAKEAWAY_TEXT_BYTES);
@@ -286,12 +323,16 @@ pub(crate) fn parse_with(
             }
             other => other,
         };
-        takeaways.push(ProposedTakeaway {
+        let proposed = ProposedTakeaway {
             move_number: takeaway.move_number,
             side: takeaway.side,
             category,
             text,
-        });
+        };
+        match earlier {
+            Some(index) => merge_takeaway(&mut takeaways[index], proposed),
+            None => takeaways.push(proposed),
+        }
     }
     if conclusion.is_empty() && takeaways.is_empty() && !limits.allow_empty {
         return Err(error(
@@ -478,7 +519,9 @@ mod tests {
         let long_text = "t".repeat(MAX_TAKEAWAY_TEXT_BYTES + 50);
         let proposal = history(json!({
             "conclusion": "c".repeat(MAX_CONCLUSION_BYTES + 10),
-            "takeaways": vec![takeaway(&long_text); MAX_HISTORY_TAKEAWAYS + 3],
+            "takeaways": (1..=MAX_HISTORY_TAKEAWAYS as u32 + 3)
+                .map(|n| at_move(n, "white", &long_text))
+                .collect::<Vec<_>>(),
             "principle_marks": [{ "principle_id": "", "kept": true }, { "principle_id": "", "kept": false }]
         }))
         .unwrap();
@@ -522,6 +565,100 @@ mod tests {
         ] {
             assert!(history(refused).is_err());
         }
+    }
+
+    fn at_move(move_number: u32, side: &str, text: &str) -> Value {
+        json!({ "move_number": move_number, "side": side, "category": null, "text": text })
+    }
+
+    #[test]
+    fn the_history_limits_merge_takeaways_at_the_same_move_before_the_bound() {
+        let history = |takeaways: Vec<Value>| {
+            parse_with(
+                &json!({ "conclusion": "", "takeaways": takeaways }).to_string(),
+                &HISTORY_LIMITS,
+            )
+            .unwrap()
+            .takeaways
+        };
+        // Distinct texts: the later goes on a new line of the first; another side stays apart.
+        let merged = history(vec![
+            at_move(12, "white", "I saw the fork too late."),
+            at_move(12, "black", "Black's answer."),
+            at_move(12, "white", "Next time check every knight move."),
+        ]);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(
+            merged[0].text,
+            "I saw the fork too late.\nNext time check every knight move."
+        );
+        assert_eq!(merged[1].side, ProposedSide::Black);
+        // An equal text and a text contained in the first add nothing.
+        let same = history(vec![
+            at_move(5, "white", "Castle before attacking."),
+            at_move(5, "white", "Castle before attacking."),
+            at_move(5, "white", "before attacking"),
+        ]);
+        assert_eq!(same.len(), 1);
+        assert_eq!(same[0].text, "Castle before attacking.");
+        // The first's kind of mistake stays; the later one's is taken when the first has none.
+        let mut first = at_move(7, "white", "a");
+        first["category"] = json!("Calculation");
+        let mut later = at_move(7, "white", "b");
+        later["category"] = json!("Time trouble");
+        assert_eq!(
+            history(vec![first, later.clone()])[0].category.as_deref(),
+            Some("Calculation")
+        );
+        assert_eq!(
+            history(vec![at_move(7, "white", "a"), later])[0]
+                .category
+                .as_deref(),
+            Some("Time trouble")
+        );
+        // The merged text is cut at the takeaway's bound.
+        let long = "x".repeat(MAX_TAKEAWAY_TEXT_BYTES - 10);
+        let cut = history(vec![
+            at_move(9, "white", &long),
+            at_move(9, "white", "y".repeat(40).as_str()),
+        ]);
+        assert_eq!(cut[0].text.len(), MAX_TAKEAWAY_TEXT_BYTES);
+        assert!(cut[0].text.starts_with(&long));
+        // Nine takeaways with two at one move keep all eight distinct moves.
+        let mut nine: Vec<Value> = (1..=8)
+            .map(|n| at_move(n, "white", &format!("Move {n}")))
+            .collect();
+        nine.insert(3, at_move(2, "white", "More about move 2"));
+        let kept = history(nine);
+        assert_eq!(kept.len(), MAX_HISTORY_TAKEAWAYS);
+        assert_eq!(
+            kept.iter().map(|t| t.move_number).collect::<Vec<_>>(),
+            (1..=8).collect::<Vec<_>>()
+        );
+        assert_eq!(kept[1].text, "Move 2\nMore about move 2");
+        // A takeaway for a ninth move is dropped unread, also when it would be refused.
+        let mut beyond: Vec<Value> = (1..=8).map(|n| at_move(n, "white", "t")).collect();
+        beyond.push(at_move(0, "white", "never read"));
+        assert_eq!(history(beyond).len(), MAX_HISTORY_TAKEAWAYS);
+        // A takeaway for a move already there still merges once the bound is reached.
+        let mut late: Vec<Value> = (1..=8)
+            .map(|n| at_move(n, "white", &format!("Move {n}")))
+            .collect();
+        late.push(at_move(9, "white", "dropped"));
+        late.push(at_move(8, "white", "Late thought on move 8"));
+        let merged_late = history(late);
+        assert_eq!(merged_late.len(), MAX_HISTORY_TAKEAWAYS);
+        assert_eq!(merged_late[7].text, "Move 8\nLate thought on move 8");
+    }
+
+    #[test]
+    fn the_board_limits_keep_two_takeaways_at_one_move_apart() {
+        let proposal = parse(
+            &json!({ "conclusion": "c", "takeaways": [at_move(4, "white", "a"), at_move(4, "white", "b")] })
+                .to_string(),
+        )
+        .unwrap();
+        assert_eq!(proposal.takeaways.len(), 2);
     }
 
     #[test]

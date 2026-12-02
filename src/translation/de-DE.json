@@ -636,6 +636,7 @@
     "Coach.GameImport.AllLeftOut_other": "Keine Partienotiz wurde gespeichert: Alle {{count}} Partien haben jetzt eine Partienotiz.",
     "Coach.GameImport.CategoriesFailed": "Deine Fehlerarten konnten nicht geladen werden.",
     "Coach.GameImport.CategoriesLoading": "Deine Fehlerarten werden geladen…",
+    "Coach.GameImport.ChooseOther": "Wähle oben eine andere Quelle.",
     "Coach.GameImport.Close": "Schließen",
     "Coach.GameImport.CoachOff": "Der persönliche Coach ist für {{provider}} aus. Schalte ihn im Coach ein, um deine Partien damit zu lesen.",
     "Coach.GameImport.Discard.Body": "Die bisher gelesenen Notizen sind nirgends gespeichert und gehen verloren.",

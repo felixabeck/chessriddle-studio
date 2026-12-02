@@ -76,8 +76,8 @@ You read one chess game that the player annotated themselves and turn what they 
 The comments in the game are the player's own thoughts. You transcribe them; you do not analyse the game.\n\
 Rules:\n\
 - Use only what the player wrote in the comments of this game. The moves, symbols and headers only show where a comment stands.\n\
-- The conclusion is the player's own summary where the game has one, which is often its last comment. Otherwise write two or three sentences made only of their comments.\n\
-- Make one takeaway for each moment where a comment names a mistake of the player's own or something they learnt, in their words and their language. Give the move the comment stands at by its number and side.\n\
+- The conclusion is the player's own summary where the game has one, usually its last comment or a comment before the first move. When the game has no such summary, give an empty conclusion; do not build one from the comments at the moves.\n\
+- Make one takeaway for each moment where a comment names a mistake of the player's own or something they learnt, in their words and their language. Give the move the comment stands at by its number and side. Make one takeaway for a move: put everything the player wrote about that move into it.\n\
 - Give a kind of mistake only where the comment makes it plain, and then only one of the player's kinds of mistake by its exact name; otherwise null.\n\
 - Where the comments hold no such moment, give no takeaway. Where they hold nothing to note at all, answer with an empty conclusion and no takeaways.\n\
 - Never add an evaluation, advice, a move or an idea of your own, and do not translate.\n\
@@ -287,8 +287,11 @@ mod tests {
         for sentence in [
             "You transcribe them; you do not analyse the game.",
             "Use only what the player wrote in the comments of this game.",
-            "The conclusion is the player's own summary where the game has one, which is often its last comment.",
-            "Otherwise write two or three sentences made only of their comments.",
+            "The conclusion is the player's own summary where the game has one, usually its last comment or a comment before the first move.",
+            // Step 8, R2.3: no conclusion built from the comments at the moves.
+            "When the game has no such summary, give an empty conclusion; do not build one from the comments at the moves.",
+            // Step 8, R2.2: one takeaway for a move.
+            "Make one takeaway for a move: put everything the player wrote about that move into it.",
             "names a mistake of the player's own or something they learnt, in their words and their language.",
             "Give a kind of mistake only where the comment makes it plain",
             "Where the comments hold no such moment, give no takeaway.",
@@ -298,6 +301,7 @@ mod tests {
         ] {
             assert!(READ_SYSTEM_PROMPT.contains(sentence), "{sentence}");
         }
+        assert!(!READ_SYSTEM_PROMPT.contains("Otherwise write two or three sentences"));
     }
 
     #[test]

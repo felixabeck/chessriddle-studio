@@ -644,6 +644,7 @@
     "Coach.GameImport.AllLeftOut_other": "Aucune note de partie n'a été enregistrée : ces parties ont désormais une note ({{count}}).",
     "Coach.GameImport.CategoriesFailed": "Vos types d'erreur n'ont pas pu être chargés.",
     "Coach.GameImport.CategoriesLoading": "Chargement de vos types d'erreur…",
+    "Coach.GameImport.ChooseOther": "Choisissez une autre source ci-dessus.",
     "Coach.GameImport.Close": "Fermer",
     "Coach.GameImport.CoachOff": "Le Coach personnel est désactivé pour {{provider}}. Activez-le dans le Coach pour lire vos parties avec lui.",
     "Coach.GameImport.Discard.Body": "Les notes lues jusqu'ici ne sont enregistrées nulle part et seront perdues.",

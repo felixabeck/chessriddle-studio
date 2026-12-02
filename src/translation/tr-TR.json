@@ -636,6 +636,7 @@
     "Coach.GameImport.AllLeftOut_other": "Hiç oyun notu kaydedilmedi: bu oyunların artık bir notu var ({{count}}).",
     "Coach.GameImport.CategoriesFailed": "Hata türleriniz yüklenemedi.",
     "Coach.GameImport.CategoriesLoading": "Hata türleriniz yükleniyor…",
+    "Coach.GameImport.ChooseOther": "Yukarıdan başka bir kaynak seçin.",
     "Coach.GameImport.Close": "Kapat",
     "Coach.GameImport.CoachOff": "Kişisel Koç {{provider}} için kapalı. Oyunlarınızı onunla okumak için Koç'ta açın.",
     "Coach.GameImport.Discard.Body": "Şimdiye kadar okunan notlar hiçbir yere kaydedilmedi ve kaybolacak.",

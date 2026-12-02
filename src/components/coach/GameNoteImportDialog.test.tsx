@@ -107,7 +107,7 @@ vi.mock("@/platform/tauri", () => ({
 }));
 
 const { GameNoteImportDialog } = await import("./GameNoteImportDialog");
-const { gameNoteImportOpenAtom } = await import("@/state/gameNoteImport");
+const { gameImportLastSourceAtom, gameNoteImportOpenAtom } = await import("@/state/gameNoteImport");
 const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
 const { ownGamesIdentityAtom, sessionsAtom } = await import("@/state/atoms");
 const { coachNotebookRevisionAtom, coachSectionAtom } = await import("./coachPageState");
@@ -266,6 +266,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   store = createStore();
+  localStorage.removeItem("coach-game-import-last-source");
   store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
   store.set(sessionsAtom, []);
   mocks.gate.current = "ready";
@@ -490,6 +491,82 @@ describe("choosing the games (H1), failures and switching", () => {
     await waitFor("game-import-qualify");
     expect(firstSignal?.aborted).toBe(true);
     expect(query("game-import-qualify")?.textContent).toBe('Coach.GameImport.Qualify:{"count":2}');
+  });
+});
+
+describe("the source the dialog opens on (step 8, R2.4)", () => {
+  const SECOND = { kind: "file", path: "/games/club.db3" };
+
+  /** Two marked sources: "My games file" (col-1) first, "Club games" (col-2) second. */
+  function twoSources() {
+    store.set(ownGamesIdentityAtom, {
+      names: ["Me"],
+      sources: [
+        { kind: "collection", id: "col-1" },
+        { kind: "collection", id: "col-2" },
+      ],
+      excluded: [],
+    });
+    mocks.loadGameSources.mockResolvedValue({
+      collectionsSupported: true,
+      collections: [
+        collection("col-1", null),
+        { ...collection("col-2", null), name: "Club games", database: SECOND },
+      ],
+      databases: [],
+      unread: [],
+    });
+  }
+
+  const shownSource = () => (query("game-import-source-select") as HTMLInputElement).value;
+
+  test("it opens on the source the player last read from, and no hint shows beside games to read", async () => {
+    twoSources();
+    store.set(gameImportLastSourceAtom, "collection:col-2");
+    await show();
+    await waitFor("game-import-qualify");
+    expect(shownSource()).toBe("Club games");
+    expect(mocks.getGames.mock.calls[0][0]).toBe(SECOND);
+    // Another source is listed, but this one has games to read: no hint.
+    expect(query("game-import-qualify")?.textContent).not.toBe("Coach.GameImport.NoneQualify");
+    expect(query("game-import-choose-other")).toBeNull();
+  });
+
+  test("an unknown or no longer listed source falls back to the first, and the stored value stays", async () => {
+    twoSources();
+    store.set(gameImportLastSourceAtom, "collection:gone");
+    await show();
+    await waitFor("game-import-qualify");
+    expect(shownSource()).toBe("My games file");
+    expect(store.get(gameImportLastSourceAtom)).toBe("collection:gone");
+  });
+
+  test("starting the reading remembers the source read from", async () => {
+    mocks.readGame.mockImplementation((_input: unknown, options: { signal?: AbortSignal }) =>
+      untilCancelled(options.signal),
+    );
+    await show();
+    await waitFor("game-import-read");
+    expect(store.get(gameImportLastSourceAtom)).toBeNull();
+    await click("game-import-read");
+    expect(store.get(gameImportLastSourceAtom)).toBe("collection:col-1");
+  });
+
+  test("a source without a game to read adds a hint only when another source is listed", async () => {
+    serveRows([]);
+    twoSources();
+    await show();
+    await waitFor("game-import-qualify");
+    expect(query("game-import-qualify")?.textContent).toBe("Coach.GameImport.NoneQualify");
+    expect(query("game-import-choose-other")?.textContent).toBe("Coach.GameImport.ChooseOther");
+  });
+
+  test("with a single source the empty line has no hint", async () => {
+    serveRows([]);
+    await show();
+    await waitFor("game-import-qualify");
+    expect(query("game-import-qualify")?.textContent).toBe("Coach.GameImport.NoneQualify");
+    expect(query("game-import-choose-other")).toBeNull();
   });
 });
 
