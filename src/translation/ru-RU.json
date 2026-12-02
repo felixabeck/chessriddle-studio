@@ -2533,6 +2533,7 @@
     "Notation.AnalysisAfterGame": "Анализ после партии",
     "Notation.ClearGameEnd": "Убрать отметку конца партии",
     "Notation.ClockTime": "Время на часах",
+    "Notation.CollapseAll": "Свернуть все заголовки",
     "Notation.DiagramGoTo": "Перейти к этой позиции",
     "Notation.Focus.Boundary": "Варианты отсюда",
     "Notation.Focus.Lines_one": "{{count}} вариант",

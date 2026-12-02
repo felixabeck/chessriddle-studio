@@ -2287,6 +2287,7 @@
     "Notation.AnalysisAfterGame": "對局結束後的分析",
     "Notation.ClearGameEnd": "清除對局結束標記",
     "Notation.ClockTime": "時鐘時間",
+    "Notation.CollapseAll": "摺疊所有標題",
     "Notation.DiagramGoTo": "跳至此局面",
     "Notation.Focus.Boundary": "從此處起的變化",
     "Notation.Focus.Lines_other": "{{count}} 條變化",

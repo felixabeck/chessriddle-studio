@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, før det som filer eller som ett tre, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer.
-source: 22cc230018f8ff7e
+source: bcc05f177999b468
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger til fanen {{label:Board.Tabs.Practice}} på analysebrettet.
@@ -50,6 +50,7 @@ Navngitte stillinger og én del av treet:
 - {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} lister opp {{label:Board.Practice.Build.NamedPositions}} i trerekkefølge med linjer og forfalte kort, og trekklisten viser en kolonne {{label:Board.Practice.Build.Lines}}. Klikk en navngitt stilling for å gå dit og vise bare den delen; {{label:Board.Practice.Build.TrainPart}} i menyen dens øver bare på den delen.
 - Høyreklikk et trekk og velg {{label:Notation.Focus.ShowLinesFromHere}} for å vise bare delen under det: trekkene som leder dit vises som én enkel linje med kommentarene sine, fulgt av alt nedenfor. {{label:Notation.Focus.ShowWhole}} i overskriften til notasjonen viser hele treet igjen.
 - Når mer enn 400 trekk er i visningen, åpnes en navngitt stilling sammenslått som én rad med navn og antall linjer; klikk på raden for å folde den ut.
+- {{label:Notation.CollapseAll}} i notasjonens topplinje slår sammen alle navngitte stillinger igjen og går tilbake til toppen av listen, slik at du ser den korte listen over åpningene dine. Brettet blir stående til du går til et annet trekk; sidevarianter blir som de er.
 - Mens én del vises, teller og øver {{label:Board.Practice.Train}} bare kortene i den delen.
 
 Grenser for et stort tre:

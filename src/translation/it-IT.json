@@ -2451,6 +2451,7 @@
     "Notation.AnalysisAfterGame": "Analisi dopo la partita",
     "Notation.ClearGameEnd": "Rimuovi la fine della partita",
     "Notation.ClockTime": "Tempo sull'orologio",
+    "Notation.CollapseAll": "Comprimi tutti i titoli",
     "Notation.DiagramGoTo": "Vai a questa posizione",
     "Notation.Focus.Boundary": "Linee da qui",
     "Notation.Focus.Lines_one": "{{count}} linea",

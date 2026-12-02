@@ -5,6 +5,7 @@ import {
     collapseKeysOnPath,
     focusTokens,
     foldKeysOnPath,
+    hasFoldPoint,
     NOTATION_ROW_MAX_MOVES,
     pathForNotationNode,
     resolveFocusPath,
@@ -1555,5 +1556,48 @@ describe("folding named positions", () => {
         expect(foldKeysOnPath(tree.root, [0, 0, 0, 0])).toEqual(["e4", "e4 e5"]);
         expect(foldKeysOnPath(tree.root, [0, 0, 0, 0], 1)).toEqual(["e4 e5"]);
         expect(foldKeysOnPath(tree.root, [0, 0])).toEqual(["e4"]);
+    });
+
+    test("Collapse all folds every fold point without an entry, also in a small tree; an entry opens one", () => {
+        const tree = focusTree();
+        tree.e4.positionName = "King's pawn";
+        tree.e5.positionName = "Open game";
+        const folded = (rows: ReturnType<typeof buildNotationRows>["rows"]) =>
+            rows.flatMap((row) => (row.type === "fold" && row.folded ? [row.name] : []));
+        // Small tree: headings start open.
+        expect(
+            folded(
+                buildNotationRows(tree.root, { ...FOCUS_OPTIONS, folds: foldsFor(tree.root) }).rows,
+            ),
+        ).toEqual([]);
+        const all = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            folds: { ...foldsFor(tree.root), foldByDefault: true },
+        });
+        // The outer heading hides the inner one.
+        expect(folded(all.rows)).toEqual(["King's pawn"]);
+        expect(all.rowForNode.has(tree.e5)).toBe(false);
+        const outerOpen = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            folds: {
+                ...foldsFor(tree.root, new Map([[variationCollapseKey(tree.root, [0]), false]])),
+                foldByDefault: true,
+            },
+        });
+        expect(folded(outerOpen.rows)).toEqual(["Open game"]);
+        expect(outerOpen.rowForNode.has(tree.nf3)).toBe(false);
+    });
+
+    test("hasFoldPoint finds a named move with a continuation strictly below the part", () => {
+        const tree = focusTree();
+        expect(hasFoldPoint(tree.root)).toBe(false);
+        tree.nc6.positionName = "Leaf name";
+        // A named move without a continuation folds nothing.
+        expect(hasFoldPoint(tree.root)).toBe(false);
+        tree.e5.positionName = "Open game";
+        expect(hasFoldPoint(tree.root)).toBe(true);
+        // The part's own node is the end of the lead-in.
+        expect(hasFoldPoint(tree.e5)).toBe(false);
+        expect(hasFoldPoint(tree.e4)).toBe(true);
     });
 });

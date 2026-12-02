@@ -422,6 +422,7 @@ import panelStyles from "@/components/boards/PanelArea.module.css";
 import GameNotation, { holdToggledRow, scrollNotationToIndex } from "./GameNotation";
 import { RepertoireNotationContext } from "@/components/boards/useNotationFocus";
 import styles from "./GameNotation.module.css";
+import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -3084,6 +3085,7 @@ describe("repertoire view: focus and folding", () => {
     prepState.view = { preparationId: "prep-1", landing: null, showAllLines: true };
     await renderNotation();
     expect(host.querySelector("[data-notation-fold]")).toBeNull();
+    expect(host.querySelector("[data-notation-collapse-all]")).toBeNull();
     expect(host.querySelector('[data-node="e5"]')?.getAttribute("data-position-name")).toBe(
       "Open game",
     );
@@ -3162,6 +3164,166 @@ describe("repertoire view: focus and folding", () => {
     await act(async () => store.getState().goToMove([0, 0, 0, 0]));
     expect(foldOf("Open game").getAttribute("data-notation-fold")).toBe("open");
     expect(shown()).toContain("Nc6");
+  });
+
+  describe("Collapse all", () => {
+    /** The repertoire with "King's pawn" on 1.e4, "Knight" on 2.Nf3 and an unnamed 1.d4 d5. */
+    function nested() {
+      const state = repertoire();
+      const e4 = state.root.children[0];
+      e4.positionName = "King's pawn";
+      e4.children[0].children[0].positionName = "Knight";
+      const d5 = createNode({
+        fen: "d5 w - - 0 1",
+        move: parseUci("e2e4")!,
+        san: "d5",
+        halfMoves: 2,
+      });
+      const d4 = createNode({
+        fen: "d4 b - - 0 1",
+        move: parseUci("e2e4")!,
+        san: "d4",
+        halfMoves: 1,
+      });
+      d4.children = [d5];
+      state.root.children.push(d4);
+      store.getState().setState(state);
+      return state;
+    }
+    const collapseButton = () =>
+      host.querySelector<HTMLButtonElement>("[data-notation-collapse-all]");
+    const foldState = (name: string) =>
+      [...host.querySelectorAll("[data-notation-fold]")]
+        .find((row) => row.textContent?.includes(name))
+        ?.getAttribute("data-notation-fold");
+    const settle = async () => act(async () => new Promise((r) => setTimeout(r, 30)));
+
+    test("folds every heading with the cursor three headings deep, keeps the board and scrolls to the top", async () => {
+      nested();
+      // 2...Nc6 lies below "King's pawn", "Open game" and "Knight".
+      store.getState().goToMove([0, 0, 0, 0]);
+      await renderNotation();
+      await settle();
+      expect(shown()).toContain("Nc6");
+      const rootBefore = store.getState().root;
+      virtualizerMock.current!.getScrollElement!()!.scrollTop = 240;
+      virtualizerMock.indexRequests.length = 0;
+      virtualizerMock.offsetCalls.length = 0;
+      await act(async () => collapseButton()!.click());
+      await settle();
+      // Only the outer heading is left in view; the unnamed side line 1.d4 stays open.
+      expect(foldState("King's pawn")).toBe("folded");
+      expect(shown()).toEqual(["e4", "d4", "d5"]);
+      // The board stays: same cursor, same tree.
+      expect(store.getState().position).toEqual([0, 0, 0, 0]);
+      expect(store.getState().root).toBe(rootBefore);
+      expect(virtualizerMock.offsetCalls.at(-1)).toBe(0);
+      // The list goes to its top and nothing centres the cursor's nearest visible row.
+      expect(virtualizerMock.indexRequests.at(-1)).toEqual({ index: 0, align: "start" });
+      expect(virtualizerMock.indexRequests.filter((r) => r.align === "center")).toEqual([]);
+      // It stays folded after the effects run again.
+      await settle();
+      expect(foldState("King's pawn")).toBe("folded");
+
+      // A cursor move opens the headings above the new cursor, not the one it lands on.
+      await act(async () => store.getState().goToMove([0, 0, 0]));
+      expect(foldState("King's pawn")).toBe("open");
+      expect(foldState("Open game")).toBe("open");
+      expect(foldState("Knight")).toBe("folded");
+      expect(shown()).not.toContain("Nc6");
+    });
+
+    test("opening one heading afterwards opens only that one, also in a small tree", async () => {
+      nested();
+      await renderNotation();
+      await act(async () => collapseButton()!.click());
+      await act(async () =>
+        [...host.querySelectorAll("[data-notation-fold]")]
+          .find((row) => row.textContent?.includes("King's pawn"))!
+          .querySelector("button")!
+          .click(),
+      );
+      expect(foldState("King's pawn")).toBe("open");
+      expect(foldState("Open game")).toBe("folded");
+      expect(foldState("Sicilian")).toBe("folded");
+    });
+
+    test("a second click with everything folded scrolls a scrolled-down list to the top again", async () => {
+      nested();
+      store.getState().goToMove([0, 0, 0, 0]);
+      await renderNotation();
+      await act(async () => collapseButton()!.click());
+      await settle();
+      const scroller = virtualizerMock.current!.getScrollElement!()!;
+      scroller.scrollTop = 240;
+      virtualizerMock.indexRequests.length = 0;
+      virtualizerMock.offsetCalls.length = 0;
+      await act(async () => collapseButton()!.click());
+      await settle();
+      expect(virtualizerMock.indexRequests).toContainEqual({ index: 0, align: "start" });
+      expect(virtualizerMock.offsetCalls).toContain(0);
+      expect(scroller.scrollTop).toBe(0);
+      expect(virtualizerMock.indexRequests.filter((r) => r.align === "center")).toEqual([]);
+    });
+
+    test("is absent in a focus whose part has no heading to fold, though the whole tree has", async () => {
+      nested();
+      // "Sicilian" (1...c5 2.Nc3): the focus node is the end of the lead-in, 2.Nc3 is unnamed.
+      focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "c5"] };
+      store.getState().goToMove([0, 1]);
+      await renderNotation();
+      expect(host.querySelector("[data-notation-focus-header]")).not.toBeNull();
+      expect(collapseButton()).toBeNull();
+    });
+
+    test("another document starts from the default again", async () => {
+      nested();
+      await renderNotation();
+      await act(async () => collapseButton()!.click());
+      expect(foldState("King's pawn")).toBe("folded");
+      await act(async () => nested());
+      expect(foldState("King's pawn")).toBe("open");
+    });
+
+    test("is offered in a small tree with open headings and absent where nothing folds or the moves are hidden", async () => {
+      nested();
+      await renderNotation();
+      expect(foldState("King's pawn")).toBe("open");
+      expect(collapseButton()).not.toBeNull();
+      expect(collapseButton()!.getAttribute("data-no-drag")).toBe("true");
+
+      await renderNotation(false);
+      expect(collapseButton()).toBeNull();
+
+      // A tree without a named move with a continuation.
+      const plain = defaultTree();
+      plain.root.children = [
+        createNode({ fen: "e4 b - - 0 1", move: parseUci("e2e4")!, san: "e4", halfMoves: 1 }),
+      ];
+      await act(async () => store.getState().setState(plain));
+      await renderNotation();
+      expect(collapseButton()).toBeNull();
+
+      nested();
+      await act(async () => store.getState().setPracticePath([0]));
+      await renderNotation();
+      expect(collapseButton()).toBeNull();
+      await act(async () => store.getState().setPracticePath(null));
+      expect(collapseButton()).not.toBeNull();
+
+      notationSettings.invisible = true;
+      await renderNotation();
+      await act(async () => store.getState().goToMove([0]));
+      expect(collapseButton()).toBeNull();
+      notationSettings.invisible = false;
+
+      deferTreeView(store);
+      await act(async () => store.getState().goToMove([0, 0]));
+      await renderNotation();
+      expect(collapseButton()).toBeNull();
+      await act(async () => releaseTreeView(store));
+      expect(collapseButton()).not.toBeNull();
+    });
   });
 });
 

@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, mantenha-o em ficheiros ou como uma única árvore, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições.
-source: 22cc230018f8ff7e
+source: bcc05f177999b468
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que adicionam o separador {{label:Board.Tabs.Practice}} ao tabuleiro de análise.
@@ -50,6 +50,7 @@ Posições com nome e uma parte da árvore:
 - {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} lista as {{label:Board.Practice.Build.NamedPositions}} pela ordem da árvore com as respetivas linhas e cartões pendentes, e a lista de lances mostra uma coluna {{label:Board.Practice.Build.Lines}}. Clique numa posição com nome para ir até lá e mostrar apenas essa parte; {{label:Board.Practice.Build.TrainPart}} no respetivo menu treina só essa parte.
 - Clique com o botão direito num lance e escolha {{label:Notation.Focus.ShowLinesFromHere}} para mostrar apenas a parte abaixo dele: os lances que conduzem até aí aparecem numa só linha simples com os seus comentários, seguidos de tudo o que está abaixo. {{label:Notation.Focus.ShowWhole}} no cabeçalho da notação volta a mostrar toda a árvore.
 - Quando há mais de 400 lances visíveis, uma posição com nome abre recolhida numa única linha com o nome e o número de linhas; clique na linha para a expandir.
+- {{label:Notation.CollapseAll}} no cabeçalho da notação volta a recolher todas as posições com nome e leva a lista ao início, para veres a lista curta das tuas aberturas. O tabuleiro fica onde está até ires para outro lance; as variantes secundárias ficam como estão.
 - Enquanto apenas uma parte é mostrada, {{label:Board.Practice.Train}} conta e treina apenas os cartões dessa parte.
 
 Limites de uma árvore grande:

@@ -2,7 +2,7 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、以文件或单棵树形式管理、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。
-source: 22cc230018f8ff7e
+source: bcc05f177999b468
 ---
 
 开局库是类型为“开局库”的 PGN 文件，它会在分析棋盘上添加 {{label:Board.Tabs.Practice}} 标签页。
@@ -50,6 +50,7 @@ source: 22cc230018f8ff7e
 - {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} 会按树顺序列出 {{label:Board.Practice.Build.NamedPositions}} 及其变化数和待复习卡片，着法列表也会显示 {{label:Board.Practice.Build.Lines}} 列。点击某个已命名的局面即可跳转到该处并只显示这一部分；其菜单中的 {{label:Board.Practice.Build.TrainPart}} 可单独练习这一部分。
 - 右键点击着法并选择 {{label:Notation.Focus.ShowLinesFromHere}} 可只显示其下方的部分：通往该处的着法会连同其评论显示为一条平铺主线，后面紧接其下方的全部内容。记谱标题栏中的 {{label:Notation.Focus.ShowWhole}} 可重新显示整棵树。
 - 当视野中超过 400 步着法时，已命名的局面会折叠打开，只显示为一行名称和变化数；点击该行即可展开。
+- 记谱标题栏中的 {{label:Notation.CollapseAll}} 会重新折叠所有已命名的局面，并回到列表顶部，让你看到开局的简短列表。在你转到其他着法之前，棋盘保持不变；支线保持原样。
 - 当只显示其中一部分时，{{label:Board.Practice.Train}} 仅统计并练习该部分的卡片。
 
 大型开局库树的限制：

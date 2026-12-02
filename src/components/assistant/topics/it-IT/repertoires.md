@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, gestiscilo come file o come un unico albero, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni.
-source: 22cc230018f8ff7e
+source: bcc05f177999b468
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono la scheda {{label:Board.Tabs.Practice}} alla scacchiera di analisi.
@@ -50,6 +50,7 @@ Posizioni con nome e una parte dell’albero:
 - {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} elenca le {{label:Board.Practice.Build.NamedPositions}} nell’ordine dell’albero con le relative linee e schede in scadenza, e l’elenco delle mosse mostra una colonna {{label:Board.Practice.Build.Lines}}. Fai clic su una posizione con nome per andarci e mostrare solo quella parte; {{label:Board.Practice.Build.TrainPart}} nel suo menu allena solo quella parte.
 - Fai clic destro su una mossa e scegli {{label:Notation.Focus.ShowLinesFromHere}} per mostrare solo la parte sottostante: le mosse che vi conducono compaiono come un’unica riga semplice con i loro commenti, seguite da tutto ciò che sta sotto. {{label:Notation.Focus.ShowWhole}} nell’intestazione della notazione mostra di nuovo l’intero albero.
 - Quando sono visibili più di 400 mosse, una posizione con nome si apre chiusa, in un’unica riga con il proprio nome e il numero di linee; fai clic sulla riga per aprirla.
+- {{label:Notation.CollapseAll}} nell’intestazione della notazione richiude tutte le posizioni con nome e riporta l’elenco all’inizio, così vedi l’elenco breve delle tue aperture. La scacchiera resta dov’è finché non passi a un’altra mossa; le varianti secondarie restano come sono.
 - Finché viene mostrata una sola parte, {{label:Board.Practice.Train}} conta e allena soltanto le schede di quella parte.
 
 Limiti di un albero grande:

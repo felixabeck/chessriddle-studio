@@ -49,6 +49,7 @@ Named positions and one part of the tree:
 - {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} lists the {{label:Board.Practice.Build.NamedPositions}} in tree order with their lines and due cards, and the move list shows a {{label:Board.Practice.Build.Lines}} column. Click a named position to go there and show only that part; {{label:Board.Practice.Build.TrainPart}} in its menu practises just that part.
 - Right-click a move and choose {{label:Notation.Focus.ShowLinesFromHere}} to show only the part below it: the moves that lead there appear as one plain line with their comments, followed by everything below. {{label:Notation.Focus.ShowWhole}} in the notation's header shows the whole tree again.
 - When more than 400 moves are in view, a named position opens folded, as one row with its name and line count; click the row to unfold it.
+- {{label:Notation.CollapseAll}} in the notation's header folds every named position again and takes the list back to its top, so you see the short list of your openings. The board stays where it is until you go to another move; side lines stay as they are.
 - While one part is shown, {{label:Board.Practice.Train}} counts and practises the cards of that part only.
 
 Limits of a large tree:

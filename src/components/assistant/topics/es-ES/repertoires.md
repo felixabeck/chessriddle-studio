@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, mantenlo como archivos o como un solo árbol, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones.
-source: 22cc230018f8ff7e
+source: bcc05f177999b468
 ---
 
 Los repertorios son archivos PGN de tipo Repertorio que añaden la pestaña {{label:Board.Tabs.Practice}} al tablero de análisis.
@@ -50,6 +50,7 @@ Posiciones con nombre y una parte del árbol:
 - {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} muestra las {{label:Board.Practice.Build.NamedPositions}} en el orden del árbol con sus líneas y tarjetas pendientes, y la lista de jugadas muestra una columna {{label:Board.Practice.Build.Lines}}. Haz clic en una posición con nombre para ir ahí y mostrar solo esa parte; {{label:Board.Practice.Build.TrainPart}} en su menú entrena solo esa parte.
 - Haz clic derecho sobre una jugada y elige {{label:Notation.Focus.ShowLinesFromHere}} para mostrar solo la parte que queda debajo: las jugadas que llevan hasta ahí aparecen como una línea simple con sus comentarios, seguida de todo lo que hay debajo. {{label:Notation.Focus.ShowWhole}} en la cabecera de la notación vuelve a mostrar todo el árbol.
 - Cuando hay más de 400 jugadas a la vista, una posición con nombre se abre plegada, en una sola fila con su nombre y el número de líneas; haz clic en la fila para desplegarla.
+- {{label:Notation.CollapseAll}} en la cabecera de la notación vuelve a plegar todas las posiciones con nombre y lleva la lista a su inicio, para que veas la lista corta de tus aperturas. El tablero se queda donde está hasta que vayas a otra jugada; las variantes secundarias se quedan como están.
 - Mientras se muestra una parte, {{label:Board.Practice.Train}} cuenta y entrena solo las tarjetas de esa parte.
 
 Límites de un árbol grande:

@@ -2,7 +2,7 @@
 id: repertoires
 title: Eröffnungsrepertoires
 summary: Repertoire anlegen, als Dateien oder als einen Baum führen, Varianten importieren und hinzufügen, Stellungen benennen und an einem Teil arbeiten, Abdeckung anhand einer Referenzdatenbank aufbauen, mit verteilter Wiederholung üben, in einer Stellung mehrere eigene Antworten behalten und offene Varianten und Zugumstellungen verfolgen.
-source: 22cc230018f8ff7e
+source: bcc05f177999b468
 ---
 
 Repertoires sind PGN-Dateien vom Typ Repertoire, die auf dem Analysebrett den Tab {{label:Board.Tabs.Practice}} hinzufügen.
@@ -50,6 +50,7 @@ Benannte Stellungen und ein Teil des Baums:
 - {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} listet die {{label:Board.Practice.Build.NamedPositions}} in Baumreihenfolge mit ihren Varianten und fälligen Karten, und die Zugliste zeigt eine Spalte {{label:Board.Practice.Build.Lines}}. Klicke auf eine benannte Stellung, um dorthin zu gehen und nur diesen Teil zu zeigen; {{label:Board.Practice.Build.TrainPart}} in ihrem Menü übt nur diesen Teil.
 - Rechtsklicke auf einen Zug und wähle {{label:Notation.Focus.ShowLinesFromHere}}, um nur den Teil darunter zu zeigen: Die Züge bis dorthin stehen als eine schlichte Reihe mit ihren Kommentaren, danach folgt alles darunter. {{label:Notation.Focus.ShowWhole}} im Kopf der Notation zeigt wieder den ganzen Baum.
 - Sind mehr als 400 Züge zu sehen, öffnet sich eine benannte Stellung zugeklappt, als eine Zeile mit ihrem Namen und der Zahl ihrer Varianten; klicke auf die Zeile, um sie aufzuklappen.
+- {{label:Notation.CollapseAll}} in der Kopfzeile der Notation klappt alle benannten Stellungen wieder zu und springt an den Anfang der Liste, so dass du die kurze Liste deiner Eröffnungen siehst. Das Brett bleibt, wo es ist, bis du zu einem anderen Zug gehst; Nebenvarianten bleiben, wie sie sind.
 - Solange ein Teil gezeigt wird, zählt und übt {{label:Board.Practice.Train}} nur die Karten dieses Teils.
 
 Grenzen eines großen Baums:

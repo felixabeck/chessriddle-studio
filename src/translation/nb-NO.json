@@ -2369,6 +2369,7 @@
     "Notation.AnalysisAfterGame": "Analyse etter partiet",
     "Notation.ClearGameEnd": "Fjern markering av partislutt",
     "Notation.ClockTime": "Klokketid",
+    "Notation.CollapseAll": "Slå sammen alle overskrifter",
     "Notation.DiagramGoTo": "Gå til denne stillingen",
     "Notation.Focus.Boundary": "Linjer herfra",
     "Notation.Focus.Lines_one": "{{count}} linje",

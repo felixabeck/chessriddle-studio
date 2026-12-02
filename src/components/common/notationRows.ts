@@ -165,6 +165,11 @@ export type NotationFolds = {
      * whole tree) has more than `FOLD_BY_DEFAULT_ABOVE_NODES` nodes.
      */
     states: ReadonlyMap<string, boolean>;
+    /**
+     * A fold point without an entry starts folded whatever the size of the part shown: set by
+     * "Collapse all" for the document it was clicked in.
+     */
+    foldByDefault?: boolean;
 };
 
 /** Fold points start folded when the part shown has more nodes than this. */
@@ -233,6 +238,20 @@ export function foldKeysOnPath(root: TreeNode, path: readonly number[], focusLen
         node = child;
     }
     return keys;
+}
+
+/**
+ * Whether the part below `part` (the focus, or the root) holds a fold point: a named move with a
+ * continuation. The part's own node is the end of the lead-in and never folds.
+ */
+export function hasFoldPoint(part: TreeNode): boolean {
+    const stack = [...part.children];
+    while (stack.length > 0) {
+        const node = stack.pop()!;
+        if (node.positionName !== undefined && node.children.length > 0) return true;
+        for (const child of node.children) stack.push(child);
+    }
+    return false;
 }
 
 export function collapseMoveToken(node: TreeNode): string {
@@ -877,7 +896,8 @@ export function buildNotationRows(root: TreeNode, options: NotationRowOptions): 
         analysisNodes,
         index,
         collapseKeys: new Map(),
-        defaultFolded: partNodes - 1 > FOLD_BY_DEFAULT_ABOVE_NODES,
+        defaultFolded:
+            options.folds?.foldByDefault === true || partNodes - 1 > FOLD_BY_DEFAULT_ABOVE_NODES,
         nextBlock: { value: 0 },
     };
 

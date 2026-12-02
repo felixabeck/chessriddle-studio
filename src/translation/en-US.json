@@ -2369,6 +2369,7 @@
     "Notation.AnalysisAfterGame": "Analysis after the game",
     "Notation.ClearGameEnd": "Clear game end",
     "Notation.ClockTime": "Clock time",
+    "Notation.CollapseAll": "Collapse all headings",
     "Notation.DiagramGoTo": "Go to this position",
     "Notation.Focus.Boundary": "Lines from here",
     "Notation.Focus.Lines_one": "{{count}} line",

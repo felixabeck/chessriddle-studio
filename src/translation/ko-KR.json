@@ -2287,6 +2287,7 @@
     "Notation.AnalysisAfterGame": "대국 종료 후 분석",
     "Notation.ClearGameEnd": "대국 종료 표시 지우기",
     "Notation.ClockTime": "시계 시간",
+    "Notation.CollapseAll": "모든 제목 접기",
     "Notation.DiagramGoTo": "이 국면으로 이동",
     "Notation.Focus.Boundary": "여기서부터의 수순",
     "Notation.Focus.Lines_other": "수순 {{count}}개",

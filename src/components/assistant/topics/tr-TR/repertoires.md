@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, dosya olarak veya tek bir ağaç halinde tutma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir bölüm üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme.
-source: 22cc230018f8ff7e
+source: bcc05f177999b468
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Practice}} sekmesini ekleyen Repertuvar türündeki PGN dosyalarıdır.
@@ -50,6 +50,7 @@ Adlandırılmış konumlar ve ağacın bir bölümü:
 - {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}}, {{label:Board.Practice.Build.NamedPositions}} listesini ağaç sırasıyla, varyantları ve tekrar zamanı gelmiş kartlarıyla gösterir; hamle listesinde de bir {{label:Board.Practice.Build.Lines}} sütunu görünür. Oraya gidip yalnızca o bölümü göstermek için adlandırılmış bir konuma tıklayın; menüsündeki {{label:Board.Practice.Build.TrainPart}} yalnızca o bölümü çalıştırır.
 - Bir hamleye sağ tıklayıp {{label:Notation.Focus.ShowLinesFromHere}} seçeneğini seçerek yalnızca altındaki bölümü gösterin: oraya götüren hamleler yorumlarıyla birlikte tek bir düz hat olarak görünür, ardından altındaki her şey gelir. Notasyon başlığındaki {{label:Notation.Focus.ShowWhole}} tüm ağacı yeniden gösterir.
 - Görünümde 400 hamleden fazlası olduğunda, adlandırılmış bir konum adı ve varyant sayısıyla tek satır halinde katlanmış olarak açılır; açmak için satıra tıklayın.
+- Notasyon başlığındaki {{label:Notation.CollapseAll}}, adlandırılmış tüm konumları yeniden daraltır ve listeyi en başa götürür; böylece açılışlarının kısa listesini görürsün. Başka bir hamleye geçene kadar tahta olduğu yerde kalır; yan varyantlar olduğu gibi kalır.
 - Yalnızca bir bölüm gösterilirken {{label:Board.Practice.Train}} yalnızca o bölümün kartlarını sayar ve çalıştırır.
 
 Büyük bir ağacın sınırları:

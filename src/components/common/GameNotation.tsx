@@ -29,6 +29,7 @@ import {
   ChevronDown,
   ChevronRight,
   Crosshair,
+  ChevronsDownUp,
 } from "lucide-react";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { useAtom, useAtomValue } from "jotai";
@@ -48,7 +49,7 @@ import { GameEndRow, ResultFallback } from "@/components/boards/GameResult";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import { isTreeViewDeferred, useTreeView } from "@/state/deferredTreeView";
+import { isTreeViewDeferred, useTreeView, useTreeViewDeferred } from "@/state/deferredTreeView";
 import Comment from "@/components/common/Comment";
 import IconAction from "@/components/common/IconAction";
 import { NotationIcon } from "@/components/common/iconCatalog";
@@ -87,6 +88,7 @@ import {
   collapseKeysOnPath,
   collapseMoveToken,
   foldKeysOnPath,
+  hasFoldPoint,
   pathForNotationNode,
   variationCollapseKey,
   widenFocusToCursor,
@@ -459,6 +461,7 @@ function GameNotation({
   const currentNode = useStore(store, (s) => s.currentNode());
   const position = useStore(store, (s) => s.position);
   const hasScoresheetReview = useStore(store, (s) => s.scoresheetReview !== undefined);
+  const practicing = useStore(store, (s) => s.practicePath !== null);
   const showComments = useAtomValue(useTabAtom(showCommentsFamily));
   const showVariations = useAtomValue(useTabAtom(showVariationsFamily));
   const showDiagrams = useAtomValue(useTabAtom(showDiagramsFamily));
@@ -483,6 +486,10 @@ function GameNotation({
   // A heading or side-line toggle keeps its row where it was on screen: the toggled row and its
   // top inside the viewport, recorded before the toggle, consumed by the model change it causes.
   const toggleAnchor = useRef<ToggleAnchor | null>(null);
+  // Each "Collapse all" click: the scroll effect puts the list at its top for it instead of
+  // centring the current move's nearest visible row, and owns that scroll's cleanup.
+  const [collapseAllRequest, setCollapseAllRequest] = useState(0);
+  const handledCollapseAll = useRef(0);
   useEffect(() => () => clearTimeout(notationClickCheck.current), []);
   const [invisibleValue, setInvisible] = useAtom(useTabAtom(invisibleFamily));
   const invisible = hidden === true || (!!topBar && invisibleValue);
@@ -529,19 +536,26 @@ function GameNotation({
   // is hidden. A toggled fold point keeps its state while this notation stays mounted and shows
   // the same document: another chapter or a reload from disk starts from the default again.
   const documentId = useStore(store, (s) => s.documentId);
-  const [foldMemory, setFoldMemory] = useState<{
-    documentId: number;
-    states: ReadonlyMap<string, boolean>;
-  }>(() => ({ documentId, states: new Map() }));
-  const foldStates = foldMemory.documentId === documentId ? foldMemory.states : EMPTY_FOLD_STATES;
+  // "Collapse all" sets `foldByDefault` for the document: a fold point without an entry starts
+  // folded whatever the tree's size, so the action costs nothing per heading. Single toggles add
+  // entries and keep it; another document starts without it.
+  const [foldMemory, setFoldMemory] = useState<FoldMemory>(() => ({
+    documentId,
+    states: new Map(),
+    foldByDefault: false,
+  }));
+  const sameDocument = foldMemory.documentId === documentId;
+  const foldStates = sameDocument ? foldMemory.states : EMPTY_FOLD_STATES;
+  const foldByDefault = sameDocument && foldMemory.foldByDefault;
   const updateFoldStates = useCallback(
     (update: (states: ReadonlyMap<string, boolean>) => ReadonlyMap<string, boolean>) =>
       setFoldMemory((previous) => {
-        const current = previous.documentId === documentId ? previous.states : EMPTY_FOLD_STATES;
+        const same = previous.documentId === documentId;
+        const current = same ? previous.states : EMPTY_FOLD_STATES;
         const next = update(current);
-        return next === current && previous.documentId === documentId
+        return next === current && same
           ? previous
-          : { documentId, states: next };
+          : { documentId, states: next, foldByDefault: same && previous.foldByDefault };
       }),
     [documentId],
   );
@@ -553,8 +567,9 @@ function GameNotation({
     [activePreparation, repertoireView, root, store],
   );
   const folds = useMemo<NotationFolds | undefined>(
-    () => (subtreeCounts ? { counts: subtreeCounts, states: foldStates } : undefined),
-    [foldStates, subtreeCounts],
+    () =>
+      subtreeCounts ? { counts: subtreeCounts, states: foldStates, foldByDefault } : undefined,
+    [foldByDefault, foldStates, subtreeCounts],
   );
 
   // A cursor that leaves the lead-in and the part below the focus widens the focus to the deepest
@@ -707,12 +722,27 @@ function GameNotation({
     [anchorToggledRow, model.index, root, updateFoldStates],
   );
 
+  // Offered while folding is active and the part shown has a fold point; never while the moves
+  // are hidden, a drill runs (it hides them too) or a file install defers the tree view.
+  const foldPart = focusNode ?? root;
+  const viewDeferred = useTreeViewDeferred(store);
+  const canCollapseAll = useMemo(
+    () =>
+      !viewDeferred && !invisible && !practicing && folds !== undefined && hasFoldPoint(foldPart),
+    [foldPart, folds, invisible, practicing, viewDeferred],
+  );
+
   const rowVirtualizer = useVirtualizer({
     count: model.rows.length,
     estimateSize: () => NOTATION_ROW_ESTIMATE_PX,
     overscan: 8,
     getScrollElement: () => viewport.current,
   });
+
+  const collapseAll = useCallback(() => {
+    setFoldMemory({ documentId, states: new Map(), foldByDefault: true });
+    setCollapseAllRequest((request) => request + 1);
+  }, [documentId]);
 
   useEffect(() => {
     if (invisible) {
@@ -732,6 +762,12 @@ function GameNotation({
     interruptedTarget.current = null;
     const anchor = toggleAnchor.current;
     toggleAnchor.current = null;
+    const collapsedAll = handledCollapseAll.current !== collapseAllRequest;
+    handledCollapseAll.current = collapseAllRequest;
+
+    // After "Collapse all" (a new model, or none when everything was folded already) the list
+    // starts at its top; the cursor stays where it is.
+    if (collapsedAll) return scrollNotationToIndex(rowVirtualizer, 0, "start");
 
     // The model a toggle built: the toggled row stays where it was, nothing centres or follows.
     if (anchor !== null && anchor.model === lastModel && lastModel !== model && viewport.current) {
@@ -845,7 +881,7 @@ function GameNotation({
       return scrollNotationToIndex(rowVirtualizer, 0, "start");
     }
     return undefined;
-  }, [currentNode, model, rowVirtualizer, invisible]);
+  }, [currentNode, model, rowVirtualizer, invisible, collapseAllRequest]);
 
   useHotkeys(keyMap.TOGGLE_BLUR.keys, () => setInvisible((value) => !value));
 
@@ -887,6 +923,7 @@ function GameNotation({
           <NotationHeader
             preparation={preparationHeader}
             focus={focusHeader}
+            onCollapseAll={canCollapseAll ? collapseAll : undefined}
             arrange={arrange}
             headerActions={headerActions}
           />
@@ -1011,6 +1048,13 @@ function GameNotation({
 const EMPTY_PATH: number[] = [];
 const EMPTY_FOLD_STATES: ReadonlyMap<string, boolean> = new Map();
 
+/** The fold states of one document, and whether its fold points without an entry start folded. */
+type FoldMemory = {
+  documentId: number;
+  states: ReadonlyMap<string, boolean>;
+  foldByDefault: boolean;
+};
+
 /** Stand-in for hidden moves. It takes nothing from the game, so it looks the same for every game. */
 function NotationPlaceholder() {
   return (
@@ -1034,11 +1078,14 @@ function NotationPlaceholder() {
 function NotationHeader({
   preparation,
   focus,
+  onCollapseAll,
   arrange,
   headerActions,
 }: {
   preparation: PreparationHeaderState | null;
   focus: FocusHeaderState | null;
+  /** Folds every heading of the repertoire view; absent where there is nothing to fold. */
+  onCollapseAll?: () => void;
   arrange?: NotationArrangeProps;
   headerActions?: React.ReactNode;
 }) {
@@ -1063,6 +1110,18 @@ function NotationHeader({
         onStartPlacing={arrange?.onStartPlacing}
         actions={
           <>
+            {onCollapseAll && (
+              <IconAction
+                label={t("Notation.CollapseAll")}
+                size="sm"
+                variant="subtle"
+                data-no-drag="true"
+                data-notation-collapse-all
+                onClick={onCollapseAll}
+              >
+                <ChevronsDownUp size="0.875rem" />
+              </IconAction>
+            )}
             <IconAction
               label={invisible ? t("Notation.ShowMoves") : t("Notation.HideMoves")}
               size="sm"

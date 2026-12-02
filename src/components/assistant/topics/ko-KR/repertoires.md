@@ -2,7 +2,7 @@
 id: repertoires
 title: 오프닝 레퍼토리
 summary: 레퍼토리 만들기, 파일 또는 하나의 트리로 관리하기, 수순 가져오기 및 추가하기, 국면에 이름 붙여 일부만 작업하기, 참조 데이터베이스를 기준으로 수순 구축하기, 간격 반복 학습으로 연습하기, 한 국면에서 여러 내 응수 유지하기, 미완성 변형 수순·전위 추적하기.
-source: 22cc230018f8ff7e
+source: bcc05f177999b468
 ---
 
 레퍼토리는 분석 보드에 {{label:Board.Tabs.Practice}} 탭을 추가하는 레퍼토리 유형의 PGN 파일입니다.
@@ -50,6 +50,7 @@ source: 22cc230018f8ff7e
 - {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}}에는 {{label:Board.Practice.Build.NamedPositions}}이(가) 트리 순서대로 수순 수 및 복습할 카드와 함께 나열되며, 수 목록에는 {{label:Board.Practice.Build.Lines}} 열이 표시됩니다. 이름 붙인 국면을 클릭하면 해당 위치로 이동해 그 부분만 표시하며, 메뉴의 {{label:Board.Practice.Build.TrainPart}}는 해당 부분만 연습합니다.
 - 수를 마우스 오른쪽 버튼으로 클릭하고 {{label:Notation.Focus.ShowLinesFromHere}}를 선택하면 그 아래 부분만 표시됩니다. 거기까지 이어지는 수들은 주석과 함께 한 줄의 단순 수순으로 나타나고 그 아래 모든 내용이 뒤따릅니다. 기보 헤더의 {{label:Notation.Focus.ShowWhole}}을(를) 누르면 전체 트리가 다시 표시됩니다.
 - 화면에 400수를 초과하는 수가 표시되면 이름 붙인 국면이 이름과 수순 수만 보이는 한 줄로 접힌 채 열립니다. 해당 줄을 클릭하면 펼쳐집니다.
+- 기보 머리글의 {{label:Notation.CollapseAll}}를 누르면 이름 붙인 국면이 모두 다시 접히고 목록이 맨 위로 돌아가서, 오프닝의 짧은 목록이 보입니다. 다른 수로 이동할 때까지 보드는 그대로이며, 곁가지는 그대로 유지됩니다.
 - 일부만 표시되는 동안 {{label:Board.Practice.Train}}은(는) 해당 부분의 카드만 집계하고 연습합니다.
 
 큰 트리의 한계:

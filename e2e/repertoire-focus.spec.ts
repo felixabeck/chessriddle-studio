@@ -130,6 +130,26 @@ test("repertoire-focus: named positions fold, a focus shows the lead-in and the 
     await header.getByRole("button", { name: "Show whole repertoire", exact: true }).click();
     await expect(header).toHaveCount(0);
     await expect(notation.getByRole("button", { name: "c5", exact: true })).toHaveCount(1);
+
+    // Collapse all headings: with the cursor on 3...Bc5 under "Open game" every heading folds
+    // again, the list goes back to its top and the cursor's line is not opened again by itself.
+    await notation.getByRole("button", { name: "Bc5", exact: true }).click();
+    await notation.getByRole("button", { name: "Collapse all headings", exact: true }).click();
+    await expect(fold("Open game")).toHaveAttribute("data-notation-fold", "folded");
+    await expect(fold("Sicilian")).toHaveAttribute("data-notation-fold", "folded");
+    await expect(notation.getByRole("button", { name: "Bc5", exact: true })).toHaveCount(0);
+    await expect
+        .poll(() =>
+            notation
+                .locator(".mantine-ScrollArea-viewport")
+                .first()
+                .evaluate((element) => element.scrollTop),
+        )
+        .toBe(0);
+    // The next move opens the headings above it.
+    await page.getByRole("button", { name: "Previous move", exact: true }).click();
+    await expect(fold("Open game")).toHaveAttribute("data-notation-fold", "open");
+    await expect(notation.locator('[data-notation-current="true"]')).toContainText("Bc4");
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
@@ -320,4 +340,85 @@ test("repertoire-focus: one guide line per block, also between sibling side line
     await expect(notation).toHaveScreenshot("repertoire-focus-guides.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+});
+
+test("repertoire-focus: Collapse all headings far down a long list goes back to its top and keeps the cursor", async ({
+    page,
+    mockScenario,
+}) => {
+    // "Open game" folds 2.Nf3 Nc6 3.Bb5 a6; fourteen unnamed first moves are side lines outside any
+    // heading, so the list stays taller than the panel after every heading folded.
+    const alternatives: [string, string][] = [
+        ["d4", "d5"],
+        ["c4", "e5"],
+        ["Nf3", "d5"],
+        ["g3", "d5"],
+        ["b3", "e5"],
+        ["f4", "d5"],
+        ["b4", "e5"],
+        ["Nc3", "d5"],
+        ["a3", "e5"],
+        ["h3", "e5"],
+        ["d3", "d5"],
+        ["e3", "e5"],
+        ["c3", "d5"],
+        ["g4", "d5"],
+    ];
+    const body: Token[] = [
+        san("e4"),
+        ...alternatives.flatMap(([white, black]): Token[] => [
+            { type: "ParenOpen" },
+            san(white),
+            san(black),
+            { type: "ParenClose" },
+        ]),
+        san("e5"),
+        { type: "Comment", value: "[%crname Open%20game]" },
+        san("Nf3"),
+        san("Nc6"),
+        san("Bb5"),
+        san("a6"),
+    ];
+    await mockScenario({ commands: repertoireScenario(body) });
+    await openRepertoire(page);
+    const notation = page.locator("#bottomRight");
+    const viewport = notation.locator(".mantine-ScrollArea-viewport:has([data-index])");
+    const fold = notation.locator("[data-notation-fold]").filter({ hasText: "Open game" });
+    await notation.getByRole("button", { name: "Nc6", exact: true }).click();
+    await waitForCentring(page);
+    // Far down the list: the end, once opening and the click have centred the cursor.
+    await expect
+        .poll(async () => {
+            await viewport.evaluate((element) => (element.scrollTop = element.scrollHeight));
+            await waitForFrames(page, SEARCH_STEP_FRAMES);
+            return viewport.evaluate((element) => element.scrollTop);
+        })
+        .toBeGreaterThan(0);
+
+    await notation.getByRole("button", { name: "Collapse all headings", exact: true }).click();
+    await expect(fold).toHaveAttribute("data-notation-fold", "folded");
+    await expect(notation.getByRole("button", { name: "Nc6", exact: true })).toHaveCount(0);
+    // Still taller than the panel, so only the action can have put the list at its top.
+    expect(
+        await viewport.evaluate((element) => element.scrollHeight > element.clientHeight + 30),
+    ).toBe(true);
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBe(0);
+    // A second click after scrolling down again does the same, once the first one's scroll checks
+    // have finished.
+    await expect
+        .poll(async () => {
+            await waitForCentring(page);
+            await viewport.evaluate((element) => (element.scrollTop = element.scrollHeight));
+            await waitForFrames(page, SEARCH_STEP_FRAMES);
+            return viewport.evaluate((element) => element.scrollTop);
+        })
+        .toBeGreaterThan(0);
+    await notation.getByRole("button", { name: "Collapse all headings", exact: true }).click();
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBe(0);
+
+    // The cursor stayed on 2...Nc6: one move back is 2.Nf3, shown again with the heading open.
+    await page.getByRole("button", { name: "Previous move", exact: true }).click();
+    await expect(fold).toHaveAttribute("data-notation-fold", "open");
+    await expect(notation.locator('[data-notation-current="true"]')).toContainText("Nf3");
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
