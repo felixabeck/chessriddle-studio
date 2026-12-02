@@ -31604,3 +31604,17 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 
 * **First red:** Test run 46781555418 on `90977b0f7` (the code push) is the first red run of the `e2e (1/3)` and `e2e (3/3)` streak; 46781850449 on the ledger commit `2e9e942c9` is the same failure.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"701a5fc6fb8b436271653fa7f464bd33a900d7a93ee971f4c81c7ddf34fc0b94","input_sha256":"c90b740f7d2857a1f855e92d2858df7a31a9b9adba82f0ee0b6ff1c9c4869c06","kind":"mutation-receipt","operation":"f2e462e6d8ace0ab6dbfc914ba6c97a7781e37d9ec46997f59b00db3036119c3","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-02"],"target":"f-20261202-02","v":1} -->
+
+---
+
+## 2026-12-02 — filed through the inbox spool
+
+### A registered PGN file that no longer exists stops every start-up sweep of scoresheet photos
+
+* **ID:** f-20261202-03 · **Status:** open · **Area:** app-startup · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Failure scenario:** The start-up sweep that removes scoresheet photos no game refers to any more walks the registered individual PGN files (`src-tauri/src/coach/scoresheet_photo_sweep.rs:441-468`). For each it resolves the path through `PathAuthority` and maps any failure with `?` to a `SweepAbort` of `SweepLocation::RegisteredPgn`. A registered PGN file that was moved or deleted outside Studio therefore fails `resolve`/`pgn_snapshot`, and the whole sweep aborts on every start: no unreferenced photo is removed anywhere, and the abort repeats until the registration is removed by hand. Observed in the real profile on 2026-12-01 (Coach step 8 real run).
+* **Spotted outside diff:** yes, by the orchestrator in the real run of the Coach platform on 2026-12-01; recorded by the step-8 build (plan `tasks/plans/2026-12-01-coach-8-real-run-repairs.md`, R6), which does not fix it.
+* **Fix:** a missing or unreadable registered PGN file skips that file (counted and logged once) and the sweep goes on; only a failure that makes the result unsafe (cancellation, a limit) aborts. Decide whether a skipped file must keep its photos (it cannot be read, so the photos it may refer to are kept).
+* **Proof:** a sweep test with one registered PGN file deleted before the sweep removes the unreferenced photos of the other locations and keeps every photo that file could refer to.
+* **Found by:** the orchestrating session (Claude Code), Coach platform real run, 2026-12-01; filed by Claude Code (Opus 5.5), Coach step 8 build, 2026-12-02
