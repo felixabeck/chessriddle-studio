@@ -18951,3 +18951,13 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20261201-13 (the keep-mark part; position names stay as decided)
 * **Decided by:** the build session (Claude Code, Opus 5.5) on the orchestrating session's B5, plan 2026-12-02-repertoire-tree-repairs (agy-reviewed) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":29,"effect_sha256":"74a70caadc92b5ba16243ea553bbb85708d3c5034593354285d2b418b0ec1bc1","input_sha256":"5c8f5f9eb9c859562820901b46679e9bdcf1ae2d976499f925a0b4a23deb9d98","kind":"mutation-receipt","operation":"962e9e3955286ca32b826b7d6ddfb4722bac801c8806dae82ec2282dcb81b44d","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-79","d-20261202-80","d-20261202-81"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-82 — Does Show comments still hide the evaluations in the notation?
+
+* **Question:** Felix asked for a separate "Show evaluations" switch in the Notation View menu. Until now the evaluation numbers after the moves (table view) showed only while Show comments was on. Should both switches keep gating them, or only the new one?
+* **Governs:** src/components/common/GameNotation.tsx, src/state/atoms/preferences.ts
+* **Chosen:** Show evaluations alone decides the numbers (live or saved, `displayedScore`); Show comments no longer hides them. The switch is a global preference `notation-evaluations`, default on, like Show clock times (d-20261129-63); an unreadable stored value reads as on.
+* **Rejected:** Keeping both gates (numbers only while comments AND evaluations are on), which keeps the coupling the switch exists to remove; a per-tab switch, which Show clock times is not.
+* **Reason:** Felix's words: "turn the numbers in the notation on and off without touching comments". A player who switched comments off only to hide the numbers sees them again until using the new switch. Reversal path: restore `showComments &&` in `TableRow`.
+* **Decided by:** the build session (Claude Code, Opus 5.5), plan 2026-12-02-show-evaluations-toggle (agy-reviewed) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"f2b4bcf50852974c32aad53b1228f0138f43a24a8954572f1b0ddce79da4a9f6","input_sha256":"a4bc82f00e47d7e6be9409ecba4025e06b9e8a2ce3b09daf2f525bba50ef047f","kind":"mutation-receipt","operation":"4c42474a736343d2f82e55b7c426219202405a63cd69d958ebcdaf6fbd418d14","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-82"],"target":"decisions-ledger","v":1} -->
