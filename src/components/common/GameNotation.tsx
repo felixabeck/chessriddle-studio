@@ -133,6 +133,8 @@ const NOTATION_INDEX_SCROLL_MAX_ATTEMPTS = 10;
 const NOTATION_INDEX_SCROLL_STABLE_CHECKS = 3;
 // Sub-pixel differences come from fractional layout and need no further scroll.
 const NOTATION_INDEX_SCROLL_TOLERANCE_PX = 1;
+// Input in the list that ends any of its scroll loops (see endOnUserInput): the user is acting there.
+const NOTATION_USER_INPUT_EVENTS = ["wheel", "pointerdown", "touchstart", "keydown"] as const;
 // The virtualizer's row estimate; the follow margin is expressed in these rows.
 const NOTATION_ROW_ESTIMATE_PX = 32;
 // Stepping through moves keeps the list still until the current move is about three rows from an
@@ -240,6 +242,13 @@ function followNotationMove({
   let frame: number;
   let settleChecks = 0;
   let stableChecks = 0;
+  // The user's own input takes the list over: nothing continues, and no interrupted target is left
+  // for the next step, which starts from where the user left the list.
+  const stop = endOnUserInput(viewport, () => {
+    cancelled = true;
+    finished = true;
+    cancelAnimationFrame(frame);
+  });
   // After the turn, follow late measurements until the target has held still for a few frames.
   const settle = () => {
     if (cancelled) return;
@@ -255,6 +264,8 @@ function followNotationMove({
       stableChecks < NOTATION_INDEX_SCROLL_STABLE_CHECKS
     ) {
       frame = requestAnimationFrame(settle);
+    } else {
+      stop();
     }
   };
   const finish = () => {
@@ -283,9 +294,9 @@ function followNotationMove({
     });
   }
   return () => {
-    cancelled = true;
-    cancelAnimationFrame(frame);
-    if (!finished) onInterrupt(target);
+    const interrupted = !finished;
+    stop();
+    if (interrupted) onInterrupt(target);
   };
 }
 
@@ -309,6 +320,27 @@ function viewportTop(viewport: HTMLDivElement): number {
 }
 
 /**
+ * The list's scroll loops (a page turn and its settling, a toggled row's hold, a centring and its
+ * verification, a tall row's reveal) move it for a few frames; the user's own scroll, click or key
+ * in the list ends such a loop, so it never pulls the list back from under the pointer. The listeners
+ * sit on the scroll area that holds the viewport, so its scrollbars count too, and in the capture
+ * phase, so a descendant that stops propagation still counts. Returns the function that ends it
+ * and removes the listeners.
+ */
+function endOnUserInput(viewport: Element | null, end: () => void): () => void {
+  // Mantine's ScrollArea root: the viewport and its scrollbars are its children.
+  const area = viewport?.parentElement ?? viewport;
+  const stop = () => {
+    for (const type of NOTATION_USER_INPUT_EVENTS)
+      area?.removeEventListener(type, stop, { capture: true });
+    end();
+  };
+  for (const type of NOTATION_USER_INPUT_EVENTS)
+    area?.addEventListener(type, stop, { capture: true, passive: true });
+  return stop;
+}
+
+/**
  * Keeps the toggled row's top at `top` inside the viewport while the rows around it are measured:
  * rows above it did not change, so normally nothing scrolls; a row above that is measured anew
  * moves it, and the scroll offset takes the difference.
@@ -323,6 +355,10 @@ export function holdToggledRow(
   let frame = 0;
   let checks = 0;
   let stableChecks = 0;
+  const stop = endOnUserInput(viewport, () => {
+    cancelled = true;
+    cancelAnimationFrame(frame);
+  });
   const hold = () => {
     if (cancelled) return;
     const element = viewport.querySelector<HTMLElement>(`[data-index="${rowIndex}"]`);
@@ -342,13 +378,12 @@ export function holdToggledRow(
       stableChecks < NOTATION_INDEX_SCROLL_STABLE_CHECKS
     ) {
       frame = requestAnimationFrame(hold);
+    } else {
+      stop();
     }
   };
   hold();
-  return () => {
-    cancelled = true;
-    cancelAnimationFrame(frame);
-  };
+  return stop;
 }
 
 export function scrollNotationToIndex(
@@ -364,10 +399,17 @@ export function scrollNotationToIndex(
   let attempts = 1;
   let measuredSize = virtualizer.getTotalSize();
   let stableChecks = 0;
+  const stop = endOnUserInput(virtualizer.scrollElement, () => {
+    cancelled = true;
+    cancelAnimationFrame(frame);
+  });
 
   const verify = () => {
     if (cancelled) return;
-    if (attempts >= NOTATION_INDEX_SCROLL_MAX_ATTEMPTS) return;
+    if (attempts >= NOTATION_INDEX_SCROLL_MAX_ATTEMPTS) {
+      stop();
+      return;
+    }
     // getTotalSize refreshes the virtualizer's measurements, which getOffsetForIndex reads as is.
     const totalSize = virtualizer.getTotalSize();
     const target = virtualizer.getOffsetForIndex(index, resolvedAlign);
@@ -386,6 +428,8 @@ export function scrollNotationToIndex(
       // until the list's height has held still for a few checks.
       attempts++;
       scheduleVerification();
+    } else {
+      stop();
     }
   };
   const scheduleVerification = () => {
@@ -397,10 +441,7 @@ export function scrollNotationToIndex(
 
   virtualizer.scrollToOffset(offset);
   scheduleVerification();
-  return () => {
-    cancelled = true;
-    cancelAnimationFrame(frame);
-  };
+  return stop;
 }
 
 type PreparationHeaderState = {
@@ -870,13 +911,19 @@ function GameNotation({
       let attempts = 0;
       let cancelled = false;
       let cancelIndexScroll: (() => void) | undefined;
+      const stopReveal = endOnUserInput(scrollViewport, () => {
+        cancelled = true;
+        cancelAnimationFrame(frame);
+      });
       const revealMove = () => {
         if (cancelled) return;
         const row = scrollViewport.querySelector<HTMLElement>(rowSelector);
         if (!row) {
           if (++attempts < NOTATION_REVEAL_MAX_ATTEMPTS) frame = requestAnimationFrame(revealMove);
+          else stopReveal();
           return;
         }
+        stopReveal();
         if (row.getBoundingClientRect().height <= scrollViewport.clientHeight) {
           cancelIndexScroll = scrollNotationToIndex(rowVirtualizer, rowIndex, "center");
           return;
@@ -904,8 +951,7 @@ function GameNotation({
         frame = requestAnimationFrame(revealMove);
       });
       return () => {
-        cancelled = true;
-        cancelAnimationFrame(frame);
+        stopReveal();
         cancelIndexScroll?.();
       };
     } else if (model.rows.length > 0) {

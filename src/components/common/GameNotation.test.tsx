@@ -667,11 +667,44 @@ function mountRealVirtualizer() {
       virtualizer.scrollOffset = top!;
     },
   });
+  // As Mantine's ScrollArea: a root holding the viewport and its scrollbar.
+  const area = document.createElement("div");
+  const scrollbar = document.createElement("div");
+  const content = document.createElement("div");
+  viewport.append(content);
+  area.append(viewport, scrollbar);
   const cleanup = virtualizer._didMount();
   virtualizer._willUpdate();
   virtualizer.elementsCache.set(2, viewport);
   offsets.length = 0;
-  return { virtualizer, offsets, cleanup };
+  return { virtualizer, offsets, cleanup, area, scrollbar, content };
+}
+
+/** Records the listeners added to and removed from `element`, by type and capture flag. */
+function trackListeners(element: Element) {
+  const active = new Map<string, number>();
+  const key = (type: string, options?: boolean | AddEventListenerOptions) =>
+    `${type}:${typeof options === "boolean" ? options : options?.capture === true}`;
+  const add = vi
+    .spyOn(element, "addEventListener")
+    .mockImplementation(function (this: Element, type, listener, options) {
+      active.set(key(type, options), (active.get(key(type, options)) ?? 0) + 1);
+      EventTarget.prototype.addEventListener.call(this, type, listener, options);
+    });
+  const remove = vi
+    .spyOn(element, "removeEventListener")
+    .mockImplementation(function (this: Element, type, listener, options) {
+      active.set(key(type, options), (active.get(key(type, options)) ?? 0) - 1);
+      EventTarget.prototype.removeEventListener.call(this, type, listener, options);
+    });
+  return {
+    added: () => [...active.keys()].sort(),
+    open: () => [...active.entries()].filter(([, count]) => count !== 0).map(([name]) => name),
+    restore: () => {
+      add.mockRestore();
+      remove.mockRestore();
+    },
+  };
 }
 
 test.each([false, true])(
@@ -734,6 +767,65 @@ test("owned index verification corrects a changed offset and cancellation stops 
     queue.flush();
     expect(offsets).toEqual([30, 30]);
   } finally {
+    cleanup();
+    queue.restore();
+  }
+});
+
+const USER_INPUT_EVENTS = ["wheel", "pointerdown", "touchstart", "keydown"];
+
+test.each(
+  USER_INPUT_EVENTS.flatMap((type) => [
+    [type, "scrollbar"],
+    [type, "content"],
+  ]),
+)("the user's %s on the list's %s ends the owned index verification", (type, where) => {
+  const queue = queueAnimationFrames();
+  const mounted = mountRealVirtualizer();
+  const { virtualizer, offsets, cleanup } = mounted;
+  try {
+    scrollNotationToIndex(virtualizer, 2, "center");
+    expect(offsets).toEqual([30]);
+    // The user scrolls elsewhere: a non-bubbling event on the scrollbar beside the viewport, or on
+    // the content inside it, reaches only a capture listener on the scroll area.
+    mounted[where as "scrollbar" | "content"].dispatchEvent(new Event(type));
+    virtualizer.scrollOffset = 1000;
+    queue.flush();
+    expect(offsets).toEqual([30]);
+    expect(queue.frames.size).toBe(0);
+  } finally {
+    cleanup();
+    queue.restore();
+  }
+});
+
+test.each([
+  ["the cleanup", "cleanup"],
+  ["its natural end", "end"],
+  ["its last attempt", "attempts"],
+  ["the user's input", "input"],
+])("the owned index verification removes its listeners at %s", (_name, exit) => {
+  const queue = queueAnimationFrames();
+  const { virtualizer, offsets, cleanup, area } = mountRealVirtualizer();
+  const listeners = trackListeners(area);
+  try {
+    const cancel = scrollNotationToIndex(virtualizer, 2, "center");
+    expect(listeners.added()).toEqual(USER_INPUT_EVENTS.map((type) => `${type}:true`).sort());
+    if (exit === "cleanup") cancel();
+    else if (exit === "input") area.dispatchEvent(new Event("wheel"));
+    else if (exit === "attempts") {
+      // Something keeps moving the list off its target, so every check corrects it until the last.
+      while (queue.frames.size > 0) {
+        virtualizer.scrollOffset = 1000;
+        queue.flushOne();
+      }
+    } else queue.flush();
+    // Only the last-attempt case corrects the list after the first scroll.
+    expect(offsets.length > 1).toBe(exit === "attempts");
+    expect(queue.frames.size).toBe(0);
+    expect(listeners.open()).toEqual([]);
+  } finally {
+    listeners.restore();
     cleanup();
     queue.restore();
   }
@@ -1367,6 +1459,46 @@ describe("notation follow-scroll", () => {
     }
   });
 
+  test("the user's wheel during a page turn stops it and leaves no target to snap to", async () => {
+    const game = await settled({ start: 17, reducedMotion: false }, 0);
+    try {
+      await game.goTo(18);
+      game.queue.flushOne();
+      game.advanceClock(75);
+      game.queue.flushOne();
+      expect(virtualizerMock.offsetCalls).toEqual([0, 362.25]);
+      game.reset();
+      game.viewport.dispatchEvent(new Event("wheel"));
+      game.advanceClock(200);
+      game.queue.flush();
+      expect(virtualizerMock.offsetCalls).toEqual([]);
+      expect(game.queue.frames.size).toBe(0);
+      // The next step starts from where the user left the list, not from the abandoned turn's end
+      // (without the wheel it snaps to 414 first).
+      await game.goTo(19);
+      expect(virtualizerMock.offsetCalls).not.toContain(414);
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test("a page turn removes its listeners when it settles", async () => {
+    const game = await settled({ start: 17, reducedMotion: false }, 0);
+    const listeners = trackListeners(game.viewport.parentElement!);
+    try {
+      await game.goTo(18);
+      expect(listeners.added()).toEqual(USER_INPUT_EVENTS.map((type) => `${type}:true`).sort());
+      game.queue.flushOne();
+      game.advanceClock(150);
+      game.queue.flush();
+      expect(game.queue.frames.size).toBe(0);
+      expect(listeners.open()).toEqual([]);
+    } finally {
+      listeners.restore();
+      await game.restore();
+    }
+  });
+
   test("a click during a page turn stops the list where it is", async () => {
     const game = await settled({ start: 17, reducedMotion: false }, 0);
     try {
@@ -1444,18 +1576,69 @@ describe("notation follow-scroll", () => {
     }
   });
 
-  test("unmounting during a page turn stops it", async () => {
+  test.each([
+    ["the row mounting", "mount"],
+    ["its last attempt", "attempts"],
+    ["the cleanup", "cleanup"],
+  ])("the tall-row reveal removes its listeners at %s", async (_name, exit) => {
+    const game = await settled({ start: 20 }, 0);
+    const listeners = trackListeners(game.viewport.parentElement!);
+    try {
+      game.setRowHeight(700);
+      await game.goTo(21);
+      expect(listeners.open()).toHaveLength(USER_INPUT_EVENTS.length);
+      if (exit === "cleanup") {
+        await act(async () => root.render(null));
+      } else {
+        // Without its row the reveal keeps looking until its last attempt, then gives up.
+        if (exit === "attempts")
+          game.viewport.querySelectorAll("[data-index]").forEach((row) => row.remove());
+        game.queue.flush();
+      }
+      // Only a mounted row is scrolled into view.
+      expect(virtualizerMock.offsetCalls).toEqual(exit === "mount" ? [24] : []);
+      expect(game.queue.frames.size).toBe(0);
+      expect(listeners.open()).toEqual([]);
+    } finally {
+      listeners.restore();
+      await game.restore();
+    }
+  });
+
+  test("the user's wheel while a tall row is revealed ends the reveal", async () => {
+    const game = await settled({ start: 20 }, 0);
+    const listeners = trackListeners(game.viewport.parentElement!);
+    try {
+      game.setRowHeight(700);
+      await game.goTo(21);
+      expect(listeners.added()).toEqual(USER_INPUT_EVENTS.map((type) => `${type}:true`).sort());
+      game.viewport.dispatchEvent(new Event("wheel"));
+      game.queue.flush();
+      // Without the wheel the reveal scrolls cell 21 into view (24).
+      expect(virtualizerMock.offsetCalls).toEqual([]);
+      expect(listeners.open()).toEqual([]);
+    } finally {
+      listeners.restore();
+      await game.restore();
+    }
+  });
+
+  test("unmounting during a page turn stops it and removes its listeners", async () => {
     const game = await settled({ start: 17, reducedMotion: false }, 0);
+    const listeners = trackListeners(game.viewport.parentElement!);
     try {
       await game.goTo(18);
       game.queue.flushOne();
       expect(game.queue.frames.size).toBe(1);
+      expect(listeners.open()).toHaveLength(USER_INPUT_EVENTS.length);
       await act(async () => root.render(null));
       expect(game.queue.frames.size).toBe(0);
+      expect(listeners.open()).toEqual([]);
       game.reset();
       game.queue.flush();
       expect(virtualizerMock.offsetCalls).toEqual([]);
     } finally {
+      listeners.restore();
       await game.restore();
     }
   });
@@ -3571,6 +3754,9 @@ describe("holdToggledRow", () => {
       () => ({ top: rowTop() ?? 0 }) as DOMRect,
     );
     if (rowTop() !== null) viewport.appendChild(row);
+    const area = document.createElement("div");
+    const scrollbar = document.createElement("div");
+    area.append(viewport, scrollbar);
     const offsets: number[] = [];
     const virtualizer = {
       scrollToOffset: (offset: number) => {
@@ -3579,7 +3765,7 @@ describe("holdToggledRow", () => {
       },
       getOffsetForIndex: () => [600, "start"],
     } as unknown as Parameters<typeof holdToggledRow>[0];
-    return { viewport, virtualizer, offsets };
+    return { viewport, virtualizer, offsets, area, scrollbar };
   }
 
   test("a row that moved takes the scroll offset by the difference, then holds still", async () => {
@@ -3607,6 +3793,36 @@ describe("holdToggledRow", () => {
     cancel();
     // The row starts at 600, 100 below the viewport top; it belongs 80 below it.
     expect(offsets[0]).toBe(520);
+  });
+
+  test.each(USER_INPUT_EVENTS)(
+    "the user's %s on the list's scrollbar ends the hold",
+    async (type) => {
+      let drift = 0;
+      const { viewport, virtualizer, offsets, scrollbar } = fixture(() => 100 + (drift += 10));
+      holdToggledRow(virtualizer, viewport, 7, 100);
+      const after = offsets.length;
+      scrollbar.dispatchEvent(new Event(type));
+      await frames();
+      expect(offsets.length).toBe(after);
+    },
+  );
+
+  test.each([
+    ["the cleanup", "cleanup"],
+    ["its natural end", "end"],
+  ])("the hold removes its listeners at %s", async (_name, exit) => {
+    const { viewport, virtualizer, area } = fixture(() => 100);
+    const listeners = trackListeners(area);
+    try {
+      const cancel = holdToggledRow(virtualizer, viewport, 7, 100);
+      expect(listeners.added()).toHaveLength(USER_INPUT_EVENTS.length);
+      if (exit === "cleanup") cancel();
+      else await frames();
+      expect(listeners.open()).toEqual([]);
+    } finally {
+      listeners.restore();
+    }
   });
 
   test("the cleanup stops the hold", async () => {
