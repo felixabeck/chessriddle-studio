@@ -1,10 +1,10 @@
 import { Text } from "@mantine/core";
 import type { TFunction } from "i18next";
-import { memo, useContext, useMemo } from "react";
+import { memo, type ReactNode, useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
-import type { Segment } from "@/bindings";
+import type { PersonalGameLink, PersonalSegment } from "@/bindings";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { useCoachErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import type { CoachAnswerMessage, CoachMessage, CoachRunningTurn } from "@/state/coachSession";
@@ -18,7 +18,9 @@ import classes from "./CoachPanel.module.css";
 /**
  * An answer's prose and checked lines. Each line previews. Beside a game a line is offered for
  * insertion where `onInsert` is given and shown with an unavailable button otherwise; `standalone`
- * (no game around) shows no button. Shared by the board's Coach and the personal Coach (step 4).
+ * (no game around) shows no button. Shared by the board's Coach and the personal Coach (step 4),
+ * whose answers also link to the player's games (step 9): `renderGame` shows such a link, and
+ * without it a link shows nothing. The board's Coach passes its own segments, which have none.
  */
 export function CoachSegments({
   segments,
@@ -26,8 +28,9 @@ export function CoachSegments({
   orientation,
   standalone = false,
   onInsert,
+  renderGame,
 }: {
-  segments: readonly Segment[];
+  segments: readonly PersonalSegment[];
   /** The position the lines start from. */
   fen: string;
   orientation: "white" | "black";
@@ -35,23 +38,29 @@ export function CoachSegments({
   standalone?: boolean;
   /** Inserts a line; absent when its starting position is no longer in the game. */
   onInsert?: (san: string[]) => void;
+  renderGame?: (game: PersonalGameLink, key: number) => ReactNode;
 }) {
   return (
     <div className={classes.answer}>
-      {segments.map((segment, index) =>
-        segment.type === "text" ? (
-          <CoachText key={index} text={segment.text} />
-        ) : (
-          <CoachLine
-            key={index}
-            fen={fen}
-            san={segment.san}
-            orientation={orientation}
-            standalone={standalone}
-            onInsert={onInsert ? () => onInsert(segment.san) : undefined}
-          />
-        ),
-      )}
+      {segments.map((segment, index) => {
+        switch (segment.type) {
+          case "text":
+            return <CoachText key={index} text={segment.text} />;
+          case "line":
+            return (
+              <CoachLine
+                key={index}
+                fen={fen}
+                san={segment.san}
+                orientation={orientation}
+                standalone={standalone}
+                onInsert={onInsert ? () => onInsert(segment.san) : undefined}
+              />
+            );
+          case "game":
+            return renderGame?.(segment.game, index) ?? null;
+        }
+      })}
     </div>
   );
 }

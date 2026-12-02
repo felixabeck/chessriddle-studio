@@ -2942,6 +2942,12 @@ test("Personal Coach: a scripted turn finds and reads one of the player's games,
                 result: {
                     type: "completed",
                     text: "In your game against Elena you left your Sicilian file on move 5 with Be7; your own comment there says you were unsure.",
+                    segments: [
+                        {
+                            type: "text",
+                            text: "In your game against Elena you left your Sicilian file on move 5 with Be7; your own comment there says you were unsure.",
+                        },
+                    ],
                 },
             },
         },
@@ -3053,6 +3059,12 @@ test("Personal Coach: a scripted turn searches and reads an attached file, its a
                 result: {
                     type: "completed",
                     text: "Your Endgame Manual (part 3, pages 41–44) builds the bridge with the rook on the fourth rank.",
+                    segments: [
+                        {
+                            type: "text",
+                            text: "Your Endgame Manual (part 3, pages 41–44) builds the bridge with the rook on the fourth rank.",
+                        },
+                    ],
                 },
             },
         },
@@ -3158,6 +3170,12 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
                 result: {
                     type: "completed",
                     text: "Focus on your rook endgames this week and keep daily tactics steady.",
+                    segments: [
+                        {
+                            type: "text",
+                            text: "Focus on your rook endgames this week and keep daily tactics steady.",
+                        },
+                    ],
                 },
                 delay: 400,
             },
@@ -3537,6 +3555,12 @@ test("Personal Coach scripted turn shows change line with Undo and Open in the d
                 result: {
                     type: "completed",
                     text: "I noted your 1900 rapid goal so we can tailor your endgame and tactics plan around it.",
+                    segments: [
+                        {
+                            type: "text",
+                            text: "I noted your 1900 rapid goal so we can tailor your endgame and tactics plan around it.",
+                        },
+                    ],
                 },
                 delay: 300,
             },
@@ -3654,6 +3678,12 @@ test("Personal Coach empty dock shows setup offer when Coach has no notes and se
                 result: {
                     type: "completed",
                     text: "Welcome! What chess goal would you like to work toward first?",
+                    segments: [
+                        {
+                            type: "text",
+                            text: "Welcome! What chess goal would you like to work toward first?",
+                        },
+                    ],
                 },
             },
         },
@@ -3747,6 +3777,12 @@ test("Personal Coach scripted turn shows plan proposal card and opens Training p
                 result: {
                     type: "completed",
                     text: "Here is a focused training plan built around your endgame and tactical goals.",
+                    segments: [
+                        {
+                            type: "text",
+                            text: "Here is a focused training plan built around your endgame and tactical goals.",
+                        },
+                    ],
                     planProposal: proposal,
                 },
             },
@@ -4021,10 +4057,22 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
             personal_turn: {
                 hold: true,
                 results: [
-                    { type: "completed", text: "About five hours suit most club players." },
+                    {
+                        type: "completed",
+                        text: "About five hours suit most club players.",
+                        segments: [
+                            { type: "text", text: "About five hours suit most club players." },
+                        ],
+                    },
                     {
                         type: "completed",
                         text: "Gladly. What would you like to reach in the next three months?",
+                        segments: [
+                            {
+                                type: "text",
+                                text: "Gladly. What would you like to reach in the next three months?",
+                            },
+                        ],
                     },
                 ],
             },
@@ -4304,10 +4352,22 @@ test("Personal Coach: Ask the Coach about these games starts a pattern review in
                     {
                         type: "completed",
                         text: "Two patterns repeat: you lose material in the middlegame, and your endgames are steadier than your openings.",
+                        segments: [
+                            {
+                                type: "text",
+                                text: "Two patterns repeat: you lose material in the middlegame, and your endgames are steadier than your openings.",
+                            },
+                        ],
                     },
                     {
                         type: "completed",
                         text: "Your answers say tactics went well; the log agrees.",
+                        segments: [
+                            {
+                                type: "text",
+                                text: "Your answers say tactics went well; the log agrees.",
+                            },
+                        ],
                     },
                 ],
                 delay: 300,

@@ -593,11 +593,13 @@ pub(crate) async fn run_turn(
                 &text,
                 |text| AssistantSegment::Text { text },
                 |written| {
-                    valid_targets
-                        .contains(written)
-                        .then(|| AssistantSegment::Link {
+                    if valid_targets.contains(written) {
+                        brackets::Bracket::Segment(AssistantSegment::Link {
                             target: written.to_owned(),
                         })
+                    } else {
+                        brackets::Bracket::Inside
+                    }
                 },
             );
             TurnOutcome::Completed(AssistantAnswer {

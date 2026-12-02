@@ -1,0 +1,372 @@
+//! Game links in a personal Coach answer (step 9).
+//!
+//! The model marks a game it points the player to as `[[game:<id>]]`, with the identifier it was
+//! given. After the answer is final, the marks are resolved against the player's own review cache
+//! by `read_game`'s rule; a resolved mark becomes a [`PersonalSegment::Game`] whose label the
+//! renderer builds from the cache's names and date, never from the model's text. Every other
+//! `game:` bracket is dropped from what is shown. The answer's text keeps every mark as written.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use serde::Serialize;
+use specta::Type;
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    answer::{Segment, GAME_MARK_PREFIX},
+    brackets::{self, Bracket},
+    review_cache::{
+        normalized_game_id, GameLinkTarget, ReviewCache, ReviewCacheError, MAX_GAME_LINK_IDS,
+    },
+};
+
+/// The most game links one answer shows, and the most distinct identifiers looked up (D3).
+pub(crate) const MAX_ANSWER_GAME_LINKS: usize = MAX_GAME_LINK_IDS;
+
+/// A game of the player's own source that an answer links to (step 9). Nothing is formatted here:
+/// the renderer labels it from `players` and `date_key`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PersonalGameLink {
+    pub source_id: String,
+    /// The game's full content identifier.
+    pub content_id: String,
+    pub row_number_hint: u32,
+    /// The names as the review cache stores them; empty when none are stored.
+    pub players: String,
+    /// `YYYYMMDD` as stored, `00` for an unknown month or day; null when the game has no date.
+    pub date_key: Option<String>,
+}
+
+impl From<GameLinkTarget> for PersonalGameLink {
+    fn from(target: GameLinkTarget) -> Self {
+        Self {
+            source_id: target.source_id,
+            content_id: target.content_id,
+            row_number_hint: target.row_number_hint,
+            players: target.players,
+            date_key: target.date_key,
+        }
+    }
+}
+
+/// One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
+/// with a board part) or a link to one of the player's games (D8).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub(crate) enum PersonalSegment {
+    Text {
+        text: String,
+    },
+    /// A line that is legal from the board's position, in the library's SAN with its engine moves.
+    Line {
+        san: Vec<String>,
+        uci: Vec<String>,
+    },
+    Game {
+        game: PersonalGameLink,
+    },
+}
+
+impl From<Segment> for PersonalSegment {
+    fn from(segment: Segment) -> Self {
+        match segment {
+            Segment::Text { text } => Self::Text { text },
+            Segment::Line { san, uci } => Self::Line { san, uci },
+        }
+    }
+}
+
+/// The identifier a game mark names, as `read_game` takes it, or `None` when the bracket is no
+/// game mark or its identifier is not valid.
+fn marked_id(written: &str) -> Option<String> {
+    normalized_game_id(written.strip_prefix(GAME_MARK_PREFIX)?)
+}
+
+/// The first [`MAX_ANSWER_GAME_LINKS`] distinct valid identifiers the prose marks, in order.
+fn marked_ids(segments: &[PersonalSegment]) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for segment in segments {
+        let PersonalSegment::Text { text } = segment else {
+            continue;
+        };
+        brackets::split_segments(
+            text,
+            |_| (),
+            |written| {
+                if let Some(id) = marked_id(written) {
+                    if ids.len() < MAX_ANSWER_GAME_LINKS && !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+                Bracket::Dropped
+            },
+        );
+    }
+    ids
+}
+
+/// `segments` with every game mark in their prose replaced: a resolved one becomes a game link
+/// while the answer holds fewer than [`MAX_ANSWER_GAME_LINKS`] of them; every other `game:`
+/// bracket is dropped. Any other bracket stays as written.
+fn with_game_links(
+    segments: Vec<PersonalSegment>,
+    targets: &HashMap<String, PersonalGameLink>,
+) -> Vec<PersonalSegment> {
+    let mut links = 0;
+    let mut linked = Vec::with_capacity(segments.len());
+    for segment in segments {
+        let PersonalSegment::Text { text } = segment else {
+            linked.push(segment);
+            continue;
+        };
+        linked.extend(brackets::split_segments(
+            &text,
+            |text| PersonalSegment::Text { text },
+            |written| {
+                if !written.starts_with(GAME_MARK_PREFIX) {
+                    return Bracket::AsWritten;
+                }
+                match marked_id(written).and_then(|id| targets.get(&id)) {
+                    Some(game) if links < MAX_ANSWER_GAME_LINKS => {
+                        links += 1;
+                        Bracket::Segment(PersonalSegment::Game { game: game.clone() })
+                    }
+                    _ => Bracket::Dropped,
+                }
+            },
+        ));
+    }
+    linked
+}
+
+/// The turn was cancelled while its game marks were resolved.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct LinkingCancelled;
+
+/// Resolves the game marks of a final answer's `segments` against the player's review cache, in
+/// one read (step 9). A cache that cannot be read drops every game mark of the answer and is
+/// logged once; only a cancellation, of the read or of the turn, ends the turn.
+pub(crate) async fn link_games(
+    segments: Vec<PersonalSegment>,
+    cache: &Arc<ReviewCache>,
+    rules_version: u32,
+    turn_id: &str,
+    cancellation: &CancellationToken,
+) -> Result<Vec<PersonalSegment>, LinkingCancelled> {
+    let ids = marked_ids(&segments);
+    let mut targets = HashMap::new();
+    if !ids.is_empty() {
+        if cancellation.is_cancelled() {
+            return Err(LinkingCancelled);
+        }
+        match cache.resolve_game_links(ids.clone(), rules_version).await {
+            Ok(found) => {
+                for (id, target) in ids.into_iter().zip(found) {
+                    if let Some(target) = target {
+                        targets.insert(id, PersonalGameLink::from(target));
+                    }
+                }
+            }
+            Err(ReviewCacheError::Cancelled) => return Err(LinkingCancelled),
+            Err(
+                err @ (ReviewCacheError::Unavailable
+                | ReviewCacheError::Storage
+                | ReviewCacheError::InvalidInput
+                | ReviewCacheError::TooLarge),
+            ) => {
+                log::warn!("personal_coach: game links not resolved (turn_id={turn_id}): {err:?}");
+            }
+        }
+        if cancellation.is_cancelled() {
+            return Err(LinkingCancelled);
+        }
+    }
+    Ok(with_game_links(segments, &targets))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn link(source: &str, content: &str) -> PersonalGameLink {
+        PersonalGameLink {
+            source_id: source.into(),
+            content_id: content.into(),
+            row_number_hint: 1,
+            players: "Me – Elena".into(),
+            date_key: Some("20261120".into()),
+        }
+    }
+
+    fn text(value: &str) -> PersonalSegment {
+        PersonalSegment::Text { text: value.into() }
+    }
+
+    fn id(n: usize) -> String {
+        format!("{n:012x}")
+    }
+
+    #[test]
+    fn a_resolved_mark_becomes_a_link_and_every_other_game_bracket_is_dropped() {
+        let targets = HashMap::from([(id(1), link("src", &"1".repeat(64)))]);
+        let segments = with_game_links(
+            vec![text(&format!(
+                "Lost to Elena [[game:{}]], beat Ali [[game:{}]], see [[game:nothex]] and [[Nf3]].",
+                id(1),
+                id(2)
+            ))],
+            &targets,
+        );
+        assert_eq!(
+            segments,
+            [
+                text("Lost to Elena "),
+                PersonalSegment::Game {
+                    game: link("src", &"1".repeat(64))
+                },
+                text(", beat Ali , see  and [[Nf3]]."),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mark_is_read_as_read_game_reads_its_identifier() {
+        assert_eq!(marked_id("game:0123456789AB"), Some("0123456789ab".into()));
+        assert_eq!(
+            marked_id("game: 0123456789ab "),
+            Some("0123456789ab".into())
+        );
+        assert_eq!(marked_id("game:0123456789a"), None);
+        assert_eq!(marked_id("game:0123456789abc"), None);
+        assert_eq!(marked_id("0123456789ab"), None);
+        assert_eq!(marked_id("Game:0123456789ab"), None);
+    }
+
+    #[test]
+    fn marks_inside_emphasis_leave_the_emphasis_in_one_text_segment() {
+        let segments = with_game_links(
+            vec![text(&format!("**The loss [[game:{}]]** hurt.", id(9)))],
+            &HashMap::new(),
+        );
+        assert_eq!(segments, [text("**The loss ** hurt.")]);
+    }
+
+    #[test]
+    fn lines_pass_through_and_marks_split_only_the_prose() {
+        let targets = HashMap::from([(id(1), link("src", "c"))]);
+        let line = PersonalSegment::Line {
+            san: vec!["Nf3".into()],
+            uci: vec!["g1f3".into()],
+        };
+        let segments = with_game_links(
+            vec![
+                text(&format!("As in [[game:{}]], play ", id(1))),
+                line.clone(),
+                text("."),
+            ],
+            &targets,
+        );
+        assert_eq!(
+            segments,
+            [
+                text("As in "),
+                PersonalSegment::Game {
+                    game: link("src", "c")
+                },
+                text(", play "),
+                line,
+                text("."),
+            ]
+        );
+    }
+
+    #[test]
+    fn at_most_twelve_distinct_ids_are_looked_up_and_twelve_links_shown() {
+        let marks: String = (0..MAX_ANSWER_GAME_LINKS + 3)
+            .map(|n| format!("[[game:{}]] [[game:{}]] ", id(n), id(n)))
+            .collect();
+        let ids = marked_ids(&[text(&marks)]);
+        assert_eq!(ids, (0..MAX_ANSWER_GAME_LINKS).map(id).collect::<Vec<_>>());
+
+        // Every id resolved: each repeated mark is a link too, so the twelfth link is reached
+        // halfway through and everything after it is dropped.
+        let targets: HashMap<_, _> = (0..MAX_ANSWER_GAME_LINKS + 3)
+            .map(|n| (id(n), link("src", &id(n))))
+            .collect();
+        let segments = with_game_links(vec![text(&marks)], &targets);
+        let games = segments
+            .iter()
+            .filter(|segment| matches!(segment, PersonalSegment::Game { .. }))
+            .count();
+        assert_eq!(games, MAX_ANSWER_GAME_LINKS);
+        assert!(segments.iter().all(
+            |segment| !matches!(segment, PersonalSegment::Text { text } if text.contains("[["))
+        ));
+    }
+
+    #[test]
+    fn invalid_ids_are_not_looked_up() {
+        assert!(marked_ids(&[text("[[game:xyz]] [[game:]] [[Nf3]] [[game:0123]]")]).is_empty());
+    }
+
+    #[test]
+    fn a_completed_segment_list_has_its_wire_form() {
+        let value = serde_json::to_value([
+            text("Lost "),
+            PersonalSegment::Game {
+                game: PersonalGameLink {
+                    source_id: "src".into(),
+                    content_id: "c".repeat(64),
+                    row_number_hint: 7,
+                    players: String::new(),
+                    date_key: None,
+                },
+            },
+            PersonalSegment::Line {
+                san: vec!["Nf3".into()],
+                uci: vec!["g1f3".into()],
+            },
+        ])
+        .unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!([
+                { "type": "text", "text": "Lost " },
+                { "type": "game", "game": {
+                    "sourceId": "src",
+                    "contentId": "c".repeat(64),
+                    "rowNumberHint": 7,
+                    "players": "",
+                    "dateKey": null,
+                } },
+                { "type": "line", "san": ["Nf3"], "uci": ["g1f3"] },
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn the_cache_refuses_more_ids_than_its_bound_or_an_invalid_one_and_answers_a_miss() {
+        use crate::infra::path_authority::AppDataDir;
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test_default(AppDataDir::for_test(dir.path()));
+        let too_many: Vec<String> = (0..=MAX_GAME_LINK_IDS).map(id).collect();
+        assert_eq!(
+            cache.resolve_game_links(too_many, 1).await,
+            Err(ReviewCacheError::InvalidInput)
+        );
+        assert_eq!(
+            cache.resolve_game_links(vec!["nothex".into()], 1).await,
+            Err(ReviewCacheError::InvalidInput)
+        );
+        assert_eq!(
+            cache.resolve_game_links(Vec::new(), 1).await,
+            Ok(Vec::new())
+        );
+        assert_eq!(
+            cache.resolve_game_links(vec![id(1)], 1).await,
+            Ok(vec![None])
+        );
+    }
+}

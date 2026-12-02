@@ -3,10 +3,13 @@ import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { INITIAL_FEN } from "chessops/fen";
 import type {
   CoachChangeRecord,
   NotebookError,
+  PersonalGameLink,
   PersonalPlanProposal,
+  PersonalSegment,
   TrainingPlan,
 } from "@/bindings";
 import { CoachChangeLine } from "@/components/coach/CoachChangeLine";
@@ -83,30 +86,58 @@ export type PersonalCoachPanelProps = {
 
 type BoardAnswer = NonNullable<PersonalAnswerMessage["board"]>;
 
+/** A link to one of the player's games in an answer (step 9). */
+function renderGameLink(game: PersonalGameLink, key: number) {
+  return <span key={key}>{game.players}</span>;
+}
+
 /** A board answer's lines where they can be inserted: in a board panel, into its tab's game. */
-function InsertableBoardSegments({ board, store }: { board: BoardAnswer; store: TreeStore }) {
+function InsertableAnswerSegments({
+  segments,
+  board,
+  store,
+}: {
+  segments: readonly PersonalSegment[];
+  board: BoardAnswer;
+  store: TreeStore;
+}) {
   const { orientation, insert } = useCoachLineInsert(store, board.fen, board.path);
   return (
     <CoachSegments
-      segments={board.segments}
+      segments={segments}
       fen={board.fen}
       orientation={orientation}
       onInsert={insert}
+      renderGame={renderGameLink}
     />
   );
 }
 
-/** A board answer's prose and lines: insertable in a board panel, previews only in the dock. */
-function BoardAnswerBody({ board, store }: { board: BoardAnswer; store: TreeStore | null }) {
+/**
+ * A completed answer's prose, lines and game links (step 9, D8): lines insertable in a board
+ * panel, previews only in the dock. Lines come only with a board part, so without one the
+ * starting position is never used.
+ */
+function AnswerSegments({
+  segments,
+  board,
+  store,
+}: {
+  segments: readonly PersonalSegment[];
+  board: BoardAnswer | undefined;
+  store: TreeStore | null;
+}) {
+  if (board && store) {
+    return <InsertableAnswerSegments segments={segments} board={board} store={store} />;
+  }
   return (
-    <>
-      {board.segments.length > 0 &&
-        (store ? (
-          <InsertableBoardSegments board={board} store={store} />
-        ) : (
-          <CoachSegments segments={board.segments} fen={board.fen} orientation="white" standalone />
-        ))}
-    </>
+    <CoachSegments
+      segments={segments}
+      fen={board?.fen ?? INITIAL_FEN}
+      orientation="white"
+      standalone
+      renderGame={renderGameLink}
+    />
   );
 }
 
@@ -146,15 +177,15 @@ const Answer = memo(function Answer({
 
   return (
     <div data-testid="personal-coach-answer">
-      {message.board ? (
-        <BoardAnswerBody board={message.board} store={boardStore} />
-      ) : (
-        message.text.length > 0 && (
-          <div className={coachClasses.answer}>
-            <CoachText text={message.text} />
-          </div>
-        )
-      )}
+      {message.segments
+        ? message.segments.length > 0 && (
+            <AnswerSegments segments={message.segments} board={message.board} store={boardStore} />
+          )
+        : message.text.length > 0 && (
+            <div className={coachClasses.answer}>
+              <CoachText text={message.text} />
+            </div>
+          )}
       <AiAnswerStatus state={message.state} error={message.error} errorText={errorText} />
       {message.board?.failedLines !== undefined && <CoachFailedLinesNote />}
       {loadedChanges && loadedChanges.length > 0 && (

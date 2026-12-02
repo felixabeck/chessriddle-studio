@@ -1,6 +1,11 @@
 import { createStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { DatabaseHandle, PersonalTurnInput, PersonalTurnUpdate } from "@/bindings";
+import type {
+    DatabaseHandle,
+    PersonalSegment,
+    PersonalTurnInput,
+    PersonalTurnUpdate,
+} from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
 import type { LocalEngine } from "@/utils/engines";
 import { defaultTree } from "@/utils/treeReducer";
@@ -129,18 +134,16 @@ function acceptedStore() {
     return atoms;
 }
 
-const completedBoard: PersonalTurnUpdate = {
+const completedBoard = {
     type: "completed",
     text: "Play [[Nf3]].",
-    board: {
-        segments: [
-            { type: "text", text: "Play " },
-            { type: "line", san: ["Nf3"], uci: ["g1f3"] },
-            { type: "text", text: "." },
-        ],
-        failedLines: 1,
-    },
-};
+    segments: [
+        { type: "text", text: "Play " },
+        { type: "line", san: ["Nf3"], uci: ["g1f3"] },
+        { type: "text", text: "." },
+    ],
+    board: { failedLines: 1 },
+} satisfies PersonalTurnUpdate;
 
 beforeEach(() => {
     vi.resetAllMocks();
@@ -211,8 +214,8 @@ describe("the board part of a personal turn (step 4, K1)", () => {
             role: "assistant",
             state: "completed",
             text: "Play [[Nf3]].",
+            segments: completedBoard.segments,
             board: {
-                segments: completedBoard.type === "completed" ? completedBoard.board?.segments : [],
                 failedLines: 1,
                 fen: state.currentNode().fen,
                 path: state.position,
@@ -250,7 +253,11 @@ describe("the board part of a personal turn (step 4, K1)", () => {
 
     test("is absent from a question sent from the dock, which keeps the window's read reservation", async () => {
         const atoms = acceptedStore();
-        mocks.personalTurn.mockResolvedValue({ type: "completed", text: "Hi." });
+        mocks.personalTurn.mockResolvedValue({
+            type: "completed",
+            text: "Hi.",
+            segments: [{ type: "text", text: "Hi." }],
+        });
         await sendPersonalCoachMessage(atoms, request());
         const [, ticket, input] = mocks.personalTurn.mock.calls[0] as [
             string,
@@ -385,8 +392,8 @@ describe("a board answer in the window's conversation", () => {
             ...plain,
             id: crypto.randomUUID(),
             text: "short",
+            segments: [{ type: "text" as const, text: long }] as PersonalSegment[],
             board: {
-                segments: [{ type: "text" as const, text: long }],
                 fen: "8/8/8/8/8/8/8/8 w - - 0 1",
                 path: [0, 0],
             },
@@ -402,12 +409,13 @@ describe("a board answer in the window's conversation", () => {
                 ? { type: "text" as const, text: "a " }
                 : { type: "line" as const, san: ["Nf3"], uci: ["g1f3"] },
         );
-        const many = { ...board, board: { ...board.board, segments } };
+        const many = { ...board, segments };
         const [fitted] = boundPersonalConversation({ id: "c", messages: [many] }).messages;
         expect(fitted).toMatchObject({
-            board: { segments: [{ type: "text" }], fen: board.board.fen, path: [0, 0] },
+            segments: [{ type: "text" }],
+            board: { fen: board.board.fen, path: [0, 0] },
         });
-        const words = (fitted as typeof many).board.segments[0];
+        const words = (fitted as typeof many).segments[0];
         expect(words.type === "text" && words.text.startsWith("a Nf3a ")).toBe(true);
     });
 });

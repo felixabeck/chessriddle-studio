@@ -34,6 +34,7 @@ pub(crate) mod notebook;
 pub(crate) mod pdf_text;
 pub(crate) mod personal;
 pub(crate) mod personal_briefing;
+pub(crate) mod personal_game_links;
 pub(crate) mod personal_games;
 pub(crate) mod personal_materials;
 pub(crate) mod personal_tools;
@@ -3575,6 +3576,9 @@ mod tests {
                     board: None,
                     game_note_proposal: None,
                     text: "Steady work this week.".into(),
+                    segments: vec![personal_game_links::PersonalSegment::Text {
+                        text: "Steady work this week.".into(),
+                    }],
                     plan_proposal: None,
                 })
             );

@@ -246,12 +246,12 @@ function boardAnswer(path: number[]) {
         } satisfies CoachChangeRecord,
       ],
     },
+    segments: [
+      { type: "text" as const, text: "Play " },
+      { type: "line" as const, san: ["Nf3", "Nc6"], uci: ["g1f3", "b8c6"] },
+      { type: "text" as const, text: "." },
+    ],
     board: {
-      segments: [
-        { type: "text" as const, text: "Play " },
-        { type: "line" as const, san: ["Nf3", "Nc6"], uci: ["g1f3", "b8c6"] },
-        { type: "text" as const, text: "." },
-      ],
       failedLines: 1,
       fen: AFTER_E4_E5,
       path,

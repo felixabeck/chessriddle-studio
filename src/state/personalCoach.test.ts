@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import type {
     CoachChangeRecord,
     NotebookListResult,
+    PersonalGameLink,
     PersonalPlanProposal,
+    PersonalSegment,
     PersonalTurnUpdate,
 } from "@/bindings";
 import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
@@ -191,6 +193,89 @@ describe("personalCoach availability & persistence", () => {
     });
 });
 
+describe("an answer's game links in the window's conversation (step 9)", () => {
+    const game: PersonalGameLink = {
+        sourceId: "src",
+        contentId: "a".repeat(64),
+        rowNumberHint: 3,
+        players: "Me – Elena",
+        dateKey: "20261120",
+    };
+    const marked = "You lost to Elena [[game:aaaaaaaaaaaa]] and to Ali [[game:bbbbbbbbbbbb]].";
+
+    test("the history sends the answer's text with every game mark as written", () => {
+        const history = personalHistory({
+            id: "c",
+            messages: [
+                { id: "u", role: "user", text: "Show me my most recent loss." },
+                {
+                    id: "a",
+                    role: "assistant",
+                    text: marked,
+                    state: "completed",
+                    // The second mark did not resolve: it is gone from what is shown, not from the text.
+                    segments: [
+                        { type: "text", text: "You lost to Elena " },
+                        { type: "game", game },
+                        { type: "text", text: " and to Ali ." },
+                    ],
+                },
+            ],
+        });
+        expect(history).toEqual([
+            { role: "user", text: "Show me my most recent loss." },
+            { role: "assistant", text: marked },
+        ]);
+    });
+
+    test("an answer is measured with its segments", () => {
+        // Short texts whose segments are long: ten of them pass the 96 KiB bound only by their segments.
+        const answer = (index: number) => ({
+            id: `a-${index}`,
+            role: "assistant" as const,
+            state: "completed" as const,
+            text: "short",
+            segments: [{ type: "text" as const, text: "x".repeat(10_000) }],
+        });
+        const bounded = boundPersonalConversation({
+            id: "c",
+            messages: Array.from({ length: 10 }, (_, index) => answer(index)),
+        });
+        expect(bounded.messages.length).toBeLessThan(10);
+        expect(bounded.messages.at(-1)?.id).toBe("a-9");
+    });
+
+    test("an answer over the segment bound keeps its words, and a game link adds none", () => {
+        const segments: PersonalSegment[] = Array.from({ length: 401 }, (_, index) =>
+            index % 3 === 0
+                ? { type: "text", text: "a " }
+                : index % 3 === 1
+                  ? { type: "game", game }
+                  : { type: "line", san: ["Nf3", "Nc6"], uci: ["g1f3", "b8c6"] },
+        );
+        const [fitted] = boundPersonalConversation({
+            id: "c",
+            messages: [
+                {
+                    id: "a",
+                    role: "assistant",
+                    state: "completed",
+                    text: marked,
+                    segments,
+                },
+            ],
+        }).messages;
+        expect(fitted).toMatchObject({ text: marked });
+        const shown = fitted.role === "assistant" ? fitted.segments : undefined;
+        expect(shown).toHaveLength(1);
+        expect(shown?.[0]).toEqual({
+            type: "text",
+            // 134 texts and 133 lines alternate with 134 links, which add nothing.
+            text: `${"a Nf3 Nc6".repeat(133)}a `,
+        });
+    });
+});
+
 describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
     test("turn stays running after terminal event and ends only when command settles", async () => {
         const store = createStore();
@@ -235,13 +320,17 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
         // Terminal event does NOT end the personal turn (C5).
         applyPersonalTurnEvent(store, {
             turn: capturedTurnId,
-            update: { type: "completed", text: "Good progress." },
+            update: { type: "completed", text: "Good progress.", segments: [] },
         });
         expect(store.get(personalRunningTurnAtom)).not.toBeNull();
         expect(activePersonalTurnCount()).toBe(1);
 
         // Command settles -> turn ends and exchange is added.
-        cmd.resolve({ type: "completed", text: "Good progress." });
+        cmd.resolve({
+            type: "completed",
+            text: "Good progress.",
+            segments: [{ type: "text", text: "Good progress." }],
+        });
         await sendPromise;
 
         expect(store.get(personalRunningTurnAtom)).toBeNull();
@@ -258,7 +347,11 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
     test("the turn carries the conversation's id, and a new conversation sends a new one", async () => {
         const store = createStore();
         store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
-        mocks.personalTurn.mockResolvedValue({ type: "completed", text: "Answer." });
+        mocks.personalTurn.mockResolvedValue({
+            type: "completed",
+            text: "Answer.",
+            segments: [{ type: "text", text: "Answer." }],
+        });
         const send = (question: string) =>
             sendPersonalCoachMessage(store, {
                 question,
@@ -403,7 +496,7 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
         await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
         startNewPersonalConversation(store);
         expect(mocks.cancelNativeRead).toHaveBeenCalledWith("ticket-1");
-        cmd.resolve({ type: "completed", text: "Late answer" });
+        cmd.resolve({ type: "completed", text: "Late answer", segments: [] });
         await p;
 
         expect(store.get(personalConversationAtom).messages).toEqual([]);
@@ -576,7 +669,11 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
         store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
 
         // 1. Page without a provider sends its kind alone (pageText undefined).
-        mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "Answer 1" });
+        mocks.personalTurn.mockResolvedValueOnce({
+            type: "completed",
+            text: "Answer 1",
+            segments: [{ type: "text", text: "Answer 1" }],
+        });
         await sendPersonalCoachMessage(store, {
             question: "What page am I on?",
             connection: "conn-1",
@@ -601,7 +698,11 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
 
         const digestWait = deferred<{ rows: never[]; cut: boolean }>();
         mocks.reviewCacheQueryReviewedWindow.mockReturnValueOnce(digestWait.promise);
-        mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "Answer 2" });
+        mocks.personalTurn.mockResolvedValueOnce({
+            type: "completed",
+            text: "Answer 2",
+            segments: [{ type: "text", text: "Answer 2" }],
+        });
 
         const sendPromise = sendPersonalCoachMessage(store, {
             question: "Explain these numbers",
@@ -671,6 +772,7 @@ describe("personalCoachTurns change log loading (C5, phase 4)", () => {
             return Promise.resolve({
                 type: "completed",
                 text: "Done.",
+                segments: [{ type: "text", text: "Done." }],
             } satisfies PersonalTurnUpdate);
         });
         mocks.notebookListCoachChanges.mockResolvedValueOnce([c1]);
@@ -778,8 +880,16 @@ describe("personalCoachTurns change log loading (C5, phase 4)", () => {
             .mockReturnValueOnce(changes2.promise);
 
         mocks.personalTurn
-            .mockResolvedValueOnce({ type: "completed", text: "Answer 1" })
-            .mockResolvedValueOnce({ type: "completed", text: "Answer 2" });
+            .mockResolvedValueOnce({
+                type: "completed",
+                text: "Answer 1",
+                segments: [{ type: "text", text: "Answer 1" }],
+            })
+            .mockResolvedValueOnce({
+                type: "completed",
+                text: "Answer 2",
+                segments: [{ type: "text", text: "Answer 2" }],
+            });
 
         await sendPersonalCoachMessage(store, {
             question: "First",
@@ -862,7 +972,11 @@ describe("personalCoachTurns change log loading (C5, phase 4)", () => {
         store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
 
         // 1. Storage failure -> status: "failed"
-        mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "Answer" });
+        mocks.personalTurn.mockResolvedValueOnce({
+            type: "completed",
+            text: "Answer",
+            segments: [{ type: "text", text: "Answer" }],
+        });
         mocks.notebookListCoachChanges.mockRejectedValueOnce(new NotebookCommandError("storage"));
         await sendPersonalCoachMessage(store, {
             question: "Q",
@@ -901,6 +1015,7 @@ describe("personalCoachTurns change log loading (C5, phase 4)", () => {
         mocks.personalTurn.mockResolvedValueOnce({
             type: "completed",
             text: "Here is a plan.",
+            segments: [{ type: "text", text: "Here is a plan." }],
             planProposal: proposal,
         });
         mocks.notebookListEntries.mockResolvedValueOnce(makeNotebookListResult(1));

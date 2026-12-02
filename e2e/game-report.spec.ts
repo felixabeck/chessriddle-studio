@@ -942,15 +942,13 @@ function debriefCoachCommands(): NonNullable<MockScenario["commands"]> {
     const debriefAnswer: PersonalTurnUpdate = {
         type: "completed",
         text: "You judged the opening well. The game turned on 3... Nf6, which allowed mate. You can review the note below and save it.",
-        board: {
-            segments: [
-                {
-                    type: "text",
-                    text: "You judged the opening well. The game turned on 3... Nf6, which allowed mate. You can review the note below and save it.",
-                },
-            ],
-            failedLines: 0,
-        },
+        segments: [
+            {
+                type: "text",
+                text: "You judged the opening well. The game turned on 3... Nf6, which allowed mate. You can review the note below and save it.",
+            },
+        ],
+        board: { failedLines: 0 },
         gameNoteProposal: {
             conclusion: "Under early queen pressure, check every forcing move before developing.",
             takeaways: [

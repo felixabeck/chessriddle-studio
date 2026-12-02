@@ -526,6 +526,23 @@ pub(crate) struct FoundGames {
     pub(crate) total: u32,
 }
 
+/// The most game identifiers one [`ReviewCache::resolve_game_links`] call takes (step 9, D3).
+pub(crate) const MAX_GAME_LINK_IDS: usize = 12;
+
+/// Where a game a Coach answer marks lives (step 9): enough to open it from the player's own
+/// source, and its names and date for the link's label. Nothing is formatted here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GameLinkTarget {
+    pub(crate) source_id: String,
+    /// The full content identifier.
+    pub(crate) content_id: String,
+    pub(crate) row_number_hint: u32,
+    /// The sheet's players, empty when none are stored.
+    pub(crate) players: String,
+    /// `YYYYMMDD` as stored (`00` for an unknown month or day); `None` when the game has none.
+    pub(crate) date_key: Option<String>,
+}
+
 /// One game's sheet as `read_game` reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GameSheetRead {
@@ -1382,14 +1399,10 @@ impl ReviewCache {
             return Err(ReviewCacheError::InvalidInput);
         }
         self.run_db("read_game_sheet", move |open, _bounds, _cancel| {
-            // Hex content ids sort below `g`, so the range is exactly the ids starting with `id`
-            // and uses the index on ContentId.
-            let upper = format!("{id}g");
-            let mut stmt = open.connection.prepare(&format!(
-                "SELECT s.Players, s.AnalysisKey, s.Sheet {VISIBLE_SHEETS_SQL} \
-                 AND s.ContentId >= ?2 AND s.ContentId < ?3 {NEWEST_FIRST_SQL} LIMIT 1"
-            ))?;
-            let mut rows = stmt.query(params![rules_version, &id, &upper])?;
+            let mut stmt = open
+                .connection
+                .prepare(&game_by_id_sql("s.Players, s.AnalysisKey, s.Sheet"))?;
+            let mut rows = stmt.query(params![rules_version, &id, game_id_upper_bound(&id)])?;
             match rows.next()? {
                 Some(row) => Ok(Some(GameSheetRead {
                     players: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
@@ -1401,10 +1414,73 @@ impl ReviewCache {
         })
         .await
     }
+
+    /// Where each of the games a Coach answer marks lives (step 9): for each `id`, the game
+    /// [`Self::read_game_sheet`] would read for it, by the same statement, or nothing. Up to
+    /// [`MAX_GAME_LINK_IDS`] valid ids, answered in one read and in the order given.
+    pub(crate) async fn resolve_game_links(
+        self: &Arc<Self>,
+        ids: Vec<String>,
+        rules_version: u32,
+    ) -> Result<Vec<Option<GameLinkTarget>>, ReviewCacheError> {
+        validate_rules_version(rules_version)?;
+        if ids.len() > MAX_GAME_LINK_IDS || !ids.iter().all(|id| is_valid_game_id(id)) {
+            return Err(ReviewCacheError::InvalidInput);
+        }
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.run_db("resolve_game_links", move |open, _bounds, _cancel| {
+            let mut stmt = open.connection.prepare(&game_by_id_sql(
+                "g.SourceId, g.ContentId, g.RowNumberHint, s.Players, g.DateKey",
+            ))?;
+            let mut targets = Vec::with_capacity(ids.len());
+            for id in &ids {
+                let mut rows = stmt.query(params![rules_version, id, game_id_upper_bound(id)])?;
+                targets.push(match rows.next()? {
+                    Some(row) => Some(GameLinkTarget {
+                        source_id: row.get(0)?,
+                        content_id: row.get(1)?,
+                        row_number_hint: row.get(2)?,
+                        players: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                        date_key: row.get(4)?,
+                    }),
+                    None => None,
+                });
+            }
+            Ok(targets)
+        })
+        .await
+    }
+}
+
+/// The statement of the one game the Coach names by an identifier (step 4b L4), selecting
+/// `columns`: among the games the tools see, the newest by date and source whose content id starts
+/// with `?2`, below `?3` = [`game_id_upper_bound`] of it. Shared by `read_game` and the answer's game links,
+/// so the two never name different games of a shared prefix (step 9).
+fn game_by_id_sql(columns: &str) -> String {
+    format!(
+        "SELECT {columns} {VISIBLE_SHEETS_SQL} \
+         AND s.ContentId >= ?2 AND s.ContentId < ?3 {NEWEST_FIRST_SQL} LIMIT 1"
+    )
+}
+
+/// The upper bound of [`game_by_id_sql`]'s range. Hex content ids sort below `g`, so the range is
+/// exactly the ids starting with `id` and uses the index on ContentId.
+fn game_id_upper_bound(id: &str) -> String {
+    format!("{id}g")
+}
+
+/// The identifier `written` names as the Coach's tools take it (surrounding blanks dropped, lower
+/// case), or `None` when it is no valid identifier. Shared by `read_game` and an answer's game
+/// marks (step 9), so both accept the same spellings.
+pub(crate) fn normalized_game_id(written: &str) -> Option<String> {
+    let id = written.trim().to_ascii_lowercase();
+    is_valid_game_id(&id).then_some(id)
 }
 
 /// A game identifier as the Coach writes it: exactly [`GAME_ID_LENGTH`] lower-case hex digits.
-pub(crate) fn is_valid_game_id(value: &str) -> bool {
+fn is_valid_game_id(value: &str) -> bool {
     value.len() == GAME_ID_LENGTH
         && value
             .bytes()

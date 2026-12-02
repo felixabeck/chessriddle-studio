@@ -20,7 +20,7 @@ use super::{
     personal::{read_game_note_text, GameNoteRead, PersonalActivity, NO_GAME_NOTE_LINE},
     personal_tools::{bound_tool_result, error_result},
     review_cache::{
-        is_valid_game_id, GameSheetFilter, GameSheetQuery, OpeningGroup, ReviewCache,
+        normalized_game_id, GameSheetFilter, GameSheetQuery, OpeningGroup, ReviewCache,
         ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetUserResult, GAME_ID_LENGTH,
         MAX_FOUND_GAMES,
     },
@@ -448,20 +448,20 @@ impl GameTools {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         let reading = PersonalActivity::reading_game;
-        let id = match serde_json::from_str::<ReadGameArgs>(arguments) {
-            Ok(args) => args.id.trim().to_ascii_lowercase(),
+        let written = match serde_json::from_str::<ReadGameArgs>(arguments) {
+            Ok(args) => args.id,
             Err(_) => {
                 on_activity(reading(None));
                 return Ok(error_result("Invalid arguments: expected { id: string }."));
             }
         };
-        if !is_valid_game_id(&id) {
+        let Some(id) = normalized_game_id(&written) else {
             on_activity(reading(None));
             return Ok(error_result(&format!(
                 "Invalid arguments: id must be the {GAME_ID_LENGTH} characters in brackets from the \
                  games digest or from find_games."
             )));
-        }
+        };
         let sheet = match self
             .cache
             .read_game_sheet(id.clone(), self.rules_version)

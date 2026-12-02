@@ -7,6 +7,7 @@ import type {
     PersonalGameNoteProposal,
     PersonalHistoryMessage,
     PersonalPlanProposal,
+    PersonalSegment,
 } from "@/bindings";
 import {
     type AiConversation,
@@ -185,14 +186,11 @@ export type PersonalAnswerChangesState =
     | { status: "failed" };
 
 /**
- * What an answer of a turn with a board part keeps besides its text (step 4, K1): the fields a
- * board answer has (`coachSession.ts`): its prose and checked lines, the number of lines that
- * could not be verified, and the position the question was asked about with its path then.
+ * What an answer of a turn with a board part keeps besides its text and segments (step 4, K1):
+ * the fields a board answer has (`coachSession.ts`): the number of lines that could not be
+ * verified, and the position the question was asked about with its path then.
  */
-export type PersonalBoardAnswerFields = Pick<
-    CoachAnswerMessage,
-    "segments" | "failedLines" | "fen" | "path"
->;
+export type PersonalBoardAnswerFields = Pick<CoachAnswerMessage, "failedLines" | "fen" | "path">;
 
 export type PersonalAnswerMessage = {
     id: string;
@@ -206,7 +204,15 @@ export type PersonalAnswerMessage = {
     changes?: PersonalAnswerChangesState;
     /** Optional training plan proposed by the Coach during this turn (C4, C6). */
     planProposal?: PersonalPlanProposal | null;
-    /** The checked answer of a turn asked from a board panel; its `text` has the lines in brackets. */
+    /**
+     * What a completed answer shows, in order: prose, checked lines and links to the player's
+     * games (step 9, D8). Absent on a cancelled or failed answer, which shows its `text`.
+     */
+    segments?: PersonalSegment[];
+    /**
+     * The check of a turn asked from a board panel; its `text` has the lines in brackets and, like
+     * every answer's `text`, its game marks as written.
+     */
     board?: PersonalBoardAnswerFields;
     /**
      * The game note a debrief proposed (step 4, K4), with the game it was made for: the analysis
@@ -299,24 +305,35 @@ export const personalStartRequestAtom = atom<PersonalStartRequest | null>(null);
  */
 export const personalSetupCheckAtom = atom<PersonalCoachSetupCheckState>({ status: "idle" });
 
-/** A message's size: its text, and for a board answer its segments, position and path too. */
+/** A message's size: its text, and for an answer its segments and board part too. */
 function messageBytes(message: PersonalMessage): number {
-    const board =
-        message.role === "assistant" && message.board ? JSON.stringify(message.board) : "";
-    return (message.text.length + board.length) * 2;
+    if (message.role !== "assistant") return message.text.length * 2;
+    const segments = message.segments ? JSON.stringify(message.segments) : "";
+    const board = message.board ? JSON.stringify(message.board) : "";
+    return (message.text.length + segments.length + board.length) * 2;
+}
+
+/** The words a segment adds when an answer is reduced to its words: a game link adds none. */
+function segmentWords(segment: PersonalSegment): string {
+    switch (segment.type) {
+        case "text":
+            return segment.text;
+        case "line":
+            return segment.san.join(" ");
+        case "game":
+            return "";
+    }
 }
 
 /**
- * A board answer within the stored board answer's segment bound: one with more segments keeps
- * its words as one text and loses its lines, as `boundCoachSession` fits it.
+ * An answer within the stored board answer's segment bound: one with more segments keeps its
+ * words as one text and loses its lines and game links, as `boundCoachSession` fits a board answer.
  */
 function fittedMessage(message: PersonalMessage): PersonalMessage {
-    if (message.role !== "assistant" || !message.board) return message;
-    if (message.board.segments.length <= MAX_COACH_SEGMENTS) return message;
-    const words = message.board.segments
-        .map((segment) => (segment.type === "text" ? segment.text : segment.san.join(" ")))
-        .join("");
-    return { ...message, board: { ...message.board, segments: [{ type: "text", text: words }] } };
+    if (message.role !== "assistant" || !message.segments) return message;
+    if (message.segments.length <= MAX_COACH_SEGMENTS) return message;
+    const words = message.segments.map(segmentWords).join("");
+    return { ...message, segments: [{ type: "text", text: words }] };
 }
 
 /** Bounds the in-memory personal conversation by dropping the oldest messages first. */

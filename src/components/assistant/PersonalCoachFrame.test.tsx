@@ -1480,7 +1480,11 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
 
   test("setup offer is shown only when Coach has no non-archived notes and a question can be sent, and sends the fixed message", async () => {
     mocks.notebookListEntries.mockResolvedValue({ entries: [], total: 0 });
-    mocks.personalTurn.mockResolvedValue({ type: "completed", text: "Let's get started!" });
+    mocks.personalTurn.mockResolvedValue({
+      type: "completed",
+      text: "Let's get started!",
+      segments: [{ type: "text", text: "Let's get started!" }],
+    });
 
     const store = createStore();
     await store.set(coachConnectionsAtom);

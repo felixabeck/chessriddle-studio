@@ -3749,10 +3749,10 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  */
 "readingMaterial"
 /**
- * The checked answer of a turn with a board part: its prose and legal lines, and how many
- * bracketed lines were not legal (K1).
+ * What the check of a turn with a board part adds to its answer: how many bracketed lines were
+ * not legal (K1). Its prose and legal lines are in the answer's segments (step 9, D8).
  */
-export type PersonalBoardAnswer = { segments: Segment[]; failedLines: number }
+export type PersonalBoardAnswer = { failedLines: number }
 /**
  * The board part of a personal turn (step 4, K1): the position, the game, the repertoire, the
  * Coach's engine, the reference database, the game's analysis key and the review packet.
@@ -3783,6 +3783,23 @@ reviewPacket?: string | null;
  */
 debrief: boolean }
 /**
+ * A game of the player's own source that an answer links to (step 9). Nothing is formatted here:
+ * the renderer labels it from `players` and `date_key`.
+ */
+export type PersonalGameLink = { sourceId: string; 
+/**
+ * The game's full content identifier.
+ */
+contentId: string; rowNumberHint: number; 
+/**
+ * The names as the review cache stores them; empty when none are stored.
+ */
+players: string; 
+/**
+ * `YYYYMMDD` as stored, `00` for an unknown month or day; null when the game has no date.
+ */
+dateKey: string | null }
+/**
  * The game note a debrief proposes; stored nowhere natively (K4).
  */
 export type PersonalGameNoteProposal = { conclusion: string; takeaways: ProposedTakeaway[]; principleMarks: ProposedPrincipleMark[] }
@@ -3803,6 +3820,15 @@ export type PersonalPageKind = "board" | "library" | "coach" | "engines" | "acco
  * Stored nowhere natively; attached to [`PersonalTurnUpdate::Completed`] for review in the plan editor.
  */
 export type PersonalPlanProposal = { goal: string; note: string; areas: ProposedTrainingArea[]; weeklyQuestions: string[]; monthlyQuestions: string[] }
+/**
+ * One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
+ * with a board part) or a link to one of the player's games (D8).
+ */
+export type PersonalSegment = { type: "text"; text: string } | 
+/**
+ * A line that is legal from the board's position, in the library's SAN with its engine moves.
+ */
+{ type: "line"; san: string[]; uci: string[] } | { type: "game"; game: PersonalGameLink }
 /**
  * Broadcast to every window; the receiver keeps only the turn it is waiting for.
  */
@@ -3855,7 +3881,7 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  * The Coach is looking up or noting something in the notebook, or asks the engine or the
  * reference database at the board.
  */
-{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null } | { type: "completed"; text: string; planProposal?: PersonalPlanProposal | null; board?: PersonalBoardAnswer | null; gameNoteProposal?: PersonalGameNoteProposal | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
+{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null } | { type: "completed"; text: string; segments: PersonalSegment[]; planProposal?: PersonalPlanProposal | null; board?: PersonalBoardAnswer | null; gameNoteProposal?: PersonalGameNoteProposal | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 /**
  * A piece of work a turn away from the board begins with its fixed first message (step 4, K5).
  * The debrief is the board part's own flag.

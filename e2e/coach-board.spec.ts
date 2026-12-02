@@ -21,19 +21,20 @@ import {
 const dockAnswer: PersonalTurnUpdate = {
     type: "completed",
     text: "Your last games show that you lose most points in rook endgames.",
+    segments: [
+        { type: "text", text: "Your last games show that you lose most points in rook endgames." },
+    ],
 };
 
 const boardAnswer: PersonalTurnUpdate = {
     type: "completed",
     text: "Black usually answers [[e5 Nf3 Nc6]]. As in your rook endgames, keep the plan simple.",
-    board: {
-        segments: [
-            { type: "text", text: "Black usually answers " },
-            { type: "line", san: ["e5", "Nf3", "Nc6"], uci: ["e7e5", "g1f3", "b8c6"] },
-            { type: "text", text: ". As in your rook endgames, keep the plan simple." },
-        ],
-        failedLines: 1,
-    },
+    segments: [
+        { type: "text", text: "Black usually answers " },
+        { type: "line", san: ["e5", "Nf3", "Nc6"], uci: ["e7e5", "g1f3", "b8c6"] },
+        { type: "text", text: ". As in your rook endgames, keep the plan simple." },
+    ],
+    board: { failedLines: 1 },
 };
 
 const noted: CoachChangeRecord = {

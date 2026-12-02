@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    answer::Answer,
+    answer::{Answer, GameMarks},
     backend::{Message, ModelBackend, ToolCall},
     driver::TurnOutcome,
     engine::Analyst,
@@ -156,23 +156,25 @@ pub(crate) async fn run_turn(
     };
     match model_loop::run(&rounds, messages, &mut executor, sink).await {
         LoopOutcome::Answered { text, messages } => {
-            finish(&rounds, turn, messages, text, sink).await
+            finish(&rounds, turn, messages, text, GameMarks::AreLines, sink).await
         }
         LoopOutcome::Failed { error, text } => failed(error, text),
     }
 }
 
 /// Checks the final text. Lines that are not legal get one repair round; whatever is still not
-/// legal afterwards stays in the answer as plain text. Shared by the board's turn and a personal
-/// turn with a board part.
+/// legal afterwards stays in the answer as plain text. Shared by the board's turn
+/// ([`GameMarks::AreLines`]) and a personal turn with a board part ([`GameMarks::Kept`]), which
+/// applies to the first check and the repair round's check alike.
 pub(crate) async fn finish<A>(
     rounds: &ModelRounds<'_>,
     turn: &TurnPosition,
     mut messages: Vec<Message>,
     text: String,
+    game_marks: GameMarks,
     sink: &mut (dyn ProgressSink<A> + '_),
 ) -> TurnEnd {
-    let answer = Answer::parse(&text, turn);
+    let answer = Answer::parse(&text, turn, game_marks);
     if answer.failed.is_empty() {
         return TurnEnd::Completed(answer);
     }
@@ -186,7 +188,7 @@ pub(crate) async fn finish<A>(
     // A repair that asks for a tool instead of answering has failed.
     match rounds.ask(&messages, &mut |delta| sink.text(delta)).await {
         Ok(round) if round.tool_calls.is_empty() => {
-            let repaired = Answer::parse(&round.text, turn);
+            let repaired = Answer::parse(&round.text, turn, game_marks);
             if repaired.failed.len() <= answer.failed.len() {
                 TurnEnd::Completed(repaired)
             } else {
@@ -681,6 +683,28 @@ pub(crate) mod tests {
                 "text:Play [[Nf3 Nc6]] or [[d4]]."
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn the_board_coach_still_checks_a_game_mark_as_a_line() {
+        // Step 9: only a personal turn keeps game marks; the board Coach's own turn treats
+        // `[[game:…]]` as it did before, as a failed line with one repair round.
+        let backend = ScriptedBackend::new(vec![
+            text("See [[game:0123456789ab]] and play [[d4]]."),
+            text("Play [[d4]]."),
+        ]);
+        let mut analyst = ScriptedAnalyst::default();
+        let (end, _) = play(&backend, &mut analyst, &turn()).await;
+        let TurnEnd::Completed(answer) = end else {
+            panic!("the turn completes");
+        };
+        assert_eq!(backend.rounds(), 2, "the game mark failed as a line");
+        let sent = backend.messages(1);
+        let Message::User(repair) = sent.last().unwrap() else {
+            panic!("the repair request is a user message");
+        };
+        assert!(repair.contains("- [[game:0123456789ab]]"), "{repair}");
+        assert!(answer.failed.is_empty());
     }
 
     #[tokio::test]

@@ -2030,7 +2030,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         // the default stays off so the snapshots of every other scenario stay without it.
         coach_available: { result: false },
         coach_connection_handles: { result: [] },
-        personal_turn: { result: { type: "completed", text: "" } },
+        personal_turn: { result: { type: "completed", text: "", segments: [] } },
         scoresheet_pick_photos: { result: { photos: [], skipped: 0, failed: 0 } },
         scoresheet_paste_photo: { error: "clipboardEmpty" },
         read_clipboard_game: { result: { kind: "empty" } },

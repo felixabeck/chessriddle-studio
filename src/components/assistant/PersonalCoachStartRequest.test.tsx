@@ -165,7 +165,11 @@ beforeEach(() => {
   mocks.cancelAnalysis.mockResolvedValue(undefined);
   mocks.repertoireContext.mockResolvedValue({ text: null, partial: false });
   mocks.computeAnalysisKeyFromRoot.mockResolvedValue(KEY);
-  mocks.personalTurn.mockResolvedValue({ type: "completed", text: "Debriefed." });
+  mocks.personalTurn.mockResolvedValue({
+    type: "completed",
+    text: "Debriefed.",
+    segments: [{ type: "text", text: "Debriefed." }],
+  });
 });
 
 afterEach(async () => {

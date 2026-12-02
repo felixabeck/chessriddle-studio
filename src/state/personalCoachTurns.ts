@@ -85,7 +85,6 @@ function answerOf(update: TerminalUpdate, request: PersonalSendRequest): Persona
         const board =
             update.board && request.board
                 ? {
-                      segments: update.board.segments,
                       ...(update.board.failedLines > 0
                           ? { failedLines: update.board.failedLines }
                           : {}),
@@ -108,6 +107,7 @@ function answerOf(update: TerminalUpdate, request: PersonalSendRequest): Persona
         return {
             ...base,
             state: "completed",
+            segments: update.segments,
             ...(update.planProposal ? { planProposal: update.planProposal } : {}),
             ...(board ? { board } : {}),
             ...(gameNoteProposal ? { gameNoteProposal } : {}),
