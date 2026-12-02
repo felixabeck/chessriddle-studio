@@ -2813,15 +2813,55 @@ test("Personal Coach notice names the ratings and training materials it sends", 
         stylePath: scrollbarFreeScreenshot,
     });
 
-    // The dialog scrolls inside; its buttons are reached at the end of the sections.
+    // Step 8b (U1): the buttons are in view without scrolling, while the sections scroll behind
+    // them, at every window size, including a short one.
     const accept = notice.getByRole("button", { name: "Turn on", exact: true });
-    await accept.scrollIntoViewIfNeeded();
-    await expect(accept).toBeInViewport();
+    const cancel = notice.getByRole("button", { name: "Cancel", exact: true });
+    const footer = notice.getByTestId("ai-notice-footer");
+    const content = page.locator(".mantine-Modal-content");
+    const expectButtonsInView = async () => {
+        await expect(accept).toBeInViewport({ ratio: 1 });
+        await expect(cancel).toBeInViewport({ ratio: 1 });
+        await expect(accept).toBeEnabled();
+    };
+    await expectButtonsInView();
+    await expect(footer).toHaveAttribute("data-scrollable", "true");
+    // The sections scroll to their last line, which ends above the buttons.
+    await content.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    const closing = notice.getByText("The Coach writes notes of its own into your notebook.", {
+        exact: false,
+    });
+    await expect(closing).toBeInViewport({ ratio: 1 });
+    const closingBox = await closing.boundingBox();
+    const footerBox = await footer.boundingBox();
+    expect(closingBox!.y + closingBox!.height).toBeLessThanOrEqual(footerBox!.y);
+    await expectButtonsInView();
     if (testInfo.project.name === "coach-page-320") {
         await waitForTransitionsSettled(page);
         await expect(page).toHaveScreenshot("coach-8-notice-end.png", {
             stylePath: scrollbarFreeScreenshot,
         });
+    }
+    // The keyboard scrolls the sections from where the dialog puts the focus (after the
+    // screenshots: a key press shows the focus ring).
+    await content.evaluate((element) => element.scrollTo(0, 0));
+    await page.keyboard.press("PageDown");
+    await expect.poll(() => content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    if (testInfo.project.name === "coach-page") {
+        // A short window: the buttons are still in view, and Escape still closes the notice.
+        await page.setViewportSize({ width: 1024, height: 600 });
+        await content.evaluate((element) => element.scrollTo(0, 0));
+        await expectButtonsInView();
+        await page.keyboard.press("Escape");
+        await expect(notice).toHaveCount(0);
+        await page.getByRole("button", { name: "Turn on the personal coach" }).click();
+        await expect(notice).toBeVisible();
+        await expectButtonsInView();
+        await cancel.click();
+        await expect(notice).toHaveCount(0);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.getByRole("button", { name: "Turn on the personal coach" }).click();
+        await expect(notice).toBeVisible();
     }
 
     // Accepting stores the connection under the new key; the earlier keys stay as they were, unread.

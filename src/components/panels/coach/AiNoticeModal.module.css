@@ -1,0 +1,18 @@
+/* The button row stays in view while the dialog's content scrolls (step 8b, U1): the dialog's
+   content box is the scroll container and its header is sticky at the top, so the row is sticky at
+   the bottom. It reaches into the body's bottom padding so that, where nothing scrolls, the buttons
+   sit exactly where they did before. */
+.footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--cf-card);
+  margin-bottom: calc(-1 * var(--mb-padding, var(--mantine-spacing-md)));
+  padding-bottom: var(--mb-padding, var(--mantine-spacing-md));
+}
+
+/* Only while the content can scroll is the row set apart from the text passing beneath it. */
+.footer[data-scrollable] {
+  border-top: 1px solid var(--cf-border);
+  padding-top: var(--mantine-spacing-sm);
+}
