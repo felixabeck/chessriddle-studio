@@ -31701,13 +31701,15 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 
 ### The game-report Debrief e2e test runs at its 45 s timeout on CI and now times out
 
-* **ID:** f-20261202-08 · **Status:** open · **Area:** e2e-gate · **Root:** none · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261202-08 · **Status:** handled · **Area:** e2e-gate · **Root:** none · **Entry:** inline · **Blocked:** none
 * **CI run:** 46900605158
 * **Repair owner:** a5da5f80-a0f7-4d5f-b61a-8abe4912451a on tuxedo-atlas, 2026-12-02T15:49:22+01:00
 * **Impact class:** tooling
 * **Failure scenario:** `e2e (1/3)` of Test run 46900605158 on `029c36b4f` (print polish) and of run 46900641433 on `f68ca820a`: `game-report.spec.ts:1042` "Debrief with the Coach … opens in the game note dialog" exceeds the 45,000 ms test timeout in all six projects (48–53 s, the last step an axe scan). It passes locally in the e2e container in 10–12 s on the same commit. Its CI durations before were already at the limit: 40–46 s on run 46892014809 (`81dc7a0fa`) and 30–35 s on the green run 46893970436 (`be6a08292`). The failing shards ran about 1.5× slower across unrelated tests (17.7 m vs 11.5 m), so normal runner variance pushes the test over. The test walks six states, each with an axe scan and a snapshot; the print diff does not reach its path.
 * **Fix direction:** give this one multi-state test its own budget with `test.setTimeout(120_000)`, as `saved-layouts` and `chessriddle-training` do for their long flows, citing the measured durations; then push through the ordinary route.
 * **Found by:** Claude Code (Opus 5.5), print polish push (CI wait)
+* **Handled (2026-12-02, Claude Code (Opus 5.5), print polish push):** `game-report.spec.ts` "Debrief with the Coach…" sets `test.setTimeout(120_000)`, with the measured durations in a comment, following the precedents in `saved-layouts` and `chessriddle-training`; assertions unchanged. The container run passes (7 passed). Reviewed by agy tests and root-cause lenses (both APPROVED: no hidden product or test wait; the failing shards were about 1.5× slower across unrelated tests). Hosted confirmation comes from the next Test run.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"91d39545c027eb1a3ffd2d4bfd90fdc1e634ba57cd0470dd6db0578c417992a5","header_sha256":"571c1ffae97be1ea2247871ff2a4b7d29eec33fd57b9a2cbc8e7a30fc0cc9d50","header_status":"handled","input_sha256":"3d64fdb950b34cd78cecee801f8263c4d7545c64519debb721783b51f1f0c6ac","kind":"mutation-receipt","operation":"3f881814a56fddc6dbe2ea1773f8ff088e71be2a664cf2b86c5178569397e760","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-08"],"target":"f-20261202-08","v":1} -->
 
 ---
 
