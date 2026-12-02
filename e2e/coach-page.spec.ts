@@ -2753,7 +2753,7 @@ test("Personal Coach notice names the ratings and training materials it sends", 
         });
     }
     // An acceptance of an earlier notice text does not turn the personal coach on (steps 3c, 4, 4b,
-    // 5a, 5b, 5c, 6 and 8).
+    // 5a, 5b, 5c, 6 and 8); the newest of them (-v8) makes the card say what happened (step 8b).
     await page.addInitScript(() => {
         localStorage.setItem("personal-coach-notice-accepted", JSON.stringify(["conn-1"]));
         localStorage.setItem("personal-coach-notice-accepted-v2", JSON.stringify(["conn-1"]));
@@ -2770,8 +2770,19 @@ test("Personal Coach notice names the ratings and training materials it sends", 
     });
 
     await page.goto("/coach");
-    await expect(page.getByTestId("coach-intro-card")).toBeVisible();
-    await page.getByRole("button", { name: "Turn on the personal coach" }).click();
+    // Step 8b: a connection that was on under the earlier text gets the "changed" form of the card.
+    const introCard = page.getByTestId("coach-intro-card");
+    await expect(introCard).toBeVisible();
+    await expect(introCard).toHaveAttribute("data-form", "changed");
+    await expect(introCard).toContainText("What your personal Coach sends has changed");
+    await expect(introCard).toContainText("You had the personal Coach on for OpenAI.");
+    if (["coach-page", "coach-page-dark", "coach-page-320"].includes(testInfo.project.name)) {
+        await page.mouse.move(10, 10);
+        await waitForTransitionsSettled(page);
+        await assertAccessible();
+        await expect(introCard).toHaveScreenshot("coach-8b-changed-card.png");
+    }
+    await page.getByRole("button", { name: "See what it sends now" }).click();
 
     const notice = page.getByRole("dialog", { name: "Turn on the personal Coach" });
     await expect(notice).toBeVisible();
@@ -2854,13 +2865,13 @@ test("Personal Coach notice names the ratings and training materials it sends", 
         await expectButtonsInView();
         await page.keyboard.press("Escape");
         await expect(notice).toHaveCount(0);
-        await page.getByRole("button", { name: "Turn on the personal coach" }).click();
+        await page.getByRole("button", { name: "See what it sends now" }).click();
         await expect(notice).toBeVisible();
         await expectButtonsInView();
         await cancel.click();
         await expect(notice).toHaveCount(0);
         await page.setViewportSize({ width: 1440, height: 900 });
-        await page.getByRole("button", { name: "Turn on the personal coach" }).click();
+        await page.getByRole("button", { name: "See what it sends now" }).click();
         await expect(notice).toBeVisible();
     }
 
@@ -3332,6 +3343,70 @@ test("Personal Coach dock, header button, switch, scripted turn, page persistenc
             "true",
         );
     }
+});
+
+test("Settings AI category says which connection's personal Coach a new notice text turned off (step 8b)", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name !== "coach-page" && testInfo.project.name !== "coach-page-320") {
+        return;
+    }
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted-v8", JSON.stringify(["conn-1"]));
+    });
+    const commands = personalCoachMockCommands({ withModel: false });
+    await mockScenario({
+        commands: {
+            ...commands,
+            coach_connection_handles: { result: ["conn-1", "conn-2"] },
+            coach_connections: {
+                result: [
+                    ...commands.coach_connections.result,
+                    {
+                        handle: "conn-2",
+                        kind: "api",
+                        label: "Local model",
+                        address: "http://localhost:11434/v1",
+                        hasKey: false,
+                        status: "ready",
+                    },
+                ],
+            },
+        },
+    });
+
+    await page.goto("/settings?category=coach");
+    const row = page.locator('[data-setting-id="coach-personal"]');
+    const list = page.getByTestId("personal-coach-settings-list");
+    await expect(list).toBeVisible();
+    const line =
+        "What it sends has changed since you turned it on. Turn it on again to read the new list.";
+    await expect(list.getByText(line)).toHaveCount(1);
+    await expect(list.getByRole("switch", { name: "OpenAI" })).not.toBeChecked();
+
+    await row.scrollIntoViewIfNeeded();
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(row).toHaveScreenshot("coach-8b-settings-changed-line.png");
+
+    // Turning it on goes through the notice; the line then goes, and turning it off by hand does
+    // not bring it back.
+    await list.getByRole("switch", { name: "OpenAI" }).click();
+    const notice = page.getByRole("dialog", { name: "Turn on the personal Coach" });
+    await notice.getByRole("button", { name: "Turn on", exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(list.getByText(line)).toHaveCount(0);
+    await list.getByRole("switch", { name: "OpenAI" }).click();
+    await expect(list.getByRole("switch", { name: "OpenAI" })).not.toBeChecked();
+    await expect(list.getByText(line)).toHaveCount(0);
+    expect(
+        await page.evaluate(() => localStorage.getItem("personal-coach-notice-accepted-v8")),
+    ).toBe(JSON.stringify(["conn-1"]));
 });
 
 test("Settings AI category renders Personal coach row with a switch for every connection, turning one on through the notice", async ({

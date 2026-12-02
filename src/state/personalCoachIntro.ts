@@ -15,3 +15,18 @@ export const personalCoachIntroDismissedAtom = atomWithStorage<boolean>(
     createZodStorage(z.boolean(), localStorage),
     { getOnInit: true },
 );
+
+/** Storage key for the notice version whose "changed" card the user has put away (step 8b). */
+export const PERSONAL_COACH_CHANGED_CARD_DISMISSED_KEY = "personal-coach-changed-card-dismissed";
+
+/**
+ * The notice version (`PERSONAL_COACH_NOTICE_VERSION`) under which the Coach page's "What your
+ * personal Coach sends has changed" card was put away, or `null`. A later notice version shows the
+ * card again. Schema-validated in local storage; absent or invalid values count as `null`.
+ */
+export const personalCoachChangedCardDismissedAtom = atomWithStorage<number | null>(
+    PERSONAL_COACH_CHANGED_CARD_DISMISSED_KEY,
+    null,
+    createZodStorage(z.number().int().positive().nullable(), localStorage),
+    { getOnInit: true },
+);

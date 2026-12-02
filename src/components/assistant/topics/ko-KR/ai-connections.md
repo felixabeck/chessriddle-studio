@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 및 AI 연결
 summary: 분석 보드의 Coach와 Assistant를 활성화하기 위해 AI 공급자 또는 로컬 모델 연결하기.
-source: 48b6092ec23744bb
+source: 46e39f17fb3e8806
 ---
 
 AI 연결은 분석 보드의 Coach와 Assistant 모두에 사용됩니다. [[settings-category:coach]] ({{label:Settings.AI}})에서 연결을 관리하세요.
@@ -28,7 +28,7 @@ AI 연결은 분석 보드의 Coach와 Assistant 모두에 사용됩니다. [[se
 
 개인 Coach를 사용하려면:
 - 개인 Coach는 훈련 계획과 자료, 노트북, 훈련 기록과 회고, 검토한 대국을 알고 있으며 훈련, 대국, 성장에 관해 함께 이야기합니다. 레이팅은 읽어 들인 검토 대국 중 사이트와 시간 제한별로 가장 최근의 레이팅 대국을 그 대국의 날짜와 함께 사용하므로 오래된 레이팅은 오래된 것으로 보입니다. 각 훈련 자료에 대해서는 제목, 종류, 영역, 메모, 완료 여부와 기록한 시간을 알지만 위치는 절대 알지 못하며 자료 자체를 열 수는 없습니다. 자료에 파일을 첨부하면 Coach가 파일을 검색하고 질문에 필요한 부분을 읽을 수 있습니다.
-- 각 AI 연결마다 [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}})의 소개 카드에 있는 {{label:PersonalCoach.TurnOn}}, 사이드 패널의 {{label:PersonalCoach.Title}} 모드, 또는 모든 연결이 나열되는 [[settings-category:coach]] ({{label:Settings.AI}}) → [[setting:coach-personal]] ({{label:Settings.Coach.PersonalCoach}})의 연결 스위치로 켭니다. 스위치를 켜면 먼저 안내가 표시됩니다. 연결별로 끄는 것도 그곳에서 합니다.
+- 각 AI 연결마다 [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}})의 소개 카드에 있는 {{label:PersonalCoach.TurnOn}}, 사이드 패널의 {{label:PersonalCoach.Title}} 모드, 또는 모든 연결이 나열되는 [[settings-category:coach]] ({{label:Settings.AI}}) → [[setting:coach-personal]] ({{label:Settings.Coach.PersonalCoach}})의 연결 스위치로 켭니다. 스위치를 켜면 먼저 안내가 표시됩니다. 연결별로 끄는 것도 그곳에서 합니다. 새 안내 문구로 전송되는 내용이 바뀌면, 새 목록을 읽고 다시 켤 때까지 모든 연결에서 개인 코치가 꺼집니다. 소개 카드와 연결의 스위치가 이를 알려 줍니다.
 - 켜기 전에 Studio는 그 연결의 제공자에게 무엇이 전송되는지 안내를 표시합니다. 모든 질문과 함께: 질문과 지금까지 코치와 나눈 대화(직전 질문을 위해 코치가 조회한 내용 포함), 코치의 메모·훈련 계획·집중 원칙, 세션별 자료가 포함된 훈련 기록과 회고, 메모·완료 여부·기록된 시간·첨부 파일 여부와 그 파일의 부분 수가 포함된 훈련 자료, 날짜·결과·상대 이름·양쪽 레이팅·사이트와 사이트 및 시간 제한별 최신 레이팅이 포함된 검토된 대국 요약, 그리고 현재 열린 페이지에 표시된 내용. 코치가 답을 위해 무언가를 조회할 때: 노트 항목과 대국 메모, 내가 둔 대국의 수·그 안의 내 주석·리뷰·게임 노트, 그리고 훈련 자료에 첨부된 파일의 이름·각 부분의 제목·검색 결과·코치가 읽는 부분. 분석 보드에서 질문하면 추가로: 포지션과 내 주석이 달린 게임, 내 레퍼토리 파일이 그 포지션에서 두는 수, 게임 리뷰와 그 게임의 게임 노트, 이 컴퓨터의 엔진과 참조 데이터베이스가 포지션에 대해 알려 주는 내용. 직접 시작할 때만: 노트를 가져오면 그 텍스트가 부분별로, 그리고 중복을 찾기 위해 노트북에 이미 있는 원칙·레슨·메모의 제목과 앞부분이, 해설을 단 대국을 대국 노트로 읽으면 선택한 각 대국이 내 코멘트와 함께 한 번에 하나씩, 가져온 문서의 그림에서 포지션을 요청하면 그 그림이 전송됩니다.
 - 켜고 나면 상단 바의 {{label:Navigation.AskCoach}}을(를) 클릭해 분석 보드가 아닌 모든 페이지 옆에서 사이드 패널을 {{label:PersonalCoach.Title}} 모드로 열거나(상단 전환기로 {{label:PersonalCoach.Title}}와(과) {{label:Assistant.Title}}를 전환), [[page:coach]] ({{label:SideBar.Coach}})를 여세요. 분석 보드에서는 {{label:Navigation.AskCoach}}이(가) 포지션에 답하는 보드의 {{label:Board.Tabs.Coach}} 패널을 엽니다. 그곳에서도 같은 코치, 같은 대화입니다. 코치는 대국도 보고, 엔진으로 수순을 확인하며, 코치의 수순을 변화로 넣을 수 있습니다. 보드에서는 엔진이 필요합니다. 대화는 대국이 아니라 창에 속하며 다시 시작하면 사라집니다. {{label:Board.Tabs.Coach}} 패널이 예전에 탭과 함께 저장한 대화는 개인 코치를 끄면 다시 나타납니다.
 - [[page:coach]] → {{label:Coach.Section.MyGames}}에서 {{label:Coach.Insights.AskCoach}}는 해당 섹션이 기간과 필터에 따라 보여 주는 대국에서 무엇이 반복되는지 코치에게 묻습니다. 코치는 대국마다 한 줄씩, 최대 100개를 읽습니다. [[page:coach-training]]의 최신 주간 회고와 최신 월간 회고에서 {{label:Coach.Training.Review.Discuss}}로 그 회고를 함께 이야기할 수 있습니다. 둘 다 개인 코치를 켠 경우에만 나타납니다.

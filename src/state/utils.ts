@@ -223,15 +223,20 @@ const MAX_NOTICE_CONNECTIONS = 64;
 /** A Coach connection handle is a 36-char UUID; 64 leaves room while keeping stored state small. */
 export const MAX_COACH_HANDLE_CHARS = 64;
 
+/**
+ * The stored shape of a per-connection notice list: connection handles, bounded in length and
+ * count. Shared by the lists themselves and by the read-only check of earlier notice keys.
+ */
+export const noticeAcceptedSchema = z
+    .array(z.string().max(MAX_COACH_HANDLE_CHARS))
+    .max(MAX_NOTICE_CONNECTIONS);
+
 /** Creates a bounded, schema-validated per-connection notice acceptance atom. */
 export function createNoticeAcceptedAtom(key: string, options?: { getOnInit?: boolean }) {
     return atomWithStorage<string[]>(
         key,
         [],
-        createZodStorage(
-            z.array(z.string().max(MAX_COACH_HANDLE_CHARS)).max(MAX_NOTICE_CONNECTIONS),
-            localStorage,
-        ),
+        createZodStorage(noticeAcceptedSchema, localStorage),
         options,
     );
 }

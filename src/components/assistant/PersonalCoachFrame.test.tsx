@@ -31,12 +31,16 @@ import {
   personalCoachOnAtom,
 } from "@/state/coachAvailability";
 import {
+  PERSONAL_COACH_NOTICE_VERSION,
   personalCoachNoticeAcceptedAtom,
   personalConversationAtom,
   personalDraftAtom,
   personalRunningTurnAtom,
 } from "@/state/personalCoach";
-import { personalCoachIntroDismissedAtom } from "@/state/personalCoachIntro";
+import {
+  personalCoachChangedCardDismissedAtom,
+  personalCoachIntroDismissedAtom,
+} from "@/state/personalCoachIntro";
 import { resetPersonalTurnForTests, sendPersonalCoachMessage } from "@/state/personalCoachTurns";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -348,10 +352,14 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
       expect(el.querySelector('[data-testid="personal-coach-gate"]')).not.toBeNull(),
     );
     expect(el.querySelector("textarea")).toBeNull();
-    const turnOnBtn = Array.from(el.querySelectorAll("button")).find((b) =>
-      /turn on the personal coach/i.test(b.textContent ?? ""),
+    // Step 8b: -v4 is the newest earlier key this profile has, so the gate says what changed.
+    expect(el.querySelector('[data-testid="personal-coach-gate"]')?.textContent).toContain(
+      "You had the personal Coach on for OpenAI.",
     );
-    await click(turnOnBtn ?? null);
+    const reviewBtn = Array.from(el.querySelectorAll("button")).find((b) =>
+      /see what it sends now/i.test(b.textContent ?? ""),
+    );
+    await click(reviewBtn ?? null);
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       "Import notes: the text of your notes, part by part",
@@ -435,6 +443,259 @@ describe("CoachIntroCard (C6)", () => {
     );
     expect(turnOnBtn).toBeDefined();
     expect(turnOnBtn?.disabled).toBe(true);
+  });
+});
+
+describe("CoachIntroCard and settings row after a notice change (step 8b)", () => {
+  const V8_KEY = "personal-coach-notice-accepted-v8";
+  const CHANGED_DISMISSED_KEY = "personal-coach-changed-card-dismissed";
+
+  /** A store with the Coach available and the given handles; the earlier keys are read from it. */
+  async function coachStore(handles: string[]) {
+    // Loading the connections refreshes availability, which reads the handles again.
+    mocks.coachConnectionHandles.mockResolvedValue(handles);
+    const store = createStore();
+    store.sub(coachEnabledAtom, () => {});
+    await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
+    store.set(coachConnectionHandlesAtom, handles);
+    return store;
+  }
+
+  function card(el: HTMLElement) {
+    return el.querySelector<HTMLElement>('[data-testid="coach-intro-card"]');
+  }
+
+  function button(el: ParentNode, name: RegExp): HTMLButtonElement | null {
+    return (
+      Array.from(el.querySelectorAll("button")).find((b) =>
+        name.test((b.textContent ?? "").trim()),
+      ) ?? null
+    );
+  }
+
+  test("a connection that was on under the earlier text gets the changed form, also after the first-time card was put away", async () => {
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
+    const store = await coachStore(["conn-1"]);
+    store.set(personalCoachIntroDismissedAtom, true);
+
+    const el = await mount(<CoachIntroCard />, store);
+    await vi.waitFor(() => expect(card(el)).not.toBeNull());
+    expect(card(el)!.dataset.form).toBe("changed");
+    expect(card(el)!.textContent).toContain("What your personal Coach sends has changed");
+    expect(card(el)!.textContent).toContain("You had the personal Coach on for OpenAI.");
+    expect(card(el)!.textContent).not.toContain("Your personal Coach knows");
+
+    await click(button(el, /^see what it sends now$/i));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    await click(button(document.querySelector('[role="dialog"]')!, /^turn on$/i));
+    await vi.waitFor(() => expect(card(el)).toBeNull());
+    expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]);
+    expect(store.get(assistantDockModeAtom)).toBe("coach");
+    expect(store.get(assistantPanelOpenAtom)).toBe(true);
+    expect(localStorage.getItem(V8_KEY)).toBe(JSON.stringify(["conn-1"]));
+  });
+
+  test("dismissing the changed form hides the card for the current text, never showing the first-time form, and survives a restart", async () => {
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
+    const store = await coachStore(["conn-1"]);
+    const el = await mount(<CoachIntroCard />, store);
+    await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("changed"));
+
+    await click(button(el, /^dismiss$/i));
+    expect(card(el)).toBeNull();
+    expect(store.get(personalCoachChangedCardDismissedAtom)).toBe(PERSONAL_COACH_NOTICE_VERSION);
+    expect(store.get(personalCoachIntroDismissedAtom)).toBe(false);
+    expect(localStorage.getItem(CHANGED_DISMISSED_KEY)).toBe(String(PERSONAL_COACH_NOTICE_VERSION));
+
+    // A store that starts with the stored dismissal hides the card without reading the
+    // connections (keyring). The stored value surviving a restart is proven in
+    // personalCoachIntro.test.ts: these atoms read storage when their module loads.
+    mocks.coachConnections.mockClear();
+    const restarted = await coachStore(["conn-1"]);
+    restarted.set(personalCoachChangedCardDismissedAtom, PERSONAL_COACH_NOTICE_VERSION);
+    await rerender(<CoachIntroCard />, restarted);
+    expect(card(el)).toBeNull();
+    expect(mocks.coachConnections).not.toHaveBeenCalled();
+  });
+
+  test("a dismissal stored for an earlier text does not hide the changed form", async () => {
+    for (const stored of [PERSONAL_COACH_NOTICE_VERSION - 1, 1]) {
+      localStorage.clear();
+      localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
+      const store = await coachStore(["conn-1"]);
+      store.set(personalCoachChangedCardDismissedAtom, stored);
+      const el = await mount(<CoachIntroCard />, store);
+      await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("changed"));
+      await act(async () => root?.unmount());
+      root = null;
+    }
+  });
+
+  test("a chosen connection that was not on before follows the first-time rules while another one changed", async () => {
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-2"]));
+    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
+    const store = await coachStore(["conn-1", "conn-2"]);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: null, effort: null });
+    const el = await mount(<CoachIntroCard />, store);
+    await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("first"));
+
+    store.set(personalCoachIntroDismissedAtom, true);
+    await vi.waitFor(() => expect(card(el)).toBeNull());
+
+    // Choosing the changed connection brings its own form.
+    store.set(coachSelectionAtom, { connection: "conn-2", model: null, effort: null });
+    await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("changed"));
+    expect(card(el)!.textContent).toContain("You had the personal Coach on for ChatGPT.");
+  });
+
+  test("with two connections and none chosen, the card speaks for the changed one and accepting chooses it", async () => {
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-2"]));
+    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
+    const store = await coachStore(["conn-1", "conn-2"]);
+    store.set(personalCoachIntroDismissedAtom, true);
+    store.set(coachSelectionAtom, { connection: null, model: null, effort: null });
+    const el = await mount(<CoachIntroCard />, store);
+    await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("changed"));
+    expect(card(el)!.textContent).toContain("You had the personal Coach on for ChatGPT.");
+
+    await click(button(el, /^see what it sends now$/i));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    await click(button(document.querySelector('[role="dialog"]')!, /^turn on$/i));
+    await vi.waitFor(() => expect(card(el)).toBeNull());
+    expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-2"]);
+    expect(store.get(coachSelectionAtom).connection).toBe("conn-2");
+  });
+
+  test("no connection read while no form can show", async () => {
+    // Nothing on before, the first-time card put away, two connections, none chosen.
+    const plain = await coachStore(["conn-1", "conn-2"]);
+    plain.set(personalCoachIntroDismissedAtom, true);
+    const el = await mount(<CoachIntroCard />, plain);
+    expect(card(el)).toBeNull();
+
+    // Changed, but the changed form was put away for the current text.
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
+    const dismissed = await coachStore(["conn-1"]);
+    dismissed.set(personalCoachIntroDismissedAtom, true);
+    dismissed.set(personalCoachChangedCardDismissedAtom, PERSONAL_COACH_NOTICE_VERSION);
+    await rerender(<CoachIntroCard />, dismissed);
+    expect(card(el)).toBeNull();
+
+    // Two connections, none chosen, one changed, both forms put away.
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-2"]));
+    const both = await coachStore(["conn-1", "conn-2"]);
+    both.set(coachSelectionAtom, { connection: null, model: null, effort: null });
+    both.set(personalCoachIntroDismissedAtom, true);
+    both.set(personalCoachChangedCardDismissedAtom, PERSONAL_COACH_NOTICE_VERSION);
+    await rerender(<CoachIntroCard />, both);
+    expect(card(el)).toBeNull();
+
+    // Two connections, none chosen, both changed and the changed form put away: the first-time
+    // card (never put away) does not stand in for them.
+    // The earlier cases' first-time dismissal must not carry over: storage is re-read on mount.
+    localStorage.removeItem("personal-coach-intro-dismissed");
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-1", "conn-2"]));
+    const allChanged = await coachStore(["conn-1", "conn-2"]);
+    allChanged.set(coachSelectionAtom, { connection: null, model: null, effort: null });
+    allChanged.set(personalCoachIntroDismissedAtom, false);
+    allChanged.set(personalCoachChangedCardDismissedAtom, PERSONAL_COACH_NOTICE_VERSION);
+    await rerender(<CoachIntroCard />, allChanged);
+    expect(card(el)).toBeNull();
+    expect(allChanged.get(personalCoachIntroDismissedAtom)).toBe(false);
+
+    expect(mocks.coachConnections).not.toHaveBeenCalled();
+    expect(mocks.coachModels).not.toHaveBeenCalled();
+  });
+
+  test("with none chosen, dismissing the changed form leaves the first-time form only for a connection that was never on", async () => {
+    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
+    // conn-2 was on before; conn-1 never was.
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-2"]));
+    const store = await coachStore(["conn-1", "conn-2"]);
+    store.set(coachSelectionAtom, { connection: null, model: null, effort: null });
+    const el = await mount(<CoachIntroCard />, store);
+    await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("changed"));
+    await click(button(el, /^dismiss$/i));
+    await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("first"));
+
+    // When every connection was on before, dismissing the changed form hides the card.
+    localStorage.removeItem(CHANGED_DISMISSED_KEY);
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-1", "conn-2"]));
+    const allChanged = await coachStore(["conn-1", "conn-2"]);
+    allChanged.set(coachSelectionAtom, { connection: null, model: null, effort: null });
+    await rerender(<CoachIntroCard />, allChanged);
+    await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("changed"));
+    await click(button(el, /^dismiss$/i));
+    await vi.waitFor(() => expect(card(el)).toBeNull());
+  });
+
+  test("the dock's own gate says what changed for a connection that was on before", async () => {
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-gate"]')).not.toBeNull(),
+    );
+    const gate = el.querySelector('[data-testid="personal-coach-gate"]')!;
+    expect(gate.textContent).toContain("You had the personal Coach on for OpenAI.");
+    expect(gate.textContent).not.toContain("Your personal Coach knows");
+    await click(button(gate, /^see what it sends now$/i));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    await click(button(document.querySelector('[role="dialog"]')!, /^turn on$/i));
+    await vi.waitFor(() => expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]));
+  });
+
+  test("the settings row says so for a changed connection, independent of the card, until it is turned on and off again", async () => {
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
+    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
+    mocks.coachConnectionHandles.mockResolvedValue(["conn-1", "conn-2"]);
+    const store = createStore();
+    store.set(coachConnectionHandlesAtom, ["conn-1", "conn-2"]);
+    store.set(personalCoachChangedCardDismissedAtom, PERSONAL_COACH_NOTICE_VERSION);
+    const el = await mount(<PersonalCoachSettingsRow />, store);
+    const line =
+      "What it sends has changed since you turned it on. Turn it on again to read the new list.";
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-settings-list"]')).not.toBeNull(),
+    );
+    const rows = () =>
+      Array.from(el.querySelectorAll('[data-testid="personal-coach-settings-list"] > *'));
+    expect(rows()[0].textContent).toContain(line);
+    expect(rows()[1].textContent).not.toContain(line);
+
+    // Turned on through the notice: the line goes.
+    await click(el.querySelector('input[aria-label="OpenAI"]'));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    await click(button(document.querySelector('[role="dialog"]')!, /^turn on$/i));
+    await vi.waitFor(() => expect(rows()[0].textContent).not.toContain(line));
+
+    // Turned off by hand under the current text: it does not come back.
+    await click(el.querySelector('input[aria-label="OpenAI"]'));
+    expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual([]);
+    expect(rows()[0].textContent).not.toContain(line);
+    expect(localStorage.getItem(V8_KEY)).toBe(JSON.stringify(["conn-1"]));
+  });
+
+  test("Show the introduction brings the changed form back", async () => {
+    localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
+    const store = createStore();
+    store.set(coachConnectionHandlesAtom, ["conn-1"]);
+    store.set(personalCoachIntroDismissedAtom, true);
+    store.set(personalCoachChangedCardDismissedAtom, PERSONAL_COACH_NOTICE_VERSION);
+    const el = await mount(<PersonalCoachSettingsRow />, store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).not.toBeNull(),
+    );
+    await click(button(el, /^show the introduction$/i));
+    expect(store.get(personalCoachIntroDismissedAtom)).toBe(false);
+    expect(store.get(personalCoachChangedCardDismissedAtom)).toBeNull();
+
+    store.sub(coachEnabledAtom, () => {});
+    await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
+    await rerender(<CoachIntroCard />, store);
+    await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("changed"));
   });
 });
 

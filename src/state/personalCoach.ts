@@ -18,17 +18,35 @@ import {
 } from "./aiTurnController";
 import type { InsightsFilters } from "@/utils/coach/insights";
 import { type CoachAnswerMessage, MAX_COACH_SEGMENTS } from "./coachSession";
-import { createNoticeAcceptedAtom, withNoticeAccepted } from "./utils";
+import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } from "./utils";
 
 /**
- * Storage key of the personal coach's notice acceptances. Step 8's notice names that the notes
- * import's comparison sends the titles and beginnings of the notebook's principles, lessons and
- * notes, so it has a new key and a connection that accepted the earlier text
- * (`personal-coach-notice-accepted-v8`, step 6) is asked once more; the earlier keys (`-v7` of
- * step 5c, `-v6` of step 5b, `-v5` of step 5a, `-v4` of step 4b, `-v3` of step 4, `-v2` of step
- * 3c, the unversioned one of step 3) are left unread.
+ * Every key the personal coach's notice acceptances have been stored under, oldest first: the
+ * unversioned key of step 3, `-v2` of step 3c, `-v3` of step 4, `-v4` of step 4b, `-v5` of step
+ * 5a, `-v6` of step 5b, `-v7` of step 5c, `-v8` of step 6 and `-v9` of step 8, whose notice names
+ * that the notes import's comparison sends the titles and beginnings of the notebook's principles,
+ * lessons and notes. The last entry is the current key; a new notice text appends one key here.
+ * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
+ * never removed.
  */
-export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY = "personal-coach-notice-accepted-v9";
+export const PERSONAL_COACH_NOTICE_KEYS = [
+    "personal-coach-notice-accepted",
+    "personal-coach-notice-accepted-v2",
+    "personal-coach-notice-accepted-v3",
+    "personal-coach-notice-accepted-v4",
+    "personal-coach-notice-accepted-v5",
+    "personal-coach-notice-accepted-v6",
+    "personal-coach-notice-accepted-v7",
+    "personal-coach-notice-accepted-v8",
+    "personal-coach-notice-accepted-v9",
+] as const;
+
+/** The current notice text's version: its key's position in `PERSONAL_COACH_NOTICE_KEYS`, from 1. */
+export const PERSONAL_COACH_NOTICE_VERSION = PERSONAL_COACH_NOTICE_KEYS.length;
+
+/** Storage key of the personal coach's notice acceptances under the current notice text. */
+export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY: string =
+    PERSONAL_COACH_NOTICE_KEYS[PERSONAL_COACH_NOTICE_VERSION - 1];
 
 /**
  * The connections for which the user has turned on the personal coach (accepted its C1 notice).
@@ -47,6 +65,110 @@ export function withoutPersonalCoachNoticeAccepted(
 ): string[] {
     return accepted.filter((handle) => handle !== connection);
 }
+
+/** One stored notice list, read without writing: `null` when absent, unreadable or invalid. */
+function readNoticeListWithoutRepair(key: string): string[] | null {
+    let stored: string | null;
+    try {
+        stored = localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+    if (stored === null) return null;
+    try {
+        const parsed = noticeAcceptedSchema.safeParse(JSON.parse(stored));
+        return parsed.success ? parsed.data : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * The connections of the newest earlier notice key that holds a valid list, or `null` when no
+ * earlier key does (step 8b, D3). An absent, unreadable or invalid value is passed over for the
+ * next older key. Reads only: unlike `createZodStorage`, it never repairs, writes or removes a key.
+ */
+export function newestEarlierNoticeAcceptance(): string[] | null {
+    for (let index = PERSONAL_COACH_NOTICE_VERSION - 2; index >= 0; index -= 1) {
+        const list = readNoticeListWithoutRepair(PERSONAL_COACH_NOTICE_KEYS[index]);
+        if (list !== null) return list;
+    }
+    return null;
+}
+
+/**
+ * The earlier notice keys' answer, read once per store: the application never writes those keys,
+ * so it cannot change while the window is open.
+ */
+const personalCoachEarlierNoticeAcceptedAtom = atom<readonly string[] | null>(() =>
+    newestEarlierNoticeAcceptance(),
+);
+
+/**
+ * Storage key of the connections turned off by hand under the current notice text (step 8b). It
+ * names the current version, so a new notice text starts with an empty list.
+ */
+export const PERSONAL_COACH_NOTICE_TURNED_OFF_KEY = `personal-coach-notice-turned-off-v${PERSONAL_COACH_NOTICE_VERSION}`;
+
+/**
+ * The connections turned off by hand under the current notice text, bounded like the acceptances.
+ * A connection can only be turned off while it is accepted under the current key, so once it is
+ * here the earlier keys no longer say it "had it on".
+ */
+const personalCoachNoticeTurnedOffAtom = createNoticeAcceptedAtom(
+    PERSONAL_COACH_NOTICE_TURNED_OFF_KEY,
+    { getOnInit: true },
+);
+
+/** Records a connection in the turned-off list: the same bounded append as an acceptance. */
+const withPersonalCoachNoticeTurnedOff = withNoticeAccepted;
+
+/**
+ * Turns the personal coach off for one connection: removes it from the current acceptances and
+ * records that it was turned off under the current notice text. The only place that removes an
+ * acceptance (the settings row's switch).
+ */
+export const turnOffPersonalCoachAtom = atom(null, (get, set, connection: string) => {
+    set(
+        personalCoachNoticeAcceptedAtom,
+        withoutPersonalCoachNoticeAccepted(get(personalCoachNoticeAcceptedAtom), connection),
+    );
+    set(
+        personalCoachNoticeTurnedOffAtom,
+        withPersonalCoachNoticeTurnedOff(get(personalCoachNoticeTurnedOffAtom), connection),
+    );
+});
+
+/**
+ * Whether the personal coach was on for a connection under the newest earlier notice text this
+ * profile has a record of, is not on under the current text, and was not turned off under it
+ * (step 8b): what changed is then the notice, not the player's choice.
+ */
+function isPersonalCoachNoticeChanged(
+    connection: string,
+    state: {
+        earlier: readonly string[] | null;
+        accepted: readonly string[];
+        turnedOff: readonly string[];
+    },
+): boolean {
+    return (
+        state.earlier !== null &&
+        state.earlier.includes(connection) &&
+        !state.accepted.includes(connection) &&
+        !state.turnedOff.includes(connection)
+    );
+}
+
+/** `isPersonalCoachNoticeChanged` over the stored lists, as one predicate for the components. */
+export const isPersonalCoachNoticeChangedAtom = atom((get) => {
+    const state = {
+        earlier: get(personalCoachEarlierNoticeAcceptedAtom),
+        accepted: get(personalCoachNoticeAcceptedAtom),
+        turnedOff: get(personalCoachNoticeTurnedOffAtom),
+    };
+    return (connection: string) => isPersonalCoachNoticeChanged(connection, state);
+});
 
 export const MAX_PERSONAL_MESSAGES = MAX_AI_CONVERSATION_MESSAGES;
 export const MAX_PERSONAL_CONVERSATION_BYTES = MAX_AI_CONVERSATION_BYTES;

@@ -47,6 +47,7 @@ import {
   type PersonalMessage,
   type PersonalRunningActivity,
   type PersonalRunningTurn,
+  isPersonalCoachNoticeChangedAtom,
   personalCoachNoticeAcceptedAtom,
   personalConversationAtom,
   personalDraftAtom,
@@ -331,6 +332,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const setupCheck = useAtomValue(personalSetupCheckAtom);
   const [draft, setDraft] = useAtom(personalDraftAtom);
   const [accepted, setAccepted] = useAtom(personalCoachNoticeAcceptedAtom);
+  const isNoticeChanged = useAtomValue(isPersonalCoachNoticeChangedAtom);
   const [noticeOpen, setNoticeOpen] = useState(false);
 
   const modelSelection = useAiModelSelection();
@@ -521,7 +523,21 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
           <>
             <div className={coachClasses.transcript}>
               <Stack gap="sm" p="md" data-testid="personal-coach-gate">
-                {chosen.connection ? (
+                {chosen.connection && isNoticeChanged(chosen.connection.handle) ? (
+                  // Step 8b: on before a new notice text, so it says what happened.
+                  <>
+                    <Text size="sm">
+                      {t("PersonalCoach.Intro.Changed.Body", {
+                        provider: chosen.connection.label,
+                      })}
+                    </Text>
+                    <div>
+                      <Button onClick={() => setNoticeOpen(true)}>
+                        {t("PersonalCoach.Intro.Changed.Review")}
+                      </Button>
+                    </div>
+                  </>
+                ) : chosen.connection ? (
                   <>
                     <Text size="sm">{t("PersonalCoach.Intro.Body")}</Text>
                     <div>

@@ -700,3 +700,9 @@
   bottom: 0;
   background: var(--cf-card);
 }
+
+/* The introduction card's Dismiss keeps its width beside a title that wraps (step 8b: the
+   "changed" title is long enough to wrap at 320 px). */
+.introDismiss {
+  flex-shrink: 0;
+}

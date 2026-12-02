@@ -9,10 +9,14 @@ import { coachConnectionsAtom } from "@/state/coach";
 import { coachConnectionHandlesAtom } from "@/state/coachAvailability";
 import {
   personalCoachNoticeAcceptedAtom,
+  isPersonalCoachNoticeChangedAtom,
+  turnOffPersonalCoachAtom,
   withPersonalCoachNoticeAccepted,
-  withoutPersonalCoachNoticeAccepted,
 } from "@/state/personalCoach";
-import { personalCoachIntroDismissedAtom } from "@/state/personalCoachIntro";
+import {
+  personalCoachChangedCardDismissedAtom,
+  personalCoachIntroDismissedAtom,
+} from "@/state/personalCoachIntro";
 import { usePersonalCoachErrorMessages } from "./useCoachErrorMessages";
 
 /**
@@ -25,7 +29,10 @@ function PersonalCoachSettingsRowBody() {
   const errors = usePersonalCoachErrorMessages();
   const [connectionsState, reloadConnections] = useAtom(coachConnectionsAtom);
   const [accepted, setAccepted] = useAtom(personalCoachNoticeAcceptedAtom);
+  const isChanged = useAtomValue(isPersonalCoachNoticeChangedAtom);
+  const turnOff = useSetAtom(turnOffPersonalCoachAtom);
   const setIntroDismissed = useSetAtom(personalCoachIntroDismissedAtom);
+  const setChangedCardDismissed = useSetAtom(personalCoachChangedCardDismissedAtom);
   // The connection whose notice is open: switching a connection on asks first.
   const [noticeFor, setNoticeFor] = useState<string | null>(null);
 
@@ -63,13 +70,18 @@ function PersonalCoachSettingsRowBody() {
               <SwitchRow
                 key={connection.handle}
                 label={connection.label}
+                description={
+                  isChanged(connection.handle)
+                    ? t("Settings.Coach.PersonalCoach.NoticeChanged")
+                    : undefined
+                }
                 checked={on}
                 onChange={(checked) => {
                   if (checked) {
                     // Turning on goes through the notice; only accepting it turns the Coach on.
                     setNoticeFor(connection.handle);
                   } else {
-                    setAccepted(withoutPersonalCoachNoticeAccepted(accepted, connection.handle));
+                    turnOff(connection.handle);
                   }
                 }}
               />
@@ -87,6 +99,7 @@ function PersonalCoachSettingsRowBody() {
             size="xs"
             onClick={() => {
               setIntroDismissed(false);
+              setChangedCardDismissed(null);
               void navigate({ to: "/coach", search: { section: "games" } });
             }}
           >
@@ -112,7 +125,8 @@ function PersonalCoachSettingsRowBody() {
  * Settings → AI row "Personal coach" (C1, C6; step 8, R4).
  * Waits for the initial handle check before reading connections, then lists every connection with
  * a switch (`SwitchRow`): turning one on opens the notice for it and only accepting turns the
- * Coach on; turning one off turns it off at once. Shows loading/error states truthfully; while the
+ * Coach on; turning one off turns it off at once. A connection whose acceptance a new notice text
+ * dropped says so under its name (step 8b). Shows loading/error states truthfully; while the
  * Coach is on for no connection, offers "Show the introduction" below the list.
  */
 export function PersonalCoachSettingsRow() {

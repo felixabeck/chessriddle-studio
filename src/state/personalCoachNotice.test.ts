@@ -143,3 +143,131 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6 and 8
         expect(intro).toContain("with their ratings");
     });
 });
+
+describe("personal coach after a notice change (step 8b)", () => {
+    const EARLIER_KEYS = [OLD_KEY, V2_KEY, V3_KEY, V4_KEY, V5_KEY, V6_KEY, V7_KEY, V8_KEY];
+
+    /** Every earlier key's stored string, to prove the helpers never write or remove one. */
+    function earlierKeysSnapshot(): (string | null)[] {
+        return EARLIER_KEYS.map((key) => localStorage.getItem(key));
+    }
+
+    async function changedFor(connection: string): Promise<boolean> {
+        const { isPersonalCoachNoticeChangedAtom } = await loadPersonalCoachAfterRestart();
+        return createStore().get(isPersonalCoachNoticeChangedAtom)(connection);
+    }
+
+    test("the key list ends with the current key and names every earlier key, oldest first", async () => {
+        const {
+            PERSONAL_COACH_NOTICE_KEYS,
+            PERSONAL_COACH_NOTICE_ACCEPTED_KEY,
+            PERSONAL_COACH_NOTICE_VERSION,
+        } = await loadPersonalCoachAfterRestart();
+        expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
+        expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(9);
+    });
+
+    test("without any earlier key nothing has changed", async () => {
+        const { newestEarlierNoticeAcceptance } = await loadPersonalCoachAfterRestart();
+        expect(newestEarlierNoticeAcceptance()).toBeNull();
+        expect(await changedFor("conn-1")).toBe(false);
+        expect(earlierKeysSnapshot()).toEqual(EARLIER_KEYS.map(() => null));
+    });
+
+    test("on under -v8 and not under the current key: changed", async () => {
+        localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
+        const before = earlierKeysSnapshot();
+        expect(await changedFor("conn-1")).toBe(true);
+        expect(await changedFor("conn-2")).toBe(false);
+        expect(earlierKeysSnapshot()).toEqual(before);
+    });
+
+    test("the newest earlier key decides: absent from -v8 but in -v7 is not changed", async () => {
+        localStorage.setItem(V8_KEY, JSON.stringify(["conn-2"]));
+        localStorage.setItem(V7_KEY, JSON.stringify(["conn-1"]));
+        const before = earlierKeysSnapshot();
+        expect(await changedFor("conn-1")).toBe(false);
+        expect(earlierKeysSnapshot()).toEqual(before);
+    });
+
+    test("an empty -v8 (turned off then) decides over -v7: not changed", async () => {
+        localStorage.setItem(V8_KEY, JSON.stringify([]));
+        localStorage.setItem(V7_KEY, JSON.stringify(["conn-1"]));
+        const before = earlierKeysSnapshot();
+        const { newestEarlierNoticeAcceptance } = await loadPersonalCoachAfterRestart();
+        expect(newestEarlierNoticeAcceptance()).toEqual([]);
+        expect(await changedFor("conn-1")).toBe(false);
+        expect(earlierKeysSnapshot()).toEqual(before);
+    });
+
+    test("a key that cannot be read is passed over, down to the oldest unversioned key", async () => {
+        localStorage.setItem(V8_KEY, JSON.stringify(["conn-2"]));
+        localStorage.setItem(OLD_KEY, JSON.stringify(["conn-1"]));
+        const getItem = Storage.prototype.getItem;
+        const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
+            this: Storage,
+            key: string,
+        ) {
+            if (key === V8_KEY) throw new Error("storage refused");
+            return getItem.call(this, key);
+        });
+        try {
+            const { newestEarlierNoticeAcceptance } = await loadPersonalCoachAfterRestart();
+            expect(newestEarlierNoticeAcceptance()).toEqual(["conn-1"]);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    test("an invalid -v8 is passed over, unrepaired, for -v7", async () => {
+        for (const invalid of [
+            "not json",
+            JSON.stringify({ handles: ["conn-2"] }),
+            JSON.stringify(["x".repeat(65)]),
+        ]) {
+            localStorage.clear();
+            localStorage.setItem(V8_KEY, invalid);
+            localStorage.setItem(V7_KEY, JSON.stringify(["conn-1"]));
+            const before = earlierKeysSnapshot();
+            const { newestEarlierNoticeAcceptance } = await loadPersonalCoachAfterRestart();
+            expect(newestEarlierNoticeAcceptance()).toEqual(["conn-1"]);
+            expect(await changedFor("conn-1")).toBe(true);
+            expect(earlierKeysSnapshot()).toEqual(before);
+            expect(localStorage.getItem(V8_KEY)).toBe(invalid);
+        }
+    });
+
+    test("accepted under the current key: not changed", async () => {
+        localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
+        localStorage.setItem(NEW_KEY, JSON.stringify(["conn-1"]));
+        const before = earlierKeysSnapshot();
+        expect(await changedFor("conn-1")).toBe(false);
+        expect(earlierKeysSnapshot()).toEqual(before);
+    });
+
+    test("turned off under the current key: not changed, also for an acceptance made before the record existed", async () => {
+        // Accepted -v9 under step 8, before step 8b kept a turned-off record.
+        localStorage.setItem(V8_KEY, JSON.stringify(["conn-1", "conn-2"]));
+        localStorage.setItem(NEW_KEY, JSON.stringify(["conn-1", "conn-2"]));
+        const before = earlierKeysSnapshot();
+        const {
+            personalCoachNoticeAcceptedAtom,
+            isPersonalCoachNoticeChangedAtom,
+            turnOffPersonalCoachAtom,
+            PERSONAL_COACH_NOTICE_TURNED_OFF_KEY,
+        } = await loadPersonalCoachAfterRestart();
+        expect(PERSONAL_COACH_NOTICE_TURNED_OFF_KEY).toBe("personal-coach-notice-turned-off-v9");
+        const store = createStore();
+        store.set(turnOffPersonalCoachAtom, "conn-1");
+        expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-2"]);
+        expect(store.get(isPersonalCoachNoticeChangedAtom)("conn-1")).toBe(false);
+        expect(JSON.parse(localStorage.getItem(NEW_KEY)!)).toEqual(["conn-2"]);
+        expect(JSON.parse(localStorage.getItem(PERSONAL_COACH_NOTICE_TURNED_OFF_KEY)!)).toEqual([
+            "conn-1",
+        ]);
+        // After a restart too.
+        expect(await changedFor("conn-1")).toBe(false);
+        expect(earlierKeysSnapshot()).toEqual(before);
+    });
+});
