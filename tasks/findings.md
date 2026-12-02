@@ -31755,3 +31755,20 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 * **Handled again (2026-12-02, Claude Code (Opus 5.5), single-tree repairs build):** commit `b86d8f2b7`. The heading search in the toggle test waits four animation frames per 300 px step instead of 50 ms, so the virtual list has mounted the scrolled-to rows before the next check.
   * **Proof:** the spec passes three times in a row in the pinned container; agy tests and root-cause lenses approved; the runner timing was not reproduced locally, the next Test run's `e2e (3/3)` decides.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"26a363873f69aba641ab72ddf78ae11fb4efff918b173966fa6fb2e1c55480cf","header_sha256":"5dab80a55c5ea4f8cb5889c4e29fc7da3e1f62617df418ecad9cd84c981c6969","header_status":"handled","input_sha256":"7360e53208cb14425f81104b0d31b6ee2e7e0054a577e00fbddc9b75fd0ee787","kind":"mutation-receipt","operation":"4260bd7f84dbfa5d6e7c1d0e8955982602949534dae587d09403a8221d0cefdc","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-10"],"target":"f-20261202-10","v":1} -->
+
+---
+
+## 2026-12-02 — filed through the inbox spool
+
+### `rust-windows-test`'s 24-minute test-step bound also covers compilation, so a slow build kills a passing test run
+
+* **ID:** f-20261202-11 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 46972892680
+* **Repair owner:** Claude Code session f6d00ed8-0a68-4118-a1d1-814d0c0175f2 on tuxedo-atlas, 2026-12-02T22:02:07Z
+* **Failure scenario:** the step "Run Rust tests" (`cargo nextest run --manifest-path src-tauri/Cargo.toml --all-targets --profile ci`, `timeout-minutes: 24`) compiles the test binaries before running them. In Test run 46972892680 on master `f9e8237d6` (a records-only commit; the identical tree `5cbf6c876` passed in run 46972537523) the step started 21:19:17Z, compilation finished at 21:33:21Z ("Finished `test` profile ... in 13m 26s"), and the step was killed at 21:43:18Z with 3171 passed, 0 failed by assertion, 4 aborted by the interrupt and 232 not run ("The action 'Run Rust tests' has timed out after 24 minutes"). No test was slow: nextest's own `slow-timeout`/`global-timeout = "23m"` never fired. The same signature (Summary at about 580 s of test time, 3 aborted) ended runs 46935722811 (`a20a2dba2`) and 46946927893 (`42b5c130f`) the same day; green runs of the job take 16 to 22 minutes in total. Master goes red on commits that changed no Rust, which blocks the installer for that SHA.
+* **First red:** run 46972892680 on `f9e8237d6` for this streak; earlier same-signature reds 46935722811 and 46946927893 (2026-12-02).
+* **Spotted outside diff:** yes, by the post-push CI wait of the database-settings-flash build (frontend-only change), 2026-12-02.
+* **Fix:** build the test binaries in their own step with its own bound (`cargo nextest run ... --no-run`), so the test step's bound and nextest's `global-timeout` measure test execution only, as d-20261127-09 intended; size the job timeout above the sum of the step bounds so a step bound always fires first and keeps the log.
+* **Proof:** the pin checker enforces the build step and both bounds (revert-red fixtures); the next `rust-windows-test` runs show compile and test time in separate steps and pass.
+* **Found by:** Claude Code (Opus 5.5), database-settings-flash build, 2026-12-02
