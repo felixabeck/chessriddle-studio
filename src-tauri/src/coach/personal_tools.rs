@@ -256,9 +256,12 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: PROPOSE_PLAN,
-            description: "Propose a training plan for the player to review in the plan editor. \
-                          Stores nothing; the player decides whether to edit and save it. \
-                          A later valid call in the same turn replaces the earlier proposal.",
+            // Step 10, U6: the proposal is a card under the answer, not something already in
+            // the plan editor or saved.
+            description: "Propose a training plan. The proposal appears as a card under your \
+                          answer; the player opens it to review, change and save it. Stores \
+                          nothing. A later valid call in the same turn replaces the earlier \
+                          proposal.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1277,6 +1280,37 @@ impl ToolExecutor<PersonalActivity> for PersonalTools {
             ARCHIVE_NOTE => self.run_archive_note(&call.arguments, on_activity).await,
             PROPOSE_PLAN => self.run_propose_plan(&call.arguments),
             _ => Ok(error_result("Unknown tool.")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn propose_plan_is_described_as_a_card_and_no_tool_says_it_is_in_the_editor() {
+        let spec = tool_specs()
+            .into_iter()
+            .find(|spec| spec.name == PROPOSE_PLAN)
+            .expect("propose_plan is one of the personal tools");
+        assert_eq!(
+            spec.description,
+            "Propose a training plan. The proposal appears as a card under your answer; the \
+             player opens it to review, change and save it. Stores nothing. A later valid call in \
+             the same turn replaces the earlier proposal."
+        );
+        let all = tool_specs()
+            .into_iter()
+            .chain(crate::coach::personal_games::tool_specs())
+            .chain(crate::coach::personal_materials::tool_specs());
+        for spec in all {
+            assert!(
+                !spec.description.contains("in the plan editor"),
+                "{}: {}",
+                spec.name,
+                spec.description
+            );
         }
     }
 }
