@@ -18633,3 +18633,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Removes the observed noise without changing what one entry is. Reversal path: the two sentences.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9473a702b419e2ea2f1948e9a8adf42134ba2146ddebb5dc053dd6c1d182d818","input_sha256":"1498dd930338450f6ad4f09bf702ad935589099b04c02009ba88a9b35c184d1b","kind":"mutation-receipt","operation":"1b2dbf0c5475c6df9cb83bea51839a4abdf8589eb0d4b632a0d30c4acc4b848a","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-55"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-56 — What happens to proposals that repeat an earlier one exactly? (step 11a, D3)
+
+* **Question:** 8 proposals of the third real run were marked "Double" for the same title, each still a card to review. What applies?
+* **Governs:** src-tauri/src/coach/note_import.rs, src/state/noteImport.ts
+* **Chosen:** When a part's answer is committed, a proposal whose kind, normalised title, normalised body and picture number all equal those of one already in the run, or of an earlier one of the same answer, is left out and counted; the review's "Not imported" box says how many, above zero. The 600 bound counts only what a part adds; a part the bound leaves counts nothing. Near repeats keep the "Double" mark.
+* **Rejected:** Marking exact repeats as doubles as before; dropping near repeats too.
+* **Reason:** Two proposals that differ in body, kind or picture are never dropped, so no diagram and no variant is lost. Reversal path: the commit step's filter (`commitPart`).
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"4011bb9ffa727b6032aea3f83b117233a6202229875e4a07cbf503170b5d202a","input_sha256":"530dd77dae924ab3111ab83e408f28032236ac4447f034d00feadf708c11bf50","kind":"mutation-receipt","operation":"ae0e678f1fc06755cc20cf694fe0fe9c7e8b1903c80c0ed45e0a5b68412e23e9","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-56"],"target":"decisions-ledger","v":1} -->
