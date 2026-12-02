@@ -31798,3 +31798,19 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 
 Handled 2026-12-03 in 90de172be: the three screenshots were re-recorded in the e2e container (`--update-snapshots=changed`, 8 tests passed); old against new differs only by the opening tree (and its "No moves here yet" line on the new-line dialog). The next Test run on master must be green.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"df74365c0585f0e77aefe0c91ab148c4ad2b9b13a3bb5cab74cb4224abbca9d6","header_sha256":"e3b53d885a85c7b02b4bfeb03c60f4aafec0b42433876af005fdf97216fc8296","header_status":"handled","input_sha256":"ca1f8f97f8303e35d582fe565082d2a3e279808f277ff4f08ae144ec132505f1","kind":"mutation-receipt","operation":"58d401083b647d699bb25820c9886c0f54440da136d0721ed7b8962f8c752443","options":{"section":null},"request_id_sha256":null,"results":["f-20261203-01"],"target":"f-20261203-01","v":1} -->
+
+---
+
+## 2026-12-03 — filed through the inbox spool
+
+### Notation scroll loops pull the list back from under the user's own scroll: a move's menu closes
+
+* **ID:** f-20261203-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **CI run:** 46990056631
+* **First red:** Test run 46990056631 on `da0ccc4c0` (2026-12-02), job `e2e (3/3)`, `e2e/repertoire-practice.spec.ts:86` timed out at line 220; 3 of 3 local container runs red on the same tree.
+* **Failure scenario:** in a short Notation panel (the new opening tree above the moves made the list shorter) a right-click on a move below the visible part scrolls the list to it (63 px) and opens the move menu; within 50 ms `scrollNotationToIndex`'s settle verification from an earlier centring (up to 10 attempts, about 330 ms) sees the offset off its target and scrolls back to 0, the menu's anchor leaves the viewport and the menu hides. Measured with a scroll-write probe: `scrollTo({top:0})` from the verification's `verify()`. The page turn (`followNotationMove`), the toggled-row hold (`holdToggledRow`) and the tall-row reveal run the same kind of frame loop and would override a user's wheel or scrollbar drag the same way.
+* **Spotted outside diff:** no; exposed by the repertoire overview build's opening tree (pushed in a28ef3635..bb35021a6).
+* **Fix:** every scroll loop of the notation ends at the user's first wheel, pointer press, touch or key in the list's scroll area (viewport and scrollbars), through one helper, and removes its listeners on every exit.
+* **Proof:** unit tests per loop and exit path, red without the listeners; `e2e/repertoire-practice.spec.ts` green 3 of 3 in the container; the notation and repertoire e2e specs green twice each.
+* **Found by:** Claude Code (Opus 5.5), repertoire overview build, 2026-12-02, from the CI job log and a local probe.
