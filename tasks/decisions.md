@@ -18540,3 +18540,76 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the approved follow-up (Felix, 2026-12-02: "you can fix everything as you recommend"): stats-line controls, report lines, and their text in 16 catalogues and 15 Guide topics. No library was added. Reversal path: tighten against a future smaller measurement.
 * **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-12-02-repertoire-tree-followup, full auto on the orchestrating session's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9d2c90bfb1b37ae5e554dd3894e5e154c9fa9d3118929cbac32491475d87cefb","input_sha256":"d0b4020a5f62b1e4ef213cd7b45504196dc14ebc1389373c45922ba5df70e220","kind":"mutation-receipt","operation":"42a750dcdc53106b14a1cf86156ddb984963637de5bdd1361e4b2a4d6fce1c6c","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-46"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-36 — How does a personal Coach answer point to one of the player's games? (step 9, D1)
+
+* **Question:** Real runs answered "Show me my most recent loss" with the game named in words and a raw lichess Markdown link shown as plain text; nothing led to the game in the player's own database. How does an answer point to a game?
+* **Governs:** src-tauri/src/coach/prompt.rs, src-tauri/src/coach/personal_game_links.rs
+* **Chosen:** The model marks the game inline as `[[game:<id>]]` with the identifier it was given; Studio resolves the mark and shows a button there.
+* **Rejected:** A list of "games the Coach read" under the answer (needs no cooperation from the model, but shows games the answer does not speak about and misses games named from the digest).
+* **Reason:** The link sits where the answer speaks about the game. Reversal path: drop the instruction paragraph and the splitting; answers are plain text again.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-9-game-links (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-37 — Who writes the label of a game link in a Coach answer? (step 9, D2)
+
+* **Question:** The button needs a label. Does it come from the model's words or from Studio?
+* **Governs:** src/components/assistant/PersonalCoachPanel.tsx, src-tauri/src/coach/personal_game_links.rs
+* **Chosen:** Studio's: the players and the date from the review cache, as the Assistant's link labels are Studio's.
+* **Rejected:** A label written by the model.
+* **Reason:** A model-written label could name one game and open another. Reversal path: none needed; a model label would reintroduce that mismatch.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-9-game-links, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-38 — How many game links may one Coach answer carry? (step 9, D3)
+
+* **Question:** An answer may mark many games. How many become links and how many identifiers are looked up?
+* **Governs:** src-tauri/src/coach/personal_game_links.rs, src-tauri/src/coach/review_cache.rs
+* **Chosen:** At most twelve (`MAX_ANSWER_GAME_LINKS`): the first twelve distinct valid identifiers are looked up in one read, at most twelve links are shown, every further mark is removed from the shown text.
+* **Rejected:** No bound (unbounded blocking reads and panel growth).
+* **Reason:** Bounds the panel and the resolution work; the games are still named in words. Reversal path: raise `MAX_GAME_LINK_IDS`.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-9-game-links, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-39 — Does the game sheet keep its Site header with the game's web address? (step 9, D4)
+
+* **Question:** The unasked lichess address came from the sheet's `[Site "…"]` header. Remove it?
+* **Governs:** src-tauri/src/coach/prompt.rs
+* **Chosen:** The header stays; the instruction paragraph stops the unasked address.
+* **Rejected:** Removing the header (a new sheet version and a rebuild of every stored sheet, and a player may ask for the address).
+* **Reason:** The instruction is the cheaper lever. Reversal path if real runs still show unasked addresses: drop the header with a sheet version change.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-9-game-links, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-40 — Do web addresses in a Coach answer become clickable? (step 9, D5)
+
+* **Question:** Should Studio turn web addresses the model writes into links?
+* **Governs:** src/components/panels/coach/CoachText.tsx, src/components/assistant/PersonalCoachPanel.tsx
+* **Chosen:** No: addresses stay plain text; the only clickable things in an answer are marks Studio resolved itself.
+* **Rejected:** Clickable model-written addresses (opens the browser on text the model produced).
+* **Reason:** Nothing the model writes decides where a click goes. Reversal path: none planned.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-9-game-links, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-41 — What does the answer show for a game mark Studio cannot resolve? (step 9, D6)
+
+* **Question:** A mark may name an identifier that is malformed, not in the review cache, or past the bound.
+* **Governs:** src-tauri/src/coach/personal_game_links.rs
+* **Chosen:** It is removed from the shown text without a notice; the answer's stored text keeps it.
+* **Rejected:** A visible "broken link" (blames the player's data for the model's slip).
+* **Reason:** The game is named in words beside the mark. Reversal path: show the removed mark as dimmed text.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-9-game-links, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-42 — Where does a game link open the game from? (step 9, D7)
+
+* **Question:** Open the game from the player's own source with its stored review, or download it from the game's site?
+* **Governs:** src/components/coach/openReviewedGame.ts
+* **Chosen:** From the player's own source with the stored review, exactly as Coach → My games opens it.
+* **Rejected:** A download from the game's site.
+* **Reason:** It is the game they reviewed, with their comments, and it works offline. Reversal path: none planned.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-9-game-links, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-43 — What shape carries a completed personal Coach answer's links? (step 9, D8)
+
+* **Question:** A game link must stand in an answer with or without a board part, beside checked lines.
+* **Governs:** src-tauri/src/coach/personal.rs, src-tauri/src/coach/personal_game_links.rs, src/state/personalCoach.ts, src/bindings/generated.ts
+* **Chosen:** One ordered `segments: Vec<PersonalSegment>` (text, line, game) on every completed personal answer; `PersonalBoardAnswer` keeps only `failed_lines`.
+* **Rejected:** A game variant in the board Coach's `answer::Segment` (reaches the board Coach's wire type and its conversation stored with a tab); a second field for answers without a board part (two display paths, no place for a game beside a line).
+* **Reason:** One display path; the board Coach stays as it is. Reversal path: drop the `Game` variant; the list then holds the same text and lines as before.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-9-game-links (agy review A2), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":71,"effect_sha256":"c4d37a467b4e890bb85572b76290e6bede0ce9c4078f0182805049e4310a771e","input_sha256":"a8175cdff0c47b0451ac098030c97c215037a8b0363181b51cdb1d27bca8db7f","kind":"mutation-receipt","operation":"3ac3cfecddefdd8b473987da119afae297f0adc295b94c62d13ad58d55927e29","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-36","d-20261202-37","d-20261202-38","d-20261202-39","d-20261202-40","d-20261202-41","d-20261202-42","d-20261202-43"],"target":"decisions-ledger","v":1} -->
