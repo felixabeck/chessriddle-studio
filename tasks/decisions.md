@@ -18643,3 +18643,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Two proposals that differ in body, kind or picture are never dropped, so no diagram and no variant is lost. Reversal path: the commit step's filter (`commitPart`).
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"4011bb9ffa727b6032aea3f83b117233a6202229875e4a07cbf503170b5d202a","input_sha256":"530dd77dae924ab3111ab83e408f28032236ac4447f034d00feadf708c11bf50","kind":"mutation-receipt","operation":"ae0e678f1fc06755cc20cf694fe0fe9c7e8b1903c80c0ed45e0a5b68412e23e9","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-56"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-57 — Does the comparison see each proposal's group? (step 11a, D4)
+
+* **Question:** Two of three "Contradiction" pairs of the third real run set advice under different opponent headings against each other; the comparison never saw the headings. What applies?
+* **Governs:** src-tauri/src/coach/note_import.rs, src/state/noteImport.ts, src/bindings/generated.ts
+* **Chosen:** `ComparedProposal` gets an optional `group` (at most 64 characters, not serialised when absent, shortened last); the compare instructions name the group among an entry's fields and say that groups naming different situations make rules for different situations.
+* **Rejected:** Sending nothing new and asking the model to guess the situation from the title.
+* **Reason:** The group is text of the player's notes the parts already sent to the same provider; the notice stays true. Reversal path: the field.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9523b47808375be5e7a7a723323a4ec19f986ef7f2473edf044487838887808e","input_sha256":"672d324714ced95a8a72e2ddc8e770accc2dbe8cc98be9a2d4a6d8e6a30fd0cd","kind":"mutation-receipt","operation":"0bb2a3010fdadede4624afba23c5d80c3a21d94e0d4e63331fdde120685f5632","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-57"],"target":"decisions-ledger","v":1} -->
