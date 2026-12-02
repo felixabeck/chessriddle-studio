@@ -31582,3 +31582,19 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 * **Fix:** give the Library root a reachable entry (for example a root row or the empty-selection pane offering the root's combine), with a component test on `LibraryPage` that fails today; then restore "(or the Library itself)" in the Guide topic `repertoires` and its 14 translations.
 * **Proof:** a `LibraryPage` test (or `verify:app --repertoire-combine` with the fixture at the root) reaches the dialog for root files.
 * **Found by:** Claude Code (Opus 5.5), single-tree repertoire phases 7-8 build, 2026-12-02
+
+---
+
+## 2026-12-02 — filed through the inbox spool
+
+### The board More-menu e2e snapshots miss the new "Add lines to a repertoire…" entry
+
+* **ID:** f-20261202-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **CI run:** 46781850449
+* **Repair owner:** dfc589eb-9eae-4f82-a7f8-bd868b59ed45 on tuxedo-atlas, 2026-12-02T02:16:21+01:00
+* **Failure scenario:** `b0183211f` (phase 7 of the single-tree repertoire) adds "Add lines to a repertoire…" to an analysis board's More menu. Three committed snapshots of that menu still show it without the entry: `board-more-menu-copy-paste` (wide and narrow, `e2e/board-pgn-copy-paste.spec.ts`) and `saved-layouts-more-menu` (`e2e/saved-layouts.spec.ts`). Test run 46781850449 on `2e9e942c9` fails `e2e (1/3)` and `e2e (3/3)` on those screenshots; the session ran only `repertoire-single-tree.spec.ts` in the container before the push.
+* **Spotted outside diff:** no, CI after the push of 092d2b756..2e9e942c9.
+* **Fix:** re-record the three snapshots in the container after checking that the only difference is the new entry (enabled with moves, disabled on an empty board).
+* **Proof:** the two specs pass in the container; the next Test run's e2e shards are green.
+* **Found by:** Claude Code (Opus 5.5), single-tree repertoire phases 7-8 build, 2026-12-02
