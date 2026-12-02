@@ -1423,6 +1423,39 @@ fn print_webview(webview: tauri::Webview) -> Result<(), Error> {
     print_webview_with(&webview)
 }
 
+/// The printed page's margin on every side, as `PrintDocument.module.css` asks with `@page`.
+#[cfg(target_os = "linux")]
+const PRINT_MARGIN_MM: f64 = 15.0;
+
+/// WebKitGTK prints with the margins of the GTK page setup and ignores the document's `@page`
+/// margin, and Tauri's `print()` passes no page setup, which leaves GTK's default of about 6 mm.
+/// So on Linux the print operation is created here, with the margins the document asks for; the
+/// dialog still offers paper size and orientation.
+#[cfg(target_os = "linux")]
+fn print_webview_with<R: tauri::Runtime>(webview: &tauri::Webview<R>) -> Result<(), Error> {
+    webview
+        .with_webview(|platform| {
+            use webkit2gtk::PrintOperationExt;
+            let operation = webkit2gtk::PrintOperation::new(&platform.inner());
+            operation.set_page_setup(&print_page_setup());
+            operation.run_dialog(None::<&gtk::Window>);
+        })
+        .map_err(print_failure)
+}
+
+#[cfg(target_os = "linux")]
+fn print_page_setup() -> gtk::PageSetup {
+    let setup = gtk::PageSetup::new();
+    setup.set_top_margin(PRINT_MARGIN_MM, gtk::Unit::Mm);
+    setup.set_bottom_margin(PRINT_MARGIN_MM, gtk::Unit::Mm);
+    setup.set_left_margin(PRINT_MARGIN_MM, gtk::Unit::Mm);
+    setup.set_right_margin(PRINT_MARGIN_MM, gtk::Unit::Mm);
+    setup
+}
+
+/// WebView2 and WKWebView print through Tauri's own call; Chromium applies the document's
+/// `@page` margin.
+#[cfg(not(target_os = "linux"))]
 fn print_webview_with<R: tauri::Runtime>(webview: &tauri::Webview<R>) -> Result<(), Error> {
     webview.print().map_err(print_failure)
 }
@@ -7637,6 +7670,26 @@ mod print_webview_tests {
             .build()
             .expect("create main window");
         assert!(print_webview_with(window.as_ref()).is_ok());
+    }
+
+    /// Linux hands WebKitGTK the page margin itself; Windows and macOS take it from the stylesheet's
+    /// `@page` rule. Both must stay the same margin.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_print_margin_matches_the_stylesheet_page_margin() {
+        let css = include_str!("../../src/components/boards/print/PrintDocument.module.css");
+        let page = css
+            .split("@page")
+            .nth(1)
+            .expect("the print stylesheet has an @page rule");
+        let block = page.split('}').next().unwrap_or_default();
+        let margin = block
+            .split("margin:")
+            .nth(1)
+            .and_then(|rest| rest.trim_start().split("mm").next())
+            .and_then(|value| value.trim().parse::<f64>().ok())
+            .expect("the @page rule sets one margin in mm");
+        assert_eq!(margin, super::PRINT_MARGIN_MM);
     }
 
     #[test]

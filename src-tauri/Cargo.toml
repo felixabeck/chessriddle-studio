@@ -92,6 +92,8 @@ hayro = "0.9.0"
 [target.'cfg(target_os = "linux")'.dependencies]
 # Same version Tauri's Linux webview uses; drives GtkSettings and the XDG Settings portal.
 gtk = "0.18.1"
+# Same version as Tauri's Linux webview; `print_webview` hands its print operation a page setup.
+webkit2gtk = "2.0.2"
 arboard = { version = "3", features = ["wayland-data-control"] }
 # The keyring's Secret Service backend, named only to recognise its session decryption error
 # (`credentials::is_secret_session_decrypt_failure`). The version is the one keyring resolves.

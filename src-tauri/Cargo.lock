@@ -866,6 +866,7 @@ dependencies = [
  "url",
  "uuid",
  "vampirc-uci",
+ "webkit2gtk",
  "windows-sys 0.61.2",
  "zip 2.1.6",
  "zstd",
