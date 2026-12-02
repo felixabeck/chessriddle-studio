@@ -18417,7 +18417,7 @@ Former private decision identifier: d-20261029-14
 * **Chosen:** No: the app sends a stable prefix and proves it with a wire-level test; the provider decides about hits.
 * **Rejected:** Delaying, repeating or reshaping requests.
 * **Reason:** The app cannot make the provider's cache hit. Reversal path: new cache work in its own step.
-* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-7b-conversation-economy-repairs, recorded by the build session · **Superseded-by:** -
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-7b-conversation-economy-repairs, recorded by the build session · **Superseded-by:** d-20261202-73
 
 ### d-20261202-26 — Which callers of the model loop get the last-step line? (step 7b, D4)
 
@@ -18454,7 +18454,7 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** Raising the round bound (the failure was a missing tool argument, not too few rounds).
 * **Reason:** The repairs address the causes. Reversal path: change the constants.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-7b-conversation-economy-repairs, recorded by the build session · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":62,"effect_sha256":"a83edfd11e3a60a7210c8527c57e27ee2567cabed6d55e55d9e533a4e86dc576","input_sha256":"8b82772198b05718733732a14962b77b16fee1dbc27c5f19a94b371040f05d30","kind":"mutation-receipt","operation":"0891ff8e1560e8581ca63edc69789b5f9efa2d8b7a49076e6d5411a377bd237a","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-23","d-20261202-24","d-20261202-25","d-20261202-26","d-20261202-27","d-20261202-28","d-20261202-29"],"target":"decisions-ledger","v":1} -->
+<!-- ledger-meta {"command":"record-decision","effect_lines":62,"effect_sha256":"e752c1e88e8c4ca9a7451f66ee3eb616682becbe2c18184bfcf518408a542b1f","input_sha256":"8b82772198b05718733732a14962b77b16fee1dbc27c5f19a94b371040f05d30","kind":"mutation-receipt","operation":"0891ff8e1560e8581ca63edc69789b5f9efa2d8b7a49076e6d5411a377bd237a","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-23","d-20261202-24","d-20261202-25","d-20261202-26","d-20261202-27","d-20261202-28","d-20261202-29"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261202-30 — Where does the notice's fixed button row live? (step 8b, D1)
 
