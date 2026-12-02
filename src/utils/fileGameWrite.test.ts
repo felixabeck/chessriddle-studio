@@ -1,16 +1,27 @@
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { makeFen } from "chessops/fen";
+import { makeSan } from "chessops/san";
 import type { FileWorkspaceHandle, WriteStamp } from "@/bindings";
+import { cancellationError } from "@/platform/tauri";
+import { parseSanOrUci, positionFromFen } from "@/utils/chessops";
 import type { Tab } from "@/utils/tabs";
+import { createNode, defaultTree, type TreeNode, type TreeState } from "@/utils/treeReducer";
 import {
+    addLinesToFileGame,
     advanceRowsAfterTagWrite,
     certainWriteIdentity,
     fileGameHasBlockingOpenTab,
     firstBlockingTabOfFile,
+    firstBlockingTabOfFileGame,
 } from "./fileGameWrite";
 
 const mocks = vi.hoisted(() => ({
     scanBlockingTabs: vi.fn(),
     isTabOfFileGame: vi.fn(),
+    readFileGame: vi.fn(),
+    writeFileGame: vi.fn(),
+    parsePGNWithLossReport: vi.fn(),
+    mergerOverride: null as null | ((...args: unknown[]) => unknown),
 }));
 
 vi.mock("@/state/quitGate", () => ({ scanBlockingTabs: mocks.scanBlockingTabs }));
@@ -18,6 +29,25 @@ vi.mock("@/utils/tabs", async (original) => ({
     ...(await original<typeof import("@/utils/tabs")>()),
     isTabOfFileGame: mocks.isTabOfFileGame,
 }));
+vi.mock("@/utils/files", async (original) => ({
+    ...(await original<typeof import("@/utils/files")>()),
+    readFileGame: mocks.readFileGame,
+    writeFileGame: mocks.writeFileGame,
+}));
+vi.mock("@/utils/chess", async (original) => ({
+    ...(await original<typeof import("@/utils/chess")>()),
+    parsePGNWithLossReport: mocks.parsePGNWithLossReport,
+}));
+vi.mock("@/utils/repertoireImport", async (original) => {
+    const actual = await original<typeof import("@/utils/repertoireImport")>();
+    return {
+        ...actual,
+        createRepertoireMerger: (...args: Parameters<typeof actual.createRepertoireMerger>) =>
+            mocks.mergerOverride
+                ? mocks.mergerOverride(...args)
+                : actual.createRepertoireMerger(...args),
+    };
+});
 
 const handle: FileWorkspaceHandle = { id: { id: "file" }, kind: "fileWorkspace" };
 
@@ -119,5 +149,268 @@ describe("advanceRowsAfterTagWrite", () => {
         });
         expect(next.get(0)?.identity).toEqual({ stamp: "s0", revision: "r2" });
         expect(next.get(2)?.identity).toEqual({ stamp: "s2", revision: "r0" });
+    });
+});
+
+describe("firstBlockingTabOfFileGame", () => {
+    test("names the first blocking tab of that file game and ignores other games", () => {
+        const line = tab(3);
+        mocks.isTabOfFileGame.mockImplementation((candidate: Tab) => candidate === line);
+        mocks.scanBlockingTabs.mockImplementation((tabs: Tab[]) =>
+            tabs.map((candidate) => ({ value: candidate.value, name: candidate.name })),
+        );
+        expect(firstBlockingTabOfFileGame([tab(4), line], handle, 3)).toEqual({
+            value: "tab-3",
+            name: "Game",
+        });
+        expect(mocks.scanBlockingTabs).toHaveBeenLastCalledWith([line]);
+    });
+});
+
+/** A one-line tree of `moves` (SAN) from `fen`, or the standard position. */
+function line(moves: string[], fen?: string): TreeState {
+    const tree = defaultTree(fen);
+    const [pos] = positionFromFen(tree.root.fen);
+    if (!pos) throw new Error("bad fixture FEN");
+    let parent: TreeNode = tree.root;
+    for (const text of moves) {
+        const move = parseSanOrUci(pos, text);
+        if (!move) throw new Error(`illegal fixture move ${text}`);
+        const san = makeSan(pos, move);
+        pos.play(move);
+        const child = createNode({
+            fen: makeFen(pos.toSetup()),
+            move,
+            san,
+            halfMoves: parent.halfMoves + 1,
+        });
+        parent.children.push(child);
+        parent = child;
+    }
+    return tree;
+}
+
+describe("addLinesToFileGame", () => {
+    const read = { pgn: "target pgn", stamp: "s1", revision: "r1", present: true, omission: null };
+    let target: TreeState;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.mergerOverride = null;
+        mocks.isTabOfFileGame.mockReturnValue(false);
+        mocks.scanBlockingTabs.mockReturnValue([]);
+        target = line(["e4", "e5", "Nf3"]);
+        target.headers = { ...target.headers, orientation: "white" };
+        mocks.readFileGame.mockResolvedValue(read);
+        mocks.parsePGNWithLossReport.mockImplementation(async () => ({ tree: target, losses: [] }));
+        mocks.writeFileGame.mockResolvedValue({ stamp: "s2", revision: "r2" });
+    });
+
+    const run = (
+        source: TreeState,
+        getTabs: () => readonly Tab[] = () => [],
+        signal?: AbortSignal,
+    ) => addLinesToFileGame({ getTabs, handle, gameNumber: 2, source, signal });
+
+    test("success merges the source and writes with the stamp and revision it read", async () => {
+        const outcome = await run(line(["e4", "c5", "Nf3"]));
+        expect(outcome).toEqual({ status: "added", added: 2, conflicts: 0 });
+        expect(mocks.readFileGame).toHaveBeenCalledWith(handle, 2, undefined);
+        expect(mocks.writeFileGame).toHaveBeenCalledExactlyOnceWith(
+            handle,
+            2,
+            expect.stringMatching(/1\. e4 e5\s+\(1\.\.\. c5\s+2\. Nf3\) 2\. Nf3/),
+            { kind: "gameAtRevision", stamp: "s1", revision: "r1" },
+        );
+    });
+
+    test("an own reply that differs is added and counted as marked for review", async () => {
+        const outcome = await run(line(["e4", "e5", "Bc4"]));
+        expect(outcome).toEqual({ status: "added", added: 1, conflicts: 1 });
+        expect(mocks.writeFileGame.mock.calls[0][2]).toContain("[%crreview]");
+    });
+
+    test("an open tab of the target that blocks refuses before anything is read", async () => {
+        const open = tab(2);
+        mocks.isTabOfFileGame.mockImplementation((candidate: Tab) => candidate === open);
+        mocks.scanBlockingTabs.mockImplementation((tabs: Tab[]) =>
+            tabs.map((candidate) => ({
+                value: candidate.value,
+                name: candidate.name,
+                uninspectable: false,
+            })),
+        );
+        const outcome = await run(line(["e4", "c5"]), () => [open]);
+        expect(outcome).toEqual({
+            status: "blocked",
+            tab: { value: "tab-2", name: "Game", uninspectable: false },
+        });
+        // The tabs asked about are the target game's own.
+        expect(mocks.isTabOfFileGame).toHaveBeenCalledWith(open, handle, 2);
+        expect(mocks.readFileGame).not.toHaveBeenCalled();
+        expect(mocks.writeFileGame).not.toHaveBeenCalled();
+    });
+
+    test("a tab of the target that starts blocking after the read still refuses the write", async () => {
+        const open = tab(2);
+        mocks.isTabOfFileGame.mockImplementation((candidate: Tab) => candidate === open);
+        mocks.scanBlockingTabs
+            .mockReturnValueOnce([])
+            .mockReturnValueOnce([{ value: "tab-2", name: "Game", uninspectable: false }]);
+        const outcome = await run(line(["e4", "c5"]), () => [open]);
+        expect(outcome.status).toBe("blocked");
+        expect(mocks.readFileGame).toHaveBeenCalledOnce();
+        expect(mocks.writeFileGame).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ["a missing game", { ...read, present: false }, "missing"],
+        ["a game omitted as too large", { ...read, omission: "tooLarge" }, "too-large"],
+    ])("%s refuses and writes nothing", async (_label, answer, status) => {
+        mocks.readFileGame.mockResolvedValue(answer);
+        expect(await run(line(["e4", "c5"]))).toEqual({ status });
+        expect(mocks.parsePGNWithLossReport).not.toHaveBeenCalled();
+        expect(mocks.writeFileGame).not.toHaveBeenCalled();
+    });
+
+    test.each(["missing-resource", "invalid-input"])(
+        "a read refused as %s means the game is missing",
+        async (category) => {
+            mocks.readFileGame.mockRejectedValueOnce({
+                tag: "backend-error",
+                category,
+                message: "gone",
+            });
+            expect(await run(line(["e4", "c5"]))).toEqual({ status: "missing" });
+            expect(mocks.writeFileGame).not.toHaveBeenCalled();
+        },
+    );
+
+    test("a read over the read limit is too large; other read failures are thrown", async () => {
+        mocks.readFileGame.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "resource-limit",
+            message: "big",
+        });
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "too-large" });
+        mocks.readFileGame.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "permission",
+            message: "no",
+        });
+        await expect(run(line(["e4", "c5"]))).rejects.toMatchObject({ category: "permission" });
+        expect(mocks.writeFileGame).not.toHaveBeenCalled();
+    });
+
+    test("a lossy target refuses and writes nothing", async () => {
+        mocks.parsePGNWithLossReport.mockResolvedValue({ tree: target, losses: ["%unknown"] });
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "lossy" });
+        expect(mocks.writeFileGame).not.toHaveBeenCalled();
+    });
+
+    test("a bound refusal while merging or when finishing writes nothing", async () => {
+        mocks.mergerOverride = () => ({ add: () => "max-nodes", finish: vi.fn() });
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "refused", reason: "max-nodes" });
+        mocks.mergerOverride = () => ({
+            add: () => null,
+            finish: () => ({ ok: false, reason: "max-bytes", message: "too big" }),
+        });
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "refused", reason: "max-bytes" });
+        expect(mocks.writeFileGame).not.toHaveBeenCalled();
+    });
+
+    test("a start position that does not occur in the target writes nothing", async () => {
+        const custom = "4k3/8/8/8/8/8/8/4K2R w K - 0 1";
+        expect(await run(line(["Kf1"], custom))).toEqual({ status: "unplaced" });
+        expect(mocks.writeFileGame).not.toHaveBeenCalled();
+    });
+
+    test("a start position deeper in the target attaches there", async () => {
+        const afterE4 = target.root.children[0].fen;
+        expect(await run(line(["c5"], afterE4))).toEqual({
+            status: "added",
+            added: 1,
+            conflicts: 0,
+        });
+    });
+
+    test("nothing new writes nothing", async () => {
+        expect(await run(line(["e4", "e5"]))).toEqual({ status: "nothing-new" });
+        expect(mocks.writeFileGame).not.toHaveBeenCalled();
+    });
+
+    test("a target changed since the read is stale", async () => {
+        mocks.writeFileGame.mockRejectedValue({
+            tag: "backend-error",
+            category: "stale-game",
+            message: "stale",
+        });
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "stale" });
+    });
+
+    test("a write that finds the game index past the file's end is stale", async () => {
+        mocks.writeFileGame.mockRejectedValue({
+            tag: "backend-error",
+            category: "invalid-input",
+            message: "out of bounds",
+        });
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "stale" });
+    });
+
+    test("a write into a file that is gone is missing; other write failures are thrown", async () => {
+        mocks.writeFileGame.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "missing-resource",
+            message: "gone",
+        });
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "missing" });
+        mocks.writeFileGame.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "io",
+            message: "disk",
+        });
+        await expect(run(line(["e4", "c5"]))).rejects.toMatchObject({ category: "io" });
+    });
+
+    test("a write refused at the native size limit is the byte bound", async () => {
+        mocks.writeFileGame.mockRejectedValue({
+            tag: "backend-error",
+            category: "resource-limit",
+            message: "replacement PGN exceeds 10 MiB",
+        });
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "refused", reason: "max-bytes" });
+    });
+
+    test("a Black repertoire marks a differing Black reply, not a new White move", async () => {
+        target = line(["e4", "e5", "Nf3"]);
+        target.headers = { ...target.headers, orientation: "black" };
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "added", added: 1, conflicts: 1 });
+        expect(mocks.writeFileGame.mock.calls[0][2]).toMatch(/c5 \{\[%crreview\]\}/);
+        mocks.writeFileGame.mockClear();
+        expect(await run(line(["d4"]))).toEqual({ status: "added", added: 1, conflicts: 0 });
+        expect(mocks.writeFileGame.mock.calls[0][2]).not.toContain("[%crreview]");
+    });
+
+    test("an unconfirmed write is uncertain", async () => {
+        mocks.writeFileGame.mockResolvedValueOnce({ stamp: null, revision: "r2" });
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "uncertain" });
+        mocks.writeFileGame.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "durability",
+            message: "fsync",
+        });
+        expect(await run(line(["e4", "c5"]))).toEqual({ status: "uncertain" });
+    });
+
+    test("cancellation before the write throws and writes nothing", async () => {
+        const controller = new AbortController();
+        mocks.parsePGNWithLossReport.mockImplementation(async () => {
+            controller.abort();
+            return { tree: target, losses: [] };
+        });
+        await expect(run(line(["e4", "c5"]), () => [], controller.signal)).rejects.toMatchObject(
+            cancellationError(),
+        );
+        expect(mocks.writeFileGame).not.toHaveBeenCalled();
     });
 });

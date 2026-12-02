@@ -118,6 +118,7 @@ import { BoardArrangementContext } from "../tabs/BoardTabLayout";
 const BoardLayoutModal = lazy(() => import("./BoardLayoutModal"));
 const SavePositionToNotebookModal = lazy(() => import("./SavePositionToNotebookModal"));
 const GameNoteModal = lazy(() => import("./GameNoteModal"));
+const AddLinesToRepertoireModal = lazy(() => import("@/components/tabs/AddLinesToRepertoireModal"));
 
 /** Testable seam for the Photo panel's lazy chunk loader. */
 export const scoresheetPhotoPanelLoader = {
@@ -260,6 +261,7 @@ function BoardAnalysis() {
   const hasPersistentOrigin =
     !!currentTab && isPersistentGameOrigin(currentTab) && !isDraftGameOrigin(currentTab.gameOrigin);
   const [saveToModal, setSaveToModal] = useState(false);
+  const [addLinesOpen, setAddLinesOpen] = useState(false);
   const [notebookLessonOpen, setNotebookLessonOpen] = useState(false);
   const [gameNoteRequest, setGameNoteRequest] = useAtom(useTabAtom(gameNoteRequestFamily));
   const [layoutModal, setLayoutModal] = useState<{
@@ -697,6 +699,15 @@ function BoardAnalysis() {
           store={store}
         />
       )}
+      {addLinesOpen && (
+        <Suspense fallback={null}>
+          <AddLinesToRepertoireModal
+            onClose={() => setAddLinesOpen(false)}
+            tab={currentTab}
+            store={store}
+          />
+        </Suspense>
+      )}
       {layoutModal && (
         <Suspense fallback={null}>
           <BoardLayoutModal
@@ -755,6 +766,7 @@ function BoardAnalysis() {
                 autoSaveActive={hasPersistentOrigin && autoSave}
                 autoSaveFailed={autoSaveFailed}
                 saveTo={() => setSaveToModal(true)}
+                onAddLines={() => setAddLinesOpen(true)}
                 onSavePositionToNotebook={() => setNotebookLessonOpen(true)}
                 onOpenGameNote={() => setGameNoteRequest({ id: crypto.randomUUID() })}
                 onApplyLayout={applyLayout}

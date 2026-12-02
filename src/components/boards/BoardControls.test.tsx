@@ -1028,4 +1028,33 @@ describe("BoardControls", () => {
     await openMoreMenu();
     expect(menuItem("Board.Action.GameNote")).toBeNull();
   });
+
+  test("Add lines to a repertoire is disabled without moves, opens its dialog with moves, and is absent on play boards", async () => {
+    const onAddLines = vi.fn();
+
+    await renderControls({ onAddLines });
+    await openMoreMenu();
+    const disabledItem = menuItem("Repertoire.AddLines.Action") as HTMLButtonElement | null;
+    expect(disabledItem).not.toBeNull();
+    expect(disabledItem!.disabled || disabledItem!.getAttribute("data-disabled") === "true").toBe(
+      true,
+    );
+
+    await act(async () => moreButton()!.click());
+    await act(async () => {
+      treeStore.getState().makeMove({ payload: "e4" });
+    });
+    await openMoreMenu();
+    const enabledItem = menuItem("Repertoire.AddLines.Action") as HTMLButtonElement | null;
+    expect(enabledItem!.disabled).toBe(false);
+    await act(async () => enabledItem!.click());
+    expect(onAddLines).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      jotaiStore.set(tabsAtom, [{ ...tab, type: "play" }], tabId);
+    });
+    await renderControls({ onAddLines, disableVariations: true, allowEditing: false });
+    await openMoreMenu();
+    expect(menuItem("Repertoire.AddLines.Action")).toBeNull();
+  });
 });

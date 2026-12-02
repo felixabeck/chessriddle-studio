@@ -14,6 +14,7 @@ import {
   FileText,
   LayoutGrid,
   LayoutTemplate,
+  ListPlus,
   NotebookPen,
   PanelTop,
   Pencil,
@@ -56,6 +57,8 @@ interface BoardControlsProps {
   autoSaveActive?: boolean;
   autoSaveFailed?: boolean;
   saveTo?: () => void;
+  /** "Add lines to a repertoire…"; offered on analysis boards only. */
+  onAddLines?: () => void;
   onSavePositionToNotebook?: () => void;
   onOpenGameNote?: () => void;
   canTakeBack?: boolean;
@@ -79,6 +82,7 @@ function BoardControls({
   autoSaveActive = false,
   autoSaveFailed = false,
   saveTo,
+  onAddLines,
   onSavePositionToNotebook,
   onOpenGameNote,
   canTakeBack,
@@ -318,6 +322,15 @@ function BoardControls({
               onClick={saveTo}
             >
               {t("Board.Database.Save")}
+            </Menu.Item>
+          )}
+          {isAnalysis && onAddLines && (
+            <Menu.Item
+              leftSection={<ListPlus size="0.875rem" />}
+              disabled={root.children.length === 0}
+              onClick={onAddLines}
+            >
+              {t("Repertoire.AddLines.Action")}
             </Menu.Item>
           )}
           {isAnalysis && onSavePositionToNotebook && (

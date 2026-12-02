@@ -15,7 +15,8 @@ const index = vi.hoisted(() => ({
 }));
 vi.mock("@/state/repertoireIndex", () => index);
 
-const { repertoireFilesColor, singleTreeChapterOf } = await import("./repertoireColor");
+const { repertoireFilesColor, repertoireLinesTarget, singleTreeChapterOf } =
+    await import("./repertoireColor");
 
 const workspace = { id: { id: "workspace" }, kind: "fileWorkspace" } as const;
 const file: FileMetadata = {
@@ -108,4 +109,41 @@ test("the files' color is the one all their indexed chapters share", async () =>
         indexedFile(other, [colored("black")]),
     ]);
     await expect(repertoireFilesColor([file, other])).resolves.toBeNull();
+});
+
+test("lines go into the one tree of a single-tree repertoire", async () => {
+    serve([indexed()]);
+    await expect(repertoireLinesTarget(file)).resolves.toEqual({ kind: "tree" });
+});
+
+test("a chapter repertoire offers every game, titled from the chapters the index read", async () => {
+    serve([
+        indexed({
+            file: { ...file, numGames: 3 },
+            partial: true,
+            chapters: [
+                { chapter: 0, headers: { ...headers, white: "Sicilian" }, nodes: [] },
+                { chapter: 1, headers: { ...headers, event: "French" }, nodes: [] },
+            ],
+        }),
+    ]);
+    await expect(repertoireLinesTarget({ ...file, numGames: 3 })).resolves.toEqual({
+        kind: "chapters",
+        chapters: [
+            { game: 0, title: "Sicilian" },
+            { game: 1, title: "French" },
+            { game: 2, title: undefined },
+        ],
+    });
+});
+
+test("a repertoire outside the index still offers its games, untitled", async () => {
+    serve([]);
+    await expect(repertoireLinesTarget({ ...file, numGames: 2 })).resolves.toEqual({
+        kind: "chapters",
+        chapters: [
+            { game: 0, title: undefined },
+            { game: 1, title: undefined },
+        ],
+    });
 });

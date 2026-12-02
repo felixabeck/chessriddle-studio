@@ -10,6 +10,7 @@ import {
     refreshRepertoireIndex,
 } from "@/state/repertoireIndex";
 import type { TreeStoreState } from "@/state/store/tree";
+import { lineTitleOf } from "@/utils/lineTitle";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { isSingleTreeRepertoire } from "@/utils/repertoireLayout";
 
@@ -89,7 +90,12 @@ export function singleTreeSecondGameRefusal(): { category: "validation"; message
 export async function singleTreeChapterOf(
     file: FileMetadata,
 ): Promise<IndexedRepertoireChapter | null> {
-    const indexed = await indexedRepertoireFile(file);
+    return singleTreeChapterIn(await indexedRepertoireFile(file));
+}
+
+function singleTreeChapterIn(
+    indexed: IndexedRepertoireFile | null,
+): IndexedRepertoireChapter | null {
     const chapter = indexed?.chapters[0];
     if (!indexed || indexed.partial || indexed.chapters.length !== 1 || !chapter) return null;
     return isSingleTreeRepertoire({
@@ -99,6 +105,34 @@ export async function singleTreeChapterOf(
     })
         ? chapter
         : null;
+}
+
+/** Where lines added to a repertoire file go: its one tree, or one of its chapters. */
+export type RepertoireLinesTarget =
+    | { kind: "tree" }
+    | { kind: "chapters"; chapters: { game: number; title: string | undefined }[] };
+
+/**
+ * Repertoire `file` as a target for "Add lines to a repertoire…": its one tree when it is a
+ * single-tree repertoire (`singleTreeChapterOf`), else every game as a chapter, titled from the
+ * chapter headers the index holds. A chapter outside the index has no title.
+ */
+export async function repertoireLinesTarget(file: FileMetadata): Promise<RepertoireLinesTarget> {
+    const indexed = await indexedRepertoireFile(file);
+    if (singleTreeChapterIn(indexed)) return { kind: "tree" };
+    const titles = new Map(
+        (indexed?.chapters ?? []).map((chapter) => [
+            chapter.chapter,
+            lineTitleOf(chapter.headers).name,
+        ]),
+    );
+    return {
+        kind: "chapters",
+        chapters: Array.from({ length: file.numGames }, (_, game) => ({
+            game,
+            title: titles.get(game),
+        })),
+    };
 }
 
 /**

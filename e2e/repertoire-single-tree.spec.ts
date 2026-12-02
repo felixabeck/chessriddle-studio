@@ -1,8 +1,11 @@
 import type { Token } from "../src/bindings/generated";
 import {
+    chooseBoardMoreAction,
     expect,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
+    newWorkspaceTabButton,
+    playBoardMove,
     scrollbarFreeScreenshot,
     seedBoardLayouts,
     selectFilesTreeRow,
@@ -110,5 +113,118 @@ test("repertoire-single-tree: the Library card lists named positions and opens t
     await expect(notation.locator("[data-notation-focus-header]")).toContainText(
         "Lines from Ruy Lopez",
     );
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("repertoire-single-tree: Add lines to a repertoire merges a board into the tree and the open tree shows it", async ({
+    page,
+    mockScenario,
+}) => {
+    const stamp = "d".repeat(64);
+    const games = [{ pgn, stamp, revision: REVISION, present: true }];
+    await mockScenario({
+        commands: filesWorkspaceCommands([[treeFile]], {
+            list_file_workspace: { result: { entries: [treeFile], unread: [] } },
+            count_pgn_games: { result: 1 },
+            read_games: { pgnGames: games },
+            read_game: { pgnGames: games },
+            file_revision: { result: REVISION },
+            lex_pgn: { pgnTokens: { [pgn]: tokens } },
+            write_game: { result: { stamp: "e".repeat(64), revision: `${REVISION}-added` } },
+        }),
+    });
+    await seedBoardLayouts(page);
+    await page.addInitScript(() => {
+        localStorage.setItem("mantine-color-scheme", "light");
+        localStorage.setItem("letters", JSON.stringify("letters"));
+        localStorage.setItem("auto-save", "false");
+    });
+
+    // The tree is open, unedited, in its own tab.
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, treeFile.name);
+    await page.locator('[data-named-position="Open game"]').getByRole("button").click();
+    await expect(page).toHaveURL("/");
+    const treeTab = page.locator("header [role='tablist'] [role='tab'][aria-selected='true']");
+    const treeTabName = (await treeTab.textContent()) ?? "";
+
+    // Another board plays 1. d4, an own reply the tree does not hold.
+    await newWorkspaceTabButton(page).click();
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    await playBoardMove(page, page.locator("cg-board").first(), "d2", "d4");
+    await expect(page.getByRole("cell", { name: "d4, White Pawn", exact: true })).toHaveCount(1);
+
+    await chooseBoardMoreAction(page, "Add lines to a repertoire…");
+    const dialog = page.getByRole("dialog", { name: "Add lines to a repertoire" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("textbox", { name: "Repertoire", exact: true }).click();
+    await page.getByRole("option", { name: treeFile.name, exact: true }).click();
+    const submit = dialog.getByRole("button", { name: "Add lines", exact: true });
+    await expect(submit).toBeEnabled();
+    // A single-tree repertoire has no chapter to pick.
+    await expect(dialog.locator("[data-add-lines-chapter]")).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(dialog).toHaveScreenshot("single-tree-add-lines-dialog.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    await submit.click();
+    await expect(page.getByText("Lines added", { exact: true })).toBeVisible();
+    await expect(
+        page.getByText("Own replies marked for review: 1", { exact: false }),
+    ).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+
+    const writes = await page.evaluate(() =>
+        window.__E2E_TAURI__.invocations().filter(({ command }) => command === "write_game"),
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0].args).toMatchObject({
+        file: treeFile.handle,
+        n: 0,
+        expected: { kind: "gameAtRevision", stamp, revision: REVISION },
+    });
+    const written = (writes[0].args as { pgn: string }).pgn;
+    expect(written).toContain('[RepertoireLayout "tree"]');
+    expect(written).toMatch(/1\. e4\s+\(1\. d4 \{\[%crreview\]\}\s*\)/);
+
+    // The file now holds the merged tree: the unedited tree tab reloads it through the poll.
+    const writtenTokens: Token[] = [
+        ...tokens.slice(0, 5),
+        { type: "ParenOpen" },
+        { type: "San", value: "d4" },
+        { type: "Comment", value: "[%crreview]" },
+        { type: "ParenClose" },
+        ...tokens.slice(5),
+    ];
+    const changed = {
+        pgn: written,
+        stamp: "e".repeat(64),
+        revision: `${REVISION}-added`,
+        present: true,
+    };
+    await page.evaluate(
+        ({ game, lexed }) => {
+            window.__E2E_TAURI__.configure({
+                commands: {
+                    read_game: { pgnGames: [game] },
+                    read_games: { pgnGames: [game] },
+                    file_revision: { result: game.revision },
+                    lex_pgn: { pgnTokens: { [game.pgn]: lexed } },
+                },
+            });
+        },
+        { game: changed, lexed: writtenTokens },
+    );
+    await page
+        .locator("header [role='tablist'] [role='tab']")
+        .filter({ hasText: treeTabName })
+        .click();
+    // The notation shows the added side line with its review mark.
+    await expect(
+        page.locator("#bottomRight").getByRole("button", { name: /^d4, imported move/ }),
+    ).toHaveCount(1, { timeout: 10_000 });
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

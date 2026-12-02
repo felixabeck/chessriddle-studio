@@ -968,7 +968,8 @@ export function serializeStoreTree(store: StoreApi<TreeStoreState>): string {
     return serializeTree(store.getState());
 }
 
-function serializeTree(state: Pick<TreeState, "root" | "headers">): string {
+/** The PGN a tree is saved as: headers, comments, markup, glyphs and variations. */
+export function serializeTree(state: Pick<TreeState, "root" | "headers">): string {
     return `${getPGN(state.root, {
         headers: state.headers,
         comments: true,
