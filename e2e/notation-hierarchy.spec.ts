@@ -77,7 +77,7 @@ type HierarchyMetrics = {
     blockBackground: string;
     inset: string;
     cardBackground: string;
-    blockBorder: string;
+    blockGuide: string;
     borderStrong: string;
     variationSanColor: string;
     dimmed: string;
@@ -272,9 +272,9 @@ async function measureHierarchy(notation: Locator): Promise<HierarchyMetrics> {
         const nagVariation = buttonByName(names.nagVariationSan);
         const mainComment = textNode(names.mainComment);
         const variationComment = textNode(names.variationComment);
-        const block = closestClass(variationSan, "variationBlock");
+        const block = closestClass(variationSan, "sideLine");
         if (!block) throw new Error("variation SAN is not inside a variation block");
-        if (closestClass(mainSan, "variationBlock")) {
+        if (closestClass(mainSan, "sideLine")) {
             throw new Error("main-line SAN is inside a variation block");
         }
         const card = viewport.closest(".mantine-Paper-root");
@@ -308,8 +308,14 @@ async function measureHierarchy(notation: Locator): Promise<HierarchyMetrics> {
             blockBackground,
             inset: resolveVar("--cf-surface-inset", "backgroundColor"),
             cardBackground: getComputedStyle(card).backgroundColor,
-            blockBorder: getComputedStyle(block).borderLeftColor,
-            borderStrong: resolveVar("--cf-border-strong", "borderLeftColor"),
+            // The block's guide line, drawn beside its rows.
+            blockGuide: (() => {
+                const guide = block
+                    .closest("[data-index]")
+                    ?.querySelector<HTMLElement>("[data-notation-guide]");
+                return guide ? getComputedStyle(guide).backgroundColor : "";
+            })(),
+            borderStrong: resolveVar("--cf-border-strong", "backgroundColor"),
             variationSanColor,
             dimmed: resolveVar("--mantine-color-dimmed", "color"),
             mainSanColor: getComputedStyle(mainSan).color,
@@ -339,7 +345,7 @@ function assertHierarchyStyles(metrics: HierarchyMetrics, view: "inline" | "tabl
     expect(metrics.blockBackground, `${view} variation block differs from card`).not.toBe(
         metrics.cardBackground,
     );
-    expect(metrics.blockBorder, `${view} variation block left border`).toBe(metrics.borderStrong);
+    expect(metrics.blockGuide, `${view} variation block guide line`).toBe(metrics.borderStrong);
     expect(metrics.variationSanColor, `${view} unannotated variation SAN`).toBe(metrics.dimmed);
     expect(metrics.variationSanColor, `${view} variation SAN differs from main-line SAN`).not.toBe(
         metrics.mainSanColor,

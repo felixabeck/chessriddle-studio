@@ -13,6 +13,14 @@ import {
 } from "./fixtures";
 
 const REVISION = "e2e-repertoire-focus-rev-1";
+// Opening centres the current move and re-checks it for a few frames; scrolling starts after it.
+const OPEN_SETTLE_MS = 800;
+// A toggle, a scroll or a fold has re-rendered and been measured.
+const LAYOUT_SETTLE_MS = 300;
+// Searching the virtual list for a row: one step, the pause after it, and the most steps.
+const SEARCH_STEP_PX = 300;
+const SEARCH_STEP_MS = 50;
+const SEARCH_MAX_STEPS = 200;
 
 const repertoireFile = {
     ...filesWorkspaceFixture.pgnFile,
@@ -121,4 +129,166 @@ test("repertoire-focus: named positions fold, a focus shows the lead-in and the 
     await expect(header).toHaveCount(0);
     await expect(notation.getByRole("button", { name: "c5", exact: true })).toHaveCount(1);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+/** A repertoire built from lexer tokens: the PGN text and its tokens from one source. */
+function repertoireScenario(body: Token[]) {
+    const text = body
+        .map((part) =>
+            part.type === "San"
+                ? part.value
+                : part.type === "Comment"
+                  ? `{${part.value}}`
+                  : part.type === "ParenOpen"
+                    ? "("
+                    : part.type === "ParenClose"
+                      ? ")"
+                      : "",
+        )
+        .filter(Boolean)
+        .join(" ");
+    const treePgn = '[Event "?"]\n[White "Repertoire"]\n[Result "*"]\n\n' + text + " *";
+    const treeTokens: Token[] = [
+        { type: "Header", value: { tag: "Event", value: "?" } },
+        { type: "Header", value: { tag: "White", value: "Repertoire" } },
+        { type: "Header", value: { tag: "Result", value: "*" } },
+        ...body,
+        { type: "Outcome", value: "*" },
+    ];
+    const chapters = [{ pgn: treePgn, stamp: "c".repeat(64), revision: REVISION, present: true }];
+    return filesWorkspaceCommands([[repertoireFile]], {
+        count_pgn_games: { result: 1 },
+        read_games: { pgnGames: chapters },
+        read_game: { pgnGames: chapters },
+        file_revision: { result: REVISION },
+        lex_pgn: { pgnTokens: { [treePgn]: treeTokens } },
+    });
+}
+
+const san = (value: string): Token => ({ type: "San", value });
+
+test("repertoire-focus: a heading toggle and a side-line toggle far from the current move keep the view", async ({
+    page,
+    mockScenario,
+}) => {
+    // A 160-ply line of knight dances (legal by construction) with a one-move side line (Nc3 for
+    // White's knight move) every fourth ply, so the list is many screens tall. The side line at ply
+    // 41 is longer and carries a heading; the main line goes on below it, so folding it leaves rows
+    // under the heading and nothing has to shift. The current move stays at the start.
+    const dance = ["Nf3", "Nf6", "Ng1", "Ng8"];
+    const body: Token[] = [];
+    for (let ply = 0; ply < 160; ply += 1) {
+        body.push(san(dance[ply % 4]));
+        if (ply === 40) {
+            body.push(
+                { type: "ParenOpen" },
+                san("Nc3"),
+                { type: "Comment", value: "[%crname Late%20heading]" },
+                ...["Nc6", "Nb1", "Nb8", "Nc3", "Nc6", "Nb1", "Nb8"].map(san),
+                { type: "ParenClose" },
+            );
+        } else if (ply % 4 === 0) {
+            body.push({ type: "ParenOpen" }, san("Nc3"), { type: "ParenClose" });
+        }
+    }
+    await mockScenario({ commands: repertoireScenario(body) });
+    await openRepertoire(page);
+    const notation = page.locator("#bottomRight");
+    const viewport = notation.locator(".mantine-ScrollArea-viewport:has([data-index])");
+    const heading = notation.locator("[data-notation-fold]").filter({ hasText: "Late heading" });
+    // The list is virtual: once opening has settled, scroll down until the heading's row is
+    // mounted.
+    await page.waitForTimeout(OPEN_SETTLE_MS);
+    for (let step = 0; step < SEARCH_MAX_STEPS && (await heading.count()) === 0; step += 1) {
+        await viewport.evaluate((element, px) => (element.scrollTop += px), SEARCH_STEP_PX);
+        await page.waitForTimeout(SEARCH_STEP_MS);
+    }
+    await heading.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(LAYOUT_SETTLE_MS);
+    const scrollBefore = await viewport.evaluate((element) => element.scrollTop);
+    expect(scrollBefore).toBeGreaterThan(0);
+    const topOf = (locator: typeof heading) =>
+        locator.evaluate((element) => Math.round(element.getBoundingClientRect().top));
+    const headingTop = await topOf(heading);
+
+    await heading.getByRole("button").click();
+    await expect(heading).toHaveAttribute("data-notation-fold", "folded");
+    await page.waitForTimeout(LAYOUT_SETTLE_MS);
+    expect(await topOf(heading)).toBe(headingTop);
+    expect(await viewport.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
+
+    await heading.getByRole("button").click();
+    await expect(heading).toHaveAttribute("data-notation-fold", "open");
+    await page.waitForTimeout(LAYOUT_SETTLE_MS);
+    expect(await topOf(heading)).toBe(headingTop);
+
+    // A toggle in the middle of the mounted rows, with rows below it to stay above.
+    const toggles = notation.locator("[data-notation-variation-toggle]");
+    const toggleRow = toggles.nth(Math.floor((await toggles.count()) / 2));
+    await toggleRow.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(LAYOUT_SETTLE_MS);
+    const toggleTop = await topOf(toggleRow);
+    await toggleRow.getByRole("button", { name: "Toggle variation" }).click();
+    await page.waitForTimeout(LAYOUT_SETTLE_MS);
+    expect(await topOf(toggleRow)).toBe(toggleTop);
+});
+
+test("repertoire-focus: one guide line per block, also between sibling side lines and through a diagram", async ({
+    page,
+    mockScenario,
+}) => {
+    // "Open game" folds 2.Nf3 Nc6 3.Bb5 (with a diagram) and its two sibling side lines 3.Bc4 and
+    // 3.Nc3, which come before the alternative 1...c5.
+    const body: Token[] = [
+        san("e4"),
+        san("e5"),
+        { type: "Comment", value: "[%crname Open%20game]" },
+        { type: "ParenOpen" },
+        san("c5"),
+        san("Nf3"),
+        { type: "ParenClose" },
+        san("Nf3"),
+        san("Nc6"),
+        san("Bb5"),
+        { type: "Comment", value: "[#] The Spanish" },
+        { type: "ParenOpen" },
+        san("Bc4"),
+        san("Bc5"),
+        { type: "ParenClose" },
+        { type: "ParenOpen" },
+        san("Nc3"),
+        san("Nf6"),
+        { type: "ParenClose" },
+        san("a6"),
+    ];
+    await mockScenario({ commands: repertoireScenario(body) });
+    await openRepertoire(page);
+    const notation = page.locator("#bottomRight");
+    const rows = notation.locator("[data-notation-rows]");
+    await expect(notation.locator("[data-notation-diagram]")).toHaveCount(1);
+    // The sibling side lines draw two separate segments at their level.
+    const siblingStarts = await rows.evaluate(
+        (element) =>
+            [...element.querySelectorAll('[data-notation-guide="1"][data-guide-start]')].length,
+    );
+    expect(siblingStarts).toBe(2);
+    // The diagram row continues the heading block's line.
+    await expect(
+        notation
+            .locator("[data-notation-diagram]")
+            .locator("xpath=..")
+            .locator('[data-notation-guide="0"]'),
+    ).toHaveCount(1);
+    // Scroll to the end (after opening has settled): the diagram's comment, the two sibling side
+    // lines and 1...c5.
+    const viewport = notation.locator(".mantine-ScrollArea-viewport:has([data-index])");
+    await page.waitForTimeout(OPEN_SETTLE_MS);
+    await viewport.evaluate((element) => (element.scrollTop = element.scrollHeight));
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await page.waitForTimeout(LAYOUT_SETTLE_MS);
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(notation).toHaveScreenshot("repertoire-focus-guides.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
 });

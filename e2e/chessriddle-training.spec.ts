@@ -1338,7 +1338,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 await expect(notation).toContainText("1...");
                 await expect(notation).toContainText("2.");
                 const sideLine = notation
-                    .locator('[style*="--notation-variation-depth"]')
+                    .locator('[class*="sideLine"]')
                     .filter({ hasText: /[B♗]c4/ });
                 await expect(sideLine).toBeVisible();
                 await expect(

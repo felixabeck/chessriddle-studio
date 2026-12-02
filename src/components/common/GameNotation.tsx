@@ -88,6 +88,8 @@ import {
   pathForNotationNode,
   variationCollapseKey,
   widenFocusToCursor,
+  type BlockPlacement,
+  type GuideSegment,
   type NotationFolds,
   type NotationMove,
   type NotationNodeIndex,
@@ -142,11 +144,11 @@ function prefersReducedMotion(): boolean {
 function currentCellBounds(viewport: HTMLDivElement): { top: number; bottom: number } | null {
   const cell = viewport.querySelector<HTMLElement>('[data-notation-current="true"]');
   if (!cell) return null;
-  const viewportTop = viewport.getBoundingClientRect().top + viewport.clientTop;
+  const top = viewportTop(viewport);
   const bounds = cell.getBoundingClientRect();
   return {
-    top: bounds.top - viewportTop + viewport.scrollTop,
-    bottom: bounds.bottom - viewportTop + viewport.scrollTop,
+    top: bounds.top - top + viewport.scrollTop,
+    bottom: bounds.bottom - top + viewport.scrollTop,
   };
 }
 
@@ -275,6 +277,68 @@ function followNotationMove({
     cancelled = true;
     cancelAnimationFrame(frame);
     if (!finished) onInterrupt(target);
+  };
+}
+
+type ToggleAnchor = {
+  type: "fold" | "variation";
+  /** The fold row's node, or the variation row's parent. */
+  node: TreeNode;
+  /** The model the toggle was clicked in. */
+  model: NotationRows;
+  /** The row's top relative to the viewport's top edge. */
+  top: number;
+};
+
+function toggleRowNode(row: NotationRow, type: ToggleAnchor["type"]): TreeNode | undefined {
+  if (type === "fold") return row.type === "fold" ? row.node : undefined;
+  return row.type === "variation" ? row.parent : undefined;
+}
+
+function viewportTop(viewport: HTMLDivElement): number {
+  return viewport.getBoundingClientRect().top + viewport.clientTop;
+}
+
+/**
+ * Keeps the toggled row's top at `top` inside the viewport while the rows around it are measured:
+ * rows above it did not change, so normally nothing scrolls; a row above that is measured anew
+ * moves it, and the scroll offset takes the difference.
+ */
+export function holdToggledRow(
+  virtualizer: Virtualizer<HTMLDivElement, Element>,
+  viewport: HTMLDivElement,
+  rowIndex: number,
+  top: number,
+): () => void {
+  let cancelled = false;
+  let frame = 0;
+  let checks = 0;
+  let stableChecks = 0;
+  const hold = () => {
+    if (cancelled) return;
+    const element = viewport.querySelector<HTMLElement>(`[data-index="${rowIndex}"]`);
+    const current = element
+      ? element.getBoundingClientRect().top - viewportTop(viewport)
+      : (virtualizer.getOffsetForIndex(rowIndex, "start")?.[0] ?? viewport.scrollTop + top) -
+        viewport.scrollTop;
+    const delta = current - top;
+    if (Math.abs(delta) >= NOTATION_INDEX_SCROLL_TOLERANCE_PX) {
+      virtualizer.scrollToOffset(Math.max(0, viewport.scrollTop + delta));
+      stableChecks = 0;
+    } else {
+      stableChecks += 1;
+    }
+    if (
+      ++checks < NOTATION_INDEX_SCROLL_MAX_ATTEMPTS &&
+      stableChecks < NOTATION_INDEX_SCROLL_STABLE_CHECKS
+    ) {
+      frame = requestAnimationFrame(hold);
+    }
+  };
+  hold();
+  return () => {
+    cancelled = true;
+    cancelAnimationFrame(frame);
   };
 }
 
@@ -414,6 +478,9 @@ function GameNotation({
   const notationClickFrom = useRef<TreeNode | null>(null);
   const notationClickCheck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const interruptedTarget = useRef<number | null>(null);
+  // A heading or side-line toggle keeps its row where it was on screen: the toggled row and its
+  // top inside the viewport, recorded before the toggle, consumed by the model change it causes.
+  const toggleAnchor = useRef<ToggleAnchor | null>(null);
   useEffect(() => () => clearTimeout(notationClickCheck.current), []);
   const [invisibleValue, setInvisible] = useAtom(useTabAtom(invisibleFamily));
   const invisible = hidden === true || (!!topBar && invisibleValue);
@@ -605,14 +672,37 @@ function GameNotation({
     });
   }, [documentId, focusPath.length, foldsActive, position, root, updateFoldStates]);
 
+  const anchorToggledRow = useCallback(
+    (type: ToggleAnchor["type"], node: TreeNode) => {
+      const rowIndex = model.rows.findIndex((row) => toggleRowNode(row, type) === node);
+      const scrollViewport = viewport.current;
+      const element =
+        rowIndex >= 0
+          ? scrollViewport?.querySelector<HTMLElement>(`[data-index="${rowIndex}"]`)
+          : null;
+      if (!scrollViewport || !element) {
+        toggleAnchor.current = null;
+        return;
+      }
+      toggleAnchor.current = {
+        type,
+        node,
+        model,
+        top: element.getBoundingClientRect().top - viewportTop(scrollViewport),
+      };
+    },
+    [model],
+  );
+
   const toggleFold = useCallback(
     (node: TreeNode, folded: boolean) => {
       const path = pathForNotationNode(model.index, node);
       if (path === undefined) return;
       const key = variationCollapseKey(root, path);
+      anchorToggledRow("fold", node);
       updateFoldStates((previous) => new Map(previous).set(key, !folded));
     },
-    [model.index, root, updateFoldStates],
+    [anchorToggledRow, model.index, root, updateFoldStates],
   );
 
   const rowVirtualizer = useVirtualizer({
@@ -638,6 +728,17 @@ function GameNotation({
     notationClickFrom.current = null;
     const interrupted = interruptedTarget.current;
     interruptedTarget.current = null;
+    const anchor = toggleAnchor.current;
+    toggleAnchor.current = null;
+
+    // The model a toggle built: the toggled row stays where it was, nothing centres or follows.
+    if (anchor !== null && anchor.model === lastModel && lastModel !== model && viewport.current) {
+      const rowIndex = model.rows.findIndex(
+        (row) => toggleRowNode(row, anchor.type) === anchor.node,
+      );
+      if (rowIndex >= 0)
+        return holdToggledRow(rowVirtualizer, viewport.current, rowIndex, anchor.top);
+    }
 
     let node: TreeNode | null = currentNode;
     let rowIndex: number | undefined;
@@ -714,11 +815,11 @@ function GameNotation({
         const cell = row.querySelector<HTMLElement>('[data-notation-current="true"]');
         if (!cell) return;
         const cellBounds = cell.getBoundingClientRect();
-        const viewportTop = scrollViewport.getBoundingClientRect().top + scrollViewport.clientTop;
-        const viewportBottom = viewportTop + scrollViewport.clientHeight;
+        const top = viewportTop(scrollViewport);
+        const viewportBottom = top + scrollViewport.clientHeight;
         const delta =
-          cellBounds.top < viewportTop
-            ? cellBounds.top - viewportTop
+          cellBounds.top < top
+            ? cellBounds.top - top
             : cellBounds.bottom > viewportBottom
               ? cellBounds.bottom - viewportBottom
               : 0;
@@ -853,6 +954,7 @@ function GameNotation({
                         const path = pathForNotationNode(model.index, parent);
                         if (path === undefined) return;
                         const key = variationCollapseKey(root, path);
+                        anchorToggledRow("variation", parent);
                         setCollapsedVariations((previous) => {
                           const next = new Set(previous);
                           if (next.has(key)) next.delete(key);
@@ -1147,8 +1249,11 @@ function NotationVirtualRow({
 }) {
   return (
     <Box ref={measureRef} data-index={dataIndex} style={style}>
+      {"guides" in row && <NotationGuides guides={row.guides} />}
       {row.type === "gameEnd" && (
-        <GameEndRow result={result} termination={termination} hasAnalysis={row.hasAnalysis} />
+        <Box {...placementProps(row)}>
+          <GameEndRow result={result} termination={termination} hasAnalysis={row.hasAnalysis} />
+        </Box>
       )}
       {row.type === "comment" && <CommentRow row={row} tableView={tableView} />}
       {row.type === "diagram" && (
@@ -1232,8 +1337,44 @@ function moveProps(
   };
 }
 
-function variationBlockStyle(guideDepth: number): React.CSSProperties {
-  return { "--notation-variation-depth": guideDepth } as React.CSSProperties;
+/**
+ * The class and depth of a placed row: indented by its depth, with the side-line look when it lies
+ * inside a side line. `extra` adds the row kind's own class.
+ */
+function placementProps(
+  row: BlockPlacement,
+  extra?: string,
+): { className?: string; style?: React.CSSProperties } {
+  const classes = [
+    extra,
+    row.depth >= 1 ? styles.indented : undefined,
+    row.sideLine ? styles.sideLine : undefined,
+  ].filter(Boolean);
+  return {
+    className: classes.length > 0 ? classes.join(" ") : undefined,
+    style: { "--notation-depth": row.depth } as React.CSSProperties,
+  };
+}
+
+/** One line per enclosing block, each in its level's column, inset where its block starts or ends. */
+function NotationGuides({ guides }: { guides: readonly GuideSegment[] }) {
+  if (guides.length === 0) return null;
+  return (
+    <>
+      {guides.map((guide, level) => (
+        <span
+          // Levels never reorder within a row.
+          key={level}
+          aria-hidden
+          className={styles.guide}
+          data-notation-guide={level}
+          data-guide-start={guide.start ? "true" : undefined}
+          data-guide-end={guide.end ? "true" : undefined}
+          style={{ "--notation-guide-level": level } as React.CSSProperties}
+        />
+      ))}
+    </>
+  );
 }
 
 function InlineRow({
@@ -1253,12 +1394,8 @@ function InlineRow({
   showComments: boolean;
   hasScoresheetReview: boolean;
 }) {
-  const isVariationBlock = row.depth >= 1;
   return (
-    <Box
-      className={isVariationBlock ? styles.variationBlock : undefined}
-      style={isVariationBlock ? variationBlockStyle(row.depth) : undefined}
-    >
+    <Box {...placementProps(row)}>
       {row.moves.map((move) => (
         <CompleteMoveCell
           key={move.node.fen}
@@ -1269,7 +1406,7 @@ function InlineRow({
             currentNode,
             startNode,
             showComments,
-            hasScoresheetReview && row.depth === 0 && move.node.unsure === true,
+            hasScoresheetReview && !row.sideLine && move.node.unsure === true,
           )}
         />
       ))}
@@ -1321,13 +1458,8 @@ function DiagramRow({
   const store = useContext(TreeStateContext)!;
   const moveHighlight = useAtomValue(moveHighlightAtom);
   const { node } = row;
-  const isVariationBlock = row.depth >= 1;
   return (
-    <Box
-      data-notation-diagram
-      className={isVariationBlock ? `${styles.diagram} ${styles.variationBlock}` : styles.diagram}
-      style={isVariationBlock ? variationBlockStyle(row.depth) : undefined}
-    >
+    <Box data-notation-diagram {...placementProps(row, styles.diagram)}>
       <UnstyledButton
         className={styles.diagramBoard}
         aria-label={t("Notation.DiagramGoTo")}
@@ -1362,12 +1494,9 @@ function VariationRow({
   const showCollapseToggle = row.collapsed || hasVisibleVariations;
   const showReveal = !row.collapsed && hiddenCount > 0;
   return (
-    <Box
-      className={`${styles.variationBlock} ${styles.variationToggle}`}
-      // A toggle row carries its parent's depth while the alternatives it controls are at
-      // depth + 1, so the toggle shares their first guide line.
-      style={variationBlockStyle(row.depth + 1)}
-    >
+    // The toggle stands at its parent's depth; its +/− sits in the column of the side lines it
+    // opens, whose lines start on the next row.
+    <Box data-notation-variation-toggle {...placementProps(row, styles.variationToggle)}>
       {showCollapseToggle && (
         <IconAction
           label={t("Notation.ToggleVariation")}
@@ -1419,11 +1548,9 @@ function FoldRow({
   onToggle: () => void;
 }) {
   const { t } = useTranslation();
-  const isVariationBlock = row.depth >= 1;
   return (
     <Box
-      className={isVariationBlock ? `${styles.variationBlock} ${styles.foldRow}` : styles.foldRow}
-      style={isVariationBlock ? variationBlockStyle(row.depth) : undefined}
+      {...placementProps(row, styles.foldRow)}
       data-notation-fold={row.folded ? "folded" : "open"}
     >
       <UnstyledButton

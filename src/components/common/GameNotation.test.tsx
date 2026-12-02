@@ -13,7 +13,6 @@ import {
   NOTATION_ROW_MAX_MOVES,
   pathForNotationNode,
   variationCollapseKey,
-  type NotationRow,
 } from "./notationRows";
 
 const atoms = vi.hoisted(() => ({
@@ -398,7 +397,7 @@ import { elementScroll, Virtualizer } from "@tanstack/react-virtual";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import panelStyles from "@/components/boards/PanelArea.module.css";
-import GameNotation, { scrollNotationToIndex } from "./GameNotation";
+import GameNotation, { holdToggledRow, scrollNotationToIndex } from "./GameNotation";
 import { RepertoireNotationContext } from "@/components/boards/useNotationFocus";
 import styles from "./GameNotation.module.css";
 
@@ -1704,18 +1703,13 @@ test("scrolls to the nearest listed ancestor inside a collapsed variation", asyn
   });
 });
 
-function isVariationBlockRow(row: NotationRow) {
-  return row.type === "variation" || (row.type === "moves" && row.depth >= 1);
-}
-
-function variationGuideDepth(row: NotationRow) {
-  if (row.type === "variation") return row.depth + 1;
-  if (row.type === "moves" && row.depth >= 1) return row.depth;
-  return null;
+/** The row component inside a mounted virtual row, after its guide lines. */
+function rowSurface(element: Element | null | undefined): HTMLElement | null {
+  return (element?.querySelector(":scope > :not([data-notation-guide])") as HTMLElement) ?? null;
 }
 
 test.each([false, true])(
-  "places the variation-block class on variation rows including a depth-0 toggle (tableView: %s)",
+  "places the side-line look, the depth and one guide per level on every row (tableView: %s)",
   async (tableView) => {
     notationSettings.showComments = true;
     notationSettings.tableView = tableView;
@@ -1785,35 +1779,31 @@ test.each([false, true])(
     expect(mounted.length).toBe(model.rows.length);
     for (const element of mounted) {
       const row = model.rows[Number(element.getAttribute("data-index"))];
-      const surface = element.firstElementChild as HTMLElement | null;
-      expect(surface?.classList.contains(styles.variationBlock)).toBe(isVariationBlockRow(row));
-      const guideDepth = variationGuideDepth(row);
-      expect(surface?.style.getPropertyValue("--notation-variation-depth")).toBe(
-        guideDepth === null ? "" : String(guideDepth),
-      );
-      expect(surface?.style.marginLeft).toBe("");
+      const surface = rowSurface(element);
+      const sideLine = "sideLine" in row && row.sideLine;
+      expect(surface?.classList.contains(styles.sideLine) ?? false).toBe(sideLine);
+      // Comment, table and boundary rows carry no depth variable.
+      const depth = "guides" in row ? String(row.depth) : "";
+      expect(surface?.style.getPropertyValue("--notation-depth")).toBe(depth);
+      const guides = [...element.querySelectorAll(":scope > [data-notation-guide]")];
+      const expected = "guides" in row ? row.guides : [];
+      expect(guides.length).toBe(expected.length);
+      guides.forEach((guide, level) => {
+        expect(guide.hasAttribute("data-guide-start")).toBe(expected[level].start);
+        expect(guide.hasAttribute("data-guide-end")).toBe(expected[level].end);
+      });
     }
 
+    // The toggle stands at its parent's depth with the side-line look; its side lines are one
+    // level deeper and draw one guide.
     const firstLevelIndex = model.rows.indexOf(firstLevelToggle!);
     const depth1MovesIndex = model.rows.findIndex((row) => row.type === "moves" && row.depth === 1);
     expect(depth1MovesIndex).toBeGreaterThanOrEqual(0);
-    expect(
-      host
-        .querySelector(`[data-index="${firstLevelIndex}"]`)
-        ?.firstElementChild?.classList.contains(styles.variationBlock),
-    ).toBe(true);
-    expect(
-      (
-        host.querySelector(`[data-index="${firstLevelIndex}"]`)
-          ?.firstElementChild as HTMLElement | null
-      )?.style.getPropertyValue("--notation-variation-depth"),
-    ).toBe("1");
-    expect(
-      (
-        host.querySelector(`[data-index="${depth1MovesIndex}"]`)
-          ?.firstElementChild as HTMLElement | null
-      )?.style.getPropertyValue("--notation-variation-depth"),
-    ).toBe("1");
+    const toggleElement = host.querySelector(`[data-index="${firstLevelIndex}"]`);
+    expect(rowSurface(toggleElement)?.classList.contains(styles.sideLine)).toBe(true);
+    expect(toggleElement?.querySelectorAll(":scope > [data-notation-guide]").length).toBe(0);
+    const sideLineElement = host.querySelector(`[data-index="${depth1MovesIndex}"]`);
+    expect(sideLineElement?.querySelectorAll(":scope > [data-notation-guide]").length).toBe(1);
   },
 );
 
@@ -1848,19 +1838,18 @@ test("collapse still hides variation moves and keeps the toggle in the variation
   expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
   const toggle = host.querySelector<HTMLButtonElement>('[aria-label="Notation.ToggleVariation"]');
   expect(toggle).not.toBeNull();
-  expect(
-    toggle!.closest("[data-index]")?.firstElementChild?.classList.contains(styles.variationBlock),
-  ).toBe(true);
+  expect(rowSurface(toggle!.closest("[data-index]"))?.classList.contains(styles.sideLine)).toBe(
+    true,
+  );
 
   await act(async () => toggle!.click());
 
   expect(host.querySelector('[data-node="d4"]')).toBeNull();
   expect(host.querySelector('[aria-label="Notation.ToggleVariation"]')).not.toBeNull();
   expect(
-    host
-      .querySelector('[aria-label="Notation.ToggleVariation"]')
-      ?.closest("[data-index]")
-      ?.firstElementChild?.classList.contains(styles.variationBlock),
+    rowSurface(
+      host.querySelector('[aria-label="Notation.ToggleVariation"]')?.closest("[data-index]"),
+    )?.classList.contains(styles.sideLine),
   ).toBe(true);
 });
 
@@ -2836,6 +2825,108 @@ describe("repertoire view: focus and folding", () => {
   const shown = () =>
     [...host.querySelectorAll("[data-move-cell]")].map((cell) => cell.textContent);
 
+  test("the lines under a heading are indented but keep the main line's look", async () => {
+    repertoire();
+    await renderNotation();
+    const nf3Row = host.querySelector('[data-node="Nf3"]')?.closest("[data-index]");
+    const surface = rowSurface(nf3Row);
+    expect(surface?.classList.contains(styles.indented)).toBe(true);
+    expect(surface?.classList.contains(styles.sideLine)).toBe(false);
+    expect(nf3Row?.querySelectorAll(":scope > [data-notation-guide]").length).toBe(1);
+  });
+
+  test("table view: a main-line heading and a side-line toggle keep the view too", async () => {
+    repertoire();
+    store.getState().goToMove([0, 0, 0, 0]);
+    await act(async () => notationSettings.setTableView(true));
+    await renderNotation();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    virtualizerMock.offsetCalls.length = 0;
+    virtualizerMock.indexRequests.length = 0;
+    const openGame = [
+      ...host.querySelectorAll<HTMLButtonElement>("[data-notation-fold] button"),
+    ].find((button) => button.textContent?.includes("Open game"))!;
+    await act(async () => openGame.click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(shown()).not.toContain("Nf3");
+    const toggle = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Notation.ToggleVariation"]',
+    )!;
+    await act(async () => toggle.click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(shown()).not.toContain("c5");
+    expect(virtualizerMock.offsetCalls).toEqual([]);
+    expect(virtualizerMock.indexRequests.filter((request) => request.align === "center")).toEqual(
+      [],
+    );
+    await act(async () => notationSettings.setTableView(false));
+  });
+
+  test("folding the heading around the cursor keeps it folded and does not scroll", async () => {
+    const state = repertoire();
+    state.root.children[0].children[0].children[0].children[0].gameEnd = {};
+    store.getState().setState(state);
+    // The cursor on 2.Nc3 of the Sicilian, inside the block its heading folds.
+    store.getState().goToMove([0, 1, 0]);
+    await renderNotation();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    // A game end inside the "Open game" block stands in that block: indented, with its line.
+    const endRow = host.querySelector("[data-notation-game-end]")?.closest("[data-index]");
+    expect(rowSurface(endRow)?.classList.contains(styles.indented)).toBe(true);
+    expect(endRow?.querySelectorAll(":scope > [data-notation-guide]").length).toBe(1);
+    virtualizerMock.offsetCalls.length = 0;
+    virtualizerMock.indexRequests.length = 0;
+    const sicilian = [
+      ...host.querySelectorAll<HTMLButtonElement>("[data-notation-fold] button"),
+    ].find((button) => button.textContent?.includes("Sicilian"))!;
+    await act(async () => sicilian.click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(host.querySelector('[data-notation-fold="folded"]')?.textContent).toContain("Sicilian");
+    expect(shown()).not.toContain("Nc3");
+    expect(virtualizerMock.offsetCalls).toEqual([]);
+    expect(virtualizerMock.indexRequests.filter((request) => request.align === "center")).toEqual(
+      [],
+    );
+  });
+
+  test("a heading or side-line toggle keeps the view; a view setting still centres the current move", async () => {
+    const state = repertoire();
+    // A side line under 2.Nf3 so the variation toggle has something to collapse.
+    const nf3 = state.root.children[0].children[0].children[0];
+    nf3.children.push(
+      createNode({ fen: "a6 w - - 0 1", move: parseUci("e2e4")!, san: "a6", halfMoves: 4 }),
+    );
+    store.getState().setState(state);
+    store.getState().goToMove([0, 0, 0, 0]);
+    await renderNotation();
+    const settle = async () => act(async () => new Promise((r) => setTimeout(r, 30)));
+    await settle();
+
+    virtualizerMock.offsetCalls.length = 0;
+    virtualizerMock.indexRequests.length = 0;
+    const sicilian = [
+      ...host.querySelectorAll<HTMLButtonElement>("[data-notation-fold] button"),
+    ].find((button) => button.textContent?.includes("Sicilian"))!;
+    await act(async () => sicilian.click());
+    await settle();
+    expect(host.querySelector('[data-notation-fold="folded"]')).not.toBeNull();
+    const toggle = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Notation.ToggleVariation"]',
+    )!;
+    await act(async () => toggle.click());
+    await settle();
+    expect(shown()).not.toContain("a6");
+    // Neither toggle centred or scrolled: the clicked row stays where it was.
+    expect(virtualizerMock.offsetCalls).toEqual([]);
+    expect(virtualizerMock.indexRequests.filter((request) => request.align === "center")).toEqual(
+      [],
+    );
+
+    await act(async () => notationSettings.setShowComments((value) => !value));
+    await settle();
+    expect(virtualizerMock.indexRequests.some((request) => request.align === "center")).toBe(true);
+  });
+
   test("a focus shows the lead-in, the boundary and the part below; Show whole repertoire clears it", async () => {
     repertoire();
     store.getState().goToMove([0, 0]);
@@ -2852,7 +2943,8 @@ describe("repertoire view: focus and folding", () => {
     });
     expect(focusState.value).toBeNull();
     expect(host.querySelector("[data-notation-focus-boundary]")).toBeNull();
-    expect(shown()).toEqual(["e4", "e5", "c5", "Nc3", "Nf3", "Nc6"]);
+    // "Open game" titles its continuation, which comes before the alternative 1...c5.
+    expect(shown()).toEqual(["e4", "e5", "Nf3", "Nc6", "c5", "Nc3"]);
   });
 
   test("a focus stored for another document of the tab is ignored", async () => {
@@ -3000,5 +3092,66 @@ describe("repertoire view: focus and folding", () => {
     await act(async () => store.getState().goToMove([0, 0, 0, 0]));
     expect(foldOf("Open game").getAttribute("data-notation-fold")).toBe("open");
     expect(shown()).toContain("Nc6");
+  });
+});
+
+describe("holdToggledRow", () => {
+  const frames = () => new Promise((resolve) => setTimeout(resolve, 120));
+
+  function fixture(rowTop: () => number | null) {
+    const viewport = document.createElement("div");
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue({ top: 0 } as DOMRect);
+    const row = document.createElement("div");
+    row.setAttribute("data-index", "7");
+    vi.spyOn(row, "getBoundingClientRect").mockImplementation(
+      () => ({ top: rowTop() ?? 0 }) as DOMRect,
+    );
+    if (rowTop() !== null) viewport.appendChild(row);
+    const offsets: number[] = [];
+    const virtualizer = {
+      scrollToOffset: (offset: number) => {
+        offsets.push(offset);
+        viewport.scrollTop = offset;
+      },
+      getOffsetForIndex: () => [600, "start"],
+    } as unknown as Parameters<typeof holdToggledRow>[0];
+    return { viewport, virtualizer, offsets };
+  }
+
+  test("a row that moved takes the scroll offset by the difference, then holds still", async () => {
+    let scroll = 0;
+    const { viewport, virtualizer, offsets } = fixture(() => 150 - scroll);
+    Object.defineProperty(viewport, "scrollTop", {
+      get: () => scroll,
+      set: (value: number) => (scroll = value),
+    });
+    const cancel = holdToggledRow(virtualizer, viewport, 7, 100);
+    await frames();
+    cancel();
+    expect(offsets).toEqual([50]);
+  });
+
+  test("an unmounted row is placed from the virtualizer's offset", async () => {
+    let scroll = 500;
+    const { viewport, virtualizer, offsets } = fixture(() => null);
+    Object.defineProperty(viewport, "scrollTop", {
+      get: () => scroll,
+      set: (value: number) => (scroll = value),
+    });
+    const cancel = holdToggledRow(virtualizer, viewport, 7, 80);
+    await frames();
+    cancel();
+    // The row starts at 600, 100 below the viewport top; it belongs 80 below it.
+    expect(offsets[0]).toBe(520);
+  });
+
+  test("the cleanup stops the hold", async () => {
+    let drift = 0;
+    const { viewport, virtualizer, offsets } = fixture(() => 100 + (drift += 10));
+    const cancel = holdToggledRow(virtualizer, viewport, 7, 100);
+    cancel();
+    const after = offsets.length;
+    await frames();
+    expect(offsets.length).toBe(after);
   });
 });

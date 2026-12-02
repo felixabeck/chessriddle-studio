@@ -22,9 +22,27 @@ export type NotationMove = {
     positionName?: string;
 };
 
-export type InlineNotationRow = {
-    type: "moves";
+/**
+ * One level of a row's guide lines: the segment of the block the row belongs to at that level,
+ * starting at the block's first row and ending at its last (`computeGuides`).
+ */
+export type GuideSegment = { start: boolean; end: boolean };
+
+/**
+ * Placement of a row inside the blocks that enclose it. A block is one side line (an alternative
+ * with everything nested in it) or the continuation under a heading. `depth` is the number of
+ * enclosing blocks (the indentation), `blocks` their identities from the outside in, `guides` one
+ * segment per level, and `sideLine` whether the row lies inside a side line and takes its look.
+ */
+export type BlockPlacement = {
     depth: number;
+    blocks: readonly number[];
+    guides: GuideSegment[];
+    sideLine: boolean;
+};
+
+export type InlineNotationRow = BlockPlacement & {
+    type: "moves";
     moves: NotationMove[];
     variationParent?: TreeNode;
 };
@@ -37,17 +55,21 @@ export type TableNotationRow = {
     splitRow: boolean;
 };
 
+/** A comment on its own row: the root's comment, or a main-line note of the table layout. */
 export type CommentNotationRow = {
     type: "comment";
-    depth: number;
+    depth: 0;
     comment: string;
     /** The node whose position the comment annotates: its move's node, or that move's parent. */
     annotatedNode: TreeNode;
 };
 
-export type VariationNotationRow = {
+/**
+ * The toggle of the side lines of `parent`. It stands at the depth of the blocks around it; its
+ * +/− heads the side lines below it, which start one level deeper on the next row.
+ */
+export type VariationNotationRow = BlockPlacement & {
     type: "variation";
-    depth: number;
     parent: TreeNode;
     collapsed: boolean;
     /** Side lines of `parent` hidden by a filter (e.g. opponent preparation). */
@@ -55,9 +77,8 @@ export type VariationNotationRow = {
 };
 
 /** The small board of a move that carries a diagram marker, with that move's comment below. */
-export type DiagramNotationRow = {
+export type DiagramNotationRow = BlockPlacement & {
     type: "diagram";
-    depth: number;
     node: TreeNode;
     comment: string;
 };
@@ -69,11 +90,11 @@ export type FocusBoundaryNotationRow = {
 
 /**
  * A named position with a continuation, directly below its move: its name, the lines below it and
- * a toggle. Folded, nothing below the position is rendered, its main continuation included.
+ * a toggle. It heads the continuation, which follows one level deeper as its own block, before
+ * the alternatives to the move. Folded, nothing below the position is rendered.
  */
-export type FoldNotationRow = {
+export type FoldNotationRow = BlockPlacement & {
     type: "fold";
-    depth: number;
     node: TreeNode;
     name: string;
     lines: number;
@@ -90,7 +111,7 @@ export type NotationRow =
     | FocusBoundaryNotationRow
     | FoldNotationRow;
 
-export type GameEndNotationRow = {
+export type GameEndNotationRow = BlockPlacement & {
     type: "gameEnd";
     hasAnalysis: boolean;
 };
@@ -250,13 +271,22 @@ export function collapseKeysOnPath(
     return keys;
 }
 
-type InlineTask = {
+/** Where rows are placed: the enclosing blocks and whether they lie inside a side line. */
+type Placement = { blocks: readonly number[]; sideLine: boolean };
+
+const MAIN_LINE: Placement = { blocks: [], sideLine: false };
+
+type InlineTask = Placement & {
     parent: TreeNode;
     childIndex: number;
-    depth: number;
     first: boolean;
     variationParent?: TreeNode;
 };
+
+/** The side lines of `parent`, emitted when popped: deferred behind a heading's continuation. */
+type VariationsTask = Placement & { type: "variations"; parent: TreeNode };
+
+type GameEndTask = Placement & { type: "gameEnd"; hasAnalysis: boolean };
 
 type RowBuildOptions = NotationRowOptions & {
     gameEnd?: TreeNode;
@@ -265,7 +295,25 @@ type RowBuildOptions = NotationRowOptions & {
     collapseKeys: Map<TreeNode, string>;
     /** The state of a fold point without an entry in `folds.states`. */
     defaultFolded: boolean;
+    /** The next block identity. */
+    nextBlock: { value: number };
 };
+
+function placed(placement: Placement): BlockPlacement {
+    return {
+        depth: placement.blocks.length,
+        blocks: placement.blocks,
+        guides: [],
+        sideLine: placement.sideLine,
+    };
+}
+
+/** A new block one level below `placement`. */
+function openBlock(placement: Placement, options: RowBuildOptions, sideLine: boolean): Placement {
+    const id = options.nextBlock.value;
+    options.nextBlock.value += 1;
+    return { blocks: [...placement.blocks, id], sideLine };
+}
 
 /**
  * Whether `node` is folded (true), unfolded (false) or no fold point (undefined). Only called for
@@ -284,14 +332,14 @@ function foldState(node: TreeNode, options: RowBuildOptions): boolean | undefine
 function addFoldRow(
     rows: NotationRow[],
     rowForNode: Map<TreeNode, number>,
-    depth: number,
+    placement: Placement,
     node: TreeNode,
     folded: boolean,
     options: RowBuildOptions,
 ): void {
     addRow(rows, rowForNode, {
         type: "fold",
-        depth,
+        ...placed(placement),
         node,
         name: node.positionName ?? "",
         lines: options.folds?.counts.get(node)?.lines ?? 0,
@@ -304,7 +352,7 @@ function shownPositionName(node: TreeNode, fold: boolean | undefined): string | 
     return fold === undefined ? node.positionName : undefined;
 }
 
-type RowTask = InlineTask | GameEndNotationRow;
+type RowTask = InlineTask | VariationsTask | GameEndTask;
 
 export function createNotationNodeIndex(root: TreeNode): NotationNodeIndex {
     const links = new WeakMap<TreeNode, NodeLink>();
@@ -361,11 +409,10 @@ function addRow(rows: NotationRow[], rowForNode: Map<TreeNode, number>, row: Not
 function addComment(
     rows: NotationRow[],
     rowForNode: Map<TreeNode, number>,
-    depth: number,
     comment: string,
     annotatedNode: TreeNode,
 ): void {
-    addRow(rows, rowForNode, { type: "comment", depth, comment, annotatedNode });
+    addRow(rows, rowForNode, { type: "comment", depth: 0, comment, annotatedNode });
 }
 
 function showsDiagram(node: TreeNode, options: NotationRowOptions): boolean {
@@ -375,13 +422,13 @@ function showsDiagram(node: TreeNode, options: NotationRowOptions): boolean {
 function addDiagram(
     rows: NotationRow[],
     rowForNode: Map<TreeNode, number>,
-    depth: number,
+    placement: Placement,
     node: TreeNode,
     options: NotationRowOptions,
 ): void {
     addRow(rows, rowForNode, {
         type: "diagram",
-        depth,
+        ...placed(placement),
         node,
         comment: options.showComments ? node.comment : "",
     });
@@ -396,9 +443,9 @@ function addTableMoveNote(
     node: TreeNode,
     options: NotationRowOptions,
 ): void {
-    if (showsDiagram(node, options)) addDiagram(rows, rowForNode, 0, node, options);
+    if (showsDiagram(node, options)) addDiagram(rows, rowForNode, MAIN_LINE, node, options);
     else if (options.showComments && node.comment.length > 0)
-        addComment(rows, rowForNode, 0, node.comment, node);
+        addComment(rows, rowForNode, node.comment, node);
 }
 
 /**
@@ -414,11 +461,10 @@ function addInlineVariationRows(
     rows: NotationRow[],
     rowForNode: Map<TreeNode, number>,
     parent: TreeNode,
-    depth: number,
     options: RowBuildOptions,
 ): void {
     const stack: RowTask[] = [];
-    queueVariationTasks(rows, rowForNode, parent, depth, options, stack);
+    queueVariationTasks(rows, rowForNode, parent, MAIN_LINE, options, stack);
     appendInlineTasks(rows, rowForNode, stack, options);
 }
 
@@ -426,7 +472,7 @@ function queueVariationTasks(
     rows: NotationRow[],
     rowForNode: Map<TreeNode, number>,
     parent: TreeNode,
-    depth: number,
+    placement: Placement,
     options: RowBuildOptions,
     stack: RowTask[],
 ): void {
@@ -451,18 +497,22 @@ function queueVariationTasks(
     }
     const row: VariationNotationRow = {
         type: "variation",
-        depth,
+        // The toggle opens side lines: it takes their look wherever it stands.
+        ...placed({ ...placement, sideLine: true }),
         parent,
         collapsed,
     };
     if (hiddenCount > 0) row.hiddenCount = hiddenCount;
     addRow(rows, rowForNode, row);
     if (collapsed) return;
+    // Each side line is its own block. Blocks are numbered in emission order: the stack pops them
+    // first to last.
+    const blocks = visibleChildren.map(() => openBlock(placement, options, true));
     for (let index = visibleChildren.length - 1; index >= 0; index -= 1) {
         stack.push({
             parent,
             childIndex: visibleChildren[index],
-            depth: depth + 1,
+            ...blocks[index],
             first: true,
             variationParent: parent,
         });
@@ -478,7 +528,15 @@ function appendInlineTasks(
     while (stack.length > 0) {
         const task = stack.pop()!;
         if ("type" in task) {
-            addRow(rows, rowForNode, task);
+            if (task.type === "variations") {
+                queueVariationTasks(rows, rowForNode, task.parent, task, options, stack);
+            } else {
+                addRow(rows, rowForNode, {
+                    type: "gameEnd",
+                    ...placed(task),
+                    hasAnalysis: task.hasAnalysis,
+                });
+            }
             continue;
         }
         let parent = task.parent;
@@ -514,35 +572,46 @@ function appendInlineTasks(
             if (hasVariations || reachedLimit || isGameEnd || diagram || fold !== undefined) {
                 addRow(rows, rowForNode, {
                     type: "moves",
-                    depth: task.depth,
+                    ...placed(task),
                     moves: moves.splice(0),
                     variationParent: task.variationParent,
                 });
-                // Directly below its move, before that move's alternatives.
-                if (diagram) addDiagram(rows, rowForNode, task.depth, node, options);
-                if (fold !== undefined)
-                    addFoldRow(rows, rowForNode, task.depth, node, fold, options);
+                // Directly below its move: its diagram, then its heading.
+                if (diagram) addDiagram(rows, rowForNode, task, node, options);
+                if (fold !== undefined) addFoldRow(rows, rowForNode, task, node, fold, options);
 
+                // The stack pops in reverse: game end, continuation, then side lines. Below a
+                // heading the side lines wait until its continuation, the block it folds, is
+                // done; elsewhere they follow the move at once, as the toggle row shows.
+                if (hasVariations && fold !== undefined) {
+                    stack.push({
+                        type: "variations",
+                        parent: variationParent,
+                        ...placementOf(task),
+                    });
+                }
                 if (node.children.length > 0 && fold !== true) {
+                    const continuation =
+                        fold === undefined
+                            ? placementOf(task)
+                            : openBlock(task, options, task.sideLine);
                     stack.push({
                         parent: node,
                         childIndex: 0,
-                        depth: task.depth,
+                        ...continuation,
                         first: hasVariations || diagram || fold !== undefined,
                         variationParent: task.variationParent,
                     });
                 }
-                if (isGameEnd)
-                    stack.push({ type: "gameEnd", hasAnalysis: node.children.length > 0 });
-                if (hasVariations) {
-                    queueVariationTasks(
-                        rows,
-                        rowForNode,
-                        variationParent,
-                        task.depth,
-                        options,
-                        stack,
-                    );
+                if (isGameEnd) {
+                    stack.push({
+                        type: "gameEnd",
+                        ...placementOf(task),
+                        hasAnalysis: node.children.length > 0,
+                    });
+                }
+                if (hasVariations && fold === undefined) {
+                    queueVariationTasks(rows, rowForNode, variationParent, task, options, stack);
                 }
                 break;
             }
@@ -550,7 +619,7 @@ function appendInlineTasks(
             if (node.children.length === 0) {
                 addRow(rows, rowForNode, {
                     type: "moves",
-                    depth: task.depth,
+                    ...placed(task),
                     moves: moves.splice(0),
                     variationParent: task.variationParent,
                 });
@@ -563,6 +632,10 @@ function appendInlineTasks(
     }
 }
 
+function placementOf(placement: Placement): Placement {
+    return { blocks: placement.blocks, sideLine: placement.sideLine };
+}
+
 function appendMainlineInlineRows(
     rows: NotationRow[],
     rowForNode: Map<TreeNode, number>,
@@ -572,7 +645,7 @@ function appendMainlineInlineRows(
     appendInlineTasks(
         rows,
         rowForNode,
-        [{ parent: root, childIndex: 0, depth: 0, first: true }],
+        [{ parent: root, childIndex: 0, ...MAIN_LINE, first: true }],
         options,
     );
 }
@@ -619,6 +692,19 @@ function appendTableRows(
     root: TreeNode,
     options: RowBuildOptions,
 ): void {
+    // The side lines of a named main-line move wait until the rest of the main line, the block its
+    // heading folds, is done: last in, first out, also when a folded heading ends the main line.
+    const deferred: TreeNode[] = [];
+    const addVariations = (parent: TreeNode, fold: boolean | undefined) => {
+        if (fold === undefined) addInlineVariationRows(rows, rowForNode, parent, options);
+        else deferred.push(parent);
+    };
+    const addGameEnd = (node: TreeNode) =>
+        addRow(rows, rowForNode, {
+            type: "gameEnd",
+            ...placed(MAIN_LINE),
+            hasAnalysis: node.children.length > 0,
+        });
     let current = root;
 
     while (current.children.length > 0) {
@@ -629,7 +715,7 @@ function appendTableRows(
         const childFold = foldState(child, options);
 
         const childStarting = startingCommentText(child, options);
-        if (childStarting) addComment(rows, rowForNode, 0, childStarting, current);
+        if (childStarting) addComment(rows, rowForNode, childStarting, current);
 
         if (!isWhite) {
             const hasVariations = options.showVariations && variations.length > 0;
@@ -637,14 +723,11 @@ function appendTableRows(
                 black: childFold,
             });
             addTableMoveNote(rows, rowForNode, child, options);
-            if (childFold !== undefined) addFoldRow(rows, rowForNode, 0, child, childFold, options);
-            if (hasVariations) addInlineVariationRows(rows, rowForNode, current, 0, options);
-            if (child === options.gameEnd)
-                addRow(rows, rowForNode, {
-                    type: "gameEnd",
-                    hasAnalysis: child.children.length > 0,
-                });
-            if (childFold === true) return;
+            if (childFold !== undefined)
+                addFoldRow(rows, rowForNode, MAIN_LINE, child, childFold, options);
+            if (hasVariations) addVariations(current, childFold);
+            if (child === options.gameEnd) addGameEnd(child);
+            if (childFold === true) break;
             current = child;
             continue;
         }
@@ -668,24 +751,21 @@ function appendTableRows(
                 white: childFold,
             });
             addTableMoveNote(rows, rowForNode, child, options);
-            if (childFold !== undefined) addFoldRow(rows, rowForNode, 0, child, childFold, options);
-            if (whiteHasVariations) addInlineVariationRows(rows, rowForNode, current, 0, options);
-            if (child === options.gameEnd)
-                addRow(rows, rowForNode, {
-                    type: "gameEnd",
-                    hasAnalysis: child.children.length > 0,
-                });
-            if (childFold === true) return;
+            if (childFold !== undefined)
+                addFoldRow(rows, rowForNode, MAIN_LINE, child, childFold, options);
+            if (whiteHasVariations) addVariations(current, childFold);
+            if (child === options.gameEnd) addGameEnd(child);
+            if (childFold === true) break;
 
             if (black) {
-                if (blackStarting) addComment(rows, rowForNode, 0, blackStarting, child);
+                if (blackStarting) addComment(rows, rowForNode, blackStarting, child);
                 addTableRow(rows, rowForNode, moveNumber, null, black, false, options, {
                     black: blackFold,
                 });
                 addTableMoveNote(rows, rowForNode, black, options);
                 if (blackFold !== undefined)
-                    addFoldRow(rows, rowForNode, 0, black, blackFold, options);
-                if (blackHasVariations) addInlineVariationRows(rows, rowForNode, child, 0, options);
+                    addFoldRow(rows, rowForNode, MAIN_LINE, black, blackFold, options);
+                if (blackHasVariations) addVariations(child, blackFold);
             }
         } else {
             addTableRow(rows, rowForNode, moveNumber, child, black, false, options, {
@@ -693,16 +773,17 @@ function appendTableRows(
             });
             if (black) addTableMoveNote(rows, rowForNode, black, options);
             if (black && blackFold !== undefined)
-                addFoldRow(rows, rowForNode, 0, black, blackFold, options);
-            if (blackHasVariations) addInlineVariationRows(rows, rowForNode, child, 0, options);
+                addFoldRow(rows, rowForNode, MAIN_LINE, black, blackFold, options);
+            if (blackHasVariations) addVariations(child, blackFold);
         }
 
-        if (black && black === options.gameEnd)
-            addRow(rows, rowForNode, { type: "gameEnd", hasAnalysis: black.children.length > 0 });
-        if (blackFold === true) return;
+        if (black && black === options.gameEnd) addGameEnd(black);
+        if (blackFold === true) break;
 
         current = black ?? child;
     }
+
+    while (deferred.length > 0) addInlineVariationRows(rows, rowForNode, deferred.pop()!, options);
 }
 
 /**
@@ -720,7 +801,7 @@ function appendLeadInRows(
             const node = leadIn[i];
             const parent = i === 0 ? options.index.root : leadIn[i - 1];
             const starting = startingCommentText(node, options);
-            if (starting) addComment(rows, rowForNode, 0, starting, parent);
+            if (starting) addComment(rows, rowForNode, starting, parent);
             const moveNumber = Math.ceil(node.halfMoves / 2);
             const next = leadIn[i + 1];
             const isWhite = node.halfMoves % 2 === 1;
@@ -748,7 +829,8 @@ function appendLeadInRows(
     let moves: NotationMove[] = [];
     let first = true;
     const flush = () => {
-        if (moves.length > 0) addRow(rows, rowForNode, { type: "moves", depth: 0, moves });
+        if (moves.length > 0)
+            addRow(rows, rowForNode, { type: "moves", ...placed(MAIN_LINE), moves });
         moves = [];
     };
     for (const node of leadIn) {
@@ -767,7 +849,7 @@ function appendLeadInRows(
         first = diagram;
         if (diagram) {
             flush();
-            addDiagram(rows, rowForNode, 0, node, options);
+            addDiagram(rows, rowForNode, MAIN_LINE, node, options);
         } else if (moves.length >= NOTATION_ROW_MAX_MOVES) {
             flush();
         }
@@ -796,12 +878,13 @@ export function buildNotationRows(root: TreeNode, options: NotationRowOptions): 
         index,
         collapseKeys: new Map(),
         defaultFolded: partNodes - 1 > FOLD_BY_DEFAULT_ABOVE_NODES,
+        nextBlock: { value: 0 },
     };
 
     if (showsDiagram(root, options)) {
-        addDiagram(rows, rowForNode, 0, root, options);
+        addDiagram(rows, rowForNode, MAIN_LINE, root, options);
     } else if (options.showComments && root.comment.length > 0) {
-        addComment(rows, rowForNode, 0, root.comment, root);
+        addComment(rows, rowForNode, root.comment, root);
     }
 
     const focusPath = focus ? pathForNotationNode(index, focus) : undefined;
@@ -820,7 +903,7 @@ export function buildNotationRows(root: TreeNode, options: NotationRowOptions): 
             appendInlineTasks(
                 rows,
                 rowForNode,
-                [{ parent: focus, childIndex: 0, depth: 0, first: true }],
+                [{ parent: focus, childIndex: 0, ...MAIN_LINE, first: true }],
                 buildOptions,
             );
         }
@@ -830,5 +913,29 @@ export function buildNotationRows(root: TreeNode, options: NotationRowOptions): 
         appendMainlineInlineRows(rows, rowForNode, root, buildOptions);
     }
 
+    computeGuides(rows);
     return { rows, index, rowForNode };
+}
+
+const NO_BLOCKS: readonly number[] = [];
+
+function rowBlocks(row: NotationRow | undefined): readonly number[] {
+    return row !== undefined && "blocks" in row ? row.blocks : NO_BLOCKS;
+}
+
+/**
+ * One guide segment per level of every placed row: a block's line starts at its first row and
+ * ends at its last, so two blocks one after the other at the same level show two lines.
+ */
+function computeGuides(rows: NotationRow[]): void {
+    for (let index = 0; index < rows.length; index += 1) {
+        const row = rows[index];
+        if (!("blocks" in row)) continue;
+        const before = rowBlocks(rows[index - 1]);
+        const after = rowBlocks(rows[index + 1]);
+        row.guides = row.blocks.map((block, level) => ({
+            start: before[level] !== block,
+            end: after[level] !== block,
+        }));
+    }
 }

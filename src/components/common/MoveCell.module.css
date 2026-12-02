@@ -1,4 +1,4 @@
-/* Variable defaults keep played main-line and engine-line text unchanged; .variationBlock sets
+/* Variable defaults keep played main-line and engine-line text unchanged; .sideLine (GameNotation.module.css) sets
    them, and the analysis-move rule below sets --notation-unannotated-move-color. */
 .cell {
   /* Gold fill of the current move, shared by the notation's current move and an unannotated
@@ -60,6 +60,12 @@
 .cell[data-notation-review-mark="true"] {
   position: relative;
   background-color: color-mix(in srgb, var(--cf-warning) 14%, var(--move-bg));
+}
+
+/* On a side line's inset surface the tint leaves dimmed text below 4.5:1, so a flagged move keeps
+   the full move colour there. */
+.cell[data-notation-review-mark="true"] {
+  --notation-unannotated-move-color: initial;
 }
 
 .cell[data-notation-unsure="true"]::after {

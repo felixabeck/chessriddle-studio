@@ -26,7 +26,7 @@
   border-radius: var(--mantine-radius-sm);
 }
 
-/* The --notation-scale default keeps main-line comments unchanged; only .variationBlock sets it. */
+/* The --notation-scale default keeps main-line comments unchanged; only .sideLine sets it. */
 .comment {
   overflow-wrap: var(--notation-comment-wrap, normal);
   color: var(--mantine-color-dimmed);
@@ -47,25 +47,50 @@
   flex-shrink: 0;
 }
 
-/* Named variation scale: variation SAN/comment size = scale x main-line size. */
-.variationBlock {
+/*
+ * Indentation of a row: one column per enclosing block (a side line or the lines under a heading).
+ * Source order matters among these equal-specificity rules: .indented overrides .diagram's padding
+ * above it, and .variationToggle and .foldRow below it override .indented to centre their control
+ * on the guide column.
+ */
+.indented {
+  padding-left: calc(var(--notation-depth) * var(--notation-indent, 12px) + 5px);
+}
+
+/* Inside a side line: variation SAN/comment size = scale x main-line size, on the inset surface. */
+.sideLine {
   --notation-scale: 0.9;
   --notation-move-font-weight: 400;
   --notation-unannotated-move-color: var(--mantine-color-dimmed);
-  --notation-variation-indent: 12px;
-  --notation-variation-depth: 1;
   background-color: var(--cf-surface-inset);
-  background-image: repeating-linear-gradient(
-    to right,
-    var(--cf-border-strong) 0 2px,
-    transparent 2px var(--notation-variation-indent)
-  );
-  background-origin: border-box;
-  background-clip: border-box;
-  background-repeat: no-repeat;
-  background-size: calc(var(--notation-variation-depth) * var(--notation-variation-indent)) 100%;
-  border-left: 2px solid var(--cf-border-strong);
-  padding-left: calc(var(--notation-variation-depth) * var(--notation-variation-indent) + 5px);
+}
+
+/*
+ * One guide line per enclosing block, 8px into its level's 12px column (so a 12px chevron or an
+ * 18px toggle centres on it). A block's line starts
+ * on its first row and ends on its last, inset so two blocks in a row show two lines; inside a
+ * block the rows' segments join.
+ */
+.guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--notation-guide-level) * var(--notation-indent, 12px) + 8px);
+  width: 2px;
+  background-color: var(--cf-border-strong);
+  pointer-events: none;
+}
+
+.guide[data-guide-start] {
+  top: 3px;
+  border-top-left-radius: 1px;
+  border-top-right-radius: 1px;
+}
+
+.guide[data-guide-end] {
+  bottom: 3px;
+  border-bottom-left-radius: 1px;
+  border-bottom-right-radius: 1px;
 }
 
 .variationToggle {
@@ -73,6 +98,8 @@
   align-items: center;
   gap: var(--mantine-spacing-xs);
   line-height: 0;
+  /* The 18px toggle centres on the guide column of the side lines it opens. */
+  padding-left: calc(var(--notation-depth) * var(--notation-indent, 12px));
 }
 
 .revealVariations {
@@ -90,16 +117,6 @@
 .revealVariations:hover {
   background: var(--cf-interactive-hover);
   color: var(--cf-foreground);
-}
-
-.lineBeforeVariation::before {
-  display: inline-block;
-  content: " ";
-  border-top: 2px solid var(--cf-border);
-  width: 8px;
-  height: 5px;
-  margin-left: -5px;
-  margin-top: 16px;
 }
 
 .moveTableMoveNumber {
@@ -161,9 +178,9 @@
   border-top: 1px dashed var(--cf-border);
 }
 
-/* A named position's fold row, directly below its move. */
+/* A named position's fold row: its chevron centres on the guide column of the lines it folds. */
 .foldRow {
-  padding: 1px 0;
+  padding: 1px 0 1px calc(var(--notation-depth) * var(--notation-indent, 12px) + 3px);
 }
 
 .foldToggle {
@@ -171,7 +188,7 @@
   align-items: center;
   gap: 0.35rem;
   max-width: 100%;
-  padding: 2px 6px;
+  padding: 2px 6px 2px 0;
   border-radius: var(--mantine-radius-xs);
   font-size: var(--mantine-font-size-xs);
   line-height: 1.3;

@@ -152,10 +152,10 @@ test("a diagram inside a variation is drawn inside that variation's guide", asyn
   const [mainline, variation] = diagrams();
   expect(board(mainline).dataset.fen).toBe(tree.getState().root.children[0].children[0].fen);
   expect(board(variation).dataset.fen).toBe(tree.getState().root.children[0].children[1].fen);
-  expect(mainline.classList.contains(styles.variationBlock)).toBe(false);
-  expect(mainline.style.getPropertyValue("--notation-variation-depth")).toBe("");
-  expect(variation.classList.contains(styles.variationBlock)).toBe(true);
-  expect(variation.style.getPropertyValue("--notation-variation-depth")).toBe("1");
+  expect(mainline.classList.contains(styles.sideLine)).toBe(false);
+  expect(mainline.style.getPropertyValue("--notation-depth")).toBe("0");
+  expect(variation.classList.contains(styles.sideLine)).toBe(true);
+  expect(variation.style.getPropertyValue("--notation-depth")).toBe("1");
 });
 
 test("clicking a diagram moves the board to its position", async () => {

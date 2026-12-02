@@ -122,25 +122,28 @@ describe("buildNotationRows", () => {
             });
             const boundary = model.rows.findIndex((row) => row.type === "gameEnd");
             expect(model.rows.filter((row) => row.type === "gameEnd")).toEqual([
-                { type: "gameEnd", hasAnalysis: true },
+                expect.objectContaining({ type: "gameEnd", hasAnalysis: true }),
             ]);
             expect(model.rowForNode.get(tree.e5)).toBeLessThan(boundary);
             expect(model.rowForNode.get(tree.c5)).toBeLessThan(boundary);
             expect(model.rowForNode.get(nestedAlternative)).toBeLessThan(boundary);
             expect(model.rowForNode.get(tree.nf3)).toBeGreaterThan(boundary);
             const expectedComments = tableView
-                ? [
-                      {
-                          type: "comment",
-                          depth: 0,
-                          comment: "Last played move",
-                          annotatedNode: tree.e5,
-                      },
-                  ]
+                ? [{ type: "comment", comment: "Last played move", annotatedNode: tree.e5 }]
                 : [];
-            expect(model.rows.slice(0, boundary).filter((row) => row.type === "comment")).toEqual(
-                expectedComments,
-            );
+            expect(
+                model.rows.slice(0, boundary).flatMap((row) =>
+                    row.type === "comment"
+                        ? [
+                              {
+                                  type: row.type,
+                                  comment: row.comment,
+                                  annotatedNode: row.annotatedNode,
+                              },
+                          ]
+                        : [],
+                ),
+            ).toEqual(expectedComments);
             for (const row of model.rows) {
                 const moves =
                     row.type === "moves"
@@ -170,7 +173,7 @@ describe("buildNotationRows", () => {
                 showDiagrams: true,
                 showVariations: false,
             });
-            expect(model.rows[1]).toEqual({ type: "gameEnd", hasAnalysis: true });
+            expect(model.rows[1]).toMatchObject({ type: "gameEnd", hasAnalysis: true });
             expect(model.rowForNode.get(tree.e4)).toBe(0);
             expect(model.rowForNode.get(tree.e5)).toBe(2);
             const expectedFirstRow = tableView
@@ -198,7 +201,7 @@ describe("buildNotationRows", () => {
                 showVariations: true,
                 collapsedVariations: new Set(["a3 a6 h3", variationCollapseKey(tree.root, [0])]),
             });
-            expect(model.rows.at(-1)).toEqual({ type: "gameEnd", hasAnalysis: false });
+            expect(model.rows.at(-1)).toMatchObject({ type: "gameEnd", hasAnalysis: false });
             expect(model.rows.at(-2)).toMatchObject({
                 type: "variation",
                 parent: tree.e4,
@@ -513,7 +516,7 @@ describe("buildNotationRows", () => {
             expect(end.halfMoves).toBe(46);
             expect(model.rowForNode.get(end)).toBe(0);
             expect(model.rows).toHaveLength(3);
-            expect(model.rows[1]).toEqual({ type: "gameEnd", hasAnalysis: true });
+            expect(model.rows[1]).toMatchObject({ type: "gameEnd", hasAnalysis: true });
             expect(model.rowForNode.get(white)).toBe(2);
             expect(model.rowForNode.get(black)).toBe(2);
             expect(model.rows[0]).toMatchObject(
@@ -1233,12 +1236,138 @@ describe("folding named positions", () => {
             ...FOCUS_OPTIONS,
             folds: foldsFor(tree.root, new Map([[variationCollapseKey(tree.root, [0, 0]), false]])),
         });
-        expect(rowSummary(open.rows).slice(3, 8)).toEqual([
+        // The heading titles what is below it: its continuation, one level deeper as its own
+        // block, comes before the alternatives to the named move (1...c5 2.Nf3).
+        expect(rowSummary(open.rows).slice(3)).toEqual([
             "moves@0:e5",
             "fold@0:Open game:2:open",
+            "moves@1:Nf3",
+            "variation@1:e5",
+            "moves@2:Bc4",
+            "moves@1:Nc6",
+            "variation@0:e4",
+            "moves@1:c5 Nf3",
+        ]);
+        // The continuation keeps the main-line look; the alternatives take the side-line look.
+        const continuation = open.rows[5];
+        const alternative = open.rows.at(-1)!;
+        if (continuation.type !== "moves" || alternative.type !== "moves")
+            throw new Error("Expected inline moves");
+        expect(continuation.sideLine).toBe(false);
+        expect(continuation.moves[0].first).toBe(true);
+        expect(alternative.sideLine).toBe(true);
+        expect(alternative.moves[0].first).toBe(true);
+    });
+
+    test("a game end at a named move comes right after its heading, before the folded block", () => {
+        const tree = focusTree();
+        tree.e5.positionName = "Open game";
+        tree.e5.gameEnd = {};
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            folds: foldsFor(tree.root, new Map([[variationCollapseKey(tree.root, [0, 0]), false]])),
+        });
+        expect(rowSummary(model.rows).slice(3, 7)).toEqual([
+            "moves@0:e5",
+            "fold@0:Open game:2:open",
+            "gameEnd",
+            "moves@1:Nf3",
+        ]);
+        const end = model.rows[5];
+        if (end.type !== "gameEnd") throw new Error("Expected the game end");
+        // The game end belongs to the move, not to the block its heading folds.
+        expect(end).toMatchObject({ depth: 0, sideLine: false, hasAnalysis: true });
+    });
+
+    test("a game end inside a heading's block stands in that block", () => {
+        const tree = focusTree();
+        tree.e4.positionName = "King's pawn";
+        tree.nf3.gameEnd = {};
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            folds: foldsFor(tree.root),
+        });
+        const end = model.rows.find((row) => row.type === "gameEnd");
+        // 2.Nf3 lies in the block "King's pawn" folds, one level deeper, with the main line's look.
+        expect(end).toMatchObject({ depth: 1, sideLine: false });
+        if (end?.type !== "gameEnd") throw new Error("Expected the game end");
+        expect(end.guides).toHaveLength(1);
+    });
+
+    test("headings inside a side line keep the side-line look and defer the alternatives there too", () => {
+        const tree = focusTree();
+        const d5 = tree.d4.children[0];
+        d5.positionName = "Queen's pawn";
+        d5.children = [fixtureNode("c4", { halfMoves: 3 })];
+        tree.d4.children.push(fixtureNode("Nf6", { halfMoves: 2 }));
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            folds: foldsFor(tree.root),
+        });
+        const summary = rowSummary(model.rows);
+        const start = summary.indexOf("variation@0:root");
+        expect(summary.slice(start, start + 6)).toEqual([
+            "variation@0:root",
+            "moves@1:d4 d5",
+            "fold@1:Queen's pawn:1:open",
+            "moves@2:c4",
+            "variation@1:d4",
+            "moves@2:Nf6",
+        ]);
+        for (const row of model.rows.slice(start, start + 6)) {
+            if (!("sideLine" in row)) throw new Error("Expected a placed row");
+            expect(row.sideLine).toBe(true);
+        }
+    });
+
+    test("without a name the order stays: alternatives directly after the move, then its continuation", () => {
+        const tree = focusTree();
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            folds: foldsFor(tree.root),
+        });
+        expect(rowSummary(model.rows)).toEqual([
+            "moves@0:e4",
+            "variation@0:root",
+            "moves@1:d4 d5",
+            "moves@0:e5",
             "variation@0:e4",
             "moves@1:c5 Nf3",
             "moves@0:Nf3",
+            "variation@0:e5",
+            "moves@1:Bc4",
+            "moves@0:Nc6",
+        ]);
+    });
+
+    test("guides: one line per block, two sibling side lines are two blocks, the heading block one", () => {
+        const tree = focusTree();
+        tree.e5.positionName = "Open game";
+        const extra = fixtureNode("Nc3", { halfMoves: 3 });
+        tree.e5.children.push(extra);
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            folds: foldsFor(tree.root, new Map([[variationCollapseKey(tree.root, [0, 0]), false]])),
+        });
+        const summary = rowSummary(model.rows);
+        const guidesOf = (label: string) => {
+            const row = model.rows[summary.indexOf(label)];
+            return "guides" in row ? row.guides : [];
+        };
+        // The heading row is inside no block; its continuation opens one.
+        expect(guidesOf("fold@0:Open game:3:open")).toEqual([]);
+        expect(guidesOf("moves@1:Nf3")).toEqual([{ start: true, end: false }]);
+        expect(guidesOf("moves@1:Nc6")).toEqual([{ start: false, end: true }]);
+        // Inside the heading block, the toggle row continues the line; 3.Bc4 and 3.Nc3 are two
+        // blocks one level deeper, each with its own start and end.
+        expect(guidesOf("variation@1:e5")).toEqual([{ start: false, end: false }]);
+        expect(guidesOf("moves@2:Bc4")).toEqual([
+            { start: false, end: false },
+            { start: true, end: true },
+        ]);
+        expect(guidesOf("moves@2:Nc3")).toEqual([
+            { start: false, end: false },
+            { start: true, end: true },
         ]);
     });
 
@@ -1297,11 +1426,11 @@ describe("folding named positions", () => {
                 ]),
             ),
         });
+        // The alternatives of a named main-line move wait until the rest of the main line, last
+        // in first out, also when a folded heading ends it.
         expect(rowSummary(model.rows)).toEqual([
             "table:e4 …",
             "fold@0:King's pawn:3:open",
-            "variation@0:root",
-            "moves@1:d4 d5",
             "table:… e5",
             "variation@0:e4",
             "moves@1:c5 Nf3",
@@ -1309,6 +1438,8 @@ describe("folding named positions", () => {
             "fold@0:King's knight:1:folded",
             "variation@0:e5",
             "moves@1:Bc4",
+            "variation@0:root",
+            "moves@1:d4 d5",
         ]);
         expect(model.rowForNode.has(tree.nc6)).toBe(false);
     });

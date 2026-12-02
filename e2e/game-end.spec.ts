@@ -86,18 +86,18 @@ for (const colorScheme of ["light", "dark"] as const) {
             const analysisBox = (await analysis.boundingBox())!;
             expect(endBox.y + endBox.height).toBeLessThanOrEqual(boundaryBox.y + 1);
             expect(boundaryBox.y + boundaryBox.height).toBeLessThanOrEqual(analysisBox.y + 1);
-            // Analysis moves stay on the main line (on the card), outside any .variationBlock whose
+            // Analysis moves stay on the main line (on the card), outside any .sideLine whose
             // own dimmed colour would mask the analysis cue.
             for (const move of [annotated, analysis]) {
-                const inVariationBlock = await move.evaluate((element) => {
+                const inSideLine = await move.evaluate((element) => {
                     for (let node: Element | null = element; node; node = node.parentElement) {
-                        if ([...node.classList].some((cls) => cls.includes("variationBlock"))) {
+                        if ([...node.classList].some((cls) => cls.includes("sideLine"))) {
                             return true;
                         }
                     }
                     return false;
                 });
-                expect(inVariationBlock).toBe(false);
+                expect(inSideLine).toBe(false);
             }
             const dimmed = await page.evaluate(() => {
                 const probe = document.createElement("span");
