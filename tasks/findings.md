@@ -31636,3 +31636,20 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 * **Fix:** bound the frame wait in `dragBoard` the way `e2e/notation-follow-scroll.spec.ts:143-146` already caps its settle frame (`SETTLE_FRAME_CAP_MS = 100`, f-20261128-05: "a stalled hosted-WebKit rAF"), ideally through one shared helper for both, or wait for the observable result of the gesture instead of a frame.
 * **Proof:** the e2e specs that use `dragBoard`/`drawMark` pass in the container; a test of the helper with frames suspended (a page whose `requestAnimationFrame` never fires) completes the drag within the bound.
 * **Found by:** Claude Code (Opus 5.5), Coach step 8 build session, 2026-12-02; durations read from the job logs of the four runs named above, the hang from the red run's trace.
+
+---
+
+## 2026-12-02 — filed through the inbox spool
+
+### Closing the window while a material's file picker is open keeps the process alive for the whole 15 s shutdown budget
+
+* **ID:** f-20261202-05 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (Coach platform step 8b build; observed in the second real-provider run on the installed application, 2026-12-02)
+* **Where:** `src-tauri/src/coach/material_file.rs` `coach_attach_material_file` (calls `pick_one_file` with `MATERIAL_PICKER_EXTENSIONS`, a blocking native file dialog registered as a native operation); `src-tauri/src/main.rs` shutdown cleanup (`tokio::time::timeout(budget, cleanup)`, log "Shutdown budget of {budget:?} elapsed with native operations …", `SHUTDOWN_BUDGET` 15 s).
+* **Defect:** the native operation drain at shutdown waits for the open picker, which only returns when the user answers it. Closing the window does not cancel the picker, so the drain times out after the full budget. Log of the run: "Shutdown budget of 15s elapsed with native operations [… coach_attach_material_file]". With the KDE portal (xdg-desktop-portal-kde, GTK_USE_PORTAL=1) the picker dialog stays on screen until the process ends.
+* **Failure scenario:** a player opens Training → Materials → "Attach file…", then closes the Studio window instead of answering the picker: the window disappears but the process lives on for 15 s with the picker still visible; starting Studio again in that time meets the still-running instance's locks.
+* **Evidence:** `tasks/plans/.reviews-2026-11-28-coach-platform-real2/REPORT.md` (git-ignored run record) point 6 of the closing list and the run notes ("I closed my Studio window (the process stayed alive, blocked on the picker …)").
+* **Open question:** how to end an open native file dialog at shutdown on each platform (close the portal request on Linux, the NSOpenPanel on macOS, the common dialog on Windows), or whether the drain should stop waiting on a picker and treat it as cancelled.
+* **Proof:** a shutdown with a picker open (a fake picker that never returns in a unit test of the drain; a real-app check on Linux) ends well inside the budget and logs no elapsed-budget error; the picker dialog is gone afterwards.
+* **Found by:** Claude Code (Opus 5.5), Coach platform step 8b build session 6b35def9-e1a5-4d0c-ac3b-d2a1517f830b, 2026-12-02, from the orchestrating session's real-provider run report.
