@@ -1,18 +1,13 @@
 import { Alert, Anchor, Button, Card, Group, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import { AlertCircle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError } from "@/bindings";
-import { usePersonalCoachSend } from "@/components/assistant/usePersonalCoachSend";
-import { useAiModelSelection } from "@/components/panels/coach/AiModelSelection";
-import {
-  assistantDockModeAtom,
-  assistantPanelOpenAtom,
-  personalCoachOnAtom,
-} from "@/state/coachAvailability";
-import { personalDraftAtom } from "@/state/personalCoach";
+import { personalCoachOnAtom } from "@/state/coachAvailability";
+import { startPersonalCoachWork } from "@/state/dockMode";
+import { personalRunningTurnAtom } from "@/state/personalCoach";
 import {
   buildStartingPlanSuggestion,
   type StartingPlanSuggestion,
@@ -23,33 +18,26 @@ import classes from "./CoachPage.module.css";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 
 /**
- * "Plan it with the Coach": opens the Coach in the side panel and sends the starting question
- * into the current conversation through the panel's own send. When a question cannot be sent
- * yet (no model chosen, or the chosen connection lacks the player's agreement), the question
- * waits in the composer, where the panel shows what is missing.
+ * "Plan it with the Coach": opens the Coach in the side panel with the starting question, through
+ * the same start procedure as the reviews (step 8, R3.3): a conversation with messages first asks
+ * whether to start a new one, and while the Coach cannot send yet the question waits in an empty
+ * composer, where the panel shows what is missing.
  */
 function PlanWithCoachButton({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation();
-  const selection = useAiModelSelection();
-  const { ready, running, send } = usePersonalCoachSend(selection);
-  const setDockMode = useSetAtom(assistantDockModeAtom);
-  const setDockOpen = useSetAtom(assistantPanelOpenAtom);
-  const [draft, setDraft] = useAtom(personalDraftAtom);
+  const atoms = useStore();
+  const running = useAtomValue(personalRunningTurnAtom) !== null;
 
   return (
     <Button
       variant="filled"
       disabled={disabled || running}
-      onClick={() => {
-        const question = t("Coach.Training.Setup.CoachMessage");
-        setDockMode("coach");
-        setDockOpen(true);
-        if (ready) {
-          send(question);
-        } else if (draft.trim() === "") {
-          setDraft(question);
-        }
-      }}
+      onClick={() =>
+        startPersonalCoachWork(atoms, {
+          kind: "planWithCoach",
+          question: t("Coach.Training.Setup.CoachMessage"),
+        })
+      }
       data-testid="training-setup-plan-with-coach"
     >
       {t("Coach.Training.Setup.PlanWithCoach")}

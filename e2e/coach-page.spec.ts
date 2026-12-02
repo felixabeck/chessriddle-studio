@@ -3954,7 +3954,7 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
             )
             .toBe(true);
 
-    // A conversation is already under way: the starting question joins it, nothing is cleared.
+    // A conversation is already under way: the start procedure asks first (step 8, R3.3).
     await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
     const panel = page.getByTestId("assistant-panel");
     await expect(panel).toHaveAttribute("data-mode", "coach");
@@ -3971,13 +3971,17 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
         await expect(panel).toBeHidden();
     }
 
-    // The Coach opens where it is and gets the starting question through its own send.
+    // The Coach opens and asks whether to start a new conversation; a new one gets the question.
     await page.getByTestId("training-setup-plan-with-coach").click();
     await expect(panel).toBeVisible();
     await expect(panel).toHaveAttribute("data-mode", "coach");
+    const startNew = page.getByTestId("personal-coach-start-new");
+    await expect(startNew).toBeVisible();
+    await expect(panel).not.toContainText("Help me build a training plan.");
+    await startNew.click();
     await expect(panel).toContainText("Help me build a training plan.");
-    await expect(panel).toContainText("How many hours a week should I train?");
-    await expect(panel).toContainText("About five hours suit most club players.");
+    await expect(panel).not.toContainText("How many hours a week should I train?");
+    await expect(panel).not.toContainText("About five hours suit most club players.");
     // While the turn runs, the button cannot send a second question.
     await expect(page.getByTestId("training-setup-plan-with-coach")).toBeDisabled();
     await releaseTurn();

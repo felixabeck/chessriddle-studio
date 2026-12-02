@@ -14,6 +14,7 @@ import {
 import {
   PERSONAL_START_REQUEST_MAX_AGE_MS,
   personalConversationAtom,
+  personalDraftAtom,
   type PersonalGameNoteProposalMessage,
   personalRunningTurnAtom,
   personalStartRequestAtom,
@@ -443,20 +444,24 @@ export function BoardGameNoteProposal({
  * Consumes the Coach page's start request in the dock (step 4, K5) once the lists have settled:
  * a pattern review reads its games packet first and does not start, with its line, when the
  * games cannot be read or their read was cancelled while the request is still current; talking a
- * review through needs nothing first. Both start through the start procedure, whose token drops a
- * result silently when the body was left, the connection changed or a newer request came. A
+ * review through and planning with the Coach need nothing first, and a plan's question waits in an
+ * empty composer while the Coach cannot send yet. All three start through the start procedure,
+ * whose token drops a result silently when the body was left, the connection changed or a newer request came. A
  * request older than its lifetime is dropped.
  */
 export function CoachPageStartRequests({
   settled,
+  blocker,
   send,
   begin,
 }: {
   settled: boolean;
+  blocker: StartBlocker | null;
   send: (text: string, options?: PersonalSendOptions) => void;
   begin: (work: StartWork) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const atoms = useAtomStore();
 
   useTakeRequest({
     requestAtom: personalStartRequestAtom,
@@ -465,6 +470,20 @@ export function CoachPageStartRequests({
     isStale: () => false,
     staleKey: "",
     take: (request) => {
+      if (request.kind === "planWithCoach") {
+        // While the Coach cannot send yet, the question waits in an empty composer, never over a
+        // draft the player typed; the procedure then names what blocks it (step 8, R3.3).
+        if (blocker && atoms.get(personalDraftAtom).trim() === "") {
+          atoms.set(personalDraftAtom, request.question);
+        }
+        void begin({
+          stillValid: () => true,
+          prepare: async () => "ready",
+          failedNotice: "",
+          send: () => send(request.question),
+        });
+        return;
+      }
       if (request.kind === "reviewTalk") {
         // Nothing to read first and nothing that can go stale beyond the procedure's own token.
         void begin({

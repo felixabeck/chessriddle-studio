@@ -2,13 +2,13 @@
 id: coach-training
 title: Koç: antrenmanınız
 summary: Kendi antrenman planınızı, çalışma kaynaklarınızı, dakika cinsinden oturum notlarınızı ve haftalık ya da aylık değerlendirmelerinizi Studio içinde, tamamen yerel ve kendi kurallarınızla tutun.
-source: 5ede6672bea14a80
+source: 6277b365602d769f
 ---
 
 Antrenman planınızı, kaynaklarınızı, oturum notlarınızı ve değerlendirmelerinizi tek bir yerde tutmak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-training]] ({{label:Coach.Section.Training}}) bölümüne geçin. Buradaki her şey yapay zeka bağlantısı olmadan çalışır, hiçbir şey zorunlu değildir ve antrenörle plan yapmadığınız sürece hiçbir veri bu bilgisayardan dışarı çıkmaz.
 
 Henüz plan yoksa {{label:Coach.Section.Training}} planınızı nasıl oluşturmak istediğinizi sorar:
-- {{label:Coach.Training.Setup.PlanWithCoach}}: kişisel antrenör açıkken görünür. Antrenörü yan panelde açar ve mevcut sohbette ondan bir antrenman planı oluşturmanıza yardım etmesini ister. Antrenörün önerdiği plan yalnızca siz onu plan düzenleyicisinde kaydettiğinizde saklanır.
+- {{label:Coach.Training.Setup.PlanWithCoach}}: kişisel antrenör açıkken görünür. Antrenörü yan panelde açar ve ondan bir antrenman planı oluşturmanıza yardım etmesini ister. Mevcut sohbette zaten mesajlar varsa antrenör önce sorar: {{label:PersonalCoach.Start.Question.New}}, {{label:PersonalCoach.Start.Question.Continue}} veya {{label:PersonalCoach.Start.Question.NotNow}}. Antrenör bir plan önermeden önce, henüz bilmiyorsa haftada ne kadar zamanınız olduğunu ve neye ulaşmak istediğinizi sorar. Antrenörün önerdiği plan yalnızca siz onu plan düzenleyicisinde kaydettiğinizde saklanır.
 - {{label:Coach.Training.Setup.StartFromTemplate}}: haftada kaç saat (1 ile 40 arası) çalışmak istediğinizi girin ve {{label:Coach.Training.Setup.UseTemplate}} seçeneğini seçin. Basit şablon saatleri dört alana (kendi oyunlarını oynama ve analiz, taktik ve hesaplama, açılışlar, oyun sonları ve strateji) 3:3:2:2 oranında böler; üç haftalık ve üç aylık soru ekler. Sizin hakkınızda hiçbir şey bilmez; kaydetmeden önce istediğinizi değiştirin.
 - {{label:Coach.Training.Setup.HavePlan}}: kendi yapınızı sıfırdan girebilmeniz için boş plan düzenleyicisini açar.
 - {{label:Coach.Training.Setup.NotNow}}: kurulumu şimdilik atlar ve seçiminizi hatırlar; aynı soruya istediğiniz zaman {{label:Coach.Training.Tab.Plan}} altındaki {{label:Coach.Training.Plan.StartPlan}} ile dönebilirsiniz.

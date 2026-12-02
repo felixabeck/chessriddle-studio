@@ -2,13 +2,13 @@
 id: coach-training
 title: Coach: treningen din
 summary: Hold din egen treningsplan, læremidler, øktnotater i minutter og ukentlige eller månedlige gjennomganger i Studio – lokalt og på dine egne premisser.
-source: 5ede6672bea14a80
+source: 6277b365602d769f
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-training]] ({{label:Coach.Section.Training}}) for å samle treningsplan, læremidler, øktnotater og gjennomganger på ett sted. Alt her fungerer uten KI-tilkobling, ingenting er påkrevd, og ingenting forlater denne datamaskinen med mindre du planlegger med treneren.
 
 Så lenge ingen plan finnes, spør {{label:Coach.Section.Training}} hvordan du vil sette opp planen:
-- {{label:Coach.Training.Setup.PlanWithCoach}}: vises så lenge den personlige treneren er slått på. Åpner treneren i sidepanelet og ber den, i samtalen du har i gang, om å hjelpe deg å lage en treningsplan. En plan treneren foreslår, lagres først når du lagrer den i planredigeringen.
+- {{label:Coach.Training.Setup.PlanWithCoach}}: vises så lenge den personlige treneren er slått på. Åpner treneren i sidepanelet og ber den om å hjelpe deg å lage en treningsplan. Har samtalen du har i gang allerede meldinger, spør treneren først: {{label:PersonalCoach.Start.Question.New}}, {{label:PersonalCoach.Start.Question.Continue}} eller {{label:PersonalCoach.Start.Question.NotNow}}. Før treneren foreslår en plan, spør den hvor mye tid du har i uken og hva du vil nå, hvis den ikke allerede vet det. En plan treneren foreslår, lagres først når du lagrer den i planredigeringen.
 - {{label:Coach.Training.Setup.StartFromTemplate}}: skriv inn hvor mange timer i uken (1 til 40) du vil trene, og velg {{label:Coach.Training.Setup.UseTemplate}}. Den enkle malen fordeler timene 3:3:2:2 på fire områder (spille og analysere egne partier, taktikk og beregning, åpninger, og sluttspill og strategi), med tre ukentlige og tre månedlige spørsmål. Den vet ingenting om deg; endre hva du vil før du lagrer.
 - {{label:Coach.Training.Setup.HavePlan}}: åpner en tom planredigering slik at du kan legge inn din egen struktur fra bunnen av.
 - {{label:Coach.Training.Setup.NotNow}}: hopper over oppsettet for nå og husker valget; du kan når som helst gå tilbake til samme spørsmål med {{label:Coach.Training.Plan.StartPlan}} under {{label:Coach.Training.Tab.Plan}}.

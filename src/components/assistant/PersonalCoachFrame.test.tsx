@@ -299,6 +299,10 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
       { source: "searchingMaterials" as const, text: "Endgame <i>Manual</i>" },
       "Looking through “Endgame <i>Manual</i>”…",
     ],
+    // Step 8, R3.4: a query is named only from three characters on; a list has none.
+    [{ source: "lookingUp" as const, text: null }, "Looking up your notebook…"],
+    [{ source: "lookingUp" as const, text: "e4" }, "Looking up your notebook…"],
+    [{ source: "lookingUp" as const, text: "Nf3" }, "Looking up Nf3…"],
     [{ source: "readingMaterial" as const, text: null }, "Reading a material…"],
     [
       { source: "readingMaterial" as const, text: "Endgame <i>Manual</i>" },

@@ -2,13 +2,13 @@
 id: coach-training
 title: 教練：你的訓練
 summary: 在 Studio 中依自己的規則管理本機訓練計畫、學習教材、以分鐘記錄的訓練筆記以及每週或每月回顧，所有內容皆留在本機電腦。
-source: 5ede6672bea14a80
+source: 6277b365602d769f
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-training]] ({{label:Coach.Section.Training}})，即可在同一個地方管理你的訓練計畫、教材、訓練筆記與回顧。這裡的所有功能都無需 AI 連線，沒有任何強制項目，除非你與教練一起制定計畫，否則不會有任何資料離開這台電腦。
 
 尚無計畫時，{{label:Coach.Section.Training}} 會詢問你想如何制定計畫：
-- {{label:Coach.Training.Setup.PlanWithCoach}}：個人教練開啟時顯示。在側邊面板中開啟教練，並在目前的對話中請它幫你制定訓練計畫。教練提出的計畫只有在你於計畫編輯器中儲存後才會儲存。
+- {{label:Coach.Training.Setup.PlanWithCoach}}：個人教練開啟時顯示。在側邊面板中開啟教練，並請它幫你制定訓練計畫。如果目前的對話已有訊息，教練會先詢問：{{label:PersonalCoach.Start.Question.New}}、{{label:PersonalCoach.Start.Question.Continue}} 或 {{label:PersonalCoach.Start.Question.NotNow}}。在提出計畫之前，如果教練還不知道，它會先問你每週有多少時間以及想達成什麼目標。教練提出的計畫只有在你於計畫編輯器中儲存後才會儲存。
 - {{label:Coach.Training.Setup.StartFromTemplate}}：輸入每週想訓練的時數（1 到 40），然後選擇 {{label:Coach.Training.Setup.UseTemplate}}。簡單範本依 3:3:2:2 把時間分到四個領域（下自己的對局並分析、戰術與計算、開局、殘局與戰略），並附三個每週問題與三個每月問題。它對你一無所知；儲存前可任意修改。
 - {{label:Coach.Training.Setup.HavePlan}}：開啟空白計畫編輯器，讓你從零輸入自己的結構。
 - {{label:Coach.Training.Setup.NotNow}}：暫時略過設定並記住你的選擇；之後隨時可透過 {{label:Coach.Training.Tab.Plan}} 下的 {{label:Coach.Training.Plan.StartPlan}} 回到同一問題。

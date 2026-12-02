@@ -2,13 +2,13 @@
 id: coach-training
 title: Coach: twój trening
 summary: Prowadź własny plan treningowy, materiały do nauki, notatki z sesji w minutach oraz cotygodniowe i comiesięczne podsumowania w Studio — lokalnie i według własnych zasad.
-source: 5ede6672bea14a80
+source: 6277b365602d769f
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-training]] ({{label:Coach.Section.Training}}), aby trzymać w jednym miejscu plan treningowy, materiały, notatki z sesji i podsumowania. Wszystko działa tu bez połączenia AI, nic nie jest obowiązkowe i nic nie opuszcza tego komputera, chyba że planujesz z Trenerem.
 
 Dopóki nie ma planu, {{label:Coach.Section.Training}} pyta, jak chcesz ułożyć swój plan:
-- {{label:Coach.Training.Setup.PlanWithCoach}}: widoczne, gdy osobisty Trener jest włączony. Otwiera Trenera w panelu bocznym i w bieżącej rozmowie prosi go o pomoc w ułożeniu planu treningowego. Plan zaproponowany przez Trenera zostaje zapisany dopiero wtedy, gdy zapiszesz go w edytorze planu.
+- {{label:Coach.Training.Setup.PlanWithCoach}}: widoczne, gdy osobisty Trener jest włączony. Otwiera Trenera w panelu bocznym i prosi go o pomoc w ułożeniu planu treningowego. Jeśli bieżąca rozmowa ma już wiadomości, Trener najpierw pyta: {{label:PersonalCoach.Start.Question.New}}, {{label:PersonalCoach.Start.Question.Continue}} lub {{label:PersonalCoach.Start.Question.NotNow}}. Zanim zaproponuje plan, Trener pyta, ile masz czasu w tygodniu i co chcesz osiągnąć, chyba że już to wie. Plan zaproponowany przez Trenera zostaje zapisany dopiero wtedy, gdy zapiszesz go w edytorze planu.
 - {{label:Coach.Training.Setup.StartFromTemplate}}: wpisz, ile godzin tygodniowo (od 1 do 40) chcesz trenować, i wybierz {{label:Coach.Training.Setup.UseTemplate}}. Prosty szablon dzieli godziny w proporcji 3:3:2:2 na cztery obszary (gra i analiza własnych partii, taktyka i liczenie, debiuty oraz końcówki i strategia), z trzema pytaniami tygodniowymi i trzema miesięcznymi. Nic o Tobie nie wie; zmień, co chcesz, przed zapisem.
 - {{label:Coach.Training.Setup.HavePlan}}: otwiera pusty edytor planu, aby wpisać własną strukturę od zera.
 - {{label:Coach.Training.Setup.NotNow}}: na razie pomija konfigurację i zapamiętuje wybór; do tego samego pytania wrócisz w każdej chwili przez {{label:Coach.Training.Plan.StartPlan}} w {{label:Coach.Training.Tab.Plan}}.

@@ -2,13 +2,13 @@
 id: coach-training
 title: 코치: 나만의 훈련
 summary: Studio 안에서 나만의 훈련 계획, 학습 자료, 분 단위 세션 기록, 주간·월간 회고를 모두 로컬에 저장해 내 규칙대로 관리하세요.
-source: 5ede6672bea14a80
+source: 6277b365602d769f
 ---
 
 [[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-training]] ({{label:Coach.Section.Training}})으로 전환하면 훈련 계획, 학습 자료, 세션 기록, 회고를 한곳에서 관리할 수 있습니다. 여기의 모든 기능은 AI 연결 없이 작동하며, 강제되는 항목이 없고, 코치와 계획을 세우지 않는 한 어떤 내용도 이 컴퓨터 밖으로 나가지 않습니다.
 
 아직 계획이 없으면 {{label:Coach.Section.Training}}에서 계획을 어떻게 세울지 묻습니다.
-- {{label:Coach.Training.Setup.PlanWithCoach}}: 개인 코치가 켜져 있을 때 표시됩니다. 사이드 패널에서 코치를 열고, 현재 대화에서 훈련 계획을 함께 세워 달라고 요청합니다. 코치가 제안한 계획은 계획 편집기에서 직접 저장할 때만 저장됩니다.
+- {{label:Coach.Training.Setup.PlanWithCoach}}: 개인 코치가 켜져 있을 때 표시됩니다. 사이드 패널에서 코치를 열고 훈련 계획을 함께 세워 달라고 요청합니다. 현재 대화에 이미 메시지가 있으면 코치가 먼저 묻습니다: {{label:PersonalCoach.Start.Question.New}}, {{label:PersonalCoach.Start.Question.Continue}} 또는 {{label:PersonalCoach.Start.Question.NotNow}}. 계획을 제안하기 전에 코치는 아직 모르는 경우 일주일에 쓸 수 있는 시간과 이루고 싶은 목표를 묻습니다. 코치가 제안한 계획은 계획 편집기에서 직접 저장할 때만 저장됩니다.
 - {{label:Coach.Training.Setup.StartFromTemplate}}: 주당 훈련 시간(1~40시간)을 입력하고 {{label:Coach.Training.Setup.UseTemplate}}을 선택합니다. 간단한 템플릿은 시간을 네 영역(자신의 대국 두기와 분석, 전술과 수읽기, 오프닝, 엔드게임과 전략)에 3:3:2:2로 나누고, 주간 질문 세 개와 월간 질문 세 개를 넣습니다. 템플릿은 사용자에 대해 아무것도 모릅니다. 저장하기 전에 무엇이든 바꾸세요.
 - {{label:Coach.Training.Setup.HavePlan}}: 빈 계획 편집기를 열어 자신만의 구조를 처음부터 입력할 수 있습니다.
 - {{label:Coach.Training.Setup.NotNow}}: 지금은 설정을 건너뛰고 선택을 기억합니다. {{label:Coach.Training.Tab.Plan}}의 {{label:Coach.Training.Plan.StartPlan}}으로 언제든 같은 질문으로 돌아갈 수 있습니다.

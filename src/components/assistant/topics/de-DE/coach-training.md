@@ -2,13 +2,13 @@
 id: coach-training
 title: Coach: dein Training
 summary: Führe deinen eigenen Trainingsplan, Lernmaterialien, Einheitsnotizen in Minuten sowie Wochen- und Monatsrückblicke in Studio – lokal und nach deinen Regeln.
-source: 5ede6672bea14a80
+source: 6277b365602d769f
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-training]] ({{label:Coach.Section.Training}}), um Trainingsplan, Materialien, Einheitsnotizen und Rückblicke an einem Ort zu führen. Alles hier funktioniert ohne KI-Verbindung, nichts ist Pflicht und nichts verlässt diesen Computer, außer du planst mit dem Coach.
 
 Solange noch kein Plan existiert, fragt {{label:Coach.Section.Training}}, wie du deinen Plan aufsetzen möchtest:
-- {{label:Coach.Training.Setup.PlanWithCoach}}: erscheint, solange der persönliche Coach eingeschaltet ist. Öffnet den Coach in der Seitenleiste und bittet ihn im laufenden Gespräch, mit dir einen Trainingsplan zu erstellen. Einen Plan, den der Coach vorschlägt, speichert Studio erst, wenn du ihn im Planeditor speicherst.
+- {{label:Coach.Training.Setup.PlanWithCoach}}: erscheint, solange der persönliche Coach eingeschaltet ist. Öffnet den Coach in der Seitenleiste und bittet ihn, mit dir einen Trainingsplan zu erstellen. Hat das laufende Gespräch schon Nachrichten, fragt der Coach zuerst: {{label:PersonalCoach.Start.Question.New}}, {{label:PersonalCoach.Start.Question.Continue}} oder {{label:PersonalCoach.Start.Question.NotNow}}. Bevor der Coach einen Plan vorschlägt, fragt er, wie viel Zeit du in der Woche hast und was du erreichen willst, wenn er es noch nicht weiß. Einen Plan, den der Coach vorschlägt, speichert Studio erst, wenn du ihn im Planeditor speicherst.
 - {{label:Coach.Training.Setup.StartFromTemplate}}: Gib ein, wie viele Stunden pro Woche (1 bis 40) du trainieren möchtest, und wähle {{label:Coach.Training.Setup.UseTemplate}}. Die einfache Vorlage teilt die Stunden im Verhältnis 3:3:2:2 auf vier Bereiche auf (eigene Partien spielen und analysieren, Taktik und Berechnung, Eröffnungen sowie Endspiele und Strategie), samt drei wöchentlichen und drei monatlichen Fragen. Sie weiß nichts über dich; ändere vor dem Speichern, was du willst.
 - {{label:Coach.Training.Setup.HavePlan}}: Öffnet den leeren Planeditor, damit du deine eigene Struktur von Grund auf eingeben kannst.
 - {{label:Coach.Training.Setup.NotNow}}: Überspringt die Einrichtung vorerst und merkt sich deine Wahl; zur selben Frage kommst du jederzeit mit {{label:Coach.Training.Plan.StartPlan}} unter {{label:Coach.Training.Tab.Plan}} zurück.

@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ConnectionSummary, TrainingPlanState } from "@/bindings";
 import { resetPlanProposalRequestTimerForTests } from "@/components/coach/coachPageState";
 import { coachConnectionsAtom, coachSelectionAtom } from "@/state/coach";
-import { personalCoachNoticeAcceptedAtom, personalConversationAtom } from "@/state/personalCoach";
+import {
+  personalCoachNoticeAcceptedAtom,
+  personalConversationAtom,
+  personalDraftAtom,
+} from "@/state/personalCoach";
 import { resetPersonalTurnForTests } from "@/state/personalCoachTurns";
 import { personalStartRequestAtom } from "@/state/personalCoach";
 import type { PersonalTurnInput } from "@/bindings";
@@ -480,5 +484,78 @@ describe("the Coach page's start request in the dock (step 4, K5)", () => {
     await vi.waitFor(() =>
       expect(el.querySelector('[data-testid="personal-coach-start-status"]')).toBeNull(),
     );
+  });
+});
+
+describe("Plan it with the Coach through the start procedure (step 8, R3.3)", () => {
+  const PLAN_QUESTION = "Help me make a training plan.";
+  const planRequest = () => ({
+    id: `plan-${Math.random()}`,
+    clickedAt: Date.now(),
+    question: PLAN_QUESTION,
+    kind: "planWithCoach" as const,
+  });
+
+  test("an empty conversation gets the question at once, with no work of its own", async () => {
+    const store = await readyStore();
+    const before = store.get(personalConversationAtom).id;
+    store.set(personalStartRequestAtom, planRequest());
+    await mount(dock(), store);
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+    expect(input.question).toBe(PLAN_QUESTION);
+    expect(input.work ?? null).toBeNull();
+    expect(store.get(personalConversationAtom).id).toBe(before);
+    expect(button("personal-coach-start-new")).toBeNull();
+    // A question that is sent does not also wait in the composer.
+    expect(store.get(personalDraftAtom)).toBe("");
+  });
+
+  test("a filled conversation asks first; a new conversation gets a new id and the question", async () => {
+    const store = await readyStore();
+    store.set(personalConversationAtom, {
+      id: "c-old",
+      messages: [{ id: "q1", role: "user" as const, text: "Earlier" }],
+    });
+    store.set(personalStartRequestAtom, planRequest());
+    await mount(dock(), store);
+    await vi.waitFor(() => expect(button("personal-coach-start-new")).not.toBeNull());
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+    await click(button("personal-coach-start-new"));
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    const conversation = store.get(personalConversationAtom);
+    expect(conversation.id).not.toBe("c-old");
+    expect(conversation.messages.some((message) => message.text === "Earlier")).toBe(false);
+    const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+    expect(input.question).toBe(PLAN_QUESTION);
+    expect(input.work ?? null).toBeNull();
+    expect(store.get(personalDraftAtom)).toBe("");
+  });
+
+  test("while the Coach cannot send, the question waits in an empty composer and the line says why", async () => {
+    const store = await readyStore();
+    store.set(coachSelectionAtom, { connection: "conn-1", model: null, effort: null });
+    store.set(personalStartRequestAtom, planRequest());
+    const el = await mount(dock(), store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-start-status"]')?.textContent).toBe(
+        translations["PersonalCoach.Start.NoModel"],
+      ),
+    );
+    expect(store.get(personalDraftAtom)).toBe(PLAN_QUESTION);
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+
+  test("a draft the player typed is never replaced", async () => {
+    const store = await readyStore();
+    store.set(coachSelectionAtom, { connection: "conn-1", model: null, effort: null });
+    store.set(personalDraftAtom, "My own words");
+    store.set(personalStartRequestAtom, planRequest());
+    const el = await mount(dock(), store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-start-status"]')).not.toBeNull(),
+    );
+    expect(store.get(personalDraftAtom)).toBe("My own words");
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
   });
 });

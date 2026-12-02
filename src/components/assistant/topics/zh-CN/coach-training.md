@@ -2,13 +2,13 @@
 id: coach-training
 title: 教练：你的训练
 summary: 在 Studio 中按你自己的规则管理本地训练计划、学习材料、以分钟记录的训练笔记以及每周和每月回顾。
-source: 5ede6672bea14a80
+source: 6277b365602d769f
 ---
 
 打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-training]] ({{label:Coach.Section.Training}})，即可在同一处管理你的训练计划、材料、训练笔记和回顾。这里的一切无需 AI 连接即可工作，没有任何强制要求，除非你与教练一起制定计划，否则不会有任何数据离开这台电脑。
 
 还没有计划时，{{label:Coach.Section.Training}} 会询问你想如何制定计划：
-- {{label:Coach.Training.Setup.PlanWithCoach}}：个人教练开启时显示。在侧边栏中打开教练，并在当前对话中请它帮你制定训练计划。教练提出的计划只有在你于计划编辑器中保存后才会保存。
+- {{label:Coach.Training.Setup.PlanWithCoach}}：个人教练开启时显示。在侧边栏中打开教练，并请它帮你制定训练计划。如果当前对话已有消息，教练会先询问：{{label:PersonalCoach.Start.Question.New}}、{{label:PersonalCoach.Start.Question.Continue}} 或 {{label:PersonalCoach.Start.Question.NotNow}}。在提出计划之前，如果教练还不知道，它会先问你每周有多少时间以及想达到什么目标。教练提出的计划只有在你于计划编辑器中保存后才会保存。
 - {{label:Coach.Training.Setup.StartFromTemplate}}：输入每周想训练的小时数（1 到 40），然后选择 {{label:Coach.Training.Setup.UseTemplate}}。简单模板按 3:3:2:2 把时间分到四个领域（下自己的对局并分析、战术与计算、开局、残局与战略），并附三个每周问题和三个每月问题。它对你一无所知；保存前可任意修改。
 - {{label:Coach.Training.Setup.HavePlan}}：打开空白计划编辑器，让你从零输入自己的结构。
 - {{label:Coach.Training.Setup.NotNow}}：暂时跳过设置并记住你的选择；之后随时可通过 {{label:Coach.Training.Tab.Plan}} 下的 {{label:Coach.Training.Plan.StartPlan}} 回到同一问题。

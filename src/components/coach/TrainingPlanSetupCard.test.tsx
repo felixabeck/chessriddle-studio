@@ -9,8 +9,6 @@ const personalCoachOnTestAtom = atom(false);
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
-  send: vi.fn(),
-  sender: { ready: true, running: false, connectionAccepted: true },
 }));
 
 vi.mock("react-i18next", () => ({
@@ -25,14 +23,6 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mocks.navigate,
 }));
 
-vi.mock("@/components/panels/coach/AiModelSelection", () => ({
-  useAiModelSelection: () => ({}),
-}));
-
-vi.mock("@/components/assistant/usePersonalCoachSend", () => ({
-  usePersonalCoachSend: () => ({ ...mocks.sender, send: mocks.send }),
-}));
-
 vi.mock("@/state/coachAvailability", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/state/coachAvailability")>()),
   personalCoachOnAtom: personalCoachOnTestAtom,
@@ -40,7 +30,8 @@ vi.mock("@/state/coachAvailability", async (importOriginal) => ({
 
 const { TrainingPlanSetupCard } = await import("./TrainingPlanSetupCard");
 const { assistantDockModeAtom, assistantPanelOpenAtom } = await import("@/state/coachAvailability");
-const { personalDraftAtom } = await import("@/state/personalCoach");
+const { personalDraftAtom, personalRunningTurnAtom, personalStartRequestAtom } =
+  await import("@/state/personalCoach");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -72,7 +63,6 @@ const byTestId = (id: string) => host.querySelector<HTMLElement>(`[data-testid="
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.sender = { ready: true, running: false, connectionAccepted: true };
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -99,45 +89,33 @@ describe("TrainingPlanSetupCard", () => {
     expect(byTestId("training-setup-coach-hint")).toBeNull();
   });
 
-  test("Plan it with the Coach opens the Coach in the side panel and sends the starting question", async () => {
+  test("Plan it with the Coach places a start request for the Coach in the side panel (step 8, R3.3)", async () => {
     store.set(personalCoachOnTestAtom, true);
+    store.set(personalDraftAtom, "My own words");
     await renderCard();
 
     await act(async () => byTestId("training-setup-plan-with-coach")!.click());
 
     expect(store.get(assistantDockModeAtom)).toBe("coach");
     expect(store.get(assistantPanelOpenAtom)).toBe(true);
-    expect(mocks.send).toHaveBeenCalledTimes(1);
-    expect(mocks.send).toHaveBeenCalledWith("Coach.Training.Setup.CoachMessage");
-    expect(store.get(personalDraftAtom)).toBe("");
-  });
-
-  test("when no question can be sent yet, the starting question waits in an empty composer", async () => {
-    store.set(personalCoachOnTestAtom, true);
-    mocks.sender = { ready: false, running: false, connectionAccepted: false };
-    await renderCard();
-
-    await act(async () => byTestId("training-setup-plan-with-coach")!.click());
-
-    expect(mocks.send).not.toHaveBeenCalled();
-    expect(store.get(assistantPanelOpenAtom)).toBe(true);
-    expect(store.get(personalDraftAtom)).toBe("Coach.Training.Setup.CoachMessage");
-  });
-
-  test("a draft the player already typed is never replaced", async () => {
-    store.set(personalCoachOnTestAtom, true);
-    store.set(personalDraftAtom, "My own words");
-    mocks.sender = { ready: false, running: false, connectionAccepted: true };
-    await renderCard();
-
-    await act(async () => byTestId("training-setup-plan-with-coach")!.click());
-
+    // The start procedure in the dock takes the request: it asks before it replaces a
+    // conversation, and it fills only an empty composer when the Coach cannot send yet.
+    expect(store.get(personalStartRequestAtom)).toMatchObject({
+      kind: "planWithCoach",
+      question: "Coach.Training.Setup.CoachMessage",
+    });
     expect(store.get(personalDraftAtom)).toBe("My own words");
   });
 
   test("the button is disabled while a Coach turn is running", async () => {
     store.set(personalCoachOnTestAtom, true);
-    mocks.sender = { ready: true, running: true, connectionAccepted: true };
+    store.set(personalRunningTurnAtom, {
+      question: "q",
+      text: "",
+      activity: null,
+      stopping: false,
+      orphaned: false,
+    });
     await renderCard();
 
     const button = byTestId("training-setup-plan-with-coach") as HTMLButtonElement;

@@ -149,13 +149,19 @@ export const PERSONAL_START_REQUEST_MAX_AGE_MS = 30_000;
 
 /**
  * The Coach page's one start request for the window (step 4, K5): a pattern review over the
- * window and filters of "My games", or talking one of the newest reviews through. Never
+ * window and filters of "My games", talking one of the newest reviews through, or planning with
+ * the Coach from the training plan's setup card (step 8, R3.3). Never
  * persisted; a newer request replaces it, and the dock's body consumes it once.
  */
 export type PersonalStartRequestInput = {
     /** The fixed first message, in the interface language. */
     question: string;
-} & ({ kind: "patternReview"; filters: InsightsFilters } | { kind: "reviewTalk" });
+} & (
+    | { kind: "patternReview"; filters: InsightsFilters }
+    | { kind: "reviewTalk" }
+    // "Plan it with the Coach" on the training plan's setup card (step 8, R3.3).
+    | { kind: "planWithCoach" }
+);
 
 export type PersonalStartRequest = PersonalStartRequestInput & {
     id: string;

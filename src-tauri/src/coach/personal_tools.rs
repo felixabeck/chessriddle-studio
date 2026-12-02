@@ -73,15 +73,16 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: SEARCH_NOTEBOOK,
-            description: "Search the player's notebook entries and game notes by text, optionally \
-                          filtered by kind. Returns up to 20 matching items with id, kind, title, \
-                          group and a short snippet.",
+            description: "Search the player's notebook entries and game notes by text, or list \
+                          the newest of them when no query is given, optionally filtered by kind. \
+                          Returns up to 20 items with id, kind, title, group and a short snippet.",
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Text to search for in titles, bodies, groups and game notes."
+                        "description": "Text to search for in titles, bodies, groups and game notes. \
+                                        Leave it out to list the newest items."
                     },
                     "kind": {
                         "type": "string",
@@ -89,7 +90,6 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                         "description": "Optional kind filter."
                     }
                 },
-                "required": ["query"],
                 "additionalProperties": false
             }),
         },
@@ -314,7 +314,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SearchNotebookArgs {
-    query: String,
+    #[serde(default)]
+    query: Option<String>,
     #[serde(default)]
     kind: Option<String>,
 }
@@ -746,14 +747,19 @@ impl PersonalTools {
             Ok(args) => args,
             Err(_) => {
                 return Ok(error_result(
-                    "Invalid arguments: expected { query: string, kind?: string }.",
+                    "Invalid arguments: expected { query?: string, kind?: string }.",
                 ))
             }
         };
-        let trimmed = args.query.trim();
-        if trimmed.is_empty() || trimmed.chars().count() > MAX_SEARCH_CHARS {
+        // Without a query (or with a blank one) the newest items are listed (step 8, R3.4).
+        let query = args
+            .query
+            .as_deref()
+            .map(str::trim)
+            .filter(|query| !query.is_empty());
+        if query.is_some_and(|query| query.chars().count() > MAX_SEARCH_CHARS) {
             return Ok(error_result(
-                "Invalid arguments: query must be 1 to 200 characters.",
+                "Invalid arguments: query must be at most 200 characters.",
             ));
         }
         let kind = match args.kind.as_deref() {
@@ -767,15 +773,18 @@ impl PersonalTools {
                 }
             },
         };
-        on_activity(PersonalActivity::looking_up(Some(trimmed)));
+        on_activity(PersonalActivity::looking_up(query));
         match self
             .notebook
-            .search_notebook_for_coach(trimmed.to_owned(), kind, MAX_SEARCH_HITS)
+            .search_notebook_for_coach(query.map(str::to_owned), kind, MAX_SEARCH_HITS)
             .await
         {
-            Ok(hits) if hits.is_empty() => {
-                Ok("No matching entries or game notes found.".to_owned())
+            Ok(hits) if hits.is_empty() => Ok(if query.is_some() {
+                "No matching entries or game notes found."
+            } else {
+                "No entries or game notes found."
             }
+            .to_owned()),
             Ok(hits) => {
                 let mut lines = Vec::with_capacity(hits.len());
                 for hit in hits {
@@ -931,11 +940,33 @@ impl PersonalTools {
             Err(err) => return map_store_error(err, &self.turn_id, TRAINING_LOG),
         };
 
+        // Step 8, R3.5: an empty period says whether the player logged anything before or after
+        // it, so that "nothing in this period" is not read as "nothing at all".
+        let history_line = if summary.session_count == 0 {
+            match self
+                .notebook
+                .session_dates_around(&args.start_date, &args.end_date)
+                .await
+            {
+                Ok((Some(before), _)) => Some(format!(
+                    "No session in this period. The last session before it was on {before}."
+                )),
+                Ok((None, Some(after))) => Some(format!(
+                    "No session in this period or before it. The first session after it was on {after}."
+                )),
+                Ok((None, None)) => Some("No session has been logged at all.".to_owned()),
+                Err(err) => return map_store_error(err, &self.turn_id, TRAINING_LOG),
+            }
+        } else {
+            None
+        };
+
         let mut lines = Vec::new();
         lines.push(format!(
             "Period: {} to {} — {} minutes total across {} session(s).",
             args.start_date, args.end_date, summary.total_minutes, summary.session_count
         ));
+        lines.extend(history_line);
         if plan_read_failed {
             lines.push(
                 "Note: the training plan could not be read, so area names are unavailable."

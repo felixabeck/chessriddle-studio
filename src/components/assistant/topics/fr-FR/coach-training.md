@@ -2,13 +2,13 @@
 id: coach-training
 title: Coach : votre entraînement
 summary: Tenez votre propre plan d'entraînement, vos supports, vos notes de séance en minutes et vos bilans hebdomadaires ou mensuels dans Studio, en local et selon vos règles.
-source: 5ede6672bea14a80
+source: 6277b365602d769f
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-training]] ({{label:Coach.Section.Training}}) pour rassembler au même endroit votre plan d'entraînement, vos supports, vos notes de séance et vos bilans. Tout fonctionne ici sans connexion IA, rien n'est obligatoire et rien ne quitte cet ordinateur, sauf si vous planifiez avec le Coach.
 
 Tant qu'aucun plan n'existe, {{label:Coach.Section.Training}} vous demande comment établir votre plan :
-- {{label:Coach.Training.Setup.PlanWithCoach}} : affiché tant que le Coach personnel est activé. Ouvre le Coach dans le panneau latéral et lui demande, dans votre conversation en cours, de vous aider à établir un plan d'entraînement. Un plan proposé par le Coach n'est enregistré que lorsque vous l'enregistrez dans l'éditeur de plan.
+- {{label:Coach.Training.Setup.PlanWithCoach}} : affiché tant que le Coach personnel est activé. Ouvre le Coach dans le panneau latéral et lui demande de vous aider à établir un plan d'entraînement. Si votre conversation en cours contient déjà des messages, le Coach demande d'abord : {{label:PersonalCoach.Start.Question.New}}, {{label:PersonalCoach.Start.Question.Continue}} ou {{label:PersonalCoach.Start.Question.NotNow}}. Avant de proposer un plan, le Coach demande combien de temps vous avez par semaine et ce que vous voulez atteindre, s'il ne le sait pas déjà. Un plan proposé par le Coach n'est enregistré que lorsque vous l'enregistrez dans l'éditeur de plan.
 - {{label:Coach.Training.Setup.StartFromTemplate}} : indiquez combien d'heures par semaine (de 1 à 40) vous voulez vous entraîner et choisissez {{label:Coach.Training.Setup.UseTemplate}}. Le modèle simple répartit les heures selon 3:3:2:2 entre quatre domaines (jouer et analyser ses propres parties, tactique et calcul, ouvertures, finales et stratégie), avec trois questions hebdomadaires et trois questions mensuelles. Il ne sait rien de vous ; modifiez ce que vous voulez avant d'enregistrer.
 - {{label:Coach.Training.Setup.HavePlan}} : ouvre l'éditeur de plan vide pour saisir votre propre structure de zéro.
 - {{label:Coach.Training.Setup.NotNow}} : passe la configuration pour l'instant et mémorise votre choix ; vous pouvez revenir à la même question à tout moment avec {{label:Coach.Training.Plan.StartPlan}} sous {{label:Coach.Training.Tab.Plan}}.

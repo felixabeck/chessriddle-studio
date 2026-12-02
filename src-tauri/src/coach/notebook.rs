@@ -3448,6 +3448,34 @@ impl NotebookStore {
         .await
     }
 
+    /// The date of the newest session before `start_date` and of the oldest session after
+    /// `end_date`, for the Coach's `training_log` when a period holds no session (step 8, R3.5).
+    pub(crate) async fn session_dates_around(
+        self: &Arc<Self>,
+        start_date: &str,
+        end_date: &str,
+    ) -> Result<(Option<String>, Option<String>), NotebookError> {
+        let (start_date, end_date) = validate_calendar_date_range(start_date, end_date)?;
+        self.run_db(
+            "session_dates_around",
+            move |open, _max_entries, _cancel| {
+                let conn = &open.connection;
+                let before: Option<String> = conn.query_row(
+                    "SELECT MAX(Date) FROM TrainingSessionNotes WHERE Date < ?1",
+                    params![start_date],
+                    |row| row.get(0),
+                )?;
+                let after: Option<String> = conn.query_row(
+                    "SELECT MIN(Date) FROM TrainingSessionNotes WHERE Date > ?1",
+                    params![end_date],
+                    |row| row.get(0),
+                )?;
+                Ok((before, after))
+            },
+        )
+        .await
+    }
+
     pub(crate) async fn create_session_note(
         self: &Arc<Self>,
         input: CreateTrainingSessionNoteInput,
@@ -4583,19 +4611,19 @@ impl NotebookStore {
         .await
     }
 
-    /// Searches notebook entries and/or game notes for the personal Coach's `search_notebook` tool (C4).
+    /// Searches notebook entries and/or game notes for the personal Coach's `search_notebook` tool
+    /// (C4). Without a search text (`None`, empty or blank) it lists the newest items, in the same
+    /// order and with the same kind filter and limit (step 8, R3.4).
     pub(crate) async fn search_notebook_for_coach(
         self: &Arc<Self>,
-        search: String,
+        search: Option<String>,
         kind: Option<PersonalSearchKind>,
         limit: u32,
     ) -> Result<Vec<PersonalSearchHit>, NotebookError> {
         if limit == 0 || limit > MAX_PAGE_LIMIT {
             return Err(NotebookError::InvalidInput);
         }
-        let Some(search_lower) = normalize_search(Some(&search))? else {
-            return Err(NotebookError::InvalidInput);
-        };
+        let search_lower = normalize_search(search.as_deref())?;
         self.run_db(
             "search_notebook_for_coach",
             move |open, _max_entries, cancel| {
@@ -4617,7 +4645,7 @@ impl NotebookStore {
                         "SELECT Id, Kind, Title, GroupName, Body, Archived, UpdatedAt \
                          FROM Entries \
                          WHERE (?1 IS NULL OR Kind = ?1) \
-                           AND INSTR(SearchText, ?2) > 0 \
+                           AND (?2 IS NULL OR INSTR(SearchText, ?2) > 0) \
                          ORDER BY Archived ASC, UpdatedAt DESC, Id ASC \
                          LIMIT ?3",
                     )?;
@@ -4668,7 +4696,7 @@ impl NotebookStore {
                     let mut stmt = conn.prepare(
                         "SELECT AnalysisKey, White, Black, Date, Result, Conclusion, UpdatedAt \
                          FROM GameNotes \
-                         WHERE INSTR(SearchText, ?1) > 0 \
+                         WHERE (?1 IS NULL OR INSTR(SearchText, ?1) > 0) \
                          ORDER BY UpdatedAt DESC, AnalysisKey ASC \
                          LIMIT ?2",
                     )?;

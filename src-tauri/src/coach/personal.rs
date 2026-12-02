@@ -2403,6 +2403,87 @@ pub(crate) mod tests {
             .unwrap();
         assert!(bad_search.contains("\"error\""));
 
+        // Step 8, R3.4: without a query, or with a blank one, the newest items are listed, with
+        // the kind filter, and the activity line names no query.
+        for arguments in [json!({}), json!({ "query": "   " })] {
+            let mut listed_activities = Vec::new();
+            let listed = tools
+                .execute(
+                    &ToolCall {
+                        id: "c-list".into(),
+                        name: SEARCH_NOTEBOOK.into(),
+                        arguments: arguments.to_string(),
+                        extra_content: None,
+                    },
+                    &mut |a| listed_activities.push(a),
+                )
+                .await
+                .unwrap();
+            assert!(listed.contains(&note.id), "{arguments}");
+            assert!(listed.contains(&game_key), "{arguments}");
+            assert_eq!(listed_activities.len(), 1);
+            assert_eq!(
+                listed_activities[0].source,
+                PersonalActivitySource::LookingUp
+            );
+            assert_eq!(listed_activities[0].text, None);
+        }
+        let only_game_notes = tools
+            .execute(
+                &ToolCall {
+                    id: "c-list-kind".into(),
+                    name: SEARCH_NOTEBOOK.into(),
+                    arguments: json!({ "kind": "gameNote" }).to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(only_game_notes.contains(&game_key));
+        assert!(!only_game_notes.contains(&note.id));
+        let too_long = tools
+            .execute(
+                &ToolCall {
+                    id: "c-long".into(),
+                    name: SEARCH_NOTEBOOK.into(),
+                    arguments: json!({ "query": "r".repeat(201) }).to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert!(too_long.contains("at most 200 characters"));
+        // An empty notebook says so in words of its own for a list and for a search.
+        let (empty_store, _empty_dir) = test_notebook();
+        let mut empty_tools = PersonalTools::new(
+            empty_store,
+            unavailable_material_files(),
+            "turn-tools-empty".into(),
+        );
+        for (arguments, answer) in [
+            (json!({}), "No entries or game notes found."),
+            (
+                json!({ "query": "rook" }),
+                "No matching entries or game notes found.",
+            ),
+        ] {
+            let out = empty_tools
+                .execute(
+                    &ToolCall {
+                        id: "c-empty".into(),
+                        name: SEARCH_NOTEBOOK.into(),
+                        arguments: arguments.to_string(),
+                        extra_content: None,
+                    },
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert_eq!(out, answer, "{arguments}");
+        }
+
         // 2. read_notebook valid + invalid.
         let read_out = tools
             .execute(
@@ -2804,7 +2885,7 @@ pub(crate) mod tests {
         assert!(p.contains("You are this player's own chess coach."));
         assert!(p.contains("Never make up a number, a game, a result or a date."));
         assert!(p.contains("Look up what the briefing does not hold:"));
-        assert!(p.contains("Keep notes about the player."));
+        assert!(p.contains("Keep notes about the player, and keep them few."));
         assert!(p.contains("Never say that you changed something you cannot change."));
         assert!(p.contains("There is no single right way to train."));
         assert!(p.contains("When the player brings a plan of their own, be honest about it:"));
@@ -4111,6 +4192,22 @@ pub(crate) mod tests {
                 .find(|s| s.name == name)
                 .unwrap_or_else(|| panic!("missing spec {name}"))
         };
+
+        // search_notebook: the query is optional, and the description says that a call without
+        // it lists the newest items (step 8, R3.4).
+        let search_spec = by_name(SEARCH_NOTEBOOK);
+        assert!(search_spec.parameters.get("required").is_none());
+        assert_eq!(
+            search_spec.parameters["properties"]["query"]["type"],
+            "string"
+        );
+        assert!(search_spec
+            .description
+            .contains("or list the newest of them when no query is given"));
+        assert!(search_spec.parameters["properties"]["query"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("Leave it out to list the newest items."));
 
         // materials: optional include_finished and offset, never a location.
         let materials_spec = by_name(MATERIALS);
@@ -6187,6 +6284,78 @@ pub(crate) mod tests {
             )));
             assert!(out.contains("- 2026-11-20 (20 min, no area): 20 minutes"));
             assert!(!out.contains(&long_title));
+        }
+
+        #[tokio::test]
+        async fn training_log_says_what_lies_around_an_empty_period() {
+            async fn log(tools: &mut PersonalTools, start: &str, end: &str) -> String {
+                tools
+                    .execute(
+                        &ToolCall {
+                            id: "t".into(),
+                            name: TRAINING_LOG.into(),
+                            arguments: json!({ "start_date": start, "end_date": end }).to_string(),
+                            extra_content: None,
+                        },
+                        &mut |_| {},
+                    )
+                    .await
+                    .unwrap()
+            }
+            let (store, dir) = test_notebook();
+            let mut tools = PersonalTools::new(
+                Arc::clone(&store),
+                unavailable_material_files(),
+                "turn-log-empty".into(),
+            );
+            // Nothing logged at all.
+            let none = log(&mut tools, "2026-11-01", "2026-11-30").await;
+            assert!(
+                none.contains("No session has been logged at all."),
+                "{none}"
+            );
+
+            for date in ["2026-09-10", "2026-09-20", "2026-12-05", "2026-12-15"] {
+                store
+                    .create_session_note(CreateTrainingSessionNoteInput {
+                        date: date.into(),
+                        minutes: 30,
+                        area_id: None,
+                        material_id: None,
+                        text: String::new(),
+                    })
+                    .await
+                    .unwrap();
+            }
+            // A session before the period: the newest of them.
+            let before = log(&mut tools, "2026-11-01", "2026-11-30").await;
+            assert!(before.contains(
+                "No session in this period. The last session before it was on 2026-09-20."
+            ));
+            // None before, one after: the oldest after, never "nothing at all".
+            let after = log(&mut tools, "2026-08-01", "2026-08-31").await;
+            assert!(after.contains(
+                "No session in this period or before it. The first session after it was on \
+                 2026-09-10."
+            ));
+            assert!(!after.contains("at all"));
+            // A period with a session gets none of the lines.
+            let held = log(&mut tools, "2026-09-01", "2026-09-30").await;
+            assert!(!held.contains("No session"), "{held}");
+
+            // A failed history read answers the tool's error and writes no line about the history.
+            {
+                let conn = rusqlite::Connection::open(notebook_path(&dir)).unwrap();
+                conn.execute_batch(
+                    "INSERT INTO TrainingSessionNotes (Id, Date, Minutes, Text, CreatedAt, UpdatedAt) \
+                     VALUES ('unreadable', X'00', 10, '', 0, 0);",
+                )
+                .unwrap();
+            }
+            let failed = log(&mut tools, "2026-12-20", "2026-12-31").await;
+            assert!(failed.contains("\"error\""), "{failed}");
+            assert!(!failed.contains("No session"), "{failed}");
+            assert!(!failed.contains("Period:"), "{failed}");
         }
 
         #[test]

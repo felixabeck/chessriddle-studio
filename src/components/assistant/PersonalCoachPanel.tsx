@@ -207,6 +207,9 @@ const Answer = memo(function Answer({
   );
 });
 
+/** The shortest look-up text the activity line names. */
+const MIN_SHOWN_LOOKUP_CHARS = 3;
+
 function formatRunningActivity(
   t: ReturnType<typeof useTranslation>["t"],
   formatSan: (san: string) => string,
@@ -220,7 +223,8 @@ function formatRunningActivity(
         line: activity.line ?? [],
       });
     case "lookingUp":
-      return activity.text
+      // A query of one or two characters says nothing about what is looked up (step 8, R3.4).
+      return activity.text && activity.text.trim().length >= MIN_SHOWN_LOOKUP_CHARS
         ? t("PersonalCoach.LookingUpDetail", { detail: activity.text })
         : t("PersonalCoach.LookingUp");
     case "noting":
@@ -556,6 +560,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
         {!board && (
           <CoachPageStartRequests
             settled={requestsSettled}
+            blocker={blocker}
             send={sendMessageText}
             begin={start.begin}
           />
