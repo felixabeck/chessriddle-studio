@@ -261,7 +261,9 @@ export type ExplorerSplitRange = {
 /**
  * Clamps the statistics section's height to `[MIN, H - MIN_GAMES - h]` when the body fits both
  * minimums, shares the remaining height proportionally when short, and leaves an unmeasured body
- * (`H <= 0`) unclamped and non-writable.
+ * (`H <= 0`) unclamped and non-writable. The painted split is the same clamp in CSS
+ * (`DatabasePanel.module.css` `.statsSection`), because a measured `H` trails a layout change by a
+ * frame; this result feeds only the divider's limits, aria values and stored-height writes.
  */
 export function explorerStatsSplitRange(
     storedRem: number,

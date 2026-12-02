@@ -72,9 +72,21 @@
   min-height: 0;
 }
 
+/* The split's clamp is layout, not a measured value, so a header that changes height moves both
+   regions in the same frame. The stats basis (the stored height, inline) shrinks until the games
+   keep `--explorer-games-min` rem; when both minimums do not fit, the two minimums become the
+   stats:games shares of the body minus the divider, which sum to the body. The numbers come from
+   `src/state/atoms/explorer.ts` through custom properties on `.body`; `explorerStatsSplitRange`
+   computes the same split for the divider's limits and aria values. */
 .statsSection {
-  flex: 0 0 auto;
-  min-height: 0;
+  flex: 0 1 auto;
+  min-height: min(
+    calc(var(--explorer-stats-min) * 1rem),
+    calc(
+      (100% - var(--explorer-divider)) * var(--explorer-stats-min) /
+        (var(--explorer-stats-min) + var(--explorer-games-min))
+    )
+  );
   display: flex;
   flex-direction: column;
   gap: var(--mantine-spacing-xs);
@@ -83,6 +95,7 @@
 
 .statsSection[data-expanded="true"] {
   flex: 1 1 0;
+  min-height: 0;
 }
 
 /* Keep the stats ScrollArea's trailing gutter permanent (matching `.sources[data-sources]`) even
@@ -97,7 +110,13 @@
 
 .gamesSection {
   flex: 1 1 0;
-  min-height: 0;
+  min-height: min(
+    calc(var(--explorer-games-min) * 1rem),
+    calc(
+      (100% - var(--explorer-divider)) * var(--explorer-games-min) /
+        (var(--explorer-stats-min) + var(--explorer-games-min))
+    )
+  );
   display: flex;
   flex-direction: column;
   gap: var(--mantine-spacing-xs);

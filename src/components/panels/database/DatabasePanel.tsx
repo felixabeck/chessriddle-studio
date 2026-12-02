@@ -15,7 +15,15 @@ import { useDebouncedValue } from "@mantine/hooks";
 import { Link } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { ChevronDown, Plus, Settings, X } from "lucide-react";
-import { memo, type ReactNode, useCallback, useContext, useEffect, useRef } from "react";
+import {
+  type CSSProperties,
+  memo,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+} from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
@@ -45,6 +53,7 @@ import {
   type ExplorerOnlineSource,
   isDatabaseComparisonSource,
   localOptionsFamily,
+  MIN_EXPLORER_GAMES_HEIGHT_REM,
   MIN_EXPLORER_STATS_HEIGHT_REM,
   pinnedExplorerComparisonFamily,
   pinnedExplorerDatabaseFamily,
@@ -889,6 +898,10 @@ function DatabasePanel() {
   });
   const effectiveStatsHeightRem =
     resize.dragRem !== null ? normalizeStatsHeight(resize.dragRem) : split.statsHeightRem;
+  // The painted size is clamped by CSS in the same layout pass (`.statsSection`); the measured
+  // `split` trails a header height change by a frame and so only feeds the divider.
+  const statsBasisRem =
+    resize.dragRem !== null ? normalizeStatsHeight(resize.dragRem) : storedStatsHeightRem;
 
   const gamesContent =
     gamesColumns.length > 1 && gamesFrom ? (
@@ -975,7 +988,7 @@ function DatabasePanel() {
         </Alert>
       )}
 
-      <div ref={bodyRef} className={classes.body}>
+      <div ref={bodyRef} className={classes.body} style={splitLimitsStyle}>
         {showSingleUnavailable ? (
           unavailable
         ) : (
@@ -987,7 +1000,7 @@ function DatabasePanel() {
                   aria-label={t("Board.Database.Stats")}
                   className={classes.statsSection}
                   data-expanded={gamesHidden ? "true" : undefined}
-                  style={gamesHidden ? undefined : { height: `${effectiveStatsHeightRem}rem` }}
+                  style={gamesHidden ? undefined : { flexBasis: `${statsBasisRem}rem` }}
                 >
                   {statsSources ? (
                     <>
@@ -1046,5 +1059,12 @@ function DatabasePanel() {
     </Box>
   );
 }
+
+/** The split's minimums and divider height, read by `.statsSection` and `.gamesSection`. */
+const splitLimitsStyle = {
+  "--explorer-stats-min": String(MIN_EXPLORER_STATS_HEIGHT_REM),
+  "--explorer-games-min": String(MIN_EXPLORER_GAMES_HEIGHT_REM),
+  "--explorer-divider": `${EXPLORER_DIVIDER_HEIGHT_PX}px`,
+} as CSSProperties;
 
 export default memo(DatabasePanel);

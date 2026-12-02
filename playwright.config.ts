@@ -286,7 +286,7 @@ export default defineConfig({
             // no screenshots, because the committed snapshots are Chromium's.
             name: "game-info-webkit",
             testMatch: /(new-game-to-database|database-files)\.spec\.ts/,
-            grep: /Info date field|game info fields stay inside the preview|board explorer split view shows notation/,
+            grep: /Info date field|game info fields stay inside the preview|board explorer split view shows notation|settings toggle moves stats and games in one frame/,
             use: {
                 ...devices["Desktop Safari"],
                 viewport: { width: 1280, height: 900 },

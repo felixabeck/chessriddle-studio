@@ -5283,15 +5283,20 @@ test("database-files: Prepare on board replaces the reference column with Liches
     await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
 });
 
-test("database-files: board explorer split view shows notation, divider resize, short viewport and internal scroll", async ({
-    page,
-    mockScenario,
-}) => {
+// `MIN_EXPLORER_STATS_HEIGHT_REM` and `MIN_EXPLORER_GAMES_HEIGHT_REM` in
+// `src/state/atoms/explorer.ts`, which reads storage at module load and so is not imported here.
+const EXPLORER_MIN_STATS_REM = 6;
+const EXPLORER_MIN_GAMES_REM = 12;
+
+/** Opens an Analysis Board's Database panel over a twelve-move, two-game explorer answer. */
+async function openSplitExplorer(
+    page: Page,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
+    storage: Record<string, string> = {},
+) {
     const mega = { id: { id: gameOpeningFixture.databaseId }, kind: "database" as const };
     const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
     const fullLine = "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be3 e5 7. Nb3 Be6";
-    const fullLineSymbols =
-        "1. e4 c5 2. ♘f3 d6 3. d4 cxd4 4. ♘xd4 ♘f6 5. ♘c3 a6 6. ♗e3 e5 7. ♘b3 ♗e6";
     const moveRows = ["e4", "d4", "c4", "Nf3", "g3", "b3", "f4", "Nc3", "b4", "e3", "d3", "a3"].map(
         (move, index) => ({
             move,
@@ -5327,10 +5332,14 @@ test("database-files: board explorer split view shows notation, divider resize, 
         },
     ];
 
-    await page.addInitScript((saved) => {
-        localStorage.setItem("reference-database", JSON.stringify(saved));
-        localStorage.setItem("font-size", "100");
-    }, mega);
+    await page.addInitScript(
+        ({ saved, storage }) => {
+            localStorage.setItem("reference-database", JSON.stringify(saved));
+            localStorage.setItem("font-size", "100");
+            for (const [key, value] of Object.entries(storage)) localStorage.setItem(key, value);
+        },
+        { saved: mega, storage },
+    );
     await page.setViewportSize({ width: 1280, height: 1000 });
     await mockScenario({
         commands: filesWorkspaceCommands([[]], {
@@ -5362,6 +5371,17 @@ test("database-files: board explorer split view shows notation, divider resize, 
         name: "Resize statistics and games",
         exact: true,
     });
+
+    return { databasePanel, stats, games, separator };
+}
+
+test("database-files: board explorer split view shows notation, divider resize, short viewport and internal scroll", async ({
+    page,
+    mockScenario,
+}) => {
+    const fullLineSymbols =
+        "1. e4 c5 2. ♘f3 d6 3. d4 cxd4 4. ♘xd4 ♘f6 5. ♘c3 a6 6. ♗e3 e5 7. ♘b3 ♗e6";
+    const { databasePanel, stats, games, separator } = await openSplitExplorer(page, mockScenario);
     await expect(stats).toBeVisible();
     await expect(games).toBeVisible();
     await expect(separator).toBeVisible();
@@ -5454,6 +5474,8 @@ test("database-files: board explorer split view shows notation, divider resize, 
     await page.mouse.move(sepBox.x + sepBox.width / 2, sepBox.y + sepBox.height / 2 - 48, {
         steps: 4,
     });
+    // The stats follow the pointer before the drag commits a stored height.
+    expect((await stats.boundingBox())!.height).toBeLessThan(beforeBox.height - 30);
     await page.mouse.up();
     const afterDragValue = Number(await separator.getAttribute("aria-valuenow"));
     expect(afterDragValue).toBeLessThan(beforeValue);
@@ -5497,6 +5519,22 @@ test("database-files: board explorer split view shows notation, divider resize, 
     expect(shortGamesBox.y + shortGamesBox.height).toBeLessThanOrEqual(
         panelBox.y + panelBox.height + 1,
     );
+    // Too short for both minimums: the regions share the body minus the divider 1:2.
+    const shortSplit = await stats.evaluate((region) => {
+        const body = region.parentElement!.getBoundingClientRect();
+        const divider = region.nextElementSibling!.getBoundingClientRect();
+        const rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+        return { body: body.height, divider: divider.height, rootFont };
+    });
+    const minimumsRem = EXPLORER_MIN_STATS_REM + EXPLORER_MIN_GAMES_REM;
+    const sharedPx = shortSplit.body - shortSplit.divider;
+    expect(shortSplit.body).toBeLessThan(minimumsRem * shortSplit.rootFont + shortSplit.divider);
+    expect(
+        Math.abs(shortStatsBox.height - (sharedPx * EXPLORER_MIN_STATS_REM) / minimumsRem),
+    ).toBeLessThanOrEqual(2);
+    expect(
+        Math.abs(shortGamesBox.height - (sharedPx * EXPLORER_MIN_GAMES_REM) / minimumsRem),
+    ).toBeLessThanOrEqual(2);
 
     await focusByKeyboard(shortSep);
     await page.keyboard.press("ArrowUp");
@@ -5504,6 +5542,105 @@ test("database-files: board explorer split view shows notation, divider resize, 
     expect(await page.evaluate(() => localStorage.getItem("explorer-stats-height"))).toBe(
         storedAfterKey,
     );
+});
+
+test("database-files: the database settings toggle moves stats and games in one frame at the height cap", async ({
+    page,
+    mockScenario,
+}) => {
+    // A stored height far above the cap, so the games region sits at its 12rem minimum and the
+    // stats height comes from the cap alone (Felix's report, 2026-12-02).
+    const { databasePanel, stats, games, separator } = await openSplitExplorer(page, mockScenario, {
+        "explorer-stats-height": "100",
+    });
+    await expect(stats).toBeVisible();
+    await expect(games).toBeVisible();
+    await expect(separator).toBeVisible();
+    await expect(games.getByRole("columnheader", { name: "Date", exact: true })).toBeVisible();
+
+    // Clicks the toggle and reads the layout twice: once in the frame the click produces, before
+    // any animation frame can deliver a ResizeObserver measurement, and once after it settled.
+    const toggle = (label: string) =>
+        databasePanel.evaluate(async (panel, name) => {
+            const read = () => {
+                const statsRegion = panel.querySelector('section[aria-label="Stats"]');
+                const gamesRegion = panel.querySelector('section[aria-label="Games"]');
+                const dateHeader = [...(gamesRegion?.querySelectorAll("thead th") ?? [])].find(
+                    (cell) => cell.textContent?.trim() === "Date",
+                );
+                if (!statsRegion || !gamesRegion || !dateHeader) return null;
+                return {
+                    statsBottom: statsRegion.getBoundingClientRect().bottom,
+                    gamesTop: gamesRegion.getBoundingClientRect().top,
+                    gamesHeight: gamesRegion.getBoundingClientRect().height,
+                    dateTop: dateHeader.getBoundingClientRect().top,
+                };
+            };
+            const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+            const button = document.querySelector<HTMLButtonElement>(
+                `button[aria-label="${name}"]`,
+            );
+            if (!button) return { error: `no ${name} button` };
+            const bodyTopBefore = panel
+                .querySelector('section[aria-label="Stats"]')
+                ?.parentElement?.getBoundingClientRect().top;
+            button.click();
+            // React flushes the discrete click update in a microtask queued before this await.
+            await Promise.resolve();
+            // Sampled at the same instant as `immediate`: the header already changed height.
+            const toggled = !document.querySelector(`button[aria-label="${name}"]`);
+            const bodyShift =
+                (panel
+                    .querySelector('section[aria-label="Stats"]')
+                    ?.parentElement?.getBoundingClientRect().top ?? Number.NaN) -
+                (bodyTopBefore ?? Number.NaN);
+            const immediate = read();
+            let settled = read();
+            for (let frame = 0; frame < 30; frame += 1) {
+                await nextFrame();
+                const next = read();
+                if (JSON.stringify(next) === JSON.stringify(settled) && frame >= 3) break;
+                settled = next;
+            }
+            return { toggled, bodyShift, immediate, settled };
+        }, label);
+
+    const rootFont = await page.evaluate(() =>
+        Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+    );
+    for (const label of ["Show database settings", "Hide database settings"]) {
+        const result = await toggle(label);
+        expect(result, label).not.toHaveProperty("error");
+        if (!("immediate" in result)) throw new Error(label);
+        expect(result.toggled, label).toBe(true);
+        expect(Math.abs(result.bodyShift), label).toBeGreaterThan(10);
+        expect(result.immediate, label).not.toBeNull();
+        expect(result.settled, label).not.toBeNull();
+        const { immediate, settled } = result;
+        // No stale frame: the click's own frame already shows the settled layout.
+        expect(Math.abs(immediate!.gamesTop - settled!.gamesTop), label).toBeLessThanOrEqual(1);
+        expect(Math.abs(immediate!.dateTop - settled!.dateTop), label).toBeLessThanOrEqual(1);
+        expect(Math.abs(immediate!.statsBottom - settled!.statsBottom), label).toBeLessThanOrEqual(
+            1,
+        );
+        // The cap still holds: games keep their 12rem minimum below the stats.
+        expect(settled!.statsBottom, label).toBeLessThanOrEqual(settled!.gamesTop + 1);
+        expect(settled!.gamesHeight, label).toBeGreaterThanOrEqual(
+            EXPLORER_MIN_GAMES_REM * rootFont - 1,
+        );
+        expect(settled!.gamesHeight, label).toBeLessThanOrEqual(
+            EXPLORER_MIN_GAMES_REM * rootFont + 1,
+        );
+    }
+
+    // The stats floor is layout as well: a basis below the minimum still paints the minimum.
+    const floored = await stats.evaluate((region) => {
+        const before = region.getBoundingClientRect().height;
+        (region as HTMLElement).style.flexBasis = "2rem";
+        return { before, after: region.getBoundingClientRect().height };
+    });
+    expect(floored.before).toBeGreaterThan(EXPLORER_MIN_STATS_REM * rootFont + 10);
+    expect(Math.abs(floored.after - EXPLORER_MIN_STATS_REM * rootFont)).toBeLessThanOrEqual(1);
 });
 
 test("database-files: the preview board keeps its place while stepping through a game", async ({

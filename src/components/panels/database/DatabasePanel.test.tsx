@@ -3305,7 +3305,7 @@ describe("DatabasePanel", () => {
     localStorage.setItem(EXPLORER_STATS_HEIGHT_KEY, "18");
     await mountExplorer();
     const stats = regionPanel("stats");
-    expect(stats.style.height).toBe("18rem");
+    expect(stats.style.flexBasis).toBe("18rem");
     const separator = container.querySelector<HTMLElement>('[role="separator"]')!;
     expect(separator.getAttribute("aria-valuenow")).toBe("18");
     await act(async () => {
@@ -3323,7 +3323,7 @@ describe("DatabasePanel", () => {
     localStorage.setItem(EXPLORER_STATS_HEIGHT_KEY, "8");
     await mountExplorer();
     const stats = regionPanel("stats");
-    expect(stats.style.height).toBe("8rem");
+    expect(stats.style.flexBasis).toBe("8rem");
     const separator = container.querySelector<HTMLElement>('[role="separator"]')!;
     expect(separator.getAttribute("aria-valuenow")).toBe("8");
 
@@ -3333,6 +3333,20 @@ describe("DatabasePanel", () => {
     expect(localStorage.getItem(EXPLORER_STATS_HEIGHT_KEY)).toBe(
       String(DEFAULT_EXPLORER_STATS_HEIGHT_REM),
     );
+  });
+
+  test("a stored height above the measured cap stays the unclamped basis while the divider reports the cap", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 400, 480),
+    );
+    localStorage.setItem(EXPLORER_STATS_HEIGHT_KEY, "100");
+    await mountExplorer();
+    // CSS clamps the painted size in the layout pass; a measured clamp would trail by a frame.
+    expect(regionPanel("stats").style.flexBasis).toBe("100rem");
+    const separator = container.querySelector<HTMLElement>('[role="separator"]')!;
+    const cap = 480 / 16 - MIN_EXPLORER_GAMES_HEIGHT_REM - EXPLORER_DIVIDER_HEIGHT_PX / 16;
+    expect(Number(separator.getAttribute("aria-valuenow"))).toBeCloseTo(cap, 2);
+    expect(localStorage.getItem(EXPLORER_STATS_HEIGHT_KEY)).toBe("100");
   });
 
   describe("games collapse and PanelArea chrome portal", () => {
@@ -3482,19 +3496,19 @@ describe("DatabasePanel", () => {
       expect(localStorage.getItem(EXPLORER_GAMES_COLLAPSED_KEY)).toBe("true");
     });
 
-    test("collapsing games removes stats inline height without writing explorer-stats-height and re-expanding restores it", async () => {
+    test("collapsing games removes the stats inline basis without writing explorer-stats-height and re-expanding restores it", async () => {
       localStorage.setItem(EXPLORER_STATS_HEIGHT_KEY, "12");
       await mountExplorer();
 
-      expect(regionPanel("stats").style.height).toBe("12rem");
+      expect(regionPanel("stats").style.flexBasis).toBe("12rem");
       expect(localStorage.getItem(EXPLORER_STATS_HEIGHT_KEY)).toBe("12");
 
       await act(async () => gamesToggleButton()!.click());
-      expect(regionPanel("stats").style.height).toBe("");
+      expect(regionPanel("stats").style.flexBasis).toBe("");
       expect(localStorage.getItem(EXPLORER_STATS_HEIGHT_KEY)).toBe("12");
 
       await act(async () => gamesToggleButton()!.click());
-      expect(regionPanel("stats").style.height).toBe("12rem");
+      expect(regionPanel("stats").style.flexBasis).toBe("12rem");
       expect(localStorage.getItem(EXPLORER_STATS_HEIGHT_KEY)).toBe("12");
     });
 
