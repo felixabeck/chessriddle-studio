@@ -2389,6 +2389,7 @@
     "Notation.Name.RenameTitle": "Konumu yeniden adlandır",
     "Notation.Name.Title": "Bu konuma ad ver",
     "Notation.Name.TooLong": "En fazla {{max}} karakter",
+    "Notation.NamePath": "Buraya giden yoldaki adlandırdığın konumlar",
     "Notation.OpenVariation": "Açık varyasyon: şimdilik yalnızca bir hamle",
     "Notation.PreparationAllLines": "Tüm varyantlar",
     "Notation.PreparationFor": "{{name}} için hazırlık",

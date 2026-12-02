@@ -2557,6 +2557,7 @@
     "Notation.Name.RenameTitle": "Переименовать позицию",
     "Notation.Name.Title": "Назвать позицию",
     "Notation.Name.TooLong": "Не более {{max}} символов",
+    "Notation.NamePath": "Твои названные позиции на пути сюда",
     "Notation.OpenVariation": "Незавершённый вариант: пока только один ход",
     "Notation.PreparationAllLines": "Все варианты",
     "Notation.PreparationFor": "Подготовка к {{name}}",

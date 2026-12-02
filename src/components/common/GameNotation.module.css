@@ -219,3 +219,82 @@
   color: var(--mantine-color-dimmed);
   white-space: nowrap;
 }
+
+/*
+ * The opening row with the user's own names (repertoire view): one line that never wraps. The book
+ * name only takes the room the names leave and gives way first; outer names shrink before the name
+ * of the current move.
+ */
+.pathRow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mantine-spacing-sm);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.pathParts {
+  display: flex;
+  align-items: baseline;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pathItem {
+  display: inline-flex;
+  align-items: baseline;
+  /* Outer names give way long before the innermost one, down to their separator and an ellipsis. */
+  flex: 0 1000 auto;
+  min-width: 2.5em;
+}
+
+.pathItem:first-child {
+  min-width: 1.5em;
+}
+
+.pathItem:last-child {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.pathSeparator {
+  flex-shrink: 0;
+  padding: 0 0.35em;
+  color: var(--mantine-color-dimmed);
+}
+
+.pathLink,
+.pathCurrent {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--mantine-font-size-sm);
+  line-height: var(--mantine-line-height-md);
+}
+
+.pathLink {
+  border-radius: var(--mantine-radius-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.pathLink:hover {
+  color: var(--cf-foreground);
+  text-decoration: underline;
+}
+
+.pathCurrent {
+  font-weight: 600;
+  color: var(--cf-foreground);
+}
+
+.pathBookName {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  color: var(--mantine-color-dimmed);
+}

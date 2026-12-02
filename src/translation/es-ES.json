@@ -2473,6 +2473,7 @@
     "Notation.Name.RenameTitle": "Cambiar el nombre de la posición",
     "Notation.Name.Title": "Poner nombre a esta posición",
     "Notation.Name.TooLong": "Como máximo {{max}} caracteres",
+    "Notation.NamePath": "Tus posiciones con nombre en el camino hasta aquí",
     "Notation.OpenVariation": "Variante abierta: solo una jugada por ahora",
     "Notation.PreparationAllLines": "Todas las líneas",
     "Notation.PreparationFor": "Preparación para {{name}}",

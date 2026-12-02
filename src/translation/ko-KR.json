@@ -2305,6 +2305,7 @@
     "Notation.Name.RenameTitle": "국면 이름 바꾸기",
     "Notation.Name.Title": "이 국면에 이름 붙이기",
     "Notation.Name.TooLong": "최대 {{max}}자",
+    "Notation.NamePath": "여기까지 오는 길의 이름 붙인 국면",
     "Notation.OpenVariation": "미완성 변형 수순: 아직 한 수뿐입니다",
     "Notation.PreparationAllLines": "모든 수순",
     "Notation.PreparationFor": "{{name}} 대비 준비",

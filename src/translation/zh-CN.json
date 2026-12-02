@@ -2305,6 +2305,7 @@
     "Notation.Name.RenameTitle": "重命名局面",
     "Notation.Name.Title": "为此局面命名",
     "Notation.Name.TooLong": "最多 {{max}} 个字符",
+    "Notation.NamePath": "通往此处的已命名局面",
     "Notation.OpenVariation": "未完成的变例：目前只有一步",
     "Notation.PreparationAllLines": "所有变化",
     "Notation.PreparationFor": "针对 {{name}} 的准备",

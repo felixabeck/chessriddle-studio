@@ -2,7 +2,7 @@
 id: repertoires
 title: Répertoires d’ouvertures
 summary: Créez un répertoire, gérez-le en fichiers ou en un seul arbre, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions.
-source: bcc05f177999b468
+source: 5d7dd29411d3000d
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent l’onglet {{label:Board.Tabs.Practice}} sur l’échiquier d’analyse.
@@ -51,6 +51,7 @@ Positions nommées et une partie de l’arbre :
 - Faites un clic droit sur un coup et choisissez {{label:Notation.Focus.ShowLinesFromHere}} pour n’afficher que la partie située dessous : les coups qui y mènent apparaissent sur une ligne simple avec leurs commentaires, suivis de tout ce qui se trouve en dessous. {{label:Notation.Focus.ShowWhole}} dans l’en-tête de la notation réaffiche tout l’arbre.
 - Quand plus de 400 coups sont affichés, une position nommée s’ouvre repliée, sur une seule ligne avec son nom et le nombre de lignes ; cliquez sur la ligne pour la déplier.
 - {{label:Notation.CollapseAll}} dans l’en-tête de la notation replie à nouveau toutes les positions nommées et ramène la liste en haut, pour que tu voies la courte liste de tes ouvertures. L’échiquier reste où il est jusqu’à ce que tu ailles à un autre coup ; les variantes secondaires restent telles quelles.
+- Au-dessus des coups, une ligne donne les noms de tes positions nommées sur le chemin du coup actuel, la plus extérieure d’abord, par exemple « Caro-Kann › Avance », puis le nom de l’ouverture selon le livre. Clique sur un nom pour revenir à cette position ; son titre se déplie. S’il n’y a aucune position nommée sur le chemin, la ligne n’affiche que le nom du livre.
 - Tant qu’une seule partie est affichée, {{label:Board.Practice.Train}} compte et entraîne uniquement les cartes de cette partie.
 
 Limites d’un grand arbre :

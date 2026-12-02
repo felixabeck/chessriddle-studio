@@ -2557,6 +2557,7 @@
     "Notation.Name.RenameTitle": "Перайменаваць пазіцыю",
     "Notation.Name.Title": "Назваць пазіцыю",
     "Notation.Name.TooLong": "Не больш за {{max}} сімвалаў",
+    "Notation.NamePath": "Твае названыя пазіцыі на шляху сюды",
     "Notation.OpenVariation": "Незавершаная варыяцыя: пакуль толькі адзін ход",
     "Notation.PreparationAllLines": "Усе варыянты",
     "Notation.PreparationFor": "Падрыхтоўка да {{name}}",

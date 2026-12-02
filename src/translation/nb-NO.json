@@ -2389,6 +2389,7 @@
     "Notation.Name.RenameTitle": "Gi stillingen nytt navn",
     "Notation.Name.Title": "Gi stillingen et navn",
     "Notation.Name.TooLong": "Høyst {{max}} tegn",
+    "Notation.NamePath": "Dine navngitte stillinger på veien hit",
     "Notation.OpenVariation": "Åpen variant: bare ett trekk så langt",
     "Notation.PreparationAllLines": "Alle varianter",
     "Notation.PreparationFor": "Forberedelse mot {{name}}",

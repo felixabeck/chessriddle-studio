@@ -50,6 +50,7 @@ Named positions and one part of the tree:
 - Right-click a move and choose {{label:Notation.Focus.ShowLinesFromHere}} to show only the part below it: the moves that lead there appear as one plain line with their comments, followed by everything below. {{label:Notation.Focus.ShowWhole}} in the notation's header shows the whole tree again.
 - When more than 400 moves are in view, a named position opens folded, as one row with its name and line count; click the row to unfold it.
 - {{label:Notation.CollapseAll}} in the notation's header folds every named position again and takes the list back to its top, so you see the short list of your openings. The board stays where it is until you go to another move; side lines stay as they are.
+- Above the moves, the names of your named positions on the way to the current move stand in one line, outermost first, for example "Caro Kann › Advance", followed by the book name of the opening. Click a name to go back to that position; its heading opens. Without a named position on the way, the line shows the book name only.
 - While one part is shown, {{label:Board.Practice.Train}} counts and practises the cards of that part only.
 
 Limits of a large tree:

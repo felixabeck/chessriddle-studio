@@ -2473,6 +2473,7 @@
     "Notation.Name.RenameTitle": "Renommer la position",
     "Notation.Name.Title": "Nommer cette position",
     "Notation.Name.TooLong": "{{max}} caractères au maximum",
+    "Notation.NamePath": "Tes positions nommées sur le chemin jusqu’ici",
     "Notation.OpenVariation": "Variante ouverte : un seul coup pour l'instant",
     "Notation.PreparationAllLines": "Toutes les variantes",
     "Notation.PreparationFor": "Préparation contre {{name}}",

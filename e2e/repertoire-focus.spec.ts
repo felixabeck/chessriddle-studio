@@ -154,7 +154,7 @@ test("repertoire-focus: named positions fold, a focus shows the lead-in and the 
 });
 
 /** A repertoire built from lexer tokens: the PGN text and its tokens from one source. */
-function repertoireScenario(body: Token[]) {
+function repertoireScenario(body: Token[], extra: Record<string, unknown> = {}) {
     const text = body
         .map((part) =>
             part.type === "San"
@@ -184,6 +184,7 @@ function repertoireScenario(body: Token[]) {
         read_game: { pgnGames: chapters },
         file_revision: { result: REVISION },
         lex_pgn: { pgnTokens: { [treePgn]: treeTokens } },
+        ...extra,
     });
 }
 
@@ -384,6 +385,9 @@ test("repertoire-focus: Collapse all headings far down a long list goes back to 
     const notation = page.locator("#bottomRight");
     const viewport = notation.locator(".mantine-ScrollArea-viewport:has([data-index])");
     const fold = notation.locator("[data-notation-fold]").filter({ hasText: "Open game" });
+    // At the start no name lies on the way and no book name is known: no opening row at all.
+    await expect(notation.locator("[data-notation-name-path]")).toHaveCount(0);
+    await expect(notation.locator("[data-notation-opening-row]")).toBeHidden();
     await notation.getByRole("button", { name: "Nc6", exact: true }).click();
     await waitForCentring(page);
     // Far down the list: the end, once opening and the click have centred the cursor.
@@ -420,5 +424,93 @@ test("repertoire-focus: Collapse all headings far down a long list goes back to 
     await page.getByRole("button", { name: "Previous move", exact: true }).click();
     await expect(fold).toHaveAttribute("data-notation-fold", "open");
     await expect(notation.locator('[data-notation-current="true"]')).toContainText("Nf3");
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("repertoire-focus: the path of names leads back up and stays one line with long names", async ({
+    page,
+    mockScenario,
+}) => {
+    const name = (text: string): Token => ({
+        type: "Comment",
+        value: `[%crname ${text.replace(/ /g, "%20")}]`,
+    });
+    // Three long names nested on the main line (1...c6, 3.e5, 4.Nf3), 5.Be2 below the innermost one.
+    const body: Token[] = [
+        san("e4"),
+        san("c6"),
+        name("Caro-Kann Defence as I play it against every first move"),
+        san("d4"),
+        san("d5"),
+        san("e5"),
+        name("Advance Variation with the early bishop development"),
+        san("Bf5"),
+        san("Nf3"),
+        name("Short System and the quiet set-ups after it"),
+        san("e6"),
+        san("Be2"),
+        san("c5"),
+    ];
+    // Every line, the start included, has the same long book name.
+    await mockScenario({
+        commands: repertoireScenario(body, {
+            get_opening_from_fens: {
+                result: "Caro-Kann Defense: Advance Variation, Short Variation",
+            },
+        }),
+    });
+    await openRepertoire(page);
+    const notation = page.locator("#bottomRight");
+    const pathRow = notation.locator("[data-notation-name-path]");
+    // At the start no name lies on the way: the row is the book name alone, without a path.
+    await expect(pathRow).toHaveCount(0);
+
+    await notation.getByRole("button", { name: "Be2", exact: true }).click();
+    const links = pathRow.locator("nav button");
+    await expect(links).toHaveText([
+        "Caro-Kann Defence as I play it against every first move",
+        "Advance Variation with the early bishop development",
+        "Short System and the quiet set-ups after it",
+    ]);
+    // The book name after the path is one truncated line with its full text as the tooltip.
+    const bookName = pathRow.locator("p").last();
+    await expect(bookName).toHaveText("Caro-Kann Defense: Advance Variation, Short Variation");
+    await expect(bookName).toHaveAttribute(
+        "title",
+        "Caro-Kann Defense: Advance Variation, Short Variation",
+    );
+    /** One line, nothing sticking out sideways, the innermost name in view. */
+    const oneLine = () =>
+        pathRow.evaluate((row) => {
+            const box = row.getBoundingClientRect();
+            const lineHeight = parseFloat(getComputedStyle(row).lineHeight) || 21;
+            const parts = row.querySelector("nav")!;
+            const innermost = row.querySelector("nav > span:last-child")!.getBoundingClientRect();
+            return {
+                oneLine: box.height < lineHeight * 1.8,
+                rowFits: row.scrollWidth <= row.clientWidth + 1,
+                partsFit: parts.scrollWidth <= parts.clientWidth + 1,
+                innermostShown: innermost.width > 40 && innermost.right <= box.right + 1,
+            };
+        });
+    const fits = { oneLine: true, rowFits: true, partsFit: true, innermostShown: true };
+    expect(await oneLine()).toEqual(fits);
+
+    // A click goes back up to that named position, which becomes the current part.
+    await links.nth(1).click();
+    await expect(notation.locator('[data-notation-current="true"]')).toContainText("e5");
+    await expect(pathRow.locator('[aria-current="location"]')).toHaveText(
+        "Advance Variation with the early bishop development",
+    );
+    expect(await oneLine()).toEqual(fits);
+    // A narrow panel: the same, with every name given way down to an ellipsis if need be.
+    await notation.evaluate((element) => (element.style.width = "320px"));
+    await expect.poll(() => notation.evaluate((element) => element.clientWidth)).toBeLessThan(330);
+    expect(await oneLine()).toEqual(fits);
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(notation).toHaveScreenshot("repertoire-name-path.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

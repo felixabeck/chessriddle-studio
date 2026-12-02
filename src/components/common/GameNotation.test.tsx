@@ -247,7 +247,12 @@ vi.mock("@/components/common/IconAction", () => ({
     </button>
   ),
 }));
-vi.mock("./OpeningName", () => ({ default: () => null }));
+// The book opening name: none by default; a test sets a text (or "" for an empty name).
+const openingNameMock = vi.hoisted(() => ({ name: null as string | null }));
+vi.mock("./OpeningName", () => ({
+  default: () =>
+    openingNameMock.name === null ? null : <p data-opening-name>{openingNameMock.name}</p>,
+}));
 vi.mock("@/components/common/MiniBoard", () => ({ MiniBoard: () => null }));
 vi.mock("./CompleteMoveCell", async () => ({
   NotationMoveActionsContext: (await import("react")).createContext<
@@ -458,6 +463,7 @@ beforeEach(() => {
   prepState.view = null;
   prepState.setView.mockClear();
   focusState.value = null;
+  openingNameMock.name = null;
 });
 
 test.each([false, true])(
@@ -3164,6 +3170,112 @@ describe("repertoire view: focus and folding", () => {
     await act(async () => store.getState().goToMove([0, 0, 0, 0]));
     expect(foldOf("Open game").getAttribute("data-notation-fold")).toBe("open");
     expect(shown()).toContain("Nc6");
+  });
+
+  describe("the path of names", () => {
+    /** "King's pawn" on 1.e4, "Open game" on 1...e5, "Knight" on 2.Nf3 (2...Nc6 below it). */
+    function named() {
+      const state = repertoire();
+      const e4 = state.root.children[0];
+      e4.positionName = "King's pawn";
+      e4.children[0].children[0].positionName = "Knight";
+      store.getState().setState(state);
+      return state;
+    }
+    const pathRow = () => host.querySelector("[data-notation-name-path]");
+    const links = () =>
+      [...(pathRow()?.querySelectorAll("nav button") ?? [])].map((button) => button.textContent);
+    const current = () => pathRow()?.querySelector('[aria-current="location"]')?.textContent;
+
+    test("below three names shows them outermost first, then the book name, on one row", async () => {
+      named();
+      openingNameMock.name = "Ruy Lopez";
+      store.getState().goToMove([0, 0, 0, 0]);
+      await renderNotation();
+      // 2...Nc6 lies below all three names and is unnamed itself: every name is a way back.
+      expect(links()).toEqual(["King's pawn", "Open game", "Knight"]);
+      expect(current()).toBeUndefined();
+      expect(pathRow()?.getAttribute("title")).toBe("King's pawn › Open game › Knight");
+      expect(pathRow()?.querySelector("[data-opening-name]")?.textContent).toBe("Ruy Lopez");
+      // One row for path and book name, no second opening row.
+      expect(host.querySelectorAll("[data-notation-opening-row]").length).toBe(1);
+      expect(pathRow()?.textContent).not.toContain("·");
+    });
+
+    test("without a book name the path still shows, with nothing after it", async () => {
+      named();
+      openingNameMock.name = "";
+      store.getState().goToMove([0, 0]);
+      await renderNotation();
+      expect(links()).toEqual(["King's pawn"]);
+      // On a named move its own name is the current part, plain text.
+      expect(current()).toBe("Open game");
+      expect(pathRow()?.textContent).toBe("King's pawn›Open game");
+    });
+
+    test("above every name the row is today's book name alone", async () => {
+      named();
+      openingNameMock.name = "King's Pawn Game";
+      await renderNotation();
+      expect(pathRow()).toBeNull();
+      const row = host.querySelector("[data-notation-opening-row]");
+      expect(row?.textContent).toBe("King's Pawn Game");
+      expect(row?.querySelector("nav")).toBeNull();
+    });
+
+    test("a click goes to that position and opens its heading, also after Collapse all", async () => {
+      named();
+      store.getState().goToMove([0, 0, 0, 0]);
+      await renderNotation();
+      const rootBefore = store.getState().root;
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>("[data-notation-collapse-all]")!.click(),
+      );
+      const foldState = (name: string) =>
+        [...host.querySelectorAll("[data-notation-fold]")]
+          .find((row) => row.textContent?.includes(name))
+          ?.getAttribute("data-notation-fold");
+      expect(foldState("King's pawn")).toBe("folded");
+      await act(async () =>
+        [...pathRow()!.querySelectorAll<HTMLButtonElement>("nav button")]
+          .find((button) => button.textContent === "Open game")!
+          .click(),
+      );
+      expect(store.getState().position).toEqual([0, 0]);
+      expect(store.getState().root).toBe(rootBefore);
+      expect(foldState("King's pawn")).toBe("open");
+      expect(foldState("Open game")).toBe("open");
+      // Below it, "Knight" keeps its folded state.
+      expect(foldState("Knight")).toBe("folded");
+      expect(current()).toBe("Open game");
+    });
+
+    test("is absent outside the repertoire view, with the moves hidden, in a drill and while deferred", async () => {
+      named();
+      store.getState().goToMove([0, 0, 0]);
+      await renderNotation(false);
+      expect(pathRow()).toBeNull();
+
+      await renderNotation();
+      expect(pathRow()).not.toBeNull();
+      await act(async () => store.getState().setPracticePath([0, 0, 0]));
+      expect(pathRow()).toBeNull();
+      await act(async () => store.getState().setPracticePath(null));
+      expect(pathRow()).not.toBeNull();
+
+      notationSettings.invisible = true;
+      await renderNotation();
+      await act(async () => store.getState().goToMove([0, 0]));
+      expect(pathRow()).toBeNull();
+      notationSettings.invisible = false;
+
+      await renderNotation();
+      deferTreeView(store);
+      await act(async () => store.getState().goToMove([0, 0, 0]));
+      expect(pathRow()).toBeNull();
+      await act(async () => releaseTreeView(store));
+      expect(pathRow()).not.toBeNull();
+    });
   });
 
   describe("Collapse all", () => {

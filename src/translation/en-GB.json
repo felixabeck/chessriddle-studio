@@ -2389,6 +2389,7 @@
     "Notation.Name.RenameTitle": "Rename position",
     "Notation.Name.Title": "Name this position",
     "Notation.Name.TooLong": "At most {{max}} characters",
+    "Notation.NamePath": "Your named positions on the way here",
     "Notation.OpenVariation": "Open variation: only one move so far",
     "Notation.PreparationAllLines": "All lines",
     "Notation.PreparationFor": "Preparing for {{name}}",

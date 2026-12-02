@@ -105,6 +105,8 @@ import OpeningName from "./OpeningName";
 import { GameReferenceProvider } from "./GameReference";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import {
+  namedPositionsAlong,
+  type NamedPathPart,
   RepertoireNotationContext,
   type RepertoireNotationActions,
   useFocusLabel,
@@ -732,6 +734,25 @@ function GameNotation({
     [foldPart, folds, invisible, practicing, viewDeferred],
   );
 
+  // The user's own names on the way to the current move, in a repertoire view whose moves show.
+  const showsNamePath = repertoireView === true && !invisible && !practicing && !viewDeferred;
+  const namePath = useMemo(
+    () => (showsNamePath ? namedPositionsAlong(root, position) : EMPTY_NAME_PATH),
+    [position, root, showsNamePath],
+  );
+  // A part of the path goes to that named position and opens its heading, so the part and its
+  // block show also after Collapse all; the cursor move opens the headings above it.
+  const goToNamedPosition = useCallback(
+    (path: number[]) => {
+      const key = variationCollapseKey(store.getState().root, path);
+      updateFoldStates((previous) =>
+        previous.get(key) === false ? previous : new Map(previous).set(key, false),
+      );
+      store.getState().goToMove(path);
+    },
+    [store, updateFoldStates],
+  );
+
   const rowVirtualizer = useVirtualizer({
     count: model.rows.length,
     estimateSize: () => NOTATION_ROW_ESTIMATE_PX,
@@ -924,6 +945,9 @@ function GameNotation({
             preparation={preparationHeader}
             focus={focusHeader}
             onCollapseAll={canCollapseAll ? collapseAll : undefined}
+            namePath={namePath}
+            currentDepth={position.length}
+            onGoToName={goToNamedPosition}
             arrange={arrange}
             headerActions={headerActions}
           />
@@ -1047,6 +1071,7 @@ function GameNotation({
 
 const EMPTY_PATH: number[] = [];
 const EMPTY_FOLD_STATES: ReadonlyMap<string, boolean> = new Map();
+const EMPTY_NAME_PATH: readonly NamedPathPart[] = [];
 
 /** The fold states of one document, and whether its fold points without an entry start folded. */
 type FoldMemory = {
@@ -1079,6 +1104,9 @@ function NotationHeader({
   preparation,
   focus,
   onCollapseAll,
+  namePath,
+  currentDepth,
+  onGoToName,
   arrange,
   headerActions,
 }: {
@@ -1086,6 +1114,11 @@ function NotationHeader({
   focus: FocusHeaderState | null;
   /** Folds every heading of the repertoire view; absent where there is nothing to fold. */
   onCollapseAll?: () => void;
+  /** The named positions on the way to the current move; empty where no path is shown. */
+  namePath: readonly NamedPathPart[];
+  /** The length of the current move's path: a part of that length is the current move. */
+  currentDepth: number;
+  onGoToName: (path: number[]) => void;
   arrange?: NotationArrangeProps;
   headerActions?: React.ReactNode;
 }) {
@@ -1204,9 +1237,13 @@ function NotationHeader({
           </>
         }
       />
-      <div className={styles.openingRow}>
-        <OpeningName />
-      </div>
+      {namePath.length > 0 ? (
+        <NamePathRow parts={namePath} currentDepth={currentDepth} onGoTo={onGoToName} />
+      ) : (
+        <div className={styles.openingRow} data-notation-opening-row>
+          <OpeningName />
+        </div>
+      )}
       {focus && <FocusHeader focus={focus} />}
       {preparation && (
         <Group
@@ -1250,6 +1287,59 @@ function NotationHeader({
         </Group>
       )}
     </Stack>
+  );
+}
+
+/**
+ * The opening row with the user's own names on the way to the current move, outermost first, and
+ * the book opening name after them. One line: the book name gives way first, then the outer names;
+ * the innermost name gives way last. Every name goes to its position, except the current move's.
+ */
+function NamePathRow({
+  parts,
+  currentDepth,
+  onGoTo,
+}: {
+  parts: readonly NamedPathPart[];
+  currentDepth: number;
+  onGoTo: (path: number[]) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      className={`${styles.openingRow} ${styles.pathRow}`}
+      data-notation-opening-row
+      data-notation-name-path
+      title={parts.map((part) => part.name).join(" › ")}
+    >
+      <nav className={styles.pathParts} aria-label={t("Notation.NamePath")}>
+        {parts.map((part, index) => (
+          <span key={part.path.join(".")} className={styles.pathItem}>
+            {index > 0 && (
+              <span className={styles.pathSeparator} aria-hidden>
+                ›
+              </span>
+            )}
+            {part.path.length === currentDepth ? (
+              <span className={styles.pathCurrent} aria-current="location">
+                {part.name}
+              </span>
+            ) : (
+              <UnstyledButton
+                type="button"
+                className={styles.pathLink}
+                onClick={() => onGoTo(part.path)}
+              >
+                {part.name}
+              </UnstyledButton>
+            )}
+          </span>
+        ))}
+      </nav>
+      <span className={styles.pathBookName}>
+        <OpeningName reserveLine />
+      </span>
+    </div>
   );
 }
 

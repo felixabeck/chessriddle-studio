@@ -2389,6 +2389,7 @@
     "Notation.Name.RenameTitle": "Stellung umbenennen",
     "Notation.Name.Title": "Stellung benennen",
     "Notation.Name.TooLong": "Höchstens {{max}} Zeichen",
+    "Notation.NamePath": "Deine benannten Stellungen auf dem Weg hierher",
     "Notation.OpenVariation": "Offene Variante: bisher nur ein Zug",
     "Notation.PreparationAllLines": "Alle Varianten",
     "Notation.PreparationFor": "Vorbereitung auf {{name}}",

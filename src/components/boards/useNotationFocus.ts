@@ -105,6 +105,26 @@ export function useFocusLabel(root: TreeNode, path: readonly number[]): string {
     }, [formatSan, path, root]);
 }
 
+/** A named position on the way to a move: its name and its path. */
+export type NamedPathPart = { name: string; path: number[] };
+
+/**
+ * The named positions from the root along `path`, outermost first, the end of `path` included:
+ * the user's own names for where a move lies in the tree.
+ */
+export function namedPositionsAlong(root: TreeNode, path: readonly number[]): NamedPathPart[] {
+    const parts: NamedPathPart[] = [];
+    let node = root;
+    for (let depth = 0; depth < path.length; depth += 1) {
+        const child = node.children[path[depth]];
+        if (!child) break;
+        if (child.positionName !== undefined)
+            parts.push({ name: child.positionName, path: path.slice(0, depth + 1) });
+        node = child;
+    }
+    return parts;
+}
+
 /** What a move menu can do in the repertoire view of a board's notation. */
 export type RepertoireNotationActions = {
     /** "Show lines from here". */

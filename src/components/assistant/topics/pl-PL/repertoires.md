@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertuary debiutowe
 summary: Utwórz repertuar, prowadź go jako pliki lub jako jedno drzewo, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje.
-source: bcc05f177999b468
+source: 5d7dd29411d3000d
 ---
 
 Repertuary to pliki PGN typu Repertuar, które dodają do tablicy analizy kartę {{label:Board.Tabs.Practice}}.
@@ -51,6 +51,7 @@ Nazwane pozycje i jedna część drzewa:
 - Kliknij ruch prawym przyciskiem i wybierz {{label:Notation.Focus.ShowLinesFromHere}}, aby pokazać wyłącznie część poniżej niego: ruchy prowadzące do tego miejsca pojawiają się jako jedna prosta linia z komentarzami, a po niej wszystko poniżej. {{label:Notation.Focus.ShowWhole}} w nagłówku notacji przywraca całe drzewo.
 - Gdy w widoku jest ponad 400 ruchów, nazwana pozycja otwiera się zwinięta w jeden wiersz z nazwą i liczbą wariantów; kliknij ten wiersz, aby go rozwinąć.
 - {{label:Notation.CollapseAll}} w nagłówku notacji ponownie zwija wszystkie nazwane pozycje i przewija listę na początek, więc widzisz krótką listę swoich debiutów. Szachownica zostaje tam, gdzie jest, dopóki nie przejdziesz do innego ruchu; warianty boczne zostają bez zmian.
+- Nad ruchami, w jednej linii, stoją nazwy twoich nazwanych pozycji na drodze do bieżącego ruchu, najpierw najbardziej zewnętrzna, na przykład „Caro-Kann › Wariant zaawansowany”, a po nich książkowa nazwa debiutu. Kliknij nazwę, aby wrócić do tej pozycji; jej nagłówek się rozwinie. Jeśli na drodze nie ma nazwanej pozycji, linia pokazuje tylko nazwę książkową.
 - Gdy wyświetlana jest jedna część, {{label:Board.Practice.Train}} zlicza i trenuje wyłącznie karty z tej części.
 
 Ograniczenia dużego drzewa:

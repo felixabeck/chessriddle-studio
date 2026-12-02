@@ -2557,6 +2557,7 @@
     "Notation.Name.RenameTitle": "Zmień nazwę pozycji",
     "Notation.Name.Title": "Nazwij tę pozycję",
     "Notation.Name.TooLong": "Najwyżej {{max}} znaków",
+    "Notation.NamePath": "Twoje nazwane pozycje na drodze tutaj",
     "Notation.OpenVariation": "Otwarty wariant: na razie tylko jeden ruch",
     "Notation.PreparationAllLines": "Wszystkie warianty",
     "Notation.PreparationFor": "Przygotowanie na {{name}}",
