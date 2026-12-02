@@ -68,6 +68,7 @@ vi.mock("@/state/keybinds", async (importOriginal) => {
       PHOTO_GAME: { keys: "ctrl+shift+p" },
       OPEN_FILE: { keys: "Ctrl+O" },
       SAVE_FILE: { keys: "Ctrl+S" },
+      PRINT_GAME: { keys: "Ctrl+P" },
       TOGGLE_FOCUS_MODE: { keys: "ctrl+shift+f" },
     }),
   };
@@ -632,6 +633,30 @@ test("the root binds no Save hotkey; Ctrl+S belongs to the board alone", async (
       await mocks.lastCallbacks?.saveGame();
     });
     expect(mocks.requestBoardCommand).toHaveBeenCalledWith(expect.anything(), "save");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("the root binds no Print hotkey, and File → Print… asks the active board to print", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  await act(async () => root.render(<RootLayout />));
+  try {
+    expect(mocks.lastCallbacks).not.toBeNull();
+    mocks.requestBoardCommand.mockClear();
+    await act(async () => {
+      press("p", { ctrlKey: true });
+    });
+    expect(mocks.requestBoardCommand).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await mocks.lastCallbacks?.printGame();
+    });
+    expect(mocks.requestBoardCommand).toHaveBeenCalledExactlyOnceWith(expect.anything(), "print");
   } finally {
     await act(async () => root.unmount());
     host.remove();

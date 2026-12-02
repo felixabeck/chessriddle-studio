@@ -46,6 +46,13 @@ export const showClockTimesAtom = atomWithStorage<boolean>(
     createPreferenceStorage(true),
 );
 
+/** Whether a printed game shows its saved engine evaluations (Print dialog); off unless ticked. */
+export const printIncludeEvaluationsAtom = atomWithStorage<boolean>(
+    "print-include-evaluations",
+    false,
+    createPreferenceStorage(false),
+);
+
 /**
  * Whether the game review's Key moments list shows moves that are key moments only through an
  * inaccuracy (`?!`): the Inaccuracies switch in the list's head, on unless switched off. An

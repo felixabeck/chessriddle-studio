@@ -81,6 +81,11 @@ const definitions = {
         name: "Save a copy",
         keys: `${meta}+shift+d`,
     },
+    PRINT_GAME: {
+        labelKey: i18nKey("Settings.Keybinds.Actions.PRINT_GAME"),
+        name: "Print game",
+        keys: `${meta}+p`,
+    },
     EDIT_GAME_DATA: {
         labelKey: i18nKey("Settings.Keybinds.Actions.EDIT_GAME_DATA"),
         name: "Edit game data",
@@ -353,6 +358,7 @@ const NATIVE_MENU_ACTIONS: ReadonlySet<KeybindActionId> = new Set([
     "PHOTO_GAME",
     "OPEN_FILE",
     "SAVE_FILE",
+    "PRINT_GAME",
     "TOGGLE_FOCUS_MODE",
 ]);
 

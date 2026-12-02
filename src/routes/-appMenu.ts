@@ -32,6 +32,7 @@ export type AppMenuCallbacks = {
     openNewFile: () => void | Promise<void>;
     saveGame: () => void | Promise<void>;
     saveGameTo: () => void | Promise<void>;
+    printGame: () => void | Promise<void>;
     openCoach: () => void | Promise<void>;
     openAccounts: () => void | Promise<void>;
     openEngines: () => void | Promise<void>;
@@ -141,6 +142,7 @@ export type AppMenuArgs = {
     photoGameShortcut?: string;
     openFileShortcut: string;
     saveShortcut: string;
+    printShortcut: string;
     focusMode: FocusModeMenuState;
     callbacks: AppMenuCallbacks;
 };
@@ -154,6 +156,7 @@ function fileMenuOptions({
     photoGameShortcut,
     openFileShortcut,
     saveShortcut,
+    printShortcut,
     callbacks,
 }: AppMenuArgs): MenuAction[] {
     return [
@@ -196,6 +199,12 @@ function fileMenuOptions({
             label: t("Board.Database.Save"),
             id: "save_to",
             action: callbacks.saveGameTo,
+        },
+        {
+            label: t("Print.MenuItem"),
+            id: "print",
+            shortcut: printShortcut,
+            action: callbacks.printGame,
         },
     ];
 }
@@ -448,6 +457,7 @@ export type AppMenuCommandBindings = {
     openNewFile: () => Promise<unknown>;
     saveGame: () => Promise<unknown>;
     saveGameTo: () => Promise<unknown>;
+    printGame: () => Promise<unknown>;
     openCoach: () => Promise<unknown>;
     openAccounts: () => Promise<unknown>;
     openEngines: () => Promise<unknown>;
@@ -472,6 +482,7 @@ export function bindAppMenuCallbacks(bindings: AppMenuCommandBindings): AppMenuC
         openNewFile: () => bindings.runMenu(bindings.openNewFile),
         saveGame: () => bindings.runMenu(bindings.saveGame),
         saveGameTo: () => bindings.runMenu(bindings.saveGameTo),
+        printGame: () => bindings.runMenu(bindings.printGame),
         openCoach: () => bindings.runMenu(bindings.openCoach),
         openAccounts: () => bindings.runMenu(bindings.openAccounts),
         openEngines: () => bindings.runMenu(bindings.openEngines),

@@ -22,6 +22,7 @@ import {
   PanelTop,
   PanelTopClose,
   Plus,
+  Printer,
   Save,
   SquarePlus,
 } from "lucide-react";
@@ -135,6 +136,7 @@ const IN_APP_MENU_ICONS: Record<string, typeof SettingsIcon> = {
   open_file: FolderOpen,
   save: Save,
   save_to: Database,
+  print: Printer,
   coach: AiChatIcon,
   accounts: PersonIcon,
   engines: EngineIcon,

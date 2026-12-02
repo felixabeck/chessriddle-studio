@@ -61,6 +61,7 @@ function callbacks(overrides: Partial<AppMenuCallbacks> = {}): AppMenuCallbacks 
         openNewFile: () => undefined,
         saveGame: () => undefined,
         saveGameTo: () => undefined,
+        printGame: () => undefined,
         openCoach: () => undefined,
         openAccounts: () => undefined,
         openEngines: () => undefined,
@@ -97,6 +98,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         newAnalysisShortcut: "Ctrl+N",
         openFileShortcut: "Ctrl+O",
         saveShortcut: "ctrl+s",
+        printShortcut: "ctrl+p",
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     });
@@ -107,6 +109,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "|",
         "save",
         "save_to",
+        "print",
         "|",
         "coach",
         "accounts",
@@ -128,6 +131,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "open_file",
         "save",
         "save_to",
+        "print",
         "coach",
         "accounts",
         "engines",
@@ -165,6 +169,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         newAnalysisShortcut: "Cmd+N",
         openFileShortcut: "Cmd+O",
         saveShortcut: "meta+s",
+        printShortcut: "meta+p",
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     });
@@ -174,6 +179,7 @@ test("the in-app menu is flat, omits the Advanced entries, and drops Exit on mac
         "open_file",
         "save",
         "save_to",
+        "print",
         "coach",
         "accounts",
         "engines",
@@ -195,6 +201,7 @@ test("Game from Photo sits after New Analysis Board in both menus only when offe
         newAnalysisShortcut: "Ctrl+N",
         openFileShortcut: "Ctrl+O",
         saveShortcut: "ctrl+s",
+        printShortcut: "ctrl+p",
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     };
@@ -230,6 +237,7 @@ test("the focus-mode entry names what choosing it does and carries the configure
             newAnalysisShortcut: "Ctrl+N",
             openFileShortcut: "Ctrl+O",
             saveShortcut: "ctrl+s",
+            printShortcut: "ctrl+p",
             focusMode: { on, shortcut: "alt+h" },
             callbacks: actions,
         });
@@ -244,6 +252,7 @@ test("the focus-mode entry names what choosing it does and carries the configure
         newAnalysisShortcut: "Cmd+N",
         openFileShortcut: "Cmd+O",
         saveShortcut: "meta+s",
+        printShortcut: "meta+p",
         focusMode: { on: true, shortcut: "meta+shift+f" },
         callbacks: actions,
     });
@@ -260,6 +269,7 @@ test("macOS tree has Application/Edit, no File Exit, no Help About", () => {
         newAnalysisShortcut: "Cmd+N",
         openFileShortcut: "Cmd+O",
         saveShortcut: "meta+s",
+        printShortcut: "meta+p",
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     });
@@ -276,8 +286,11 @@ test("macOS tree has Application/Edit, no File Exit, no Help About", () => {
         "open_file",
         "save",
         "save_to",
+        "print",
     ]);
     expect(option(groups, "Menu.File", "save").shortcut).toBe("meta+s");
+    expect(option(groups, "Menu.File", "print").shortcut).toBe("meta+p");
+    expect(option(groups, "Menu.File", "print").action).toBe(actions.printGame);
     expect(idsOf(groups, "Menu.View")).toEqual(["toggle_fullscreen", "toggle_focus_mode", "coach"]);
     expect(option(groups, "Menu.View", "toggle_focus_mode").action).toBe(actions.toggleFocusMode);
     expect(idsOf(groups, "Menu.Help")).toEqual(["guide", "send_feedback"]);
@@ -332,6 +345,7 @@ test("Help menu and in-app menu always show Guide first and include Assistant on
         newAnalysisShortcut: "Cmd+N",
         openFileShortcut: "Cmd+O",
         saveShortcut: "meta+s",
+        printShortcut: "meta+p",
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     });
@@ -348,6 +362,7 @@ test("Help menu and in-app menu always show Guide first and include Assistant on
         newAnalysisShortcut: "Cmd+N",
         openFileShortcut: "Cmd+O",
         saveShortcut: "meta+s",
+        printShortcut: "meta+p",
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     });
@@ -364,6 +379,7 @@ test("Help menu and in-app menu always show Guide first and include Assistant on
         newAnalysisShortcut: "Ctrl+N",
         openFileShortcut: "Ctrl+O",
         saveShortcut: "ctrl+s",
+        printShortcut: "ctrl+p",
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     });
@@ -379,6 +395,7 @@ test("Help menu and in-app menu always show Guide first and include Assistant on
         newAnalysisShortcut: "Ctrl+N",
         openFileShortcut: "Ctrl+O",
         saveShortcut: "ctrl+s",
+        printShortcut: "ctrl+p",
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     });
@@ -411,6 +428,7 @@ test("View menu and in-app menu include Save layout as… and Layouts… only wh
         newAnalysisShortcut: "Cmd+N",
         openFileShortcut: "Cmd+O",
         saveShortcut: "meta+s",
+        printShortcut: "meta+p",
         focusMode: { on: false, shortcut: "meta+shift+f" },
         callbacks: actions,
     });
@@ -428,6 +446,7 @@ test("View menu and in-app menu include Save layout as… and Layouts… only wh
         newAnalysisShortcut: "Cmd+N",
         openFileShortcut: "Cmd+O",
         saveShortcut: "meta+s",
+        printShortcut: "meta+p",
         focusMode: { on: false, shortcut: "meta+shift+f" },
         callbacks: actions,
     });
@@ -453,6 +472,7 @@ test("View menu and in-app menu include Save layout as… and Layouts… only wh
         newAnalysisShortcut: "Ctrl+N",
         openFileShortcut: "Ctrl+O",
         saveShortcut: "ctrl+s",
+        printShortcut: "ctrl+p",
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     });
@@ -467,6 +487,7 @@ test("View menu and in-app menu include Save layout as… and Layouts… only wh
         newAnalysisShortcut: "Ctrl+N",
         openFileShortcut: "Ctrl+O",
         saveShortcut: "ctrl+s",
+        printShortcut: "ctrl+p",
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: actions,
     });
@@ -486,6 +507,7 @@ test("changing t changes labels", () => {
         newAnalysisShortcut: "Ctrl+N",
         openFileShortcut: "Ctrl+O",
         saveShortcut: "ctrl+s",
+        printShortcut: "ctrl+p",
         focusMode: { on: false, shortcut: "ctrl+shift+f" },
         callbacks: callbacks(),
     });
@@ -588,6 +610,9 @@ test("bindAppMenuCallbacks returns runMenu's promise for each wired command", as
         saveGameTo: async () => {
             seen.push("save-to");
         },
+        printGame: async () => {
+            throw new Error("navigation failed");
+        },
         openCoach: async () => {
             seen.push("coach");
         },
@@ -647,6 +672,10 @@ test("bindAppMenuCallbacks returns runMenu's promise for each wired command", as
         "focus-mode",
         "new-analysis",
     ]);
+
+    // Print navigates to the board first; a failure there reaches the menu's error notice.
+    await callbacks.printGame();
+    expect(seen.at(-1)).toEqual(expect.objectContaining({ message: "navigation failed" }));
 });
 
 test("runNativeMenuAction notifies string rejections and skips Cancellation", async () => {
@@ -1026,6 +1055,7 @@ test("View menu and in-app menu offer Show the tabs only on the board with its t
         newAnalysisShortcut: "Cmd+N",
         openFileShortcut: "Cmd+O",
         saveShortcut: "meta+s",
+        printShortcut: "meta+p",
         focusMode: { on: false, shortcut: "meta+shift+f" },
         callbacks: actions,
     };

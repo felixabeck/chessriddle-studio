@@ -94,9 +94,12 @@ const mocks = vi.hoisted(() => ({
   // A destination argument stays visible, so a label that names it can be checked.
   translate: (key: string, options?: { target?: string }) =>
     options?.target === undefined ? key : `${key}(${options.target})`,
+  printGame: undefined as import("./print/PrintGame").PrintGameProps | undefined,
+  platformName: "linux" as "linux" | "macos",
   boardControls: undefined as
     | {
         saveFile?: () => void;
+        onPrint?: () => void;
         onApplyLayout?: (layoutId: string) => void;
         onSaveLayoutAs?: () => void;
         onManageLayouts?: () => void;
@@ -300,7 +303,7 @@ vi.mock("@/components/files/notifyError", async (importOriginal) => ({
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 
 vi.mock("@/platform/native", () => ({
-  platform: () => "linux",
+  platform: () => mocks.platformName,
   error: vi.fn(),
   warn: vi.fn(),
   info: vi.fn(),
@@ -455,6 +458,12 @@ const board = vi.hoisted(() =>
   vi.fn((props: React.ComponentProps<typeof Board>) => <>{props.actions}</>),
 );
 vi.mock("./Board", () => ({ default: board }));
+vi.mock("./print/PrintGameLoader", () => ({
+  PrintGameLoader: (props: import("./print/PrintGame").PrintGameProps) => {
+    mocks.printGame = props;
+    return null;
+  },
+}));
 vi.mock("./BoardControls", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./BoardControls")>();
   return {
@@ -4139,6 +4148,97 @@ describe("BoardAnalysis", () => {
       closeTreeStore(otherId);
       removeFileFreshness(otherId);
     }
+  });
+
+  describe("print", () => {
+    test.each([
+      ["the board's ⋯ menu", () => mocks.boardControls!.onPrint!()],
+      ["File → Print…", () => void requestBoardCommand(jotaiStore, "print")],
+    ])("%s opens the Print dialog for this tab's game", async (_label, open) => {
+      expect(mocks.printGame?.session).toBeNull();
+      expect(mocks.printGame?.store).toBe(treeStore);
+      await act(async () => open());
+      const session = mocks.printGame?.session;
+      expect(session).toEqual(expect.any(Number));
+
+      // Asking again while it is open keeps the same dialog.
+      await act(async () => open());
+      expect(mocks.printGame?.session).toBe(session);
+
+      await act(async () => mocks.printGame!.onClose());
+      expect(mocks.printGame?.session).toBeNull();
+      await act(async () => open());
+      expect(mocks.printGame?.session).not.toBe(session);
+    });
+
+    test("Ctrl+P opens the Print dialog", async () => {
+      await act(async () => {
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "p",
+            code: "KeyP",
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      expect(mocks.printGame?.session).toEqual(expect.any(Number));
+    });
+
+    test("where the native macOS menu carries Cmd+P, the board leaves the key to it", async () => {
+      mocks.platformName = "macos";
+      try {
+        // A fresh board, as on a macOS start: the binding is decided when the board renders.
+        await act(async () => root.unmount());
+        root = createRoot(container);
+        await act(async () => {
+          root.render(
+            <JotaiProvider store={jotaiStore}>
+              <TreeStateContext.Provider value={treeStore}>
+                <RetainedBoardHarness />
+              </TreeStateContext.Provider>
+            </JotaiProvider>,
+          );
+        });
+        await act(async () => {
+          document.body.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "p",
+              code: "KeyP",
+              ctrlKey: true,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        });
+        expect(mocks.printGame?.session).toBeNull();
+      } finally {
+        mocks.platformName = "linux";
+      }
+    });
+
+    test("a swapped tree store closes the Print dialog and hands the new store to it", async () => {
+      await act(async () => mocks.boardControls!.onPrint!());
+      expect(mocks.printGame?.session).toEqual(expect.any(Number));
+      const otherId = "22222222-2222-4222-8222-222222222222";
+      const other = createTreeStore(otherId);
+      try {
+        await act(async () => {
+          root.render(
+            <JotaiProvider store={jotaiStore}>
+              <TreeStateContext.Provider value={other}>
+                <RetainedBoardHarness />
+              </TreeStateContext.Provider>
+            </JotaiProvider>,
+          );
+        });
+        expect(mocks.printGame?.store).toBe(other);
+        expect(mocks.printGame?.session).toBeNull();
+      } finally {
+        closeTreeStore(otherId);
+      }
+    });
   });
 });
 

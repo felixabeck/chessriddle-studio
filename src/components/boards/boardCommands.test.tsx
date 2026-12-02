@@ -14,12 +14,14 @@ function Consumer(props: {
   tabId: string;
   save: () => void;
   saveTo: () => void;
+  print: () => void;
   saveLayoutAs: () => void;
   manageLayouts: () => void;
 }) {
   useBoardCommands(props.tabId, {
     save: props.save,
     saveTo: props.saveTo,
+    print: props.print,
     saveLayoutAs: props.saveLayoutAs,
     manageLayouts: props.manageLayouts,
   });
@@ -31,6 +33,7 @@ async function setup(tabId: string) {
   const store = createStore();
   const save = vi.fn();
   const saveTo = vi.fn();
+  const print = vi.fn();
   const saveLayoutAs = vi.fn();
   const manageLayouts = vi.fn();
   const host = document.createElement("div");
@@ -43,6 +46,7 @@ async function setup(tabId: string) {
           tabId={tabId}
           save={save}
           saveTo={saveTo}
+          print={print}
           saveLayoutAs={saveLayoutAs}
           manageLayouts={manageLayouts}
         />
@@ -53,8 +57,16 @@ async function setup(tabId: string) {
     act(() => root.unmount());
     host.remove();
   });
-  return { store, save, saveTo, saveLayoutAs, manageLayouts };
+  return { store, save, saveTo, print, saveLayoutAs, manageLayouts };
 }
+
+test("a Print request for this tab opens the board's Print dialog and is consumed", async () => {
+  const { store, save, print } = await setup("tab-a");
+  await act(async () => store.set(boardCommandAtom, { tabId: "tab-a", kind: "print" }));
+  expect(print).toHaveBeenCalledOnce();
+  expect(save).not.toHaveBeenCalled();
+  expect(store.get(boardCommandAtom)).toBeNull();
+});
 
 test("a Save request for this tab runs the board's save once and is consumed", async () => {
   const { store, save, saveTo } = await setup("tab-a");

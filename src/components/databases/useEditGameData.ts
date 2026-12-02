@@ -1,9 +1,8 @@
 import { useAtomValue } from "jotai";
 import { useCallback, useState } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
 import type { DatabaseHandle, NormalizedGame } from "@/bindings";
-import { hasCommandModifier, keyMapAtom } from "@/state/keybinds";
-import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
+import { useCommandShortcut } from "@/hooks/useCommandShortcut";
+import { keyMapAtom } from "@/state/keybinds";
 import type { EditGameDataTarget } from "./EditGameDataModal";
 
 /**
@@ -31,24 +30,11 @@ export function useEditGameData({
     );
     const closeEditModal = useCallback(() => setEditTarget(null), []);
 
-    const keyMap = useAtomValue(keyMapAtom);
-    const editGameDataKeys = keyMap.EDIT_GAME_DATA.keys;
-    const editKeysAreCommand = hasCommandModifier(editGameDataKeys);
-    useHotkeys(
+    const editGameDataKeys = useAtomValue(keyMapAtom).EDIT_GAME_DATA.keys;
+    useCommandShortcut(
         editGameDataKeys,
-        (event) => {
-            if (event.repeat) return;
-            openEditModal(selectedGame);
-        },
-        {
-            enabled:
-                isActive && Boolean(selectedGame) && !selectedGame?.linked && editTarget === null,
-            enableOnFormTags: editKeysAreCommand,
-            enableOnContentEditable: editKeysAreCommand,
-            ignoreEventWhen: (event) => event.defaultPrevented || isHotkeySuppressed(event, null),
-            preventDefault: true,
-        },
-        [editTarget, selectedGame, isActive, openEditModal],
+        () => openEditModal(selectedGame),
+        isActive && Boolean(selectedGame) && !selectedGame?.linked && editTarget === null,
     );
 
     return { editTarget, openEditModal, closeEditModal };

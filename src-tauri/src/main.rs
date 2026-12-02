@@ -1415,6 +1415,24 @@ fn open_external_url_blocking(app: tauri::AppHandle, url: url::Url) -> Result<()
         })
 }
 
+/// Opens the platform print dialog for the calling webview, which shows the renderer's print
+/// document. The dialog runs on the event loop after this returns; nothing reports its end.
+#[tauri::command]
+#[specta::specta]
+fn print_webview(webview: tauri::Webview) -> Result<(), Error> {
+    print_webview_with(&webview)
+}
+
+fn print_webview_with<R: tauri::Runtime>(webview: &tauri::Webview<R>) -> Result<(), Error> {
+    webview.print().map_err(print_failure)
+}
+
+/// The renderer payload redacts a platform error, so the cause is logged here.
+fn print_failure(error: tauri::Error) -> Error {
+    log::error!("could not open the print dialog: {error}");
+    Error::from(error)
+}
+
 /// Whole-process budget for shutdown cleanup. Independent resources are reaped
 /// concurrently; this remains a backstop for a teardown that never completes.
 const SHUTDOWN_BUDGET: Duration = Duration::from_secs(15);
@@ -1827,6 +1845,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             save_engine_logs,
             open_app_log,
             open_external_url,
+            print_webview,
             issue_download_destination,
             download_destination_is_known,
             issue_database_workspace,
@@ -7243,6 +7262,10 @@ mod blocking_offload_scans {
                 "opens a validated external URL in the OS handler; touches no migrating root",
             ),
             (
+                "print_webview",
+                "opens the platform print dialog of the calling webview; touches no root",
+            ),
+            (
                 "is_bmi2_compatible",
                 "pure CPU feature detection in memory",
             ),
@@ -7599,6 +7622,27 @@ mod blocking_offload_scans {
                 "stale entry in non_migrating_allowlist: {entry}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod print_webview_tests {
+    use super::{print_failure, print_webview_with};
+    use crate::error::ErrorCategory;
+
+    #[test]
+    fn print_opens_the_dialog_of_the_calling_webview() {
+        let app = tauri::test::mock_app();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("create main window");
+        assert!(print_webview_with(window.as_ref()).is_ok());
+    }
+
+    #[test]
+    fn a_print_failure_is_a_platform_error() {
+        let error = print_failure(tauri::Error::WebviewNotFound);
+        assert_eq!(error.category(), ErrorCategory::Platform);
     }
 }
 

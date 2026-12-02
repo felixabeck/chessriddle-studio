@@ -659,6 +659,18 @@ async openExternalUrl(url: string) : Promise<Result<null, ErrorPayload>> {
 }
 },
 /**
+ * Opens the platform print dialog for the calling webview, which shows the renderer's print
+ * document. The dialog runs on the event loop after this returns; nothing reports its end.
+ */
+async printWebview() : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("print_webview") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The native picker creates a persistent, least-privilege root for one-file downloads.
  * The renderer receives only the opaque capability ID, never a filesystem path.
  */

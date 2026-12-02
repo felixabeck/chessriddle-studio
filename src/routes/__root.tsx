@@ -250,9 +250,9 @@ function RootShell() {
   const openGuide = useCallback(() => showPageTab("guide"), [showPageTab]);
 
   // The board consumes the request once it is mounted, so show the workspace first. No root
-  // hotkey: Ctrl+S stays bound in the board alone, so one key press never starts two saves.
-  const requestSave = useCallback(
-    async (kind: "save" | "saveTo") => {
+  // hotkey: Ctrl+S and Ctrl+P stay bound in the board alone, so one key press never acts twice.
+  const requestBoardFileCommand = useCallback(
+    async (kind: "save" | "saveTo" | "print") => {
       const tab = jotaiStore.get(currentTabAtom);
       if (!tab || tab.type !== "analysis") return;
       await navigate({ to: "/" });
@@ -357,8 +357,9 @@ function RootShell() {
         newAnalysis,
         openPhotoGame,
         openNewFile,
-        saveGame: () => requestSave("save"),
-        saveGameTo: () => requestSave("saveTo"),
+        saveGame: () => requestBoardFileCommand("save"),
+        saveGameTo: () => requestBoardFileCommand("saveTo"),
+        printGame: () => requestBoardFileCommand("print"),
         openCoach,
         openAccounts,
         openEngines,
@@ -388,7 +389,7 @@ function RootShell() {
       openPhotoGame,
       openSettings,
       requestQuit,
-      requestSave,
+      requestBoardFileCommand,
       runMenu,
       toggleFocusMode,
       toggleFullscreen,
@@ -444,6 +445,7 @@ function RootShell() {
             photoGameShortcut: keyMap.PHOTO_GAME.keys,
             openFileShortcut: keyMap.OPEN_FILE.keys,
             saveShortcut: keyMap.SAVE_FILE.keys,
+            printShortcut: keyMap.PRINT_GAME.keys,
             focusMode: focusModeMenu,
             callbacks: menuCallbacks,
           })
@@ -458,6 +460,7 @@ function RootShell() {
       keyMap.PHOTO_GAME.keys,
       keyMap.OPEN_FILE.keys,
       keyMap.SAVE_FILE.keys,
+      keyMap.PRINT_GAME.keys,
       menuCallbacks,
       showBoardLayouts,
       showBoardTabsItem,
@@ -478,6 +481,7 @@ function RootShell() {
         photoGameShortcut: keyMap.PHOTO_GAME.keys,
         openFileShortcut: keyMap.OPEN_FILE.keys,
         saveShortcut: keyMap.SAVE_FILE.keys,
+        printShortcut: keyMap.PRINT_GAME.keys,
         focusMode: focusModeMenu,
         callbacks: menuCallbacks,
       }),
@@ -491,6 +495,7 @@ function RootShell() {
       keyMap.PHOTO_GAME.keys,
       keyMap.OPEN_FILE.keys,
       keyMap.SAVE_FILE.keys,
+      keyMap.PRINT_GAME.keys,
       menuCallbacks,
       showBoardLayouts,
       showBoardTabsItem,

@@ -67,6 +67,8 @@ import { withKeyboardOwnership } from "@/utils/keyboardOwnership";
 import { readEngineLines } from "../panels/analysis/engineLines";
 import { coachEnabledAtom } from "@/state/coach";
 import { firedByNativeMenu, keyMapAtom } from "@/state/keybinds";
+import { PrintGameLoader } from "./print/PrintGameLoader";
+import { useCommandShortcut } from "@/hooks/useCommandShortcut";
 import type { Annotation } from "@/utils/annotation";
 import {
   AddGameContext,
@@ -366,9 +368,25 @@ function BoardAnalysis() {
     },
     [atoms, tabId],
   );
+  // The Print dialog's session: a new number each time it opens, `null` while it is closed.
+  const [printSession, setPrintSession] = useState<number | null>(null);
+  const printSessions = useRef(0);
+  const openPrint = useCallback(() => {
+    setPrintSession((open) => open ?? ++printSessions.current);
+  }, []);
+  const closePrint = useCallback(() => setPrintSession(null), []);
+  // A swapped tree store closes the dialog; the print controller drops that store's job itself.
+  useEffect(() => {
+    setPrintSession(null);
+  }, [store]);
+  // Ctrl/Cmd+P also acts from a text field, so it never reaches the webview's own print
+  // (WebView2 keeps its browser accelerators); the native macOS menu carries it itself.
+  const printKeys = useAtomValue(keyMapAtom).PRINT_GAME.keys;
+  useCommandShortcut(printKeys, openPrint, !firedByNativeMenu("PRINT_GAME"));
   useBoardCommands(currentTab?.value, {
     save: requestUserSave,
     saveTo: openSaveTo,
+    print: openPrint,
     saveLayoutAs: openSaveLayoutAs,
     manageLayouts: openManageLayouts,
   });
@@ -736,6 +754,7 @@ function BoardAnalysis() {
           void appendGame();
         }}
       />
+      <PrintGameLoader store={store} session={printSession} onClose={closePrint} />
       <EvalListener />
       <FilePositionIndexSync />
       <PreparationLandingConsumer />
@@ -759,6 +778,7 @@ function BoardAnalysis() {
                 autoSaveActive={hasPersistentOrigin && autoSave}
                 autoSaveFailed={autoSaveFailed}
                 saveTo={() => setSaveToModal(true)}
+                onPrint={openPrint}
                 onAddLines={() => setAddLinesOpen(true)}
                 onSavePositionToNotebook={() => setNotebookLessonOpen(true)}
                 onOpenGameNote={() => setGameNoteRequest({ id: crypto.randomUUID() })}

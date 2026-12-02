@@ -10,7 +10,7 @@ import { currentTabAtom } from "@/state/atoms";
  */
 export type BoardCommand = {
     tabId: string;
-    kind: "save" | "saveTo" | "saveLayoutAs" | "manageLayouts";
+    kind: "save" | "saveTo" | "print" | "saveLayoutAs" | "manageLayouts";
 };
 
 export const boardCommandAtom = atom<BoardCommand | null>(null);
@@ -32,13 +32,14 @@ export function useBoardCommands(
     handlers: {
         save: () => void;
         saveTo: () => void;
+        print: () => void;
         saveLayoutAs: () => void;
         manageLayouts: () => void;
     },
 ): void {
     const command = useAtomValue(boardCommandAtom);
     const setCommand = useSetAtom(boardCommandAtom);
-    const { save, saveTo, saveLayoutAs, manageLayouts } = handlers;
+    const { save, saveTo, print, saveLayoutAs, manageLayouts } = handlers;
     useEffect(() => {
         if (!command || tabId === undefined || command.tabId !== tabId) return;
         setCommand(null);
@@ -49,6 +50,9 @@ export function useBoardCommands(
             case "saveTo":
                 saveTo();
                 break;
+            case "print":
+                print();
+                break;
             case "saveLayoutAs":
                 saveLayoutAs();
                 break;
@@ -56,5 +60,5 @@ export function useBoardCommands(
                 manageLayouts();
                 break;
         }
-    }, [command, tabId, setCommand, save, saveTo, saveLayoutAs, manageLayouts]);
+    }, [command, tabId, setCommand, save, saveTo, print, saveLayoutAs, manageLayouts]);
 }

@@ -19,6 +19,7 @@ import {
   PanelTop,
   Pencil,
   PencilOff,
+  Printer,
   ArrowUpDown,
   Target,
   ScanSearch,
@@ -57,6 +58,8 @@ interface BoardControlsProps {
   autoSaveActive?: boolean;
   autoSaveFailed?: boolean;
   saveTo?: () => void;
+  /** "Print…"; offered on analysis boards only. */
+  onPrint?: () => void;
   /** "Add lines to a repertoire…"; offered on analysis boards only. */
   onAddLines?: () => void;
   onSavePositionToNotebook?: () => void;
@@ -82,6 +85,7 @@ function BoardControls({
   autoSaveActive = false,
   autoSaveFailed = false,
   saveTo,
+  onPrint,
   onAddLines,
   onSavePositionToNotebook,
   onOpenGameNote,
@@ -322,6 +326,19 @@ function BoardControls({
               onClick={saveTo}
             >
               {t("Board.Database.Save")}
+            </Menu.Item>
+          )}
+          {isAnalysis && onPrint && (
+            <Menu.Item
+              leftSection={<Printer size="0.875rem" />}
+              rightSection={
+                <Text size="xs" c="dimmed">
+                  {formatKeymap(keyMap.PRINT_GAME.keys)}
+                </Text>
+              }
+              onClick={onPrint}
+            >
+              {t("Print.MenuItem")}
             </Menu.Item>
           )}
           {isAnalysis && onAddLines && (

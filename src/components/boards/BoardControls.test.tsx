@@ -256,6 +256,19 @@ describe("BoardControls", () => {
     ]);
   });
 
+  test("Print… sits after Save a copy on analysis boards, with its shortcut, and opens Print", async () => {
+    const onPrint = vi.fn();
+    await renderControls({ saveFile: vi.fn(), saveTo: vi.fn(), onPrint });
+    await openMoreMenu();
+    const labels = menuItems().map((el) => el.textContent ?? "");
+    const print = labels.findIndex((label) => label.includes("Print.MenuItem"));
+    expect(print).toBe(labels.findIndex((label) => label.includes("Board.Database.Save")) + 1);
+    const item = menuItem("Print.MenuItem")!;
+    expect(item.textContent?.toLowerCase()).toContain("ctrl+p");
+    await act(async () => item.click());
+    expect(onPrint).toHaveBeenCalledOnce();
+  });
+
   test("New analysis in the More menu shows its shortcut and starts a new analysis", async () => {
     await openMoreMenu();
     const item = menuItem("Board.Action.NewAnalysis")!;
@@ -369,6 +382,8 @@ describe("BoardControls", () => {
       onTakeBack: vi.fn(),
       disableVariations: true,
       allowEditing: false,
+      // Offered by the caller, still never shown on a game board.
+      onPrint: vi.fn(),
     });
 
     expect(takeBackButton()).not.toBeNull();
@@ -380,6 +395,7 @@ describe("BoardControls", () => {
     await openMoreMenu();
     expect(menuItem("Board.Action.NewAnalysis")).toBeNull();
     expect(menuItem("Board.Database.Save")).toBeNull();
+    expect(menuItem("Print.MenuItem")).toBeNull();
     expect(menuItem("Board.Action.TakeSnapshot")).not.toBeNull();
     expect(menuItem("Board.Action.EditPosition")).toBeNull();
   });

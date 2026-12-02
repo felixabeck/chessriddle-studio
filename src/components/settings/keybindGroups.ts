@@ -30,6 +30,7 @@ export const KEYBIND_GROUPS = [
             "OPEN_FILE",
             "SAVE_FILE",
             "SAVE_TO_DATABASE",
+            "PRINT_GAME",
             "EDIT_GAME_DATA",
             "COPY_PGN",
             "PASTE_GAME",

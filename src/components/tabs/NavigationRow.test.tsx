@@ -1132,6 +1132,7 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
     photoGameShortcut: "Ctrl+Shift+P",
     openFileShortcut: "Ctrl+O",
     saveShortcut: "Ctrl+S",
+    printShortcut: "Ctrl+P",
     focusMode: { on: false, shortcut: "Ctrl+Shift+F" },
     callbacks: {
       about: () => undefined,
@@ -1143,6 +1144,7 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
       openPhotoGame: () => undefined,
       openNewFile: () => undefined,
       saveGame: () => undefined,
+      printGame: () => undefined,
       saveGameTo: () => undefined,
       openCoach: () => undefined,
       openAccounts: () => undefined,
@@ -1183,6 +1185,7 @@ test("every in-app menu item has a muted 14px aria-hidden icon and keeps its acc
     open_file: "lucide-folder-open",
     save: "lucide-save",
     save_to: "lucide-database",
+    print: "lucide-printer",
     coach: "lucide-messages-square",
     accounts: "lucide-user",
     engines: "lucide-brain",
