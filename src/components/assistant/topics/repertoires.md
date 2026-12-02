@@ -1,7 +1,7 @@
 ---
 id: repertoires
 title: Opening repertoires
-summary: Create a repertoire, import PGNs, build coverage against a reference database, practise with spaced repetition, and track open variations, transpositions and review marks.
+summary: Create a repertoire, keep it as files or as one tree, import and add lines, name positions and work on one part, build coverage against a reference database, practise with spaced repetition, and track open variations, double replies, transpositions and review marks.
 ---
 
 Repertoires are PGN files with type Repertoire that add the {{label:Board.Tabs.Practice}} tab to the analysis board.
@@ -26,3 +26,30 @@ In the notation on the analysis board:
 - A side line that is only one move long is framed with a dashed border as an {{label:Notation.OpenVariation}} so you can spot unfinished branches. Press the {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} shortcut to jump to the next one.
 - When a position appears in another branch of the same repertoire, a {{label:Notation.Transposition}} icon appears beside the move; click it to jump to the other branch.
 - When an imported PGN contains a different reply for your side, the imported move is appended as a variation and flagged as {{label:Notation.ReviewMove}}. Right-click the move and choose {{label:Menu.MarkAsReviewed}} to clear the mark.
+- When the same position holds two different replies of yours and the second is not kept, the tree statistics line counts it under {{label:TreeStats.DoubleReplies}}; click the count to jump to the next one. Right-click the second reply and choose {{label:Notation.KeepBoth}} to keep both moves: the position leaves the count, and where both replies follow the same move, practice accepts either of them as correct. {{label:Notation.StopKeepingBoth}} undoes it.
+
+A repertoire as one tree:
+- A repertoire can be kept in two ways: as files with chapters (one game per chapter), or as one tree in a single file that holds every line, comment and mark. Both work the same on the board: practice, coverage, opponent preparation and the Coach read them alike.
+- To make one tree from your files, open [[page:library]], select the folder that holds them and click {{label:Repertoire.Combine.Action}}. Tick the files, give the new repertoire a name and a colour, and click {{label:Repertoire.Combine.Submit}}.
+- Combining creates a new file. Your original files are not changed, moved or deleted, and both kinds exist side by side.
+- Nothing keeps them in step: an edit in the combined repertoire does not reach the files, and an edit in a file does not reach the combined repertoire. A combined repertoire cannot be split back into files.
+- The tree starts from the standard position. Chapters of the other colour are skipped; a chapter that starts from another position is attached where that position occurs, or reported as not placed.
+- Chapter titles and file names become position names (see below). They are a first guess: rename or remove any of them.
+- Practice progress is carried over: each position keeps the schedule of the copy you reviewed most recently. The review history is not copied. While the old files exist too, practice and opponent preparation count those positions twice, until you remove the old files yourself.
+- Where two files play different replies of yours in the same position, the reply that came second is marked for review. Resolve it with {{label:Notation.KeepBoth}} or by deleting one of the lines; {{label:Menu.MarkAsReviewed}} only clears the mark.
+- A report at the end lists the chapters combined, the lines, the replies marked for review, the names created, the chapters skipped or not placed and the progress carried.
+- A repertoire kept as one tree takes no second game: its board does not offer {{label:Board.Action.AddGame}}, and {{label:Databases.NewGame}} or {{label:Board.Database.Save}} into its file is refused. In [[page:library]], its card lists its named positions; click one to open the tree there.
+
+To bring lines into a repertoire from any analysis board, choose {{label:Repertoire.AddLines.Action}} from the board's {{label:Board.Action.More}} menu. Pick the repertoire and, for a repertoire with chapters, the chapter. The board's moves, comments and marks are merged in, and a reply of yours that differs from the repertoire's is marked for review. Nothing is written while an open tab of that repertoire game has unsaved changes or a conflict, when the board's starting position does not occur in the repertoire, or when there is nothing new; if the repertoire changes while the lines are added, nothing is written and you can try again. An open tab of the repertoire without unsaved changes shows the new lines by itself.
+
+Named positions and one part of the tree:
+- Right-click a move in the notation and choose {{label:Notation.Name.NamePosition}} to name the position it reaches, for example "Najdorf". {{label:Notation.Name.Rename}} and {{label:Notation.Name.Remove}} change or remove a name.
+- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} lists the {{label:Board.Practice.Build.NamedPositions}} in tree order with their lines and due cards, and the move list shows a {{label:Board.Practice.Build.Lines}} column. Click a named position to go there and show only that part; {{label:Board.Practice.Build.TrainPart}} in its menu practises just that part.
+- Right-click a move and choose {{label:Notation.Focus.ShowLinesFromHere}} to show only the part below it: the moves that lead there appear as one plain line with their comments, followed by everything below. {{label:Notation.Focus.ShowWhole}} in the notation's header shows the whole tree again.
+- When more than 400 moves are in view, a named position opens folded, as one row with its name and line count; click the row to unfold it.
+- While one part is shown, {{label:Board.Practice.Train}} counts and practises the cards of that part only.
+
+Limits of a large tree:
+- Library sync uploads a combined repertoire like any other file. The website accepts at most 20,000 moves per game, 40 nested variations and 5 MB per file, and it shows no position names and no folding.
+- The Coach reads at most about 8 KB of the repertoire below the position you ask about. Near the start of a large tree that is only a part, and the Coach is told so.
+- An open tree is kept in the app's session storage as well. A tree close to 100,000 moves can exceed that storage; the app then warns, and the file itself stays saved.

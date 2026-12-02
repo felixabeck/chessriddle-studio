@@ -509,6 +509,33 @@ describe("help topics", () => {
         );
     });
 
+    test("the Guide says how file repertoires and a combined tree relate and where its limits are", () => {
+        // Felix asked whether both structures exist in parallel and whether they are synchronised.
+        const topic = englishTopicSources["./topics/repertoires.md"];
+        for (const label of [
+            "Repertoire.Combine.Action",
+            "Repertoire.AddLines.Action",
+            "Notation.KeepBoth",
+            "Notation.Focus.ShowLinesFromHere",
+            "Notation.Name.NamePosition",
+            "TreeStats.DoubleReplies",
+            "Board.Practice.Build.TrainPart",
+        ]) {
+            expect(topic).toContain(`{{label:${label}}}`);
+        }
+        for (const sentence of [
+            "Combining creates a new file. Your original files are not changed, moved or deleted, and both kinds exist side by side.",
+            "Nothing keeps them in step: an edit in the combined repertoire does not reach the files, and an edit in a file does not reach the combined repertoire. A combined repertoire cannot be split back into files.",
+            "While the old files exist too, practice and opponent preparation count those positions twice, until you remove the old files yourself.",
+            "The website accepts at most 20,000 moves per game, 40 nested variations and 5 MB per file, and it shows no position names and no folding.",
+            "The Coach reads at most about 8 KB of the repertoire below the position you ask about. Near the start of a large tree that is only a part, and the Coach is told so.",
+            "An open tree is kept in the app's session storage as well. A tree close to 100,000 moves can exceed that storage; the app then warns, and the file itself stays saved.",
+            "When more than 400 moves are in view, a named position opens folded",
+        ]) {
+            expect(topic).toContain(sentence);
+        }
+    });
+
     test("the Guide says what drag and drop does with PGN files and games", () => {
         expect(englishTopicSources["./topics/library-and-files.md"]).toContain(
             "Drag a PGN file or a single game onto a database to copy it. Drop PGN files from your file manager onto a database to import them, or anywhere else to open them as board tabs.",

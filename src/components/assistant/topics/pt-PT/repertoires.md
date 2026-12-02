@@ -1,8 +1,8 @@
 ---
 id: repertoires
 title: Repertórios de aberturas
-summary: Crie um repertório, importe PGNs, construa cobertura face a uma base de referência, pratique com repetição espaçada e acompanhe variantes abertas, transposições e marcas de revisão.
-source: db00ec0860d0fa31
+summary: Crie um repertório, mantenha-o em ficheiros ou como uma única árvore, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada e acompanhe variantes abertas, respostas duplas, transposições e marcas de revisão.
+source: d38ecd7d3adbeeaa
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que adicionam o separador {{label:Board.Tabs.Practice}} ao tabuleiro de análise.
@@ -27,3 +27,30 @@ Na notação do tabuleiro de análise:
 - Uma linha secundária com apenas um lance é destacada com uma moldura tracejada como {{label:Notation.OpenVariation}} para identificar ramos inacabados. Prima o atalho {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} para saltar para a próxima.
 - Quando uma posição aparece noutro ramo do mesmo repertório, surge um ícone {{label:Notation.Transposition}} junto ao lance; clique nele para saltar para o outro ramo.
 - Quando um PGN importado contém uma resposta diferente para o seu lado, o lance importado é acrescentado como variante e assinalado como {{label:Notation.ReviewMove}}. Clique com o botão direito no lance e escolha {{label:Menu.MarkAsReviewed}} para limpar a marca.
+- Quando a mesma posição tem duas respostas diferentes suas e a segunda não é mantida, a linha de estatísticas da árvore conta-a em {{label:TreeStats.DoubleReplies}}; clique na contagem para saltar para a seguinte. Clique com o botão direito na segunda resposta e escolha {{label:Notation.KeepBoth}} para manter os dois lances: a posição sai da contagem e, onde ambas as respostas seguem o mesmo lance, o treino aceita qualquer uma delas como certa. {{label:Notation.StopKeepingBoth}} anula essa escolha.
+
+Um repertório como uma única árvore:
+- Um repertório pode ser mantido de duas formas: em ficheiros com capítulos (uma partida por capítulo) ou como uma única árvore num só ficheiro que guarda todas as linhas, comentários e marcas. Ambos funcionam da mesma maneira no tabuleiro: a prática, a cobertura, a preparação contra adversários e o Coach leem-nos por igual.
+- Para criar uma árvore a partir dos seus ficheiros, abra [[page:library]], selecione a pasta que os contém e clique em {{label:Repertoire.Combine.Action}}. Assinale os ficheiros, dê um nome e uma cor ao novo repertório e clique em {{label:Repertoire.Combine.Submit}}.
+- A combinação cria um ficheiro novo. Os seus ficheiros originais não são alterados, movidos nem eliminados, e ambos os formatos existem lado a lado.
+- Nada os mantém em sincronia: uma edição no repertório combinado não chega aos ficheiros, e uma edição num ficheiro não chega ao repertório combinado. Um repertório combinado não pode voltar a ser dividido em ficheiros.
+- A árvore começa na posição inicial. Os capítulos da outra cor são ignorados; um capítulo que começa noutra posição é encaixado onde essa posição ocorre ou assinalado como não colocado.
+- Os títulos dos capítulos e os nomes dos ficheiros tornam-se nomes de posições (ver abaixo). São uma primeira sugestão: mude o nome ou remova qualquer um deles.
+- O progresso de prática é transferido: cada posição mantém o agendamento da cópia que reviu mais recentemente. O histórico de revisões não é copiado. Enquanto os ficheiros antigos também existirem, o treino e a preparação contam essas posições duas vezes, até os remover por si.
+- Quando dois ficheiros jogam respostas suas diferentes na mesma posição, a resposta que entrou em segundo lugar é assinalada para rever. Resolva com {{label:Notation.KeepBoth}} ou eliminando uma das linhas; {{label:Menu.MarkAsReviewed}} apenas limpa a marca.
+- Um relatório final lista os capítulos combinados, as linhas, as respostas assinaladas para rever, os nomes criados, os capítulos ignorados ou não colocados e o progresso transferido.
+- Um repertório mantido como uma única árvore não aceita uma segunda partida: o respetivo tabuleiro não disponibiliza {{label:Board.Action.AddGame}}, e {{label:Databases.NewGame}} ou {{label:Board.Database.Save}} para o seu ficheiro é recusado. Em [[page:library]], o cartão lista as suas posições com nome; clique numa para abrir a árvore aí.
+
+Para trazer linhas para um repertório a partir de qualquer tabuleiro de análise, escolha {{label:Repertoire.AddLines.Action}} no menu {{label:Board.Action.More}} do tabuleiro. Escolha o repertório e, num repertório com capítulos, o capítulo. Os lances, comentários e marcas do tabuleiro são fundidos, e uma resposta sua que difira da do repertório é assinalada para rever. Nada é escrito enquanto um separador aberto dessa partida do repertório tiver alterações por guardar ou um conflito, quando a posição inicial do tabuleiro não ocorrer no repertório ou quando não houver nada novo; se o repertório mudar enquanto as linhas estão a ser adicionadas, nada é escrito e pode tentar novamente. Um separador aberto do repertório sem alterações por guardar mostra as novas linhas por si só.
+
+Posições com nome e uma parte da árvore:
+- Clique com o botão direito num lance da notação e escolha {{label:Notation.Name.NamePosition}} para dar nome à posição que atinge, por exemplo «Najdorf». {{label:Notation.Name.Rename}} e {{label:Notation.Name.Remove}} mudam ou removem um nome.
+- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} lista as {{label:Board.Practice.Build.NamedPositions}} pela ordem da árvore com as respetivas linhas e cartões pendentes, e a lista de lances mostra uma coluna {{label:Board.Practice.Build.Lines}}. Clique numa posição com nome para ir até lá e mostrar apenas essa parte; {{label:Board.Practice.Build.TrainPart}} no respetivo menu treina só essa parte.
+- Clique com o botão direito num lance e escolha {{label:Notation.Focus.ShowLinesFromHere}} para mostrar apenas a parte abaixo dele: os lances que conduzem até aí aparecem numa só linha simples com os seus comentários, seguidos de tudo o que está abaixo. {{label:Notation.Focus.ShowWhole}} no cabeçalho da notação volta a mostrar toda a árvore.
+- Quando há mais de 400 lances visíveis, uma posição com nome abre recolhida numa única linha com o nome e o número de linhas; clique na linha para a expandir.
+- Enquanto apenas uma parte é mostrada, {{label:Board.Practice.Train}} conta e treina apenas os cartões dessa parte.
+
+Limites de uma árvore grande:
+- A sincronização da Biblioteca envia um repertório combinado como qualquer outro ficheiro. O site aceita no máximo 20 000 lances por partida, 40 variantes encadeadas e 5 MB por ficheiro, e não mostra nomes de posições nem recolha.
+- O Coach lê no máximo cerca de 8 KB do repertório abaixo da posição sobre a qual pergunta. Perto do início de uma árvore grande isso é apenas uma parte, e o Coach é avisado disso.
+- Uma árvore aberta também é guardada no armazenamento de sessão da aplicação. Uma árvore perto de 100 000 lances pode exceder esse armazenamento; a aplicação avisa nesse caso e o ficheiro em si permanece guardado.

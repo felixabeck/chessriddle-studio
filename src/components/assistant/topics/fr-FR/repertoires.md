@@ -1,8 +1,8 @@
 ---
 id: repertoires
 title: Répertoires d’ouvertures
-summary: Créez un répertoire, importez des PGN, construisez votre couverture face à une base de référence, entraînez-vous par répétition espacée et suivez les variantes ouvertes, transposées et coups à vérifier.
-source: db00ec0860d0fa31
+summary: Créez un répertoire, gérez-le en fichiers ou en un seul arbre, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée et suivez variantes ouvertes, réponses doubles, transpositions et coups à vérifier.
+source: d38ecd7d3adbeeaa
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent l’onglet {{label:Board.Tabs.Practice}} sur l’échiquier d’analyse.
@@ -27,3 +27,30 @@ Dans la notation sur l’échiquier d’analyse :
 - Une ligne secondaire d’un seul coup est encadrée en pointillés en tant que {{label:Notation.OpenVariation}} afin de repérer les branches inachevées. Appuyez sur le raccourci {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} pour passer à la suivante.
 - Lorsqu’une position apparaît dans une autre branche du même répertoire, une icône {{label:Notation.Transposition}} s’affiche à côté du coup ; cliquez dessus pour sauter à l’autre branche.
 - Lorsqu’un PGN importé contient une réponse différente pour votre camp, le coup importé est ajouté en variante et signalé comme {{label:Notation.ReviewMove}}. Faites un clic droit sur le coup et choisissez {{label:Menu.MarkAsReviewed}} pour effacer le marqueur.
+- Lorsqu’une même position contient deux réponses différentes de votre camp et que la seconde n’est pas conservée, la ligne de statistiques de l’arbre la compte dans {{label:TreeStats.DoubleReplies}} ; cliquez sur le total pour aller à la suivante. Faites un clic droit sur la seconde réponse et choisissez {{label:Notation.KeepBoth}} pour garder les deux coups : la position sort du décompte, et là où les deux réponses suivent le même coup, l’entraînement accepte l’une ou l’autre comme juste. {{label:Notation.StopKeepingBoth}} annule ce choix.
+
+Un répertoire en un seul arbre :
+- Un répertoire peut être tenu de deux façons : sous forme de fichiers à chapitres (une partie par chapitre) ou sous forme d’un seul arbre dans un unique fichier qui regroupe chaque ligne, commentaire et marque. Les deux fonctionnent à l’identique sur l’échiquier : l’entraînement, la couverture, la préparation d’adversaires et Coach les lisent de la même manière.
+- Pour faire un seul arbre à partir de vos fichiers, ouvrez [[page:library]], sélectionnez le dossier qui les contient et cliquez sur {{label:Repertoire.Combine.Action}}. Cochez les fichiers, donnez un nom et une couleur au nouveau répertoire, puis cliquez sur {{label:Repertoire.Combine.Submit}}.
+- La combinaison crée un nouveau fichier. Vos fichiers d’origine ne sont ni modifiés, ni déplacés, ni supprimés, et les deux formes coexistent.
+- Rien ne les maintient synchronisés : une modification dans le répertoire combiné n’atteint pas les fichiers, et une modification dans un fichier n’atteint pas le répertoire combiné. Un répertoire combiné ne peut pas être redécoupé en fichiers.
+- L’arbre part de la position initiale. Les chapitres de l’autre couleur sont ignorés ; un chapitre commençant depuis une autre position est rattaché là où cette position apparaît, ou signalé comme non placé.
+- Les titres des chapitres et noms de fichiers deviennent des noms de position (voir ci-dessous). C’est une première proposition : renommez-les ou supprimez ceux dont vous ne voulez pas.
+- La progression d’entraînement est reprise : chaque position garde l’échéancier de la copie que vous avez révisée le plus récemment. L’historique des révisions n’est pas copié. Tant que les anciens fichiers existent encore, l’entraînement et la préparation comptent ces positions deux fois, jusqu’à ce que vous supprimiez les anciens fichiers vous-même.
+- Lorsque deux fichiers jouent des réponses différentes de votre camp dans une même position, la réponse arrivée en second est marquée à revoir. Réglez le cas avec {{label:Notation.KeepBoth}} ou en supprimant l’une des lignes ; {{label:Menu.MarkAsReviewed}} efface seulement le marqueur.
+- Un rapport final indique les chapitres combinés, les lignes, les réponses marquées à revoir, les noms créés, les chapitres ignorés ou non placés et la progression reprise.
+- Un répertoire tenu en un seul arbre n’accepte pas de seconde partie : son échiquier ne propose pas {{label:Board.Action.AddGame}}, et {{label:Databases.NewGame}} ou {{label:Board.Database.Save}} dans son fichier est refusé. Dans [[page:library]], sa carte liste ses positions nommées ; cliquez sur l’une d’elles pour ouvrir l’arbre à cet endroit.
+
+Pour ajouter des lignes à un répertoire depuis n’importe quel échiquier d’analyse, choisissez {{label:Repertoire.AddLines.Action}} dans le menu {{label:Board.Action.More}} de l’échiquier. Choisissez le répertoire et, pour un répertoire à chapitres, le chapitre. Les coups, commentaires et marques de l’échiquier sont fusionnés dedans, et une réponse de votre camp qui diffère de celle du répertoire est marquée à revoir. Rien n’est écrit tant qu’un onglet ouvert de cette partie du répertoire comporte des modifications non enregistrées ou un conflit, lorsque la position de départ de l’échiquier n’apparaît pas dans le répertoire ou lorsqu’il n’y a rien de nouveau ; si le répertoire change pendant l’ajout des lignes, rien n’est écrit et vous pouvez réessayer. Un onglet ouvert du répertoire sans modifications non enregistrées affiche les nouvelles lignes de lui-même.
+
+Positions nommées et une partie de l’arbre :
+- Faites un clic droit sur un coup dans la notation et choisissez {{label:Notation.Name.NamePosition}} pour nommer la position qu’il atteint, par exemple « Najdorf ». {{label:Notation.Name.Rename}} et {{label:Notation.Name.Remove}} modifient ou suppriment un nom.
+- {{label:Board.Tabs.Practice}} -> {{label:Board.Practice.Build}} liste les {{label:Board.Practice.Build.NamedPositions}} dans l’ordre de l’arbre avec leurs lignes et leurs cartes à réviser, et la liste des coups affiche une colonne {{label:Board.Practice.Build.Lines}}. Cliquez sur une position nommée pour y aller et n’afficher que cette partie ; {{label:Board.Practice.Build.TrainPart}} dans son menu entraîne uniquement cette partie.
+- Faites un clic droit sur un coup et choisissez {{label:Notation.Focus.ShowLinesFromHere}} pour n’afficher que la partie située dessous : les coups qui y mènent apparaissent sur une ligne simple avec leurs commentaires, suivis de tout ce qui se trouve en dessous. {{label:Notation.Focus.ShowWhole}} dans l’en-tête de la notation réaffiche tout l’arbre.
+- Quand plus de 400 coups sont affichés, une position nommée s’ouvre repliée, sur une seule ligne avec son nom et le nombre de lignes ; cliquez sur la ligne pour la déplier.
+- Tant qu’une seule partie est affichée, {{label:Board.Practice.Train}} compte et entraîne uniquement les cartes de cette partie.
+
+Limites d’un grand arbre :
+- La synchronisation de la Bibliothèque envoie un répertoire combiné comme n’importe quel autre fichier. Le site accepte au maximum 20 000 coups par partie, 40 variantes imbriquées et 5 Mo par fichier, et n’affiche ni noms de position ni pliage.
+- Coach lit au maximum environ 8 Ko du répertoire sous la position sur laquelle vous l’interrogez. Près du début d’un grand arbre, cela ne représente qu’une partie, et Coach en est informé.
+- Un arbre ouvert est aussi conservé dans le stockage de session de l’application. Un arbre approchant les 100 000 coups peut dépasser ce stockage ; l’application avertit alors, et le fichier lui-même reste enregistré.
