@@ -78,7 +78,9 @@ pub(crate) struct RoundRequest<'a> {
     pub tools: &'a [ToolSpec],
     pub namespace: ToolNamespace,
     /// A one-way hash of the conversation, for a provider that caches request beginnings per key.
-    /// Only the personal Coach's turn sets it, and only the ChatGPT route sends it (step 7, S6).
+    /// Only the personal Coach's turn sets it, and only the ChatGPT route sends it (step 7, S6);
+    /// there it also selects the request shape that route caches: two headers derived from the
+    /// key and the instructions as the first input item (step 12).
     pub cache_key: Option<&'a str>,
 }
 

@@ -16,6 +16,7 @@ use std::sync::{
 
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -26,7 +27,8 @@ use super::{
     },
     error::CoachError,
     http::{
-        classify_refusal, diagnostic, error_text, timed_out, transport_error, MAX_ERROR_BODY_BYTES,
+        classify_refusal, diagnostic_without, error_text, timed_out, transport_error,
+        MAX_ERROR_BODY_BYTES,
     },
     sse::SseStream,
 };
@@ -44,6 +46,12 @@ const ENCRYPTED_REASONING: &str = "reasoning.encrypted_content";
 const DONE: &str = "[DONE]";
 /// The field that names the conversation a request belongs to, for the provider's prompt cache.
 const PROMPT_CACHE_KEY: &str = "prompt_cache_key";
+/// The two headers that tie the requests of one conversation together on the ChatGPT route; with
+/// them its cache holds (step 12). Each carries a UUID derived from the cache key.
+const SESSION_ID: &str = "session-id";
+const THREAD_ID: &str = "thread-id";
+/// What the cache key is hashed with to give the two header values.
+const REQUEST_IDS_PREFIX: &str = "chessriddle-studio-coach-request-ids:";
 
 /// The sign-in providers that speak this format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +70,9 @@ pub(crate) struct Responses<B> {
     /// Set once the provider refused `prompt_cache_key`; shared by every backend of the provider,
     /// so that no later request sends the field again while Studio runs (step 7, S6).
     cache_key_refused: Arc<AtomicBool>,
+    /// Set once a request in the cached shape was refused and today's shape answered instead;
+    /// shared the same way, so that the shape is not tried again while Studio runs (step 12).
+    shape_refused: Arc<AtomicBool>,
 }
 
 impl<B: BearerSource> Responses<B> {
@@ -77,6 +88,7 @@ impl<B: BearerSource> Responses<B> {
             tokens,
             provider,
             cache_key_refused: Arc::default(),
+            shape_refused: Arc::default(),
         }
     }
 
@@ -85,6 +97,46 @@ impl<B: BearerSource> Responses<B> {
         self.cache_key_refused = refused;
         self
     }
+
+    /// Shares the refusal of the cached request shape with the other backends built for the
+    /// provider.
+    pub(crate) fn sharing_shape_refusal(mut self, refused: Arc<AtomicBool>) -> Self {
+        self.shape_refused = refused;
+        self
+    }
+}
+
+/// The values of the `session-id` and `thread-id` headers of a conversation's requests.
+struct RequestIds {
+    session: String,
+    thread: String,
+}
+
+/// Derives the header values from the cache key (itself a one-way hash of the conversation's
+/// identifier): the SHA-256 digest of a fixed prefix and the key, its first 16 bytes for
+/// `session-id` and the next 16 for `thread-id`, each as a UUID of version 4 form. The same for
+/// every request of a conversation, nothing kept, and no digit of the key in them.
+fn request_ids(cache_key: &str) -> RequestIds {
+    let digest: [u8; 32] = Sha256::digest(format!("{REQUEST_IDS_PREFIX}{cache_key}")).into();
+    let uuid = |offset: usize| {
+        uuid::Builder::from_random_bytes(std::array::from_fn(|index| digest[offset + index]))
+            .into_uuid()
+            .hyphenated()
+            .to_string()
+    };
+    RequestIds {
+        session: uuid(0),
+        thread: uuid(16),
+    }
+}
+
+/// The secrets a request carried, to be removed from anything the provider says about it.
+fn secrets<'a>(token: &'a str, ids: Option<&'a RequestIds>) -> Vec<&'a str> {
+    let mut secrets = vec![token];
+    if let Some(ids) = ids {
+        secrets.extend([ids.session.as_str(), ids.thread.as_str()]);
+    }
+    secrets
 }
 
 fn tools(request: &RoundRequest<'_>, provider: PlanProvider) -> Vec<Value> {
@@ -149,10 +201,18 @@ struct Asks {
     reasoning: bool,
     /// The conversation's cache key (ChatGPT route only).
     cache_key: bool,
+    /// The shape the ChatGPT route caches (step 12): the two headers derived from the cache key,
+    /// and the instructions as the first item of `input`. Only together with `cache_key`.
+    shape: bool,
 }
 
 fn request_body(request: &RoundRequest<'_>, provider: PlanProvider, asks: Asks) -> Value {
     let mut input = Vec::new();
+    if asks.shape {
+        // Models that append the top-level instructions after `input` keep them out of the
+        // cache; the provider's guide asks for a developer message at the beginning instead.
+        input.push(json!({ "role": "developer", "content": request.system }));
+    }
     for message in request.messages {
         match message {
             Message::User(text) => input.push(json!({ "role": "user", "content": text })),
@@ -196,7 +256,10 @@ fn request_body(request: &RoundRequest<'_>, provider: PlanProvider, asks: Asks) 
     let mut body = Map::new();
     body.insert("model".into(), request.model.into());
     // A system-role item is refused on the plan route; the instructions field is what it takes.
-    body.insert("instructions".into(), request.system.into());
+    // A developer item is accepted, and is what the cached shape sends instead (step 12).
+    if !asks.shape {
+        body.insert("instructions".into(), request.system.into());
+    }
     body.insert("input".into(), input.into());
     body.insert("store".into(), false.into());
     body.insert("stream".into(), true.into());
@@ -292,6 +355,18 @@ fn refuses_reasoning_include(status: u16, body: &[u8]) -> bool {
 /// Whether a refusal is about the request's `prompt_cache_key`.
 fn refuses_cache_key(status: u16, body: &[u8]) -> bool {
     refuses_field(status, body, PROMPT_CACHE_KEY, PROMPT_CACHE_KEY)
+}
+
+/// Whether a refusal of a request in the cached shape may be about that shape: a 400 the route
+/// does not otherwise understand (`classified` is a plain provider failure) that names no field,
+/// or one of the two fields the shape changes. No error text is read.
+fn refuses_shape(status: u16, body: &[u8], classified: CoachError) -> bool {
+    if status != 400 || classified != CoachError::ProviderFailure {
+        return false;
+    }
+    let value = serde_json::from_slice::<Value>(body).unwrap_or(Value::Null);
+    let (_, param) = value.get("error").map_or(("", ""), error_fields);
+    param.is_empty() || param.starts_with("input") || param.starts_with("instructions")
 }
 
 /// Collects the events of one streamed round.
@@ -478,19 +553,25 @@ impl<B: BearerSource> Responses<B> {
     /// Sends one request and returns its answer once it is one to read: a request refused as
     /// unauthorized before anything of its answer was read is repeated once with a newer token.
     /// The token the answer belongs to is returned with it, so that nothing the provider says
-    /// about the request reaches the log with that token in it.
+    /// about the request reaches the log with that token in it. `ids` go on both attempts.
     async fn send(
         &self,
         body: &Value,
+        ids: Option<&RequestIds>,
         cancellation: &CancellationToken,
     ) -> Result<(reqwest::Response, String), CoachError> {
         let mut bearer = self.tokens.bearer().await?;
         for retry in [false, true] {
-            let request = self
+            let mut request = self
                 .client
                 .post(&self.url)
                 .bearer_auth(&bearer.token)
                 .json(body);
+            if let Some(ids) = ids {
+                request = request
+                    .header(SESSION_ID, &ids.session)
+                    .header(THREAD_ID, &ids.thread);
+            }
             let response = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(CoachError::Cancelled),
@@ -514,16 +595,24 @@ impl<B: BearerSource> ModelBackend for Responses<B> {
         on_text: &mut TextSink<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Round, RoundFailure> {
+        let cache_key = request.cache_key.filter(|_| {
+            self.provider == PlanProvider::ChatGpt
+                && !self.cache_key_refused.load(Ordering::Relaxed)
+        });
         let mut asks = Asks {
             reasoning: true,
-            cache_key: self.provider == PlanProvider::ChatGpt
-                && request.cache_key.is_some()
-                && !self.cache_key_refused.load(Ordering::Relaxed),
+            cache_key: cache_key.is_some(),
+            shape: cache_key.is_some() && !self.shape_refused.load(Ordering::Relaxed),
         };
+        let ids = cache_key.filter(|_| asks.shape).map(request_ids);
+        // The first shape refusal's diagnostic, once the shape was dropped in this round.
+        let mut fell_back: Option<String> = None;
+        // Every retry below turns one flag of `asks` from true to false, so a round sends at most
+        // four requests, each repeated at most once inside `send` on a 401.
         let (response, token) = loop {
             let body = request_body(&request, self.provider, asks);
             let (response, token) = self
-                .send(&body, cancellation)
+                .send(&body, ids.as_ref().filter(|_| asks.shape), cancellation)
                 .await
                 .map_err(RoundFailure::new)?;
             let status = response.status();
@@ -548,7 +637,9 @@ impl<B: BearerSource> ModelBackend for Responses<B> {
                          Studio runs"
                     );
                 }
+                // The shape is tied to the key: without it the route sends what it sent before.
                 asks.cache_key = false;
+                asks.shape = false;
                 continue;
             }
             let (error, message) = classify_plan_refusal(
@@ -558,13 +649,28 @@ impl<B: BearerSource> ModelBackend for Responses<B> {
                 request.effort.is_some(),
                 request.has_images(),
             );
+            // The header values are removed from every line of the round, also after a fallback.
+            let said = diagnostic_without(&message, &secrets(&token, ids.as_ref()));
+            // A refusal that may be about the cached shape is asked once more in today's shape.
+            if asks.shape && refuses_shape(status.as_u16(), &refusal, error) {
+                fell_back = Some(said);
+                asks.shape = false;
+                continue;
+            }
             log::warn!(
-                "coach: responses refused with HTTP {}: {}",
-                status.as_u16(),
-                diagnostic(&message, Some(&token))
+                "coach: responses refused with HTTP {}: {said}",
+                status.as_u16()
             );
             return Err(RoundFailure::new(error));
         };
+        if let Some(said) = fell_back {
+            if !self.shape_refused.swap(true, Ordering::Relaxed) {
+                log::info!(
+                    "coach: the provider refused the cached request shape (HTTP 400: {said}); it \
+                     is not used again while Studio runs"
+                );
+            }
+        }
         let mut stream = SseStream::new(response);
         let mut round = Accumulator::default();
         loop {
@@ -585,7 +691,7 @@ impl<B: BearerSource> ModelBackend for Responses<B> {
                 if let Some(message) = message {
                     log::warn!(
                         "coach: responses stream failed: {}",
-                        diagnostic(&message, Some(&token))
+                        diagnostic_without(&message, &secrets(&token, ids.as_ref()))
                     );
                 }
                 return Err(RoundFailure {
@@ -620,8 +726,23 @@ pub(crate) mod tests {
         Arc, Mutex,
     };
 
-    /// What the provider double was sent: each request's authorization header and JSON body.
-    pub(crate) type Seen = Arc<Mutex<Vec<(Option<String>, Value)>>>;
+    /// What the provider double was sent: each request's authorization header, JSON body and
+    /// headers.
+    pub(crate) type Seen = Arc<Mutex<Vec<(Option<String>, Value, HeaderMap)>>>;
+
+    /// The `session-id` and `thread-id` a request carried.
+    pub(crate) type SentIds = (Option<String>, Option<String>);
+
+    /// The [`SentIds`] of a request's headers.
+    pub(crate) fn sent_ids(headers: &HeaderMap) -> SentIds {
+        let header = |name: &str| {
+            headers
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned)
+        };
+        (header(SESSION_ID), header(THREAD_ID))
+    }
 
     /// A token source that counts how often a token was reported as refused.
     #[derive(Default)]
@@ -700,7 +821,7 @@ pub(crate) mod tests {
                         .get(AUTHORIZATION)
                         .and_then(|value| value.to_str().ok())
                         .map(str::to_owned);
-                    record.lock().unwrap().push((authorization, body));
+                    record.lock().unwrap().push((authorization, body, headers));
                     match answers.lock().unwrap().pop() {
                         Some(Answer::Stream(chunks)) => sse(chunks).into_response(),
                         Some(Answer::Refusal(status, body)) => (status, Json(body)).into_response(),
@@ -735,15 +856,10 @@ pub(crate) mod tests {
             // The marker alone does not make an answer complete.
             Answer::Stream(vec![text_delta("Half an"), "data: [DONE]\n\n".into()]),
         ]);
-        let flat = Responses::new(
-            reqwest::Client::builder().no_proxy().build().unwrap(),
-            server.url("/v1/responses"),
-            Arc::<Tokens>::default(),
-            PlanProvider::Grok,
-        );
+        let flat = grok(&server);
         let (result, _) = ask(&flat, &question(), None).await;
         assert_eq!(result.unwrap().text, "Castle.");
-        let (_, body) = seen.lock().unwrap()[0].clone();
+        let (_, body, _) = seen.lock().unwrap()[0].clone();
         assert_eq!(
             body["tools"],
             json!([{
@@ -820,12 +936,22 @@ pub(crate) mod tests {
         backend: &Responses<Arc<Tokens>>,
         key: Option<&str>,
     ) -> Result<Round, RoundFailure> {
+        ask_keyed_with(backend, key, None, &CancellationToken::new()).await
+    }
+
+    /// [`ask_keyed`] with an effort and a cancellation.
+    async fn ask_keyed_with(
+        backend: &Responses<Arc<Tokens>>,
+        key: Option<&str>,
+        effort: Option<&str>,
+        cancellation: &CancellationToken,
+    ) -> Result<Round, RoundFailure> {
         let tools = [tool()];
         backend
             .round(
                 RoundRequest {
                     model: "gpt-test",
-                    effort: None,
+                    effort,
                     system: "You are the Coach.",
                     messages: &question(),
                     tools: &tools,
@@ -833,7 +959,7 @@ pub(crate) mod tests {
                     cache_key: key,
                 },
                 &mut |_| {},
-                &CancellationToken::new(),
+                cancellation,
             )
             .await
     }
@@ -928,18 +1054,13 @@ pub(crate) mod tests {
             // Still stateless.
             assert!(seen
                 .iter()
-                .all(|(_, body)| body["store"] == false
+                .all(|(_, body, _)| body["store"] == false
                     && body.get("previous_response_id").is_none()));
         }
 
         // The Grok route never sends it.
         let (server, seen) = provider(vec![answered()]);
-        let grok = Responses::new(
-            reqwest::Client::builder().no_proxy().build().unwrap(),
-            server.url("/v1/responses"),
-            Arc::<Tokens>::default(),
-            PlanProvider::Grok,
-        );
+        let grok = grok(&server);
         ask_keyed(&grok, Some(&key)).await.unwrap();
         assert!(seen.lock().unwrap()[0].1.get("prompt_cache_key").is_none());
 
@@ -1013,6 +1134,520 @@ pub(crate) mod tests {
         assert!(seen[2].1.get("prompt_cache_key").is_none());
     }
 
+    /// The conversation of the cache key tests, its key, and the header values the derivation
+    /// gives for that key (computed once and checked by hand: version 4, RFC 4122 variant).
+    const SHAPE_CONVERSATION: &str = "00000000-0000-4000-8000-000000000001";
+    const SHAPE_SESSION_ID: &str = "9d849fab-edb2-4e62-b3d7-8b9ef66b8a12";
+    const SHAPE_THREAD_ID: &str = "4ea96a08-c47c-4503-b549-d007770e5392";
+
+    fn shape_key() -> String {
+        crate::coach::personal::conversation_cache_key(SHAPE_CONVERSATION)
+    }
+
+    /// The developer item a request in the cached shape starts its input with.
+    fn developer_item() -> Value {
+        json!({ "role": "developer", "content": "You are the Coach." })
+    }
+
+    /// Whether a request was sent in the cached shape: both headers, the developer item first and
+    /// no top-level instructions. Panics on a request that is half of each.
+    fn in_shape(request: &(Option<String>, Value, HeaderMap)) -> bool {
+        let (_, body, headers) = request;
+        let ids = sent_ids(headers);
+        let developer = body["input"][0] == developer_item();
+        let instructions = body.get("instructions").is_some();
+        if ids.0.is_some() && ids.1.is_some() && developer && !instructions {
+            assert_eq!(
+                ids,
+                (Some(SHAPE_SESSION_ID.into()), Some(SHAPE_THREAD_ID.into()))
+            );
+            return true;
+        }
+        assert!(
+            ids == (None, None) && !developer && instructions,
+            "half of the shape: {ids:?} {body}"
+        );
+        assert_eq!(body["instructions"], "You are the Coach.");
+        false
+    }
+
+    /// A refusal whose text echoes the token and both header values, as a provider might.
+    fn echoing_refusal(param: Option<&str>) -> Answer {
+        let mut error = json!({
+            "message": format!(
+                "Bad request from access-0 in {SHAPE_SESSION_ID} / {SHAPE_THREAD_ID}"
+            ),
+            "type": "invalid_request_error",
+        });
+        if let Some(param) = param {
+            error["param"] = param.into();
+        }
+        Answer::Refusal(StatusCode::BAD_REQUEST, json!({ "error": error }))
+    }
+
+    /// No captured log record names the token, a header value or the cache key.
+    fn assert_scrubbed(capture: &crate::error::LogCaptureScope) {
+        let key = shape_key();
+        for message in capture.messages() {
+            for secret in [
+                "access-0",
+                "access-1",
+                SHAPE_SESSION_ID,
+                SHAPE_THREAD_ID,
+                &key,
+            ] {
+                assert!(!message.contains(secret), "{message}");
+            }
+        }
+    }
+
+    /// The shape latch's log lines.
+    fn latch_lines(capture: &crate::error::LogCaptureScope) -> Vec<String> {
+        capture
+            .messages()
+            .into_iter()
+            .filter(|message| message.contains("refused the cached request shape"))
+            .collect()
+    }
+
+    fn grok(server: &test_server::TestServer) -> Responses<Arc<Tokens>> {
+        Responses::new(
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+            server.url("/v1/responses"),
+            Arc::<Tokens>::default(),
+            PlanProvider::Grok,
+        )
+    }
+
+    #[test]
+    fn the_two_header_values_are_derived_from_the_cache_key_as_version_4_uuids() {
+        let key = shape_key();
+        let ids = request_ids(&key);
+        // Pinned: another prefix, hash or byte order goes red.
+        assert_eq!(ids.session, SHAPE_SESSION_ID);
+        assert_eq!(ids.thread, SHAPE_THREAD_ID);
+        assert_ne!(ids.session, ids.thread);
+        for id in [&ids.session, &ids.thread] {
+            let parsed = uuid::Uuid::parse_str(id).unwrap();
+            assert_eq!(parsed.get_version(), Some(uuid::Version::Random));
+            assert_eq!(parsed.get_variant(), uuid::Variant::RFC4122);
+            assert_eq!(&parsed.hyphenated().to_string(), id);
+            // Neither the conversation, nor the key, nor a 32-digit run of the key.
+            let digits = id.replace('-', "");
+            assert!(!id.contains(SHAPE_CONVERSATION));
+            assert!(!digits.contains(&key));
+            for start in 0..=key.len() - 32 {
+                assert!(!digits.contains(&key[start..start + 32]));
+            }
+        }
+        // Another conversation, other values; the same key, the same values.
+        let other = request_ids(&crate::coach::personal::conversation_cache_key(
+            "00000000-0000-4000-8000-000000000002",
+        ));
+        assert_ne!(other.session, ids.session);
+        assert_ne!(other.thread, ids.thread);
+        assert_eq!(request_ids(&key).session, ids.session);
+        // Any key text works.
+        let short = request_ids("k");
+        assert!(uuid::Uuid::parse_str(&short.session).is_ok());
+    }
+
+    #[tokio::test]
+    async fn only_a_keyed_chatgpt_request_is_sent_in_the_cached_shape() {
+        let key = shape_key();
+        let other_key =
+            crate::coach::personal::conversation_cache_key("00000000-0000-4000-8000-000000000002");
+        let (server, seen) = provider(vec![answered(), answered(), answered(), answered()]);
+        let chatgpt = backend(&server, Arc::default());
+        ask_keyed(&chatgpt, Some(&key)).await.unwrap();
+        ask_keyed(&chatgpt, Some(&key)).await.unwrap();
+        ask_keyed(&chatgpt, Some(&other_key)).await.unwrap();
+        // A request without a key (an import, the board's own turn): today's request.
+        ask_keyed(&chatgpt, None).await.unwrap();
+        let seen = seen.lock().unwrap().clone();
+        for request in &seen[..2] {
+            assert!(in_shape(request));
+            let (_, body, _) = request;
+            assert_eq!(
+                body["input"],
+                json!([developer_item(), { "role": "user", "content": "What is the plan?" }])
+            );
+            assert_eq!(body["prompt_cache_key"], key.as_str());
+            assert_eq!(body["store"], false);
+            assert!(body.get("previous_response_id").is_none());
+        }
+        let other = sent_ids(&seen[2].2);
+        assert_eq!(seen[2].1["input"][0], developer_item());
+        assert!(other.0.is_some() && other.1.is_some());
+        assert_ne!(other.0.as_deref(), Some(SHAPE_SESSION_ID));
+        assert_ne!(other.1.as_deref(), Some(SHAPE_THREAD_ID));
+        assert!(!in_shape(&seen[3]));
+
+        // Outside the shape the body is today's, field for field.
+        let today = |provider: PlanProvider, key: Option<&str>| {
+            let mut body = json!({
+                "model": "gpt-test",
+                "instructions": "You are the Coach.",
+                "input": [{ "role": "user", "content": "What is the plan?" }],
+                "store": false,
+                "stream": true,
+                "tools": tools(
+                    &RoundRequest {
+                        model: "gpt-test",
+                        effort: None,
+                        system: "You are the Coach.",
+                        messages: &[],
+                        tools: &[tool()],
+                        namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                        cache_key: None,
+                    },
+                    provider,
+                ),
+                "include": ["reasoning.encrypted_content"],
+            });
+            if let Some(key) = key {
+                body["prompt_cache_key"] = key.into();
+            }
+            body
+        };
+        assert_eq!(seen[3].1, today(PlanProvider::ChatGpt, None));
+
+        // The Grok route, also with a key.
+        let (server, seen) = provider(vec![answered()]);
+        ask_keyed(&grok(&server), Some(&key)).await.unwrap();
+        let seen = seen.lock().unwrap().clone();
+        assert!(!in_shape(&seen[0]));
+        assert_eq!(seen[0].1, today(PlanProvider::Grok, None));
+
+        // A ChatGPT request whose shape is latched off keeps its key and nothing else changes.
+        let (server, seen) = provider(vec![answered()]);
+        let latched =
+            backend(&server, Arc::default()).sharing_shape_refusal(Arc::new(AtomicBool::new(true)));
+        ask_keyed(&latched, Some(&key)).await.unwrap();
+        let seen = seen.lock().unwrap().clone();
+        assert!(!in_shape(&seen[0]));
+        assert_eq!(seen[0].1, today(PlanProvider::ChatGpt, Some(&key)));
+
+        // A ChatGPT request whose key is latched off: no key, so no shape either.
+        let (server, seen) = provider(vec![answered()]);
+        let latched = backend(&server, Arc::default())
+            .sharing_cache_key_refusal(Arc::new(AtomicBool::new(true)));
+        ask_keyed(&latched, Some(&key)).await.unwrap();
+        let seen = seen.lock().unwrap().clone();
+        assert!(!in_shape(&seen[0]));
+        assert_eq!(seen[0].1, today(PlanProvider::ChatGpt, None));
+    }
+
+    #[tokio::test]
+    async fn a_shape_refusal_falls_back_to_todays_request_and_turns_the_shape_off_for_good() {
+        let key = shape_key();
+        for param in [
+            Some("input"),
+            Some("input[0].role"),
+            Some("instructions"),
+            None,
+        ] {
+            let capture = crate::error::LogCaptureScope::start();
+            let (server, seen) = provider(vec![echoing_refusal(param), answered(), answered()]);
+            let latch = Arc::new(AtomicBool::new(false));
+            let first = backend(&server, Arc::default()).sharing_shape_refusal(Arc::clone(&latch));
+            assert_eq!(ask_keyed(&first, Some(&key)).await.unwrap().text, "Castle.");
+            assert!(latch.load(Ordering::Relaxed), "{param:?}");
+            // Another backend of the same route sends today's request at once.
+            let second = backend(&server, Arc::default()).sharing_shape_refusal(Arc::clone(&latch));
+            ask_keyed(&second, Some(&key)).await.unwrap();
+            let seen = seen.lock().unwrap().clone();
+            assert_eq!(seen.len(), 3, "{param:?}");
+            assert!(in_shape(&seen[0]));
+            for request in &seen[1..] {
+                assert!(!in_shape(request));
+                // The key and the include stay as they were.
+                assert_eq!(request.1["prompt_cache_key"], key.as_str());
+                assert_eq!(request.1["include"], json!(["reasoning.encrypted_content"]));
+            }
+            let lines = latch_lines(&capture);
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(lines[0].contains("HTTP 400: Bad request from [key] in [key] / [key]"));
+            assert_scrubbed(&capture);
+        }
+
+        // The fallback's token is refused and renewed: the latch line still carries the first
+        // refusal's text without the token it was sent with.
+        let capture = crate::error::LogCaptureScope::start();
+        let (server, seen) = provider(vec![
+            echoing_refusal(Some("input")),
+            Answer::Refusal(StatusCode::UNAUTHORIZED, json!({ "detail": "no" })),
+            answered(),
+        ]);
+        let latch = Arc::new(AtomicBool::new(false));
+        let renewed = backend(&server, Arc::default()).sharing_shape_refusal(Arc::clone(&latch));
+        assert_eq!(
+            ask_keyed(&renewed, Some(&key)).await.unwrap().text,
+            "Castle."
+        );
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 3);
+        assert_eq!(seen[2].0.as_deref(), Some("Bearer access-1"));
+        assert!(in_shape(&seen[0]) && !in_shape(&seen[1]) && !in_shape(&seen[2]));
+        assert!(latch.load(Ordering::Relaxed));
+        let lines = latch_lines(&capture);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("Bad request from [key] in [key] / [key]"));
+        assert_scrubbed(&capture);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_that_is_not_about_the_shape_is_not_repeated_and_leaves_it_on() {
+        let key = shape_key();
+        // A shape refusal that today's request also gets: reported once, the latch stays unset.
+        let capture = crate::error::LogCaptureScope::start();
+        let (server, seen) = provider(vec![echoing_refusal(Some("input")), echoing_refusal(None)]);
+        let latch = Arc::new(AtomicBool::new(false));
+        let refused = backend(&server, Arc::default()).sharing_shape_refusal(Arc::clone(&latch));
+        assert_eq!(
+            ask_keyed(&refused, Some(&key)).await.unwrap_err(),
+            RoundFailure::new(CoachError::ProviderFailure)
+        );
+        assert!(!latch.load(Ordering::Relaxed));
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        assert!(latch_lines(&capture).is_empty());
+        let warnings: Vec<String> = capture
+            .messages()
+            .into_iter()
+            .filter(|message| message.contains("responses refused with HTTP 400"))
+            .collect();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_scrubbed(&capture);
+        drop(capture);
+
+        // A plain failure that is no 400: one request, also without a named field.
+        for status in [
+            StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::BAD_GATEWAY,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ] {
+            let (server, seen) = provider(vec![
+                Answer::Refusal(status, json!({ "error": { "message": "Failed." } })),
+                answered(),
+            ]);
+            let latch = Arc::new(AtomicBool::new(false));
+            let other = backend(&server, Arc::default()).sharing_shape_refusal(Arc::clone(&latch));
+            assert_eq!(
+                ask_keyed(&other, Some(&key)).await.unwrap_err(),
+                RoundFailure::new(CoachError::ProviderFailure),
+                "{status}"
+            );
+            assert_eq!(seen.lock().unwrap().len(), 1, "{status}");
+            assert!(!latch.load(Ordering::Relaxed), "{status}");
+        }
+
+        // A 400 naming another field, and refusals the route already classifies: one request.
+        for (body, effort, expected) in [
+            (
+                json!({ "error": { "message": "Unsupported model.", "param": "model" } }),
+                None,
+                CoachError::ProviderFailure,
+            ),
+            (
+                json!({ "error": { "message": "Bad.", "param": "tools" } }),
+                None,
+                CoachError::NoFunctionCalling,
+            ),
+            (
+                json!({ "error": { "message": "Bad.", "param": "reasoning.effort" } }),
+                Some("high"),
+                CoachError::EffortRejected,
+            ),
+            (
+                json!({ "error": { "message": "The model gpt-test does not exist." } }),
+                None,
+                CoachError::ModelUnavailable,
+            ),
+            (
+                json!({ "error": { "code": "subscription_sharing_usage_limit_exceeded",
+                                   "message": "Limit." } }),
+                None,
+                CoachError::UsageLimitReached,
+            ),
+        ] {
+            let capture = crate::error::LogCaptureScope::start();
+            let (server, seen) = provider(vec![
+                Answer::Refusal(StatusCode::BAD_REQUEST, body.clone()),
+                answered(),
+            ]);
+            let latch = Arc::new(AtomicBool::new(false));
+            let other = backend(&server, Arc::default()).sharing_shape_refusal(Arc::clone(&latch));
+            let result =
+                ask_keyed_with(&other, Some(&key), effort, &CancellationToken::new()).await;
+            assert_eq!(result.unwrap_err(), RoundFailure::new(expected), "{body}");
+            let seen = seen.lock().unwrap().clone();
+            assert_eq!(seen.len(), 1, "{body}");
+            assert!(in_shape(&seen[0]));
+            assert!(!latch.load(Ordering::Relaxed), "{body}");
+            assert!(latch_lines(&capture).is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn the_retries_keep_their_order_inside_the_shape_and_stop_after_four_requests() {
+        let key = shape_key();
+        let include_refusal = || {
+            Answer::Refusal(
+                StatusCode::BAD_REQUEST,
+                json!({ "error": { "message": "include is not supported", "param": "include" } }),
+            )
+        };
+        let key_refusal = || {
+            Answer::Refusal(
+                StatusCode::BAD_REQUEST,
+                json!({ "error": { "message": "Unknown parameter: 'prompt_cache_key'.",
+                                   "param": "prompt_cache_key" } }),
+            )
+        };
+
+        // A refused include is dropped and the shape kept.
+        let (server, seen) = provider(vec![include_refusal(), answered()]);
+        let shape = Arc::new(AtomicBool::new(false));
+        let chatgpt = backend(&server, Arc::default()).sharing_shape_refusal(Arc::clone(&shape));
+        ask_keyed(&chatgpt, Some(&key)).await.unwrap();
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 2);
+        assert!(in_shape(&seen[0]) && in_shape(&seen[1]));
+        assert!(seen[1].1.get("include").is_none());
+        assert!(!shape.load(Ordering::Relaxed));
+
+        // A refused key drops the key and with it the shape; the shape latch stays unset.
+        let (server, seen) = provider(vec![key_refusal(), answered()]);
+        let (shape, cache_key) = (Arc::new(AtomicBool::new(false)), Arc::default());
+        let chatgpt = backend(&server, Arc::default())
+            .sharing_shape_refusal(Arc::clone(&shape))
+            .sharing_cache_key_refusal(Arc::clone(&cache_key));
+        ask_keyed(&chatgpt, Some(&key)).await.unwrap();
+        let seen = seen.lock().unwrap().clone();
+        assert!(in_shape(&seen[0]) && !in_shape(&seen[1]));
+        assert!(seen[1].1.get("prompt_cache_key").is_none());
+        assert!(cache_key.load(Ordering::Relaxed));
+        assert!(!shape.load(Ordering::Relaxed));
+
+        // Include, then the shape, then the key: four requests, the last with none of them.
+        let capture = crate::error::LogCaptureScope::start();
+        let (server, seen) = provider(vec![
+            include_refusal(),
+            echoing_refusal(Some("input")),
+            key_refusal(),
+            answered(),
+            // Never asked for: the round stops at four.
+            answered(),
+        ]);
+        let shape = Arc::new(AtomicBool::new(false));
+        let chatgpt = backend(&server, Arc::default()).sharing_shape_refusal(Arc::clone(&shape));
+        assert_eq!(
+            ask_keyed(&chatgpt, Some(&key)).await.unwrap().text,
+            "Castle."
+        );
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 4);
+        assert!(in_shape(&seen[0]) && in_shape(&seen[1]));
+        assert!(!in_shape(&seen[2]) && !in_shape(&seen[3]));
+        assert!(seen[1].1.get("include").is_none());
+        assert_eq!(seen[2].1["prompt_cache_key"], key.as_str());
+        assert!(seen[3].1.get("include").is_none());
+        assert!(seen[3].1.get("prompt_cache_key").is_none());
+        assert!(shape.load(Ordering::Relaxed));
+        assert_eq!(latch_lines(&capture).len(), 1);
+        assert_scrubbed(&capture);
+        drop(capture);
+
+        // A fallback whose repeat is refused for good leaves the latch unset.
+        let (server, _) = provider(vec![echoing_refusal(None)]);
+        let shape = Arc::new(AtomicBool::new(false));
+        let chatgpt = backend(&server, Arc::default()).sharing_shape_refusal(Arc::clone(&shape));
+        assert!(ask_keyed(&chatgpt, Some(&key)).await.is_err());
+        assert!(!shape.load(Ordering::Relaxed));
+
+        // A fallback whose repeat is cancelled leaves it unset too.
+        let cancellation = CancellationToken::new();
+        let requests = Arc::new(AtomicU64::new(0));
+        let router = Router::new().route(
+            "/v1/responses",
+            post({
+                let (cancellation, requests) = (cancellation.clone(), Arc::clone(&requests));
+                move || async move {
+                    if requests.fetch_add(1, Ordering::SeqCst) == 0 {
+                        return (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({ "error": { "message": "Bad.", "param": "input" } })),
+                        )
+                            .into_response();
+                    }
+                    cancellation.cancel();
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    StatusCode::OK.into_response()
+                }
+            }),
+        );
+        let server = test_server::serve(router);
+        let shape = Arc::new(AtomicBool::new(false));
+        let chatgpt = backend(&server, Arc::default()).sharing_shape_refusal(Arc::clone(&shape));
+        assert_eq!(
+            ask_keyed_with(&chatgpt, Some(&key), None, &cancellation)
+                .await
+                .unwrap_err(),
+            RoundFailure::new(CoachError::Cancelled)
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+        assert!(!shape.load(Ordering::Relaxed));
+
+        // The 401 repeat inside `send` keeps both headers.
+        let (server, seen) = provider(vec![
+            Answer::Refusal(StatusCode::UNAUTHORIZED, json!({ "detail": "no" })),
+            answered(),
+        ]);
+        ask_keyed(&backend(&server, Arc::default()), Some(&key))
+            .await
+            .unwrap();
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0].0.as_deref(), Some("Bearer access-0"));
+        assert_eq!(seen[1].0.as_deref(), Some("Bearer access-1"));
+        assert!(in_shape(&seen[0]) && in_shape(&seen[1]));
+        assert_eq!(seen[0].1, seen[1].1);
+    }
+
+    #[tokio::test]
+    async fn a_failed_stream_of_a_request_in_the_shape_logs_nothing_it_carried() {
+        let key = shape_key();
+        let echoed = format!("echo access-0 {SHAPE_SESSION_ID} {SHAPE_THREAD_ID}");
+        for failure in [
+            event(json!({
+                "type": "response.failed",
+                "response": { "error": { "code": "server_error", "message": echoed } },
+            })),
+            event(json!({ "type": "error", "code": "server_error", "message": echoed })),
+        ] {
+            let capture = crate::error::LogCaptureScope::start();
+            let (server, seen) = provider(vec![Answer::Stream(vec![text_delta("Half"), failure])]);
+            let result = ask_keyed(&backend(&server, Arc::default()), Some(&key)).await;
+            assert_eq!(
+                result.unwrap_err(),
+                RoundFailure {
+                    error: CoachError::ProviderFailure,
+                    text: "Half".into()
+                }
+            );
+            assert!(in_shape(&seen.lock().unwrap()[0]));
+            let messages = capture.messages();
+            assert!(
+                messages
+                    .iter()
+                    .any(|message| message.contains("responses stream failed")
+                        && message.contains("echo [key] [key] [key]")),
+                "{messages:?}"
+            );
+            assert_scrubbed(&capture);
+        }
+    }
+
     fn question() -> Vec<Message> {
         vec![Message::User("What is the plan?".into())]
     }
@@ -1031,7 +1666,7 @@ pub(crate) mod tests {
         assert_eq!(streamed, "Develop first.");
         assert!(round.tool_calls.is_empty());
 
-        let (authorization, body) = seen.lock().unwrap()[0].clone();
+        let (authorization, body, _) = seen.lock().unwrap()[0].clone();
         assert_eq!(authorization.as_deref(), Some("Bearer access-0"));
         assert_eq!(body["model"], "gpt-test");
         assert_eq!(body["store"], false);
@@ -1218,7 +1853,7 @@ pub(crate) mod tests {
             .lock()
             .unwrap()
             .iter()
-            .map(|(authorization, _)| authorization.clone())
+            .map(|(authorization, _, _)| authorization.clone())
             .collect();
         assert_eq!(
             sent,
@@ -1641,12 +2276,7 @@ pub(crate) mod tests {
             .unwrap();
 
         // Grok ignores namespace and sends flat function declarations.
-        let grok = Responses::new(
-            reqwest::Client::builder().no_proxy().build().unwrap(),
-            server.url("/v1/responses"),
-            Arc::<Tokens>::default(),
-            PlanProvider::Grok,
-        );
+        let grok = grok(&server);
         grok.round(
             RoundRequest {
                 model: "grok-test",

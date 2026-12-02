@@ -7504,7 +7504,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_conversation_sends_a_stable_prefix_on_the_wire() {
         use crate::coach::responses::tests::{
-            backend as responses_backend, completed, item_done, provider, text_delta, Answer,
+            backend as responses_backend, completed, item_done, provider, sent_ids, text_delta,
+            Answer,
         };
         let mut talk = Talk::new();
         let material_id = attach_marked_file(&mut talk).await;
@@ -7567,20 +7568,24 @@ pub(crate) mod tests {
             let outcome = talk.turn(&backend, &request, None).await;
             assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
         }
-        let bodies: Vec<serde_json::Value> = seen
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(_, body)| body.clone())
-            .collect();
+        let requests = seen.lock().unwrap().clone();
+        let bodies: Vec<serde_json::Value> =
+            requests.iter().map(|(_, body, _)| body.clone()).collect();
         assert_eq!(bodies.len(), 6);
         let input = |n: usize| bodies[n]["input"].as_array().unwrap().clone();
 
-        // Every request: the same instructions, tools and cache key.
-        for body in &bodies {
-            assert_eq!(body["instructions"], bodies[0]["instructions"]);
+        // Every request, in the shape the ChatGPT route caches (step 12): the instructions as the
+        // same first input item, the same tools, cache key and both headers, and no top-level
+        // instructions.
+        let headers_0 = sent_ids(&requests[0].2);
+        assert!(headers_0.0.is_some() && headers_0.1.is_some());
+        for (_, body, headers) in &requests {
+            assert_eq!(body["input"][0]["role"], "developer");
+            assert_eq!(body["input"][0], bodies[0]["input"][0]);
+            assert!(body.get("instructions").is_none());
             assert_eq!(body["tools"], bodies[0]["tools"]);
             assert_eq!(body["prompt_cache_key"], bodies[0]["prompt_cache_key"]);
+            assert_eq!(sent_ids(headers), headers_0);
             assert_eq!(body["store"], false);
             assert!(body.get("previous_response_id").is_none());
         }
@@ -7596,10 +7601,10 @@ pub(crate) mod tests {
         // Turn 2 starts with the complete input of turn 1's first request: nothing was shortened
         // when turn 1 committed.
         let (turn1, turn2, turn3) = (input(0), input(3), input(5));
-        assert_eq!(turn1.len(), 1);
-        assert_eq!(turn2[..1], turn1[..]);
+        assert_eq!(turn1.len(), 2);
+        assert_eq!(turn2[..2], turn1[..]);
         let content = |item: &serde_json::Value| item["content"].as_str().unwrap().to_owned();
-        let sent_q2 = content(&turn2[2]);
+        let sent_q2 = content(&turn2[3]);
         assert!(sent_q2.starts_with(crate::coach::lookup_record::LOOKUP_HEADING));
         let (record_1, body_2) = sent_q2
             .split_once("\n\nUnchanged since earlier in this conversation:")
@@ -7614,8 +7619,8 @@ pub(crate) mod tests {
 
         // Turn 3 is turn 2's input up to the message turn 1's record heads; that message is now
         // the record's short form followed by the body sent at turn 2.
-        assert_eq!(turn3[..2], turn2[..2]);
-        let shortened = content(&turn3[2]);
+        assert_eq!(turn3[..3], turn2[..3]);
+        let shortened = content(&turn3[3]);
         let short = shortened
             .strip_suffix(&format!("\n\n{body_2}"))
             .expect("the body is kept as sent");
@@ -7630,10 +7635,10 @@ pub(crate) mod tests {
         assert!(short.contains(&format!("read_notebook {{\"ids\":[\"{}\"]}}", ids[0])));
         assert!(!short.contains("ENTRY-A"));
         assert_eq!(
-            turn3[3],
+            turn3[4],
             json!({ "role": "assistant", "content": "Answer two." })
         );
-        let sent_q3 = content(&turn3[4]);
+        let sent_q3 = content(&turn3[5]);
         assert!(sent_q3.starts_with(crate::coach::lookup_record::LOOKUP_HEADING));
         assert!(sent_q3.contains("ENTRY-B") && sent_q3.contains("ENTRY-C"));
 

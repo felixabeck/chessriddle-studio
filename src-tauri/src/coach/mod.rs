@@ -195,6 +195,9 @@ pub(crate) struct Coach {
     /// Set once the ChatGPT route refused `prompt_cache_key`; shared with every backend of that
     /// route, so the field is not sent again while Studio runs (step 7, S6).
     chatgpt_cache_key_refused: Arc<AtomicBool>,
+    /// Set once the ChatGPT route refused the cached request shape and today's shape answered;
+    /// shared the same way, so the shape is not tried again while Studio runs (step 12).
+    chatgpt_shape_refused: Arc<AtomicBool>,
     /// The personal Coach's conversations as the provider saw them, in memory only (step 7, S2).
     conversations: Arc<ConversationStore>,
 }
@@ -609,6 +612,7 @@ impl Coach {
             grok_sign_in: Arc::default(),
             dropped_photos: DroppedPhotoSlots::default(),
             chatgpt_cache_key_refused: Arc::default(),
+            chatgpt_shape_refused: Arc::default(),
             conversations: Arc::default(),
         }
     }
@@ -638,7 +642,8 @@ impl Coach {
                         },
                         PlanProvider::ChatGpt,
                     )
-                    .sharing_cache_key_refusal(Arc::clone(&self.chatgpt_cache_key_refused)),
+                    .sharing_cache_key_refusal(Arc::clone(&self.chatgpt_cache_key_refused))
+                    .sharing_shape_refusal(Arc::clone(&self.chatgpt_shape_refused)),
                 ))
             }
             Secret::Grok(secret) => {
@@ -1916,10 +1921,16 @@ mod tests {
         assert!(store.begin(&id(2), &kept, &history).transcript().is_some());
     }
 
-    #[tokio::test]
-    async fn a_refused_cache_key_is_not_sent_again_by_any_later_backend_of_the_chatgpt_route() {
-        let provider = crate::coach::chatgpt::tests::Provider::start();
-        let (state, _store, _directory) = signed_in_coach(&provider);
+    /// A Coach with a signed-in ChatGPT connection to `provider`, and that connection's handle.
+    async fn chatgpt_connection(
+        provider: &crate::coach::chatgpt::tests::Provider,
+    ) -> (
+        crate::AppState,
+        Arc<test_server::FaultyStore>,
+        tempfile::TempDir,
+        CoachConnectionHandle,
+    ) {
+        let (state, store, directory) = signed_in_coach(provider);
         let saved = start_chatgpt_sign_in(
             "attempt-1",
             &state,
@@ -1929,52 +1940,114 @@ mod tests {
         .await
         .unwrap();
         let handle = saved.connection.handle.clone();
+        (state, store, directory, handle)
+    }
+
+    /// One round with the conversation's cache key `key`, on a backend built afresh for
+    /// `handle` as every turn builds its own; its answer.
+    async fn keyed_round(
+        coach: &Coach,
+        handle: &CoachConnectionHandle,
+        system: &str,
+        key: &str,
+    ) -> String {
+        coach
+            .backend(handle.clone())
+            .await
+            .unwrap()
+            .round(
+                backend::RoundRequest {
+                    model: "gpt-plan",
+                    effort: None,
+                    system,
+                    messages: &[Message::User("Plan?".into())],
+                    tools: &tools::specs(false),
+                    namespace: backend::CHESS_TOOL_NAMESPACE,
+                    cache_key: Some(key),
+                },
+                &mut |_| {},
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap()
+            .text
+    }
+
+    #[tokio::test]
+    async fn a_refused_cache_key_is_not_sent_again_by_any_later_backend_of_the_chatgpt_route() {
+        let provider = crate::coach::chatgpt::tests::Provider::start();
+        let (state, _store, _directory, handle) = chatgpt_connection(&provider).await;
         let coach = the_coach(&state);
         let key = personal::conversation_cache_key(personal::tests::TEST_CONVERSATION);
-        let ask = |backend: Box<dyn ModelBackend>| {
-            let key = key.clone();
-            async move {
-                backend
-                    .round(
-                        backend::RoundRequest {
-                            model: "gpt-plan",
-                            effort: None,
-                            system: "",
-                            messages: &[Message::User("Plan?".into())],
-                            tools: &tools::specs(false),
-                            namespace: backend::CHESS_TOOL_NAMESPACE,
-                            cache_key: Some(&key),
-                        },
-                        &mut |_| {},
-                        &CancellationToken::new(),
-                    )
-                    .await
-                    .unwrap()
-                    .text
-            }
-        };
         let bodies = || provider.responses_bodies.lock().unwrap().clone();
 
         // Accepted: every turn's backend sends the key.
-        assert_eq!(
-            ask(coach.backend(handle.clone()).await.unwrap()).await,
-            "Ok."
-        );
+        assert_eq!(keyed_round(coach, &handle, "", &key).await, "Ok.");
         assert_eq!(bodies()[0]["prompt_cache_key"], key.as_str());
         // Refused once: that round is repeated without it ...
         provider
             .refuse_cache_key
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        assert_eq!(
-            ask(coach.backend(handle.clone()).await.unwrap()).await,
-            "Ok."
-        );
+        assert_eq!(keyed_round(coach, &handle, "", &key).await, "Ok.");
         assert_eq!(bodies()[1]["prompt_cache_key"], key.as_str());
         assert!(bodies()[2].get("prompt_cache_key").is_none());
         // ... and the next turn's backend, built afresh, does not send it at all.
-        assert_eq!(ask(coach.backend(handle).await.unwrap()).await, "Ok.");
+        assert_eq!(keyed_round(coach, &handle, "", &key).await, "Ok.");
         assert_eq!(bodies().len(), 4);
         assert!(bodies()[3].get("prompt_cache_key").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_refused_request_shape_is_not_sent_again_by_any_later_backend_of_the_chatgpt_route() {
+        let provider = crate::coach::chatgpt::tests::Provider::start();
+        let (state, _store, _directory, handle) = chatgpt_connection(&provider).await;
+        let coach = the_coach(&state);
+        let key = personal::conversation_cache_key(personal::tests::TEST_CONVERSATION);
+        let bodies = || provider.responses_bodies.lock().unwrap().clone();
+        let ids = || provider.responses_ids.lock().unwrap().clone();
+        let shaped = |n: usize| {
+            let (body, ids) = (&bodies()[n], &ids()[n]);
+            let developer = body["input"][0]
+                == serde_json::json!({
+                    "role": "developer", "content": "Coach rules.",
+                });
+            assert_eq!(developer, body.get("instructions").is_none(), "{body}");
+            assert_eq!(developer, ids.0.is_some() && ids.1.is_some(), "{ids:?}");
+            assert_eq!(body["prompt_cache_key"], key.as_str());
+            developer
+        };
+        let capture = crate::error::LogCaptureScope::start();
+
+        // Accepted: every turn's backend sends the shape.
+        assert_eq!(
+            keyed_round(coach, &handle, "Coach rules.", &key).await,
+            "Ok."
+        );
+        assert!(shaped(0));
+        // Refused once: that round is answered in today's shape ...
+        provider
+            .refuse_developer
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            keyed_round(coach, &handle, "Coach rules.", &key).await,
+            "Ok."
+        );
+        assert!(shaped(1));
+        assert!(!shaped(2));
+        assert_eq!(bodies()[2]["instructions"], "Coach rules.");
+        // ... and the next turn's backend, built afresh, sends today's shape at once.
+        assert_eq!(
+            keyed_round(coach, &handle, "Coach rules.", &key).await,
+            "Ok."
+        );
+        assert_eq!(bodies().len(), 4);
+        assert!(!shaped(3));
+        let lines: Vec<String> = capture
+            .messages()
+            .into_iter()
+            .filter(|message| message.contains("refused the cached request shape"))
+            .collect();
+        assert_eq!(lines.len(), 1, "{lines:?}");
     }
 
     #[tokio::test]

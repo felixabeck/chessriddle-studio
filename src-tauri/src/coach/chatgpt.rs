@@ -573,6 +573,11 @@ pub(crate) mod tests {
         pub responses_bodies: Arc<Mutex<Vec<Value>>>,
         /// While set, a Responses request with `prompt_cache_key` is refused naming the field.
         pub refuse_cache_key: Arc<std::sync::atomic::AtomicBool>,
+        /// The `session-id` and `thread-id` headers of every admitted Responses request.
+        pub responses_ids: Arc<Mutex<Vec<crate::coach::responses::tests::SentIds>>>,
+        /// While set, a Responses request whose input starts with a developer item is refused
+        /// with a 400 the route does not otherwise understand, naming `input`.
+        pub refuse_developer: Arc<std::sync::atomic::AtomicBool>,
     }
 
     /// The API's answer to a call with this authorization: `None` when its token is refused.
@@ -614,6 +619,8 @@ pub(crate) mod tests {
             let refused = Arc::new(Mutex::new(Vec::new()));
             let responses_bodies = Arc::new(Mutex::new(Vec::new()));
             let refuse_cache_key = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let responses_ids = Arc::new(Mutex::new(Vec::new()));
+            let refuse_developer = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let router = Router::new()
                 .route(
                     "/v1/models",
@@ -635,12 +642,30 @@ pub(crate) mod tests {
                     post({
                         let (calls, refused) = (api_calls.clone(), refused.clone());
                         let (bodies, refuse_key) = (responses_bodies.clone(), refuse_cache_key.clone());
+                        let (ids, refuse_developer) =
+                            (responses_ids.clone(), refuse_developer.clone());
                         move |headers: HeaderMap, Json(body): Json<Value>| async move {
                             if !admitted("responses", &headers, &calls, &refused) {
                                 return StatusCode::UNAUTHORIZED.into_response();
                             }
+                            ids.lock()
+                                .unwrap()
+                                .push(crate::coach::responses::tests::sent_ids(&headers));
                             let keyed = body.get("prompt_cache_key").is_some();
+                            let developer = body["input"][0]["role"] == "developer";
                             bodies.lock().unwrap().push(body);
+                            if developer
+                                && refuse_developer.load(std::sync::atomic::Ordering::SeqCst)
+                            {
+                                return (
+                                    StatusCode::BAD_REQUEST,
+                                    Json(serde_json::json!({ "error": {
+                                        "message": "Invalid value: 'developer'.",
+                                        "param": "input[0].role",
+                                    } })),
+                                )
+                                    .into_response();
+                            }
                             if keyed && refuse_key.load(std::sync::atomic::Ordering::SeqCst) {
                                 return (
                                     StatusCode::BAD_REQUEST,
@@ -714,6 +739,8 @@ pub(crate) mod tests {
                 refused,
                 responses_bodies,
                 refuse_cache_key,
+                responses_ids,
+                refuse_developer,
             }
         }
 
