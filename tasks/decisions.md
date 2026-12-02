@@ -18391,3 +18391,67 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the approved feature, almost all of it text in 16 catalogues and the 15 lazily loaded topic chunks; the Entry growth is the eagerly loaded en-US fallback catalogue. No library was added. Supersedes the total ceilings of `d-20261202-02` and `d-20261202-03`. Reversal path: tighten the total against a future smaller production measurement.
 * **Decided by:** Claude Code (Opus 5.5), build session for plan 2026-12-01-coach-8-real-run-repairs, full auto on the orchestrator's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"423075ac874a9949a121803edc90b8beb498d7d05597011d62862533aae858be","input_sha256":"66108bb0c34ca505e807c04348e2a9862118a0f771ecf3d3d5298630a876be83","kind":"mutation-receipt","operation":"8ad24cfce7a869bafa29cf70f6d8e331268175c6db1475495e72b1cfcf4b2d56","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-22"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-23 — How many look-up records does a personal Coach conversation keep in full? (step 7b, D1)
+
+* **Question:** Step 7 keeps every question's look-up record at the head of the next question's message for the rest of the conversation; the real run measured about 30,000 input tokens per small follow-up, 60 of 73 KB being records of older questions. What stays?
+* **Governs:** src-tauri/src/coach/conversation.rs, src-tauri/src/coach/lookup_record.rs
+* **Chosen:** The records are kept in full newest first while their sizes together stay within `MAX_KEPT_LOOKUPS_BYTES` = 24 KiB (the newest always in full); every older one is replaced, in the stored message it heads, by its short form (a heading and one line per call, no result), never restored.
+* **Rejected:** Keeping all records (today); keeping only the newest record (a follow-up about a game read two questions ago would read it again).
+* **Reason:** Bounds the records of a conversation at 24 KiB however long it runs. Reversal path: raise `MAX_KEPT_LOOKUPS_BYTES`.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-7b-conversation-economy-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-24 — May shortening a record change an already sent message? (step 7b, D2)
+
+* **Question:** Shortening a record changes a message the provider already received, and so the cache prefix from that message on.
+* **Governs:** src-tauri/src/coach/conversation.rs
+* **Chosen:** Accepted: the measured cache share was 19 %, each record is shortened once, and the tokens saved on every later request outweigh one partial miss.
+* **Rejected:** Never changing a sent message (records grow without bound).
+* **Reason:** Measured cost. Reversal path: with D1 of this plan (raise the budget).
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-7b-conversation-economy-repairs, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-25 — Does Studio do more for the provider's prompt cache than send a stable prefix? (step 7b, D3)
+
+* **Question:** The provider's cache hit rarely in the real run. Should the app delay, repeat or reshape requests to raise the hit rate?
+* **Governs:** src-tauri/src/coach/responses.rs
+* **Chosen:** No: the app sends a stable prefix and proves it with a wire-level test; the provider decides about hits.
+* **Rejected:** Delaying, repeating or reshaping requests.
+* **Reason:** The app cannot make the provider's cache hit. Reversal path: new cache work in its own step.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-7b-conversation-economy-repairs, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-26 — Which callers of the model loop get the last-step line? (step 7b, D4)
+
+* **Question:** The last round of a question now carries a line telling the model to answer without another tool. Only the personal Coach, or every caller of `model_loop::run`?
+* **Governs:** src-tauri/src/coach/model_loop.rs
+* **Chosen:** Every caller (personal Coach, board Coach, Assistant): the failure mode is the loop's.
+* **Rejected:** A flag per caller.
+* **Reason:** One rule for one loop. Reversal path: a flag on `ModelRounds`.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-7b-conversation-economy-repairs, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-27 — Is counting results by opening a new tool or an argument of find_games? (step 7b, D5)
+
+* **Question:** The Coach had no way to count results by opening and paged through games until the round bound ended the turn.
+* **Governs:** src-tauri/src/coach/personal_games.rs, src-tauri/src/coach/review_cache.rs
+* **Chosen:** An optional `group_by: "opening"` argument of `find_games`, with the same filters.
+* **Rejected:** A tool of its own (the tool list is sent with every request).
+* **Reason:** Same filters, smaller tool list. Reversal path: a tool of its own.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-7b-conversation-economy-repairs, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-28 — What is an opening's group when find_games counts by opening? (step 7b, D6)
+
+* **Question:** Stored opening names are lower case and carry variations after a colon.
+* **Governs:** src-tauri/src/coach/review_cache.rs
+* **Chosen:** The stored name before the first colon, trimmed, in lower case as stored; no name or an empty part is "unknown opening".
+* **Rejected:** A display name (a new column and a rebuild of every sheet).
+* **Reason:** Only the model reads the line. Reversal path: store the name and bump the sheet version.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-7b-conversation-economy-repairs, recorded by the build session · **Superseded-by:** -
+
+### d-20261202-29 — Do the loop's and the record's bounds change in step 7b? (step 7b, D7)
+
+* **Question:** Should `MAX_ROUNDS`, `MAX_TOOL_CALLS_PER_ROUND`, `MAX_KEPT_RESULT_BYTES` or `MAX_LOOKUP_RECORD_BYTES` change with the repairs?
+* **Governs:** src-tauri/src/coach/model_loop.rs, src-tauri/src/coach/lookup_record.rs
+* **Chosen:** They stay.
+* **Rejected:** Raising the round bound (the failure was a missing tool argument, not too few rounds).
+* **Reason:** The repairs address the causes. Reversal path: change the constants.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-7b-conversation-economy-repairs, recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":62,"effect_sha256":"a83edfd11e3a60a7210c8527c57e27ee2567cabed6d55e55d9e533a4e86dc576","input_sha256":"8b82772198b05718733732a14962b77b16fee1dbc27c5f19a94b371040f05d30","kind":"mutation-receipt","operation":"0891ff8e1560e8581ca63edc69789b5f9efa2d8b7a49076e6d5411a377bd237a","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-23","d-20261202-24","d-20261202-25","d-20261202-26","d-20261202-27","d-20261202-28","d-20261202-29"],"target":"decisions-ledger","v":1} -->
