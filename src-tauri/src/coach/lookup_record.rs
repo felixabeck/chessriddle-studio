@@ -391,6 +391,13 @@ mod tests {
             "at least three calls: {short}"
         );
 
+        // Exactly one call left out is said in the singular.
+        let mut four = LookupRecord::default();
+        note_calls(&mut four, 4);
+        let (_, short) = forms(four);
+        assert_eq!(short.lines().nth(1), Some("… and 1 earlier call"));
+        assert!(short.len() <= MAX_SHORT_RECORD_BYTES, "{}", short.len());
+
         // A shortened record holds its short form alone.
         let mut record = LookupRecord::default();
         record.note(&call(READ_GAME, "{}"), "result");

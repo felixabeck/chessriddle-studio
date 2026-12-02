@@ -791,6 +791,7 @@ mod tests {
             game('6', "20261115", "Fritz"),
             game('7', "20261114", "Gina"),
             game('8', "20261113", "Hugo"),
+            game('9', "20261112", "Ida"),
         ];
         // Two Sicilians as white (a win and a loss), one as black (a draw).
         games[1].opening = Some("Sicilian Defense: Dragon Variation".into());
@@ -803,9 +804,10 @@ mod tests {
         // No name, and nothing before the colon: unknown opening.
         games[4].opening = None;
         games[5].opening = Some(": Exchange Variation".into());
-        // A side and a result stored as NULL (below).
+        // Sides and results stored as NULL or as a text that is none of the known ones (below).
         games[6].opening = Some("Caro-Kann Defense".into());
         games[7].opening = Some("Caro-Kann Defense: Advance Variation".into());
+        games[8].opening = Some("Caro-Kann Defense".into());
         for g in &games {
             put(&cache, g).await;
         }
@@ -816,16 +818,26 @@ mod tests {
         {
             let conn =
                 rusqlite::Connection::open(dir.path().join("coach").join("reviews.db3")).unwrap();
-            conn.execute(
-                "UPDATE GameSummaries SET UserSide = NULL WHERE ContentId = ?1",
-                [hex_key('7')],
-            )
-            .unwrap();
-            conn.execute(
-                "UPDATE GameSheets SET UserResult = NULL WHERE ContentId = ?1",
-                [hex_key('8')],
-            )
-            .unwrap();
+            for (sql, ch) in [
+                (
+                    "UPDATE GameSummaries SET UserSide = 'sideways' WHERE ContentId = ?1",
+                    '7',
+                ),
+                (
+                    "UPDATE GameSheets SET UserResult = NULL WHERE ContentId = ?1",
+                    '8',
+                ),
+                (
+                    "UPDATE GameSummaries SET UserSide = NULL WHERE ContentId = ?1",
+                    '9',
+                ),
+                (
+                    "UPDATE GameSheets SET UserResult = 'abandoned' WHERE ContentId = ?1",
+                    '9',
+                ),
+            ] {
+                conn.execute(sql, [hex_key(ch)]).unwrap();
+            }
         }
         let tools = tools_for(&cache, &nb);
         let (res, activities) = call(&tools, FIND_GAMES, json!({ "group_by": "opening" })).await;
@@ -835,11 +847,11 @@ mod tests {
         assert_eq!(
             res,
             "<find_games_result>\n\
-             8 games counted.\n\
+             9 games counted.\n\
+             - caro-kann defense (colour unknown): 2 games, 1 win, 0 draws, 0 losses\n\
              - sicilian defense (as white): 2 games, 1 win, 0 draws, 1 loss\n\
              - unknown opening (as white): 2 games, 2 wins, 0 draws, 0 losses\n\
              - caro-kann defense (as white): 1 game, 0 wins, 0 draws, 0 losses\n\
-             - caro-kann defense (colour unknown): 1 game, 1 win, 0 draws, 0 losses\n\
              - french defense (as white): 1 game, 0 wins, 0 draws, 0 losses\n\
              - sicilian defense (as black): 1 game, 0 wins, 1 draw, 0 losses\n\
              </find_games_result>"
