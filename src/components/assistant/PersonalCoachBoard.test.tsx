@@ -3,7 +3,16 @@ import { createStore, Provider } from "jotai";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { CoachChangeRecord, ConnectionSummary, TrainingPlanState } from "@/bindings";
+import type {
+  CoachChangeRecord,
+  ConnectionSummary,
+  DatabaseHandle,
+  NormalizedGame,
+  PersonalGameLink,
+  TrainingPlanState,
+} from "@/bindings";
+import { tabFamily } from "@/state/atoms";
+import { computeGameContentId } from "@/utils/coach/reviewDocuments";
 import { resetPlanProposalRequestTimerForTests } from "@/components/coach/coachPageState";
 import { coachConnectionsAtom, coachSelectionAtom } from "@/state/coach";
 import {
@@ -31,6 +40,9 @@ const mocks = vi.hoisted(() => ({
   notebookGetTrainingPlan: vi.fn(),
   reviewCacheQueryReviewedWindow: vi.fn(),
   navigate: vi.fn(),
+  getDbGame: vi.fn(),
+  loadGameSources: vi.fn(),
+  openDatabaseGame: vi.fn(),
 }));
 
 vi.mock("@/platform/tauri", () => ({
@@ -47,7 +59,19 @@ vi.mock("@/platform/tauri", () => ({
     notebookListEntries: mocks.notebookListEntries,
     notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
     reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
+    getDbGame: mocks.getDbGame,
   },
+}));
+
+// Step 9: a game link opens the game through the real `openReviewedGame`; only the source
+// listing and the new tab's creation are replaced.
+vi.mock("@/utils/coach/gameSources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/coach/gameSources")>()),
+  loadGameSources: mocks.loadGameSources,
+}));
+vi.mock("@/utils/databaseGame", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/databaseGame")>()),
+  openDatabaseGame: mocks.openDatabaseGame,
 }));
 
 vi.mock("@/platform/native", () => ({
@@ -374,5 +398,212 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
     );
     await rerender(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
     expect((dock.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Half a question");
+  });
+
+  describe("game links (step 9)", () => {
+    const database = { id: { id: "db-own" }, kind: "database" } as unknown as DatabaseHandle;
+    const ownGame = {
+      id: 5,
+      fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      event: "Casual",
+      event_id: 1,
+      site: "https://lichess.org/abcdefgh",
+      site_id: 1,
+      date: "2026.11.20",
+      time: "14:00:00",
+      round: "1",
+      white: "Felix",
+      white_id: 1,
+      white_elo: null,
+      black: "Elena",
+      black_id: 2,
+      black_elo: null,
+      result: "0-1",
+      time_control: "300+0",
+      eco: "B90",
+      ply_count: 4,
+      moves: "1. e4 c5 2. Nf3 d6 0-1",
+    } as NormalizedGame;
+
+    async function link(): Promise<PersonalGameLink> {
+      return {
+        sourceId: "database:my-games.db3",
+        contentId: await computeGameContentId(ownGame),
+        rowNumberHint: 5,
+        players: "Felix – Elena",
+        dateKey: "20261120",
+      };
+    }
+
+    function linkedAnswer(game: PersonalGameLink, text: string) {
+      return {
+        id: "a-link",
+        role: "assistant" as const,
+        state: "completed" as const,
+        text,
+        segments: [
+          { type: "text" as const, text: "You lost to Elena " },
+          { type: "game" as const, game },
+          { type: "text" as const, text: "." },
+        ],
+      };
+    }
+
+    function sourcesWithOwnDatabase() {
+      mocks.loadGameSources.mockResolvedValue({
+        collectionsSupported: false,
+        collections: [],
+        databases: [
+          { type: "success", filename: "my-games.db3", file: database, title: "My games" },
+        ],
+        unread: [],
+      });
+      mocks.getDbGame.mockResolvedValue({ kind: "found", game: ownGame });
+    }
+
+    test("a click in a board panel opens the game in a new tab with its review and leaves the board alone", async () => {
+      const store = await readyStore();
+      const { tab, tree } = boardTab(["e4", "e5"]);
+      const before = JSON.stringify(tree.getState().root);
+      const game = await link();
+      store.set(personalConversationAtom, {
+        id: "c",
+        messages: [
+          { id: "q1", role: "user", text: "My last loss?" },
+          linkedAnswer(game, "You lost to Elena [[game:0123456789ab]]."),
+        ],
+      });
+      sourcesWithOwnDatabase();
+      mocks.openDatabaseGame.mockResolvedValue("tab-opened");
+      const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+      const button = await vi.waitFor(() => {
+        const found = el.querySelector('[data-testid="personal-coach-game-link"]');
+        expect(found).not.toBeNull();
+        return found as HTMLButtonElement;
+      });
+      expect(button.getAttribute("aria-label")).toBe("Open the game Felix – Elena, Nov 20, 2026");
+      await click(button);
+      await vi.waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" }));
+      // The game was read from the player's own database by its row and checked by content.
+      expect(mocks.getDbGame).toHaveBeenCalledWith(database, 5, null, expect.anything());
+      expect(mocks.openDatabaseGame).toHaveBeenCalledWith(
+        expect.objectContaining({ game: ownGame, database, databaseTitle: "My games" }),
+      );
+      // A new tab with its Review panel in front; the board's tab and game are as they were.
+      expect(store.get(tabFamily("tab-opened"))).toBe("report");
+      expect(store.get(tabFamily(tab))).not.toBe("report");
+      expect(JSON.stringify(tree.getState().root)).toBe(before);
+    });
+
+    test("a game link is busy while its game is being opened", async () => {
+      const store = await readyStore();
+      const game = await link();
+      store.set(personalConversationAtom, {
+        id: "c",
+        messages: [
+          { id: "q1", role: "user", text: "My last loss?" },
+          linkedAnswer(game, "You lost to Elena [[game:0123456789ab]]."),
+          // Another game's link, which must not show the first one's open as its own.
+          {
+            ...linkedAnswer({ ...game, contentId: "f".repeat(64) }, "Ali [[game:ffffffffffff]]."),
+            id: "a-other",
+          },
+        ],
+      });
+      sourcesWithOwnDatabase();
+      let found!: (value: { kind: "found"; game: NormalizedGame }) => void;
+      mocks.getDbGame.mockReturnValue(
+        new Promise((resolve) => {
+          found = resolve;
+        }),
+      );
+      mocks.openDatabaseGame.mockResolvedValue("tab-opened");
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      const links = () =>
+        Array.from(el.querySelectorAll('[data-testid="personal-coach-game-link"]'));
+      await vi.waitFor(() => expect(links()).toHaveLength(2));
+      expect(links().some((shown) => shown.hasAttribute("aria-busy"))).toBe(false);
+      await click(links()[0]);
+      await vi.waitFor(() => expect(mocks.getDbGame).toHaveBeenCalled());
+      expect(links()[0].getAttribute("aria-busy")).toBe("true");
+      expect(links()[1].hasAttribute("aria-busy")).toBe(false);
+      await act(async () => found({ kind: "found", game: ownGame }));
+      await vi.waitFor(() =>
+        expect(links().some((shown) => shown.hasAttribute("aria-busy"))).toBe(false),
+      );
+    });
+
+    test("in the dock a web address and a Markdown link stay plain text and only the game is a button", async () => {
+      const store = await readyStore();
+      const game = await link();
+      const written = "See https://lichess.org/abcdefgh and [game](https://lichess.org/abcdefgh).";
+      store.set(personalConversationAtom, {
+        id: "c",
+        messages: [
+          { id: "q1", role: "user", text: "My last loss?" },
+          {
+            ...linkedAnswer(game, written),
+            segments: [
+              { type: "text" as const, text: written },
+              { type: "game" as const, game },
+            ],
+          },
+        ],
+      });
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      await vi.waitFor(() =>
+        expect(el.querySelector('[data-testid="personal-coach-game-link"]')).not.toBeNull(),
+      );
+      const answer = el.querySelector('[data-testid="personal-coach-answer"]')!;
+      expect(answer.textContent).toContain(written);
+      expect(answer.querySelector("a")).toBeNull();
+      expect(answer.querySelectorAll("button")).toHaveLength(1);
+    });
+
+    test("game marks are never shown as text while a turn runs or after it was stopped or failed", async () => {
+      const store = await readyStore();
+      store.set(personalConversationAtom, {
+        id: "c",
+        messages: [
+          { id: "q1", role: "user", text: "Stopped?" },
+          {
+            id: "a-stopped",
+            role: "assistant",
+            state: "cancelled",
+            text: "You lost to Elena [[game:0123456789ab]] on Sunday [[ga",
+          },
+          { id: "q2", role: "user", text: "Failed?" },
+          {
+            id: "a-failed",
+            role: "assistant",
+            state: "failed",
+            error: "network",
+            text: "Against Ali [[game:ba9876543210]] you won.",
+          },
+        ],
+      });
+      store.set(personalRunningTurnAtom, {
+        question: "And now?",
+        text: "Your loss to Elena [[game:0123456789ab]] shows [[game:01",
+        activity: null,
+        stopping: false,
+        orphaned: false,
+      });
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      await vi.waitFor(() =>
+        expect(el.querySelector('[data-testid="personal-coach-running"]')).not.toBeNull(),
+      );
+      const shown = el.textContent ?? "";
+      expect(shown).not.toContain("[[");
+      expect(shown).toContain("You lost to Elena  on Sunday ");
+      expect(shown).toContain("Against Ali  you won.");
+      expect(el.querySelector('[data-testid="personal-coach-running"]')?.textContent).toContain(
+        "Your loss to Elena  shows ",
+      );
+      // What is stored keeps its marks.
+      expect(store.get(personalConversationAtom).messages[1].text).toContain(
+        "[[game:0123456789ab]]",
+      );
+    });
   });
 });

@@ -1,6 +1,12 @@
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
-import { expect, scrollbarFreeScreenshot, test, waitForTransitionsSettled } from "./fixtures";
+import {
+    expect,
+    gameContentId,
+    scrollbarFreeScreenshot,
+    test,
+    waitForTransitionsSettled,
+} from "./fixtures";
 import { lex } from "../src/state/tests/lexPgn";
 import { switchRowLook } from "./switchRow";
 
@@ -594,20 +600,7 @@ test("Coach page shows reviewing status with players, date, progress, and header
         ply_count: 14,
         moves: "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 1-0",
     };
-    const contentId = await (async () => {
-        const crypto = await import("node:crypto");
-        const payload = JSON.stringify([
-            sampleGame.white,
-            sampleGame.black,
-            sampleGame.date,
-            sampleGame.time,
-            sampleGame.result,
-            sampleGame.time_control,
-            sampleGame.fen,
-            sampleGame.moves,
-        ]);
-        return crypto.createHash("sha256").update(payload).digest("hex");
-    })();
+    const contentId = await gameContentId(sampleGame);
 
     await page.addInitScript(() => {
         localStorage.setItem(
@@ -3025,6 +3018,220 @@ test("Personal Coach: a scripted turn finds and reads one of the player's games,
         "your own comment there says you were unsure",
     );
     await expect(running).toHaveCount(0);
+});
+
+test("Personal Coach: an answer links one of the player's games, never shows the mark, and opens the game with its review (step 9)", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    const dbHandle = { id: { id: "db-own-1" }, kind: "database" };
+    const ownGame = {
+        id: 1,
+        fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        event: "Club Rapid",
+        event_id: 1,
+        site: "https://lichess.org/abcdefgh",
+        site_id: 1,
+        date: "2026.11.27",
+        time: "18:30:00",
+        round: "1",
+        white: "Felix",
+        white_id: 1,
+        white_elo: null,
+        black: "Elena",
+        black_id: 2,
+        black_elo: null,
+        result: "0-1",
+        time_control: "600+5",
+        eco: "C20",
+        ply_count: 14,
+        moves: "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 0-1",
+    };
+    const contentId = await gameContentId(ownGame);
+    const id = contentId.slice(0, 12);
+    await page.addInitScript(
+        ({ isDim }) => {
+            if (isDim) {
+                localStorage.setItem("mantine-color-scheme-value", "dark");
+                localStorage.setItem("theme-variant", JSON.stringify("dim"));
+            }
+            localStorage.setItem(
+                "own-games-identity",
+                JSON.stringify({
+                    names: ["Felix"],
+                    sources: [{ kind: "database", fileName: "my-games.db3" }],
+                }),
+            );
+            localStorage.setItem("personal-coach-notice-accepted-v9", JSON.stringify(["conn-1"]));
+            localStorage.setItem(
+                "coach-selection",
+                JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+            );
+        },
+        { isDim: testInfo.project.name === "coach-page-dim" },
+    );
+
+    const answerText = `Your most recent loss was against Elena [[game:${id}]]. It went wrong on move 6, when 6. Re1 let Black expand with b5.`;
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            review_cache_query_reviewed_window: {
+                result: { rows: sampleReviewedRows(), cut: false },
+            },
+            list_workspace_databases: {
+                result: {
+                    entries: [
+                        { handle: dbHandle, filename: "my-games.db3", availability: "available" },
+                    ],
+                    unread: [],
+                },
+            },
+            get_db_info: {
+                result: {
+                    status: "ready",
+                    filename: "my-games.db3",
+                    title: "My Games",
+                    description: "",
+                    player_count: 2,
+                    event_count: 1,
+                    game_count: 1,
+                    storage_size: 1024,
+                    indexed: true,
+                },
+            },
+            get_games: { result: { data: [ownGame], count: 1 } },
+            get_db_game: { result: { kind: "found", game: ownGame } },
+            // The opened game's moves, read by the native PGN reader.
+            lex_pgn: {
+                pgnTokens: {
+                    [ownGame.moves]: [
+                        { type: "San", value: "e4" },
+                        { type: "San", value: "e5" },
+                        { type: "San", value: "Nf3" },
+                        { type: "San", value: "Nc6" },
+                        { type: "San", value: "Bb5" },
+                        { type: "San", value: "a6" },
+                        { type: "San", value: "Ba4" },
+                        { type: "San", value: "Nf6" },
+                        { type: "San", value: "O-O" },
+                        { type: "San", value: "Be7" },
+                        { type: "San", value: "Re1" },
+                        { type: "San", value: "b5" },
+                        { type: "San", value: "Bb3" },
+                        { type: "San", value: "d6" },
+                        { type: "Outcome", value: "0-1" },
+                    ],
+                },
+            },
+            review_cache_reconcile_source: {
+                result: { pending: [], counts: { reviewed: 1, failed: 0 } },
+            },
+            // Held, so the streamed text can be seen before the answer completes.
+            personal_turn: {
+                hold: true,
+                result: {
+                    type: "completed",
+                    text: answerText,
+                    segments: [
+                        { type: "text", text: "Your most recent loss was against Elena " },
+                        {
+                            type: "game",
+                            game: {
+                                sourceId: "database:my-games.db3",
+                                contentId,
+                                rowNumberHint: 1,
+                                players: "Felix – Elena",
+                                dateKey: "20261127",
+                            },
+                        },
+                        {
+                            type: "text",
+                            text: ". It went wrong on move 6, when 6. Re1 let Black expand with b5.",
+                        },
+                    ],
+                },
+            },
+        },
+    });
+
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toHaveAttribute("data-mode", "coach");
+    const composer = panel.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("Show me my most recent loss and tell me where it went wrong.");
+    await composer.press("Enter");
+
+    let turnId: string | undefined;
+    await expect
+        .poll(async () => {
+            const call = await page.evaluate(() =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .find(({ command }) => command === "personal_turn"),
+            );
+            turnId = (call?.args as { id?: string } | undefined)?.id;
+            return turnId;
+        })
+        .toBeTruthy();
+
+    // A streamed mark is never shown: neither while it is written nor once it is complete.
+    const running = panel.getByTestId("personal-coach-running");
+    await emitTauriEvent({
+        event: "personal-turn-event",
+        payload: {
+            turn: turnId!,
+            update: { type: "text", delta: "Your most recent loss was against Elena [[game:" },
+        },
+    });
+    await expect(running).toContainText("Your most recent loss was against Elena");
+    await expect(running).not.toContainText("[[");
+    await emitTauriEvent({
+        event: "personal-turn-event",
+        payload: { turn: turnId!, update: { type: "text", delta: `${id}]]. It went wrong` } },
+    });
+    await expect(running).toContainText("against Elena . It went wrong");
+    await expect(running).not.toContainText("game:");
+
+    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    const answer = panel.getByTestId("personal-coach-answer");
+    const link = answer.getByRole("button", {
+        name: "Open the game Felix – Elena, Nov 27, 2026",
+        exact: true,
+    });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveText("Felix – Elena, Nov 27, 2026");
+    await expect(answer).not.toContainText("[[");
+    await expect(running).toHaveCount(0);
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-9-game-link.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // The click opens the game from the player's own database in an analysis tab, Review in front.
+    await link.click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("tab", { name: "Report", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    const reads = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) => command === "get_db_game")
+            .map(({ args }) => args),
+    );
+    expect(reads.length).toBeGreaterThan(0);
 });
 
 test("Personal Coach: a scripted turn searches and reads an attached file, its activity line naming the material (step 6)", async ({

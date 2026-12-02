@@ -522,6 +522,17 @@ test("an answer streams, can be stopped, and ends as the saved exchange", async 
     }),
   );
   expect(host.querySelector('[data-testid="coach-running"]')?.textContent).toContain("Develop");
+  // Step 9 hides game marks only in the personal Coach: the board Coach's text shows as written.
+  await act(async () =>
+    applyCoachTurnEvent(atoms, {
+      tab: TAB,
+      turn: "ticket-1",
+      update: { type: "text", delta: " [[game:0123456789ab]]" },
+    }),
+  );
+  expect(host.querySelector('[data-testid="coach-running"]')?.textContent).toContain(
+    "Develop [[game:0123456789ab]]",
+  );
 
   await act(async () => button("Coach.Stop").click());
   expect(mocks.cancelAnalysis).toHaveBeenCalledExactlyOnceWith("ticket-1");

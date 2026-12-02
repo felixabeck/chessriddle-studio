@@ -2414,6 +2414,8 @@
     "PersonalCoach.Error.InvalidInput": "The Coach could not process this question. Shorten the question or start a new conversation.",
     "PersonalCoach.Error.NoFunctionCalling": "This model cannot use the notebook tools the Coach needs. Choose another model.",
     "PersonalCoach.FindingGames": "Looking through your games…",
+    "PersonalCoach.GameLink.Game": "Game",
+    "PersonalCoach.GameLink.Open": "Open the game {{label}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "You can review this note with its game on the board.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Go to {{move}}",
     "PersonalCoach.GameNoteProposal.Review": "Review this note",

@@ -2665,3 +2665,31 @@ export function librarySyncCommands(overrides: {
         ...(overrides.syncNow ? { library_sync_now: overrides.syncNow } : {}),
     };
 }
+
+/**
+ * A database game's content identifier as the app computes it (`computeGameContentId`): SHA-256
+ * over its eight identifying fields.
+ */
+export async function gameContentId(game: {
+    white: string;
+    black: string;
+    date: string | null;
+    time: string | null;
+    result: string;
+    time_control: string | null;
+    fen: string;
+    moves: string;
+}): Promise<string> {
+    const crypto = await import("node:crypto");
+    const payload = JSON.stringify([
+        game.white,
+        game.black,
+        game.date,
+        game.time,
+        game.result,
+        game.time_control,
+        game.fen,
+        game.moves,
+    ]);
+    return crypto.createHash("sha256").update(payload).digest("hex");
+}

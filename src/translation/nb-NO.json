@@ -2414,6 +2414,8 @@
     "PersonalCoach.Error.InvalidInput": "Treneren kunne ikke behandle dette spørsmålet. Forkort spørsmålet eller start en ny samtale.",
     "PersonalCoach.Error.NoFunctionCalling": "Denne modellen støtter ikke notatbokverktøyene treneren trenger. Velg en annen modell.",
     "PersonalCoach.FindingGames": "Ser gjennom partiene dine…",
+    "PersonalCoach.GameLink.Game": "Parti",
+    "PersonalCoach.GameLink.Open": "Åpne partiet {{label}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Du kan se gjennom dette notatet med partiet på brettet.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Gå til {{move}}",
     "PersonalCoach.GameNoteProposal.Review": "Se gjennom dette notatet",

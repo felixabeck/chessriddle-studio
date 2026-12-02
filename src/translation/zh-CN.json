@@ -2331,6 +2331,8 @@
     "PersonalCoach.Error.InvalidInput": "教练无法处理此问题。请缩短问题或开始新对话。",
     "PersonalCoach.Error.NoFunctionCalling": "此模型不支持教练所需的笔记本工具。请选择其他模型。",
     "PersonalCoach.FindingGames": "正在查找你的对局…",
+    "PersonalCoach.GameLink.Game": "对局",
+    "PersonalCoach.GameLink.Open": "打开对局 {{label}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "在棋盘上打开这盘棋后，可以查看这条笔记。",
     "PersonalCoach.GameNoteProposal.GoToMove": "转到 {{move}}",
     "PersonalCoach.GameNoteProposal.Review": "查看这条笔记",

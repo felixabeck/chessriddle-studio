@@ -2414,6 +2414,8 @@
     "PersonalCoach.Error.InvalidInput": "Der Coach konnte diese Frage nicht verarbeiten. Kürze die Frage oder starte eine neue Unterhaltung.",
     "PersonalCoach.Error.NoFunctionCalling": "Dieses Modell unterstützt nicht die Notizbuch-Werkzeuge, die der Coach braucht. Wähle ein anderes Modell.",
     "PersonalCoach.FindingGames": "Sieht deine Partien durch…",
+    "PersonalCoach.GameLink.Game": "Partie",
+    "PersonalCoach.GameLink.Open": "Partie {{label}} öffnen",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Du kannst diese Notiz mit ihrer Partie auf dem Brett prüfen.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Zu {{move}} gehen",
     "PersonalCoach.GameNoteProposal.Review": "Diese Notiz prüfen",

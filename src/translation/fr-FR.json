@@ -2497,6 +2497,8 @@
     "PersonalCoach.Error.InvalidInput": "Le Coach n'a pas pu traiter cette question. Raccourcissez-la ou démarrez une nouvelle conversation.",
     "PersonalCoach.Error.NoFunctionCalling": "Ce modèle ne peut pas utiliser les outils du carnet dont le Coach a besoin. Choisissez un autre modèle.",
     "PersonalCoach.FindingGames": "Recherche dans vos parties…",
+    "PersonalCoach.GameLink.Game": "Partie",
+    "PersonalCoach.GameLink.Open": "Ouvrir la partie {{label}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Tu peux vérifier cette note avec sa partie sur l'échiquier.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Aller à {{move}}",
     "PersonalCoach.GameNoteProposal.Review": "Vérifier cette note",

@@ -79,6 +79,20 @@ export interface CatalogGameSource {
     databaseTitle?: string;
 }
 
+/**
+ * The database of a catalog source that is ready, or `null` when the source is not listed or not
+ * ready. Shared by the Coach page and the personal Coach's game links when they open a game.
+ */
+export function readyGameSourceDatabase(
+    catalog: readonly CatalogGameSource[],
+    sourceId: string,
+): { database: DatabaseHandle; databaseTitle?: string } | null {
+    const found = catalog.find((source) => source.sourceId === sourceId);
+    return found && found.status === "ready" && found.database
+        ? { database: found.database, databaseTitle: found.databaseTitle }
+        : null;
+}
+
 export interface ResolvedReviewSource {
     sourceId: string;
     database: DatabaseHandle;

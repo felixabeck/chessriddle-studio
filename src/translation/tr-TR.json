@@ -2414,6 +2414,8 @@
     "PersonalCoach.Error.InvalidInput": "Antrenör bu soruyu işleyemedi. Soruyu kısaltın veya yeni bir sohbet başlatın.",
     "PersonalCoach.Error.NoFunctionCalling": "Bu model Antrenörün ihtiyaç duyduğu not defteri araçlarını kullanamıyor. Başka bir model seçin.",
     "PersonalCoach.FindingGames": "Oyunlarına bakılıyor…",
+    "PersonalCoach.GameLink.Game": "Oyun",
+    "PersonalCoach.GameLink.Open": "{{label}} oyununu aç",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Bu notu, oyunu tahtadayken gözden geçirebilirsin.",
     "PersonalCoach.GameNoteProposal.GoToMove": "{{move}} hamlesine git",
     "PersonalCoach.GameNoteProposal.Review": "Bu notu gözden geçir",

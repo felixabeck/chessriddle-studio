@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 与 AI 连接
 summary: 连接 AI 提供商或本地模型，以启用分析棋盘上的 Coach 和 Assistant。
-source: 46e39f17fb3e8806
+source: 0dfc02ff89a96f05
 ---
 
 AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的连接。
@@ -32,6 +32,6 @@ AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[
 - 开启前，Studio 会显示提示，列出会发送给该连接提供方的内容。每次提问：你的问题以及你与教练到目前为止的对话，包括教练为你上一个问题查阅的内容；教练的笔记、你的训练计划和你关注的原则；你的训练记录与复盘，以及每次训练所用的资料；你的训练资料及其笔记、是否已完成、记录的时间，以及是否附有文件和文件分为几部分；包含日期、结果、对手姓名、双方等级分和网站的已分析对局摘要，并附上你在每个网站和每种时限下的最新等级分；以及当前打开页面显示的内容。教练为回答查阅资料时：笔记本条目和对局笔记；你下过的对局，包括着法、你在其中的注释、复盘和你的对局笔记；以及附加到训练资料的文件的文件名、各部分的标题、搜索结果和教练读取的部分。在分析棋盘上提问时，还会发送：局面以及带有你注释的对局、你的开局库文件从该局面走的着法、对局的复盘和你为它写的对局笔记，以及本机引擎和参考数据库对该局面的结果。仅在你自己开始时：导入笔记时，其文本分部分发送，并附上笔记本中已有的原则、课程和笔记的标题与开头，用于查找重复；把注释过的对局读成对局笔记时，你选择的每局对局及你的评论逐局发送；要求读取导入文档中图片的局面时，发送该图片。
 - 开启后，点击顶部栏中的 {{label:Navigation.AskCoach}} 可在任何非分析页面旁以 {{label:PersonalCoach.Title}} 模式打开侧栏（顶部的开关可在 {{label:PersonalCoach.Title}} 与 {{label:Assistant.Title}} 之间切换），或打开 [[page:coach]] ({{label:SideBar.Coach}})。在分析棋盘上，{{label:Navigation.AskCoach}} 会打开棋盘的 {{label:Board.Tabs.Coach}} 面板来解答当前局面。 在那里是同一位教练、同一段对话：它还能看到这盘棋，用引擎核对变化，你也可以把它给出的变化插入对局。在棋盘上它需要一个引擎。对话属于窗口而不属于对局，重启后就会消失；{{label:Board.Tabs.Coach}} 面板之前随标签页保存的对话，会在你关闭个人教练后重新出现。
 - 在 [[page:coach]] → {{label:Coach.Section.MyGames}} 中，{{label:Coach.Insights.AskCoach}} 会询问教练该区块所显示的对局（按其时间范围和筛选条件）中有什么反复出现；教练随后会读取每盘一行，最多 100 盘。在 [[page:coach-training]] 中最新的每周回顾和最新的月度回顾上，{{label:Coach.Training.Review.Discuss}} 可以和教练讨论这份回顾。两者都只在开启个人教练时出现。
-- 您可以向教练询问自己下过的对局，例如最近的对局、与某人的对局、某个开局或某段时间的对局：它会在您的已复盘对局中查找，并读取问题需要的对局，包括您的注释、复盘和对局笔记。工作时，它会显示何时在浏览您的对局以及正在读取哪盘对局。只有已复盘对局才能被找到：足够长、不过长并且在复盘时间范围内的对局。
+- 您可以向教练询问自己下过的对局，例如最近的对局、与某人的对局、某个开局或某段时间的对局：它会在您的已复盘对局中查找，并读取问题需要的对局，包括您的注释、复盘和对局笔记。工作时，它会显示何时在浏览您的对局以及正在读取哪盘对局。只有已复盘对局才能被找到：足够长、不过长并且在复盘时间范围内的对局。教练在回答中提到您的某盘对局时，旁边的按钮会打开这盘对局及其复盘。
 - Coach 会在 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) 的 {{label:Coach.Notebook.Tab.CoachNotes}} 标签页中记录笔记，并带有“{{label:Coach.Notebook.Badge.WrittenByCoach}}”标记。点击回答下方或 {{label:Coach.Notebook.Tab.CoachNotes}} 中的 {{label:Coach.Notebook.Changes.Action.Undo}} 可撤销修改。
 - 它只会提出训练计划建议；点击回答下方的 {{label:PersonalCoach.Proposal.Review}} 即可在 [[page:coach-training]] ({{label:Coach.Section.Training}}) 中打开，并由您自己保存。关闭窗口后对话不会保留。

@@ -1,14 +1,12 @@
 import { Alert, Group, SegmentedControl, Stack, Text, Title } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { DatabaseHandle, NotebookError } from "@/bindings";
+import type { NotebookError } from "@/bindings";
 import { Emoji } from "@/components/common/Emoji";
 import { emojiOf } from "@/components/common/iconCatalog";
-import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useTabCommands } from "@/components/tabs/TabCommands";
 import { notebookErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
@@ -19,7 +17,6 @@ import { gameNoteImportOpenAtom } from "@/state/gameNoteImport";
 import { noteImportOpenAtom } from "@/state/noteImport";
 import { usePageContextProvider } from "@/state/pageContext";
 import {
-  addRecentFileAtom,
   backgroundReviewPausedAtom,
   backgroundReviewResumeAtom,
   backgroundReviewSettingsAtom,
@@ -27,11 +24,11 @@ import {
   backgroundReviewTriggerAtom,
   ownGamesIdentityAtom,
   sessionsAtom,
-  tabsAtom,
 } from "@/state/atoms";
 import {
   type LoadedGameSources,
   loadGameSources,
+  readyGameSourceDatabase,
   resolveGameSourceCatalog,
 } from "@/utils/coach/gameSources";
 import { buildInsightsWindowQuery, computeCoachInsights } from "@/utils/coach/insights";
@@ -64,7 +61,6 @@ import { CoachIntroCard } from "./CoachIntroCard";
 import { InsightsCard } from "./InsightsCard";
 import { fetchValidReviewedWindow } from "@/utils/coach/reviewedWindow";
 import { NotebookSection } from "./NotebookSection";
-import { openReviewedGame } from "./openReviewedGame";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
 import { ReviewStatusCard } from "./ReviewStatusCard";
 import { formatTrainingErrorMessage } from "./trainingErrors";
@@ -77,6 +73,7 @@ import {
   TrainingReviewOfferList,
 } from "./TrainingReviewOfferList";
 import { TrainingSection } from "./TrainingSection";
+import { useOpenReviewedGame } from "./useOpenReviewedGame";
 import { YourGamesCard } from "./YourGamesCard";
 
 const RECENT_GAMES_HALF_COUNT = 25; // Count(25) -> up to 50 newest reviewed games (O9)
@@ -177,8 +174,6 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   const reviewState = useAtomValue(backgroundReviewStateAtom);
   const bumpTrigger = useSetAtom(backgroundReviewTriggerAtom);
   const bumpResume = useSetAtom(backgroundReviewResumeAtom);
-  const setTabs = useSetAtom(tabsAtom);
-  const addRecentFile = useSetAtom(addRecentFileAtom);
   const [filters, setFilters] = useAtom(coachInsightsFiltersAtom);
 
   // Request a background reviewer pass whenever the Coach page opens (O7).
@@ -302,16 +297,6 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     [loadedSources, sessions, identity],
   );
 
-  const databaseBySourceId = useMemo(() => {
-    const map = new Map<string, { database: DatabaseHandle; databaseTitle?: string }>();
-    for (const item of sourceItems) {
-      if (item.status === "ready" && item.database) {
-        map.set(item.sourceId, { database: item.database, databaseTitle: item.databaseTitle });
-      }
-    }
-    return map;
-  }, [sourceItems]);
-
   // Insights query (lifted into coachInsightsSnapshotAtom for the page-context provider; C3b).
   const [insightsSnapshot, setInsightsSnapshot] = useAtom(coachInsightsSnapshotAtom);
   const { result: insights, loading: insightsLoading, error: insightsError } = insightsSnapshot;
@@ -427,86 +412,32 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     };
   }, [reviewState.reviewedCount, gamesNonce]);
 
-  // Opening a reviewed game
-  const [openingKey, setOpeningKey] = useState<string | null>(null);
-  const openAbortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    return () => {
-      openAbortRef.current?.abort();
-    };
-  }, []);
-
-  const handleOpenGame = useCallback(
-    async (item: ReviewedGameListItem) => {
-      const rowKey = `${item.sourceId}:${item.contentId}`;
-      openAbortRef.current?.abort();
-      const controller = new AbortController();
-      openAbortRef.current = controller;
-      setOpeningKey(rowKey);
-
-      try {
-        const outcome = await openReviewedGame(
-          {
-            sourceId: item.sourceId,
-            contentId: item.contentId,
-            rowNumberHint: item.rowNumberHint,
-          },
-          {
-            resolveDatabase: async (sourceId) => {
-              if (sourcesLoadError !== null) {
-                throw sourcesLoadError;
-              }
-              if (loadedSources === null && sourcesLoadRef.current) {
-                const loaded = await sourcesLoadRef.current;
-                const catalog = resolveGameSourceCatalog({
-                  ...loaded,
-                  sessions,
-                  identity,
-                });
-                const found = catalog.find((s) => s.sourceId === sourceId);
-                return found && found.status === "ready" && found.database
-                  ? { database: found.database, databaseTitle: found.databaseTitle }
-                  : null;
-              }
-              return databaseBySourceId.get(sourceId) ?? null;
-            },
-            setTabs,
-            addRecentFile,
-            store: jotaiStore,
-            navigateToBoard: () => navigate({ to: "/" }),
-            requestReviewerPass: () => bumpTrigger((n) => n + 1),
-            signal: controller.signal,
-          },
-        );
-        if (controller.signal.aborted) return;
-        if (outcome.status === "changed") {
-          notifications.show({
-            color: "warning",
-            message: t("Coach.Games.GameChanged"),
-          });
-        } else if (outcome.status === "failed") {
-          notifyUnlessCancelled(t("Coach.Games.OpenFailed"), outcome.error);
-        }
-      } finally {
-        if (openAbortRef.current === controller) {
-          setOpeningKey(null);
-        }
+  // Opening a reviewed game, through the catalog this page loaded (shared hook, step 9).
+  const resolveDatabase = useCallback(
+    async (sourceId: string) => {
+      if (sourcesLoadError !== null) {
+        throw sourcesLoadError;
       }
+      if (loadedSources === null && sourcesLoadRef.current) {
+        const loaded = await sourcesLoadRef.current;
+        return readyGameSourceDatabase(
+          resolveGameSourceCatalog({ ...loaded, sessions, identity }),
+          sourceId,
+        );
+      }
+      return readyGameSourceDatabase(sourceItems, sourceId);
     },
-    [
-      addRecentFile,
-      bumpTrigger,
-      databaseBySourceId,
-      identity,
-      jotaiStore,
-      loadedSources,
-      navigate,
-      sessions,
-      setTabs,
-      sourcesLoadError,
-      t,
-    ],
+    [identity, loadedSources, sessions, sourceItems, sourcesLoadError],
+  );
+  const { open: openGame, openingKey } = useOpenReviewedGame(resolveDatabase);
+  const handleOpenGame = useCallback(
+    (item: ReviewedGameListItem) =>
+      openGame({
+        sourceId: item.sourceId,
+        contentId: item.contentId,
+        rowNumberHint: item.rowNumberHint,
+      }),
+    [openGame],
   );
 
   const cacheUnavailable =

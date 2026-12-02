@@ -5,6 +5,7 @@ import type {
 } from "../src/bindings/generated";
 import {
     expect,
+    gameContentId,
     playBoardMove,
     scrollbarFreeScreenshot,
     seedAnalysisEngines,
@@ -217,4 +218,158 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
     await expect(notation).toContainText("e5");
     await expect(notation).toContainText("f3");
     await expect(notation).toContainText("c6");
+});
+
+test("a game link in a board panel's answer opens the game in another tab and leaves the board's tab as it was (step 9)", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted-v9", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+    await seedAnalysisEngines(page, [
+        { id: "coach-engine", name: "Coach Stockfish", handleId: "coach-engine-handle" },
+    ]);
+    const dbHandle = { id: { id: "db-own-1" }, kind: "database" };
+    const ownGame = {
+        id: 3,
+        fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        event: "Club Rapid",
+        event_id: 1,
+        site: "https://lichess.org/abcdefgh",
+        site_id: 1,
+        date: "2026.11.27",
+        time: "18:30:00",
+        round: "1",
+        white: "Felix",
+        white_id: 1,
+        white_elo: null,
+        black: "Elena",
+        black_id: 2,
+        black_elo: null,
+        result: "0-1",
+        time_control: "600+5",
+        eco: "C20",
+        ply_count: 4,
+        moves: "1. e4 e5 2. Nf3 Nc6 0-1",
+    };
+    const contentId = await gameContentId(ownGame);
+    const linkedAnswer: PersonalTurnUpdate = {
+        type: "completed",
+        text: `Black usually answers [[e5]], as in your game against Elena [[game:${contentId.slice(0, 12)}]].`,
+        segments: [
+            { type: "text", text: "Black usually answers " },
+            { type: "line", san: ["e5"], uci: ["e7e5"] },
+            { type: "text", text: ", as in your game against Elena " },
+            {
+                type: "game",
+                game: {
+                    sourceId: "database:my-games.db3",
+                    contentId,
+                    rowNumberHint: 3,
+                    players: "Felix – Elena",
+                    dateKey: "20261127",
+                },
+            },
+            { type: "text", text: "." },
+        ],
+        board: { failedLines: 0 },
+    };
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: { results: [linkedAnswer], delay: 300 },
+            notebook_list_coach_changes: { result: [] },
+            list_workspace_databases: {
+                result: {
+                    entries: [
+                        { handle: dbHandle, filename: "my-games.db3", availability: "available" },
+                    ],
+                    unread: [],
+                },
+            },
+            get_db_info: {
+                result: {
+                    status: "ready",
+                    filename: "my-games.db3",
+                    title: "My Games",
+                    description: "",
+                    player_count: 2,
+                    event_count: 1,
+                    game_count: 1,
+                    storage_size: 1024,
+                    indexed: true,
+                },
+            },
+            get_games: { result: { data: [ownGame], count: 1 } },
+            get_db_game: { result: { kind: "found", game: ownGame } },
+            // The opened game's moves, read by the native PGN reader.
+            lex_pgn: {
+                pgnTokens: {
+                    [ownGame.moves]: [
+                        { type: "San", value: "e4" },
+                        { type: "San", value: "e5" },
+                        { type: "San", value: "Nf3" },
+                        { type: "San", value: "Nc6" },
+                        { type: "Outcome", value: "0-1" },
+                    ],
+                },
+            },
+        },
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "New Tab", exact: true }).click();
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    const board = page.locator("cg-board").first();
+    await expect(board).toBeVisible();
+    await playBoardMove(page, board, "e2", "e4");
+    await page.getByRole("tab", { name: "Coach", exact: true }).click();
+    const body = page.getByTestId("personal-coach-body");
+    await expect(body).toBeVisible();
+    const composer = body.getByRole("textbox", {
+        name: "Ask your Coach about your training, games or plan",
+    });
+    await composer.fill("What should Black play here?");
+    await composer.press("Enter");
+
+    const answer = body.getByTestId("personal-coach-answer");
+    const link = answer.getByRole("button", {
+        name: "Open the game Felix – Elena, Nov 27, 2026",
+        exact: true,
+    });
+    await expect(link).toBeVisible();
+    await expect(answer.getByTestId("coach-line")).toHaveCount(1);
+    await expect(answer).not.toContainText("[[");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(body).toHaveScreenshot("coach-board-game-link.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    const boardTab = page.locator("button[data-tab-id][aria-selected='true']");
+    const boardTabId = await boardTab.getAttribute("data-tab-id");
+    const before = await page.locator("button[data-tab-id]").count();
+    await link.click();
+    // Another tab opens with its Review panel in front; the board's tab stays, with its game.
+    await expect(page.locator("button[data-tab-id]")).toHaveCount(before + 1);
+    const opened = page.locator("button[data-tab-id][aria-selected='true']");
+    await expect(opened).not.toHaveAttribute("data-tab-id", boardTabId!);
+    await expect(page.getByRole("tab", { name: "Report", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await page.locator(`button[data-tab-id="${boardTabId}"]`).click();
+    await expect(page.locator("#bottomRight")).toContainText("e4");
+    await expect(page.locator("#bottomRight")).not.toContainText("Nf3");
 });

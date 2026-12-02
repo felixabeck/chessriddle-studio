@@ -2580,6 +2580,8 @@
     "PersonalCoach.Error.InvalidInput": "Trener nie mógł przetworzyć tego pytania. Skróć pytanie lub rozpocznij nową rozmowę.",
     "PersonalCoach.Error.NoFunctionCalling": "Ten model nie obsługuje narzędzi notatnika potrzebnych Trenerowi. Wybierz inny model.",
     "PersonalCoach.FindingGames": "Przeszukiwanie twoich partii…",
+    "PersonalCoach.GameLink.Game": "Partia",
+    "PersonalCoach.GameLink.Open": "Otwórz partię {{label}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Możesz przejrzeć tę notatkę z jej partią na szachownicy.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Przejdź do {{move}}",
     "PersonalCoach.GameNoteProposal.Review": "Przejrzyj tę notatkę",

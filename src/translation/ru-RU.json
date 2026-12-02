@@ -2580,6 +2580,8 @@
     "PersonalCoach.Error.InvalidInput": "Тренер не смог обработать этот вопрос. Сократите вопрос или начните новый разговор.",
     "PersonalCoach.Error.NoFunctionCalling": "Эта модель не поддерживает инструменты блокнота, необходимые тренеру. Выберите другую модель.",
     "PersonalCoach.FindingGames": "Поиск в твоих партиях…",
+    "PersonalCoach.GameLink.Game": "Партия",
+    "PersonalCoach.GameLink.Open": "Открыть партию {{label}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Эту заметку можно проверить, открыв её партию на доске.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Перейти к {{move}}",
     "PersonalCoach.GameNoteProposal.Review": "Проверить заметку",

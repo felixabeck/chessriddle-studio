@@ -2580,6 +2580,8 @@
     "PersonalCoach.Error.InvalidInput": "Трэнер не змог апрацаваць гэтае пытанне. Скараціце пытанне або пачніце новую размову.",
     "PersonalCoach.Error.NoFunctionCalling": "Гэтая мадэль не падтрымлівае інструменты нататніка, патрэбныя трэнеру. Абярыце іншую мадэль.",
     "PersonalCoach.FindingGames": "Пошук у тваіх партыях…",
+    "PersonalCoach.GameLink.Game": "Партыя",
+    "PersonalCoach.GameLink.Open": "Адкрыць партыю {{label}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Гэтую нататку можна праглядзець, адкрыўшы яе партыю на дошцы.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Перайсці да {{move}}",
     "PersonalCoach.GameNoteProposal.Review": "Праглядзець нататку",

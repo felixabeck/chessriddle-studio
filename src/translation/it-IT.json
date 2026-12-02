@@ -2497,6 +2497,8 @@
     "PersonalCoach.Error.InvalidInput": "Il Coach non ha potuto elaborare questa domanda. Accorciala o avvia una nuova conversazione.",
     "PersonalCoach.Error.NoFunctionCalling": "Questo modello non supporta gli strumenti del quaderno necessari al Coach. Scegli un altro modello.",
     "PersonalCoach.FindingGames": "Ricerca tra le tue partite…",
+    "PersonalCoach.GameLink.Game": "Partita",
+    "PersonalCoach.GameLink.Open": "Apri la partita {{label}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Puoi rivedere questa nota con la sua partita sulla scacchiera.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Vai a {{move}}",
     "PersonalCoach.GameNoteProposal.Review": "Rivedi questa nota",

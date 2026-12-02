@@ -2497,6 +2497,8 @@
     "PersonalCoach.Error.InvalidInput": "O Coach não conseguiu processar esta pergunta. Encurte-a ou inicie uma nova conversa.",
     "PersonalCoach.Error.NoFunctionCalling": "Este modelo não suporta as ferramentas do caderno de que o Coach precisa. Escolha outro modelo.",
     "PersonalCoach.FindingGames": "A procurar nas tuas partidas…",
+    "PersonalCoach.GameLink.Game": "Partida",
+    "PersonalCoach.GameLink.Open": "Abrir a partida {{label}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Podes rever esta nota com a sua partida no tabuleiro.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Ir para {{move}}",
     "PersonalCoach.GameNoteProposal.Review": "Rever esta nota",

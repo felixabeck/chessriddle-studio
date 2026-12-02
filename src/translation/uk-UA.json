@@ -2580,6 +2580,8 @@
     "PersonalCoach.Error.InvalidInput": "Тренер не зміг обробити це запитання. Скоротіть його або почніть нову розмову.",
     "PersonalCoach.Error.NoFunctionCalling": "Ця модель не підтримує інструменти нотатника, потрібні тренеру. Виберіть іншу модель.",
     "PersonalCoach.FindingGames": "Пошук у твоїх партіях…",
+    "PersonalCoach.GameLink.Game": "Партія",
+    "PersonalCoach.GameLink.Open": "Відкрити партію {{label}}",
     "PersonalCoach.GameNoteProposal.Elsewhere": "Цю нотатку можна переглянути, відкривши її партію на дошці.",
     "PersonalCoach.GameNoteProposal.GoToMove": "Перейти до {{move}}",
     "PersonalCoach.GameNoteProposal.Review": "Переглянути нотатку",
