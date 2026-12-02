@@ -44,19 +44,16 @@ import {
   countRepertoireParts,
   lineAlong,
   placePracticeCards,
+  repertoireMovesAt,
   type PartCount,
+  type RepertoireMove,
 } from "@/utils/repertoireCounts";
 import type { Position } from "@/utils/practicePosition";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import { useNotationFocus } from "@/components/boards/useNotationFocus";
 import { useSingleTreeTab } from "@/components/boards/useSingleTreeTab";
 import { NamedPositionList, type NamedPositionEntry } from "./NamedPositionList";
-import {
-  getBoardState,
-  getMemoizedBoardStateMap,
-  getNodeAtPath,
-  type TreeNode,
-} from "@/utils/treeReducer";
+import { getBoardState, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 import { useReferenceMoves } from "./useReferenceMoves";
 import {
   PracticeStatisticsProvider,
@@ -173,10 +170,6 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
   }
 
   const startPath = useMemo(() => headers.start || [], [headers.start]);
-  const boardStateMap = useMemo(() => {
-    if (isTreeViewDeferred(store)) return {};
-    return getMemoizedBoardStateMap(root, startPath);
-  }, [root, startPath, store]);
   const hasStart = headers.start != null && headers.start.length > 0;
   // A single tree holds the whole repertoire: a Start would take every other part out of
   // practice, and "Train this part" trains one part. Its board therefore gets no Start hint;
@@ -210,33 +203,12 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
     [partCounts, root, isSettledCurrent],
   );
 
-  const nodeToPath = useMemo(() => {
-    const map = new Map<TreeNode, number[]>();
-    for (const entries of Object.values(boardStateMap)) {
-      for (const { node, path } of entries) {
-        map.set(node, path);
-      }
-    }
-    return map;
-  }, [boardStateMap]);
-
-  const transpositionMoves = useMemo(() => {
-    const boardFen = getBoardState(currentNode.fen);
-    const entries = boardStateMap[boardFen] || [];
-    const moveMap = new Map<string, number[]>();
-    for (const { node, path } of entries) {
-      if (!isPrefix(startPath, path)) continue;
-      for (const child of node.children) {
-        if (child.san && !moveMap.has(child.san)) {
-          const childPath = nodeToPath.get(child);
-          if (childPath && isPrefix(startPath, childPath)) {
-            moveMap.set(child.san, childPath);
-          }
-        }
-      }
-    }
-    return moveMap;
-  }, [currentNode.fen, boardStateMap, nodeToPath, startPath]);
+  // The repertoire's moves at the cursor's position, its own and transposed ones, within Start:
+  // the same derivation as the notation's opening tree.
+  const repertoireMoves = useMemo(
+    () => (isTreeViewDeferred(store) ? [] : repertoireMovesAt(root, position, startPath)),
+    [position, root, startPath, store],
+  );
 
   const positionMoves = useMemo(() => {
     const boardFen = getBoardState(currentNode.fen);
@@ -250,7 +222,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
     const seenSans = new Set<string>();
 
     // Prepared moves (always available)
-    for (const [san, targetPath] of transpositionMoves) {
+    for (const { san, path: targetPath } of repertoireMoves) {
       const dbMove = dbMoveMap.get(san);
       const games = dbMove ? dbMove.white + dbMove.draw + dbMove.black : 0;
       const coveragePath = targetPath.join(",");
@@ -290,7 +262,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
     }
 
     return allMoves.sort((a, b) => b.frequency - a.frequency);
-  }, [currentNode.fen, dbMovesMap, transpositionMoves, coverageMap]);
+  }, [currentNode.fen, dbMovesMap, repertoireMoves, coverageMap]);
 
   const isUserTurn = isUserToMove(currentNode.halfMoves, orientation);
 
@@ -521,8 +493,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
             onMoveClick={handleMoveClick}
             t={t}
             minGames={minGames}
-            boardStateMap={boardStateMap}
-            nodeToPath={nodeToPath}
+            repertoireMoves={repertoireMoves}
             startPath={startPath}
             partCountAt={partCountAt}
             showDue={deckPositions !== undefined}
@@ -565,8 +536,7 @@ function MovesView({
   onMoveClick,
   t,
   minGames,
-  boardStateMap,
-  nodeToPath,
+  repertoireMoves,
   startPath,
   partCountAt,
   showDue,
@@ -585,8 +555,8 @@ function MovesView({
   onMoveClick: (move: PositionMove) => void;
   t: ReturnType<typeof useTranslation>["t"];
   minGames: number;
-  boardStateMap: Record<string, { node: TreeNode; path: number[] }[]>;
-  nodeToPath: Map<TreeNode, number[]>;
+  /** The repertoire's moves at the position (`repertoireMovesAt`), its own and transposed ones. */
+  repertoireMoves: readonly RepertoireMove[];
   startPath: number[];
   /** Counts of the part below the move at a path; absent for a move outside the repertoire. */
   partCountAt: (path: number[]) => PartCount | undefined;
@@ -601,46 +571,22 @@ function MovesView({
   };
   const unifiedUserResponses: TResponse[] = useMemo(() => {
     if (!isUserTurn) return [];
-    const boardFen = getBoardState(currentNode.fen);
-    const entries = boardStateMap[boardFen] || [];
-    const seenSans = new Set<string>();
-    const responses: TResponse[] = [];
-
-    for (const { node, path } of entries) {
-      if (!isPrefix(startPath, path)) continue;
-      for (const child of node.children) {
-        if (child.san && !seenSans.has(child.san)) {
-          const childPath = nodeToPath.get(child);
-          if (childPath && isPrefix(startPath, childPath)) {
-            seenSans.add(child.san);
-            const coveragePath = childPath.join(",");
-            const coverage = coverageMap?.get(coveragePath) ?? 0;
-            const dbEntry = positionMoves.find((pm) => pm.san === child.san);
-            responses.push({
-              san: child.san,
-              halfMoves: child.halfMoves,
-              childPath,
-              coverage,
-              dbGames: dbEntry?.games ?? 0,
-              dbFrequency: dbEntry?.frequency ?? 0,
-              white: dbEntry?.white ?? 0,
-              draw: dbEntry?.draw ?? 0,
-              black: dbEntry?.black ?? 0,
-            });
-          }
-        }
-      }
-    }
-    return responses;
-  }, [
-    isUserTurn,
-    currentNode.fen,
-    boardStateMap,
-    nodeToPath,
-    coverageMap,
-    positionMoves,
-    startPath,
-  ]);
+    return repertoireMoves.map((move) => {
+      const dbEntry = positionMoves.find((pm) => pm.san === move.san);
+      return {
+        san: move.san,
+        // A move from this position, whatever ply its node has at another occurrence.
+        halfMoves: currentNode.halfMoves + 1,
+        childPath: move.path,
+        coverage: coverageMap?.get(move.path.join(",")) ?? 0,
+        dbGames: dbEntry?.games ?? 0,
+        dbFrequency: dbEntry?.frequency ?? 0,
+        white: dbEntry?.white ?? 0,
+        draw: dbEntry?.draw ?? 0,
+        black: dbEntry?.black ?? 0,
+      };
+    });
+  }, [isUserTurn, repertoireMoves, currentNode.halfMoves, coverageMap, positionMoves]);
 
   const hasResponses = unifiedUserResponses.length > 0;
   const [showRare, setShowRare] = useState(false);

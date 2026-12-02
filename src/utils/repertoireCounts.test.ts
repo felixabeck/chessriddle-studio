@@ -12,9 +12,17 @@ import {
     countSubtrees,
     lineAlong,
     partCardKeys,
+    repertoireMovesAt,
+    subtreeCountsFor,
 } from "./repertoireCounts";
 import { mergeIntoRepertoire } from "./repertoireImport";
-import { createNode, defaultTree, getBoardState, type TreeState } from "./treeReducer";
+import {
+    createNode,
+    defaultTree,
+    getBoardState,
+    type TreeNode,
+    type TreeState,
+} from "./treeReducer";
 
 test("countSubtrees counts nodes and lines at and below every node", () => {
     const root = defaultTree().root;
@@ -231,4 +239,133 @@ test("lineAlong gives the moves to a path with their plies and stops at a path t
     expect(lineAlong(root, [])).toEqual([]);
     // A stale path ends where the tree does.
     expect(lineAlong(root, [0, 5, 0])).toEqual([{ san: "c5", halfMoves: 2 }]);
+});
+
+/** Adds each line to `tree`, sharing the moves it has in common with lines already there. */
+function tree(...lines: string[][]): TreeState {
+    const state = defaultTree();
+    for (const sans of lines) {
+        let node: TreeNode = state.root;
+        const [position] = positionFromFen(state.root.fen);
+        if (!position) throw new Error("Invalid start position");
+        for (const san of sans) {
+            const move = parseSanOrUci(position, san);
+            if (!move) throw new Error(`Illegal fixture move ${san}`);
+            const shown = makeSan(position, move);
+            position.play(move);
+            let child = node.children.find((candidate) => candidate.san === shown);
+            if (!child) {
+                child = createNode({
+                    fen: makeFen(position.toSetup()),
+                    move,
+                    san: shown,
+                    halfMoves: node.halfMoves + 1,
+                });
+                node.children.push(child);
+            }
+            node = child;
+        }
+    }
+    return state;
+}
+
+describe("repertoireMovesAt", () => {
+    test("lists the moves at a node for either side, with their nodes and paths", () => {
+        const state = tree(["e4", "c6", "d4"], ["e4", "e5"], ["d4", "d5"]);
+        // White to move at the start: 1.e4 and 1.d4.
+        expect(repertoireMovesAt(state.root, []).map((move) => [move.san, move.path])).toEqual([
+            ["e4", [0]],
+            ["d4", [1]],
+        ]);
+        // Black to move after 1.e4: both replies, in tree order, none transposed.
+        const replies = repertoireMovesAt(state.root, [0]);
+        expect(replies.map((move) => [move.san, move.path, move.transposed])).toEqual([
+            ["c6", [0, 0], false],
+            ["e5", [0, 1], false],
+        ]);
+        // A named reply carries its node, whose name the table shows.
+        state.root.children[0].children[0].positionName = "Caro Kann";
+        expect(repertoireMovesAt(state.root, [0])[0].node.positionName).toBe("Caro Kann");
+        // A path that does not resolve lists nothing.
+        expect(repertoireMovesAt(state.root, [5, 0])).toEqual([]);
+        // A position without moves lists nothing.
+        expect(repertoireMovesAt(state.root, [0, 0, 0])).toEqual([]);
+    });
+
+    test("adds moves held only at another occurrence of the position, the first one, once", () => {
+        // 1.d4 d5 2.Nf3 and 1.Nf3 d5 2.d4 reach one position; the first occurrence (under 1.d4)
+        // holds 2...Nf6 and 2...e6, the second 2...e6 and 2...Bf5.
+        const state = tree(
+            ["d4", "d5", "Nf3", "Nf6"],
+            ["d4", "d5", "Nf3", "e6"],
+            ["Nf3", "d5", "d4", "e6"],
+            ["Nf3", "d5", "d4", "Bf5"],
+        );
+        const moves = repertoireMovesAt(state.root, [1, 0, 0]);
+        // Own moves first (e6, Bf5), then Nf6 from the first occurrence; e6 is not repeated.
+        expect(moves.map((move) => [move.san, move.path, move.transposed])).toEqual([
+            ["e6", [1, 0, 0, 0], false],
+            ["Bf5", [1, 0, 0, 1], false],
+            ["Nf6", [0, 0, 0, 0], true],
+        ]);
+        // From the first occurrence the second's Bf5 is the transposed one.
+        expect(
+            repertoireMovesAt(state.root, [0, 0, 0]).map((move) => [move.san, move.transposed]),
+        ).toEqual([
+            ["Nf6", false],
+            ["e6", false],
+            ["Bf5", true],
+        ]);
+    });
+
+    test("takes a move held at two other occurrences from the first in tree order", () => {
+        // Four move orders reach the position after 1.d4 d5 2.Nf3 Nf6; 3.e3 is held at the second
+        // and the third, so its row goes to the second (the first in tree order that holds it).
+        const state = tree(
+            ["d4", "d5", "Nf3", "Nf6", "c4"],
+            ["d4", "Nf6", "Nf3", "d5", "e3"],
+            ["Nf3", "d5", "d4", "Nf6", "e3"],
+            ["Nf3", "d5", "d4", "Nf6", "Bf4"],
+            ["Nf3", "Nf6", "d4", "d5", "g3"],
+        );
+        expect(
+            repertoireMovesAt(state.root, [1, 1, 0, 0]).map((move) => [
+                move.san,
+                move.path,
+                move.transposed,
+            ]),
+        ).toEqual([
+            ["g3", [1, 1, 0, 0, 0], false],
+            ["c4", [0, 0, 0, 0, 0], true],
+            ["e3", [0, 1, 0, 0, 0], true],
+            ["Bf4", [1, 0, 0, 0, 1], true],
+        ]);
+    });
+
+    test("keeps to Start: no own move above or beside it, no occurrence outside it", () => {
+        const state = tree(["d4", "d5", "Nf3", "Nf6"], ["Nf3", "d5", "d4", "e6"]);
+        // Start after 1.d4: the 1.Nf3 occurrence lies outside it.
+        expect(repertoireMovesAt(state.root, [0, 0, 0], [0]).map((move) => move.san)).toEqual([
+            "Nf6",
+        ]);
+        // At 1.Nf3 d5 2.d4, outside Start, only the transposed move within Start is listed.
+        expect(
+            repertoireMovesAt(state.root, [1, 0, 0], [0]).map((move) => [
+                move.san,
+                move.transposed,
+            ]),
+        ).toEqual([["Nf6", true]]);
+        // At the root, above Start, nothing of its own.
+        expect(repertoireMovesAt(state.root, [], [0])).toEqual([]);
+    });
+});
+
+test("subtreeCountsFor counts a tree once and gives the countSubtrees figures", () => {
+    const state = tree(["e4", "c6", "d4"], ["e4", "e5"]);
+    const counts = subtreeCountsFor(state.root);
+    expect(subtreeCountsFor(state.root)).toBe(counts);
+    expect(counts.get(state.root.children[0])).toEqual(
+        countSubtrees(state.root).get(state.root.children[0]),
+    );
+    expect(counts.get(state.root.children[0])).toEqual({ nodes: 4, lines: 2 });
 });

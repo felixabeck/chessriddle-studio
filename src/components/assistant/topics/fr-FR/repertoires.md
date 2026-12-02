@@ -2,7 +2,7 @@
 id: repertoires
 title: Répertoires d’ouvertures
 summary: Créez un répertoire, gérez-le en fichiers ou en un seul arbre, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions.
-source: 5d7dd29411d3000d
+source: 81805e902f54ef61
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent l’onglet {{label:Board.Tabs.Practice}} sur l’échiquier d’analyse.
@@ -52,6 +52,7 @@ Positions nommées et une partie de l’arbre :
 - Quand plus de 400 coups sont affichés, une position nommée s’ouvre repliée, sur une seule ligne avec son nom et le nombre de lignes ; cliquez sur la ligne pour la déplier.
 - {{label:Notation.CollapseAll}} dans l’en-tête de la notation replie à nouveau toutes les positions nommées et ramène la liste en haut, pour que tu voies la courte liste de tes ouvertures. L’échiquier reste où il est jusqu’à ce que tu ailles à un autre coup ; les variantes secondaires restent telles quelles.
 - Au-dessus des coups, une ligne donne les noms de tes positions nommées sur le chemin du coup actuel, la plus extérieure d’abord, par exemple « Caro-Kann › Avance », puis le nom de l’ouverture selon le livre. Clique sur un nom pour revenir à cette position ; son titre se déplie. S’il n’y a aucune position nommée sur le chemin, la ligne n’affiche que le nom du livre.
+- Entre cette ligne et les coups, l’arbre d’ouvertures liste chaque coup que ton répertoire contient dans la position actuelle, les tiens et ceux de ton adversaire, avec son nom s’il mène à une position nommée et le nombre de lignes qui suivent. Un coup marqué du signe de transposition se trouve là où la position est atteinte par un autre ordre de coups ; un clic y mène. Clique sur un coup pour y aller ; rien n’est ajouté. {{label:Notation.Tree.Show}} dans le menu d’affichage de la notation masque ou affiche le tableau.
 - Tant qu’une seule partie est affichée, {{label:Board.Practice.Train}} compte et entraîne uniquement les cartes de cette partie.
 
 Limites d’un grand arbre :

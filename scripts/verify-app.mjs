@@ -11778,6 +11778,22 @@ const REPERTOIRE_SCALE_TIMEOUT_MS = 120_000;
 // (load stretches these timings about 2.5-fold) and stays below every base edit with the Build view
 // open; the count bound leaves the same margin over the loaded maximum.
 export const REPERTOIRE_SCALE_EDIT_BOUNDS = { maxGapMs: 300, notationMs: 300, countMs: 1_000 };
+// Steps through the tree with the path of names and the opening tree shown: the notation within the
+// edit's notation bound, the opening tree's rows for the new position within its count bound, and
+// no frame gap above the edit's gap bound. Forward from below the named positions, then back.
+export const REPERTOIRE_SCALE_STEP_BOUNDS = { maxGapMs: 300, notationMs: 300, tableMs: 1_000 };
+const REPERTOIRE_SCALE_STEPS_FORWARD = 10;
+const REPERTOIRE_SCALE_STEPS_BACK = 8;
+
+/** The first bound a step's timings exceed, as text, or null within every bound. */
+export function repertoireScaleStepExceeded(step, bounds = REPERTOIRE_SCALE_STEP_BOUNDS) {
+  if (step.notationMs === null) return "never showed the step in the notation";
+  if (step.tableMs === null) return "never showed the new position's moves in the opening tree";
+  for (const key of ["maxGapMs", "notationMs", "tableMs"]) {
+    if (step[key] > bounds[key]) return `${key} ${step[key]} > ${bounds[key]}`;
+  }
+  return null;
+}
 
 /** The first bound an edit's timings exceed, as text, or null within every bound. */
 export function repertoireScaleEditExceeded(edit, bounds = REPERTOIRE_SCALE_EDIT_BOUNDS) {
@@ -11946,6 +11962,9 @@ const scaleTotalMovesScript = `
 const WEBDRIVER_KEY = {
   shift: "\uE008",
   control: "\uE009",
+  arrowLeft: "\uE012",
+  arrowUp: "\uE013",
+  arrowRight: "\uE014",
   arrowDown: "\uE015",
   delete: "\uE017",
 };
@@ -12159,6 +12178,159 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       timings.buildNamedEntries = await checkScaleNamedRows(session, "the Build view", named, 50);
       await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "build-view.png", session);
     });
+    // → at a position with several continuations opens the variation chooser; the next → plays
+    // its first entry, the main line. Presses the key, and once more if the chooser opened.
+    const chooserOpen = () =>
+      session.execute(`return document.querySelector('[role="listbox"] [role="option"]') !== null`);
+    const stepKey = async (key) => {
+      const before = await session.execute(
+        `return document.querySelector('[data-notation-current="true"]')?.textContent ?? null;`,
+      );
+      await pressKeys(session, [
+        { type: "keyDown", value: key },
+        { type: "keyUp", value: key },
+      ]);
+      if (key !== WEBDRIVER_KEY.arrowRight) return;
+      const opened = await waitFor(
+        "the cursor moving or the variation chooser opening",
+        async () => {
+          if (await chooserOpen()) return "chooser";
+          const now = await session.execute(
+            `return document.querySelector('[data-notation-current="true"]')?.textContent ?? null;`,
+          );
+          return now !== before ? "moved" : false;
+        },
+        { timeoutMs: 10_000, everyMs: 20 },
+      );
+      if (opened === "chooser")
+        await pressKeys(session, [
+          { type: "keyDown", value: key },
+          { type: "keyUp", value: key },
+        ]);
+    };
+    // One step along the main line, measured frame by frame from the key: the notation's cursor
+    // moving, and the opening tree no longer busy and listing moves numbered for the new position.
+    const measureStep = async (key, ply) => {
+      const prefix = ply % 2 === 0 ? `${ply / 2 + 1}. ` : `${(ply + 1) / 2}... `;
+      await session.execute(
+        `window.__scaleStep = null;
+         const currentMove = () => document.querySelector('[data-notation-current="true"]')?.textContent ?? null;
+         const before = currentMove();
+         const tableShows = () => {
+           const table = document.querySelector('[data-opening-tree]');
+           const first = table?.querySelector('[data-opening-tree-row] span');
+           return table !== null && !table.hasAttribute('aria-busy') && (first?.textContent ?? '').startsWith(arguments[0]);
+         };
+         // A key that only opens the variation chooser restarts the measurement at the next key.
+         let run = 0;
+         const listener = (event) => {
+           if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+           const id = ++run;
+           const startedAt = performance.now();
+           let last = startedAt;
+           const result = { notationMs: null, tableMs: null, maxGapMs: 0 };
+           const frame = () => {
+             if (id !== run) return;
+             const now = performance.now();
+             result.maxGapMs = Math.max(result.maxGapMs, now - last);
+             last = now;
+             if (result.notationMs === null && currentMove() !== before) result.notationMs = now - startedAt;
+             if (result.tableMs === null && result.notationMs !== null && tableShows()) result.tableMs = now - startedAt;
+             const settled = result.tableMs !== null && now - startedAt >= ${REPERTOIRE_SCALE_WATCH_MS};
+             if (settled || now - startedAt >= ${REPERTOIRE_SCALE_TIMEOUT_MS}) {
+               document.removeEventListener('keydown', listener, { capture: true });
+               window.__scaleStep = result;
+             } else requestAnimationFrame(frame);
+           };
+           requestAnimationFrame(frame);
+         };
+         document.addEventListener('keydown', listener, { capture: true });
+         return true;`,
+        [prefix],
+      );
+      await stepKey(key);
+      const result = await waitFor(
+        `the step to ply ${ply} in the notation and the opening tree`,
+        () => session.execute("return window.__scaleStep"),
+        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS + 5_000, everyMs: 20 },
+      );
+      const step = {
+        ply,
+        ...Object.fromEntries(
+          Object.entries(result).map(([name, ms]) => [name, ms === null ? null : Math.round(ms)]),
+        ),
+      };
+      timings.steps.push(step);
+      return step;
+    };
+    await rs(
+      `RS2b ${REPERTOIRE_SCALE_STEPS_FORWARD + REPERTOIRE_SCALE_STEPS_BACK} steps below the named positions update the notation, the path of names and the opening tree within the step bounds`,
+      async () => {
+        if (!covered) throw new Error("RS2 the Build view did not settle");
+        timings.steps = [];
+        await session.execute("document.activeElement?.blur(); return true;");
+        await pressKeys(session, [
+          { type: "keyDown", value: WEBDRIVER_KEY.shift },
+          { type: "keyDown", value: WEBDRIVER_KEY.arrowUp },
+          { type: "keyUp", value: WEBDRIVER_KEY.arrowUp },
+          { type: "keyUp", value: WEBDRIVER_KEY.shift },
+        ]);
+        const currentMove = () =>
+          session.execute(
+            `return document.querySelector('[data-notation-current="true"]')?.textContent ?? null;`,
+          );
+        // At the start the notation marks no move as current.
+        await waitFor("the cursor at the start", async () => (await currentMove()) === null, {
+          timeoutMs: 10_000,
+          everyMs: 20,
+        });
+        // Below the named positions (the moves of ply REPERTOIRE_SCALE_NAMED_PLY + 1), unmeasured,
+        // so the path of names is shown; each key waits until the cursor has moved.
+        let ply = 0;
+        while (ply <= REPERTOIRE_SCALE_NAMED_PLY) {
+          const before = await currentMove();
+          await stepKey(WEBDRIVER_KEY.arrowRight);
+          await waitFor(
+            `the cursor at ply ${ply + 1}`,
+            async () => (await currentMove()) !== before,
+            {
+              timeoutMs: 10_000,
+              everyMs: 20,
+            },
+          );
+          ply++;
+        }
+        await waitFor(
+          "the path of names and the opening tree below the named positions",
+          () =>
+            session.execute(
+              `return document.querySelector('[data-notation-name-path]') !== null && document.querySelector('[data-opening-tree-row]') !== null`,
+            ),
+          { timeoutMs: 10_000, everyMs: 20 },
+        );
+        await writeFlowScreenshot(
+          "repertoire-scale",
+          screenshotDirectory,
+          "opening-tree.png",
+          session,
+        );
+        const failures = [];
+        const take = async (key, to) => {
+          const step = await measureStep(key, to);
+          const exceeded = repertoireScaleStepExceeded(step);
+          if (exceeded) failures.push(`step to ply ${to} ${exceeded}: ${JSON.stringify(step)}`);
+        };
+        for (let index = 0; index < REPERTOIRE_SCALE_STEPS_FORWARD; index++) {
+          ply++;
+          await take(WEBDRIVER_KEY.arrowRight, ply);
+        }
+        for (let index = 0; index < REPERTOIRE_SCALE_STEPS_BACK; index++) {
+          ply--;
+          await take(WEBDRIVER_KEY.arrowLeft, ply);
+        }
+        if (failures.length > 0) throw new Error(failures.join("; "));
+      },
+    );
     // One edit: Delete at the end of the main line, measured frame by frame from the key.
     const measureEdit = async (view, expected) => {
       // The end of the main line is a leaf, so Delete removes exactly one move.

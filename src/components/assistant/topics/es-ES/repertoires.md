@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, mantenlo como archivos o como un solo árbol, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones.
-source: 5d7dd29411d3000d
+source: 81805e902f54ef61
 ---
 
 Los repertorios son archivos PGN de tipo Repertorio que añaden la pestaña {{label:Board.Tabs.Practice}} al tablero de análisis.
@@ -52,6 +52,7 @@ Posiciones con nombre y una parte del árbol:
 - Cuando hay más de 400 jugadas a la vista, una posición con nombre se abre plegada, en una sola fila con su nombre y el número de líneas; haz clic en la fila para desplegarla.
 - {{label:Notation.CollapseAll}} en la cabecera de la notación vuelve a plegar todas las posiciones con nombre y lleva la lista a su inicio, para que veas la lista corta de tus aperturas. El tablero se queda donde está hasta que vayas a otra jugada; las variantes secundarias se quedan como están.
 - Encima de las jugadas, en una línea, están los nombres de tus posiciones con nombre en el camino hasta la jugada actual, la más externa primero, por ejemplo «Caro-Kann › Avance», seguidos del nombre de libro de la apertura. Haz clic en un nombre para volver a esa posición; su encabezado se despliega. Si no hay ninguna posición con nombre en el camino, la línea muestra solo el nombre de libro.
+- Entre esa línea y las jugadas, el árbol de aperturas muestra cada jugada que tu repertorio tiene en la posición actual, tuyas y de tu rival, con su nombre si es una posición con nombre y el número de líneas que hay debajo. Una jugada con el signo de transposición está guardada donde la posición se alcanza por otro orden de jugadas; un clic lleva allí. Haz clic en una jugada para ir a ella; no se añade nada. {{label:Notation.Tree.Show}} en el menú de vista de la notación oculta o muestra la tabla.
 - Mientras se muestra una parte, {{label:Board.Practice.Train}} cuenta y entrena solo las tarjetas de esa parte.
 
 Límites de un árbol grande:

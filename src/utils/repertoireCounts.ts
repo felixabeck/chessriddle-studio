@@ -7,7 +7,7 @@ import {
 import { isPrefix } from "./misc";
 import type { LineMove } from "./namedPositionLines";
 import type { Position } from "./practicePosition";
-import { getBoardState, type TreeNode } from "./treeReducer";
+import { getBoardState, getMemoizedBoardStateMap, type TreeNode } from "./treeReducer";
 
 /** What lies at and below one node of a tree. */
 export type SubtreeCount = {
@@ -54,6 +54,66 @@ export function countSubtrees(root: TreeNode): Map<TreeNode, SubtreeCount> {
         }
         counts.set(node, { nodes, lines });
     });
+    return counts;
+}
+
+/** A move the repertoire holds at a position, and the node a click on it goes to. */
+export type RepertoireMove = {
+    san: string;
+    /** The move's node: the current node's own child, or the child of another occurrence. */
+    node: TreeNode;
+    path: number[];
+    /** Held only at another occurrence of the same position (a transposition). */
+    transposed: boolean;
+};
+
+/**
+ * The moves the repertoire holds at the position of the node at `path`, each once: the node's own
+ * children in tree order (only when the node lies at or below `startPath`), then the moves held
+ * only at other occurrences of the same board state at or below `startPath`, in tree order, the
+ * first occurrence of each move (where a transposed position comes first, d-20261201-15).
+ */
+export function repertoireMovesAt(
+    root: TreeNode,
+    path: readonly number[],
+    startPath: readonly number[] = [],
+): RepertoireMove[] {
+    let node = root;
+    for (const index of path) {
+        const child = node.children[index];
+        if (!child) return [];
+        node = child;
+    }
+    const moves: RepertoireMove[] = [];
+    const seen = new Set<string>();
+    const add = (owner: TreeNode, ownerPath: readonly number[], transposed: boolean) => {
+        owner.children.forEach((child, index) => {
+            if (child.san === null || seen.has(child.san)) return;
+            seen.add(child.san);
+            moves.push({ san: child.san, node: child, path: [...ownerPath, index], transposed });
+        });
+    };
+    if (isPrefix([...startPath], [...path])) add(node, path, false);
+    const occurrences =
+        getMemoizedBoardStateMap(root, [...startPath])[getBoardState(node.fen)] ?? [];
+    for (const occurrence of occurrences) {
+        if (occurrence.node !== node) add(occurrence.node, occurrence.path, true);
+    }
+    return moves;
+}
+
+const subtreeCountCache = new WeakMap<TreeNode, Map<TreeNode, SubtreeCount>>();
+
+/**
+ * `countSubtrees` of `root`, computed once per tree: the notation's headings and the opening tree
+ * read the same figures. A tree is never changed in place (every edit makes a new root).
+ */
+export function subtreeCountsFor(root: TreeNode): ReadonlyMap<TreeNode, SubtreeCount> {
+    let counts = subtreeCountCache.get(root);
+    if (!counts) {
+        counts = countSubtrees(root);
+        subtreeCountCache.set(root, counts);
+    }
     return counts;
 }
 

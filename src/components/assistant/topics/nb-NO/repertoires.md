@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, før det som filer eller som ett tre, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer.
-source: 5d7dd29411d3000d
+source: 81805e902f54ef61
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger til fanen {{label:Board.Tabs.Practice}} på analysebrettet.
@@ -52,6 +52,7 @@ Navngitte stillinger og én del av treet:
 - Når mer enn 400 trekk er i visningen, åpnes en navngitt stilling sammenslått som én rad med navn og antall linjer; klikk på raden for å folde den ut.
 - {{label:Notation.CollapseAll}} i notasjonens topplinje slår sammen alle navngitte stillinger igjen og går tilbake til toppen av listen, slik at du ser den korte listen over åpningene dine. Brettet blir stående til du går til et annet trekk; sidevarianter blir som de er.
 - Over trekkene står navnene på de navngitte stillingene dine på veien til det gjeldende trekket på én linje, den ytterste først, for eksempel «Caro-Kann › Fremstøt», etterfulgt av åpningens boknavn. Klikk på et navn for å gå tilbake til den stillingen; overskriften åpnes. Er det ingen navngitt stilling på veien, viser linjen bare boknavnet.
+- Mellom den linjen og trekkene viser åpningstreet hvert trekk repertoaret ditt har i den gjeldende stillingen, dine og motstanderens, med navnet når trekket fører til en navngitt stilling, og antall linjer under det. Et trekk med tegnet for trekkomstilling ligger der stillingen nås i en annen trekkfølge; et klikk fører dit. Klikk på et trekk for å gå til det; ingenting legges til. {{label:Notation.Tree.Show}} i notasjonens visningsmeny skjuler eller viser tabellen.
 - Mens én del vises, teller og øver {{label:Board.Practice.Train}} bare kortene i den delen.
 
 Grenser for et stort tre:

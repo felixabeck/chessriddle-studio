@@ -30,6 +30,7 @@ import {
   ChevronRight,
   Crosshair,
   ChevronsDownUp,
+  ListTree,
 } from "lucide-react";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { useAtom, useAtomValue } from "jotai";
@@ -66,12 +67,13 @@ import {
   tableViewAtom,
   showClockTimesAtom,
   showEvaluationsAtom,
+  showOpeningTreeAtom,
 } from "@/state/atoms";
 import { classifyTreeNodes, preparationViewForSource } from "@/utils/opponentPreparation";
 import { keyMapAtom } from "@/state/keybinds";
 import { nagGlyphs } from "@/utils/annotation";
 import { formatScore } from "@/utils/score";
-import { countSubtrees } from "@/utils/repertoireCounts";
+import { subtreeCountsFor } from "@/utils/repertoireCounts";
 import {
   displayedScore,
   getEffectiveGameEnd,
@@ -102,6 +104,7 @@ import {
 } from "./notationRows";
 import styles from "./GameNotation.module.css";
 import OpeningName from "./OpeningName";
+import { OpeningTreeTable } from "./OpeningTreeTable";
 import { GameReferenceProvider } from "./GameReference";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import {
@@ -467,6 +470,7 @@ function GameNotation({
   const showComments = useAtomValue(useTabAtom(showCommentsFamily));
   const showVariations = useAtomValue(useTabAtom(showVariationsFamily));
   const showDiagrams = useAtomValue(useTabAtom(showDiagramsFamily));
+  const showOpeningTree = useAtomValue(showOpeningTreeAtom);
   const [tableView] = useAtom(tableViewAtom);
   const [collapsedVariations, setCollapsedVariations] = useState<Set<string>>(() => new Set());
   const [revealedVariations, setRevealedVariations] = useState<Set<string>>(() => new Set());
@@ -564,7 +568,7 @@ function GameNotation({
   const subtreeCounts = useMemo(
     () =>
       repertoireView && !activePreparation && !isTreeViewDeferred(store)
-        ? countSubtrees(root)
+        ? subtreeCountsFor(root)
         : null,
     [activePreparation, repertoireView, root, store],
   );
@@ -734,8 +738,14 @@ function GameNotation({
     [foldPart, folds, invisible, practicing, viewDeferred],
   );
 
-  // The user's own names on the way to the current move, in a repertoire view whose moves show.
-  const showsNamePath = repertoireView === true && !invisible && !practicing && !viewDeferred;
+  // A repertoire view whose moves are shown: no drill, not hidden, no deferred file install.
+  const repertoireMovesShown =
+    repertoireView === true && !invisible && !practicing && !viewDeferred;
+  // The user's own names on the way to the current move.
+  const showsNamePath = repertoireMovesShown;
+  // The opening tree: on a repertoire board's notation, not while a preparation filters its lines.
+  const showsOpeningTree =
+    topBar === true && repertoireMovesShown && activePreparation === null && showOpeningTree;
   const namePath = useMemo(
     () => (showsNamePath ? namedPositionsAlong(root, position) : EMPTY_NAME_PATH),
     [position, root, showsNamePath],
@@ -948,10 +958,12 @@ function GameNotation({
             namePath={namePath}
             currentDepth={position.length}
             onGoToName={goToNamedPosition}
+            repertoireView={repertoireView === true}
             arrange={arrange}
             headerActions={headerActions}
           />
         )}
+        {showsOpeningTree && <OpeningTreeTable store={store} />}
         <ScrollArea
           flex={topBar ? "1 1 0px" : 1}
           mih={topBar ? NOTATION_MIN_HEIGHT_REM : undefined}
@@ -1107,6 +1119,7 @@ function NotationHeader({
   namePath,
   currentDepth,
   onGoToName,
+  repertoireView,
   arrange,
   headerActions,
 }: {
@@ -1119,6 +1132,8 @@ function NotationHeader({
   /** The length of the current move's path: a part of that length is the current move. */
   currentDepth: number;
   onGoToName: (path: number[]) => void;
+  /** Offers the opening tree switch in the View menu. */
+  repertoireView: boolean;
   arrange?: NotationArrangeProps;
   headerActions?: React.ReactNode;
 }) {
@@ -1130,6 +1145,7 @@ function NotationHeader({
   const [tableView, setTableView] = useAtom(tableViewAtom);
   const [showClockTimes, setShowClockTimes] = useAtom(showClockTimesAtom);
   const [showEvaluations, setShowEvaluations] = useAtom(showEvaluationsAtom);
+  const [showOpeningTree, setShowOpeningTree] = useAtom(showOpeningTreeAtom);
 
   return (
     <Stack gap={0}>
@@ -1231,6 +1247,17 @@ function NotationHeader({
                 >
                   {t("Notation.ShowVariations")}
                 </Menu.Item>
+                {repertoireView && (
+                  <Menu.Item
+                    role="menuitemcheckbox"
+                    aria-checked={showOpeningTree}
+                    leftSection={<ListTree size="0.875rem" />}
+                    rightSection={showOpeningTree ? <Check size="0.875rem" /> : null}
+                    onClick={() => setShowOpeningTree((value) => !value)}
+                  >
+                    {t("Notation.Tree.Show")}
+                  </Menu.Item>
+                )}
               </Menu.Dropdown>
             </Menu>
             {headerActions}

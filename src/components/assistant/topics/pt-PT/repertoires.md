@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, mantenha-o em ficheiros ou como uma única árvore, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições.
-source: 5d7dd29411d3000d
+source: 81805e902f54ef61
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que adicionam o separador {{label:Board.Tabs.Practice}} ao tabuleiro de análise.
@@ -52,6 +52,7 @@ Posições com nome e uma parte da árvore:
 - Quando há mais de 400 lances visíveis, uma posição com nome abre recolhida numa única linha com o nome e o número de linhas; clique na linha para a expandir.
 - {{label:Notation.CollapseAll}} no cabeçalho da notação volta a recolher todas as posições com nome e leva a lista ao início, para veres a lista curta das tuas aberturas. O tabuleiro fica onde está até ires para outro lance; as variantes secundárias ficam como estão.
 - Acima dos lances, numa linha, estão os nomes das tuas posições com nome no caminho até ao lance atual, a mais exterior primeiro, por exemplo «Caro-Kann › Avanço», seguidos do nome de livro da abertura. Clica num nome para voltar a essa posição; o seu título abre-se. Sem nenhuma posição com nome no caminho, a linha mostra só o nome de livro.
+- Entre essa linha e os lances, a árvore de aberturas lista cada lance que o teu repertório tem na posição atual, teus e do adversário, com o nome quando leva a uma posição com nome e o número de linhas abaixo dele. Um lance com o sinal de transposição está guardado onde a posição é alcançada por outra ordem de lances; um clique leva lá. Clica num lance para ires até ele; nada é acrescentado. {{label:Notation.Tree.Show}} no menu de visualização da notação oculta ou mostra a tabela.
 - Enquanto apenas uma parte é mostrada, {{label:Board.Practice.Train}} conta e treina apenas os cartões dessa parte.
 
 Limites de uma árvore grande:

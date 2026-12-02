@@ -28,6 +28,8 @@ import {
   countPgnMoves,
   REPERTOIRE_SCALE_EDIT_BOUNDS,
   repertoireScaleEditExceeded,
+  REPERTOIRE_SCALE_STEP_BOUNDS,
+  repertoireScaleStepExceeded,
   scaleRepertoireMovetext,
   scaleRepertoireTree,
   buildCoachReviewSeedGames,
@@ -261,6 +263,38 @@ test("countPgnMoves counts SAN moves and skips headers, numbers, comments, varia
   assert.equal(countPgnMoves(pgn), 8);
   assert.equal(countPgnMoves("1. d4 1/2-1/2"), 1);
   assert.equal(countPgnMoves("1. e4 e5 2... Nc6 *"), 3);
+});
+
+test("a --repertoire-scale step fails the first bound it exceeds and passes within all of them", () => {
+  const bounds = { maxGapMs: 100, notationMs: 100, tableMs: 400 };
+  const within = { ply: 5, notationMs: 40, tableMs: 300, maxGapMs: 100 };
+  assert.equal(repertoireScaleStepExceeded(within, bounds), null);
+  assert.equal(
+    repertoireScaleStepExceeded({ ...within, maxGapMs: 101 }, bounds),
+    "maxGapMs 101 > 100",
+  );
+  assert.equal(
+    repertoireScaleStepExceeded({ ...within, notationMs: 120 }, bounds),
+    "notationMs 120 > 100",
+  );
+  assert.equal(
+    repertoireScaleStepExceeded({ ...within, tableMs: 401 }, bounds),
+    "tableMs 401 > 400",
+  );
+  assert.equal(
+    repertoireScaleStepExceeded({ ...within, notationMs: null }, bounds),
+    "never showed the step in the notation",
+  );
+  assert.equal(
+    repertoireScaleStepExceeded({ ...within, tableMs: null }, bounds),
+    "never showed the new position's moves in the opening tree",
+  );
+  // The step bounds are the edit's notation and gap bounds, and its count bound for the table.
+  assert.deepEqual(REPERTOIRE_SCALE_STEP_BOUNDS, {
+    maxGapMs: REPERTOIRE_SCALE_EDIT_BOUNDS.maxGapMs,
+    notationMs: REPERTOIRE_SCALE_EDIT_BOUNDS.notationMs,
+    tableMs: REPERTOIRE_SCALE_EDIT_BOUNDS.countMs,
+  });
 });
 
 test("a --repertoire-scale edit fails the first bound it exceeds and passes within all of them", () => {

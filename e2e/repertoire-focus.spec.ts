@@ -4,6 +4,7 @@ import {
     activeWorkspaceTab,
     expect,
     filesWorkspaceCommands,
+    focusByKeyboard,
     filesWorkspaceFixture,
     scrollbarFreeScreenshot,
     seedBoardLayouts,
@@ -381,6 +382,8 @@ test("repertoire-focus: Collapse all headings far down a long list goes back to 
         san("a6"),
     ];
     await mockScenario({ commands: repertoireScenario(body) });
+    // This is about the moves' own list: the opening tree is switched off, so 2...Nc6 is in view.
+    await page.addInitScript(() => localStorage.setItem("notation-opening-tree", "false"));
     await openRepertoire(page);
     const notation = page.locator("#bottomRight");
     const viewport = notation.locator(".mantine-ScrollArea-viewport:has([data-index])");
@@ -459,6 +462,8 @@ test("repertoire-focus: the path of names leads back up and stays one line with 
             },
         }),
     });
+    // The path of names alone: the opening tree is switched off, so 5.Be2 is in view.
+    await page.addInitScript(() => localStorage.setItem("notation-opening-tree", "false"));
     await openRepertoire(page);
     const notation = page.locator("#bottomRight");
     const pathRow = notation.locator("[data-notation-name-path]");
@@ -512,5 +517,104 @@ test("repertoire-focus: the path of names leads back up and stays one line with 
     await expect(notation).toHaveScreenshot("repertoire-name-path.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("repertoire-focus: the opening tree lists the moves here, keeps its size and goes to a move", async ({
+    page,
+    mockScenario,
+}) => {
+    // Fifteen first moves (more than the table's five rows); 1.e4 e5 is named, 2.Nf3 has one reply.
+    const others = [
+        "d4",
+        "c4",
+        "Nf3",
+        "g3",
+        "b3",
+        "f4",
+        "b4",
+        "Nc3",
+        "a3",
+        "h3",
+        "d3",
+        "e3",
+        "c3",
+        "g4",
+    ];
+    const body: Token[] = [
+        san("e4"),
+        ...others.flatMap((white): Token[] => [
+            { type: "ParenOpen" },
+            san(white),
+            { type: "ParenClose" },
+        ]),
+        san("e5"),
+        { type: "Comment", value: "[%crname Open%20game]" },
+        { type: "ParenOpen" },
+        san("c5"),
+        { type: "ParenClose" },
+        san("Nf3"),
+        san("Nc6"),
+    ];
+    await mockScenario({ commands: repertoireScenario(body) });
+    await openRepertoire(page);
+    const notation = page.locator("#bottomRight");
+    const table = notation.locator("[data-opening-tree]");
+    const tableRows = table.locator("[data-opening-tree-rows]");
+    const viewport = notation.locator(".mantine-ScrollArea-viewport:has([data-index])");
+    const row = (san: string) => table.locator(`[data-opening-tree-row="${san}"]`);
+
+    // At the start: all fifteen first moves, scrolling inside the table.
+    await expect(table.locator("[data-opening-tree-row]")).toHaveCount(15);
+    await expect(row("e4")).toContainText("1. e4");
+    await expect(row("e4")).toContainText("2");
+    expect(await tableRows.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+        true,
+    );
+    const heightAtStart = await viewport.evaluate((element) => element.clientHeight);
+    const tableHeight = await table.evaluate((element) => element.getBoundingClientRect().height);
+
+    // A click goes to 1.e4: Black's two replies, the named one with its name.
+    await row("e4").click();
+    await expect(notation.locator('[data-notation-current="true"]')).toContainText("e4");
+    await expect(table.locator("[data-opening-tree-row]")).toHaveCount(2);
+    await expect(row("e5")).toContainText("Open game");
+    // Fifteen rows or two: the table keeps its height, so the moves below it keep theirs.
+    expect(await table.evaluate((element) => element.getBoundingClientRect().height)).toBe(
+        tableHeight,
+    );
+    expect(await viewport.evaluate((element) => element.clientHeight)).toBe(heightAtStart);
+
+    // The keyboard reaches a row and Enter goes there.
+    await focusByKeyboard(row("e5"));
+    await page.keyboard.press("Enter");
+    await expect(notation.locator('[data-notation-current="true"]')).toContainText("e5");
+    // One move here, inside "Open game": the path of names now takes its row above the table.
+    await expect(table.locator("[data-opening-tree-row]")).toHaveCount(1);
+    expect(await table.evaluate((element) => element.getBoundingClientRect().height)).toBe(
+        tableHeight,
+    );
+    const heightInOpenGame = await viewport.evaluate((element) => element.clientHeight);
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(notation).toHaveScreenshot("repertoire-opening-tree.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // The end of a line says so, in the same space.
+    await row("Nf3").click();
+    await row("Nc6").click();
+    await expect(table.locator("[data-opening-tree-rows]")).toHaveText("No moves here yet");
+    expect(await viewport.evaluate((element) => element.clientHeight)).toBe(heightInOpenGame);
+
+    // "Show opening tree" in the view menu hides it; the moves take the room.
+    await notation.getByRole("button", { name: "View options", exact: true }).click();
+    const item = page.getByRole("menuitem", { name: "Show opening tree", exact: true });
+    await expect(item).toHaveAttribute("aria-checked", "true");
+    await item.click();
+    await expect(table).toHaveCount(0);
+    expect(await viewport.evaluate((element) => element.clientHeight)).toBeGreaterThan(
+        heightInOpenGame,
+    );
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

@@ -568,14 +568,16 @@ test.each(["KQkq e3", "HAha -"])(
     expect(stateMoves.get(getBoardState(tree.getState().currentNode().fen))?.get("Nf6")).toBe(
       getBoardState(initial.root.children[0].fen),
     );
+    // After 3.Ng1 the repertoire's 1...Nf6 is played from here: numbered from this position (CR-1),
+    // not from the ply its node has at the root.
     const row = [...host.querySelectorAll("button")].find((button) =>
-      [...button.querySelectorAll("p")].some((label) => label.textContent === "1... Nf6"),
+      [...button.querySelectorAll("p")].some((label) => label.textContent === "3... Nf6"),
     );
     expect(row).toBeDefined();
     // Move rows follow the notation setting.
     await act(async () => atoms.set(moveNotationTypeAtom, "symbols"));
     expect(
-      [...host.querySelectorAll("button p")].some((label) => label.textContent === "1... ♘f6"),
+      [...host.querySelectorAll("button p")].some((label) => label.textContent === "3... ♘f6"),
     ).toBe(true);
     await act(async () => atoms.set(moveNotationTypeAtom, "english"));
     await act(async () => row!.click());
@@ -584,6 +586,29 @@ test.each(["KQkq e3", "HAha -"])(
     expect(tree.getState().headers.fen).toBe(fen);
   },
 );
+
+test("Build lists no move outside Start as a repertoire move", async () => {
+  const id = crypto.randomUUID();
+  onTestFinished(() => closeTreeStore(id));
+  // Start after 1.e4 e5; 1.d4 d5 lies outside it.
+  const builder = createTreeStore();
+  expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
+  builder.getState().goToMove([]);
+  expect(builder.getState().makeMoves({ payload: ["d4", "d5"] }).success).toBe(true);
+  builder.getState().goToMove([1]);
+  const initial = builder.getState();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(
+    { ...initial, headers: { ...initial.headers, start: [0, 0] } },
+    id,
+    (value) => {
+      tree = value;
+    },
+  );
+  expect(tree.getState().position).toEqual([1]);
+  const labels = [...host.querySelectorAll("button p")].map((label) => label.textContent);
+  expect(labels).not.toContain("1... d5");
+});
 
 test("renders the shared tree-stats row with and without a reference database", async () => {
   const builder = createTreeStore();
