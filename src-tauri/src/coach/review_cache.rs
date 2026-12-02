@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 #[cfg(test)]
 use crate::coach::sqlite_store::StoreLifecycle;
 use crate::{
+    coach::personal_game_links::PersonalGameLink,
     coach::sqlite_store::{
         create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
         remove_database_files, validate_schema_and_integrity, CoachSqliteStore, OpenExistingError,
@@ -528,20 +529,6 @@ pub(crate) struct FoundGames {
 
 /// The most game identifiers one [`ReviewCache::resolve_game_links`] call takes (step 9, D3).
 pub(crate) const MAX_GAME_LINK_IDS: usize = 12;
-
-/// Where a game a Coach answer marks lives (step 9): enough to open it from the player's own
-/// source, and its names and date for the link's label. Nothing is formatted here.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct GameLinkTarget {
-    pub(crate) source_id: String,
-    /// The full content identifier.
-    pub(crate) content_id: String,
-    pub(crate) row_number_hint: u32,
-    /// The sheet's players, empty when none are stored.
-    pub(crate) players: String,
-    /// `YYYYMMDD` as stored (`00` for an unknown month or day); `None` when the game has none.
-    pub(crate) date_key: Option<String>,
-}
 
 /// One game's sheet as `read_game` reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1422,7 +1409,7 @@ impl ReviewCache {
         self: &Arc<Self>,
         ids: Vec<String>,
         rules_version: u32,
-    ) -> Result<Vec<Option<GameLinkTarget>>, ReviewCacheError> {
+    ) -> Result<Vec<Option<PersonalGameLink>>, ReviewCacheError> {
         validate_rules_version(rules_version)?;
         if ids.len() > MAX_GAME_LINK_IDS || !ids.iter().all(|id| is_valid_game_id(id)) {
             return Err(ReviewCacheError::InvalidInput);
@@ -1438,7 +1425,7 @@ impl ReviewCache {
             for id in &ids {
                 let mut rows = stmt.query(params![rules_version, id, game_id_upper_bound(id)])?;
                 targets.push(match rows.next()? {
-                    Some(row) => Some(GameLinkTarget {
+                    Some(row) => Some(PersonalGameLink {
                         source_id: row.get(0)?,
                         content_id: row.get(1)?,
                         row_number_hint: row.get(2)?,

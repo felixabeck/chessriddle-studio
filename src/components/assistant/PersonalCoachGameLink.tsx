@@ -9,7 +9,7 @@ import classes from "./AssistantTranscript.module.css";
  * A game link's label (step 9, D2): the players and the date the review cache holds, never words
  * of the model. Without names it says "game"; without a date it has none.
  */
-export function personalGameLinkLabel(
+function personalGameLinkLabel(
   t: TFunction,
   game: PersonalGameLink,
   locale: string | undefined,

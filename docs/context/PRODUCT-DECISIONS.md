@@ -1285,6 +1285,7 @@ finding ids and date.
   3. "you say that there's a limit of five megabyte you can also change those things to whatever fits best if we need a higher limit then change it to a higher limit you feel free to do this"
   4. "you said sometimes my own preparation has several options that is on purpose and actually in my files those are rather rarely but for other players they might be much more often because other players don't only play one line they prepare different moves … so this is quite common it has to to be dealt with all the time, that I can have several preparations of my own for a specific opponent's move."
 - **The details are the agents', not Felix's wording:** items 1 to 4 are recommendations Felix accepted with quote 1; item 5 (several own replies) is the orchestrating session's reading of quote 4, refined in this run's plan review: plan `tasks/plans/2026-12-02-repertoire-tree-followup.md` (agy-reviewed in four rounds, all lenses approved), decisions E1 to E11 there. Deviations from the orchestrating session's order, with reasons: a title goes on the leaving move, not the deepest shared position (measured); combining no longer marks a file's own side lines for review, because 41 of 42 marks were exactly those and a mark adds nothing the file did not already say; keep marks go only where practice asks, never on the root (a mark there does nothing); a merge never marks a ?/??/?! reply.
+- **Date:** 2026-12-02.
 
 ## 2026-12-02 — Coach platform step 9 — a Coach answer links to the player's games
 

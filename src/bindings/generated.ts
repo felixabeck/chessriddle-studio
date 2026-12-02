@@ -3783,8 +3783,9 @@ reviewPacket?: string | null;
  */
 debrief: boolean }
 /**
- * A game of the player's own source that an answer links to (step 9). Nothing is formatted here:
- * the renderer labels it from `players` and `date_key`.
+ * A game of the player's own source that an answer links to (step 9), as
+ * [`ReviewCache::resolve_game_links`] reads it. Nothing is formatted here: the renderer labels it
+ * from `players` and `date_key`.
  */
 export type PersonalGameLink = { sourceId: string; 
 /**

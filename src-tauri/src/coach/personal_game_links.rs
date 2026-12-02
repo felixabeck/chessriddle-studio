@@ -16,16 +16,15 @@ use tokio_util::sync::CancellationToken;
 use super::{
     answer::{Segment, GAME_MARK_PREFIX},
     brackets::{self, Bracket},
-    review_cache::{
-        normalized_game_id, GameLinkTarget, ReviewCache, ReviewCacheError, MAX_GAME_LINK_IDS,
-    },
+    review_cache::{normalized_game_id, ReviewCache, ReviewCacheError, MAX_GAME_LINK_IDS},
 };
 
 /// The most game links one answer shows, and the most distinct identifiers looked up (D3).
 pub(crate) const MAX_ANSWER_GAME_LINKS: usize = MAX_GAME_LINK_IDS;
 
-/// A game of the player's own source that an answer links to (step 9). Nothing is formatted here:
-/// the renderer labels it from `players` and `date_key`.
+/// A game of the player's own source that an answer links to (step 9), as
+/// [`ReviewCache::resolve_game_links`] reads it. Nothing is formatted here: the renderer labels it
+/// from `players` and `date_key`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PersonalGameLink {
@@ -37,18 +36,6 @@ pub(crate) struct PersonalGameLink {
     pub players: String,
     /// `YYYYMMDD` as stored, `00` for an unknown month or day; null when the game has no date.
     pub date_key: Option<String>,
-}
-
-impl From<GameLinkTarget> for PersonalGameLink {
-    fn from(target: GameLinkTarget) -> Self {
-        Self {
-            source_id: target.source_id,
-            content_id: target.content_id,
-            row_number_hint: target.row_number_hint,
-            players: target.players,
-            date_key: target.date_key,
-        }
-    }
 }
 
 /// One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
@@ -163,9 +150,9 @@ pub(crate) async fn link_games(
         }
         match cache.resolve_game_links(ids.clone(), rules_version).await {
             Ok(found) => {
-                for (id, target) in ids.into_iter().zip(found) {
-                    if let Some(target) = target {
-                        targets.insert(id, PersonalGameLink::from(target));
+                for (id, game) in ids.into_iter().zip(found) {
+                    if let Some(game) = game {
+                        targets.insert(id, game);
                     }
                 }
             }
