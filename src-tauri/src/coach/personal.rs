@@ -7495,6 +7495,59 @@ pub(crate) mod tests {
         }
     }
 
+    /// Step 7b, T3: a turn that answers in the last round, after the loop's last-step line, leaves
+    /// the line in no part of its conversation: not in the committed exchange, not in the record,
+    /// not in the next question's request.
+    #[tokio::test]
+    async fn the_last_step_line_stays_in_its_own_turn() {
+        let talk = Talk::new();
+        let line = model_loop::LAST_STEP_LINE;
+        let mut script: Vec<Result<Round, RoundFailure>> = (0..model_loop::MAX_ROUNDS - 1)
+            .map(|round| {
+                Ok(Round {
+                    tool_calls: vec![search_call(&format!("s{round}"))],
+                    ..Round::default()
+                })
+            })
+            .collect();
+        script.push(answer("From what I found: rook endings."));
+        let backend = ScriptedBackend::new(script);
+        let first = page_request("Which endgames should I study?");
+        let outcome = talk.turn(&backend, &first, None).await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        let rounds = backend.seen_messages.lock().unwrap().clone();
+        assert_eq!(rounds.len(), model_loop::MAX_ROUNDS);
+        // The last round's request ended with the line.
+        assert_eq!(
+            rounds.last().unwrap().last(),
+            Some(&Message::User(line.to_owned()))
+        );
+
+        let earlier = [(
+            "Which endgames should I study?",
+            "From what I found: rook endings.",
+        )];
+        let start = talk.store.begin(
+            TEST_CONVERSATION,
+            &talk_connection(),
+            &with_history(page_request("x"), &earlier).history,
+        );
+        let transcript = start.transcript().expect("the turn committed");
+        let kept = format!("{transcript:?}");
+        assert!(!kept.contains("this is the last step"), "{kept}");
+        assert!(transcript
+            .lookups
+            .as_ref()
+            .is_some_and(|record| record.text().contains("search_notebook")));
+
+        let second = with_history(page_request("Why?"), &earlier);
+        let backend = ScriptedBackend::new(vec![answer("They come up most.")]);
+        talk.turn(&backend, &second, None).await;
+        let request = format!("{:?}", backend.seen_messages.lock().unwrap()[0]);
+        assert!(!request.contains("this is the last step"), "{request}");
+        assert!(line.contains("this is the last step"));
+    }
+
     #[tokio::test]
     async fn the_look_up_record_of_a_game_search_and_read_carries_their_results() {
         use crate::coach::review_cache::{

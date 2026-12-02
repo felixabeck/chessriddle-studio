@@ -2,7 +2,8 @@
 //!
 //! Runs at most [`MAX_ROUNDS`] rounds against a [`ModelBackend`], executes at most
 //! [`MAX_TOOL_CALLS_PER_ROUND`] tool calls per round while answering surplus calls with an error,
-//! resets streamed text between rounds, and observes cancellation between rounds.
+//! resets streamed text between rounds, and observes cancellation between rounds. Before the
+//! last round it tells the model to answer from what it has ([`LAST_STEP_LINE`], step 7b).
 
 use async_trait::async_trait;
 use serde_json::json;
@@ -20,6 +21,13 @@ use super::{
 pub(crate) const MAX_ROUNDS: usize = 6;
 /// Tool calls executed per round; further calls of the round are answered with an error.
 pub(crate) const MAX_TOOL_CALLS_PER_ROUND: usize = 4;
+
+/// Sent as a user message after the tool results of the round before the last one, so the last
+/// round answers instead of asking for another tool (step 7b, T3). It belongs to the turn's
+/// requests only: no transcript, history or look-up record holds it, and the player never sees it.
+pub(crate) const LAST_STEP_LINE: &str = "Studio: this is the last step for this question. Do not \
+call a tool now. Answer from what you have looked up so far, and where something is missing, say \
+what you could not look up.";
 
 /// The result for a call that is not executed because the round already used its calls.
 fn over_the_round_bound() -> String {
@@ -106,7 +114,8 @@ pub(crate) enum LoopOutcome {
 }
 
 /// Runs the bounded model loop until the model answers without tool calls, a round or tool fails,
-/// the turn is cancelled, or [`MAX_ROUNDS`] rounds are spent.
+/// the turn is cancelled, or [`MAX_ROUNDS`] rounds are spent. The last round's request ends with
+/// [`LAST_STEP_LINE`]; a model that still asks for a tool then ends the loop as `LimitExceeded`.
 pub(crate) async fn run<T: Send>(
     rounds: &ModelRounds<'_>,
     mut messages: Vec<Message>,
@@ -123,6 +132,10 @@ pub(crate) async fn run<T: Send>(
         }
         if round > 0 {
             sink.reset();
+        }
+        // Every earlier round asked for tools; the last one is told to answer.
+        if round == MAX_ROUNDS - 1 {
+            messages.push(Message::User(LAST_STEP_LINE.to_owned()));
         }
         let answered = match rounds.ask(&messages, &mut |delta| sink.text(delta)).await {
             Ok(round) => round,
@@ -306,6 +319,7 @@ mod tests {
         )
         .await;
 
+        // A model that asks for a tool in the last round too still ends as LimitExceeded.
         assert_eq!(
             outcome,
             LoopOutcome::Failed {
@@ -313,6 +327,65 @@ mod tests {
                 text: format!("round {}", MAX_ROUNDS - 1),
             }
         );
+        // The last round's request ends with the line, after the tool result of the round
+        // before; no earlier round's request holds it.
+        let last = backend.seen_round(MAX_ROUNDS - 1).messages;
+        assert_eq!(last.last(), Some(&Message::User(LAST_STEP_LINE.to_owned())));
+        assert!(matches!(last[last.len() - 2], Message::ToolResult { .. }));
+        for round in 0..MAX_ROUNDS - 1 {
+            let earlier = backend.seen_round(round).messages;
+            assert!(
+                !earlier.contains(&Message::User(LAST_STEP_LINE.to_owned())),
+                "round {round}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_model_that_answers_in_the_last_round_after_the_line_ends_as_answered() {
+        let mut script: Vec<_> = (0..MAX_ROUNDS - 1)
+            .map(|round| calls(&format!("round {round}"), &["{}"]))
+            .collect();
+        script.push(text("From what I found: castle."));
+        let backend = ScriptedBackend::new(script);
+        let cancellation = CancellationToken::new();
+        let mut executor = EchoExecutor::default();
+        let mut sink = RecordedSink::default();
+
+        let outcome = run(
+            &rounds(&backend, &cancellation),
+            vec![Message::User("Hi".into())],
+            &mut executor,
+            &mut sink,
+        )
+        .await;
+
+        let LoopOutcome::Answered {
+            text: answer,
+            messages,
+        } = outcome
+        else {
+            panic!("the last round answered: {outcome:?}");
+        };
+        assert_eq!(answer, "From what I found: castle.");
+        assert_eq!(backend.rounds(), MAX_ROUNDS);
+        assert_eq!(
+            messages.last(),
+            Some(&Message::User(LAST_STEP_LINE.to_owned()))
+        );
+        // A model that answers earlier never sees the line.
+        let early = ScriptedBackend::new(vec![calls("one", &["{}"]), text("Done.")]);
+        let outcome = run(
+            &rounds(&early, &cancellation),
+            vec![Message::User("Hi".into())],
+            &mut executor,
+            &mut sink,
+        )
+        .await;
+        let LoopOutcome::Answered { messages, .. } = outcome else {
+            panic!("answered");
+        };
+        assert!(!messages.contains(&Message::User(LAST_STEP_LINE.to_owned())));
     }
 
     #[tokio::test]

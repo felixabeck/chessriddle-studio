@@ -674,6 +674,10 @@ mod tests {
             call_id: "c1".into(),
             content: "{\"lines\":[]}".into(),
         });
+        // The loop's last-step line follows the tool results as a user message (step 7b, T3).
+        messages.push(Message::User(
+            crate::coach::model_loop::LAST_STEP_LINE.into(),
+        ));
         run(&backend, &messages, None, &tools()).await.0.unwrap();
         let seen = seen.lock().unwrap();
         let sent = &seen[1].1["messages"];
@@ -690,6 +694,11 @@ mod tests {
             sent[3],
             json!({ "role": "tool", "tool_call_id": "c1", "content": "{\"lines\":[]}" })
         );
+        assert_eq!(
+            sent[4],
+            json!({ "role": "user", "content": crate::coach::model_loop::LAST_STEP_LINE })
+        );
+        assert_eq!(sent.as_array().unwrap().len(), 5);
     }
 
     /// Gemini's shape: whole calls without an index, the reasoning signature attached to the

@@ -1121,11 +1121,15 @@ pub(crate) mod tests {
             call_id: "call_1".into(),
             content: "{\"evaluation\":\"+0.30\"}".into(),
         });
+        // The loop's last-step line follows the tool results as a user item (step 7b, T3).
+        messages.push(Message::User(
+            crate::coach::model_loop::LAST_STEP_LINE.into(),
+        ));
         let (second, _) = ask(&backend, &messages, None).await;
         assert_eq!(second.unwrap().text, "Play [[Nf3]].");
 
-        // The second request holds the first round's items as they were (without their status)
-        // and then the result of the call.
+        // The second request holds the first round's items as they were (without their status),
+        // then the result of the call and the last-step line.
         let mut sent_call = call;
         sent_call.as_object_mut().unwrap().remove("status");
         assert_eq!(
@@ -1136,6 +1140,7 @@ pub(crate) mod tests {
                 sent_call,
                 { "type": "function_call_output", "call_id": "call_1",
                   "output": "{\"evaluation\":\"+0.30\"}" },
+                { "role": "user", "content": crate::coach::model_loop::LAST_STEP_LINE },
             ])
         );
     }
