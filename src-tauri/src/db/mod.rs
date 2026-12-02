@@ -1378,7 +1378,7 @@ fn grant_pgn_file(
 #[cfg(test)]
 mod acquisition_cancellation_tests;
 #[cfg(test)]
-mod catalog_conversion;
+pub(crate) mod catalog_conversion;
 #[cfg(test)]
 mod conversion_cancellation_tests;
 #[cfg(test)]

@@ -721,8 +721,8 @@ const ZSTD_FRAME_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 /// The first 16 bytes of every SQLite 3 database file.
 const SQLITE_FILE_HEADER: &[u8; 16] = b"SQLite format 3\0";
 
-/// How a catalog game database arrived: as the database file itself, or as one zstd stream of
-/// it (a hosted release asset must stay under its host's per-file limit).
+/// How a catalog game or puzzle database arrived: as the database file itself, or as one zstd
+/// stream of it (a hosted release asset must stay under its host's per-file limit).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DatabasePayload {
     Plain,
@@ -1586,7 +1586,7 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                     if worker_cancellation.is_cancelled() {
                         return Err(Error::Cancellation);
                     }
-                    let payload = if matches!(op, OpClass::Db) {
+                    let payload = if matches!(op, OpClass::Db | OpClass::PuzzleDb) {
                         accept_database_download_payload(&mut staged_file)?
                     } else {
                         accept_plain_download_payload(&mut staged_file)?;
@@ -11325,8 +11325,50 @@ pub(crate) mod tests {
     async fn download_catalog_database(
         payload: Vec<u8>,
     ) -> (tempfile::TempDir, PathBuf, Result<(), ErrorPayload>) {
+        download_catalog_file(payload, CatalogRoot::Databases).await
+    }
+
+    /// Downloads `payload` as the catalog puzzle database leaf `Catalog.db3` into a fresh puzzle
+    /// root.
+    async fn download_catalog_puzzle_database(
+        payload: Vec<u8>,
+    ) -> (tempfile::TempDir, PathBuf, Result<(), ErrorPayload>) {
+        download_catalog_file(payload, CatalogRoot::Puzzles).await
+    }
+
+    #[derive(Clone, Copy)]
+    enum CatalogRoot {
+        Databases,
+        Puzzles,
+    }
+
+    impl CatalogRoot {
+        fn directory(self) -> &'static str {
+            match self {
+                Self::Databases => "databases",
+                Self::Puzzles => "puzzles",
+            }
+        }
+    }
+
+    async fn download_catalog_file(
+        payload: Vec<u8>,
+        root: CatalogRoot,
+    ) -> (tempfile::TempDir, PathBuf, Result<(), ErrorPayload>) {
         let dir = tempdir().unwrap();
-        let (authority, destination) = database_destination(&dir);
+        let (authority, destination) = match root {
+            CatalogRoot::Databases => database_destination(&dir),
+            CatalogRoot::Puzzles => {
+                let puzzle_root = dir.path().join(root.directory());
+                std::fs::create_dir(&puzzle_root).unwrap();
+                let mut authority = test_path_authority(&dir);
+                let handle = authority
+                    .get_or_create_puzzle_root(&puzzle_root, "Puzzles", None)
+                    .unwrap();
+                let destination = handle.path_ref().clone();
+                (authority, destination)
+            }
+        };
         let integrity = unsigned_test_integrity(&payload);
         let state = AppState {
             http_transport: Arc::new(zip_response(payload)),
@@ -11349,7 +11391,7 @@ pub(crate) mod tests {
             accept_fixture_signature(),
         )
         .await;
-        let installed = dir.path().join("databases").join("Catalog.db3");
+        let installed = dir.path().join(root.directory()).join("Catalog.db3");
         (dir, installed, result)
     }
 
@@ -11382,6 +11424,28 @@ pub(crate) mod tests {
         );
         assert!(!installed.exists());
         assert!(leaves(&dir.path().join("databases")).is_empty());
+    }
+
+    #[tokio::test]
+    async fn zstd_catalog_puzzle_database_installs_the_decompressed_database() {
+        let database = sqlite_fixture();
+        let compressed = zstd::stream::encode_all(database.as_slice(), 3).unwrap();
+        let (_dir, installed, result) = download_catalog_puzzle_database(compressed).await;
+        result.unwrap();
+        assert_eq!(std::fs::read(&installed).unwrap(), database);
+    }
+
+    #[tokio::test]
+    async fn zstd_catalog_puzzle_payload_that_is_not_a_database_publishes_nothing() {
+        let compressed =
+            zstd::stream::encode_all(&b"not a database at all, just text"[..], 3).unwrap();
+        let (dir, installed, result) = download_catalog_puzzle_database(compressed).await;
+        assert_eq!(
+            serde_json::to_value(result.unwrap_err()).unwrap()["message"],
+            "Invalid input: Compressed database payload is not a database"
+        );
+        assert!(!installed.exists());
+        assert!(leaves(&dir.path().join("puzzles")).is_empty());
     }
 
     #[tokio::test]

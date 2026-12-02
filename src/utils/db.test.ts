@@ -38,6 +38,7 @@ import databaseCatalogDocument from "@/catalogs/databases.json?raw";
 import databaseCatalogSignature from "@/catalogs/databases.json.minisig?raw";
 import puzzleCatalogDocument from "@/catalogs/puzzles.json?raw";
 import puzzleCatalogSignature from "@/catalogs/puzzles.json.minisig?raw";
+import engineCatalogDocument from "@/catalogs/engines.json?raw";
 import { CatalogVerificationError } from "@/utils/signedCatalog";
 import {
     DATABASE_NOT_INITIALIZED,
@@ -1214,13 +1215,13 @@ describe("bundled default catalogs", () => {
             databaseCatalogSignature,
         );
         expect(databases.map((db) => db.title)).toContain("Lumbra's Gigabase");
-        // Lumbra's Gigabase comes from this repository's data releases, the rest from En Croissant.
-        const hosts = [
-            "https://db.encroissant.org/",
-            "https://github.com/felixabeck/chessriddle-studio/releases/download/",
-        ];
+        // Catalog databases come from this repository's data releases.
         expect(
-            databases.every((db) => hosts.some((host) => db.downloadLink.startsWith(host))),
+            databases.every((db) =>
+                db.downloadLink.startsWith(
+                    "https://github.com/felixabeck/chessriddle-studio/releases/download/data-",
+                ),
+            ),
         ).toBe(true);
         expect(fetch).not.toHaveBeenCalled();
         expect(mocks.remoteGet).not.toHaveBeenCalled();
@@ -1248,31 +1249,29 @@ describe("bundled default catalogs", () => {
         });
     });
 
-    it("credits Caissabase under CC BY-NC and invents no licence for the other sources", async () => {
+    it("offers Lumbra's Gigabase as the only catalog database", async () => {
         mocks.verifySignedBytes.mockResolvedValue(null);
 
-        const databases = await getDefaultDatabases();
-        const credit = (title: string) => databases.find((db) => db.title === title)?.credit;
+        // Caissabase, Ajedrez Data and MillionBase left with the En Croissant server (2026-12-02).
+        expect((await getDefaultDatabases()).map((db) => db.title)).toEqual(["Lumbra's Gigabase"]);
+    });
 
-        // caissabase.co.uk now redirects elsewhere; the archived page carries the licence footer.
-        expect(credit("Caissabase 2024")).toEqual({
-            author: "Caissabase",
-            website: "https://web.archive.org/web/20241007103203/http://caissabase.co.uk/",
-            license: {
-                name: "CC BY-NC 4.0",
-                url: "https://creativecommons.org/licenses/by-nc/4.0/",
-            },
-            convertedBy: "En Croissant",
+    it("downloads no catalog artifact from the En Croissant server", () => {
+        // Felix, 2026-12-02: catalog downloads come from our own data releases or the author's
+        // official release, never from encroissant.org.
+        const links = [databaseCatalogDocument, puzzleCatalogDocument, engineCatalogDocument]
+            .flatMap((document) => JSON.parse(document) as { downloadLink?: string }[])
+            .map((entry) => entry.downloadLink);
+        expect(links.length).toBeGreaterThan(0);
+        const refused = links.filter((link) => {
+            const url = new URL(link ?? "");
+            return (
+                url.protocol !== "https:" ||
+                url.hostname === "encroissant.org" ||
+                url.hostname.endsWith(".encroissant.org")
+            );
         });
-        // No licence could be established for these sources (2026-11-25).
-        for (const title of [
-            "Ajedrez Data - Correspondence",
-            "Ajedrez Data - OTB",
-            "MillionBase",
-        ]) {
-            expect(databases.some((db) => db.title === title)).toBe(true);
-            expect(credit(title)).toBeUndefined();
-        }
+        expect(refused).toEqual([]);
     });
 
     it("rejects a credit with a non-https link, a malformed release or an unknown field", () => {
@@ -1305,7 +1304,7 @@ describe("bundled default catalogs", () => {
             puzzleCatalogSignature,
         );
         expect(puzzles.map((db) => db.downloadLink)).toEqual([
-            "https://db.encroissant.org/Lichess%20Puzzles%202026.db3",
+            "https://github.com/felixabeck/chessriddle-studio/releases/download/data-puzzles-2026-12/LichessPuzzles-2026-12.db3.zst",
         ]);
         expect(fetch).not.toHaveBeenCalled();
         expect(mocks.remoteGet).not.toHaveBeenCalled();

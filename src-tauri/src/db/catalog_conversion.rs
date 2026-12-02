@@ -12,7 +12,8 @@
 use super::*;
 use tauri::Manager;
 
-fn required_path(name: &str) -> std::path::PathBuf {
+/// An absolute path from the environment variable `name`; the catalog conversions' inputs.
+pub(crate) fn required_path(name: &str) -> std::path::PathBuf {
     let value = std::env::var(name).unwrap_or_else(|_| panic!("{name} must be set"));
     let path = std::path::PathBuf::from(value);
     assert!(path.is_absolute(), "{name} must be an absolute path");

@@ -3207,3 +3207,6 @@ mod tests {
         assert_eq!(missing.root_failure, Some(RootFailure::Missing));
     }
 }
+
+#[cfg(test)]
+mod catalog_conversion;

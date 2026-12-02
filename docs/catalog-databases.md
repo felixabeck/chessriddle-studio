@@ -1,4 +1,12 @@
-# Refreshing a catalog database (Lumbra's Gigabase)
+# Refreshing a catalog database (Lumbra's Gigabase, Lichess puzzles)
+
+Every catalog download comes from our own GitHub data release or from the author's official
+release (Stockfish, RubiChess and Leela on GitHub), never from the En Croissant server (Felix,
+2026-12-02; a test in `src/utils/db.test.ts` refuses an `encroissant.org` link). A correspondence
+database is wanted; Ajedrez Data's has no stated licence, so it waits for Mario Lacunza's
+permission (asked 2026-12-02).
+
+## Lumbra's Gigabase
 
 Studio offers Lumbra's Gigabase in Add database → Web, converted and hosted by us. Michael Jansen
 publishes a new release about once a month. A refresh is routine: download, convert, check,
@@ -70,3 +78,35 @@ the repository (e.g. `~/.cache/lumbra-catalog/$R`), `$W` the checkout.
    app. Add a CHANGELOG line, commit and push. A release of the app is separate and needs Felix.
 10. **Keep old data releases.** Every released app version bundles its catalog, so a data release
     stays as long as any released version points to it; deleting it breaks Install there.
+
+## Lichess puzzles
+
+The puzzle catalog (`src/catalogs/puzzles.json`) offers "Lichess Puzzles YYYY", converted from
+Lichess's puzzle export and hosted by us. Lichess publishes the export under CC0
+(https://database.lichess.org/#puzzles), so no credit is required; the description names Lichess.
+Lichess refreshes the file often, but puzzles do not age like a game collection: refresh once a
+year, under a new title for the new year (installed detection is the leaf `<title>.db3`, so a new
+title is a new download and earlier copies keep working). Within the same year keep the title.
+
+1. **Download** without a browser: `curl -fL -o "$D/lichess_db_puzzle.csv.zst"
+   https://database.lichess.org/lichess_db_puzzle.csv.zst`. Note the `Last-Modified` date and
+   check that the page still states CC0; if not, stop and tell Felix.
+2. **Convert** with the ignored test `puzzle_catalog_conversion`
+   (`src-tauri/src/puzzle/catalog_conversion.rs`), the same optimised `agent-gate` build as above:
+
+   ```bash
+   cd "$W/src-tauri"
+   PUZZLE_CSV_ZST="$D/lichess_db_puzzle.csv.zst" PUZZLE_DB="$D/LichessPuzzles-$R.db3" CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3 agent-gate cargo test --bins puzzle_catalog_conversion -- --ignored --nocapture
+   ```
+
+   It writes the schema `puzzle.rs` reads, checks integrity, vacuums, and prints the puzzle and
+   theme counts. The file is in rollback-journal mode, so nothing is left to fold in.
+3. **Check**: `SELECT COUNT(*) FROM puzzles;` equals the CSV's data lines (`zstd -dc … | wc -l`
+   minus the header), `SELECT COUNT(*) FROM themes;` is about 70 (73 in 2026-12), `PRAGMA integrity_check;` is `ok`.
+4. **Compress, host, sign and test** as steps 5–9 above, with tag `data-puzzles-$R`, asset
+   `LichessPuzzles-$R.db3.zst`, release notes naming Lichess, CC0, the export date and "converted
+   by ChessRiddle Studio", and `src/catalogs/puzzles.json` (`puzzleCount`, `storageSize` of the
+   `.db3`, `downloadLink`, `sha256` of the `.zst`, `signature`) with its `.minisig`. The puzzle
+   download accepts a zstd stream like the database download. Test with the Rust test
+   `catalog_minisign_production_verifies_committed_puzzle_catalog`, `src/utils/db.test.ts`, and an
+   install from Puzzles → Add puzzle database in the real app.

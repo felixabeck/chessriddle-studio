@@ -142,15 +142,15 @@
     {
         "type": "local",
         "name": "Leela Chess Zero",
-        "version": "0.30.0",
+        "version": "0.32.1",
         "os": "windows",
         "bmi2": true,
         "image": "/engines/lc0.svg",
-        "downloadLink": "https://db.encroissant.org/lc0-v0.30.0-windows-gpu-nvidia-cuda.zip",
-        "path": "lc0-v0.30.0-windows-gpu-nvidia-cuda/lc0.exe",
+        "downloadLink": "https://github.com/LeelaChessZero/lc0/releases/download/v0.32.1/lc0-v0.32.1-windows-gpu-nvidia-cuda11.zip",
+        "path": "lc0.exe",
         "elo": 3440,
-        "downloadSize": 251872888,
-        "sha256": "1f290d04146a0bd29ad77045e614d990770b235171652e7011da4e648c3d8830",
-        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjntK2sWYLblWbHYR5HNN9V3MiP912SKXEtn3o4MoZ//kfDGwG+F5syWGt1sQmqtII/wigNbr2E/BctWOZFAN+AQ=\ntrusted comment: timestamp:1789770910\tfile:payload-1f290d04146a0bd29ad77045e614d990770b235171652e7011da4e648c3d8830.txt\n+/imiNt7bGxtu25ynAJxqR+TUOUAWfhOQS3+HtkYNNGpGbZc6XL4F96eN8Gmpxi1N8qPedoc44WfwtxZFlkdBQ==\n"
+        "downloadSize": 250527605,
+        "sha256": "ad0b54f416653f8e080d7999df14efe8344750dbea3217292a9ba2bbef782d83",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjufon9/fMHMPv1j7RiWCOp5H0YwsZVyfm5S3YJn5qxNHp92iPpYoSPpQLDFvj9SYLT3ML86n49sH2N6535hreg4=\ntrusted comment: timestamp:1796247438\tfile:payload-ad0b54f416653f8e080d7999df14efe8344750dbea3217292a9ba2bbef782d83.txt\nfmy3ht8QDe8Aog/Typr3iZmclKmxs20ZZmNt1nmlhEh/1a9cpICS3C8P/d2RI7hgD+Ip2KPQ1Rw1e3ZUmG9RCQ==\n"
     }
 ]

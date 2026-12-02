@@ -2,10 +2,10 @@
     {
         "title": "Lichess Puzzles 2026",
         "description": "A collection of all puzzles from Lichess.org",
-        "puzzleCount": 5751400,
-        "storageSize": 1172987904,
-        "downloadLink": "https://db.encroissant.org/Lichess%20Puzzles%202026.db3",
-        "sha256": "86e93ada18f59be8c192e983ea4e1d84b395b66e198424f4f045bab8e371d0f3",
-        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjkSBnceSrb1wuu3BejDBtzDoZC4SmkM7MXk2/c7UWroF2ls/R9ihQc9cpsyr6Iv0CQOOUTf6bW8kNFUq7/uxEAU=\ntrusted comment: timestamp:1789777666\tfile:payload-86e93ada18f59be8c192e983ea4e1d84b395b66e198424f4f045bab8e371d0f3.txt\nbSji+qyCbcsRiCN2MFHSqZqcdRTggKgYK1Rp3hr4r34GfLSpDNL4/CChQfrrWF8PZYfEAsVa9gfX8RXauQ38CQ==\n"
+        "puzzleCount": 6217718,
+        "storageSize": 1237663744,
+        "downloadLink": "https://github.com/felixabeck/chessriddle-studio/releases/download/data-puzzles-2026-12/LichessPuzzles-2026-12.db3.zst",
+        "sha256": "ef7481c5bdfca012b43fc09461b2a8e0d32626649ff5943a06c89189e692f91e",
+        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjqZnu8uxVlMhRX7fRw+Fe4dkWgnJkRC1K1D3/pp4RMzTU0qAEKl9qVI6TjQ/N7DQc1h8JdGNJ6UnkUNzqKnTJQw=\ntrusted comment: timestamp:1796248073\tfile:payload-ef7481c5bdfca012b43fc09461b2a8e0d32626649ff5943a06c89189e692f91e.txt\nCHwUe91ph22DyuNAonHFd5d0ubXod3AVitUyNgEnhiE/zStJdkL/US8E7vSFTlZV5RRGv0PAx4LBgbhYAhlTBQ==\n"
     }
 ]

@@ -3204,7 +3204,9 @@ test("accounts-puzzles-engines: engine and catalogue cards keep the shared gap",
     await page.getByRole("button", { name: "Import or download database", exact: true }).click();
     const databaseDialog = page.getByRole("dialog", { name: "Add Database", exact: true });
     await expect(databaseDialog.getByRole("button", { name: "Install" }).first()).toBeVisible();
-    await expectCardGap(databaseDialog.locator(".mantine-SimpleGrid-root:visible"), 3, 2);
+    // One catalog database (Lumbra's Gigabase) leaves no gap to measure; the grid is the one the
+    // engine dialog checks above.
+    await expect(databaseDialog.locator(".mantine-SimpleGrid-root:visible > *")).toHaveCount(1);
 });
 
 test("accounts-puzzles-engines: add engine download catalog", async ({
