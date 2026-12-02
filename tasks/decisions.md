@@ -18816,3 +18816,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The review already holds the engine's evaluation of every move. Reversal path: restore the sentence in `PERSONAL_DEBRIEF_RULES`.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"5df305ba37e41bb9f9e9fe6f81b75a9b1c3d4793fd4a1bb443d8f8cc85f7bef0","input_sha256":"053914ca0e6da2128dc7132c0e3a01fd4dce8cfe7c12e705b119a434cafeac8b","kind":"mutation-receipt","operation":"12886788a9bafc983c1a134774b5fd6ef44f0d2a94e96e031a9a09b7d36c37aa","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-65"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-66 — May the Coach's bracketed lines start from another move of the game? (step 11b, D5)
+
+* **Question:** With `at` the Coach checks lines from other moves; its clickable lines are replayed from the board's position.
+* **Governs:** src-tauri/src/coach/prompt.rs
+* **Chosen:** Bracketed lines still start from the position on the board only; a debrief names game moves by number.
+* **Rejected:** Clickable lines from any move of the game (needs a starting point per line in the answer's grammar and on the board).
+* **Reason:** Out of scope for this repair; the existing rule stays true. Reversal path: a later step adds a starting move to a line segment.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a3b5f075f4a7a803b46cb98738d7f9154410ff96b31443a8c91df6dcda33db57","input_sha256":"2b5f64f44b71ea630f0d88139622a55de8b65867f037f385896cb3b784523b11","kind":"mutation-receipt","operation":"0cf7d2e7f24c73036e435aa9670fa5e1d586221f203cffcb10b551ba4cc86aff","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-66"],"target":"decisions-ledger","v":1} -->
