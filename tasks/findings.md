@@ -31679,3 +31679,16 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 * **Open question:** whether the file library should read such a file with a Windows-1252 fallback (as the database importer's finding f-20261115-01 proposed for import) or keep refusing it with a visible message; at minimum the refusal must be shown to the player.
 * **Related:** f-20261115-01 (database import of Latin-1 names; handled, different path) — named here because its Root is `-`.
 * **Found by:** the orchestrating session of the Coach platform run (real run 3), filed by the Coach step 11a build session
+
+---
+
+## 2026-12-02 — filed through the inbox spool
+
+### The compact title-bar menu snapshot still shows the File menu without Print
+
+* **ID:** f-20261202-07 · **Status:** open · **Area:** e2e-gate · **Root:** none · **Entry:** inline · **Blocked:** none
+* **CI run:** 46872941525
+* **Repair owner:** a5da5f80-a0f7-4d5f-b61a-8abe4912451a on tuxedo-atlas, 2026-12-02T13:44:25+01:00
+* **Impact class:** tooling
+* **Failure scenario:** `e2e (2/3)` of Test run 46872941525 on `a4ef921cc`: `async-errors.spec.ts:690` "compact title-bar: mouse actions and German popup geometry at 320px / 200%" fails `toHaveScreenshot(compact-menu-root.png)` with 754 pixels different. Print (`8df5c1433`) added "Drucken…" to the shared File menu list, so the in-app menu root grew one row; the build re-recorded the ⋯ menu snapshots but missed this spec.
+* **Fix direction:** re-record `compact-menu-root.png` in the e2e container after checking the new row is the only difference, then push through the ordinary route.
