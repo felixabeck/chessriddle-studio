@@ -18786,3 +18786,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** One parameter keeps the tool list small and stable. Reversal path: remove the parameter from the personal board specs and `tools::execute`.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"fdf374ddd5893509d9561c2a97bcd56f6133f30fb42da6685007d63807dec5f4","input_sha256":"a4d8d43552312fd81e428f7dd4e8ff05f1a8dea48c73f955d923590d9b117b7c","kind":"mutation-receipt","operation":"7895fbee9777f9e6ad08640b72daddd46f1022c919e7e1ffacb7c2846d8c793a","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-62"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-63 — How does a tool call name the position of the game it starts from? (step 11b, D2)
+
+* **Question:** `at` needs a form the model already uses for game moves.
+* **Governs:** src-tauri/src/coach/tools.rs
+* **Chosen:** Move number and side to move, the position before the game's move there; the move after the last move names the position after it.
+* **Rejected:** A half-move index or a FEN (the model would have to count or copy, and a FEN could name a position outside the game).
+* **Reason:** It is the form `propose_game_note` and the review packet already use. Reversal path: none of its own (part of step 11b D1).
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"444cee99aca2c2c22c7ddc7189cc1f9b78e2f435b8c80565364f912b71f365ff","input_sha256":"555d4d5c8b780a4998f275765c3359bfa5bab3596f65b234f2b53d2cdb07291f","kind":"mutation-receipt","operation":"78b82d940295c14802cbd311a9b743e96edd7f8ebba3bffc2ae99e1a5bf5076e","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-63"],"target":"decisions-ledger","v":1} -->
