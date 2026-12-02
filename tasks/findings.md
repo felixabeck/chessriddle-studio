@@ -31708,3 +31708,17 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 * **Failure scenario:** `e2e (1/3)` of Test run 46900605158 on `029c36b4f` (print polish) and of run 46900641433 on `f68ca820a`: `game-report.spec.ts:1042` "Debrief with the Coach … opens in the game note dialog" exceeds the 45,000 ms test timeout in all six projects (48–53 s, the last step an axe scan). It passes locally in the e2e container in 10–12 s on the same commit. Its CI durations before were already at the limit: 40–46 s on run 46892014809 (`81dc7a0fa`) and 30–35 s on the green run 46893970436 (`be6a08292`). The failing shards ran about 1.5× slower across unrelated tests (17.7 m vs 11.5 m), so normal runner variance pushes the test over. The test walks six states, each with an axe scan and a snapshot; the print diff does not reach its path.
 * **Fix direction:** give this one multi-state test its own budget with `test.setTimeout(120_000)`, as `saved-layouts` and `chessriddle-training` do for their long flows, citing the measured durations; then push through the ordinary route.
 * **Found by:** Claude Code (Opus 5.5), print polish push (CI wait)
+
+---
+
+## 2026-12-02 — filed through the inbox spool
+
+### The board ⋯ menu e2e helper repeats a click that already landed when the page is slow
+
+* **ID:** f-20261202-09 · **Status:** open · **Area:** e2e-gate · **Root:** none · **Entry:** inline · **Blocked:** none
+* **CI run:** 46907164350
+* **Repair owner:** a5da5f80-a0f7-4d5f-b61a-8abe4912451a on tuxedo-atlas, 2026-12-02T16:13:03+01:00
+* **Impact class:** tooling
+* **Failure scenario:** `e2e (3/3)` of Test run 46907164350 on `03a622af4` (records-only; the same code passed on runs 46900605158 and 46900641433, and 5/5 locally): `repertoire-single-tree.spec.ts:134` fails in `chooseBoardMoreAction` (`e2e/fixtures.ts`). The trace shows the first `item.click({ timeout: 2000 })` reaching "performing click action" and timing out after 2,041 ms while the page's main thread was busy; the "Add lines to a repertoire" dialog did open (failure screenshot). The `toPass` retry then found the closing menu, clicked again (2,017 ms timeout), and looped to its 10 s limit. The retry was added in `24d025367` for a menu closed by a board-bar remount, and it cannot tell that case from a click the page already received.
+* **Fix direction:** record in the page (one capture-phase document listener) that a menu item received a click, and stop retrying once it has; the remount case, where no click landed, still reopens the menu.
+* **Found by:** Claude Code (Opus 5.5), print polish push (CI wait)
