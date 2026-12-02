@@ -3011,7 +3011,8 @@ export type ComparedPair = { a: number; b: number;
  */
 reason: string }
 /**
- * One proposal as the comparison sees it: its number, kind, and the starts of its title and body.
+ * One proposal as the comparison sees it: its number, kind, the starts of its title and body, and
+ * its group (step 11a, R4).
  */
 export type ComparedProposal = { number: number; kind: ImportEntryKind; 
 /**
@@ -3021,7 +3022,13 @@ title: string;
 /**
  * At most [`MAX_COMPARED_BODY_CHARS`].
  */
-body: string }
+body: string; 
+/**
+ * The heading the player's notes put the proposal under, at most [`MAX_GROUP_CHARS`]. Absent
+ * is not written when the line is serialised, so the line counted here is byte for byte the
+ * one the renderer counts.
+ */
+group?: string | null }
 export type CompletionChanged = { id: string }
 /**
  * Shared outcome shape, also usable by the account workflow without another mailbox contract.

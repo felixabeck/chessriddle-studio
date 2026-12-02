@@ -2880,6 +2880,26 @@ mod tests {
                 "{name}"
             );
         }
+        // Step 11a, R1: the material path takes the same sizes of Word document as the notes
+        // import. A file above the bound is only sized: its declared length is checked first.
+        let large = file_in(
+            &f.dir,
+            "large.docx",
+            &crate::coach::note_import::tests::docx_with_stored_picture(
+                "Develop first.",
+                crate::coach::note_import::tests::ABOVE_THE_OLD_DOCX_BOUND,
+            ),
+        );
+        assert!(attach(&state, &id, Some(large)).await.is_ok());
+        let too_large = f.dir.path().join("too-large.docx");
+        std::fs::File::create(&too_large)
+            .unwrap()
+            .set_len(super::super::document_text::MAX_DOCX_FILE_BYTES as u64 + 1)
+            .unwrap();
+        assert_eq!(
+            attach(&state, &id, Some(too_large)).await,
+            Err(CoachError::DocumentTooLarge)
+        );
         assert_eq!(
             attach(&state, "", Some(f.dir.path().join("x.txt"))).await,
             Err(CoachError::InvalidInput)

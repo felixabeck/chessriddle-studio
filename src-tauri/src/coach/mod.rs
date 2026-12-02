@@ -75,7 +75,7 @@ pub(crate) use self::game_note_proposal::PersonalGameNoteProposal;
 pub(crate) use self::material_file::MaterialFileStore;
 pub(crate) use self::note_import::{
     ImportCompareInput, ImportComparison, ImportPartInput, ImportPartProposals, ImportedDocument,
-    MAX_NOTE_IMPORT_CALLS,
+    NoteImportPool,
 };
 pub(crate) use self::notebook::NotebookStore;
 pub(crate) use self::personal::{
@@ -178,8 +178,9 @@ pub(crate) struct Coach {
     scoresheet_reads: Arc<TurnSlots<String, MAX_SCORESHEET_READS>>,
     /// Position readings from a board picture: one per window, two overall.
     position_reads: Arc<TurnSlots<String, MAX_POSITION_READS>>,
-    /// The model calls of notes imports: one per window, four overall.
-    note_imports: Arc<TurnSlots<String, MAX_NOTE_IMPORT_CALLS>>,
+    /// The model calls of notes imports: per window up to three part calls or one comparison, six
+    /// overall (step 11a, R5).
+    note_imports: NoteImportPool,
     /// The model calls of game-note imports from annotated games: one per window, four overall.
     game_note_imports: Arc<TurnSlots<String, MAX_GAME_NOTE_IMPORT_CALLS>>,
     chatgpt: Arc<ChatGpt>,
@@ -600,7 +601,7 @@ impl Coach {
             personal_turns: Arc::default(),
             scoresheet_reads: Arc::default(),
             position_reads: Arc::default(),
-            note_imports: Arc::default(),
+            note_imports: NoteImportPool::default(),
             game_note_imports: Arc::default(),
             chatgpt,
             grok,
@@ -4017,7 +4018,7 @@ mod tests {
         assert!(text(&bodies[1]).contains("Then castle."));
         assert!(!text(&bodies[1]).contains("five hours a week"));
         assert!(!text(&bodies[1]).contains("Archived thought"));
-        assert_eq!(the_coach(&state).note_imports.0.lock().unwrap().len(), 0);
+        assert_eq!(the_coach(&state).note_imports.running(), 0);
     }
 
     #[tokio::test]
@@ -4348,13 +4349,20 @@ mod tests {
     /// the scoresheet read's pool and the notes import's pool alike.
     #[tokio::test]
     async fn a_model_call_frees_its_slot_after_success_failure_and_cancel() {
-        model_call_frees_its_slot(|coach| &coach.scoresheet_reads).await;
-        model_call_frees_its_slot(|coach| &coach.note_imports).await;
-        model_call_frees_its_slot(|coach| &coach.game_note_imports).await;
+        model_call_frees_its_slot(|coach| &coach.scoresheet_reads, 1).await;
+        model_call_frees_its_slot(
+            |coach| &coach.note_imports.parts,
+            note_import::MAX_PARTS_AT_ONCE,
+        )
+        .await;
+        model_call_frees_its_slot(|coach| &coach.note_imports.compares, 1).await;
+        model_call_frees_its_slot(|coach| &coach.game_note_imports, 1).await;
     }
 
-    async fn model_call_frees_its_slot<const MAX: usize>(
-        slots_of: fn(&Coach) -> &Arc<TurnSlots<String, MAX>>,
+    /// `per_window` is how many calls of one window the pool admits at once.
+    async fn model_call_frees_its_slot<P: crate::coach::model_call::CallSlots>(
+        slots_of: fn(&Coach) -> &Arc<P>,
+        per_window: usize,
     ) {
         use crate::coach::model_call::{run_model_call, CallPrompt, CallTarget};
 
@@ -4362,7 +4370,7 @@ mod tests {
         let connection = local_connection(&coach, "http://127.0.0.1:9/v1", None).await;
         let state = crate::AppState::default();
         assert!(state.coach.set(coach).is_ok());
-        let running = |state: &crate::AppState| slots_of(the_coach(state)).0.lock().unwrap().len();
+        let running = |state: &crate::AppState| slots_of(the_coach(state)).running();
         let target = || CallTarget {
             connection: connection.clone(),
             model: "m".into(),
@@ -4409,7 +4417,8 @@ mod tests {
         assert_eq!(failed, Err(CoachError::RateLimited));
         assert_eq!(running(&state), 0);
 
-        // A running call holds the window's slot: a second call in that window is Busy.
+        // A running call holds a place of the window; once the window's places are taken, a
+        // further call in that window is Busy.
         let ticket = state.operations.prepare_read("main").unwrap();
         let cancel_ticket = ticket.clone();
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
@@ -4435,6 +4444,9 @@ mod tests {
         let cancel = async {
             let _ = started_rx.await;
             assert_eq!(running(&state), 1);
+            let others: Vec<_> = (1..per_window)
+                .map(|_| slots_of(the_coach(&state)).take_for("main").unwrap())
+                .collect();
             let second = state.operations.prepare_read("main").unwrap();
             let busy: Result<u8, _> = run_model_call(
                 &state,
@@ -4448,6 +4460,7 @@ mod tests {
             )
             .await;
             assert_eq!(busy, Err(CoachError::Busy));
+            drop(others);
             state
                 .operations
                 .cancel_read(&cancel_ticket, "main")

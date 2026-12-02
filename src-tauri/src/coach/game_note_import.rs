@@ -384,6 +384,6 @@ mod tests {
         );
         assert_eq!(running(), 0);
         // The notes import's pool is untouched by this import.
-        assert_eq!(coach.note_imports.0.lock().unwrap().len(), 0);
+        assert_eq!(coach.note_imports.running(), 0);
     }
 }

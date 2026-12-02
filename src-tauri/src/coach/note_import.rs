@@ -6,7 +6,7 @@
 //!
 //! Picking, reading and the conversion to text are shared with the files attached to training
 //! materials ([`super::document_text`], which holds the reader's bounds: a text file of at most 2 MiB
-//! in UTF-8, a Word document of at most 32 MiB whose main part alone is read for the text, parsed as
+//! in UTF-8, a Word document of at most 256 MiB whose main part alone is read for the text, parsed as
 //! a bounded stream). The import's own bound is its text: at most [`MAX_IMPORT_TEXT_BYTES`]; a
 //! longer one is cut and the answer says so.
 //!
@@ -21,7 +21,10 @@
 //! plan and the left-out lines are fitted into the notebook's and the plan's bounds, and a reply
 //! that is not the asked-for object after three rounds is `proposalsUnreadable`.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -48,8 +51,8 @@ use super::{
     effort_is_plain,
     error::CoachError,
     model_call::{
-        ask_until_parsed, claim_model_call, run_model_call, Attempt, CallPrompt, CallTarget,
-        ClaimedModelCall, ParseOutcome,
+        ask_until_parsed, claim_model_call, run_model_call, Attempt, CallPrompt, CallSlots,
+        CallTarget, ClaimedModelCall, ParseOutcome,
     },
     model_loop::ModelRounds,
     notebook::{
@@ -263,8 +266,11 @@ pub(crate) const MAX_IMPORT_PART_BYTES: usize = 12 * 1024;
 pub(crate) const MAX_IMPORT_PART_HEADING_CHARS: usize = 300;
 /// Parts of one import; 512 KiB in parts of 12 KiB is about 43.
 const MAX_IMPORT_PARTS: u32 = 1_000;
-/// Model calls of imports running at the same time over all windows (at most one per window).
-pub(crate) const MAX_NOTE_IMPORT_CALLS: usize = 4;
+/// Part calls of one window's import running at the same time (step 11a, R5, D5).
+pub(crate) const MAX_PARTS_AT_ONCE: usize = 3;
+/// Model calls of imports running at the same time over all windows: two windows with three part
+/// calls each.
+pub(crate) const MAX_NOTE_IMPORT_CALLS: usize = 6;
 /// Model rounds of one call: the first and up to two repairs of a refused reply.
 pub(crate) const MAX_IMPORT_ROUNDS: usize = 3;
 /// Entries one part's reply may propose; more are left out and counted apart from unusable ones
@@ -276,6 +282,133 @@ pub(crate) const MAX_LEFT_OUT_LINES: usize = 20;
 pub(crate) const MAX_LEFT_OUT_CHARS: usize = 200;
 /// The reservation label of the proposals command.
 const PART_COMMAND: &str = "coach_import_part";
+
+/// The two kinds of model call of an import.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ImportCallKind {
+    Part,
+    Compare,
+}
+
+/// The import calls one window runs: part calls, or the comparison.
+#[derive(Default)]
+struct WindowImportCalls {
+    parts: usize,
+    comparing: bool,
+}
+
+type ImportCallsHeld = std::sync::Mutex<std::collections::HashMap<String, WindowImportCalls>>;
+
+fn held_calls(
+    held: &ImportCallsHeld,
+) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, WindowImportCalls>> {
+    held.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The notes import's own pool (step 11a, R5): per window either up to [`MAX_PARTS_AT_ONCE`] part
+/// calls or one comparison, never both, and at most [`MAX_NOTE_IMPORT_CALLS`] over all windows.
+/// `parts` and `compares` are the two doors to the one count, one per kind of call.
+pub(crate) struct NoteImportPool {
+    pub(crate) parts: Arc<NoteImportCalls>,
+    pub(crate) compares: Arc<NoteImportCalls>,
+}
+
+impl Default for NoteImportPool {
+    fn default() -> Self {
+        let held: Arc<ImportCallsHeld> = Arc::default();
+        let door = |kind| {
+            Arc::new(NoteImportCalls {
+                held: Arc::clone(&held),
+                kind,
+            })
+        };
+        Self {
+            parts: door(ImportCallKind::Part),
+            compares: door(ImportCallKind::Compare),
+        }
+    }
+}
+
+impl NoteImportPool {
+    /// Import calls holding a place over all windows.
+    #[cfg(test)]
+    pub(crate) fn running(&self) -> usize {
+        self.parts.running()
+    }
+}
+
+/// One kind's door to the import's pool.
+pub(crate) struct NoteImportCalls {
+    held: Arc<ImportCallsHeld>,
+    kind: ImportCallKind,
+}
+
+/// One running import call's place. Dropping it frees the place on every way the call ends.
+pub(crate) struct NoteImportSlot {
+    held: Arc<ImportCallsHeld>,
+    window: String,
+    kind: ImportCallKind,
+}
+
+impl CallSlots for NoteImportCalls {
+    type Slot = NoteImportSlot;
+
+    fn take_for(self: &Arc<Self>, window: &str) -> Result<NoteImportSlot, CoachError> {
+        let mut held = held_calls(&self.held);
+        let running: usize = held
+            .values()
+            .map(|calls| calls.parts + usize::from(calls.comparing))
+            .sum();
+        if running >= MAX_NOTE_IMPORT_CALLS {
+            return Err(CoachError::Busy);
+        }
+        let (parts, comparing) = held
+            .get(window)
+            .map_or((0, false), |calls| (calls.parts, calls.comparing));
+        let admitted = match self.kind {
+            ImportCallKind::Part => !comparing && parts < MAX_PARTS_AT_ONCE,
+            ImportCallKind::Compare => !comparing && parts == 0,
+        };
+        if !admitted {
+            return Err(CoachError::Busy);
+        }
+        let calls = held.entry(window.to_owned()).or_default();
+        match self.kind {
+            ImportCallKind::Part => calls.parts += 1,
+            ImportCallKind::Compare => calls.comparing = true,
+        }
+        Ok(NoteImportSlot {
+            held: Arc::clone(&self.held),
+            window: window.to_owned(),
+            kind: self.kind,
+        })
+    }
+
+    #[cfg(test)]
+    fn running(&self) -> usize {
+        held_calls(&self.held)
+            .values()
+            .map(|calls| calls.parts + usize::from(calls.comparing))
+            .sum()
+    }
+}
+
+impl Drop for NoteImportSlot {
+    fn drop(&mut self) {
+        let mut held = held_calls(&self.held);
+        let Some(calls) = held.get_mut(&self.window) else {
+            return;
+        };
+        match self.kind {
+            ImportCallKind::Part => calls.parts = calls.parts.saturating_sub(1),
+            ImportCallKind::Compare => calls.comparing = false,
+        }
+        if calls.parts == 0 && !calls.comparing {
+            held.remove(&self.window);
+        }
+    }
+}
 
 /// What one part is read with. Unknown fields are refused.
 #[derive(Deserialize, Type)]
@@ -388,7 +521,7 @@ Rules:\n\
 - A rule the player wants to play by is a \"principle\". Something the player learnt from a position or a game is a \"lesson\". Everything else worth keeping is a \"note\".\n\
 - Give a \"group\" only when the notes themselves put a thought under a topic, such as a heading; use the topic's words.\n\
 - Text about how the player trains (goals, time per week, areas to work on, questions to ask themselves each week or month) goes into \"plan\", not into entries.\n\
-- Leave out greetings, lists of moves without words, and anything that is not about chess. Leave out rows of tables and lists that hold only names, dates, results, ratings or numbers, such as a tournament's results or a list of games. Name each thing you left out in one short line in \"leftOut\".\n\
+- Leave out greetings, lists of moves without words, and anything that is not about chess. Leave out rows of tables and lists that hold only names, dates, results, ratings or numbers, such as a tournament's results or a list of games. A short remark that only rates one game of such a table or list, such as how the opening or the time management went in that game, belongs to that game's row and is left out with it, unless it states a rule or a lesson that stands without the game. When the same line stands in the notes several times, make one entry of it. Name each thing you left out in one short line in \"leftOut\".\n\
 - An entry needs words that carry a thought. A bare move, a name or a heading alone is not an entry; a principle that is one short sentence is one.\n\
 - Never add advice, ideas or facts of your own. If the part holds nothing to keep, answer with empty lists.\n\
 - A picture in the notes stands as the marker [picture N]. When an entry speaks about the chess board a picture shows, give that picture's number N as \"picture\"; otherwise give null.\n\
@@ -697,7 +830,7 @@ pub(crate) async fn read_part(
         window,
         ticket,
         PART_COMMAND,
-        |coach| &coach.note_imports,
+        |coach| &coach.note_imports.parts,
         CallTarget {
             connection,
             model,
@@ -732,7 +865,8 @@ pub(crate) const MAX_PAIR_REASON_CHARS: usize = 200;
 /// The reservation label of the comparison command.
 const COMPARE_COMMAND: &str = "coach_import_compare";
 
-/// One proposal as the comparison sees it: its number, kind, and the starts of its title and body.
+/// One proposal as the comparison sees it: its number, kind, the starts of its title and body, and
+/// its group (step 11a, R4).
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ComparedProposal {
@@ -742,6 +876,12 @@ pub(crate) struct ComparedProposal {
     pub title: String,
     /// At most [`MAX_COMPARED_BODY_CHARS`].
     pub body: String,
+    /// The heading the player's notes put the proposal under, at most [`MAX_GROUP_CHARS`]. Absent
+    /// is not written when the line is serialised, so the line counted here is byte for byte the
+    /// one the renderer counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub group: Option<String>,
 }
 
 /// What one comparison is asked with. Unknown fields are refused.
@@ -774,6 +914,9 @@ impl ImportCompareInput {
                 || proposal.body.chars().count() > MAX_COMPARED_BODY_CHARS
                 || proposal.title.contains('\0')
                 || proposal.body.contains('\0')
+                || proposal.group.as_deref().is_some_and(|group| {
+                    group.chars().count() > MAX_GROUP_CHARS || group.contains('\0')
+                })
             {
                 return Err(CoachError::InvalidInput);
             }
@@ -832,11 +975,11 @@ impl ImportComparison {
 
 const COMPARE_SYSTEM_PROMPT: &str = "\
 You compare the entries a chess player is about to import into their notebook, as JSON.
-Each entry has a number, a kind, its title and the start of its body.
+Each entry has a number, a kind, its title, the start of its body and, when the player put it under a heading, its group.
 The entries already in the player's notebook may follow, each with a number that starts with N, its title and the start of its body.
 Rules:
 - Name two entries as \"same\" when they say the same thing, in the same or in other words.
-- Name two entries as \"contradict\" only when both speak about the same situation and following one means going against the other. Rules for different situations, and rules that complement each other, do not contradict.
+- Name two entries as \"contradict\" only when both speak about the same situation and following one means going against the other. Rules for different situations, and rules that complement each other, do not contradict. An entry's group is the heading the player put it under; when two groups name different situations, such as different kinds of opponents or different phases of the game, their entries are rules for different situations.
 - Name an entry and a notebook entry as \"known\" when they say the same thing, in the same or in other words or languages. Never pair two notebook entries.
 - Give each pair a reason of one short sentence, in the player's interface language.
 - Only compare. Never judge whether an entry is right, and never add advice of your own.
@@ -1054,7 +1197,7 @@ pub(crate) async fn compare_proposals(
     require_coach_and_ticket(state, ticket.as_deref())?;
     let lines = input.validated_lines()?;
     let claimed = claim_model_call(state, window, ticket, COMPARE_COMMAND, |coach| {
-        &coach.note_imports
+        &coach.note_imports.compares
     })?;
     let read = state.notebook.import_compare_entries();
     compare_claimed(state, claimed, input, &lines, read).await
@@ -1064,7 +1207,7 @@ pub(crate) async fn compare_proposals(
 /// the empty answer or the call. Every exit drops `claimed`, which releases the reservation.
 async fn compare_claimed(
     state: &crate::AppState,
-    claimed: ClaimedModelCall<MAX_NOTE_IMPORT_CALLS>,
+    claimed: ClaimedModelCall<NoteImportCalls>,
     input: ImportCompareInput,
     lines: &str,
     read: impl std::future::Future<Output = Result<Vec<(String, String)>, NotebookError>>,
@@ -1183,6 +1326,44 @@ pub(crate) mod tests {
             zip.finish().unwrap();
         }
         out.into_inner()
+    }
+
+    /// Bytes above the `.docx` bound before step 11a (32 MiB).
+    pub(crate) const ABOVE_THE_OLD_DOCX_BOUND: usize = 33 * 1024 * 1024;
+
+    /// A `.docx` whose main part holds one paragraph of `text`, plus one stored picture part of
+    /// `picture_bytes` that no drawing shows, so nothing of it is decoded (step 11a, R1).
+    pub(crate) fn docx_with_stored_picture(text: &str, picture_bytes: usize) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut out);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zip.start_file("[Content_Types].xml", options).unwrap();
+            zip.write_all(b"<Types/>").unwrap();
+            zip.start_file(DOCX_MAIN_PART, options).unwrap();
+            zip.write_all(body(&para(text)).as_bytes()).unwrap();
+            zip.start_file("word/media/image1.png", options).unwrap();
+            zip.write_all(&vec![0u8; picture_bytes]).unwrap();
+            zip.finish().unwrap();
+        }
+        out.into_inner()
+    }
+
+    #[tokio::test]
+    async fn a_word_document_above_32_mib_with_pictures_is_read() {
+        let (dir, authority) = make_test_authority();
+        let (state, _credentials) = import_state(authority, Some(true));
+        let word = dir.path().join("Notes with pictures.docx");
+        std::fs::write(
+            &word,
+            docx_with_stored_picture("Develop first.", ABOVE_THE_OLD_DOCX_BOUND),
+        )
+        .unwrap();
+        assert!(std::fs::metadata(&word).unwrap().len() > 32 * 1024 * 1024);
+        let document = pick_path(&state, &word).await.unwrap();
+        assert_eq!(document.text, "Develop first.");
+        assert!(!document.cut);
     }
 
     fn body(content: &str) -> String {
@@ -1506,8 +1687,12 @@ pub(crate) mod tests {
             pick_path(&state, &big).await,
             Err(CoachError::DocumentTooLarge)
         );
+        // The declared length is checked before any byte is read, so the file is only sized.
         let big_word = dir.path().join("big.docx");
-        std::fs::write(&big_word, vec![0u8; MAX_DOCX_FILE_BYTES + 1]).unwrap();
+        std::fs::File::create(&big_word)
+            .unwrap()
+            .set_len(MAX_DOCX_FILE_BYTES as u64 + 1)
+            .unwrap();
         assert_eq!(
             pick_path(&state, &big_word).await,
             Err(CoachError::DocumentTooLarge)
@@ -2156,6 +2341,10 @@ pub(crate) mod tests {
             // Step 8, R1.4: tables of results and bare moves are no entries.
             "Leave out rows of tables and lists that hold only names, dates, results, ratings or numbers",
             "An entry needs words that carry a thought. A bare move, a name or a heading alone is not an entry; a principle that is one short sentence is one.",
+            // Step 11a, R2: a remark about one game goes with its row; a repeated line is one
+            // entry.
+            "A short remark that only rates one game of such a table or list, such as how the opening or the time management went in that game, belongs to that game's row and is left out with it, unless it states a rule or a lesson that stands without the game.",
+            "When the same line stands in the notes several times, make one entry of it.",
             "At most 150 entries,",
             "Name each thing you left out in one short line in \"leftOut\".",
             "Never add advice, ideas or facts of your own.",
@@ -2230,15 +2419,35 @@ pub(crate) mod tests {
         let (_dir, authority) = make_test_authority();
         let (state, _credentials) = import_state(authority, Some(true));
         let coach = state.coach.get().unwrap();
-        let running = || coach.note_imports.0.lock().unwrap().len();
+        let running = || coach.note_imports.running();
 
-        // A window whose import call is running gets `busy`; another window does not wait on it.
-        let held = coach.note_imports.take_key("main".to_owned()).unwrap();
+        // A window whose comparison is running gets `busy` for a part; so does a window with
+        // three part calls running.
+        let held = coach.note_imports.compares.take_for("main").unwrap();
         let ticket = state.operations.prepare_read("main").ok();
         assert_eq!(
             read_part(part_input("x"), ticket, &state, "main").await,
             Err(CoachError::Busy)
         );
+        drop(held);
+        assert_eq!(running(), 0);
+        let mut held: Vec<_> = (0..MAX_PARTS_AT_ONCE)
+            .map(|_| coach.note_imports.parts.take_for("main").unwrap())
+            .collect();
+        let ticket = state.operations.prepare_read("main").ok();
+        assert_eq!(
+            read_part(part_input("x"), ticket, &state, "main").await,
+            Err(CoachError::Busy)
+        );
+        // Beside two part calls a third one gets its place (the test connection has no secret, so
+        // it stops later, at the backend, with another code).
+        held.pop();
+        let ticket = state.operations.prepare_read("main").ok();
+        let third = read_part(part_input("x"), ticket, &state, "main").await;
+        assert!(!matches!(
+            third,
+            Err(CoachError::Busy | CoachError::InvalidInput) | Ok(_)
+        ));
         drop(held);
         assert_eq!(running(), 0);
 
@@ -2254,6 +2463,47 @@ pub(crate) mod tests {
         assert_eq!(running(), 0);
         // The scoresheet's pool is untouched by an import.
         assert_eq!(coach.scoresheet_reads.0.lock().unwrap().len(), 0);
+    }
+
+    /// Step 11a, R5: per window three part calls or one comparison, never both, six overall; every
+    /// place is free again when its guard is dropped.
+    #[test]
+    fn the_imports_pool_admits_three_parts_or_one_comparison_per_window_and_six_overall() {
+        let pool = NoteImportPool::default();
+        let part = |window: &str| pool.parts.take_for(window);
+        let compare = |window: &str| pool.compares.take_for(window);
+
+        let mut main: Vec<_> = (0..MAX_PARTS_AT_ONCE)
+            .map(|_| part("main").unwrap())
+            .collect();
+        assert_eq!(part("main").err(), Some(CoachError::Busy));
+        assert_eq!(compare("main").err(), Some(CoachError::Busy));
+        // One part call left is still enough to keep the comparison out.
+        main.truncate(1);
+        assert_eq!(compare("main").err(), Some(CoachError::Busy));
+        main.clear();
+        assert_eq!(pool.running(), 0);
+
+        let comparing = compare("main").unwrap();
+        assert_eq!(part("main").err(), Some(CoachError::Busy));
+        assert_eq!(compare("main").err(), Some(CoachError::Busy));
+        drop(comparing);
+        assert_eq!(pool.running(), 0);
+
+        let first: Vec<_> = (0..MAX_PARTS_AT_ONCE)
+            .map(|_| part("main").unwrap())
+            .collect();
+        let second: Vec<_> = (0..MAX_PARTS_AT_ONCE)
+            .map(|_| part("other").unwrap())
+            .collect();
+        assert_eq!(pool.running(), MAX_NOTE_IMPORT_CALLS);
+        assert_eq!(part("third").err(), Some(CoachError::Busy));
+        assert_eq!(compare("third").err(), Some(CoachError::Busy));
+        drop(second);
+        let third = compare("third").unwrap();
+        drop((first, third));
+        assert_eq!(pool.running(), 0);
+        assert!(held_calls(&pool.parts.held).is_empty());
     }
 
     // -- I4: the comparison --------------------------------------------------------------
@@ -2392,10 +2642,42 @@ pub(crate) mod tests {
         let lines = compare_input(full("a")).validated_lines().unwrap();
         assert!(lines.len() <= MAX_COMPARED_TEXT_BYTES);
         refused(full("ж"));
-        // Unknown fields are refused.
+        // Step 11a, R4: a group up to the notebook's bound is taken and written into the line; a
+        // longer one, or one with a NUL, is refused. Without a group no `group` key is written.
+        let grouped = |group: &str| json!({ "number": 1, "kind": "note", "title": "a", "body": "", "group": group });
+        // The bound counts characters, not bytes.
+        let lines = compare_input(vec![
+            grouped(&"ü".repeat(MAX_GROUP_CHARS)),
+            compared(2, "b"),
+        ])
+        .validated_lines()
+        .unwrap();
+        assert!(lines.contains(&format!("\"group\":\"{}\"", "ü".repeat(MAX_GROUP_CHARS))));
+        refused(vec![
+            grouped(&"ü".repeat(MAX_GROUP_CHARS + 1)),
+            compared(2, "b"),
+        ]);
+        refused(vec![grouped("a\0"), compared(2, "b")]);
+        let ungrouped = compare_input(vec![compared(1, "a"), compared(2, "b")])
+            .validated_lines()
+            .unwrap();
+        assert!(!ungrouped.contains("group"));
+        assert_eq!(
+            ungrouped.lines().next(),
+            Some("{\"number\":1,\"kind\":\"principle\",\"title\":\"a\",\"body\":\"\"}")
+        );
+        // Unknown fields are refused, of the input and of one proposal.
         let unknown: Result<ImportCompareInput, _> = serde_json::from_value(json!({
             "connection": "conn-1", "model": "m", "language": "de-DE",
             "proposals": [compared(1, "a"), compared(2, "b")], "document": "all of it"
+        }));
+        assert!(unknown.is_err());
+        let unknown: Result<ImportCompareInput, _> = serde_json::from_value(json!({
+            "connection": "conn-1", "model": "m", "language": "de-DE",
+            "proposals": [
+                { "number": 1, "kind": "note", "title": "a", "body": "", "heading": "all of it" },
+                compared(2, "b"),
+            ]
         }));
         assert!(unknown.is_err());
     }
@@ -2410,6 +2692,15 @@ pub(crate) mod tests {
         assert!(prompt.user_text.contains("de-DE"));
         assert!(prompt.user_text.contains("<entries"));
         assert!(prompt.user_text.contains("\"title\":\"Develop\""));
+        let grouped = compare_input(vec![
+            json!({ "number": 1, "kind": "principle", "title": "Attack", "body": "", "group": "Against weaker opponents" }),
+            compared(2, "b"),
+        ]);
+        let grouped_prompt =
+            compare_prompt(&grouped.language, &grouped.validated_lines().unwrap(), "");
+        assert!(grouped_prompt
+            .user_text
+            .contains("\"group\":\"Against weaker opponents\""));
         // A title that closes the fence stays inside it.
         assert_eq!(prompt.user_text.matches("</entries>").count(), 1);
         // Without notebook entries there is no second fence.
@@ -2419,6 +2710,10 @@ pub(crate) mod tests {
             "\"same\" when they say the same thing",
             "\"contradict\" only when both speak about the same situation and following one means going against the other",
             "Rules for different situations, and rules that complement each other, do not contradict.",
+            // Step 11a, R4: the group is named among an entry's fields, and different groups are
+            // different situations.
+            "Each entry has a number, a kind, its title, the start of its body and, when the player put it under a heading, its group.",
+            "An entry's group is the heading the player put it under; when two groups name different situations, such as different kinds of opponents or different phases of the game, their entries are rules for different situations.",
             "\"known\" when they say the same thing, in the same or in other words or languages",
             "Never pair two notebook entries.",
             "reason of one short sentence",
@@ -2494,7 +2789,8 @@ pub(crate) mod tests {
         let (_dir, authority) = make_test_authority();
         let (state, _credentials) = import_state(authority, Some(true));
         let coach = state.coach.get().unwrap();
-        let held = coach.note_imports.take_key("main".to_owned()).unwrap();
+        // One part call of the window is enough to keep its comparison out.
+        let held = coach.note_imports.parts.take_for("main").unwrap();
         let ticket = state.operations.prepare_read("main").ok();
         let input = compare_input(vec![compared(1, "a"), compared(2, "b")]);
         assert_eq!(
@@ -2814,7 +3110,7 @@ pub(crate) mod tests {
             .operations
             .claim_read(&ticket, "main", COMPARE_COMMAND)
             .is_err());
-        assert_eq!(coach.note_imports.0.lock().unwrap().len(), 0);
+        assert_eq!(coach.note_imports.running(), 0);
 
         // An unknown or cancelled ticket is refused as before, also for one proposal.
         let input = compare_input(vec![compared(1, "a")]);
@@ -2836,7 +3132,7 @@ pub(crate) mod tests {
             compare_proposals(input, Some(foreign), &state, "main").await,
             Err(CoachError::InvalidInput)
         );
-        assert_eq!(coach.note_imports.0.lock().unwrap().len(), 0);
+        assert_eq!(coach.note_imports.running(), 0);
     }
 
     #[tokio::test]
@@ -2881,18 +3177,7 @@ pub(crate) mod tests {
             .operations
             .claim_read(&ticket, "main", COMPARE_COMMAND)
             .is_err());
-        assert_eq!(
-            state
-                .coach
-                .get()
-                .unwrap()
-                .note_imports
-                .0
-                .lock()
-                .unwrap()
-                .len(),
-            0
-        );
+        assert_eq!(state.coach.get().unwrap().note_imports.running(), 0);
     }
 
     #[tokio::test]
@@ -2910,7 +3195,7 @@ pub(crate) mod tests {
                 "main",
                 Some(ticket.clone()),
                 COMPARE_COMMAND,
-                |coach| &coach.note_imports,
+                |coach| &coach.note_imports.compares,
             )
             .unwrap();
             let input = compare_input(proposals);
@@ -2928,13 +3213,13 @@ pub(crate) mod tests {
             );
             // No provider was asked (the test connection has none; reaching it would answer
             // another code), and the place is free again.
-            assert_eq!(coach.note_imports.0.lock().unwrap().len(), 0);
+            assert_eq!(coach.note_imports.running(), 0);
         }
 
         // A read the store cancelled answers `cancelled` too, before any call.
         let ticket = state.operations.prepare_read("main").unwrap();
         let claimed = claim_model_call(&state, "main", Some(ticket), COMPARE_COMMAND, |coach| {
-            &coach.note_imports
+            &coach.note_imports.compares
         })
         .unwrap();
         let input = compare_input(vec![compared(1, "a"), compared(2, "b")]);
@@ -2946,6 +3231,6 @@ pub(crate) mod tests {
             .await,
             Err(CoachError::Cancelled)
         );
-        assert_eq!(coach.note_imports.0.lock().unwrap().len(), 0);
+        assert_eq!(coach.note_imports.running(), 0);
     }
 }

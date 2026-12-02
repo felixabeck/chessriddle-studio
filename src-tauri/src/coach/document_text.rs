@@ -29,8 +29,10 @@ use crate::infra::path_authority::{
 
 /// A `.txt` or `.md` file: at most 2 MiB.
 pub(crate) const MAX_TEXT_FILE_BYTES: usize = 2 * 1024 * 1024;
-/// A `.docx` file: at most 32 MiB.
-pub(crate) const MAX_DOCX_FILE_BYTES: usize = 32 * 1024 * 1024;
+/// A `.docx` file: at most 256 MiB, read into memory whole (step 11a, R1, D1: a notes document
+/// with 168 pictures is 73 MB). Only the bounds on what is unpacked limit the work done with it;
+/// the peak memory of picking one at this bound was measured below 1 GiB.
+pub(crate) const MAX_DOCX_FILE_BYTES: usize = 256 * 1024 * 1024;
 /// Entries in a `.docx` archive.
 pub(crate) const MAX_DOCX_ENTRIES: usize = 2_000;
 /// Unpacked bytes of `word/document.xml`, counted while reading.

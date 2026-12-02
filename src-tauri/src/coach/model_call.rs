@@ -5,7 +5,9 @@
 //! `InvalidInput`); the window's place in the caller's slot pool (`Busy` when taken); the read
 //! reservation under the caller's command name; the backend of the connection; and the run under
 //! `run_native_operation` and the deadline (`LimitExceeded`, or `Cancelled` when the call was
-//! cancelled). The slot is a guard, so it is free again on every way the call ends. A caller that
+//! cancelled). The slot is a guard, so it is free again on every way the call ends. A pool is any
+//! [`CallSlots`]: a [`TurnSlots`] of one call per window, or the notes import's own pool of several
+//! part calls or one comparison per window (step 11a, R5). A caller that
 //! has work of its own between the claim and the call (the notes import's comparison reads the
 //! notebook first, step 8) uses the two parts, [`claim_model_call`] and [`ClaimedModelCall::run`].
 //!
@@ -30,6 +32,34 @@ use super::{
     Coach, TurnSlot, TurnSlots,
 };
 use crate::credentials::CoachConnectionHandle;
+
+/// A pool of places for model calls, one place taken per call of a window. The guard frees the
+/// place when it is dropped, on every way the call ends.
+pub(crate) trait CallSlots: Send + Sync + 'static {
+    type Slot: Send + 'static;
+    /// The window's place, or `Busy` when the pool admits no further call of it.
+    fn take_for(self: &Arc<Self>, window: &str) -> Result<Self::Slot, CoachError>;
+    /// Calls holding a place over all windows.
+    #[cfg(test)]
+    fn running(&self) -> usize;
+}
+
+/// One call per window, `MAX` overall.
+impl<const MAX: usize> CallSlots for TurnSlots<String, MAX> {
+    type Slot = TurnSlot<String, MAX>;
+
+    fn take_for(self: &Arc<Self>, window: &str) -> Result<Self::Slot, CoachError> {
+        self.take_key(window.to_owned())
+    }
+
+    #[cfg(test)]
+    fn running(&self) -> usize {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
+    }
+}
 
 /// Which connection and model a call goes to.
 pub(crate) struct CallTarget {
@@ -114,12 +144,12 @@ pub(crate) async fn ask_round(
 /// `slots` names the caller's pool in the Coach; `command` is the read reservation's label. It is
 /// [`claim_model_call`] followed by [`ClaimedModelCall::run`]: one claim, then the call.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn run_model_call<const MAX: usize, T, B>(
+pub(crate) async fn run_model_call<P: CallSlots, T, B>(
     state: &crate::AppState,
     window: &str,
     ticket: Option<String>,
     command: &'static str,
-    slots: fn(&Coach) -> &Arc<TurnSlots<String, MAX>>,
+    slots: fn(&Coach) -> &Arc<P>,
     target: CallTarget,
     prompt: CallPrompt,
     body: B,
@@ -137,8 +167,8 @@ where
 /// A model call whose window place and read reservation are held: the claimed ticket's lease and
 /// the caller's slot. Dropping it frees both, so every way a caller ends (an answer without the
 /// model, an error, a cancelled read) releases the reservation it claimed.
-pub(crate) struct ClaimedModelCall<const MAX: usize> {
-    slot: TurnSlot<String, MAX>,
+pub(crate) struct ClaimedModelCall<P: CallSlots> {
+    slot: P::Slot,
     operation: crate::infra::operations::OperationLease,
     command: &'static str,
 }
@@ -147,18 +177,18 @@ pub(crate) struct ClaimedModelCall<const MAX: usize> {
 /// `InvalidInput`), the window's place in `slots` (`Busy` when taken) and the claim of the read
 /// reservation under `command` (a cancelled reservation answers `Cancelled`; an unknown, foreign or
 /// already ended ticket answers `InvalidInput`). A command claims at most once.
-pub(crate) fn claim_model_call<const MAX: usize>(
+pub(crate) fn claim_model_call<P: CallSlots>(
     state: &crate::AppState,
     window: &str,
     ticket: Option<String>,
     command: &'static str,
-    slots: fn(&Coach) -> &Arc<TurnSlots<String, MAX>>,
-) -> Result<ClaimedModelCall<MAX>, CoachError> {
+    slots: fn(&Coach) -> &Arc<P>,
+) -> Result<ClaimedModelCall<P>, CoachError> {
     let coach = coach(state)?;
     let ticket = ticket
         .filter(|value| !value.trim().is_empty())
         .ok_or(CoachError::InvalidInput)?;
-    let slot = slots(coach).take_key(window.to_owned())?;
+    let slot = slots(coach).take_for(window)?;
     let operation = state
         .operations
         .claim_read(&ticket, window, command)
@@ -173,7 +203,7 @@ pub(crate) fn claim_model_call<const MAX: usize>(
     })
 }
 
-impl<const MAX: usize> ClaimedModelCall<MAX> {
+impl<P: CallSlots> ClaimedModelCall<P> {
     /// Whether the claimed reservation was cancelled meanwhile.
     pub(crate) fn is_cancelled(&self) -> bool {
         self.operation.token().is_cancelled()
