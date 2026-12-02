@@ -31625,7 +31625,7 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 
 ### The e2e board-drag helper waits on an animation frame without a bound, and one hosted run hung there for 37.6 s
 
-* **ID:** f-20261202-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261202-04 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 46794049954
 * **First red:** `7a7739d04` (Test run 46794049954, job e2e (1/3); a records-only build-ledger commit). The previous Test runs 46792686400 on `53d2e832f` (the same code) and 46793187084 on `50455755c` passed every e2e shard.
@@ -31636,6 +31636,9 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 * **Fix:** bound the frame wait in `dragBoard` the way `e2e/notation-follow-scroll.spec.ts:143-146` already caps its settle frame (`SETTLE_FRAME_CAP_MS = 100`, f-20261128-05: "a stalled hosted-WebKit rAF"), ideally through one shared helper for both, or wait for the observable result of the gesture instead of a frame.
 * **Proof:** the e2e specs that use `dragBoard`/`drawMark` pass in the container; a test of the helper with frames suspended (a page whose `requestAnimationFrame` never fires) completes the drag within the bound.
 * **Found by:** Claude Code (Opus 5.5), Coach step 8 build session, 2026-12-02; durations read from the job logs of the four runs named above, the hang from the red run's trace.
+* **Resolution (2026-12-02, Coach step 8b build, commit 4feaadffe):** the cause was not a hosted browser that stopped painting but the test's paused page clock: "repertoire coverage failure stays unknown and explicit Retry recovers" stepped the paused clock a fixed 60 times while `drawMark` started; when the drag reached its animation-frame wait after those steps (the trace shows it at 8.6 s), the frame never came on the frozen clock and the evaluate sat until the 45 s timeout. An in-page cap like f-20261128-05's would not help: a paused `page.clock` freezes `setTimeout` too (agy lens review, verified in playwright-core's ClockController). New `settleWithPausedClock(page, action, timeoutMs = 10_000)` in `e2e/fixtures.ts` steps the clock one frame at a time until the action settles, bounded by wall-clock time, and the test's loop goes through it.
+* **Proof:** new test "workspace-tabs: a paused clock is stepped until a gesture passes its frame wait, however late it gets there (f-20261202-04)" (an action reaching its frame wait 3 s late passes in 3.3 s; a never-settling action fails with its own message within 200 ms of stepping; a rejecting action's error comes through). With the helper's loop replaced by the old 60-step loop the test fails at the 45,000 ms timeout in page.evaluate, the CI signature. Container run of every spec using `dragBoard`/`drawMark` (workspace-tabs, board-keyboard, accounts-puzzles-engines): 127 passed.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"a11ab5bc4a5bbac3adaf58480859047f71315ddff0747e6c04aa539bd24aa641","header_sha256":"b6d7a3f017f6c0435a1a7d5df11ef04c531eac42f4ebbe2c1a8072fbada8c7ab","header_status":"handled","input_sha256":"75051fd0e810ac9712df69467fb7997eeb22667e7d21be260e4bd432a3d40f1a","kind":"mutation-receipt","operation":"e95f52ca0562d47e1d0f8fb8d31d6d8f8dc1414b14e4a0d12cffae653f925c68","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-04"],"target":"f-20261202-04","v":1} -->
 
 ---
 
