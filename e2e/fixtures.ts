@@ -921,7 +921,30 @@ export async function chooseBoardMoreAction(page: Page, name: string | RegExp) {
     const item = page
         .getByRole("menu")
         .getByRole("menuitem", { name, exact: typeof name === "string" });
+    // A board-bar remount can close the menu before the click lands, so the click is retried. On a
+    // slow page a click can also land and still time out (f-20261202-09): the page records the
+    // click it received, so a retry never repeats an action that already happened.
+    await page.evaluate(() => {
+        const state = window as { __e2eMenuItemClicked?: boolean; __e2eMenuItemWatch?: true };
+        state.__e2eMenuItemClicked = false;
+        if (state.__e2eMenuItemWatch) return;
+        state.__e2eMenuItemWatch = true;
+        document.addEventListener(
+            "click",
+            (event) => {
+                if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) {
+                    state.__e2eMenuItemClicked = true;
+                }
+            },
+            true,
+        );
+    });
+    const clickLanded = () =>
+        page.evaluate(
+            () => (window as { __e2eMenuItemClicked?: boolean }).__e2eMenuItemClicked === true,
+        );
     await expect(async () => {
+        if (await clickLanded()) return;
         if ((await item.count()) === 0) {
             await more.click();
         }
