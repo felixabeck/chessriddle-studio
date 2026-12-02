@@ -18796,3 +18796,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** It is the form `propose_game_note` and the review packet already use. Reversal path: none of its own (part of step 11b D1).
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"444cee99aca2c2c22c7ddc7189cc1f9b78e2f435b8c80565364f912b71f365ff","input_sha256":"555d4d5c8b780a4998f275765c3359bfa5bab3596f65b234f2b53d2cdb07291f","kind":"mutation-receipt","operation":"78b82d940295c14802cbd311a9b743e96edd7f8ebba3bffc2ae99e1a5bf5076e","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-63"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-64 — Where does the game's main line for `at` come from? (step 11b, D3)
+
+* **Question:** The native side needs the game's main line to resolve `at`; the provider already receives the game as PGN.
+* **Governs:** src-tauri/src/coach/personal.rs, src/state/personalCoachBoard.ts
+* **Chosen:** The renderer sends the main line as UCI from the start FEN in the board part (`PersonalBoardInput.mainline`, bounded by `MAX_TURN_PLIES`, empty above it); it is used on this computer only.
+* **Rejected:** Parsing the PGN text natively (a second parser path for text that is cut to 24 KiB).
+* **Reason:** The tree is the source of truth and the PGN stays what the provider sees. Reversal path: resolve the main line from the PGN text natively.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7600ccd124284fcfa89d8aaab017536e8562cefb7b80c57c3b5ceb68ffe78dbc","input_sha256":"be1b3c0b66785862c0d0e38950d82ce6710e098d0731428dbd84331601bb1fdf","kind":"mutation-receipt","operation":"4975a0ca72a7fbc74472ce46836f437f2c953c283fdcfa0ef1ee6473c752655e","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-64"],"target":"decisions-ledger","v":1} -->
