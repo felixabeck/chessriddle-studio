@@ -73,9 +73,30 @@ function indexedTree(): RepertoireChapterNode[] {
 }
 
 test("named positions of an indexed tree come in tree order with nesting and line counts", () => {
-    expect(indexedNamedPositions(indexedTree())).toEqual([
-        { path: [0], boardState: "b0", name: "King pawn", depth: 0, lines: 3 },
-        { path: [0, 0], boardState: "b00", name: "Open", depth: 1, lines: 2 },
+    const named = indexedNamedPositions(indexedTree());
+    expect(named).toEqual([
+        {
+            path: [0],
+            boardState: "b0",
+            name: "King pawn",
+            line: expect.any(Function),
+            depth: 0,
+            lines: 3,
+        },
+        {
+            path: [0, 0],
+            boardState: "b00",
+            name: "Open",
+            line: expect.any(Function),
+            depth: 1,
+            lines: 2,
+        },
+    ]);
+    // Each one's moves from the start, followed up the parent indices.
+    expect(named[0].line()).toEqual([{ san: "e4", halfMoves: 1 }]);
+    expect(named[1].line()).toEqual([
+        { san: "e4", halfMoves: 1 },
+        { san: "e5", halfMoves: 2 },
     ]);
 });
 
@@ -97,4 +118,12 @@ test("the nearest named position at or above a node titles it", () => {
     expect(nearestPositionName(nodes, 6)).toBeUndefined();
     expect(nearestPositionName(nodes, 0)).toBeUndefined();
     expect(nearestPositionName(nodes, 99)).toBeUndefined();
+});
+
+test("a named position's line ends even when a malformed index points a node at itself", () => {
+    const nodes = indexedTree();
+    // "Open" (index 2) names itself as its parent: the walk stops there instead of looping.
+    nodes[2] = { ...nodes[2], parent: 2 };
+    const open = indexedNamedPositions(nodes).find((named) => named.name === "Open");
+    expect(open?.line()).toEqual([{ san: "e5", halfMoves: 2 }]);
 });

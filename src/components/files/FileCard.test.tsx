@@ -6,7 +6,7 @@ import { tabStorage } from "@/state/store/tabStorage";
 import type { GameMoveResult, StampedGame } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { createStore, getDefaultStore, Provider } from "jotai";
-import { tabsAtom } from "@/state/atoms";
+import { moveNotationTypeAtom, tabsAtom } from "@/state/atoms";
 import { libraryGamePositionAtom } from "@/components/library/memory";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import * as openFileModule from "@/utils/openFile";
@@ -101,7 +101,7 @@ vi.mock("@tanstack/react-router", () => ({
 const t = (key: string) => key;
 vi.mock("react-i18next", async (original) => ({
   ...(await original<typeof import("react-i18next")>()),
-  useTranslation: () => ({ t }),
+  useTranslation: () => ({ t, i18n: { language: "en" } }),
 }));
 
 vi.mock("@/utils/fileGameWrite", async (original) => ({
@@ -1310,6 +1310,46 @@ describe("FileCard", () => {
         }),
       );
       expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
+    });
+
+    test("equal names show the moves that tell them apart, a name listed once shows none", async () => {
+      getDefaultStore().set(moveNotationTypeAtom, "english");
+      mocks.readGames.mockResolvedValue([stampedGame('[Event "Preview"]\n\n*')]);
+      const at = (parent: number, path: number[], san: string, name?: string) => ({
+        ...node(parent, path, name),
+        san,
+      });
+      // 1. e4 c5 [Sicilian] 2. Nf3 Nf6 [Accepted] (2... d6 [Accepted]) (2. d4 Nf6 [Accepted]),
+      // 1. d4 [Accepted]: two of them sit on 2... Nf6.
+      mocks.singleTreeChapterOf.mockResolvedValue({
+        chapter: 0,
+        layout: "tree",
+        headers: {},
+        nodes: [
+          node(-1, []),
+          at(0, [0], "e4"),
+          at(1, [0, 0], "c5", "Sicilian"),
+          at(2, [0, 0, 0], "Nf3"),
+          at(3, [0, 0, 0, 0], "Nf6", "Accepted"),
+          at(3, [0, 0, 0, 1], "d6", "Accepted"),
+          at(2, [0, 0, 1], "d4"),
+          at(6, [0, 0, 1, 0], "Nf6", "Accepted"),
+          at(0, [1], "d4", "Accepted"),
+        ],
+      });
+      await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={treeFile} />, root);
+      await vi.waitFor(() =>
+        expect(container.querySelectorAll("[data-named-position]")).toHaveLength(5),
+      );
+      const entries = Array.from(container.querySelectorAll<HTMLElement>("[data-named-position]"));
+      expect(entries.map((entry) => [entry.dataset.namedPosition, entry.dataset.moves])).toEqual([
+        ["Sicilian", undefined],
+        ["Accepted", "2.\u00a0Nf3 Nf6"],
+        ["Accepted", "2...\u00a0d6"],
+        ["Accepted", "2.\u00a0d4 Nf6"],
+        ["Accepted", "1.\u00a0d4"],
+      ]);
+      expect(entries[1].textContent).toContain("Accepted2.\u00a0Nf3 Nf6");
     });
 
     test("a one-game repertoire the index does not call a tree keeps its chapter list", async () => {

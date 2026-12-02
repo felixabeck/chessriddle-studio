@@ -308,6 +308,7 @@ function FileCard({
     singleTree?.named.map((named) => ({
       key: named.path.join("."),
       name: named.name,
+      line: named.line,
       depth: named.depth,
       lines: named.lines,
     })) ?? [];

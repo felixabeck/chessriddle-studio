@@ -2145,6 +2145,50 @@ test("a card falling due shows in the due counts once the deck's next due time h
   expect(dueOf()).toBe("1");
 });
 
+test("equal names in the named-position list show their moves, numbered from a Black-to-move start", async () => {
+  // The tree starts after 1. e4: 1... c5 [Sicilian] 2. Nf3 d6 [Main line], 1... e6 2. Nf3 d6
+  // [Main line], 1... e6 2. d4 d5 [Other], 1... d6 2. d4 [Other].
+  const builder = createTreeStore(
+    undefined,
+    defaultTree("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"),
+  );
+  expect(builder.getState().makeMoves({ payload: ["c5", "Nf3", "d6"] }).success).toBe(true);
+  builder.getState().goToStart();
+  expect(builder.getState().makeMoves({ payload: ["e6", "Nf3", "d6"] }).success).toBe(true);
+  builder.getState().goToStart();
+  expect(builder.getState().makeMoves({ payload: ["e6", "d4", "d5"] }).success).toBe(true);
+  builder.getState().goToStart();
+  expect(builder.getState().makeMoves({ payload: ["d6", "d4"] }).success).toBe(true);
+  builder.getState().goToStart();
+  builder.getState().setPositionName([0], "Sicilian");
+  builder.getState().setPositionName([0, 0, 0], "Main line");
+  builder.getState().setPositionName([1, 0, 0], "Main line");
+  builder.getState().setPositionName([1, 1, 0], "Other");
+  builder.getState().setPositionName([2, 0], "Other");
+  builder.getState().save();
+
+  await renderRepertoireInfo(builder.getState(), "repertoire-info-equal-names");
+
+  const entries = [...host.querySelectorAll<HTMLElement>("[data-named-position]")];
+  expect(
+    entries.map((entry) => [
+      entry.getAttribute("data-named-position"),
+      entry.getAttribute("data-moves"),
+    ]),
+  ).toEqual([
+    // A name the list holds once shows no move.
+    ["Sicilian", null],
+    // On the same move: back to where the lines part, numbered from the start's Black move.
+    ["Main line", "1...\u00a0c5 2.\u00a0Nf3 d6"],
+    ["Main line", "1...\u00a0e6 2.\u00a0Nf3 d6"],
+    // On different moves: just the move.
+    ["Other", "2...\u00a0d5"],
+    ["Other", "2.\u00a0d4"],
+  ]);
+  expect(entries[1].textContent).toContain("Main line1...\u00a0c5 2.\u00a0Nf3 d6");
+  expect(entries[0].querySelector("[data-named-position-moves]")).toBeNull();
+});
+
 // The Build view follows the settled tree (f-20261201-06): a click inside the edit's own render
 // window acts on a tree that is no longer the store's and is refused.
 test("a moves-table click on the tree before an edit is refused", async () => {

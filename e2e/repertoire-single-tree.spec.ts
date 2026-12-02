@@ -28,8 +28,9 @@ const treeFile = {
 
 const pgn =
     '[Event "?"]\n[White "White tree"]\n[Result "*"]\n[RepertoireLayout "tree"]\n\n' +
-    "1. e4 e5 {[%crname Open%20game]} (1... c5 {[%crname Sicilian]} 2. Nf3 d6) 2. Nf3 Nc6 " +
-    "3. Bb5 {[%crname Ruy%20Lopez]} (3. Bc4 Bc5) a6 *";
+    "1. e4 e5 {[%crname Open%20game]} (1... c5 {[%crname Sicilian]} 2. Nf3 d6 " +
+    "{[%crname Main%20line]}) 2. Nf3 Nc6 3. Bb5 {[%crname Ruy%20Lopez]} (3. Bc4 Bc5) a6 " +
+    "{[%crname Main%20line]} *";
 
 const tokens: Token[] = [
     { type: "Header", value: { tag: "Event", value: "?" } },
@@ -44,6 +45,7 @@ const tokens: Token[] = [
     { type: "Comment", value: "[%crname Sicilian]" },
     { type: "San", value: "Nf3" },
     { type: "San", value: "d6" },
+    { type: "Comment", value: "[%crname Main%20line]" },
     { type: "ParenClose" },
     { type: "San", value: "Nf3" },
     { type: "San", value: "Nc6" },
@@ -54,6 +56,7 @@ const tokens: Token[] = [
     { type: "San", value: "Bc5" },
     { type: "ParenClose" },
     { type: "San", value: "a6" },
+    { type: "Comment", value: "[%crname Main%20line]" },
     { type: "Outcome", value: "*" },
 ];
 
@@ -86,7 +89,7 @@ test("repertoire-single-tree: the Library card lists named positions and opens t
 
     // The card lists the tree's named positions with their line counts instead of one chapter.
     const list = page.locator("[data-named-positions]");
-    await expect(list.locator("[data-named-position]")).toHaveCount(3);
+    await expect(list.locator("[data-named-position]")).toHaveCount(5);
     await expect(list.locator('[data-named-position="Open game"]')).toHaveAttribute(
         "data-lines",
         "2",
@@ -98,6 +101,18 @@ test("repertoire-single-tree: the Library card lists named positions and opens t
     await expect(list.locator('[data-named-position="Ruy Lopez"]')).toHaveAttribute(
         "data-lines",
         "1",
+    );
+    // A name the tree holds twice shows the move each one sits on; a unique name shows none.
+    const mainLines = list.locator('[data-named-position="Main line"]');
+    await expect(mainLines).toHaveCount(2);
+    await expect(mainLines.nth(0)).toHaveAttribute("data-moves", "3...\u00a0a6");
+    await expect(mainLines.nth(0).locator("button > span:first-child")).toHaveText(
+        "Main line3...\u00a0a6",
+    );
+    await expect(mainLines.nth(1)).toHaveAttribute("data-moves", "2...\u00a0d6");
+    await expect(list.locator('[data-named-position="Ruy Lopez"]')).not.toHaveAttribute(
+        "data-moves",
+        /./,
     );
     await expect(page.locator('[data-line-index="0"]')).toHaveCount(0);
     await page.mouse.move(0, 0);

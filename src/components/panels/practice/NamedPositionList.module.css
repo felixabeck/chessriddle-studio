@@ -17,12 +17,20 @@
   background-color: var(--mantine-color-default-hover);
 }
 
+.label {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--mantine-spacing-xs);
+}
+
 .name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.moves,
 .counts {
   flex-shrink: 0;
   white-space: nowrap;

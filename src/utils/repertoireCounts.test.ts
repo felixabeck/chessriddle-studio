@@ -10,6 +10,7 @@ import {
     countRepertoireParts,
     placePracticeCards,
     countSubtrees,
+    lineAlong,
     partCardKeys,
 } from "./repertoireCounts";
 import { mergeIntoRepertoire } from "./repertoireImport";
@@ -215,4 +216,21 @@ test("collectNamedPositions lists named positions in tree order with their nesti
         ["King's knight", [0, 0, 0], 1],
         ["Queen's pawn", [1], 0],
     ]);
+});
+
+test("lineAlong gives the moves to a path with their plies and stops at a path the tree lacks", () => {
+    // A tree starting with Black to move: its first move completes ply 2.
+    const root = { ...fixtureNode("start", { halfMoves: 1 }), move: null, san: null };
+    const c5 = fixtureNode("c5", { halfMoves: 2 });
+    const e6 = fixtureNode("e6", { halfMoves: 2 });
+    c5.children = [fixtureNode("Nf3", { halfMoves: 3 })];
+    root.children = [c5, e6];
+    expect(lineAlong(root, [0, 0])).toEqual([
+        { san: "c5", halfMoves: 2 },
+        { san: "Nf3", halfMoves: 3 },
+    ]);
+    expect(lineAlong(root, [1])).toEqual([{ san: "e6", halfMoves: 2 }]);
+    expect(lineAlong(root, [])).toEqual([]);
+    // A stale path ends where the tree does.
+    expect(lineAlong(root, [0, 5, 0])).toEqual([{ san: "c5", halfMoves: 2 }]);
 });

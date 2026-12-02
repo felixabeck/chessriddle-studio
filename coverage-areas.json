@@ -109,6 +109,7 @@
         "src/utils/lruCache.ts",
         "src/utils/misc.ts",
         "src/utils/moveNotation.ts",
+        "src/utils/namedPositionLines.ts",
         "src/utils/pgnComment.ts",
         "src/utils/phase.ts",
         "src/utils/pointerCapture.ts",

@@ -42,6 +42,7 @@ import { findBiggestGap, findNextGap, type PositionMove } from "@/utils/repertoi
 import {
   collectNamedPositions,
   countRepertoireParts,
+  lineAlong,
   placePracticeCards,
   type PartCount,
 } from "@/utils/repertoireCounts";
@@ -1159,12 +1160,13 @@ function NamedPositionsSection({
         return {
           key: position.path.join("."),
           name: position.name,
+          line: () => lineAlong(root, position.path),
           depth: position.depth,
           lines: count?.lines ?? 0,
           due: showDue ? (count?.due ?? 0) : undefined,
         };
       }),
-    [named, partCounts, showDue],
+    [named, partCounts, root, showDue],
   );
   // Acts only on the tree the list was built from.
   const resolve = (entry: NamedPositionEntry) =>

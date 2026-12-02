@@ -5,6 +5,7 @@ import {
     inScopeCards,
 } from "@/components/files/opening";
 import { isPrefix } from "./misc";
+import type { LineMove } from "./namedPositionLines";
 import type { Position } from "./practicePosition";
 import { getBoardState, type TreeNode } from "./treeReducer";
 
@@ -161,6 +162,19 @@ export function collectNamedPositions(root: TreeNode): NamedPosition[] {
         }
     }
     return named;
+}
+
+/** The moves from `root` along `path`, each with the ply it completes. */
+export function lineAlong(root: TreeNode, path: readonly number[]): LineMove[] {
+    const line: LineMove[] = [];
+    let node = root;
+    for (const index of path) {
+        const child = node.children[index];
+        if (!child) break;
+        if (child.san !== null) line.push({ san: child.san, halfMoves: child.halfMoves });
+        node = child;
+    }
+    return line;
 }
 
 /**

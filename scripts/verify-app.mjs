@@ -11802,6 +11802,60 @@ const REPERTOIRE_SCALE_MAX_PLY = 15;
 // Names at this ply, so that named branches fold as they do in a tree above 400 moves.
 const REPERTOIRE_SCALE_NAMED_PLY = 3;
 
+/**
+ * The rows of the shown named-position list: how many, how many show the moves that tell a repeated
+ * name apart (`data-moves`), how many of those rows have their moves or counts cut off, and the
+ * first two rows' text.
+ */
+const SCALE_NAMED_ROWS_SCRIPT = `
+  const rows = [...document.querySelectorAll('[data-named-positions] [data-named-position]')];
+  if (rows.length === 0) return false;
+  const labeled = rows.filter((row) => row.dataset.moves);
+  const fits = (element, box) => {
+    const own = element.getBoundingClientRect();
+    return own.width > 0 && element.scrollWidth <= element.clientWidth + 1 && own.right <= box.right + 1;
+  };
+  const clipped = labeled.filter((row) => {
+    const button = row.querySelector('button');
+    const moves = row.querySelector('[data-named-position-moves]');
+    const counts = button && button.lastElementChild;
+    if (!button || !moves || !counts) return true;
+    const box = button.getBoundingClientRect();
+    return !fits(moves, box) || !fits(counts, box);
+  }).length;
+  return { rows: rows.length, labeled: labeled.length, clipped, sample: rows.slice(0, 2).map((row) => row.textContent) };
+`;
+
+/**
+ * Waits for `place`'s named-position list and checks it: every named position is listed, and with
+ * the names in pairs every entry but an odd last one shows its distinguishing moves, uncut.
+ */
+async function checkScaleNamedRows(session, place, named, everyMs) {
+  const found = await waitFor(
+    `${place}'s named positions`,
+    () => session.execute(SCALE_NAMED_ROWS_SCRIPT),
+    {
+      timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS,
+      everyMs,
+    },
+  );
+  if (found.rows !== named) {
+    throw new Error(`${place} lists ${found.rows} named positions, expected ${named}`);
+  }
+  const expected = named - (named % 2);
+  console.log(
+    `  .. repertoire-scale ${place}: ${found.labeled} entries with moves, ${found.clipped} cut off, e.g. ${found.sample.join(" | ")}`,
+  );
+  if (found.labeled !== expected) {
+    throw new Error(
+      `${place} shows moves beside ${found.labeled} named positions, expected ${expected}`,
+    );
+  }
+  if (found.clipped !== 0)
+    throw new Error(`${place} cuts off the moves or counts of ${found.clipped} entries`);
+  return found.rows;
+}
+
 /** A deterministic White repertoire: `{ san, name?, children }` nodes under a root. */
 export function scaleRepertoireTree() {
   let count = 0;
@@ -11827,7 +11881,9 @@ export function scaleRepertoireTree() {
       const next = position.clone();
       next.play(move);
       const node = { san, children: grow(next, ply + 1) };
-      if (ply === REPERTOIRE_SCALE_NAMED_PLY) node.name = `Line ${++named}`;
+      // Names come in pairs ("Line 1" twice, ...), as chapters of one title give them, so the
+      // lists show the move beside each repeated name.
+      if (ply === REPERTOIRE_SCALE_NAMED_PLY) node.name = `Line ${Math.ceil(++named / 2)}`;
       return node;
     });
   };
@@ -11983,20 +12039,8 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       const selectedAt = Date.now();
       await clickAt(session, file.x, file.y);
       // The card of a single tree lists its named positions with their line counts.
-      const cardEntries = await waitFor(
-        "the Library card's named positions",
-        () =>
-          session.execute(
-            `const rows = document.querySelectorAll('[data-named-positions] [data-named-position]');
-             return rows.length > 0 ? rows.length : false;`,
-          ),
-        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 20 },
-      );
+      timings.cardNamedEntries = await checkScaleNamedRows(session, "the Library card", named, 20);
       timings.cardNamedMs = Date.now() - selectedAt;
-      timings.cardNamedEntries = cardEntries;
-      if (cardEntries !== named) {
-        throw new Error(`the Library card lists ${cardEntries} named positions, expected ${named}`);
-      }
       await writeFlowScreenshot(
         "repertoire-scale",
         screenshotDirectory,
@@ -12112,19 +12156,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       const shown = await totalMoves();
       if (shown !== count)
         throw new Error(`the stats line shows ${shown} moves, expected ${count}`);
-      const listed = await waitFor(
-        "the Build view's named-position list",
-        () =>
-          session.execute(
-            `const rows = document.querySelectorAll('[data-named-positions] [data-named-position]');
-             return rows.length > 0 ? rows.length : false;`,
-          ),
-        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
-      );
-      timings.buildNamedEntries = listed;
-      if (listed !== named) {
-        throw new Error(`the Build view lists ${listed} named positions, expected ${named}`);
-      }
+      timings.buildNamedEntries = await checkScaleNamedRows(session, "the Build view", named, 50);
       await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "build-view.png", session);
     });
     // One edit: Delete at the end of the main line, measured frame by frame from the key.
