@@ -18836,3 +18836,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The player's words are never changed and the tally counts a mistake once. Reversal path: the merge rule in `merge_takeaway` and `mergeProposal`.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"1e91233659efa028f2ca7b4098b88b30ce23e6084be0d00e45c1b4d0cd3aa24b","input_sha256":"aefce4bc48eb90623e3d66cad44fe1077d26539ef09e456ba744c8f63724c566","kind":"mutation-receipt","operation":"a3e47866c77165ae8ec438a675c23b1962ffd274b8a1d4a3b3a39b69e64cca9b","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-67"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-68 — Where does the proposal card keep that its note was saved? (step 11b, D7)
+
+* **Question:** After saving, the card still offered "Review this note" or read "elsewhere".
+* **Governs:** src/state/personalCoach.ts, src/components/coach/GameNoteProposalCard.tsx
+* **Chosen:** On the proposal's message in the in-memory conversation; nothing is stored.
+* **Rejected:** Storing the mark with the note or in web storage (the conversation itself is not stored either).
+* **Reason:** The saved state lives as long as the conversation it belongs to. Reversal path: none needed (nothing stored).
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11b-debrief-repairs (agy-reviewed), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c613600c899e56f1e9eb9b8d4eb82fce114f81557a676e13720bd9e4d543123e","input_sha256":"fc08551016b62191d00338164bcacd6476c8b30cee60267da877829e81176ea1","kind":"mutation-receipt","operation":"a0ce17a81da1569a47dd8386484be8202250371601448a80e2298ae155c6b39c","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-68"],"target":"decisions-ledger","v":1} -->
