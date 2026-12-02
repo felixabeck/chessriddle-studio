@@ -49,6 +49,13 @@ const mocks = vi.hoisted(() => ({
   lookupOpponentAccount: vi.fn(),
   enterOnlineOpponent: vi.fn(),
   convertPgn: vi.fn(),
+  combine: vi.fn(),
+}));
+vi.mock("@/components/tabs/CombineRepertoireModal", () => ({
+  default: (props: unknown) => {
+    mocks.combine(props);
+    return <div data-testid="combine-dialog" />;
+  },
 }));
 vi.mock("swr", async () => {
   const actual = await vi.importActual<typeof import("swr")>("swr");
@@ -847,6 +854,8 @@ test("conversion hides actions and restores the same database selection after co
   );
   expect(button("Add Games")).toBeUndefined();
   expect(host.textContent).toContain("This database is being converted");
+  // The converting database keeps the pane: no Library-root Combine beside its message.
+  expect(button("Combine into one repertoire…")).toBeUndefined();
   mocks.databases = [];
   await render();
   mocks.databases = [database];
@@ -1225,4 +1234,15 @@ test("the Online opponent button sits beside Import or download database with th
   await click(button("Close"));
   expect(store.get(onlineOpponentDownloadAtom)).toBeNull();
   expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("with nothing selected, the Library root's repertoire files can be combined", async () => {
+  expect(host.textContent).toContain("Select a library item");
+  const combine = button("Combine into one repertoire…");
+  expect(combine).toBeDefined();
+  await click(combine!);
+  expect(host.querySelector('[data-testid="combine-dialog"]')).not.toBeNull();
+  expect(mocks.combine).toHaveBeenLastCalledWith(
+    expect.objectContaining({ files: [file], parent: null, folderName: "" }),
+  );
 });

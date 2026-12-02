@@ -47,7 +47,10 @@ import { enterOnlineOpponent } from "@/components/databases/onlineOpponent";
 import OnlineOpponentDownload from "@/components/databases/OnlineOpponentDownload";
 import { FileWorkspaceCreation, FileWorkspaceStatus } from "@/components/files/FileWorkspaceStatus";
 import { FileTrashNotice, FileTrashView } from "@/components/files/FileTrash";
-import { FileWorkspaceDetail } from "@/components/files/FileWorkspaceDetail";
+import {
+  CombineRepertoireButton,
+  FileWorkspaceDetail,
+} from "@/components/files/FileWorkspaceDetail";
 import { FileWorkspaceDialogs } from "@/components/files/FileWorkspaceDialogs";
 import { databaseHandleKey } from "@/utils/db";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -598,14 +601,20 @@ export default function LibraryPage() {
             </Stack>
           ) : (
             <Center mih="12rem">
-              <Text c="dimmed" ta="center">
-                {databases.convertingSelected
-                  ? t("Library.Converting", {
-                      defaultValue:
-                        "This database is being converted. Its actions will return when conversion finishes.",
-                    })
-                  : t("Library.NoSelection", { defaultValue: "Select a library item" })}
-              </Text>
+              <Stack align="center" gap="xs" miw={0}>
+                <Text c="dimmed" ta="center">
+                  {databases.convertingSelected
+                    ? t("Library.Converting", {
+                        defaultValue:
+                          "This database is being converted. Its actions will return when conversion finishes.",
+                      })
+                    : t("Library.NoSelection", { defaultValue: "Select a library item" })}
+                </Text>
+                {/* With nothing selected, the Library root's repertoire files can be combined. */}
+                {!databases.convertingSelected && (
+                  <CombineRepertoireButton entries={files.data ?? []} parent={null} folderName="" />
+                )}
+              </Stack>
             </Center>
           )}
         </Paper>

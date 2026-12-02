@@ -2179,6 +2179,67 @@ test("a moves-table click is refused while only the headers changed", async () =
   expect(tree.getState().position).toEqual([]);
 });
 
+function repertoireFileOrigin(numGames: number): Tab["gameOrigin"] {
+  return {
+    kind: "file",
+    gameNumber: 0,
+    file: {
+      type: "file",
+      handle: { id: { id: `repertoire-${numGames}` }, kind: "fileWorkspace" },
+      name: "Repertoire.pgn",
+      numGames,
+      metadata: { type: "repertoire", tags: [] },
+      lastModified: 0,
+    },
+  };
+}
+
+const hasStartHint = () =>
+  [...host.querySelectorAll("button")].some(
+    (button) => button.textContent === "Board.Practice.Build.SetAsStart",
+  );
+
+test("a chapter repertoire keeps the Start hint, also with a stray tree tag", async () => {
+  const fixture = await realCoverageFixture();
+  // Two games: a chapter repertoire whatever its tag says (O6).
+  const initial = {
+    ...fixture.initial,
+    headers: { ...fixture.initial.headers, other: { RepertoireLayout: "tree" } },
+  };
+  await renderRepertoireInfo(
+    initial,
+    "chapter-start",
+    undefined,
+    undefined,
+    repertoireFileOrigin(2),
+  );
+  expect(host.textContent).toContain("Board.Practice.MarkStart");
+  expect(hasStartHint()).toBe(true);
+});
+
+test("a single-tree repertoire gets no Start hint; a Start it has stays visible", async () => {
+  const fixture = await realCoverageFixture();
+  const initial = {
+    ...fixture.initial,
+    headers: { ...fixture.initial.headers, other: { RepertoireLayout: "tree" } },
+  };
+  let tree!: TreeStore;
+  await renderRepertoireInfo(
+    initial,
+    "single-tree-start",
+    (value) => {
+      tree = value;
+    },
+    undefined,
+    repertoireFileOrigin(1),
+  );
+  expect(host.textContent).not.toContain("Board.Practice.MarkStart");
+  expect(hasStartHint()).toBe(false);
+  // A Start set by hand (move menu) still shows the before-Start notice.
+  await act(async () => tree.getState().setStart([0, 0]));
+  expect(host.textContent).toContain("Board.Practice.Build.BeforeStart");
+});
+
 test("Set as start writes the store's cursor, not the settled one", async () => {
   const fixture = await realCoverageFixture();
   let tree!: TreeStore;

@@ -90,14 +90,6 @@ test("a folder offers Combine for its own readable repertoire files only", async
   );
 });
 
-test("the Library root offers Combine for its top-level repertoire files", async () => {
-  await render(null, [queenPawn, games, white]);
-  await act(async () => combineButton()!.click());
-  expect(mocks.combine).toHaveBeenLastCalledWith(
-    expect.objectContaining({ files: [queenPawn], parent: null, folderName: "" }),
-  );
-});
-
 test("a folder without repertoire files offers no Combine", async () => {
   await render(folder("Games", [games, nested]), []);
   expect(combineButton()).toBeUndefined();

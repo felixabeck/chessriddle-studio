@@ -48,6 +48,7 @@ import {
 import type { Position } from "@/utils/practicePosition";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import { useNotationFocus } from "@/components/boards/useNotationFocus";
+import { useSingleTreeTab } from "@/components/boards/useSingleTreeTab";
 import { NamedPositionList, type NamedPositionEntry } from "./NamedPositionList";
 import {
   getBoardState,
@@ -176,6 +177,10 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
     return getMemoizedBoardStateMap(root, startPath);
   }, [root, startPath, store]);
   const hasStart = headers.start != null && headers.start.length > 0;
+  // A single tree holds the whole repertoire: a Start would take every other part out of
+  // practice, and "Train this part" trains one part. Its board therefore gets no Start hint;
+  // "Mark as start" in the move menu and the before-Start notice stay.
+  const singleTree = useSingleTreeTab(store);
   const isBeforeStart =
     hasStart && position.length < startPath.length && isPrefix(position, startPath);
   const isEmptyTree = root.children.length === 0;
@@ -412,7 +417,7 @@ function RepertoireInfoView({ deckPositions, nextDue, onTrainPart }: RepertoireI
             </Paper>
           )}
 
-          {!hasStart && !isEmptyTree && (
+          {!hasStart && !isEmptyTree && !singleTree && (
             <Paper p="sm" my="sm" withBorder>
               <Stack gap="xs">
                 <Text fz="xs" c="dimmed">

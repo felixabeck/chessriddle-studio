@@ -23,33 +23,46 @@ function repertoireFilesIn(entries: readonly Entry[]): FileMetadata[] {
 }
 const EMPTY_PANE_MIN_HEIGHT = "12rem";
 
+/**
+ * "Combine into one repertoire…" for the repertoire files directly in a folder, or in the Library
+ * root (`parent` null), with its dialog; nothing when there is no repertoire file.
+ */
+export function CombineRepertoireButton({
+  entries,
+  parent,
+  folderName,
+}: {
+  entries: readonly Entry[];
+  parent: FileMetadata["handle"] | null;
+  folderName: string;
+}) {
+  const { t } = useTranslation();
+  const [files, setFiles] = useState<FileMetadata[] | null>(null);
+  const repertoires = repertoireFilesIn(entries);
+  return (
+    <>
+      {repertoires.length > 0 && (
+        <Button size="xs" {...libraryButtonProps} onClick={() => setFiles(repertoires)}>
+          {t("Repertoire.Combine.Action")}
+        </Button>
+      )}
+      {files && (
+        <CombineRepertoireModal
+          onClose={() => setFiles(null)}
+          files={files}
+          parent={parent}
+          folderName={folderName}
+        />
+      )}
+    </>
+  );
+}
+
 export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
   const { t } = useTranslation();
   const { selected } = files;
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [combine, setCombine] = useState<{
-    files: FileMetadata[];
-    parent: FileMetadata["handle"] | null;
-    folderName: string;
-  } | null>(null);
   const workspace = files.workspace;
-  const combineButton = (
-    entries: readonly Entry[],
-    parent: FileMetadata["handle"] | null,
-    folderName: string,
-  ) => {
-    const repertoires = repertoireFilesIn(entries);
-    if (repertoires.length === 0) return null;
-    return (
-      <Button
-        size="xs"
-        {...libraryButtonProps}
-        onClick={() => setCombine({ files: repertoires, parent, folderName })}
-      >
-        {t("Repertoire.Combine.Action")}
-      </Button>
-    );
-  };
   return (
     <>
       {selected?.type === "file" ? (
@@ -137,7 +150,11 @@ export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
                 number: formatNumber(selected.children.length),
               })}
             </Text>
-            {combineButton(selected.children, selected.handle, selected.name)}
+            <CombineRepertoireButton
+              entries={selected.children}
+              parent={selected.handle}
+              folderName={selected.name}
+            />
           </Stack>
         </Center>
       ) : (
@@ -146,17 +163,8 @@ export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
             <Text c="dimmed" ta="center" miw={0} className="wrap-anywhere">
               {t("Files.NoSelection", { defaultValue: "No file selected" })}
             </Text>
-            {combineButton(files.data ?? [], null, "")}
           </Stack>
         </Center>
-      )}
-      {combine && (
-        <CombineRepertoireModal
-          onClose={() => setCombine(null)}
-          files={combine.files}
-          parent={combine.parent}
-          folderName={combine.folderName}
-        />
       )}
     </>
   );
