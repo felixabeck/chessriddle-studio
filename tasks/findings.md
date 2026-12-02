@@ -31726,3 +31726,20 @@ Fixed in `52c04a0ec`: with nothing selected the Library page's empty pane offers
 * **Found by:** Claude Code (Opus 5.5), print polish push (CI wait)
 * **Handled (2026-12-02, Claude Code (Opus 5.5), print polish push):** `chooseBoardMoreAction` installs one capture-phase document listener that records a click on any `[role="menuitem"]`, resets it per call, and the `toPass` retry returns once a click landed; the remount case still reopens the menu. A temporary probe (menu item handler busy for 3 s, counting runs) failed with the old helper like CI and passed with exactly one run with the new one. All six specs using the helper pass in the e2e container (49 passed). Reviewed by agy tests, root-cause and correctness lenses (all APPROVED).
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ca90a879d0208507b1b54305027bea3a2d20ef7d5926dcc77f299d3f2ff903e0","header_sha256":"77511a067669f04edc7a5cc63d01c5eaa1d95b5b2187e2511d6e60bb37406270","header_status":"handled","input_sha256":"ac708fc82ad2eca49106d6d85b45b9ce0c7db107e17b8acdcfaa4f1c7709e95c","kind":"mutation-receipt","operation":"14accd67ecd0257a1d0bbbc6e98ab89506bcddc14a035b0dcea08d39043ce66c","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-09"],"target":"f-20261202-09","v":1} -->
+
+---
+
+## 2026-12-02 — filed through the inbox spool
+
+### Test e2e (3/3) red on master: the new repertoire-focus guide-lines test loses its scroll to the end on the runner
+
+* **ID:** f-20261202-10 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **CI run:** 46934335440
+* **Repair owner:** 4fb4af96-7128-41d2-a810-c9808778e7c8 on tuxedo-atlas, 2026-12-02T18:07:00+01:00
+* **First red:** Test run 46934335440 on `b1194cfa7` (push `241dea1dc..b1194cfa7`, the single-tree repairs), job `e2e (3/3)`; the test was added by `4b61c8de9` in that push.
+* **Failure scenario:** `e2e/repertoire-focus.spec.ts:236` "one guide line per block, also between sibling side lines and through a diagram" sets the notation viewport's `scrollTop` to its end once after a fixed 800 ms wait and then polls for `scrollTop > 0`; on the runner the opening's centring loop still runs after the wait and takes the scroll back, so the poll reads 0 for 8 s and fails. Local container runs pass.
+* **Spotted outside diff:** no, the push's own CI run.
+* **Fix:** scroll to the end again inside the poll until the end holds for a whole layout pass, instead of one scroll after a fixed wait.
+* **Proof:** the test passes three times in a row in the container (`--repeat-each=3`) and the next Test run's `e2e (3/3)` is green.
+* **Found by:** Claude Code (Opus 5.5), single-tree repairs build, 2026-12-02
