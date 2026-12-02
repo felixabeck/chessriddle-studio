@@ -18653,3 +18653,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The group is text of the player's notes the parts already sent to the same provider; the notice stays true. Reversal path: the field.
 * **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9523b47808375be5e7a7a723323a4ec19f986ef7f2473edf044487838887808e","input_sha256":"672d324714ced95a8a72e2ddc8e770accc2dbe8cc98be9a2d4a6d8e6a30fd0cd","kind":"mutation-receipt","operation":"0bb2a3010fdadede4624afba23c5d80c3a21d94e0d4e63331fdde120685f5632","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-57"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-58 — How many parts are read at the same time? (step 11a, D5)
+
+* **Question:** 30 KiB took three parts one after another (126, 120 and 79 s) plus the comparison: 511 s. What applies?
+* **Governs:** src-tauri/src/coach/note_import.rs, src-tauri/src/coach/model_call.rs, src/components/coach/coachCallQueue.ts, src/state/noteImport.ts, src/components/coach/NoteImportDialog.tsx
+* **Chosen:** Up to three part calls of a window at a time (native pool: three parts or one comparison per window, six overall), committed strictly in document order; after `rateLimited` or `busy` the run reads one part at a time with one retry per refused part. The model and the effort stay the player's choice.
+* **Rejected:** One call at a time; more than three; a cheaper model for the import.
+* **Reason:** Cuts the reading time roughly to a third without changing results, which do not depend on the order of the answers. Reversal path: `MAX_PARTS_AT_ONCE = 1` (native and renderer).
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-11a-notes-import-repairs (agy-reviewed in three rounds, gemini-4-neon at effort medium), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"108b06fb553022bd6d5de52d732b13e4e5b96013bb7a712fdb1784dcd53d7b1a","input_sha256":"dbf7b4e6332186993219b52dc4550733af3a9b4410d7d328a0bdc4ea550612be","kind":"mutation-receipt","operation":"e183e459c755a183e40f84c41d8cc8e8afca73c7dc5a2ea0bf3abd959c841c63","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-58"],"target":"decisions-ledger","v":1} -->
