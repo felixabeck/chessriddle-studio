@@ -31589,7 +31589,7 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 
 ### The board More-menu e2e snapshots miss the new "Add lines to a repertoire…" entry
 
-* **ID:** f-20261202-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261202-02 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **CI run:** 46781850449
 * **Repair owner:** dfc589eb-9eae-4f82-a7f8-bd868b59ed45 on tuxedo-atlas, 2026-12-02T02:16:21+01:00
@@ -31598,3 +31598,6 @@ Handled 2026-12-01 in 7c13b0509: the repertoire-practice scenario test (`e2e/rep
 * **Fix:** re-record the three snapshots in the container after checking that the only difference is the new entry (enabled with moves, disabled on an empty board).
 * **Proof:** the two specs pass in the container; the next Test run's e2e shards are green.
 * **Found by:** Claude Code (Opus 5.5), single-tree repertoire phases 7-8 build, 2026-12-02
+* **Handled (2026-12-02, Claude Code (Opus 5.5), single-tree repertoire phases 7-8 build):** commit `3a2e08d90` re-records the three More-menu snapshots in the container; the old and new images differ only by the new entry.
+  * **Proof:** `node scripts/run-e2e-container.mjs --update-snapshots=changed e2e/board-pgn-copy-paste.spec.ts e2e/saved-layouts.spec.ts` passed 5 of 5; agy lenses correctness and root-cause APPROVED; the next Test run's e2e shards confirm.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"80d7c9ad2c324d0867952f603936cc2454e8ea9454514598250efc4160715667","header_sha256":"a412103c12f31902f0b78d3a90dfa52b151ad42ae8306c0718e60c2839cac967","header_status":"handled","input_sha256":"88c4471a7224e5088b09e79cfc5ee76d40dde8ebec6d55f90de5a9193d416010","kind":"mutation-receipt","operation":"e07a6c28b5ad8d358ebe7c882f54ef28fd59e39ed56dcc5831d71e288e62c00d","options":{"section":null},"request_id_sha256":null,"results":["f-20261202-02"],"target":"f-20261202-02","v":1} -->
