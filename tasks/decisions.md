@@ -18856,3 +18856,67 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Readable on any printer like a book diagram, without another option in the Print dialog. Reversal path: delete the `.board :global(cg-board)` rule in `PrintDocument.module.css` to print the user's theme again, or add a theme choice to the Print dialog; the caption is one component in `PrintDocument.tsx`. Plan `tasks/plans/2026-12-02-print-polish.md` (local), agy plan review r1=8 r2=4 r3=0 adopted, six diff lenses approved.
 * **Decided by:** Claude Code (Opus 5.5) with agy review, full auto on Felix's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"87c534718cd3c29688ac3c9d0e325ea7a1f2581bb84d81cd968bbb8d096498b4","input_sha256":"eaa546146f41b5a00c055843c1fee720833bdcc858659d3e29f1bb34d634008c","kind":"mutation-receipt","operation":"bac96f98d4e35ca40f60b77ae1084934bbd9547b0109fe769432dcab7e3071e1","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-71"],"target":"decisions-ledger","v":1} -->
+
+### d-20261202-72 — Where is the cached request shape used? (step 12, D1)
+
+* **Question:** The shape that hits the provider's cache was measured only on the ChatGPT sign-in route with the personal Coach's conversations. Where does Studio send it?
+* **Governs:** src-tauri/src/coach/responses.rs
+* **Chosen:** Only on the ChatGPT sign-in route and only for requests that carry a conversation cache key (the personal Coach's turns, on the page and at the board).
+* **Rejected:** The Assistant, the one-shot calls, the Grok sign-in route and API-key connections (not measured).
+* **Reason:** Use the shape only where it was measured. Reversal path: widen to the Assistant or the Grok route after a measurement there.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-12-provider-cache (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-73 — Which levers does the cached shape use? (step 12, D2)
+
+* **Question:** Two headers alone cached about half of a conversation; the instructions as a leading developer item raised it to about 70 %. Use one lever or both?
+* **Governs:** src-tauri/src/coach/responses.rs
+* **Chosen:** Both together: the headers `session-id` and `thread-id`, and the instructions as the first `input` item with role `developer` instead of the top-level `instructions` field. This supersedes d-20261202-25 (step 7b, "no reshaping of requests", whose reversal path was new cache work in its own step).
+* **Rejected:** The headers alone (small follow-ups about 75 % cached instead of about 90 %).
+* **Reason:** The developer item makes small follow-ups cheap and is the provider's documented placement for this model family. Reversal path: stop setting the developer item; the headers alone still cache.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-12-provider-cache (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-74 — Are the two header values stored or derived? (step 12, D3)
+
+* **Question:** The headers need a value per conversation that stays the same for all its requests.
+* **Governs:** src-tauri/src/coach/responses.rs
+* **Chosen:** Derived from the cache key: SHA-256 of `chessriddle-studio-coach-request-ids:` and the key, the first 16 bytes for `session-id` and the next 16 for `thread-id`, each as a version 4 UUID through `uuid::Builder::from_random_bytes`.
+* **Rejected:** Two random UUIDs stored with the conversation; reading the key's hex digits as bytes (shares digits with the key).
+* **Reason:** No new state and nothing to clean up, and no digit of the key in the headers. Reversal path: store two random UUIDs with the conversation.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-12-provider-cache (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-75 — May the cache work ask the provider to keep a conversation? (step 12, D4)
+
+* **Question:** The provider offers ways to keep a conversation (stored responses, conversation objects, retention options).
+* **Governs:** src-tauri/src/coach/responses.rs
+* **Chosen:** No: `store: false`, no `previous_response_id`, no conversation object, no retention option. Step 7's promise that Studio does not ask the provider to keep the conversation holds.
+* **Rejected:** Any of those options (both documented cache options were refused on this model anyway).
+* **Reason:** Felix's rule that nothing is kept in a model's cloud memory. Reversal path: none planned; it would change the privacy text and needs Felix.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-12-provider-cache (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-76 — What happens when the provider refuses the cached shape? (step 12, D5)
+
+* **Question:** The shape uses headers and an item the provider does not document for this route; it may refuse them one day.
+* **Governs:** src-tauri/src/coach/responses.rs
+* **Chosen:** A shape refusal (an HTTP 400 that `classify_plan_refusal` calls a plain provider failure and whose `error.param` is empty or starts with `input` or `instructions`) is repeated once in today's shape inside the same round; once such a fallback answered, the shape is not tried again while Studio runs (a second latch beside the cache key's). Every other refusal is reported as before.
+* **Rejected:** Failing the turn; matching error texts; repeating every 400.
+* **Reason:** A refusal of an optimisation must not cost the player an answer, and no error text the provider was never seen to send is matched. Reversal path: remove the latch and fail the turn.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-12-provider-cache (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-77 — Does the Coach notice change for the cached shape? (step 12, D6)
+
+* **Question:** The requests now carry two identifiers derived from the conversation's cache key.
+* **Governs:** src/components/coach/
+* **Chosen:** No: the notice text and its key `personal-coach-notice-accepted-v9` stay; the website's privacy text gains one sentence about the two identifiers.
+* **Rejected:** Bumping the notice key.
+* **Reason:** Nothing of the player is newly sent, and the notice does not list transport fields. Reversal path: bump the key.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-12-provider-cache (agy-reviewed), recorded by the build session · **Superseded-by:** -
+
+### d-20261202-78 — Can a player switch the cached shape off? (step 12, D7)
+
+* **Question:** Should a setting turn the cache work off?
+* **Governs:** src-tauri/src/coach/responses.rs
+* **Chosen:** No setting.
+* **Rejected:** A setting in the Coach's connection settings.
+* **Reason:** It changes nothing the player sees except their plan's usage. Reversal path: add a setting.
+* **Decided by:** the orchestrating session (Claude Code), plan 2026-12-02-coach-12-provider-cache (agy-reviewed), recorded by the build session · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":62,"effect_sha256":"5ed3fbeaf8e0616a244c6740dd4d38e4c104d323a9656f8fa64b34fb36e83a2e","input_sha256":"9c6e655887cdb5e2c8e8215ce2a516f805bb402b00aa86dadae0d88896f436c9","kind":"mutation-receipt","operation":"51c20f695f0c42f34f1141e79808d716a92408a87d6b760acf25cd41708c6206","options":{"section":null},"request_id_sha256":null,"results":["d-20261202-72","d-20261202-73","d-20261202-74","d-20261202-75","d-20261202-76","d-20261202-77","d-20261202-78"],"target":"decisions-ledger","v":1} -->
