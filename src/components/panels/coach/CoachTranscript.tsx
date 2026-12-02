@@ -9,6 +9,7 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { useCoachErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import type { CoachAnswerMessage, CoachMessage, CoachRunningTurn } from "@/state/coachSession";
 import type { TreeStore } from "@/state/store/tree";
+import { formatMoveNumber, formatNumberedMove, numberMoves } from "@/utils/format";
 import { getBoardState, locateBoardState } from "@/utils/treeReducer";
 import { AiAnswerStatus, AiRunningTurnView } from "./AiTranscriptFrame";
 import { CoachLine } from "./CoachLine";
@@ -98,23 +99,43 @@ export function CoachFailedLinesNote() {
   );
 }
 
+/** The most half-moves of a checked line the activity line shows; "…" stands for the rest. */
+export const MAX_SHOWN_CHECKED_PLIES = 8;
+
 /**
  * The activity line while the engine checks, or the reference database is asked about, the
- * position or a line (empty: the position itself).
+ * position or a line (empty: the position itself). A line that starts from a move of the game
+ * (`startHalfMoves`, step 11b) is numbered from there; a position of the game names the game's
+ * move played from it (`beforeMove`). Only the first eight half-moves of a line are shown.
  */
 export function coachCheckingText(
   t: TFunction,
   formatSan: (san: string) => string,
-  checking: { source: "engine" | "database"; line: readonly string[] },
+  checking: {
+    source: "engine" | "database";
+    line: readonly string[];
+    startHalfMoves?: number;
+    beforeMove?: string;
+  },
 ): string {
-  const line = checking.line.map(formatSan).join(" ");
-  return checking.source === "database"
-    ? line
-      ? t("Coach.LookingUpLine", { line })
-      : t("Coach.LookingUpPosition")
-    : line
-      ? t("Coach.CheckingLine", { line })
-      : t("Coach.CheckingPosition");
+  const shown = checking.line.slice(0, MAX_SHOWN_CHECKED_PLIES);
+  const moves =
+    checking.startHalfMoves === undefined
+      ? shown.map(formatSan)
+      : numberMoves(shown, checking.startHalfMoves).map((move) =>
+          formatNumberedMove(move, formatSan, ""),
+        );
+  const line = moves.join(" ") + (checking.line.length > MAX_SHOWN_CHECKED_PLIES ? " …" : "");
+  const before =
+    !line && checking.beforeMove && checking.startHalfMoves !== undefined
+      ? `${formatMoveNumber(checking.startHalfMoves + 1)}${formatSan(checking.beforeMove)}`
+      : null;
+  if (checking.source === "database") {
+    if (line) return t("Coach.LookingUpLine", { line });
+    return before ? t("Coach.LookingUpBeforeMove", { move: before }) : t("Coach.LookingUpPosition");
+  }
+  if (line) return t("Coach.CheckingLine", { line });
+  return before ? t("Coach.CheckingBeforeMove", { move: before }) : t("Coach.CheckingPosition");
 }
 
 const Answer = memo(function Answer({ message }: { message: CoachAnswerMessage }) {

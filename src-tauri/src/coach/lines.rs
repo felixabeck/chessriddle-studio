@@ -64,6 +64,168 @@ impl TurnPosition {
     }
 }
 
+/// The game's main line on the board of a personal turn (step 11b, T1): the UCI moves from the
+/// game's start FEN, replayed once, so a tool call can start from a position of the game instead
+/// of the board's. Empty when the board has no game moves to start from.
+#[derive(Clone, Debug)]
+pub(crate) struct GameLine {
+    start_fen: String,
+    uci: Vec<String>,
+    san: Vec<String>,
+    /// The absolute half-move count of the start position, from its fullmove number and side.
+    start_half_moves: u64,
+}
+
+/// The side to move at a position of the game, as a tool call names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct GameMoveName {
+    pub move_number: u64,
+    pub side: Color,
+}
+
+/// The position of the game a tool call starts from.
+pub(crate) struct GamePosition {
+    /// The game's start and its main line up to the position.
+    pub turn: TurnPosition,
+    /// The absolute half-move count of the position (`rootHalfMoves`' convention).
+    pub half_moves: u64,
+    /// The game's move played from the position in SAN; `None` after the game's last move.
+    pub next_move: Option<String>,
+}
+
+/// Why a tool call cannot start from the position it names.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum GameMoveError {
+    /// The board has no game moves to start from.
+    NoGame,
+    /// The position lies before the game's first position.
+    BeforeStart { first: GameMoveName },
+    /// The game has no move there; `last` is the game's last move, numbered.
+    PastEnd { asked: GameMoveName, last: String },
+}
+
+fn side_name(side: Color) -> &'static str {
+    if side == Color::White {
+        "White"
+    } else {
+        "Black"
+    }
+}
+
+impl GameMoveError {
+    /// One sentence a model can act on.
+    pub(crate) fn explain(&self) -> String {
+        match self {
+            Self::NoGame => "This board has no game moves to start from; write the line from the \
+                             position on the board."
+                .to_owned(),
+            Self::BeforeStart { first } => format!(
+                "The game starts at move {} with {} to move.",
+                first.move_number,
+                side_name(first.side)
+            ),
+            Self::PastEnd { asked, last } => format!(
+                "The game has no move {} for {}; its last move is {last}.",
+                asked.move_number,
+                side_name(asked.side)
+            ),
+        }
+    }
+}
+
+/// The absolute half-move count of the position where `side` is to move at `move_number`, if it
+/// fits.
+fn half_moves_of(name: GameMoveName) -> Option<u64> {
+    name.move_number
+        .checked_sub(1)?
+        .checked_mul(2)?
+        .checked_add(u64::from(name.side == Color::Black))
+}
+
+fn name_of(half_moves: u64) -> GameMoveName {
+    GameMoveName {
+        move_number: half_moves / 2 + 1,
+        side: if half_moves.is_multiple_of(2) {
+            Color::White
+        } else {
+            Color::Black
+        },
+    }
+}
+
+impl GameLine {
+    /// Replays `uci` from `start_fen`. An unreadable FEN or an illegal move refuses the turn: only
+    /// the renderer writes the main line.
+    pub(crate) fn new(start_fen: &str, uci: &[String]) -> Result<Self, CoachError> {
+        let start = TurnPosition::new(start_fen, &[])?;
+        let mut position = start.position.clone();
+        let start_half_moves = (u64::from(position.fullmoves().get()) - 1) * 2
+            + u64::from(position.turn() == Color::Black);
+        let mut normalized = Vec::with_capacity(uci.len());
+        let mut san = Vec::with_capacity(uci.len());
+        for text in uci {
+            let played = UciMove::from_ascii(text.as_bytes())
+                .ok()
+                .and_then(|parsed| parsed.to_move(&position).ok())
+                .ok_or(CoachError::InvalidInput)?;
+            normalized.push(UciMove::from_move(&played, start.castling_mode).to_string());
+            san.push(SanPlus::from_move_and_play_unchecked(&mut position, &played).to_string());
+        }
+        Ok(Self {
+            start_fen: start_fen.to_owned(),
+            uci: normalized,
+            san,
+            start_half_moves,
+        })
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.uci.is_empty()
+    }
+
+    /// The position of the game where `name.side` is to move at `name.move_number`, before the
+    /// game's move there; the move after the game's last move names the position after it.
+    pub(crate) fn position_at(&self, name: GameMoveName) -> Result<GamePosition, GameMoveError> {
+        if self.is_empty() {
+            return Err(GameMoveError::NoGame);
+        }
+        let past_end = || GameMoveError::PastEnd {
+            asked: name,
+            last: self.numbered(self.uci.len() - 1),
+        };
+        let half_moves = half_moves_of(name).ok_or_else(past_end)?;
+        let index =
+            half_moves
+                .checked_sub(self.start_half_moves)
+                .ok_or(GameMoveError::BeforeStart {
+                    first: name_of(self.start_half_moves),
+                })?;
+        let index = usize::try_from(index)
+            .ok()
+            .filter(|index| *index <= self.uci.len())
+            .ok_or_else(past_end)?;
+        // The prefix of a main line that replayed once replays again.
+        let turn =
+            TurnPosition::new(&self.start_fen, &self.uci[..index]).map_err(|_| past_end())?;
+        Ok(GamePosition {
+            turn,
+            half_moves,
+            next_move: self.san.get(index).cloned(),
+        })
+    }
+
+    /// The game's move at `index` with its number, as "41.Rd1" or "41...Rd1".
+    fn numbered(&self, index: usize) -> String {
+        let name = name_of(self.start_half_moves + index as u64);
+        let dots = if name.side == Color::White {
+            "."
+        } else {
+            "..."
+        };
+        format!("{}{dots}{}", name.move_number, self.san[index])
+    }
+}
+
 pub(crate) fn position_fen(position: &Chess) -> String {
     shakmaty::fen::Fen::from_position(position.clone(), EnPassantMode::Legal).to_string()
 }
@@ -324,6 +486,35 @@ mod tests {
         assert!(turn(START, &[])
             .resolve(&tokens("f3 e5 g4 Qh4# a3"))
             .is_err());
+    }
+
+    #[test]
+    fn a_game_line_is_replayed_once_and_names_its_moves_from_its_fen() {
+        let uci = |moves: &[&str]| moves.iter().map(|m| (*m).to_owned()).collect::<Vec<_>>();
+        assert!(GameLine::new(START, &uci(&["e2e5"])).is_err());
+        assert!(GameLine::new("not a fen", &[]).is_err());
+        assert!(GameLine::new(START, &[]).unwrap().is_empty());
+        // The largest fullmove number a FEN can carry: nothing overflows.
+        let late = "4k3/8/8/8/8/8/8/4K3 b - - 0 4294967295";
+        let game = GameLine::new(late, &uci(&["e8d8"])).unwrap();
+        let name = GameMoveName {
+            move_number: 4_294_967_295,
+            side: Color::Black,
+        };
+        let position = game.position_at(name).unwrap();
+        assert_eq!(position.half_moves, 8_589_934_589);
+        assert_eq!(position.next_move.as_deref(), Some("Kd8"));
+        let Err(error) = game.position_at(GameMoveName {
+            move_number: u64::MAX,
+            side: Color::Black,
+        }) else {
+            panic!("no move there");
+        };
+        assert_eq!(
+            error.explain(),
+            "The game has no move 18446744073709551615 for Black; its last move is \
+             4294967295...Kd8."
+        );
     }
 
     #[test]

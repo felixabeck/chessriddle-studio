@@ -1002,13 +1002,15 @@ function debriefCoachCommands(): NonNullable<MockScenario["commands"]> {
         cancel_analysis: { result: null },
         prepare_native_read: { result: "read-ticket" },
         cancel_native_read: { result: null },
-        personal_turn: { results: [debriefAnswer], delay: 300 },
+        // Held, so the running turn's activity line can be seen (step 11b, T3).
+        personal_turn: { results: [debriefAnswer], hold: true },
     };
 }
 
 test("game report: Debrief with the Coach starts the debrief in the board's Coach panel, and its proposed note opens in the game note dialog", async ({
     page,
     mockScenario,
+    emitTauriEvent,
     assertAccessible,
     assertNoHorizontalOverflow,
 }) => {
@@ -1034,9 +1036,6 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
     // The board's Coach panel is shown and the debrief starts at once: the conversation is empty.
     const body = page.getByTestId("personal-coach-body");
     await expect(body).toBeVisible();
-    await expect(body.getByTestId("personal-coach-question")).toHaveText(
-        "Go through this game with me.",
-    );
     const sent = await expect
         .poll(async () => {
             const calls = await page.evaluate(() =>
@@ -1054,11 +1053,69 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
                     window.__E2E_TAURI__
                         .invocations()
                         .find(({ command }) => command === "personal_turn")!.args as {
+                        id: string;
                         turn: PersonalTurnInput;
                     },
             ),
         );
     expect(sent.turn.board?.debrief).toBe(true);
+    // The game's main line goes with the turn, so a check can start from a move of it (step 11b).
+    expect(sent.turn.board?.mainline).toEqual([
+        "e2e4",
+        "e7e5",
+        "d1h5",
+        "b8c6",
+        "f1c4",
+        "g8f6",
+        "h5f7",
+    ]);
+
+    // A check from a move of the game: one short line, numbered from the move it starts at.
+    const running = body.getByTestId("personal-coach-running");
+    await emitTauriEvent({
+        event: "personal-turn-event",
+        payload: {
+            turn: sent.id,
+            update: {
+                type: "activity",
+                source: "database",
+                text: null,
+                line: [],
+                startHalfMoves: 5,
+                beforeMove: "Nf6",
+            },
+        },
+    });
+    await expect(running).toContainText(
+        "Looking up the position before 3...♘f6 in the reference database",
+    );
+    await emitTauriEvent({
+        event: "personal-turn-event",
+        payload: {
+            turn: sent.id,
+            update: {
+                type: "activity",
+                source: "engine",
+                text: null,
+                line: ["Nf6", "Qxf7#"],
+                startHalfMoves: 5,
+            },
+        },
+    });
+    await expect(running).toContainText("The engine is checking 3...♘f6 4.♕xf7#");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
+        await expect(running).toHaveScreenshot("coach-debrief-checking-at.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+    await page.evaluate(() => window.__E2E_TAURI__.release("personal_turn"));
+    await expect(body.getByTestId("personal-coach-question")).toHaveText(
+        "Go through this game with me.",
+    );
     expect(sent.turn.board?.analysisKey).toMatch(/^[0-9a-f]{64}$/);
     expect(sent.turn.board?.reviewPacket).toContain("The player's side: Black.");
     expect(sent.turn.board?.reviewPacket).toContain("Key moments, in the order of the game:");

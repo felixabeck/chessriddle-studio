@@ -3786,6 +3786,12 @@ startFen: string;
  */
 moves: string[]; 
 /**
+ * The UCI moves of the game's main line from the root (step 11b, T1), so a tool call can
+ * start from a move of the game; empty when there is none to start from. Used on this
+ * computer only: the provider receives the game as PGN.
+ */
+mainline: string[]; 
+/**
  * The game as PGN with the player's comments.
  */
 game: string; engine: EngineHandle; engineId: string; uciOptions: EngineOption[]; referenceDb?: DatabaseHandle | null; repertoire?: string | null; repertoirePartial: boolean; 
@@ -3901,7 +3907,7 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  * The Coach is looking up or noting something in the notebook, or asks the engine or the
  * reference database at the board.
  */
-{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null } | { type: "completed"; text: string; segments: PersonalSegment[]; planProposal?: PersonalPlanProposal | null; board?: PersonalBoardAnswer | null; gameNoteProposal?: PersonalGameNoteProposal | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
+{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null; startHalfMoves?: number | null; beforeMove?: string | null } | { type: "completed"; text: string; segments: PersonalSegment[]; planProposal?: PersonalPlanProposal | null; board?: PersonalBoardAnswer | null; gameNoteProposal?: PersonalGameNoteProposal | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 /**
  * A piece of work a turn away from the board begins with its fixed first message (step 4, K5).
  * The debrief is the board part's own flag.

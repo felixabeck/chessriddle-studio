@@ -1,6 +1,7 @@
 import type { DatabaseHandle, FileWorkspaceHandle, PersonalBoardInput } from "@/bindings";
 import { warnSafely } from "@/platform/errors";
 import { reviewPacketFromGame } from "@/utils/coach/reviewPacket";
+import { getMainLine } from "@/utils/chess";
 import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
 import type { LocalEngine } from "@/utils/engines";
 import { compareGameToRepertoire, resolveUserSide } from "@/utils/gameReviewRepertoire";
@@ -42,6 +43,18 @@ export type PersonalBoardSend = {
      */
     prepared?: PersonalBoardInput;
 };
+
+/**
+ * The longest main line a personal turn carries, the native bound of the board's moves
+ * (`MAX_TURN_PLIES` in `src-tauri/src/coach/mod.rs`). A longer one is sent empty: the turn then
+ * has no game moves to start a tool call from (step 11b, T1).
+ */
+export const MAX_PERSONAL_MAINLINE_PLIES = 2000;
+
+/** A main line as a personal turn carries it: none when it is longer than the bound. */
+export function boundedMainLine(mainline: string[]): string[] {
+    return mainline.length > MAX_PERSONAL_MAINLINE_PLIES ? [] : mainline;
+}
 
 /** The review packet of the board's game (K2), or `undefined` when its review is not current. */
 function boardReviewPacket(board: PersonalBoardSend): string | undefined {
@@ -92,6 +105,9 @@ export async function buildPersonalBoardInput(
     return {
         tab: board.tab,
         ...context,
+        // Only the personal Coach starts a tool call from a move of the game; the board Coach's
+        // own turn (`boardTurnContext`) does not carry it.
+        mainline: boundedMainLine(getMainLine(board.root)),
         ...(analysisKey ? { analysisKey } : {}),
         ...(reviewPacket ? { reviewPacket } : {}),
         debrief: board.debrief,

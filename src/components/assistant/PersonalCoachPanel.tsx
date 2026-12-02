@@ -275,6 +275,8 @@ function formatRunningActivity(
       return coachCheckingText(t, formatSan, {
         source: activity.source,
         line: activity.line ?? [],
+        startHalfMoves: activity.startHalfMoves,
+        beforeMove: activity.beforeMove,
       });
     case "lookingUp":
       // A query of one or two characters says nothing about what is looked up (step 8, R3.4).

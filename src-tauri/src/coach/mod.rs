@@ -3040,6 +3040,7 @@ mod tests {
                 tab: tab.into(),
                 start_fen: START.into(),
                 moves: vec!["e2e4".into()],
+                mainline: vec!["e2e4".into()],
                 game: "1. e4 *".into(),
                 engine: EngineHandle {
                     id: crate::infra::path_authority::PathRef {

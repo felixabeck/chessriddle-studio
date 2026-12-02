@@ -59,6 +59,7 @@ const {
     stopPersonalCoachTurn,
 } = await import("./personalCoachTurns");
 const { closeTreeStore, createTreeStore } = await import("./store/tree");
+const { MAX_PERSONAL_MAINLINE_PLIES, boundedMainLine } = await import("./personalCoachBoard");
 const { boardTurnGame, coachGameContext } = await import("@/utils/coachContext");
 const { getVariationLine } = await import("@/utils/chess");
 const { normalizeEngineOptions } = await import("@/components/engines/engineOptions");
@@ -193,6 +194,8 @@ describe("the board part of a personal turn (step 4, K1)", () => {
             tab,
             startFen: state.root.fen,
             moves: getVariationLine(state.root, state.position),
+            // The game's main line from its root (step 11b, T1).
+            mainline: ["e2e4", "e7e5"],
             game: coachGameContext(state.root, state.headers, state.position),
             engine: engine.handle,
             engineId: "engine-1",
@@ -357,6 +360,12 @@ describe("the board part of a personal turn (step 4, K1)", () => {
         }
     });
 
+    test("the main line is sent whole up to the native bound and empty above it", () => {
+        const atBound = Array.from({ length: MAX_PERSONAL_MAINLINE_PLIES }, () => "g1f3");
+        expect(boundedMainLine(atBound)).toBe(atBound);
+        expect(boundedMainLine([...atBound, "g1f3"])).toEqual([]);
+    });
+
     test("an engine or database activity carries its line into the running turn", async () => {
         const atoms = acceptedStore();
         const { tab, tree } = openTab();
@@ -373,6 +382,25 @@ describe("the board part of a personal turn (step 4, K1)", () => {
             source: "engine",
             text: null,
             line: ["Nf3", "Nc6"],
+        });
+        // A call from a move of the game carries where it starts (step 11b, T3).
+        applyPersonalTurnEvent(atoms, {
+            turn: turnId,
+            update: {
+                type: "activity",
+                source: "database",
+                text: null,
+                line: [],
+                startHalfMoves: 0,
+                beforeMove: "e4",
+            },
+        });
+        expect(atoms.get(personalRunningTurnAtom)?.activity).toEqual({
+            source: "database",
+            text: null,
+            line: [],
+            startHalfMoves: 0,
+            beforeMove: "e4",
         });
         command.resolve({ type: "cancelled", text: "" });
         await sent;

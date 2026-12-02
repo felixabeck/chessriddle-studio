@@ -245,6 +245,10 @@ export type PersonalRunningActivity = {
     text: string | null;
     /** The line the engine checks or the database is asked about, in SAN (board part only). */
     line?: string[];
+    /** A line from a move of the game: the absolute half-move count it starts at (step 11b). */
+    startHalfMoves?: number;
+    /** A position of the game with an empty line: the game's move played from it, in SAN. */
+    beforeMove?: string;
 };
 
 export type PersonalRunningTurn = {

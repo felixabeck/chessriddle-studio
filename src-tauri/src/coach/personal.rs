@@ -31,7 +31,7 @@ use super::{
     engine::Analyst,
     error::CoachError,
     game_note_proposal::{self, PersonalGameNoteProposal, PROPOSE_GAME_NOTE},
-    lines::TurnPosition,
+    lines::{GameLine, TurnPosition},
     lookup_record::LookupRecord,
     material_file::MaterialFileStore,
     model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor},
@@ -229,6 +229,10 @@ pub(crate) struct PersonalBoardInput {
     pub start_fen: String,
     /// The UCI moves from the root to the position on the board.
     pub moves: Vec<String>,
+    /// The UCI moves of the game's main line from the root (step 11b, T1), so a tool call can
+    /// start from a move of the game; empty when there is none to start from. Used on this
+    /// computer only: the provider receives the game as PGN.
+    pub mainline: Vec<String>,
     /// The game as PGN with the player's comments.
     pub game: String,
     pub engine: EngineHandle,
@@ -279,8 +283,13 @@ pub(crate) struct PersonalActivity {
     pub source: PersonalActivitySource,
     pub text: Option<String>,
     /// The line checked by the engine or looked up in the database, in SAN from the board's
-    /// position; empty for the position itself and for every other source.
+    /// position or from `start_half_moves`; empty for the position itself and for every other
+    /// source.
     pub line: Vec<String>,
+    /// A line from a move of the game (`at`, step 11b): the absolute half-move count it starts at.
+    pub start_half_moves: Option<u32>,
+    /// A position of the game (`at`) with an empty line: the game's move played from it, in SAN.
+    pub before_move: Option<String>,
 }
 
 impl PersonalActivity {
@@ -290,6 +299,8 @@ impl PersonalActivity {
             source,
             text: text.and_then(sanitize_activity_text),
             line: Vec::new(),
+            start_half_moves: None,
+            before_move: None,
         }
     }
 
@@ -332,6 +343,8 @@ impl PersonalActivity {
             },
             text: None,
             line: activity.line.clone(),
+            start_half_moves: activity.start_half_moves,
+            before_move: activity.before_move.clone(),
         }
     }
 }
@@ -398,13 +411,24 @@ pub(crate) enum PersonalTurnUpdate {
     Reset,
     /// The Coach is looking up or noting something in the notebook, or asks the engine or the
     /// reference database at the board.
+    #[serde(rename_all = "camelCase")]
     Activity {
         source: PersonalActivitySource,
         text: Option<String>,
-        /// The line in SAN from the board's position (engine and database only).
+        /// The line in SAN from the board's position, or from `start_half_moves` (engine and
+        /// database only).
         #[serde(skip_serializing_if = "Option::is_none")]
         #[specta(optional)]
         line: Option<Vec<String>>,
+        /// A line from a move of the game: the absolute half-move count it starts at, so the
+        /// renderer numbers it (step 11b, T3).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        start_half_moves: Option<u32>,
+        /// A position of the game with an empty line: the game's move played from it, in SAN.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        before_move: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     Completed {
@@ -465,6 +489,8 @@ pub(crate) struct PersonalTurnRequest {
 /// The board part's text inputs, bounded and with the position resolved (K1).
 pub(crate) struct PersonalBoardRequest {
     pub position: TurnPosition,
+    /// The game's main line a tool call may start from (step 11b, T1).
+    pub mainline: GameLine,
     pub game: String,
     pub repertoire: Option<String>,
     pub repertoire_partial: bool,
@@ -589,6 +615,7 @@ fn validate_board(
     if !super::plain(&board.tab, MAX_TAB_CHARS)
         || board.game.len() > MAX_GAME_BYTES
         || board.moves.len() > MAX_TURN_PLIES
+        || board.mainline.len() > MAX_TURN_PLIES
         || board
             .repertoire
             .as_ref()
@@ -605,6 +632,9 @@ fn validate_board(
         return Err(CoachError::InvalidInput);
     }
     let position = TurnPosition::new(&board.start_fen, &board.moves)?;
+    // Only the renderer writes the main line; an illegal one refuses the turn.
+    let mainline = GameLine::new(&board.start_fen, &board.mainline)?;
+    // The evidence of a position does not depend on the game's later moves: no main line here.
     let evidence_key = EvidenceKey {
         start_fen: board.start_fen,
         moves: board.moves,
@@ -616,6 +646,7 @@ fn validate_board(
     Ok((
         PersonalBoardRequest {
             position,
+            mainline,
             game: board.game,
             repertoire: board.repertoire.filter(|text| !text.trim().is_empty()),
             repertoire_partial: board.repertoire_partial,
@@ -939,7 +970,7 @@ struct PersonalExecutor<'a, 'b> {
     games: GameTools,
     /// The three file tools, in every personal turn (step 6 F8).
     materials: MaterialTools,
-    board: Option<(&'a TurnPosition, PersonalBoardTools<'a, 'b>)>,
+    board: Option<(&'a PersonalBoardRequest, PersonalBoardTools<'a, 'b>)>,
     /// `propose_game_note` is offered: the turn is a debrief (K4).
     debrief: bool,
     game_note_proposal: Option<PersonalGameNoteProposal>,
@@ -955,11 +986,10 @@ impl PersonalExecutor<'_, '_> {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         if self.debrief && call.name == PROPOSE_GAME_NOTE {
-            on_activity(PersonalActivity {
-                source: PersonalActivitySource::GameNote,
-                text: None,
-                line: Vec::new(),
-            });
+            on_activity(PersonalActivity::with_text(
+                PersonalActivitySource::GameNote,
+                None,
+            ));
             return Ok(match game_note_proposal::parse(&call.arguments) {
                 Ok(proposal) => {
                     let result = game_note_proposal::accepted(&proposal);
@@ -976,11 +1006,12 @@ impl PersonalExecutor<'_, '_> {
         if let Some(result) = self.materials.execute(call, on_activity).await {
             return result;
         }
-        if let Some((position, board)) = self.board.as_mut() {
+        if let Some((request, board)) = self.board.as_mut() {
             if call.name == tools::ANALYSE || call.name == tools::OPENING_STATS {
                 return tools::execute(
                     call,
-                    position,
+                    &request.position,
+                    Some(&request.mainline),
                     board.analyst,
                     board.statistics.as_deref_mut(),
                     &mut |activity| on_activity(PersonalActivity::from_board(activity)),
@@ -1245,7 +1276,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     tool_list.extend(personal_games::tool_specs());
     tool_list.extend(personal_materials::tool_specs());
     if board.is_some() {
-        tool_list.extend(tools::specs(with_statistics));
+        tool_list.extend(tools::specs_with_game_moves(with_statistics));
     }
     if debrief {
         tool_list.push(game_note_proposal::tool_spec());
@@ -1294,7 +1325,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             turn_id.to_owned(),
             cancellation.clone(),
         ),
-        board: board.map(|(board, tools)| (&board.position, tools)),
+        board,
         debrief,
         game_note_proposal: None,
         usage: &context.usage,
@@ -1377,10 +1408,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
 }
 
 fn database_activity() -> ToolActivity {
-    ToolActivity {
-        source: ToolSource::Database,
-        line: Vec::new(),
-    }
+    ToolActivity::from_turn(ToolSource::Database, Vec::new())
 }
 
 /// An answer's text as the model wrote it, with each checked line back in its brackets and each
@@ -1418,6 +1446,8 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
         PersonalTurnUpdate::Activity {
             source: activity.source,
             text: activity.text,
+            start_half_moves: activity.start_half_moves,
+            before_move: activity.before_move,
             line: match activity.source {
                 PersonalActivitySource::Engine | PersonalActivitySource::Database => {
                     Some(activity.line)
@@ -1661,6 +1691,8 @@ pub(crate) mod tests {
         seen_systems: Mutex<Vec<String>>,
         seen_namespaces: Mutex<Vec<ToolNamespace>>,
         seen_tools: Mutex<Vec<Vec<&'static str>>>,
+        /// Each round's tool specs as sent: name, description and parameters (step 11b, B1).
+        seen_tool_specs: Mutex<Vec<String>>,
         seen_cache_keys: Mutex<Vec<Option<String>>>,
     }
 
@@ -1672,6 +1704,7 @@ pub(crate) mod tests {
                 seen_systems: Mutex::new(Vec::new()),
                 seen_namespaces: Mutex::new(Vec::new()),
                 seen_tools: Mutex::new(Vec::new()),
+                seen_tool_specs: Mutex::new(Vec::new()),
                 seen_cache_keys: Mutex::new(Vec::new()),
             }
         }
@@ -1705,6 +1738,14 @@ pub(crate) mod tests {
                 .lock()
                 .unwrap()
                 .push(request.tools.iter().map(|tool| tool.name).collect());
+            self.seen_tool_specs.lock().unwrap().push(
+                request
+                    .tools
+                    .iter()
+                    .map(|tool| format!("{} {} {}", tool.name, tool.description, tool.parameters))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
             let next = self
                 .rounds
                 .lock()
@@ -3574,11 +3615,7 @@ pub(crate) mod tests {
         assert_eq!(parsed_change["title"], "Goal: 2000 rapid");
         assert_eq!(
             activities.last().unwrap(),
-            &PersonalActivity {
-                line: Vec::new(),
-                source: PersonalActivitySource::Noting,
-                text: Some("Goal: 2000 rapid".into()),
-            }
+            &PersonalActivity::noting(Some("Goal: 2000 rapid"))
         );
 
         // 4. archive_note valid on a Coach entry, emits Noting activity.
@@ -3597,14 +3634,7 @@ pub(crate) mod tests {
             .unwrap();
         let parsed_archive: serde_json::Value = serde_json::from_str(&archive_out).unwrap();
         assert_eq!(parsed_archive["status"], "archived");
-        assert_eq!(
-            activities.last().unwrap(),
-            &PersonalActivity {
-                line: Vec::new(),
-                source: PersonalActivitySource::Noting,
-                text: None,
-            }
-        );
+        assert_eq!(activities.last().unwrap(), &PersonalActivity::noting(None));
 
         // 5. change_note & archive_note refused for user's entry and for a Coach entry the user edited.
         let principle_id = created_ids[1].clone();
@@ -3974,6 +4004,8 @@ pub(crate) mod tests {
                 line: None,
                 source: activity.source,
                 text: activity.text,
+                start_half_moves: None,
+                before_move: None,
             }
         }
         fn completed(&self, answer: PersonalAnswer) -> PersonalTurnUpdate {
@@ -4706,6 +4738,7 @@ pub(crate) mod tests {
             tab: "tab-1".into(),
             start_fen: BOARD_START.into(),
             moves: vec!["e2e4".into(), "e7e5".into()],
+            mainline: vec!["e2e4".into(), "e7e5".into()],
             game: "1. e4 { my idea } e5 *".into(),
             engine: crate::infra::path_authority::EngineHandle {
                 id: crate::infra::path_authority::PathRef {
@@ -4785,6 +4818,10 @@ pub(crate) mod tests {
             Box::new(|b| b.tab = "tab\n1".into()),
             Box::new(|b| b.start_fen = "not a fen".into()),
             Box::new(|b| b.moves = vec!["e2e5".into()]),
+            // Step 11b, T1: the main line has the bound of `moves` and must be legal.
+            Box::new(|b| b.mainline = vec!["e2e4".into(); MAX_TURN_PLIES + 1]),
+            Box::new(|b| b.mainline = vec!["e2e4".into(), "e2e4".into()]),
+            Box::new(|b| b.mainline = vec!["castle".into()]),
         ];
         for (index, change) in refused.iter().enumerate() {
             let mut board = board_input();
@@ -4802,7 +4839,7 @@ pub(crate) mod tests {
             "question": "q", "language": "en", "rulesVersion": 1,
             "digest": {"kind": "none"}, "page": "board",
             "board": {
-                "tab": "t", "startFen": BOARD_START, "moves": [], "game": "",
+                "tab": "t", "startFen": BOARD_START, "moves": [], "mainline": [], "game": "",
                 "engine": {"id": {"id": "e"}, "kind": "engine"}, "engineId": "e",
                 "uciOptions": [], "repertoirePartial": false, "debrief": false
             }
@@ -5108,16 +5145,18 @@ pub(crate) mod tests {
         assert_eq!(analyst.asked[1].0, ["e2e4", "e7e5", "g1f3"]);
         assert_eq!(statistics.asked.len(), 1);
         // Activities: the database lookup, the engine with its line, the notebook look-up.
-        assert!(sink.activities.contains(&PersonalActivity {
-            source: PersonalActivitySource::Database,
-            text: None,
-            line: Vec::new(),
-        }));
-        assert!(sink.activities.contains(&PersonalActivity {
-            source: PersonalActivitySource::Engine,
-            text: None,
-            line: vec!["Nf3".into()],
-        }));
+        assert!(sink
+            .activities
+            .contains(&PersonalActivity::from_board(&ToolActivity::from_turn(
+                ToolSource::Database,
+                Vec::new()
+            ))));
+        assert!(sink
+            .activities
+            .contains(&PersonalActivity::from_board(&ToolActivity::from_turn(
+                ToolSource::Engine,
+                vec!["Nf3".into()]
+            ))));
         assert!(sink
             .activities
             .iter()
@@ -5174,6 +5213,135 @@ pub(crate) mod tests {
                 .unwrap(),
         ];
         assert!(order.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    /// Runs one board turn of a single tool call and a short answer over `request`; returns the
+    /// engine's requests, the activities and the tool specs each round sent.
+    async fn board_turn_with_call(
+        request: &PersonalTurnRequest,
+        arguments: &str,
+    ) -> (Vec<Vec<String>>, Vec<PersonalActivity>, Vec<String>) {
+        let (store, _dir) = test_notebook();
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: "a1".into(),
+                    name: tools::ANALYSE.into(),
+                    arguments: arguments.into(),
+                    extra_content: None,
+                }],
+                ..Default::default()
+            }),
+            Ok(Round {
+                text: "The move was fine.".into(),
+                ..Default::default()
+            }),
+        ]);
+        let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+        let mut sink = RecordedSink::default();
+        let outcome = run_turn_with_board_tools(
+            "turn-at",
+            &backend,
+            &store,
+            &unavailable_review_cache(),
+            &unavailable_material_files(),
+            request,
+            Some(PersonalBoardTools {
+                analyst: &mut analyst,
+                statistics: None,
+            }),
+            NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
+            &TurnContext::default(),
+            &mut sink,
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        let asked = analyst.asked.into_iter().map(|(moves, ..)| moves).collect();
+        let specs = backend.seen_tool_specs.lock().unwrap().clone();
+        (asked, sink.activities, specs)
+    }
+
+    #[tokio::test]
+    async fn a_board_turn_starts_a_tool_call_from_a_move_of_the_game_and_keeps_its_tools_stable() {
+        // The board shows the position after 1.e4; the game goes on 1...e5 2.Nf3 Nc6.
+        let mut input = board_input();
+        input.moves = vec!["e2e4".into()];
+        input.mainline = ["e2e4", "e7e5", "g1f3", "b8c6"].map(str::to_owned).to_vec();
+        let mut request = base_request("Why was my second move good?");
+        request.page = PersonalPageKind::Board;
+        request.board = Some(validate_board(input.clone()).unwrap().0);
+        let (asked, activities, specs) = board_turn_with_call(
+            &request,
+            r#"{"line": "Nc6 Bb5", "at": {"move_number": 2, "side": "black"}}"#,
+        )
+        .await;
+        // The baseline from the board, then the game's main line up to 2...Nc6 and the line.
+        assert_eq!(asked[0], ["e2e4"]);
+        assert_eq!(asked[1], ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"]);
+        let checked = activities
+            .iter()
+            .find(|activity| activity.source == PersonalActivitySource::Engine)
+            .unwrap();
+        assert_eq!(checked.line, ["Nc6", "Bb5"]);
+        assert_eq!(checked.start_half_moves, Some(3));
+        assert_eq!(checked.before_move, None);
+
+        // The tool specs hold `at` for both tools, byte for byte the same with an empty and a
+        // non-empty main line, so the request prefix does not change with the board (B1).
+        let mut empty = input;
+        empty.mainline = Vec::new();
+        let mut request = base_request("Why was my second move good?");
+        request.page = PersonalPageKind::Board;
+        request.board = Some(validate_board(empty).unwrap().0);
+        let (_, _, empty_specs) = board_turn_with_call(&request, r#"{"line": "e5"}"#).await;
+        assert_eq!(specs[0], empty_specs[0]);
+        assert!(specs.iter().all(|round| round == &specs[0]));
+        let with_statistics = tools::specs_with_game_moves(true);
+        for spec in &with_statistics {
+            assert!(
+                spec.parameters["properties"].get("at").is_some(),
+                "{}",
+                spec.name
+            );
+        }
+        let analyse = &with_statistics[0];
+        assert!(specs[0].contains(&format!(
+            "{} {} {}",
+            analyse.name, analyse.description, analyse.parameters
+        )));
+    }
+
+    #[test]
+    fn an_activity_from_a_move_of_the_game_carries_its_start_in_camel_case() {
+        let app = tauri::test::mock_app();
+        let handle = app.handle().clone();
+        let emitter = AppEmitter {
+            app: &handle,
+            turn: "t",
+        };
+        let line = emitter.tool(PersonalActivity::from_board(&ToolActivity {
+            source: ToolSource::Engine,
+            line: vec!["b4".into(), "Bh6".into()],
+            start_half_moves: Some(42),
+            before_move: None,
+        }));
+        assert_eq!(
+            serde_json::to_value(&line).unwrap(),
+            json!({"type": "activity", "source": "engine", "text": null, "line": ["b4", "Bh6"],
+                   "startHalfMoves": 42})
+        );
+        let before = emitter.tool(PersonalActivity::from_board(&ToolActivity {
+            source: ToolSource::Database,
+            line: Vec::new(),
+            start_half_moves: Some(42),
+            before_move: Some("b4".into()),
+        }));
+        assert_eq!(
+            serde_json::to_value(&before).unwrap(),
+            json!({"type": "activity", "source": "database", "text": null, "line": [],
+                   "startHalfMoves": 42, "beforeMove": "b4"})
+        );
     }
 
     #[tokio::test]
@@ -5368,10 +5536,10 @@ pub(crate) mod tests {
             app: &handle,
             turn: "t",
         };
-        let engine = emitter.tool(PersonalActivity::from_board(&ToolActivity {
-            source: ToolSource::Engine,
-            line: vec!["Nf3".into(), "Nc6".into()],
-        }));
+        let engine = emitter.tool(PersonalActivity::from_board(&ToolActivity::from_turn(
+            ToolSource::Engine,
+            vec!["Nf3".into(), "Nc6".into()],
+        )));
         assert_eq!(
             serde_json::to_value(&engine).unwrap(),
             json!({"type": "activity", "source": "engine", "text": null, "line": ["Nf3", "Nc6"]})
@@ -7926,6 +8094,7 @@ pub(crate) mod tests {
                     input.start_fen =
                         "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2".into();
                     input.moves = vec!["g1f3".into()];
+                    input.mainline = vec!["g1f3".into()];
                 }),
             ),
         ];

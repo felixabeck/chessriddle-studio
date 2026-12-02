@@ -340,6 +340,10 @@ const controller = createAiTurnController<
                         source: update.source,
                         text: update.text ?? null,
                         ...(update.line ? { line: update.line } : {}),
+                        ...(update.startHalfMoves != null
+                            ? { startHalfMoves: update.startHalfMoves }
+                            : {}),
+                        ...(update.beforeMove ? { beforeMove: update.beforeMove } : {}),
                     },
                 };
         }

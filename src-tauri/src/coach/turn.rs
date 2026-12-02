@@ -56,6 +56,8 @@ impl ToolExecutor<ToolActivity> for CoachTools<'_, '_> {
         tools::execute(
             call,
             self.turn,
+            // The board Coach offers no `at` and ignores one it is sent.
+            None,
             self.analyst,
             self.statistics.as_deref_mut(),
             &mut |activity| on_activity(activity.clone()),
@@ -124,10 +126,7 @@ pub(crate) async fn run_turn(
     cancellation: &CancellationToken,
 ) -> TurnEnd {
     let evidence = match gather_evidence(analyst, &mut statistics, turn, &mut || {
-        sink.tool(ToolActivity {
-            source: ToolSource::Database,
-            line: Vec::new(),
-        })
+        sink.tool(ToolActivity::from_turn(ToolSource::Database, Vec::new()))
     })
     .await
     {

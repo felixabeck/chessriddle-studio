@@ -131,6 +131,8 @@ test("a turn streams into the tab and its end is saved once, whoever reports it 
         uciOptions: [{ type: "string", name: "Threads", value: "4" }],
     });
     expect(input.game).toContain("1. e4 e5");
+    // The game's main line goes with a personal board turn only (step 11b, T1).
+    expect(input).not.toHaveProperty("mainline");
     // No reference database and nothing in the repertoire: neither is sent.
     expect(input).toMatchObject({ repertoirePartial: false });
     expect(input.referenceDb).toBeUndefined();

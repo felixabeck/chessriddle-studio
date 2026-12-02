@@ -14,7 +14,10 @@ use super::{
     backend::{ToolCall, ToolSpec},
     engine::{Analyst, EngineLine},
     error::CoachError,
-    lines::{move_tokens, position_fen, terminal, Terminal, TurnPosition},
+    lines::{
+        move_tokens, position_fen, terminal, GameLine, GameMoveName, LineError, Terminal,
+        TurnPosition,
+    },
     stats::{stats_document, Statistics, StatsError},
 };
 
@@ -36,35 +39,66 @@ fn line_parameter() -> Value {
 /// The tools of a turn. The statistics tool is declared only when the turn has a reference
 /// database that answers.
 pub(crate) fn specs(with_statistics: bool) -> Vec<ToolSpec> {
+    board_specs(with_statistics, false)
+}
+
+/// The tools of a personal turn with a board part: both may start from a move of the game with
+/// `at` (step 11b, T1). `at` is declared on every such turn, also when the board has no game
+/// moves, so the tools a conversation sends do not change with the board.
+pub(crate) fn specs_with_game_moves(with_statistics: bool) -> Vec<ToolSpec> {
+    board_specs(with_statistics, true)
+}
+
+fn at_parameter() -> Value {
+    json!({
+        "type": "object",
+        "description": "Start from a position of the game on the board instead: the position in \
+                        which this side is to move at this move number, before the game's move \
+                        there. \"line\" then continues from that position. The move after the \
+                        game's last move names the position after it.",
+        "properties": {
+            "move_number": { "type": "integer", "minimum": 1 },
+            "side": { "type": "string", "enum": ["white", "black"] },
+        },
+        "required": ["move_number", "side"],
+    })
+}
+
+fn board_specs(with_statistics: bool, with_at: bool) -> Vec<ToolSpec> {
+    let parameters = |mut properties: serde_json::Map<String, Value>| {
+        if with_at {
+            properties.insert("at".to_owned(), at_parameter());
+        }
+        json!({ "type": "object", "properties": properties })
+    };
+    let mut analyse = serde_json::Map::new();
+    analyse.insert("line".to_owned(), line_parameter());
+    analyse.insert(
+        "lines".to_owned(),
+        json!({
+            "type": "integer",
+            "minimum": 1,
+            "maximum": MAX_ANALYSIS_LINES,
+            "description": "How many alternative continuations to return (default 1).",
+        }),
+    );
     let mut specs = vec![ToolSpec {
         name: ANALYSE,
         description: "Run the chess engine on the position reached after a line of moves, \
                       starting from the position the user is asking about. Returns the engine's \
                       best continuations with evaluations from White's point of view.",
-        parameters: json!({
-            "type": "object",
-            "properties": {
-                "line": line_parameter(),
-                "lines": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": MAX_ANALYSIS_LINES,
-                    "description": "How many alternative continuations to return (default 1).",
-                },
-            },
-        }),
+        parameters: parameters(analyse),
     }];
     if with_statistics {
+        let mut stats = serde_json::Map::new();
+        stats.insert("line".to_owned(), line_parameter());
         specs.push(ToolSpec {
             name: OPENING_STATS,
             description: "Look up the position reached after a line of moves in the user's \
                           reference database of games. Returns the moves played from it, most \
                           played first, each with its number of games and how many White won, \
                           were drawn and Black won, and the total number of games.",
-            parameters: json!({
-                "type": "object",
-                "properties": { "line": line_parameter() },
-            }),
+            parameters: parameters(stats),
         });
     }
     specs
@@ -94,6 +128,31 @@ struct ToolArguments {
     line: Option<LineArgument>,
     #[serde(default)]
     lines: Option<i64>,
+    /// A position of the game to start from (personal board turns only; step 11b, T1). Read as
+    /// any value so that a malformed one is the model's error, not an unreadable call, and so
+    /// that the board Coach keeps ignoring it.
+    #[serde(default)]
+    at: Option<Value>,
+}
+
+const AT_SHAPE: &str = "\"at\" must be an object with a whole \"move_number\" of at least 1 and a \
+                        \"side\" of \"white\" or \"black\".";
+
+/// Reads `at` as the tools declare it; `Err` is the sentence for the model.
+fn game_move_name(at: &Value) -> Result<GameMoveName, String> {
+    let shape = || AT_SHAPE.to_owned();
+    let object = at.as_object().ok_or_else(shape)?;
+    let move_number = object
+        .get("move_number")
+        .and_then(Value::as_u64)
+        .filter(|number| *number >= 1)
+        .ok_or_else(shape)?;
+    let side = match object.get("side").and_then(Value::as_str) {
+        Some("white") => Color::White,
+        Some("black") => Color::Black,
+        _ => return Err(shape()),
+    };
+    Ok(GameMoveName { move_number, side })
 }
 
 /// Where a tool looks a line up.
@@ -108,8 +167,25 @@ pub(crate) enum ToolSource {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ToolActivity {
     pub source: ToolSource,
-    /// The line in SAN; empty for the turn position itself.
+    /// The line in SAN, from the turn position or from the position `at` names; empty for that
+    /// position itself.
     pub line: Vec<String>,
+    /// With `at` only: the absolute half-move count of the position the line starts from.
+    pub start_half_moves: Option<u32>,
+    /// With `at` and an empty line only: the game's move played from that position, in SAN.
+    pub before_move: Option<String>,
+}
+
+impl ToolActivity {
+    /// The activity of a line from the turn position, as every call without `at` reports it.
+    pub(crate) fn from_turn(source: ToolSource, line: Vec<String>) -> Self {
+        Self {
+            source,
+            line,
+            start_half_moves: None,
+            before_move: None,
+        }
+    }
 }
 
 /// The tool a call names, with what it needs to run.
@@ -150,11 +226,14 @@ pub(crate) fn terminal_result(terminal: Terminal) -> Value {
 }
 
 /// Runs one tool call and returns the result document for the model. `on_activity` is told the
-/// line before the engine or the database starts on it. `statistics` is the turn's reference
-/// database, if it has one that answers. `Err` ends the turn (engine failure, cancellation).
+/// line before the engine or the database starts on it. `game` is the board's main line on a
+/// personal board turn, where a call may start from a move of it with `at`; the board Coach passes
+/// `None` and ignores `at`. `statistics` is the turn's reference database, if it has one that
+/// answers. `Err` ends the turn (engine failure, cancellation).
 pub(crate) async fn execute(
     call: &ToolCall,
     turn: &TurnPosition,
+    game: Option<&GameLine>,
     analyst: &mut dyn Analyst,
     statistics: Option<&mut (dyn Statistics + '_)>,
     on_activity: &mut (dyn FnMut(&ToolActivity) + Send),
@@ -185,16 +264,58 @@ pub(crate) async fn execute(
         .as_ref()
         .map(LineArgument::tokens)
         .unwrap_or_default();
-    let line = match turn.resolve(&tokens) {
+    // With `at`, the line starts from that position of the game's main line (step 11b, T1).
+    let start = match (game, &arguments.at) {
+        (Some(game), Some(at)) => {
+            let name = match game_move_name(at) {
+                Ok(name) => name,
+                Err(error) => return Ok(tool_error(error)),
+            };
+            match game.position_at(name) {
+                Ok(position) => Some((name, position)),
+                Err(error) => return Ok(tool_error(error.explain())),
+            }
+        }
+        _ => None,
+    };
+    let from = start.as_ref().map_or(turn, |(_, position)| &position.turn);
+    let line = match from.resolve(&tokens) {
         Ok(line) => line,
         // An illegal line never reaches the engine or the database.
-        Err(error) => return Ok(tool_error(error.explain())),
+        Err(error) => {
+            let mut explained = error.explain();
+            if error == LineError::TooLong && game.is_some_and(|game| !game.is_empty()) {
+                explained
+                    .push_str(" To look at a later move of the game, give that move as \"at\".");
+            }
+            return Ok(tool_error(explained));
+        }
     };
     let mut result = json!({
         "line": line.san.join(" "),
         "fen": position_fen(&line.end),
         "side_to_move": if line.end.turn() == Color::White { "white" } else { "black" },
     });
+    let activity = |source| match &start {
+        None => ToolActivity::from_turn(source, line.san.clone()),
+        Some((_, position)) => ToolActivity {
+            source,
+            line: line.san.clone(),
+            start_half_moves: u32::try_from(position.half_moves).ok(),
+            before_move: if line.san.is_empty() {
+                position.next_move.clone()
+            } else {
+                None
+            },
+        },
+    };
+    if let Some((name, _)) = &start {
+        // The answer names where its line starts; the game's moves before it are not repeated.
+        result["at"] = json!({
+            "move_number": name.move_number,
+            "side": if name.side == Color::White { "white" } else { "black" },
+        });
+    }
     if let Some(terminal) = terminal(&line.end) {
         // The rules decide a finished game; there is nothing to search or to look up.
         result["outcome"] = terminal_result(terminal);
@@ -207,12 +328,9 @@ pub(crate) async fn execute(
                 .unwrap_or(1)
                 .clamp(1, i64::from(MAX_ANALYSIS_LINES));
             let wanted = u16::try_from(wanted).unwrap_or(1);
-            on_activity(&ToolActivity {
-                source: ToolSource::Engine,
-                line: line.san.clone(),
-            });
+            on_activity(&activity(ToolSource::Engine));
             let found = analyst
-                .analyse(&turn.moves_with(&line), wanted, TOOL_SEARCH_MILLIS)
+                .analyse(&from.moves_with(&line), wanted, TOOL_SEARCH_MILLIS)
                 .await?;
             if found.is_empty() {
                 return Ok(tool_error(
@@ -223,10 +341,7 @@ pub(crate) async fn execute(
             result["continuations"] = engine_lines(&found);
         }
         Tool::OpeningStats(statistics) => {
-            on_activity(&ToolActivity {
-                source: ToolSource::Database,
-                line: line.san.clone(),
-            });
+            on_activity(&activity(ToolSource::Database));
             match statistics.moves(&position_fen(&line.end)).await {
                 Ok(moves) => {
                     let document = stats_document(&moves);
@@ -247,6 +362,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::coach::{
         engine::Evaluation,
+        lines::MAX_LINE_PLIES,
         stats::tests::{played, ScriptedStatistics},
     };
     use async_trait::async_trait;
@@ -304,6 +420,7 @@ pub(crate) mod tests {
         let content = execute(
             &call(ANALYSE, arguments),
             &turn(),
+            None,
             analyst,
             None,
             &mut |seen| {
@@ -324,6 +441,7 @@ pub(crate) mod tests {
         let content = execute(
             &call(OPENING_STATS, arguments),
             &turn(),
+            None,
             &mut analyst,
             Some(statistics),
             &mut |seen| {
@@ -372,10 +490,10 @@ pub(crate) mod tests {
         );
         assert_eq!(
             activity,
-            Some(ToolActivity {
-                source: ToolSource::Engine,
-                line: vec!["Nf3".into(), "Nc6".into()]
-            })
+            Some(ToolActivity::from_turn(
+                ToolSource::Engine,
+                vec!["Nf3".into(), "Nc6".into()]
+            ))
         );
     }
 
@@ -416,10 +534,10 @@ pub(crate) mod tests {
         assert_eq!(result["moves"].as_array().unwrap().len(), 2);
         assert_eq!(
             activity,
-            Some(ToolActivity {
-                source: ToolSource::Database,
-                line: vec!["Nf3".into(), "Nc6".into()]
-            })
+            Some(ToolActivity::from_turn(
+                ToolSource::Database,
+                vec!["Nf3".into(), "Nc6".into()]
+            ))
         );
 
         // A position nobody played is an answer of its own: zero games.
@@ -465,6 +583,7 @@ pub(crate) mod tests {
         let content = execute(
             &call(OPENING_STATS, "{}"),
             &turn(),
+            None,
             &mut analyst,
             None,
             &mut |_| panic!("nothing runs without a database"),
@@ -517,6 +636,7 @@ pub(crate) mod tests {
         let unknown = execute(
             &call("delete_game", "{}"),
             &turn(),
+            None,
             &mut analyst,
             None,
             &mut |_| {},
@@ -534,6 +654,7 @@ pub(crate) mod tests {
         let content = execute(
             &call(ANALYSE, r#"{"line":"f3 e5 g4 Qh4#"}"#),
             &turn,
+            None,
             &mut analyst,
             None,
             &mut |_| panic!("nothing runs on a finished game"),
@@ -553,6 +674,327 @@ pub(crate) mod tests {
         );
     }
 
+    /// 1.e4 e5 2.Nf3 Nc6 3.Bb5 a6, the main line of the step 11b tests.
+    fn game() -> GameLine {
+        let uci = ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6"].map(str::to_owned);
+        GameLine::new(START, &uci).unwrap()
+    }
+
+    async fn run_at(
+        turn: &TurnPosition,
+        game: &GameLine,
+        name: &str,
+        arguments: &str,
+    ) -> (Value, Option<ToolActivity>, Vec<Vec<String>>) {
+        let (result, activity, asked, _) =
+            run_at_with_statistics(turn, game, name, arguments).await;
+        (result, activity, asked)
+    }
+
+    /// As `run_at`, also returning the positions the reference database was asked about.
+    async fn run_at_with_statistics(
+        turn: &TurnPosition,
+        game: &GameLine,
+        name: &str,
+        arguments: &str,
+    ) -> (Value, Option<ToolActivity>, Vec<Vec<String>>, Vec<String>) {
+        let mut analyst = ScriptedAnalyst::default();
+        let mut statistics = ScriptedStatistics::default();
+        let mut activity = None;
+        let content = execute(
+            &call(name, arguments),
+            turn,
+            Some(game),
+            &mut analyst,
+            Some(&mut statistics),
+            &mut |seen| {
+                activity = Some(seen.clone());
+            },
+        )
+        .await
+        .unwrap();
+        let asked = analyst.asked.into_iter().map(|(moves, ..)| moves).collect();
+        (
+            serde_json::from_str(&content).unwrap(),
+            activity,
+            asked,
+            statistics.asked,
+        )
+    }
+
+    #[tokio::test]
+    async fn a_call_with_at_starts_from_that_move_of_the_main_line_wherever_the_board_is() {
+        let game = game();
+        let moves = |uci: &[&str]| uci.iter().map(|m| (*m).to_owned()).collect::<Vec<_>>();
+        // The board at the start, in the middle, at the end and in a side line of the game.
+        for board in [
+            moves(&[]),
+            moves(&["e2e4", "e7e5"]),
+            moves(&["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6"]),
+            moves(&["d2d4", "d7d5"]),
+        ] {
+            let turn = TurnPosition::new(START, &board).unwrap();
+            let (result, activity, asked) = run_at(
+                &turn,
+                &game,
+                ANALYSE,
+                r#"{"line": "Nc6 Bb5", "at": {"move_number": 2, "side": "black"}}"#,
+            )
+            .await;
+            // The engine gets the game's moves up to 2...Nc6 and the line, not the board's.
+            assert_eq!(
+                asked,
+                [moves(&["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"])],
+                "{board:?}"
+            );
+            // The answer echoes `at` and the line from there, never the game's earlier moves.
+            assert_eq!(result["line"], "Nc6 Bb5");
+            assert_eq!(result["at"], json!({"move_number": 2, "side": "black"}));
+            assert_eq!(result["side_to_move"], "black");
+            let activity = activity.unwrap();
+            assert_eq!(activity.line, ["Nc6", "Bb5"]);
+            assert_eq!(activity.start_half_moves, Some(3));
+            assert_eq!(activity.before_move, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn at_names_white_and_black_moves_the_first_move_and_the_position_after_the_last() {
+        let game = game();
+        let turn = TurnPosition::new(START, &[]).unwrap();
+        for (at, engine_moves, half_moves, before) in [
+            (r#"{"move_number": 1, "side": "white"}"#, 0, 0, Some("e4")),
+            (r#"{"move_number": 1, "side": "black"}"#, 1, 1, Some("e5")),
+            (r#"{"move_number": 3, "side": "white"}"#, 4, 4, Some("Bb5")),
+            // After the game's last move: named by the move that would come next.
+            (r#"{"move_number": 4, "side": "white"}"#, 6, 6, None),
+        ] {
+            let (result, activity, asked) =
+                run_at(&turn, &game, ANALYSE, &format!(r#"{{"at": {at}}}"#)).await;
+            assert!(result.get("error").is_none(), "{at}: {result}");
+            assert_eq!(result["line"], "");
+            assert_eq!(asked[0].len(), engine_moves, "{at}");
+            let activity = activity.unwrap();
+            assert_eq!(activity.start_half_moves, Some(half_moves), "{at}");
+            assert_eq!(activity.before_move.as_deref(), before, "{at}");
+        }
+        // The reference database is asked the same way, about that position of the game.
+        let (result, activity, asked, looked_up) = run_at_with_statistics(
+            &turn,
+            &game,
+            OPENING_STATS,
+            r#"{"line": "Bb5", "at": {"move_number": 3, "side": "white"}}"#,
+        )
+        .await;
+        assert!(asked.is_empty());
+        // The position after 1.e4 e5 2.Nf3 Nc6 3.Bb5, not the board's starting position.
+        assert_eq!(
+            looked_up,
+            ["r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"]
+        );
+        assert_eq!(result["line"], "Bb5");
+        assert_eq!(result["at"], json!({"move_number": 3, "side": "white"}));
+        assert_eq!(result["games"], 0);
+        let activity = activity.unwrap();
+        assert_eq!(activity.source, ToolSource::Database);
+        assert_eq!(activity.start_half_moves, Some(4));
+    }
+
+    #[tokio::test]
+    async fn at_in_a_game_from_another_start_position_counts_from_its_fen() {
+        // Move 12, Black to move: the game's first move is 12...Nc6.
+        let fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 12";
+        let game = GameLine::new(fen, &["b8c6".to_owned(), "f1b5".to_owned()]).unwrap();
+        let turn = TurnPosition::new(fen, &[]).unwrap();
+        let (result, activity, asked) = run_at(
+            &turn,
+            &game,
+            ANALYSE,
+            r#"{"at": {"move_number": 13, "side": "white"}}"#,
+        )
+        .await;
+        assert!(result.get("error").is_none(), "{result}");
+        assert_eq!(asked, [vec!["b8c6".to_owned()]]);
+        let activity = activity.unwrap();
+        assert_eq!(activity.start_half_moves, Some(24));
+        assert_eq!(activity.before_move.as_deref(), Some("Bb5"));
+        let (result, activity, _) = run_at(
+            &turn,
+            &game,
+            ANALYSE,
+            r#"{"at": {"move_number": 12, "side": "black"}}"#,
+        )
+        .await;
+        assert!(result.get("error").is_none(), "{result}");
+        assert_eq!(activity.unwrap().start_half_moves, Some(23));
+        // A position before the game's first position.
+        let (result, activity, _) = run_at(
+            &turn,
+            &game,
+            ANALYSE,
+            r#"{"at": {"move_number": 12, "side": "white"}}"#,
+        )
+        .await;
+        assert_eq!(
+            result["error"],
+            "The game starts at move 12 with Black to move."
+        );
+        assert!(activity.is_none());
+        // Past the end: the error names the game's last move.
+        let (result, _, _) = run_at(
+            &turn,
+            &game,
+            ANALYSE,
+            r#"{"at": {"move_number": 54, "side": "black"}}"#,
+        )
+        .await;
+        assert_eq!(
+            result["error"],
+            "The game has no move 54 for Black; its last move is 13.Bb5."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_bad_at_is_an_error_for_the_model_and_nothing_runs() {
+        let game = game();
+        let turn = TurnPosition::new(START, &[]).unwrap();
+        for at in [
+            r#"{"move_number": 0, "side": "white"}"#,
+            r#"{"move_number": -3, "side": "white"}"#,
+            r#"{"move_number": 2.5, "side": "white"}"#,
+            r#"{"move_number": 2, "side": "red"}"#,
+            r#"{"move_number": 2}"#,
+            r#"{"side": "white"}"#,
+            r#""12. Nf3""#,
+            "12",
+            "[2, \"white\"]",
+        ] {
+            let (result, activity, asked) =
+                run_at(&turn, &game, ANALYSE, &format!(r#"{{"at": {at}}}"#)).await;
+            assert_eq!(result["error"], AT_SHAPE, "{at}");
+            assert!(activity.is_none() && asked.is_empty(), "{at}");
+        }
+        for at in [
+            r#"{"move_number": 18446744073709551615, "side": "black"}"#,
+            r#"{"move_number": 9223372036854775807, "side": "white"}"#,
+            r#"{"move_number": 5, "side": "white"}"#,
+        ] {
+            let (result, activity, asked) =
+                run_at(&turn, &game, ANALYSE, &format!(r#"{{"at": {at}}}"#)).await;
+            assert!(
+                result["error"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("its last move is 3...a6."),
+                "{at}: {result}"
+            );
+            assert!(activity.is_none() && asked.is_empty(), "{at}");
+        }
+        // An illegal line after `at` is refused as today.
+        let (result, activity, _) = run_at(
+            &turn,
+            &game,
+            ANALYSE,
+            r#"{"line": "Nf3", "at": {"move_number": 2, "side": "black"}}"#,
+        )
+        .await;
+        assert!(result["error"].as_str().unwrap().contains("Half-move 1"));
+        assert!(activity.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_line_after_at_is_bounded_from_at_and_the_error_points_to_at() {
+        let game = game();
+        let turn = TurnPosition::new(START, &[]).unwrap();
+        // From the position after 3...a6, six half-moves into the game.
+        let shuffle = |plies: usize| -> String {
+            ["Nc3", "Nf6", "Nb1", "Ng8"]
+                .iter()
+                .cycle()
+                .take(plies)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let forty = format!(
+            r#"{{"line": "{}", "at": {{"move_number": 4, "side": "white"}}}}"#,
+            shuffle(MAX_LINE_PLIES)
+        );
+        let (result, _, asked) = run_at(&turn, &game, ANALYSE, &forty).await;
+        assert!(result.get("error").is_none(), "{result}");
+        // The bound counts the line after `at`, not the game's moves before it.
+        assert_eq!(asked[0].len(), 6 + MAX_LINE_PLIES);
+        let too_long = format!(
+            r#"{{"line": "{}", "at": {{"move_number": 4, "side": "white"}}}}"#,
+            shuffle(MAX_LINE_PLIES + 1)
+        );
+        let (result, _, _) = run_at(&turn, &game, ANALYSE, &too_long).await;
+        assert_eq!(
+            result["error"],
+            "The line is longer than 40 half-moves. To look at a later move of the game, give \
+             that move as \"at\"."
+        );
+        // Without game moves an `at` call says so, and the long line's error has no second
+        // sentence.
+        let empty = GameLine::new(START, &[]).unwrap();
+        let (result, activity, asked) = run_at(
+            &turn,
+            &empty,
+            ANALYSE,
+            r#"{"at": {"move_number": 1, "side": "white"}}"#,
+        )
+        .await;
+        assert_eq!(
+            result["error"],
+            "This board has no game moves to start from; write the line from the position on \
+             the board."
+        );
+        assert!(activity.is_none() && asked.is_empty());
+        let from_board = format!(r#"{{"line": "{}"}}"#, shuffle(MAX_LINE_PLIES + 1));
+        let (result, _, _) = run_at(&turn, &empty, ANALYSE, &from_board).await;
+        assert_eq!(result["error"], "The line is longer than 40 half-moves.");
+    }
+
+    #[tokio::test]
+    async fn the_board_coach_offers_no_at_and_ignores_one_it_is_sent() {
+        // Its specs are unchanged: no `at` on either tool.
+        for spec in specs(true) {
+            assert!(spec.parameters["properties"].get("at").is_none());
+        }
+        // The personal board specs are the board's with `at` added, nothing else changed.
+        for (plain, with_at) in specs(true).iter().zip(specs_with_game_moves(true)) {
+            let mut without_at = with_at.parameters.clone();
+            without_at["properties"]
+                .as_object_mut()
+                .unwrap()
+                .remove("at");
+            assert_eq!(plain.parameters, without_at);
+            assert_eq!(
+                (plain.name, plain.description),
+                (with_at.name, with_at.description)
+            );
+        }
+        // Without a main line `at` is ignored: the same result as the call without it.
+        let mut analyst = ScriptedAnalyst::default();
+        let (plain, _) = run(&mut analyst, r#"{"line":"Nf3"}"#).await;
+        let (ignored, activity) = run(
+            &mut analyst,
+            r#"{"line":"Nf3","at":{"move_number":1,"side":"white"}}"#,
+        )
+        .await;
+        assert_eq!(plain, ignored);
+        assert_eq!(analyst.asked[0], analyst.asked[1]);
+        assert_eq!(
+            activity,
+            Some(ToolActivity::from_turn(
+                ToolSource::Engine,
+                vec!["Nf3".into()]
+            ))
+        );
+        let (bad, _) = run(&mut analyst, r#"{"line":"Nf3","at":"nonsense"}"#).await;
+        assert_eq!(plain, bad);
+    }
+
     #[tokio::test]
     async fn an_engine_failure_ends_the_turn_and_an_empty_answer_is_a_tool_error() {
         let mut failing = ScriptedAnalyst {
@@ -562,6 +1004,7 @@ pub(crate) mod tests {
         let error = execute(
             &call(ANALYSE, "{}"),
             &turn(),
+            None,
             &mut failing,
             None,
             &mut |_| {},
