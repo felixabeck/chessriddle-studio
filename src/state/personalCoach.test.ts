@@ -1074,15 +1074,109 @@ describe("personalCoachTurns change log loading (C5, phase 4)", () => {
         await p1;
         expect(store.get(personalSetupCheckAtom)).toEqual({ status: "needsSetup" });
 
-        // Cancelled check resets to idle (shows nothing, offers no setup).
+        // A cancelled repeat keeps the settled answer (step 10, U4).
         mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
         await checkPersonalCoachSetup(store);
-        expect(store.get(personalSetupCheckAtom)).toEqual({ status: "idle" });
+        expect(store.get(personalSetupCheckAtom)).toEqual({ status: "needsSetup" });
 
-        // Damaged store records error code (shows one line, offers no setup).
+        // Damaged store records error code, also over a settled answer (shows one line, offers
+        // no setup).
         mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
         await checkPersonalCoachSetup(store);
         expect(store.get(personalSetupCheckAtom)).toEqual({ status: "error", code: "damaged" });
+
+        // A cancelled check after an error offers nothing (idle).
+        mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+        await checkPersonalCoachSetup(store);
+        expect(store.get(personalSetupCheckAtom)).toEqual({ status: "idle" });
+    });
+
+    describe("a repeated setup check keeps its settled answer (step 10, U4)", () => {
+        test.each(["needsSetup", "hasNotes"] as const)(
+            "a repeat from %s keeps that answer until its own answer arrives",
+            async (settled) => {
+                const store = createStore();
+                store.set(personalSetupCheckAtom, { status: settled });
+                const answer = deferred<NotebookListResult>();
+                mocks.notebookListEntries.mockReturnValueOnce(answer.promise);
+
+                const check = checkPersonalCoachSetup(store);
+                expect(store.get(personalSetupCheckAtom)).toEqual({ status: settled });
+
+                const total = settled === "needsSetup" ? 2 : 0;
+                answer.resolve(makeNotebookListResult(total));
+                await check;
+                expect(store.get(personalSetupCheckAtom)).toEqual({
+                    status: total === 0 ? "needsSetup" : "hasNotes",
+                });
+            },
+        );
+
+        test("a late answer of an older check changes nothing", async () => {
+            const store = createStore();
+            store.set(personalSetupCheckAtom, { status: "needsSetup" });
+            const older = deferred<NotebookListResult>();
+            const newer = deferred<NotebookListResult>();
+            mocks.notebookListEntries
+                .mockReturnValueOnce(older.promise)
+                .mockReturnValueOnce(newer.promise);
+
+            const first = checkPersonalCoachSetup(store);
+            const second = checkPersonalCoachSetup(store);
+            newer.resolve(makeNotebookListResult(0));
+            await second;
+            older.resolve(makeNotebookListResult(3));
+            await first;
+            expect(store.get(personalSetupCheckAtom)).toEqual({ status: "needsSetup" });
+        });
+
+        test.each([[{ status: "idle" }], [{ status: "error", code: "damaged" }]] as const)(
+            "a check from %o goes through checking",
+            async (start) => {
+                const store = createStore();
+                store.set(personalSetupCheckAtom, start);
+                const answer = deferred<NotebookListResult>();
+                mocks.notebookListEntries.mockReturnValueOnce(answer.promise);
+
+                const check = checkPersonalCoachSetup(store);
+                expect(store.get(personalSetupCheckAtom)).toEqual({ status: "checking" });
+                answer.resolve(makeNotebookListResult(1));
+                await check;
+                expect(store.get(personalSetupCheckAtom)).toEqual({ status: "hasNotes" });
+            },
+        );
+
+        test("a cancelled newer check of two overlapping ones ends in idle, never in checking", async () => {
+            const store = createStore();
+            const older = deferred<NotebookListResult>();
+            mocks.notebookListEntries
+                .mockReturnValueOnce(older.promise)
+                .mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+
+            const first = checkPersonalCoachSetup(store);
+            expect(store.get(personalSetupCheckAtom)).toEqual({ status: "checking" });
+            await checkPersonalCoachSetup(store);
+            expect(store.get(personalSetupCheckAtom)).toEqual({ status: "idle" });
+            older.resolve(makeNotebookListResult(0));
+            await first;
+            expect(store.get(personalSetupCheckAtom)).toEqual({ status: "idle" });
+        });
+
+        test("a cancelled repeat from hasNotes keeps hasNotes", async () => {
+            const store = createStore();
+            store.set(personalSetupCheckAtom, { status: "hasNotes" });
+            mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+            await checkPersonalCoachSetup(store);
+            expect(store.get(personalSetupCheckAtom)).toEqual({ status: "hasNotes" });
+        });
+
+        test("a damaged store during a repeat from needsSetup gives the error", async () => {
+            const store = createStore();
+            store.set(personalSetupCheckAtom, { status: "needsSetup" });
+            mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+            await checkPersonalCoachSetup(store);
+            expect(store.get(personalSetupCheckAtom)).toEqual({ status: "error", code: "damaged" });
+        });
     });
 
     test("setup check runs again when an orphaned turn settles so a note written in flight clears the setup offer", async () => {

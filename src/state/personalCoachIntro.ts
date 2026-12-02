@@ -30,3 +30,18 @@ export const personalCoachChangedCardDismissedAtom = atomWithStorage<number | nu
     createZodStorage(z.number().int().positive().nullable(), localStorage),
     { getOnInit: true },
 );
+
+/** Storage key for whether the user has put away the dock's start card with "Not now" (step 10). */
+export const PERSONAL_COACH_SETUP_CARD_DISMISSED_KEY = "personal-coach-setup-card-dismissed";
+
+/**
+ * Whether the start card in the dock's empty personal Coach conversation has been put away with
+ * "Not now" (step 10, U2, D3). Never expires; the small "Set up the Coach" button stays the way
+ * back. Schema-validated boolean in local storage; absent or invalid values count as `false`.
+ */
+export const personalCoachSetupCardDismissedAtom = atomWithStorage<boolean>(
+    PERSONAL_COACH_SETUP_CARD_DISMISSED_KEY,
+    false,
+    createZodStorage(z.boolean(), localStorage),
+    { getOnInit: true },
+);

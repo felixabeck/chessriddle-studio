@@ -36,10 +36,12 @@ import {
   personalConversationAtom,
   personalDraftAtom,
   personalRunningTurnAtom,
+  personalSetupCheckAtom,
 } from "@/state/personalCoach";
 import {
   personalCoachChangedCardDismissedAtom,
   personalCoachIntroDismissedAtom,
+  personalCoachSetupCardDismissedAtom,
 } from "@/state/personalCoachIntro";
 import { resetPersonalTurnForTests, sendPersonalCoachMessage } from "@/state/personalCoachTurns";
 import enUS from "@/translation/en-US.json";
@@ -1494,17 +1496,148 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
     const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
 
     await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-setup-button"]')).not.toBeNull(),
+      expect(el.querySelector('[data-testid="personal-coach-setup-start"]')).not.toBeNull(),
     );
 
-    await click(el.querySelector('[data-testid="personal-coach-setup-button"]'));
+    await click(el.querySelector('[data-testid="personal-coach-setup-start"]'));
     await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
     const sentInput = mocks.personalTurn.mock.calls[0][2] as { question: string };
     expect(sentInput.question).toBe(translations["PersonalCoach.Setup.FirstMessage"]);
   });
 
-  test("setup offer is hidden when Coach already has notes, when no model is chosen, or when the store is damaged/failed", async () => {
-    // Case 1: Coach already has notes -> no setup button, no error line.
+  describe("the start card in the dock (step 10)", () => {
+    async function dockWithoutNotes() {
+      mocks.notebookListEntries.mockResolvedValue({ entries: [], total: 0 });
+      const store = createStore();
+      await store.set(coachConnectionsAtom);
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+      return store;
+    }
+    const card = (el: HTMLElement) =>
+      el.querySelector<HTMLElement>('[data-testid="personal-coach-setup-card"]');
+    const smallButton = (el: HTMLElement) =>
+      el.querySelector<HTMLElement>('[data-testid="personal-coach-setup-button"]');
+
+    test("shows a labelled region with title, text, Start and Not now in place of the small button", async () => {
+      const store = await dockWithoutNotes();
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      await vi.waitFor(() => expect(card(el)).not.toBeNull());
+
+      const region = card(el)!;
+      expect(region.tagName).toBe("SECTION");
+      const heading = document.getElementById(region.getAttribute("aria-labelledby")!);
+      expect(heading?.textContent).toBe(translations["PersonalCoach.Setup.CardTitle"]);
+      expect(region.textContent).toContain(translations["PersonalCoach.Setup.CardBody"]);
+      expect(region.querySelector('[data-testid="personal-coach-setup-start"]')!.textContent).toBe(
+        translations["PersonalCoach.Setup.Start"],
+      );
+      expect(
+        region.querySelector('[data-testid="personal-coach-setup-not-now"]')!.textContent,
+      ).toBe(translations["PersonalCoach.Setup.NotNow"]);
+      // The line above the card stays, so the player also reads that they can simply ask.
+      expect(el.querySelector('[data-testid="personal-coach-empty"]')!.textContent).toContain(
+        translations["PersonalCoach.Empty"],
+      );
+      expect(smallButton(el)).toBeNull();
+    });
+
+    test("Start sends the fixed first message once, and the card goes while the turn runs", async () => {
+      mocks.personalTurn.mockReturnValue(new Promise<PersonalTurnUpdate>(() => {}));
+      const store = await dockWithoutNotes();
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      await vi.waitFor(() => expect(card(el)).not.toBeNull());
+
+      await click(el.querySelector('[data-testid="personal-coach-setup-start"]'));
+      await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+      const sentInput = mocks.personalTurn.mock.calls[0][2] as { question: string };
+      expect(sentInput.question).toBe(translations["PersonalCoach.Setup.FirstMessage"]);
+      expect(card(el)).toBeNull();
+      expect(mocks.personalTurn).toHaveBeenCalledOnce();
+    });
+
+    test("Not now stores the mark, takes the card away and leaves the small button in the default variant", async () => {
+      const store = await dockWithoutNotes();
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      await vi.waitFor(() => expect(card(el)).not.toBeNull());
+
+      await click(el.querySelector('[data-testid="personal-coach-setup-not-now"]'));
+      expect(localStorage.getItem("personal-coach-setup-card-dismissed")).toBe("true");
+      expect(store.get(personalCoachSetupCardDismissedAtom)).toBe(true);
+      expect(card(el)).toBeNull();
+      expect(smallButton(el)).not.toBeNull();
+      expect(smallButton(el)!.getAttribute("data-variant")).toBe("default");
+      expect(el.querySelector('[data-testid="personal-coach-empty"]')!.textContent).toContain(
+        translations["PersonalCoach.Empty"],
+      );
+
+      await click(smallButton(el));
+      await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+      const sentInput = mocks.personalTurn.mock.calls[0][2] as { question: string };
+      expect(sentInput.question).toBe(translations["PersonalCoach.Setup.FirstMessage"]);
+    });
+
+    test("a stored Not now shows the default small button and no card", async () => {
+      const store = await dockWithoutNotes();
+      store.set(personalCoachSetupCardDismissedAtom, true);
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      await vi.waitFor(() => expect(smallButton(el)).not.toBeNull());
+      expect(card(el)).toBeNull();
+      expect(smallButton(el)!.getAttribute("data-variant")).toBe("default");
+    });
+
+    test("no card while the first check runs, during a turn or with messages", async () => {
+      // The first check after mounting is still running.
+      mocks.notebookListEntries.mockReturnValueOnce(new Promise(() => {}));
+      const pending = createStore();
+      await pending.set(coachConnectionsAtom);
+      pending.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      pending.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+      const el0 = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, pending);
+      await vi.waitFor(() => expect(mocks.notebookListEntries).toHaveBeenCalledOnce());
+      expect(pending.get(personalSetupCheckAtom)).toEqual({ status: "checking" });
+      expect(card(el0)).toBeNull();
+      expect(smallButton(el0)).toBeNull();
+      await act(async () => {
+        root!.unmount();
+      });
+      container!.remove();
+
+      // A running turn.
+      const running = await dockWithoutNotes();
+      running.set(personalRunningTurnAtom, {
+        question: "Hello",
+        text: "",
+        activity: null,
+        stopping: false,
+        orphaned: false,
+      });
+      const el4 = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, running);
+      await vi.waitFor(() =>
+        expect(running.get(personalSetupCheckAtom)).toEqual({ status: "needsSetup" }),
+      );
+      expect(card(el4)).toBeNull();
+      await act(async () => {
+        root!.unmount();
+      });
+      container!.remove();
+
+      // A conversation with messages.
+      const talking = await dockWithoutNotes();
+      talking.set(personalConversationAtom, {
+        id: "conv-talking",
+        messages: [{ id: "u1", role: "user", text: "Hello" }],
+      });
+      const el5 = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, talking);
+      await vi.waitFor(() =>
+        expect(talking.get(personalSetupCheckAtom)).toEqual({ status: "needsSetup" }),
+      );
+      expect(card(el5)).toBeNull();
+    });
+  });
+
+  test("setup offer (card and button) is hidden when Coach already has notes, when no model is chosen, or when the store is damaged/failed", async () => {
+    // Case 1: Coach already has notes -> no card, no setup button, no error line.
     mocks.notebookListEntries.mockResolvedValueOnce({ entries: [], total: 2 });
     const store1 = createStore();
     await store1.set(coachConnectionsAtom);
@@ -1514,9 +1647,10 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
     const el1 = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store1);
     await vi.waitFor(() => expect(mocks.notebookListEntries).toHaveBeenCalledOnce());
     expect(el1.querySelector('[data-testid="personal-coach-setup-button"]')).toBeNull();
+    expect(el1.querySelector('[data-testid="personal-coach-setup-card"]')).toBeNull();
     expect(el1.querySelector('[data-testid="personal-coach-setup-error"]')).toBeNull();
 
-    // Case 2: No notes, but no model chosen (cannot send a question) -> no setup button.
+    // Case 2: No notes, but no model chosen (cannot send a question) -> no card, no setup button.
     await act(async () => {
       root!.unmount();
     });
@@ -1531,8 +1665,9 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
     const el2 = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store2);
     await vi.waitFor(() => expect(mocks.notebookListEntries).toHaveBeenCalledTimes(2));
     expect(el2.querySelector('[data-testid="personal-coach-setup-button"]')).toBeNull();
+    expect(el2.querySelector('[data-testid="personal-coach-setup-card"]')).toBeNull();
 
-    // Case 3: Damaged store -> one-line error, no setup button.
+    // Case 3: Damaged store -> one-line error, no card, no setup button.
     await act(async () => {
       root!.unmount();
     });
@@ -1551,6 +1686,7 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
       expect(el3.querySelector('[data-testid="personal-coach-setup-error"]')).not.toBeNull(),
     );
     expect(el3.querySelector('[data-testid="personal-coach-setup-button"]')).toBeNull();
+    expect(el3.querySelector('[data-testid="personal-coach-setup-card"]')).toBeNull();
     expect(el3.querySelector('[data-testid="personal-coach-setup-error"]')!.textContent).toBe(
       translations["Coach.Notebook.Error.Damaged"],
     );

@@ -3,6 +3,8 @@ import type { Page } from "@playwright/test";
 import {
     expect,
     gameContentId,
+    type MockScenario,
+    preserveStorageForReload,
     scrollbarFreeScreenshot,
     test,
     waitForTransitionsSettled,
@@ -3858,16 +3860,11 @@ test("Personal Coach scripted turn shows change line with Undo and Open in the d
     await expect(panel).toBeVisible();
 });
 
-test("Personal Coach empty dock shows setup offer when Coach has no notes and sends the fixed setup message", async ({
-    page,
-    mockScenario,
-    assertAccessible,
-    assertNoHorizontalOverflow,
-}, testInfo) => {
-    if (testInfo.project.name !== "coach-page" && testInfo.project.name !== "coach-page-dark") {
-        return;
-    }
-
+/** The dock's empty personal conversation without any Coach's note (step 10's start card). */
+async function openDockWithoutNotes(
+    page: Page,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
+) {
     await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
     await page.addInitScript(() => {
         localStorage.setItem("personal-coach-notice-accepted-v9", JSON.stringify(["conn-1"]));
@@ -3901,9 +3898,31 @@ test("Personal Coach empty dock shows setup offer when Coach has no notes and se
 
     const panel = page.getByTestId("assistant-panel");
     await expect(panel).toBeVisible();
-    const setupButton = panel.getByTestId("personal-coach-setup-button");
-    await expect(setupButton).toBeVisible();
-    await expect(setupButton).toHaveText("Set up the Coach");
+    return panel;
+}
+
+test("Personal Coach empty dock shows the start card when Coach has no notes and Start sends the fixed setup message", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (
+        testInfo.project.name !== "coach-page" &&
+        testInfo.project.name !== "coach-page-dark" &&
+        testInfo.project.name !== "coach-page-320"
+    ) {
+        return;
+    }
+
+    const panel = await openDockWithoutNotes(page, mockScenario);
+    const card = panel.getByRole("region", { name: "Let the Coach get to know you" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("you can skip any question");
+    await expect(panel.getByTestId("personal-coach-setup-button")).toHaveCount(0);
+    await expect(panel.getByTestId("personal-coach-empty")).toContainText(
+        "Ask about your training plan, recent games, principles or notebook.",
+    );
 
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
@@ -3914,8 +3933,8 @@ test("Personal Coach empty dock shows setup offer when Coach has no notes and se
         stylePath: scrollbarFreeScreenshot,
     });
 
-    // Clicking "Set up the Coach" sends the fixed first message.
-    await setupButton.click();
+    // "Start" sends the fixed first message.
+    await card.getByRole("button", { name: "Start", exact: true }).click();
     await expect(panel.getByTestId("personal-coach-answer")).toContainText(
         "What chess goal would you like to work toward first?",
     );
@@ -3926,6 +3945,46 @@ test("Personal Coach empty dock shows setup offer when Coach has no notes and se
         return (call?.args as { turn?: { question?: string } } | undefined)?.turn?.question;
     });
     expect(sentQuestion).toBe("I’d like to set up my Coach. Ask me what you need to know.");
+});
+
+test("Personal Coach start card's Not now leaves the line and the small setup button, and is remembered", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}, testInfo) => {
+    if (testInfo.project.name !== "coach-page" && testInfo.project.name !== "coach-page-dark") {
+        return;
+    }
+
+    const panel = await openDockWithoutNotes(page, mockScenario);
+    const card = panel.getByRole("region", { name: "Let the Coach get to know you" });
+    await card.getByRole("button", { name: "Not now", exact: true }).click();
+
+    await expect(card).toHaveCount(0);
+    const setupButton = panel.getByTestId("personal-coach-setup-button");
+    await expect(setupButton).toBeVisible();
+    await expect(setupButton).toHaveText("Set up the Coach");
+    await expect(setupButton).toHaveAttribute("data-variant", "default");
+    await expect(panel.getByTestId("personal-coach-empty")).toContainText(
+        "Ask about your training plan, recent games, principles or notebook.",
+    );
+    expect(
+        await page.evaluate(() => localStorage.getItem("personal-coach-setup-card-dismissed")),
+    ).toBe("true");
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-personal-dock-setup-not-now.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // After a restart (storage kept) the card stays away.
+    await preserveStorageForReload(page);
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    const dock = page.getByTestId("assistant-panel");
+    await expect(dock.getByTestId("personal-coach-setup-button")).toBeVisible();
+    await expect(page.getByTestId("personal-coach-setup-card")).toHaveCount(0);
 });
 
 test("Personal Coach scripted turn shows plan proposal card and opens Training plan editor with left-out areas", async ({

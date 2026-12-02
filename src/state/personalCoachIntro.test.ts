@@ -36,3 +36,26 @@ describe("the changed card's dismissal (step 8b)", () => {
         }
     });
 });
+
+describe("the start card's dismissal (step 10)", () => {
+    const SETUP_KEY = "personal-coach-setup-card-dismissed";
+
+    test("a stored true reads as put away after a restart", async () => {
+        const first = await loadAfterRestart();
+        const store = createStore();
+        expect(store.get(first.personalCoachSetupCardDismissedAtom)).toBe(false);
+        store.set(first.personalCoachSetupCardDismissedAtom, true);
+        expect(localStorage.getItem(SETUP_KEY)).toBe("true");
+
+        const restarted = await loadAfterRestart();
+        expect(createStore().get(restarted.personalCoachSetupCardDismissedAtom)).toBe(true);
+    });
+
+    test("an invalid stored value counts as not put away", async () => {
+        for (const stored of ['"true"', "not json", "1", "null"]) {
+            localStorage.setItem(SETUP_KEY, stored);
+            const { personalCoachSetupCardDismissedAtom } = await loadAfterRestart();
+            expect(createStore().get(personalCoachSetupCardDismissedAtom)).toBe(false);
+        }
+    });
+});

@@ -67,7 +67,9 @@ import {
 } from "@/state/personalCoachTurns";
 import type { TreeStore } from "@/state/store/tree";
 import { GameNoteProposalCard } from "@/components/coach/GameNoteProposalCard";
+import { personalCoachSetupCardDismissedAtom } from "@/state/personalCoachIntro";
 import { PersonalCoachGameLink } from "./PersonalCoachGameLink";
+import { PersonalCoachSetupCard } from "./PersonalCoachSetupCard";
 import { withoutGameMarks } from "./personalCoachGameMarks";
 import {
   BoardCoachRequests,
@@ -402,6 +404,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const conversation = useAtomValue(personalConversationAtom);
   const running = useAtomValue(personalRunningTurnAtom);
   const setupCheck = useAtomValue(personalSetupCheckAtom);
+  const [setupCardDismissed, setSetupCardDismissed] = useAtom(personalCoachSetupCardDismissedAtom);
   const [draft, setDraft] = useAtom(personalDraftAtom);
   const [accepted, setAccepted] = useAtom(personalCoachNoticeAcceptedAtom);
   const isNoticeChanged = useAtomValue(isPersonalCoachNoticeChangedAtom);
@@ -498,22 +501,32 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   };
 
   const canOfferSetup = setupCheck.status === "needsSetup" && ready && !running;
+  const startSetup = () => sendMessageText(t("PersonalCoach.Setup.FirstMessage"));
+  // The start card shows in the dock only; the board's Coach tab keeps the small button (U3).
+  const inDock = board === undefined;
   const emptyContent = (
     <Stack gap="sm" className={coachClasses.empty} data-testid="personal-coach-empty">
       <Text c="dimmed">{t("PersonalCoach.Empty")}</Text>
-      {canOfferSetup && (
-        <div>
-          <Button
-            size="sm"
-            variant="filled"
-            disabled={start.starting}
-            onClick={() => sendMessageText(t("PersonalCoach.Setup.FirstMessage"))}
-            data-testid="personal-coach-setup-button"
-          >
-            {t("PersonalCoach.Setup.Button")}
-          </Button>
-        </div>
-      )}
+      {canOfferSetup &&
+        (inDock && !setupCardDismissed ? (
+          <PersonalCoachSetupCard
+            starting={start.starting}
+            onStart={startSetup}
+            onNotNow={() => setSetupCardDismissed(true)}
+          />
+        ) : (
+          <div>
+            <Button
+              size="sm"
+              variant={inDock ? "default" : "filled"}
+              disabled={start.starting}
+              onClick={startSetup}
+              data-testid="personal-coach-setup-button"
+            >
+              {t("PersonalCoach.Setup.Button")}
+            </Button>
+          </div>
+        ))}
       {setupCheck.status === "error" && (
         <Text size="xs" c="danger" data-testid="personal-coach-setup-error">
           {formatSetupError(t, setupCheck.code)}

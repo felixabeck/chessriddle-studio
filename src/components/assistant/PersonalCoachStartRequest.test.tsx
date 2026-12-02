@@ -294,6 +294,23 @@ describe("the Coach page's start request in the dock (step 4, K5)", () => {
     expect(store.get(personalStartRequestAtom)).toBeNull();
   });
 
+  test("the start card's Start waits while a start request is prepared (step 10)", async () => {
+    mocks.notebookListEntries.mockResolvedValue({ entries: [], total: 0 });
+    const read = deferred<ReturnType<typeof windowRows>>();
+    mocks.reviewCacheQueryReviewedWindow.mockReturnValue(read.promise);
+    const store = await readyStore();
+    store.set(personalStartRequestAtom, patternRequest());
+    await mount(dock(), store);
+    await vi.waitFor(() => expect(button("personal-coach-start-status")).not.toBeNull());
+    await vi.waitFor(() => expect(button("personal-coach-setup-start")).not.toBeNull());
+    expect((button("personal-coach-setup-start") as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      read.resolve(windowRows());
+    });
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    expect((mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput).work).toBe("patternReview");
+  });
+
   test("with a conversation it asks first, after the packet was read; not now leaves it as it was", async () => {
     const store = await readyStore();
     mocks.reviewCacheQueryReviewedWindow.mockResolvedValue(windowRows());

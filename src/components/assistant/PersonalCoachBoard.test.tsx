@@ -21,6 +21,7 @@ import {
   personalDraftAtom,
   personalRunningTurnAtom,
 } from "@/state/personalCoach";
+import { personalCoachSetupCardDismissedAtom } from "@/state/personalCoachIntro";
 import { resetPersonalTurnForTests } from "@/state/personalCoachTurns";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -301,6 +302,24 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
     );
     expect(openEngines).toHaveBeenCalled();
   });
+
+  test.each([false, true])(
+    "without notes the board keeps the filled small button and never shows the start card (step 10, U3; Not now stored: %s)",
+    async (dismissed) => {
+      mocks.notebookListEntries.mockResolvedValue({ entries: [], total: 0 });
+      const store = await readyStore();
+      store.set(personalCoachSetupCardDismissedAtom, dismissed);
+      const { tab, tree } = boardTab();
+      const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+      await vi.waitFor(() =>
+        expect(el.querySelector('[data-testid="personal-coach-setup-button"]')).not.toBeNull(),
+      );
+      const setupButton = el.querySelector('[data-testid="personal-coach-setup-button"]')!;
+      expect(setupButton.getAttribute("data-variant")).toBe("filled");
+      expect(setupButton.textContent).toBe(translations["PersonalCoach.Setup.Button"]);
+      expect(el.querySelector('[data-testid="personal-coach-setup-card"]')).toBeNull();
+    },
+  );
 
   test("a running turn names the line the engine checks and the line looked up in the database", async () => {
     const store = await readyStore();

@@ -25,6 +25,7 @@ import { getCachedTreeStore } from "./store/tree";
 import {
     boundPersonalConversation,
     type PersonalAnswerChangesState,
+    type PersonalCoachSetupCheckState,
     type PersonalAnswerMessage,
     personalCoachNoticeAcceptedAtom,
     personalConversationAtom,
@@ -130,14 +131,25 @@ let nextChangeRequestToken = 0;
 const messageChangeTokens = new Map<string, number>();
 let nextSetupCheckToken = 0;
 
+/** Whether the setup check holds an answer that stays while the check repeats (step 10, U4). */
+function isSettledSetupCheck(state: PersonalCoachSetupCheckState): boolean {
+    return state.status === "needsSetup" || state.status === "hasNotes";
+}
+
 /**
  * Checks whether the Coach has any non-archived Coach's note in the notebook (C6).
- * Carries a monotonic token so a late answer changes nothing. A cancelled check resets to
- * `"idle"` (shows nothing and offers no setup); any other error records `{ status: "error", code }`.
+ * Carries a monotonic token so a late answer or error of an older check changes nothing.
+ * A settled answer (`needsSetup`, `hasNotes`) stays while the check repeats, so the start card
+ * does not flash; from any other state the check shows `"checking"` (step 10, U4). A cancelled
+ * check keeps a settled answer and turns any other state into `"idle"` (shows nothing and offers
+ * no setup), so no check ends stuck in `"checking"`; any other error records
+ * `{ status: "error", code }`, also over a settled answer.
  */
 export async function checkPersonalCoachSetup(atoms: Atoms): Promise<void> {
     const token = ++nextSetupCheckToken;
-    atoms.set(personalSetupCheckAtom, { status: "checking" });
+    if (!isSettledSetupCheck(atoms.get(personalSetupCheckAtom))) {
+        atoms.set(personalSetupCheckAtom, { status: "checking" });
+    }
     try {
         const result = await tauri.notebookListEntries({
             kind: "coachNote",
@@ -155,7 +167,9 @@ export async function checkPersonalCoachSetup(atoms: Atoms): Promise<void> {
         if (token !== nextSetupCheckToken) return;
         const code = notebookErrorCode(cause);
         if (code === "cancelled") {
-            atoms.set(personalSetupCheckAtom, { status: "idle" });
+            if (!isSettledSetupCheck(atoms.get(personalSetupCheckAtom))) {
+                atoms.set(personalSetupCheckAtom, { status: "idle" });
+            }
             return;
         }
         atoms.set(personalSetupCheckAtom, { status: "error", code });

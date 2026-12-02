@@ -506,6 +506,10 @@ describe("help topics", () => {
         );
         // Step 8, R4: the settings row turns the Coach on (through the notice) and off.
         expect(aiConnections).toContain("turning a switch on shows the notice first");
+        // Step 10, U7: the start card, skippable questions, the plan offer and the way back.
+        expect(aiConnections).toContain(
+            "a card offers to let the Coach get to know you: {{label:PersonalCoach.Setup.Start}} begins a few short questions about your goal, your time and how you train, any of which you can skip, and the Coach can then suggest a training plan. {{label:PersonalCoach.Setup.NotNow}} puts the card away, and {{label:PersonalCoach.Setup.Button}} starts the questions later.",
+        );
     });
 
     test("the Guide names every way to start a game from a scoresheet photo", () => {
